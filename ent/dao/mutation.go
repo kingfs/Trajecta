@@ -17334,6 +17334,7 @@ type TraceFindingMutation struct {
 	evidence_path    *string
 	evidence_excerpt *string
 	node_id          *string
+	match_hash       *string
 	detector         *string
 	detector_version *string
 	created_at       *time.Time
@@ -17821,6 +17822,42 @@ func (m *TraceFindingMutation) ResetNodeID() {
 	m.node_id = nil
 }
 
+// SetMatchHash sets the "match_hash" field.
+func (m *TraceFindingMutation) SetMatchHash(s string) {
+	m.match_hash = &s
+}
+
+// MatchHash returns the value of the "match_hash" field in the mutation.
+func (m *TraceFindingMutation) MatchHash() (r string, exists bool) {
+	v := m.match_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMatchHash returns the old "match_hash" field's value of the TraceFinding entity.
+// If the TraceFinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TraceFindingMutation) OldMatchHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMatchHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMatchHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMatchHash: %w", err)
+	}
+	return oldValue.MatchHash, nil
+}
+
+// ResetMatchHash resets all changes to the "match_hash" field.
+func (m *TraceFindingMutation) ResetMatchHash() {
+	m.match_hash = nil
+}
+
 // SetDetector sets the "detector" field.
 func (m *TraceFindingMutation) SetDetector(s string) {
 	m.detector = &s
@@ -17963,7 +18000,7 @@ func (m *TraceFindingMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *TraceFindingMutation) Fields() []string {
-	fields := make([]string, 0, 13)
+	fields := make([]string, 0, 14)
 	if m.trace_id != nil {
 		fields = append(fields, tracefinding.FieldTraceID)
 	}
@@ -17993,6 +18030,9 @@ func (m *TraceFindingMutation) Fields() []string {
 	}
 	if m.node_id != nil {
 		fields = append(fields, tracefinding.FieldNodeID)
+	}
+	if m.match_hash != nil {
+		fields = append(fields, tracefinding.FieldMatchHash)
 	}
 	if m.detector != nil {
 		fields = append(fields, tracefinding.FieldDetector)
@@ -18031,6 +18071,8 @@ func (m *TraceFindingMutation) Field(name string) (ent.Value, bool) {
 		return m.EvidenceExcerpt()
 	case tracefinding.FieldNodeID:
 		return m.NodeID()
+	case tracefinding.FieldMatchHash:
+		return m.MatchHash()
 	case tracefinding.FieldDetector:
 		return m.Detector()
 	case tracefinding.FieldDetectorVersion:
@@ -18066,6 +18108,8 @@ func (m *TraceFindingMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldEvidenceExcerpt(ctx)
 	case tracefinding.FieldNodeID:
 		return m.OldNodeID(ctx)
+	case tracefinding.FieldMatchHash:
+		return m.OldMatchHash(ctx)
 	case tracefinding.FieldDetector:
 		return m.OldDetector(ctx)
 	case tracefinding.FieldDetectorVersion:
@@ -18150,6 +18194,13 @@ func (m *TraceFindingMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetNodeID(v)
+		return nil
+	case tracefinding.FieldMatchHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMatchHash(v)
 		return nil
 	case tracefinding.FieldDetector:
 		v, ok := value.(string)
@@ -18265,6 +18316,9 @@ func (m *TraceFindingMutation) ResetField(name string) error {
 		return nil
 	case tracefinding.FieldNodeID:
 		m.ResetNodeID()
+		return nil
+	case tracefinding.FieldMatchHash:
+		m.ResetMatchHash()
 		return nil
 	case tracefinding.FieldDetector:
 		m.ResetDetector()

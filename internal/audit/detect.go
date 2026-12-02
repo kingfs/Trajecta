@@ -2,6 +2,8 @@ package audit
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 
 	"github.com/kingfs/Trajecta/pkg/detect"
 	detectsecretmask "github.com/kingfs/Trajecta/pkg/detect/secretmask"
@@ -24,6 +26,10 @@ type Detection struct {
 	Start      int     `json:"start"`
 	End        int     `json:"end"`
 	Confidence float64 `json:"confidence"`
+	// MatchHash is a truncated SHA-256 of the matched bytes. Like the value
+	// itself, it is never used to reconstruct the secret; it only lets the read
+	// side group the same value found at several paths.
+	MatchHash string `json:"match_hash,omitempty"`
 }
 
 // engineResolver returns the detection engine scoped to one XIR point. The
@@ -72,7 +78,7 @@ func detectObservation(ctx context.Context, observation *audit.Observation, reso
 					continue
 				}
 			}
-			out = append(out, Detection{
+			detection := Detection{
 				Section:    node.Section,
 				Path:       node.Path,
 				Point:      string(point),
@@ -80,7 +86,12 @@ func detectObservation(ctx context.Context, observation *audit.Observation, reso
 				Start:      match.Start,
 				End:        match.End,
 				Confidence: match.Confidence,
-			})
+			}
+			if match.Start >= 0 && match.End <= len(node.Text) && match.End > match.Start {
+				sum := sha256.Sum256([]byte(node.Text[match.Start:match.End]))
+				detection.MatchHash = hex.EncodeToString(sum[:])[:16]
+			}
+			out = append(out, detection)
 		}
 	}
 	return out, nil

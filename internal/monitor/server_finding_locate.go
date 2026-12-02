@@ -1,9 +1,12 @@
 package monitor
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/kingfs/Trajecta/internal/analyzer"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -30,6 +33,18 @@ type findingLocateResponse struct {
 }
 
 func handleTraceFindingLocate(w http.ResponseWriter, r *http.Request, st *store.Store, entry store.LogEntry, findingID string) {
+	// XIR detections are advisory and not persisted. They still carry a stable
+	// synthetic id, so resolve that id from the current parse instead of
+	// reporting a false "not found" when the reader clicks one.
+	if strings.HasPrefix(findingID, "xir:") {
+		payload, ok := locateXIRFinding(r.Context(), st, entry, findingID)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "finding not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, payload)
+		return
+	}
 	findings, err := st.ListFindings(entry.ID, store.FindingFilter{})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "query findings: " + err.Error()})
@@ -76,4 +91,47 @@ func handleTraceFindingLocate(w http.ResponseWriter, r *http.Request, st *store.
 		payload.Anchor = payload.NodeID
 	}
 	writeJSON(w, http.StatusOK, payload)
+}
+
+// locateXIRFinding resolves the synthetic id of an advisory XIR detection
+// (`xir:<rule>:<start>:<path>`) to the node path and conversation anchor. The
+// detection deliberately has no value, so the response carries the location
+// only; the reader still lands on the right step.
+func locateXIRFinding(ctx context.Context, st *store.Store, entry store.LogEntry, findingID string) (findingLocateResponse, bool) {
+	parts := strings.SplitN(strings.TrimPrefix(findingID, "xir:"), ":", 3)
+	if len(parts) != 3 {
+		return findingLocateResponse{}, false
+	}
+	start, err := strconv.Atoi(parts[1])
+	if err != nil || parts[1] == "" {
+		return findingLocateResponse{}, false
+	}
+	path := parts[2]
+	if path == "" {
+		return findingLocateResponse{}, false
+	}
+	observation, err := reparseTraceWithConfiguredEngine(ctx, st, entry.ID)
+	if err != nil {
+		return findingLocateResponse{}, false
+	}
+	anchor := path
+	anchors := conversationAnchors(observation)
+	for _, node := range observe.TraceNodes(observation) {
+		if node.Path != path {
+			continue
+		}
+		if resolved := anchors[node.ID]; resolved != "" {
+			anchor = resolved
+		}
+		break
+	}
+	return findingLocateResponse{
+		ID:        entry.ID,
+		FindingID: findingID,
+		Anchor:    anchor,
+		NodeID:    path,
+		NodePath:  path,
+		Start:     start,
+		End:       start,
+	}, true
 }

@@ -24,6 +24,7 @@ import {
   throughput as stepThroughput,
 } from "../lib/sessionSteps";
 import { locateFindingInConversation } from "../lib/findingLocate";
+import { groupFindings } from "../lib/findingGroups";
 import { locateMaskInConversation } from "../lib/maskLocate";
 import { locateResourceConversation } from "../lib/resourceLocate";
 import { harnessBadgeLabel, harnessTagLabel, harnessTooltip, visibleHarnessTags } from "../lib/harness";
@@ -153,7 +154,13 @@ export function TraceDetailPage() {
   // badge is the same total as the list row's audit tag. Falling back to the
   // findings count keeps the badge working against a server that predates the
   // detail `audit` field.
-  const auditCount = Number(detail.data?.audit?.total || 0) || findingsCount;
+  // The findings list is grouped into issues, so its live length is the number
+  // of cards the reader sees; fall back to the detail summary on an older
+  // server that does not return the list yet.
+  const auditCount =
+    Number(findings.data?.items?.length ?? findings.data?.total ?? 0) ||
+    Number(detail.data?.audit?.total || 0) ||
+    findingsCount;
   // The list endpoint is the live count: it refreshes after a reparse, while
   // the detail payload is only re-read on navigation. It falls back to the
   // detail field for a server that predates the list.
@@ -1283,8 +1290,13 @@ function AuditPanel({ findings, observation, onLocateFinding, InlineTag, CodeBlo
     return <EmptyState title={t("audit.loadingFindings")} detail={t("traceDetail.loadingFindingsDetail")} />;
   }
   const items = Array.isArray(findings.data?.items) ? findings.data.items : Array.isArray(findings.data) ? findings.data : [];
+  const groups = groupFindings(items);
   const nodes = Array.isArray(observation?.nodes) ? observation.nodes : [];
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
+  const labelFor = (location) => {
+    const node = location?.node_id ? nodesById.get(location.node_id) : null;
+    return node ? describeConversationNode(node, t) : formatEvidenceTarget(location?.node_path || location?.node_id || "");
+  };
   const locate = async (finding) => {
     if (locatingID || !onLocateFinding) {
       return;
@@ -1306,43 +1318,63 @@ function AuditPanel({ findings, observation, onLocateFinding, InlineTag, CodeBlo
       </div>
       {items.length ? (
         <div className="finding-list">
-          {items.map((finding) => {
-            const anchor = String(finding.node_id || finding.evidence_path || "").trim();
-            const node = finding.node_id ? nodesById.get(finding.node_id) : null;
-            const place = node ? describeConversationNode(node, t) : formatEvidenceTarget(finding.evidence_path || finding.node_id);
+          {groups.map((group) => {
+            const locations = Array.isArray(group.locations) ? group.locations : [];
+            const single = locations.length <= 1;
+            const only = locations[0] || null;
             return (
-              <article key={finding.id} className="finding-card">
+              <article key={group.key || group.id} className="finding-card">
                 <div className="finding-card-head">
                   <div>
-                    <strong>{finding.title || finding.category}</strong>
-                    <span>{finding.description || finding.category}</span>
+                    <strong>{group.title || group.category}</strong>
+                    <span>{group.description || group.category}</span>
                   </div>
                   <div className="trace-tag-group">
-                    <InlineTag tone={finding.severity === "high" || finding.severity === "critical" ? "danger" : "gold"}>{finding.severity}</InlineTag>
-                    <InlineTag>{finding.category}</InlineTag>
+                    <InlineTag tone={group.severity === "high" || group.severity === "critical" ? "danger" : "gold"}>{group.severity}</InlineTag>
+                    <InlineTag>{group.category}</InlineTag>
                   </div>
                 </div>
                 <div className="finding-card-where">
-                  {anchor ? (
+                  {single && only ? (
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={locatingID === finding.id}
-                      aria-busy={locatingID === finding.id ? "true" : "false"}
-                      onClick={() => locate(finding)}
-                      title={`${t("audit.locateHint")} · ${finding.evidence_path || finding.node_id || ""}`}
+                      disabled={locatingID === only.finding_id}
+                      aria-busy={locatingID === only.finding_id ? "true" : "false"}
+                      onClick={() => locate(only.finding)}
+                      title={`${t("audit.locateHint")} · ${only.node_path || only.node_id || ""}`}
                     >
                       {t("audit.locate")}
-                      <span className="finding-card-where-label mono">{place || finding.node_id}</span>
+                      <span className="finding-card-where-label mono">{labelFor(only) || group.node_id}</span>
                     </Button>
+                  ) : locations.length > 1 ? (
+                    <div className="finding-location-list">
+                      <span className="finding-card-where-label">
+                        {t("audit.occurrences", { count: locations.length })}
+                      </span>
+                      {locations.map((location) => (
+                        <Button
+                          key={location.finding_id || location.node_path}
+                          variant="ghost"
+                          size="sm"
+                          disabled={locatingID === location.finding_id}
+                          aria-busy={locatingID === location.finding_id ? "true" : "false"}
+                          onClick={() => locate(location.finding)}
+                          title={`${t("audit.locateHint")} · ${location.node_path || location.node_id || ""}`}
+                        >
+                          {t("audit.locate")}
+                          <span className="finding-card-where-label mono">{labelFor(location)}</span>
+                        </Button>
+                      ))}
+                    </div>
                   ) : (
                     <span className="trace-subline">{t("traceDetail.findingNoAnchor")}</span>
                   )}
                   <span className="finding-card-where-meta">
-                    {`${finding.detector || "-"} ${finding.detector_version || ""}`.trim()} · {Number(finding.confidence || 0).toFixed(2)}
+                    {`${group.detector || "-"} ${group.detector_version || ""}`.trim()} · {Number(group.confidence || 0).toFixed(2)}
                   </span>
                 </div>
-                {finding.evidence_excerpt ? <CodeBlock value={finding.evidence_excerpt} /> : null}
+                {group.evidence_excerpt ? <CodeBlock value={group.evidence_excerpt} /> : null}
               </article>
             );
           })}

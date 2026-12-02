@@ -769,16 +769,20 @@ func init() {
 	tracefindingDescNodeID := tracefindingFields[9].Descriptor()
 	// tracefinding.DefaultNodeID holds the default value on creation for the node_id field.
 	tracefinding.DefaultNodeID = tracefindingDescNodeID.Default.(string)
+	// tracefindingDescMatchHash is the schema descriptor for match_hash field.
+	tracefindingDescMatchHash := tracefindingFields[10].Descriptor()
+	// tracefinding.DefaultMatchHash holds the default value on creation for the match_hash field.
+	tracefinding.DefaultMatchHash = tracefindingDescMatchHash.Default.(string)
 	// tracefindingDescDetector is the schema descriptor for detector field.
-	tracefindingDescDetector := tracefindingFields[10].Descriptor()
+	tracefindingDescDetector := tracefindingFields[11].Descriptor()
 	// tracefinding.DetectorValidator is a validator for the "detector" field. It is called by the builders before save.
 	tracefinding.DetectorValidator = tracefindingDescDetector.Validators[0].(func(string) error)
 	// tracefindingDescDetectorVersion is the schema descriptor for detector_version field.
-	tracefindingDescDetectorVersion := tracefindingFields[11].Descriptor()
+	tracefindingDescDetectorVersion := tracefindingFields[12].Descriptor()
 	// tracefinding.DetectorVersionValidator is a validator for the "detector_version" field. It is called by the builders before save.
 	tracefinding.DetectorVersionValidator = tracefindingDescDetectorVersion.Validators[0].(func(string) error)
 	// tracefindingDescCreatedAt is the schema descriptor for created_at field.
-	tracefindingDescCreatedAt := tracefindingFields[12].Descriptor()
+	tracefindingDescCreatedAt := tracefindingFields[13].Descriptor()
 	// tracefinding.DefaultCreatedAt holds the default value on creation for the created_at field.
 	tracefinding.DefaultCreatedAt = tracefindingDescCreatedAt.Default.(func() time.Time)
 	tracelogFields := schema.TraceLog{}.Fields()

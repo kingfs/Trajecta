@@ -352,7 +352,7 @@ func (s *Store) SaveFindings(traceID string, findings []observe.Finding) error {
 	}
 	// One statement per parameter-bounded chunk of findings instead of one per
 	// finding; a session reanalysis used to issue hundreds of inserts.
-	const findingColumns = 13
+	const findingColumns = 14
 	rowsPerStatement := storeSQLParamChunk / findingColumns
 	valueRow := "(" + placeholders(findingColumns) + ")"
 	for start := 0; start < len(unique); start += rowsPerStatement {
@@ -367,12 +367,12 @@ func (s *Store) SaveFindings(traceID string, findings []observe.Finding) error {
 			values = append(values, valueRow)
 			args = append(args, finding.TraceID, finding.ID, finding.Category, string(finding.Severity), finding.Confidence,
 				finding.Title, finding.Description, finding.EvidencePath, textPreview(finding.EvidenceExcerpt, 500),
-				finding.NodeID, finding.Detector, finding.DetectorVersion, finding.CreatedAt)
+				finding.NodeID, finding.MatchHash, finding.Detector, finding.DetectorVersion, finding.CreatedAt)
 		}
 		if _, err := s.execTx(tx, `
 			INSERT INTO trace_findings (
 				trace_id, finding_id, category, severity, confidence, title, description,
-				evidence_path, evidence_excerpt, node_id, detector, detector_version, created_at
+				evidence_path, evidence_excerpt, node_id, match_hash, detector, detector_version, created_at
 			) VALUES `+strings.Join(values, ", "), args...); err != nil {
 			return err
 		}
@@ -406,7 +406,7 @@ func (s *Store) ListFindings(traceID string, filter FindingFilter) ([]observe.Fi
 	}
 	query := `
 		SELECT finding_id, trace_id, category, severity, confidence, title, description,
-			evidence_path, evidence_excerpt, node_id, detector, detector_version, created_at
+			evidence_path, evidence_excerpt, node_id, match_hash, detector, detector_version, created_at
 		FROM trace_findings
 		WHERE trace_id = ?
 	`
@@ -446,7 +446,7 @@ func (s *Store) ListFindingsByTraceIDs(traceIDs []string) (map[string][]observe.
 	for _, chunk := range chunkStrings(dedupeNonEmptyStrings(traceIDs), storeSQLParamChunk) {
 		rows, err := s.db.Query(`
 			SELECT finding_id, trace_id, category, severity, confidence, title, description,
-				evidence_path, evidence_excerpt, node_id, detector, detector_version, created_at
+				evidence_path, evidence_excerpt, node_id, match_hash, detector, detector_version, created_at
 			FROM trace_findings
 			WHERE trace_id IN (`+placeholders(len(chunk))+`)
 			ORDER BY id ASC
@@ -477,7 +477,7 @@ func scanFindingRow(rows *sql.Rows) (observe.Finding, error) {
 	var severity string
 	var createdAt any
 	if err := rows.Scan(&finding.ID, &finding.TraceID, &finding.Category, &severity, &finding.Confidence, &finding.Title,
-		&finding.Description, &finding.EvidencePath, &finding.EvidenceExcerpt, &finding.NodeID,
+		&finding.Description, &finding.EvidencePath, &finding.EvidenceExcerpt, &finding.NodeID, &finding.MatchHash,
 		&finding.Detector, &finding.DetectorVersion, &createdAt); err != nil {
 		return observe.Finding{}, err
 	}
@@ -564,7 +564,7 @@ func (s *Store) ListAllFindingsPage(filter FindingFilter, limit, offset int) ([]
 
 	query := `
 		SELECT finding_id, trace_id, category, severity, confidence, title, description,
-			evidence_path, evidence_excerpt, node_id, detector, detector_version, created_at
+			evidence_path, evidence_excerpt, node_id, match_hash, detector, detector_version, created_at
 		FROM trace_findings` + where + `
 		ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
 	args := append(append([]any{}, filterArgs...), limit, offset)
@@ -584,7 +584,7 @@ func scanFindings(rows *sql.Rows) ([]observe.Finding, error) {
 		var severity string
 		var createdAt any
 		if err := rows.Scan(&finding.ID, &finding.TraceID, &finding.Category, &severity, &finding.Confidence, &finding.Title,
-			&finding.Description, &finding.EvidencePath, &finding.EvidenceExcerpt, &finding.NodeID,
+			&finding.Description, &finding.EvidencePath, &finding.EvidenceExcerpt, &finding.NodeID, &finding.MatchHash,
 			&finding.Detector, &finding.DetectorVersion, &createdAt); err != nil {
 			return nil, err
 		}

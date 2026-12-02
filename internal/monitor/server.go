@@ -411,6 +411,25 @@ type findingView struct {
 	// XIR/detect item surfaced on the same read path.
 	Source    string    `json:"source,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	// MatchHash is a truncated SHA-256 of the exact matched bytes. It is the
+	// grouping key across nodes and across the analyzer/XIR planes; the value
+	// itself is never part of this view.
+	MatchHash string `json:"match_hash,omitempty"`
+	// OccurrenceCount and Locations present one issue with every place it was
+	// proven. Locations always carries the full list, with one entry for a
+	// single-occurrence finding.
+	OccurrenceCount int                   `json:"occurrence_count,omitempty"`
+	Locations       []findingLocationView `json:"locations,omitempty"`
+}
+
+// findingLocationView is one place a grouped finding was proven. The
+// finding_id is enough for the existing locate read; node_path is the
+// human-readable fallback when the node id is not in the current parse.
+type findingLocationView struct {
+	FindingID string `json:"finding_id"`
+	NodeID    string `json:"node_id,omitempty"`
+	NodePath  string `json:"node_path,omitempty"`
+	Source    string `json:"source,omitempty"`
 }
 
 type observationSummaryView struct {
@@ -2222,6 +2241,7 @@ func handleTraceFindings(w http.ResponseWriter, r *http.Request, st *store.Store
 		items = append(items, findingViewFromObservation(finding))
 	}
 	items = append(items, xirFindings(entry, items, filter, det, suppressed)...)
+	items = groupFindingViews(items)
 	writeJSON(w, http.StatusOK, findingListResponse{
 		ID:       entry.ID,
 		Items:    items,
@@ -2505,6 +2525,7 @@ func findingViewFromObservation(finding observe.Finding) findingView {
 		EvidencePath:    finding.EvidencePath,
 		EvidenceExcerpt: finding.EvidenceExcerpt,
 		NodeID:          finding.NodeID,
+		MatchHash:       finding.MatchHash,
 		Detector:        finding.Detector,
 		DetectorVersion: finding.DetectorVersion,
 		Source:          "analyzer",
@@ -2561,7 +2582,9 @@ func xirDetectionFinding(traceID string, when time.Time, detection auditpkg.Dete
 		when = time.Now().UTC()
 	}
 	return findingView{
-		ID:              "xir:" + detection.Rule + ":" + detection.Path + ":" + strconv.Itoa(detection.Start),
+		// Path last: a JSON path can itself contain a colon (a member name
+		// such as "X-Trace: id"), so the rule and start must come first.
+		ID:              "xir:" + detection.Rule + ":" + strconv.Itoa(detection.Start) + ":" + detection.Path,
 		TraceID:         traceID,
 		Category:        "secret_leak",
 		Severity:        severity,
@@ -2570,11 +2593,125 @@ func xirDetectionFinding(traceID string, when time.Time, detection auditpkg.Dete
 		Description:     "Advisory XIR detection; the matched value is not included.",
 		EvidencePath:    detection.Path,
 		NodeID:          detection.Path,
+		MatchHash:       detection.MatchHash,
 		Detector:        "pkg/detect/secretmask",
 		DetectorVersion: "xir",
 		Source:          "xir",
 		CreatedAt:       when,
 	}
+}
+
+// findingRule strips the detector-specific title prefix so the analyzer and
+// XIR planes, which name the same rule differently, share a grouping key.
+func findingRule(title string) string {
+	if strings.HasPrefix(title, "Personal data: ") {
+		rule := strings.TrimSpace(strings.TrimPrefix(title, "Personal data: "))
+		// The analyzer names the kind (`chinese_id`, `mobile`); the XIR
+		// rule is the full `pii.*` name. Normalize so the two planes share
+		// a key.
+		if rule == "mobile" {
+			return "pii.cn_mobile"
+		}
+		if !strings.HasPrefix(rule, "pii.") {
+			return "pii." + rule
+		}
+		return rule
+	}
+	for _, prefix := range []string{"Credential: ", "Sensitive data: "} {
+		if strings.HasPrefix(title, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(title, prefix))
+		}
+	}
+	return strings.TrimSpace(title)
+}
+
+// findingGroupCategory lets an advisory XIR secret_leak share a group with the
+// analyzer finding that names the same rule. The category stays a display
+// detail on the representative; only the key needs to agree.
+func findingGroupCategory(item findingView) string {
+	if item.Category != "secret_leak" {
+		return item.Category
+	}
+	if strings.HasPrefix(findingRule(item.Title), "pii.") {
+		return "pii_leak"
+	}
+	return "credential_leak"
+}
+
+// normalizeFindingPath maps the two path vocabularies onto one occurrence key:
+// the analyzer names a Responses input item $.input[N], while the XIR audit
+// projection names the same item $.messages[N].parts[0].
+func normalizeFindingPath(path string) string {
+	if i := strings.Index(path, "#path#"); i >= 0 {
+		path = path[i+len("#path#"):]
+	}
+	const prefix = "$.messages["
+	const suffix = "].parts[0]"
+	if strings.HasPrefix(path, prefix) && strings.HasSuffix(path, suffix) {
+		index := strings.TrimSuffix(strings.TrimPrefix(path, prefix), suffix)
+		if _, err := strconv.Atoi(index); err == nil {
+			return "$.input[" + index + "]"
+		}
+	}
+	return path
+}
+
+func findingGroupKey(item findingView) string {
+	rule := findingRule(item.Title)
+	if hash := strings.TrimSpace(item.MatchHash); hash != "" {
+		return findingGroupCategory(item) + "\x00" + rule + "\x00" + hash
+	}
+	// Rows written before match_hash existed: group identical analyzer
+	// excerpts, and XIR detections by their normalized path. Different values
+	// with the same title therefore stay apart.
+	if item.Source == "xir" {
+		return findingGroupCategory(item) + "\x00" + rule + "\x00" + normalizeFindingPath(item.EvidencePath)
+	}
+	return findingGroupCategory(item) + "\x00" + rule + "\x00" + normalizeFindingPath(item.EvidencePath) + "\x00" + item.EvidenceExcerpt
+}
+
+// groupFindingViews folds one issue with N occurrences into one view. The
+// representative is the analyzer item when one exists (it carries a stable
+// database id and a redacted excerpt); every item keeps its own location so the
+// reader can still jump to each proof.
+func groupFindingViews(items []findingView) []findingView {
+	order := make([]string, 0, len(items))
+	groups := make(map[string]*findingView, len(items))
+	locations := make(map[string][]findingLocationView, len(items))
+	for _, item := range items {
+		key := findingGroupKey(item)
+		group, ok := groups[key]
+		if !ok {
+			representative := item
+			representative.OccurrenceCount = 0
+			representative.Locations = nil
+			groups[key] = &representative
+			group = &representative
+			order = append(order, key)
+		} else if group.Source != "analyzer" && item.Source == "analyzer" {
+			representative := item
+			representative.OccurrenceCount = 0
+			representative.Locations = nil
+			*group = representative
+		}
+		if group.MatchHash == "" && item.MatchHash != "" {
+			group.MatchHash = item.MatchHash
+		}
+		locations[key] = append(locations[key], findingLocationView{
+			FindingID: item.ID,
+			NodeID:    item.NodeID,
+			NodePath:  item.EvidencePath,
+			Source:    item.Source,
+		})
+	}
+	out := make([]findingView, 0, len(order))
+	for _, key := range order {
+		group := groups[key]
+		group.Locations = locations[key]
+		group.OccurrenceCount = len(group.Locations)
+		out = append(out, *group)
+	}
+	return out
 }
 
 func overviewResponseFromStore(window string, dashboard store.OverviewDashboard) overviewResponse {

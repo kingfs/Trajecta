@@ -330,6 +330,15 @@ CLI 入口（`internal/cli/analyze.go`）：`analyze reparse`、`analyze scan`�
 
 `GET /api/traces/<id>/findings` 先返回持久化的 analyzer findings，再按需解析 cassette 的 XIR audit 投影，把 `pkg/detect` 的 advisory detections 合并进同一列表。XIR 项标记 `source: "xir"`、`category: "secret_leak"`，只包含规则/路径/区间/置信度，不返回匹配到的明文值；同一路径与规则的重复项会被跳过。
 
+### 同一值的多个出现位置
+
+analyzer 的 finding 是“每个节点、每个规则一条”，因为每条都要有自己的 evidence path 才能定位；同一个值在请求历史、工具调用、工具结果里重复出现时，会产生多条标题、描述、redacted 摘要都相同、只有 `node_id`/`evidence_path` 不同的 finding。审计读因此做两层归并：
+
+- `observe.Finding.MatchHash` 与 `audit.Detection.MatchHash` 是匹配字节段的截断 SHA-256（16 位十六进制），只用于分组，不存明文、不返回明文。`credential`/`pii` 检测器在生成 finding 时写入；XIR detection 在投影时写入。
+- `GET /api/traces/<id>/findings` 返回按 `(category, rule, match_hash)` 归并后的列表：代表项优先取 analyzer（有稳定数据库 id 与 redacted excerpt），`locations[]` 列出每个出现位置的 `finding_id`、`node_id`、`node_path`、`source`，`occurrence_count` 是出现次数。旧数据没有 `match_hash` 时回退到“归一化路径 + redacted excerpt”（analyzer）或“归一化路径”（XIR）；`$.messages[N].parts[0]` 与 `$.input[N]` 被视为同一位置。
+- XIR 的合成 id（`xir:<rule>:<path>:<start>`）不落库，`/findings/{id}/locate` 对 `xir:` 前缀单独解析当前 cassette，返回该路径的 `node_path` 与会话 `anchor`（XIR 项没有匹配明文，因此不返回高亮值）。
+- 遮蔽审计的 `GET /api/secret-masks` 增加 `value_hash`（original 的截断 SHA-256）；前端按 `value_hash` 把同一 original 的多条替换记录合成一张卡，偏移列表保留每个出现位置。定位仍调用原有的 mask locate，一次返回所有 anchor。
+
 
 ## 观测解析引擎选择（2026-11-16）
 

@@ -33,6 +33,8 @@ const (
 	FieldEvidenceExcerpt = "evidence_excerpt"
 	// FieldNodeID holds the string denoting the node_id field in the database.
 	FieldNodeID = "node_id"
+	// FieldMatchHash holds the string denoting the match_hash field in the database.
+	FieldMatchHash = "match_hash"
 	// FieldDetector holds the string denoting the detector field in the database.
 	FieldDetector = "detector"
 	// FieldDetectorVersion holds the string denoting the detector_version field in the database.
@@ -56,6 +58,7 @@ var Columns = []string{
 	FieldEvidencePath,
 	FieldEvidenceExcerpt,
 	FieldNodeID,
+	FieldMatchHash,
 	FieldDetector,
 	FieldDetectorVersion,
 	FieldCreatedAt,
@@ -92,6 +95,8 @@ var (
 	DefaultEvidenceExcerpt string
 	// DefaultNodeID holds the default value on creation for the "node_id" field.
 	DefaultNodeID string
+	// DefaultMatchHash holds the default value on creation for the "match_hash" field.
+	DefaultMatchHash string
 	// DetectorValidator is a validator for the "detector" field. It is called by the builders before save.
 	DetectorValidator func(string) error
 	// DetectorVersionValidator is a validator for the "detector_version" field. It is called by the builders before save.
@@ -156,6 +161,11 @@ func ByEvidenceExcerpt(opts ...sql.OrderTermOption) OrderOption {
 // ByNodeID orders the results by the node_id field.
 func ByNodeID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldNodeID, opts...).ToFunc()
+}
+
+// ByMatchHash orders the results by the match_hash field.
+func ByMatchHash(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMatchHash, opts...).ToFunc()
 }
 
 // ByDetector orders the results by the detector field.

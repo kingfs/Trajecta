@@ -471,6 +471,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			tracefinding.FieldEvidencePath:    {Type: field.TypeString, Column: tracefinding.FieldEvidencePath},
 			tracefinding.FieldEvidenceExcerpt: {Type: field.TypeString, Column: tracefinding.FieldEvidenceExcerpt},
 			tracefinding.FieldNodeID:          {Type: field.TypeString, Column: tracefinding.FieldNodeID},
+			tracefinding.FieldMatchHash:       {Type: field.TypeString, Column: tracefinding.FieldMatchHash},
 			tracefinding.FieldDetector:        {Type: field.TypeString, Column: tracefinding.FieldDetector},
 			tracefinding.FieldDetectorVersion: {Type: field.TypeString, Column: tracefinding.FieldDetectorVersion},
 			tracefinding.FieldCreatedAt:       {Type: field.TypeTime, Column: tracefinding.FieldCreatedAt},
@@ -2466,6 +2467,11 @@ func (f *TraceFindingFilter) WhereEvidenceExcerpt(p entql.StringP) {
 // WhereNodeID applies the entql string predicate on the node_id field.
 func (f *TraceFindingFilter) WhereNodeID(p entql.StringP) {
 	f.Where(p.Field(tracefinding.FieldNodeID))
+}
+
+// WhereMatchHash applies the entql string predicate on the match_hash field.
+func (f *TraceFindingFilter) WhereMatchHash(p entql.StringP) {
+	f.Where(p.Field(tracefinding.FieldMatchHash))
 }
 
 // WhereDetector applies the entql string predicate on the detector field.

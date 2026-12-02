@@ -661,6 +661,7 @@ var (
 		{Name: "evidence_path", Type: field.TypeString, Default: ""},
 		{Name: "evidence_excerpt", Type: field.TypeString, Default: ""},
 		{Name: "node_id", Type: field.TypeString, Default: ""},
+		{Name: "match_hash", Type: field.TypeString, Default: ""},
 		{Name: "detector", Type: field.TypeString},
 		{Name: "detector_version", Type: field.TypeString},
 		{Name: "created_at", Type: field.TypeTime},
@@ -684,12 +685,12 @@ var (
 			{
 				Name:    "tracefinding_severity_created_at_id",
 				Unique:  false,
-				Columns: []*schema.Column{TraceFindingsColumns[4], TraceFindingsColumns[13], TraceFindingsColumns[0]},
+				Columns: []*schema.Column{TraceFindingsColumns[4], TraceFindingsColumns[14], TraceFindingsColumns[0]},
 			},
 			{
 				Name:    "tracefinding_created_at_id",
 				Unique:  false,
-				Columns: []*schema.Column{TraceFindingsColumns[13], TraceFindingsColumns[0]},
+				Columns: []*schema.Column{TraceFindingsColumns[14], TraceFindingsColumns[0]},
 			},
 		},
 	}

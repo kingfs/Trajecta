@@ -8,6 +8,8 @@
 package monitor
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"strings"
 	"time"
@@ -24,20 +26,24 @@ import (
 // which is the only stable ordering the replacements of one trace have: the
 // table's own ORDER BY is by detection time and then by a random uuid.
 type credentialMaskAuditView struct {
-	ID          string    `json:"id"`
-	TraceID     string    `json:"trace_id"`
-	EventIndex  int       `json:"event_index"`
-	Rule        string    `json:"rule"`
-	Vendor      string    `json:"vendor"`
-	Kind        string    `json:"kind"`
-	Confidence  string    `json:"confidence"`
-	Score       int       `json:"score"`
-	Reasons     string    `json:"reasons"`
-	Start       int       `json:"start"`
-	End         int       `json:"end"`
-	ValueLength int       `json:"value_length"`
-	Original    string    `json:"original"`
-	StandIn     string    `json:"stand_in"`
+	ID          string `json:"id"`
+	TraceID     string `json:"trace_id"`
+	EventIndex  int    `json:"event_index"`
+	Rule        string `json:"rule"`
+	Vendor      string `json:"vendor"`
+	Kind        string `json:"kind"`
+	Confidence  string `json:"confidence"`
+	Score       int    `json:"score"`
+	Reasons     string `json:"reasons"`
+	Start       int    `json:"start"`
+	End         int    `json:"end"`
+	ValueLength int    `json:"value_length"`
+	Original    string `json:"original"`
+	StandIn     string `json:"stand_in"`
+	// ValueHash fingerprints the original value so the audit list can group
+	// the same credential replaced at several offsets without repeating the
+	// plaintext in a new field.
+	ValueHash   string    `json:"value_hash,omitempty"`
 	StorageMode string    `json:"storage_mode"`
 	DetectedAt  time.Time `json:"detected_at"`
 }
@@ -68,9 +74,18 @@ func credentialMaskAuditViewOf(item store.CredentialMaskAudit) credentialMaskAud
 		ValueLength: item.ValueLength,
 		Original:    item.Original,
 		StandIn:     item.StandIn,
+		ValueHash:   maskValueHash(item.Original),
 		StorageMode: item.StorageMode,
 		DetectedAt:  item.DetectedAt,
 	}
+}
+
+func maskValueHash(value string) string {
+	if value == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])[:16]
 }
 
 // credentialMaskAuditListAPIHandler serves GET /api/secret-masks.

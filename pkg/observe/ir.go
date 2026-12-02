@@ -222,16 +222,22 @@ type ObservationSafety struct {
 }
 
 type Finding struct {
-	ID              string         `json:"id"`
-	TraceID         string         `json:"trace_id,omitempty"`
-	Category        string         `json:"category"`
-	Severity        Severity       `json:"severity"`
-	Confidence      float64        `json:"confidence"`
-	Title           string         `json:"title"`
-	Description     string         `json:"description,omitempty"`
-	EvidencePath    string         `json:"evidence_path"`
-	EvidenceExcerpt string         `json:"evidence_excerpt,omitempty"`
-	NodeID          string         `json:"node_id,omitempty"`
+	ID              string   `json:"id"`
+	TraceID         string   `json:"trace_id,omitempty"`
+	Category        string   `json:"category"`
+	Severity        Severity `json:"severity"`
+	Confidence      float64  `json:"confidence"`
+	Title           string   `json:"title"`
+	Description     string   `json:"description,omitempty"`
+	EvidencePath    string   `json:"evidence_path"`
+	EvidenceExcerpt string   `json:"evidence_excerpt,omitempty"`
+	NodeID          string   `json:"node_id,omitempty"`
+	// MatchHash is a truncated SHA-256 of the exact bytes that proved the
+	// finding. It lets the audit read group the same value found in several
+	// nodes without ever storing or returning the value itself. It is empty for
+	// whole-node judgements (a tool error, a safety block) that have no single
+	// matched span.
+	MatchHash       string         `json:"match_hash,omitempty"`
 	Detector        string         `json:"detector"`
 	DetectorVersion string         `json:"detector_version"`
 	Metadata        map[string]any `json:"metadata,omitempty"`

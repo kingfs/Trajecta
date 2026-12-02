@@ -3,7 +3,7 @@ import { Crosshair } from "lucide-react";
 import { Card } from "../ui/card";
 import { EmptyState } from "../common/EmptyState";
 import { useJSON } from "../../hooks/useJSON";
-import { credentialMaskItems, credentialMaskURLForEvent, credentialMaskURLForTrace, sortCredentialMasks } from "../../lib/credentialMasks";
+import { credentialMaskItems, credentialMaskURLForEvent, credentialMaskURLForTrace, groupCredentialMasks, sortCredentialMasks } from "../../lib/credentialMasks";
 
 /*
  * What stood in for a credential, on the two screens that ask.
@@ -34,7 +34,7 @@ function ruleMeta(mask) {
  * see at a glance that the stand-in preserved it - the property the proxy
  * depends on, since it forwards the upstream Content-Length verbatim.
  */
-function CredentialMaskRow({ mask, t, InlineTag, onLocate, locating = false }) {
+function CredentialMaskRow({ mask, occurrences = [], t, InlineTag, onLocate, locating = false }) {
   const original = String(mask?.original || "");
   const standIn = String(mask?.stand_in || "");
   const length = Number(mask?.value_length || original.length || standIn.length || 0);
@@ -78,6 +78,16 @@ function CredentialMaskRow({ mask, t, InlineTag, onLocate, locating = false }) {
       </div>
       <div className="finding-card-where-meta credential-mask-foot">
         {[mask?.storage_mode ? t("masks.storageMode", { mode: mask.storage_mode }) : "", mask?.detected_at ? String(mask.detected_at) : ""].filter(Boolean).join(" · ")}
+        {occurrences.length > 1 ? (
+          <div className="credential-mask-occurrences">
+            <span className="credential-mask-label">{t("masks.occurrences", { count: occurrences.length })}</span>
+            {occurrences.map((item) => (
+              <InlineTag key={`${item.rule || ""}-${item.start ?? 0}-${item.end ?? 0}`}>
+                {t("masks.offset", { start: item.start ?? 0, end: item.end ?? 0 })}
+              </InlineTag>
+            ))}
+          </div>
+        ) : null}
       </div>
     </article>
   );
@@ -108,15 +118,17 @@ export function CredentialMaskList({ masks, loading = false, error = "", t, Inli
     return <EmptyState title={t("masks.loading")} detail={t("masks.loadingDetail")} compact />;
   }
   const items = sortCredentialMasks(credentialMaskItems(masks));
+  const groups = groupCredentialMasks(items);
   if (!items.length) {
     return <EmptyState title={emptyTitle || t("masks.empty")} detail={emptyDetail || t("masks.emptyDetail")} compact />;
   }
   return (
     <div className="credential-mask-list">
-      {items.map((mask, index) => (
+      {groups.map((group) => (
         <CredentialMaskRow
-          key={mask?.id || `${mask?.rule || "mask"}-${mask?.event_index ?? index}`}
-          mask={mask}
+          key={group.key}
+          mask={group.representative}
+          occurrences={group.masks}
           t={t}
           InlineTag={InlineTag}
           onLocate={onLocate ? locate : null}
@@ -135,7 +147,8 @@ export function CredentialMaskList({ masks, loading = false, error = "", t, Inli
 export function CredentialMaskSection({ traceID, t, InlineTag, onLocate }) {
   const url = credentialMaskURLForTrace(traceID);
   const masks = useJSON(url, [traceID]);
-  const count = credentialMaskItems(masks.data).length;
+  const groups = groupCredentialMasks(credentialMaskItems(masks.data));
+  const count = groups.reduce((total, group) => total + group.count, 0);
   return (
     <Card as="section" className="audit-panel credential-mask-panel">
       <div className="panel-head">

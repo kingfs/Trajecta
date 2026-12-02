@@ -37,6 +37,8 @@ type TraceFinding struct {
 	EvidenceExcerpt string `json:"evidence_excerpt,omitempty"`
 	// NodeID holds the value of the "node_id" field.
 	NodeID string `json:"node_id,omitempty"`
+	// MatchHash holds the value of the "match_hash" field.
+	MatchHash string `json:"match_hash,omitempty"`
 	// Detector holds the value of the "detector" field.
 	Detector string `json:"detector,omitempty"`
 	// DetectorVersion holds the value of the "detector_version" field.
@@ -55,7 +57,7 @@ func (*TraceFinding) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullFloat64)
 		case tracefinding.FieldID:
 			values[i] = new(sql.NullInt64)
-		case tracefinding.FieldTraceID, tracefinding.FieldFindingID, tracefinding.FieldCategory, tracefinding.FieldSeverity, tracefinding.FieldTitle, tracefinding.FieldDescription, tracefinding.FieldEvidencePath, tracefinding.FieldEvidenceExcerpt, tracefinding.FieldNodeID, tracefinding.FieldDetector, tracefinding.FieldDetectorVersion:
+		case tracefinding.FieldTraceID, tracefinding.FieldFindingID, tracefinding.FieldCategory, tracefinding.FieldSeverity, tracefinding.FieldTitle, tracefinding.FieldDescription, tracefinding.FieldEvidencePath, tracefinding.FieldEvidenceExcerpt, tracefinding.FieldNodeID, tracefinding.FieldMatchHash, tracefinding.FieldDetector, tracefinding.FieldDetectorVersion:
 			values[i] = new(sql.NullString)
 		case tracefinding.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
@@ -140,6 +142,12 @@ func (_m *TraceFinding) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.NodeID = value.String
 			}
+		case tracefinding.FieldMatchHash:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field match_hash", values[i])
+			} else if value.Valid {
+				_m.MatchHash = value.String
+			}
 		case tracefinding.FieldDetector:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field detector", values[i])
@@ -223,6 +231,9 @@ func (_m *TraceFinding) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("node_id=")
 	builder.WriteString(_m.NodeID)
+	builder.WriteString(", ")
+	builder.WriteString("match_hash=")
+	builder.WriteString(_m.MatchHash)
 	builder.WriteString(", ")
 	builder.WriteString("detector=")
 	builder.WriteString(_m.Detector)

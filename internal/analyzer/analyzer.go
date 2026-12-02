@@ -3,6 +3,7 @@ package analyzer
 import (
 	"context"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -254,9 +255,11 @@ func (d CredentialDetector) Detect(ctx context.Context, obs observe.TraceObserva
 				case match.Reasons&secretmask.ReasonContext != 0:
 					evidence = "A value matching " + rule.Name + " appears next to matching vocabulary in this trace."
 				}
-				findings = append(findings, finding(obs.TraceID, "credential_leak", observe.SeverityHigh, 0.9,
+				f := finding(obs.TraceID, "credential_leak", observe.SeverityHigh, 0.9,
 					"Credential: "+rule.Name, evidence,
-					node, excerptRedacted(text, match.Start, match.End), d.Name(), d.Version()))
+					node, excerptRedacted(text, match.Start, match.End), d.Name(), d.Version())
+				f.MatchHash = matchHash(text, match.Start, match.End)
+				findings = append(findings, f)
 			}
 		}
 	}
@@ -464,6 +467,17 @@ func excerpt(text string) string {
 		return text
 	}
 	return text[:excerptLimit]
+}
+
+// matchHash fingerprints the exact matched bytes so the audit read can group
+// the same value found in several nodes. Only the hash travels; the value stays
+// in the cassette and in the redacted excerpt.
+func matchHash(text string, start, end int) string {
+	if start < 0 || end > len(text) || start >= end {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(text[start:end]))
+	return hex.EncodeToString(sum[:])[:16]
 }
 
 func firstNonEmpty(values ...string) string {
