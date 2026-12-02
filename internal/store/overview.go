@@ -692,7 +692,7 @@ func (s *Store) overviewHighRiskFindings(limit int) ([]observe.Finding, error) {
 	}
 	const why = `
 		SELECT finding_id, trace_id, category, severity, confidence, title, description,
-			evidence_path, evidence_excerpt, node_id, detector, detector_version, created_at
+			evidence_path, evidence_excerpt, node_id, match_hash, detector, detector_version, created_at
 		FROM trace_findings
 		WHERE severity = ?
 		ORDER BY created_at DESC, id DESC

@@ -177,6 +177,20 @@ func (_u *TraceFindingUpdate) SetNillableNodeID(v *string) *TraceFindingUpdate {
 	return _u
 }
 
+// SetMatchHash sets the "match_hash" field.
+func (_u *TraceFindingUpdate) SetMatchHash(v string) *TraceFindingUpdate {
+	_u.mutation.SetMatchHash(v)
+	return _u
+}
+
+// SetNillableMatchHash sets the "match_hash" field if the given value is not nil.
+func (_u *TraceFindingUpdate) SetNillableMatchHash(v *string) *TraceFindingUpdate {
+	if v != nil {
+		_u.SetMatchHash(*v)
+	}
+	return _u
+}
+
 // SetDetector sets the "detector" field.
 func (_u *TraceFindingUpdate) SetDetector(v string) *TraceFindingUpdate {
 	_u.mutation.SetDetector(v)
@@ -336,6 +350,9 @@ func (_u *TraceFindingUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.NodeID(); ok {
 		_spec.SetField(tracefinding.FieldNodeID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.MatchHash(); ok {
+		_spec.SetField(tracefinding.FieldMatchHash, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Detector(); ok {
 		_spec.SetField(tracefinding.FieldDetector, field.TypeString, value)
@@ -513,6 +530,20 @@ func (_u *TraceFindingUpdateOne) SetNodeID(v string) *TraceFindingUpdateOne {
 func (_u *TraceFindingUpdateOne) SetNillableNodeID(v *string) *TraceFindingUpdateOne {
 	if v != nil {
 		_u.SetNodeID(*v)
+	}
+	return _u
+}
+
+// SetMatchHash sets the "match_hash" field.
+func (_u *TraceFindingUpdateOne) SetMatchHash(v string) *TraceFindingUpdateOne {
+	_u.mutation.SetMatchHash(v)
+	return _u
+}
+
+// SetNillableMatchHash sets the "match_hash" field if the given value is not nil.
+func (_u *TraceFindingUpdateOne) SetNillableMatchHash(v *string) *TraceFindingUpdateOne {
+	if v != nil {
+		_u.SetMatchHash(*v)
 	}
 	return _u
 }
@@ -706,6 +737,9 @@ func (_u *TraceFindingUpdateOne) sqlSave(ctx context.Context) (_node *TraceFindi
 	}
 	if value, ok := _u.mutation.NodeID(); ok {
 		_spec.SetField(tracefinding.FieldNodeID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.MatchHash(); ok {
+		_spec.SetField(tracefinding.FieldMatchHash, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Detector(); ok {
 		_spec.SetField(tracefinding.FieldDetector, field.TypeString, value)

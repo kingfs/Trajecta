@@ -130,6 +130,20 @@ func (_c *TraceFindingCreate) SetNillableNodeID(v *string) *TraceFindingCreate {
 	return _c
 }
 
+// SetMatchHash sets the "match_hash" field.
+func (_c *TraceFindingCreate) SetMatchHash(v string) *TraceFindingCreate {
+	_c.mutation.SetMatchHash(v)
+	return _c
+}
+
+// SetNillableMatchHash sets the "match_hash" field if the given value is not nil.
+func (_c *TraceFindingCreate) SetNillableMatchHash(v *string) *TraceFindingCreate {
+	if v != nil {
+		_c.SetMatchHash(*v)
+	}
+	return _c
+}
+
 // SetDetector sets the "detector" field.
 func (_c *TraceFindingCreate) SetDetector(v string) *TraceFindingCreate {
 	_c.mutation.SetDetector(v)
@@ -215,6 +229,10 @@ func (_c *TraceFindingCreate) defaults() {
 		v := tracefinding.DefaultNodeID
 		_c.mutation.SetNodeID(v)
 	}
+	if _, ok := _c.mutation.MatchHash(); !ok {
+		v := tracefinding.DefaultMatchHash
+		_c.mutation.SetMatchHash(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := tracefinding.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -272,6 +290,9 @@ func (_c *TraceFindingCreate) check() error {
 	}
 	if _, ok := _c.mutation.NodeID(); !ok {
 		return &ValidationError{Name: "node_id", err: errors.New(`dao: missing required field "TraceFinding.node_id"`)}
+	}
+	if _, ok := _c.mutation.MatchHash(); !ok {
+		return &ValidationError{Name: "match_hash", err: errors.New(`dao: missing required field "TraceFinding.match_hash"`)}
 	}
 	if _, ok := _c.mutation.Detector(); !ok {
 		return &ValidationError{Name: "detector", err: errors.New(`dao: missing required field "TraceFinding.detector"`)}
@@ -359,6 +380,10 @@ func (_c *TraceFindingCreate) createSpec() (*TraceFinding, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.NodeID(); ok {
 		_spec.SetField(tracefinding.FieldNodeID, field.TypeString, value)
 		_node.NodeID = value
+	}
+	if value, ok := _c.mutation.MatchHash(); ok {
+		_spec.SetField(tracefinding.FieldMatchHash, field.TypeString, value)
+		_node.MatchHash = value
 	}
 	if value, ok := _c.mutation.Detector(); ok {
 		_spec.SetField(tracefinding.FieldDetector, field.TypeString, value)
@@ -547,6 +572,18 @@ func (u *TraceFindingUpsert) SetNodeID(v string) *TraceFindingUpsert {
 // UpdateNodeID sets the "node_id" field to the value that was provided on create.
 func (u *TraceFindingUpsert) UpdateNodeID() *TraceFindingUpsert {
 	u.SetExcluded(tracefinding.FieldNodeID)
+	return u
+}
+
+// SetMatchHash sets the "match_hash" field.
+func (u *TraceFindingUpsert) SetMatchHash(v string) *TraceFindingUpsert {
+	u.Set(tracefinding.FieldMatchHash, v)
+	return u
+}
+
+// UpdateMatchHash sets the "match_hash" field to the value that was provided on create.
+func (u *TraceFindingUpsert) UpdateMatchHash() *TraceFindingUpsert {
+	u.SetExcluded(tracefinding.FieldMatchHash)
 	return u
 }
 
@@ -770,6 +807,20 @@ func (u *TraceFindingUpsertOne) SetNodeID(v string) *TraceFindingUpsertOne {
 func (u *TraceFindingUpsertOne) UpdateNodeID() *TraceFindingUpsertOne {
 	return u.Update(func(s *TraceFindingUpsert) {
 		s.UpdateNodeID()
+	})
+}
+
+// SetMatchHash sets the "match_hash" field.
+func (u *TraceFindingUpsertOne) SetMatchHash(v string) *TraceFindingUpsertOne {
+	return u.Update(func(s *TraceFindingUpsert) {
+		s.SetMatchHash(v)
+	})
+}
+
+// UpdateMatchHash sets the "match_hash" field to the value that was provided on create.
+func (u *TraceFindingUpsertOne) UpdateMatchHash() *TraceFindingUpsertOne {
+	return u.Update(func(s *TraceFindingUpsert) {
+		s.UpdateMatchHash()
 	})
 }
 
@@ -1163,6 +1214,20 @@ func (u *TraceFindingUpsertBulk) SetNodeID(v string) *TraceFindingUpsertBulk {
 func (u *TraceFindingUpsertBulk) UpdateNodeID() *TraceFindingUpsertBulk {
 	return u.Update(func(s *TraceFindingUpsert) {
 		s.UpdateNodeID()
+	})
+}
+
+// SetMatchHash sets the "match_hash" field.
+func (u *TraceFindingUpsertBulk) SetMatchHash(v string) *TraceFindingUpsertBulk {
+	return u.Update(func(s *TraceFindingUpsert) {
+		s.SetMatchHash(v)
+	})
+}
+
+// UpdateMatchHash sets the "match_hash" field to the value that was provided on create.
+func (u *TraceFindingUpsertBulk) UpdateMatchHash() *TraceFindingUpsertBulk {
+	return u.Update(func(s *TraceFindingUpsert) {
+		s.UpdateMatchHash()
 	})
 }
 

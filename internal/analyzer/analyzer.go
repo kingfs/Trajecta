@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -254,9 +255,11 @@ func (d CredentialDetector) Detect(ctx context.Context, obs observe.TraceObserva
 				case match.Reasons&secretmask.ReasonContext != 0:
 					evidence = "A value matching " + rule.Name + " appears next to matching vocabulary in this trace."
 				}
-				findings = append(findings, finding(obs.TraceID, "credential_leak", observe.SeverityHigh, 0.9,
+				f := finding(obs.TraceID, "credential_leak", observe.SeverityHigh, 0.9,
 					"Credential: "+rule.Name, evidence,
-					node, excerptRedacted(text, match.Start, match.End), d.Name(), d.Version()))
+					node, excerptRedacted(text, match.Start, match.End), d.Name(), d.Version())
+				f.Matched = matchedBytes(text, match.Start, match.End)
+				findings = append(findings, f)
 			}
 		}
 	}
@@ -424,7 +427,76 @@ func dedupeFindings(findings []observe.Finding) []observe.Finding {
 		seen[finding.ID] = struct{}{}
 		out = append(out, finding)
 	}
+	return collapseNestedFindings(out)
+}
+
+// collapseNestedFindings drops the finding of a container node when a
+// descendant node produced the same finding.
+//
+// The observation projection copies a message's first text part onto the
+// message node itself (xirobserve's firstTextNodeText), so a detector walking
+// every node scans those bytes twice: once on `$.messages[0]` and once on
+// `$.messages[0].content`. Both findings prove the same bytes; only the path
+// differs. That is one occurrence recorded at two levels of the tree, not two
+// occurrences, so the descendant - the precise location - is the one kept.
+// Findings with no matched span (a tool error, a safety block) carry no match
+// and are never collapsed.
+func collapseNestedFindings(findings []observe.Finding) []observe.Finding {
+	if len(findings) < 2 {
+		return findings
+	}
+	paths := make([]string, len(findings))
+	for i, finding := range findings {
+		paths[i] = findingNodePath(finding.EvidencePath)
+	}
+	out := make([]observe.Finding, 0, len(findings))
+	for i, finding := range findings {
+		if len(finding.Matched) > 0 && paths[i] != "" && hasNestedTwin(findings, paths, i) {
+			continue
+		}
+		out = append(out, finding)
+	}
 	return out
+}
+
+// hasNestedTwin reports whether another finding in the set proves the same
+// rule and the same bytes at a strictly deeper node.
+func hasNestedTwin(findings []observe.Finding, paths []string, i int) bool {
+	for j := range findings {
+		if i == j {
+			continue
+		}
+		if findings[j].Category != findings[i].Category ||
+			findings[j].Title != findings[i].Title ||
+			!bytes.Equal(findings[j].Matched, findings[i].Matched) {
+			continue
+		}
+		if isDeeperNodePath(paths[j], paths[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// isDeeperNodePath compares two `$`-rooted logical paths: true when child sits
+// below parent in the same tree. The separators are the only places a path can
+// branch, so `$.input[1]` is not an ancestor of `$.input[10]`.
+func isDeeperNodePath(child, parent string) bool {
+	if child == "" || parent == "" || child == parent {
+		return false
+	}
+	return strings.HasPrefix(child, parent+".") || strings.HasPrefix(child, parent+"[")
+}
+
+// findingNodePath returns the logical path an evidence path names
+// (`trace#<id>#node#<node>#path#$.messages[0]` -> `$.messages[0]`). A
+// whole-trace finding has no path and returns "".
+func findingNodePath(evidencePath string) string {
+	const marker = "#path#"
+	if i := strings.Index(evidencePath, marker); i >= 0 {
+		return evidencePath[i+len(marker):]
+	}
+	return ""
 }
 
 func metadataString(metadata map[string]any, key string) string {
@@ -464,6 +536,16 @@ func excerpt(text string) string {
 		return text
 	}
 	return text[:excerptLimit]
+}
+
+// matchedBytes returns the exact bytes a match proved, for the store to
+// fingerprint. The value never reaches a row or a response: only the store's
+// keyed digest does, which is why the analyzer hands it over as bytes.
+func matchedBytes(text string, start, end int) []byte {
+	if start < 0 || end > len(text) || start >= end {
+		return nil
+	}
+	return []byte(text[start:end])
 }
 
 func firstNonEmpty(values ...string) string {

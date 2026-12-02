@@ -57,9 +57,11 @@ func (d PIIDetector) Detect(ctx context.Context, obs observe.TraceObservation) (
 				case match.Reasons&secretmask.ReasonContext != 0:
 					evidence = "A value matching " + rule.Name + " appears next to matching vocabulary in this trace."
 				}
-				findings = append(findings, finding(obs.TraceID, "pii_leak", observe.SeverityHigh, 0.95,
+				f := finding(obs.TraceID, "pii_leak", observe.SeverityHigh, 0.95,
 					"Personal data: "+rule.Kind.String(), evidence,
-					node, excerptRedacted(text, match.Start, match.End), d.Name(), d.Version()))
+					node, excerptRedacted(text, match.Start, match.End), d.Name(), d.Version())
+				f.Matched = matchedBytes(text, match.Start, match.End)
+				findings = append(findings, f)
 			}
 		}
 	}

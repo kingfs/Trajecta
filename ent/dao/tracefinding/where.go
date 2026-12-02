@@ -104,6 +104,11 @@ func NodeID(v string) predicate.TraceFinding {
 	return predicate.TraceFinding(sql.FieldEQ(FieldNodeID, v))
 }
 
+// MatchHash applies equality check predicate on the "match_hash" field. It's identical to MatchHashEQ.
+func MatchHash(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldEQ(FieldMatchHash, v))
+}
+
 // Detector applies equality check predicate on the "detector" field. It's identical to DetectorEQ.
 func Detector(v string) predicate.TraceFinding {
 	return predicate.TraceFinding(sql.FieldEQ(FieldDetector, v))
@@ -742,6 +747,71 @@ func NodeIDEqualFold(v string) predicate.TraceFinding {
 // NodeIDContainsFold applies the ContainsFold predicate on the "node_id" field.
 func NodeIDContainsFold(v string) predicate.TraceFinding {
 	return predicate.TraceFinding(sql.FieldContainsFold(FieldNodeID, v))
+}
+
+// MatchHashEQ applies the EQ predicate on the "match_hash" field.
+func MatchHashEQ(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldEQ(FieldMatchHash, v))
+}
+
+// MatchHashNEQ applies the NEQ predicate on the "match_hash" field.
+func MatchHashNEQ(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldNEQ(FieldMatchHash, v))
+}
+
+// MatchHashIn applies the In predicate on the "match_hash" field.
+func MatchHashIn(vs ...string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldIn(FieldMatchHash, vs...))
+}
+
+// MatchHashNotIn applies the NotIn predicate on the "match_hash" field.
+func MatchHashNotIn(vs ...string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldNotIn(FieldMatchHash, vs...))
+}
+
+// MatchHashGT applies the GT predicate on the "match_hash" field.
+func MatchHashGT(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldGT(FieldMatchHash, v))
+}
+
+// MatchHashGTE applies the GTE predicate on the "match_hash" field.
+func MatchHashGTE(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldGTE(FieldMatchHash, v))
+}
+
+// MatchHashLT applies the LT predicate on the "match_hash" field.
+func MatchHashLT(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldLT(FieldMatchHash, v))
+}
+
+// MatchHashLTE applies the LTE predicate on the "match_hash" field.
+func MatchHashLTE(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldLTE(FieldMatchHash, v))
+}
+
+// MatchHashContains applies the Contains predicate on the "match_hash" field.
+func MatchHashContains(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldContains(FieldMatchHash, v))
+}
+
+// MatchHashHasPrefix applies the HasPrefix predicate on the "match_hash" field.
+func MatchHashHasPrefix(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldHasPrefix(FieldMatchHash, v))
+}
+
+// MatchHashHasSuffix applies the HasSuffix predicate on the "match_hash" field.
+func MatchHashHasSuffix(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldHasSuffix(FieldMatchHash, v))
+}
+
+// MatchHashEqualFold applies the EqualFold predicate on the "match_hash" field.
+func MatchHashEqualFold(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldEqualFold(FieldMatchHash, v))
+}
+
+// MatchHashContainsFold applies the ContainsFold predicate on the "match_hash" field.
+func MatchHashContainsFold(v string) predicate.TraceFinding {
+	return predicate.TraceFinding(sql.FieldContainsFold(FieldMatchHash, v))
 }
 
 // DetectorEQ applies the EQ predicate on the "detector" field.

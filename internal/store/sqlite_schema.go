@@ -313,6 +313,7 @@ var sqliteSchemaStatements = []string{
 			evidence_path TEXT NOT NULL DEFAULT '',
 			evidence_excerpt TEXT NOT NULL DEFAULT '',
 			node_id TEXT NOT NULL DEFAULT '',
+			match_hash TEXT NOT NULL DEFAULT '',
 			detector TEXT NOT NULL,
 			detector_version TEXT NOT NULL,
 			created_at datetime NOT NULL
@@ -598,6 +599,12 @@ func (s *Store) applySQLiteSchemaUpgrades() error {
 		return err
 	}
 	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_parse_jobs_priority_status ON parse_jobs(priority, status, updated_at ASC)`); err != nil {
+		return err
+	}
+	// Findings gained a fingerprint of the matched bytes so the audit read can
+	// group the same value found in several nodes. Existing rows keep the empty
+	// default and fall back to the path/excerpt grouping key.
+	if err := s.ensureColumn("trace_findings", "match_hash", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
 	if err := s.ensureColumn("logs", "trace_id", "TEXT NOT NULL DEFAULT ''"); err != nil {

@@ -222,16 +222,28 @@ type ObservationSafety struct {
 }
 
 type Finding struct {
-	ID              string         `json:"id"`
-	TraceID         string         `json:"trace_id,omitempty"`
-	Category        string         `json:"category"`
-	Severity        Severity       `json:"severity"`
-	Confidence      float64        `json:"confidence"`
-	Title           string         `json:"title"`
-	Description     string         `json:"description,omitempty"`
-	EvidencePath    string         `json:"evidence_path"`
-	EvidenceExcerpt string         `json:"evidence_excerpt,omitempty"`
-	NodeID          string         `json:"node_id,omitempty"`
+	ID              string   `json:"id"`
+	TraceID         string   `json:"trace_id,omitempty"`
+	Category        string   `json:"category"`
+	Severity        Severity `json:"severity"`
+	Confidence      float64  `json:"confidence"`
+	Title           string   `json:"title"`
+	Description     string   `json:"description,omitempty"`
+	EvidencePath    string   `json:"evidence_path"`
+	EvidenceExcerpt string   `json:"evidence_excerpt,omitempty"`
+	NodeID          string   `json:"node_id,omitempty"`
+	// MatchHash is a keyed fingerprint of the exact bytes that proved the
+	// finding, written by the store when the row is saved. It lets the audit
+	// read group the same value found in several nodes without storing or
+	// returning the value. It is empty for whole-node judgements (a tool error,
+	// a safety block) that have no single matched span.
+	MatchHash string `json:"match_hash,omitempty"`
+	// Matched is those bytes, for the current process only. It is never
+	// persisted and never serialized: SaveFindings replaces it with MatchHash.
+	// It is a []byte rather than a precomputed digest so the store, which owns
+	// the local key, is the only place that decides how a value is
+	// fingerprinted - an unkeyed digest of a mobile number is brute-forceable.
+	Matched         []byte         `json:"-"`
 	Detector        string         `json:"detector"`
 	DetectorVersion string         `json:"detector_version"`
 	Metadata        map[string]any `json:"metadata,omitempty"`

@@ -30,6 +30,7 @@ func (TraceFinding) Fields() []ent.Field {
 		field.String("evidence_path").Default(""),
 		field.String("evidence_excerpt").Default(""),
 		field.String("node_id").Default(""),
+		field.String("match_hash").Default(""),
 		field.String("detector").NotEmpty(),
 		field.String("detector_version").NotEmpty(),
 		field.Time("created_at").Default(time.Now),

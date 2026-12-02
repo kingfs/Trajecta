@@ -328,7 +328,17 @@ CLI 入口（`internal/cli/analyze.go`）：`analyze reparse`、`analyze scan`�
 
 ## Trace findings 与 XIR detections
 
-`GET /api/traces/<id>/findings` 先返回持久化的 analyzer findings，再按需解析 cassette 的 XIR audit 投影，把 `pkg/detect` 的 advisory detections 合并进同一列表。XIR 项标记 `source: "xir"`、`category: "secret_leak"`，只包含规则/路径/区间/置信度，不返回匹配到的明文值；同一路径与规则的重复项会被跳过。
+`GET /api/traces/<id>/findings` 先返回持久化的 analyzer findings，再按需解析 cassette 的 XIR audit 投影，把 `pkg/detect` 的 advisory detections 合并进同一列表。XIR 项标记 `source: "xir"`、`category: "secret_leak"`，只包含规则/路径/区间/置信度，不返回匹配到的明文值；同一路径与规则，或同一规则同一匹配值（analyzer 已有该值）的 XIR 项会被跳过。
+
+### 同一值的多个出现位置
+
+analyzer 的 finding 是“每个节点、每个规则一条”，因为每条都要有自己的 evidence path 才能定位；同一个值在请求历史、工具调用、工具结果里重复出现时，会产生多条标题、描述、redacted 摘要都相同、只有 `node_id`/`evidence_path` 不同的 finding。归并因此分三层，且计数必须等于“读者能跳到的位置数”而不是“检测器产物数”：
+
+- 匹配值的指纹由 store 在落库边界生成：检测器只交出匹配到的字节（`observe.Finding.Matched`、`audit.Detection.Matched`，都是 `json:"-"` 的进程内字段），`Store.MatchFingerprint` 用本地密钥（`trace_index.secret`，与遮蔽映射索引同一把 key）做域分隔 HMAC-SHA256 并截断为 16 位十六进制，写进 `trace_findings.match_hash`。因此行里不会有可离线穷举低熵值的裸摘要；没有本地密钥的 store 本身已是明文存储，此时退化为域分隔 SHA-256（与 `indexKey` 的规则一致）。
+- analyzer 自己先折叠父子层级：投影会把消息的第一个文本 part 复制到消息节点上（`xiroserve` 的 `firstTextNodeText`），所以按节点扫描的检测器会把同一段字节扫描两次，一次落在 `$.messages[N]`、一次落在 `$.messages[N].content`。同规则、同一段匹配字节、且路径互为祖先时，只保留更深（更精确）的那个节点。没有匹配跨度的 finding（工具错误、安全拦截）没有匹配字节，不参与折叠。
+- `GET /api/traces/<id>/findings` 再按 `(category, rule, match_hash)` 把跨节点的同一值合成一张卡：代表项优先取 analyzer（有稳定数据库 id 与 redacted excerpt），`locations[]` 列出每个出现位置的 `finding_id`、`node_id`、`node_path`、`source`，`occurrence_count` 是位置数。审计读同时跳过“analyzer 已有同规则同值”的 XIR 项，否则一个值会以 analyzer 和 XIR 两张卡各出现一次。旧数据没有 `match_hash` 时回退到“投影位置 + redacted excerpt”：`$.messages[N]`、`$.messages[N].content`、`$.messages[N].parts[K]`、`$.input[N]` 经过 `findingPathPlace` 归一为同一个位置（即同一会话步骤），因此历史行里的父子重复也能合并；不同节点上的同一值仍需重算 `match_hash` 才会跨节点合并，`trajecta analyze reparse` / `reanalyze` 会写入。
+- XIR 的合成 id（`xir:<rule>:<start>:<path>`）不落库，`/findings/{id}/locate` 对 `xir:` 前缀单独解析当前 cassette，用 `findingPathPlace` 把投影路径映射回 observation 节点后返回会话 `anchor`（XIR 项没有匹配明文，因此不返回高亮值）；映射不到时 `anchor` 为空，前端显示“当前解析中找不到这条发现的位置”。
+- 遮蔽审计的 `GET /api/secret-masks` 增加 `value_hash`（original 的截断 SHA-256）；前端按 `value_hash` 把同一 original 的多条替换记录合成一张卡，偏移列表保留每个出现位置。定位仍调用原有的 mask locate，一次返回所有 anchor。
 
 
 ## 观测解析引擎选择（2026-11-16）

@@ -745,6 +745,24 @@
   font-size: var(--text-label);
 }
 
+/* One issue, several proofs: the location buttons wrap under the count. */
+.finding-location-list {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.credential-mask-occurrences {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
 /* ---------------------------------------------------------------------------
    Trace page: 轨迹 (ledger) and 统计 (turn/step table).
 

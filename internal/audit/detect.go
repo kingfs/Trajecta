@@ -24,6 +24,11 @@ type Detection struct {
 	Start      int     `json:"start"`
 	End        int     `json:"end"`
 	Confidence float64 `json:"confidence"`
+	// Matched is the bytes that proved the detection, for the current process
+	// only: it is never serialized. The reader fingerprints it with the store's
+	// keyed digest to group the same value found at several paths, because an
+	// unkeyed digest of a low-entropy value is brute-forceable.
+	Matched []byte `json:"-"`
 }
 
 // engineResolver returns the detection engine scoped to one XIR point. The
@@ -72,7 +77,7 @@ func detectObservation(ctx context.Context, observation *audit.Observation, reso
 					continue
 				}
 			}
-			out = append(out, Detection{
+			detection := Detection{
 				Section:    node.Section,
 				Path:       node.Path,
 				Point:      string(point),
@@ -80,7 +85,11 @@ func detectObservation(ctx context.Context, observation *audit.Observation, reso
 				Start:      match.Start,
 				End:        match.End,
 				Confidence: match.Confidence,
-			})
+			}
+			if match.Start >= 0 && match.End <= len(node.Text) && match.End > match.Start {
+				detection.Matched = []byte(node.Text[match.Start:match.End])
+			}
+			out = append(out, detection)
 		}
 	}
 	return out, nil

@@ -113,3 +113,41 @@ export function credentialMaskItems(data) {
   }
   return [];
 }
+
+/**
+ * Group the replacement rows by the original value.
+ *
+ * The audit table has one row per replacement offset, so the same credential
+ * replaced in six places arrives as six rows with the same pair. The locate
+ * read already returns every occurrence, so one card can represent them all;
+ * the offsets stay visible as the occurrence list.
+ *
+ * Rows whose original cannot be decrypted have no value_hash; they fall back
+ * to the rule/offset key and therefore stay separate rather than being merged
+ * with an unrelated value.
+ */
+export function groupCredentialMasks(items) {
+  const list = Array.isArray(items) ? items : [];
+  const order = [];
+  const groups = new Map();
+  for (const mask of list) {
+    const key = String(
+      mask?.value_hash || mask?.original || `${mask?.rule || ""}|${mask?.start ?? ""}`,
+    );
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, representative: mask, masks: [] };
+      groups.set(key, group);
+      order.push(key);
+    }
+    group.masks.push(mask);
+  }
+  return order.map((key) => {
+    const group = groups.get(key);
+    return {
+      ...group,
+      count: group.masks.length,
+      offsets: group.masks.map((mask) => ({ start: mask.start, end: mask.end, rule: mask.rule })),
+    };
+  });
+}
