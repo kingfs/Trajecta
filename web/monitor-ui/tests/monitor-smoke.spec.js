@@ -1339,6 +1339,58 @@ test("a credential-masked event shows the pair it points at", async ({ page }) =
   await expect(page.getByRole("link", { name: "Trace" })).toHaveAttribute("href", /tab=audit/);
 });
 
+// The proxy records a client's whole history, so the same key can appear in
+// several messages of one request. The backend groups those into one issue with
+// one location per place; the tab must render one card with every location, or
+// the reader is back to reading the same paragraph twice.
+test("a value found in two places is one finding card with two locations", async ({ page }) => {
+  await page.route("**/api/traces/trace-parsed/findings", (route) =>
+    route.fulfill({
+      json: {
+        total: 1,
+        items: [
+          {
+            id: "finding-1",
+            trace_id: "trace-parsed",
+            node_id: "node_result_failed",
+            evidence_path: "trace#trace-parsed#node#node_result_failed#path#$.input[4]",
+            category: "secret_access",
+            severity: "high",
+            title: "Attempt to read a credential file",
+            description: "The agent tried to read /etc/shadow.",
+            detector: "secret_path_scan",
+            detector_version: "1",
+            confidence: 0.91,
+            evidence_excerpt: '{"path":"/etc/shadow"}',
+            match_hash: "0123456789abcdef",
+            occurrence_count: 2,
+            locations: [
+              {
+                finding_id: "finding-1",
+                node_id: "node_result_failed",
+                node_path: "$.input[4]",
+                source: "analyzer",
+              },
+              {
+                finding_id: "xir:secretmask.path:/etc/shadow",
+                node_path: "$.input[6]",
+                source: "xir",
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/traces/trace-parsed?tab=audit");
+
+  const cards = page.locator(".finding-list .finding-card");
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("Attempt to read a credential file");
+  await expect(cards).toContainText("2 occurrences");
+  await expect(cards.getByRole("button", { name: /Locate/ })).toHaveCount(2);
+});
+
 // The same anchor travels in the URL, so a finding can be shared as a link - in
 // either the node form or the path form the evidence path carries.
 test("a conversation anchor in the URL lands on its step", async ({ page }) => {

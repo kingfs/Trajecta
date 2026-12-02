@@ -151,16 +151,14 @@ export function TraceDetailPage() {
   const upstreamCalls = Array.isArray(detail.data?.upstream_calls) ? detail.data.upstream_calls : [];
   const findingsCount = Array.isArray(findings.data?.items) ? findings.data.items.length : Number(findings.data?.total || 0);
   // The audit tab holds the credential replacements and the findings, so its
-  // badge is the same total as the list row's audit tag. Falling back to the
-  // findings count keeps the badge working against a server that predates the
-  // detail `audit` field.
-  // The findings list is grouped into issues, so its live length is the number
-  // of cards the reader sees; fall back to the detail summary on an older
-  // server that does not return the list yet.
-  const auditCount =
-    Number(findings.data?.items?.length ?? findings.data?.total ?? 0) ||
-    Number(detail.data?.audit?.total || 0) ||
-    findingsCount;
+  // badge stays the tally the list row's audit tag shows: one per replacement
+  // event and one per finding row. It is deliberately not the number of cards:
+  // the list groups one value found in several places into one card (and the
+  // badge must still agree with the list row, whose count is per event), while
+  // each panel states its own card count. The findings list is the live half of
+  // the tally, so it wins once it has loaded; the detail total covers a server
+  // that does not return the audit field.
+  const auditCount = Number(detail.data?.audit?.total || 0) || findingsCount;
   // The list endpoint is the live count: it refreshes after a reparse, while
   // the detail payload is only re-read on navigation. It falls back to the
   // detail field for a server that predates the list.
@@ -1314,9 +1312,11 @@ function AuditPanel({ findings, observation, onLocateFinding, InlineTag, CodeBlo
         <div>
           <h2>{t("overview.findings")}</h2>
         </div>
-        <InlineTag tone={items.length ? "danger" : "green"}>{t(items.length === 1 ? "traceDetail.findingCountOne" : "traceDetail.findingCount", { count: items.length })}</InlineTag>
+        {/* The count is the cards below, not the raw rows: one value found in
+            several places is one issue. */}
+        <InlineTag tone={groups.length ? "danger" : "green"}>{t(groups.length === 1 ? "traceDetail.findingCountOne" : "traceDetail.findingCount", { count: groups.length })}</InlineTag>
       </div>
-      {items.length ? (
+      {groups.length ? (
         <div className="finding-list">
           {groups.map((group) => {
             const locations = Array.isArray(group.locations) ? group.locations : [];

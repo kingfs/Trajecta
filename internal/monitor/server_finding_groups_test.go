@@ -1,12 +1,15 @@
 package monitor
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/kingfs/Trajecta/internal/detector"
+	"github.com/kingfs/Trajecta/internal/observeworker"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/llm"
 	"github.com/kingfs/Trajecta/pkg/observe"
@@ -37,6 +40,19 @@ func findingGroupsFixture(t *testing.T, key string) (store.LogEntry, *store.Stor
 		t.Fatalf("ListRoutingPage() = %v, %v", page.Items, err)
 	}
 	return page.Items[0], st
+}
+
+// findingGroupsParsedFixture runs the real parse worker over the fixture, so
+// the analyzer plane is populated exactly as it is in production.
+func findingGroupsParsedFixture(t *testing.T, key string) (store.LogEntry, *store.Store) {
+	t.Helper()
+	entry, st := findingGroupsFixture(t, key)
+	runtime, err := detector.NewRuntime(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("detector.NewRuntime() error = %v", err)
+	}
+	observeworker.New(st, observeworker.Options{BatchSize: 1, Detectors: runtime, AutoScan: true}).RunOnce(context.Background())
+	return entry, st
 }
 
 func decodeFindingList(t *testing.T, rr *httptest.ResponseRecorder) findingListResponse {
@@ -140,5 +156,60 @@ func TestTraceFindingsGroupsXIRDetectionsAndLocates(t *testing.T) {
 	}
 	if located.Anchor == "" {
 		t.Fatalf("locate = %+v, want a conversation anchor", located)
+	}
+	// The anchor must name a node the conversation renders. The audit
+	// projection calls a content part `$.messages[0].parts[0]` while the stored
+	// observation calls it `$.messages[0].content`, so returning the detection
+	// path itself would leave the reader on a button that jumps nowhere.
+	observation, err := observeworker.ReparseTrace(context.Background(), st, nil, entry.ID)
+	if err != nil {
+		t.Fatalf("ReparseTrace() error = %v", err)
+	}
+	known := make(map[string]bool, 8)
+	for _, node := range observe.TraceNodes(observation) {
+		known[node.ID] = true
+	}
+	if !known[located.Anchor] {
+		t.Fatalf("anchor %q does not name an observation node; nodes = %v", located.Anchor, known)
+	}
+}
+
+// One value in one message is one occurrence, not four: the projection copies a
+// message's text onto the message node, and the advisory XIR plane reports the
+// same bytes a third time. The card must count the places a reader can go, so
+// the two messages must produce two locations and no more.
+func TestTraceFindingsCountsOneValuePerPlace(t *testing.T) {
+	key := "sk-" + strings.Repeat("A", 20) + "T3BlbkFJ" + strings.Repeat("B", 20)
+	entry, st := findingGroupsParsedFixture(t, key)
+
+	persisted, err := st.ListFindings(entry.ID, store.FindingFilter{})
+	if err != nil {
+		t.Fatalf("ListFindings() error = %v", err)
+	}
+	if len(persisted) != 2 {
+		t.Fatalf("persisted findings = %d, want 2 (one per message): %+v", len(persisted), persisted)
+	}
+
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/traces/"+entry.ID+"/findings", nil)
+	handleTraceFindings(rr, req, st, entry, nil, nil)
+	payload := decodeFindingList(t, rr)
+	if len(payload.Items) != 1 {
+		t.Fatalf("items = %d, want 1 issue: %+v", len(payload.Items), payload.Items)
+	}
+	group := payload.Items[0]
+	if group.Source != "analyzer" {
+		t.Fatalf("representative source = %q, want analyzer", group.Source)
+	}
+	if group.OccurrenceCount != 2 || len(group.Locations) != 2 {
+		t.Fatalf("occurrence_count = %d locations = %d, want 2 and 2: %+v", group.OccurrenceCount, len(group.Locations), group)
+	}
+	for _, location := range group.Locations {
+		if location.Source != "analyzer" {
+			t.Fatalf("location %+v came from %q; the analyzer already proved this value", location, location.Source)
+		}
+		if !strings.HasSuffix(location.NodePath, ".content") {
+			t.Fatalf("location node_path = %q, want the content part, not the message container", location.NodePath)
+		}
 	}
 }

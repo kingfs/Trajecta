@@ -3,9 +3,9 @@ import { describe, it } from "node:test";
 
 import {
   findingGroupKey,
+  findingPathPlace,
   findingRule,
   groupFindings,
-  normalizeFindingPath,
 } from "../src/lib/findingGroups.js";
 import { groupCredentialMasks } from "../src/lib/credentialMasks.js";
 
@@ -25,13 +25,15 @@ const finding = (over = {}) => ({
 });
 
 describe("findingGroups", () => {
-  it("normalizes the analyzer and XIR path vocabularies", () => {
-    assert.equal(normalizeFindingPath("$.messages[17].parts[0]"), "$.input[17]");
+  it("normalizes the analyzer and XIR path vocabularies to one place", () => {
+    assert.equal(findingPathPlace("$.messages[17].parts[0]"), "$.message[17]");
+    assert.equal(findingPathPlace("$.messages[17].content"), "$.message[17]");
+    assert.equal(findingPathPlace("$.input[17]"), "$.message[17]");
     assert.equal(
-      normalizeFindingPath("trace#t#node#n#path#$.messages[17].parts[0]"),
-      "$.input[17]",
+      findingPathPlace("trace#t#node#n#path#$.messages[17].parts[0]"),
+      "$.message[17]",
     );
-    assert.equal(normalizeFindingPath("$.messages[17].content"), "$.messages[17].content");
+    assert.equal(findingPathPlace("$.choices[0].message"), "$.choices[0].message");
   });
 
   it("normalizes the analyzer and XIR PII rule names", () => {
@@ -62,7 +64,9 @@ describe("findingGroups", () => {
     assert.equal(groups.length, 2);
   });
 
-  it("merges an analyzer row and an XIR row for the same value", () => {
+  // The analyzer plane already proves the value the advisory XIR row reports;
+  // counting both would show one occurrence twice.
+  it("drops the XIR row when the analyzer proves the same value", () => {
     const groups = groupFindings([
       finding({ id: "a", source: "analyzer", match_hash: "h" }),
       finding({
@@ -76,11 +80,23 @@ describe("findingGroups", () => {
     ]);
     assert.equal(groups.length, 1);
     assert.equal(groups[0].source, "analyzer");
-    assert.equal(groups[0].occurrence_count, 2);
-    assert.deepEqual(
-      groups[0].locations.map((location) => location.source),
-      ["analyzer", "xir"],
-    );
+    assert.equal(groups[0].occurrence_count, 1);
+    assert.deepEqual(groups[0].locations.map((location) => location.source), ["analyzer"]);
+  });
+
+  it("keeps an XIR row the analyzer did not prove", () => {
+    const groups = groupFindings([
+      finding({ id: "a", source: "analyzer", match_hash: "h" }),
+      finding({
+        id: "x",
+        source: "xir",
+        category: "secret_leak",
+        title: "Sensitive data: env.url_credential",
+        evidence_path: "$.messages[1].parts[0]",
+        match_hash: "other-value",
+      }),
+    ]);
+    assert.equal(groups.length, 2);
   });
 
   it("falls back to path and excerpt when match_hash is absent", () => {
@@ -91,6 +107,21 @@ describe("findingGroups", () => {
     ]);
     assert.equal(groups.length, 2);
     assert.equal(groups[0].occurrence_count, 2);
+  });
+
+  // The projection copies a message's text onto the message node, so an old row
+  // can sit on the container and on its content part. Same place, same excerpt.
+  it("merges a container row and its content row when match_hash is absent", () => {
+    const groups = groupFindings([
+      finding({ id: "parent", match_hash: "", evidence_path: "$.messages[1]" }),
+      finding({ id: "child", match_hash: "", evidence_path: "$.messages[1].content" }),
+      finding({ id: "other", match_hash: "", evidence_path: "$.messages[2].content" }),
+    ]);
+    assert.equal(groups.length, 2);
+    assert.deepEqual(
+      groups[0].locations.map((location) => location.finding_id),
+      ["parent", "child"],
+    );
   });
 
   it("uses the backend grouping when locations are already present", () => {

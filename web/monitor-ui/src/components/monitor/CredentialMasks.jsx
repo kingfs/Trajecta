@@ -132,7 +132,7 @@ export function CredentialMaskList({ masks, loading = false, error = "", t, Inli
           t={t}
           InlineTag={InlineTag}
           onLocate={onLocate ? locate : null}
-          locating={locatingID === mask.id}
+          locating={locatingID === group.representative?.id}
         />
       ))}
     </div>

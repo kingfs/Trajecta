@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ## [Unreleased]
 
 ### Added
-- 审计页的 findings 与凭据替换按值归并：同一个值在多个节点重复出现时，findings 通过 `match_hash` 合并为一张卡并列出全部 `locations`（逐个可定位），XIR 与 analyzer 的同值项合并；同一 original 的多条替换记录通过 `value_hash` 合并并列出全部偏移。`match_hash` 只是匹配字节的截断 SHA-256，不存明文、不进入 URL。
+- 审计页的 findings 与凭据替换按值归并：同一个值在多个节点重复出现时，findings 通过 `match_hash` 合并为一张卡并列出全部 `locations`（逐个可定位）。analyzer 先把“消息节点与其文本 part 文本相同”的父子重复折叠为更精确的一处，审计读再跳过 analyzer 已经证明同规则同值的 XIR 项，因此 `occurrence_count` 等于读者能跳到的位置数；同一 original 的多条替换记录通过 `value_hash` 合并并列出全部偏移。`match_hash` 是 store 用本地密钥对匹配字节做的域分隔 HMAC-SHA256 截断值（没有本地密钥时退化为域分隔 SHA-256，与遮蔽映射索引同一规则），不存明文、不进入 URL；历史 trace 的跨节点合并需要一次 `analyze reparse`/`reanalyze` 写入 hash。
 - 解析队列拆成两条车道并可在 Monitor 的「系统 → 分析队列」中调参：新流量（10 条 / 5 秒）与历史回填（2 条 / 5 秒、可暂停）各自限速、各自 claim，历史队列再长也不会把刚录制的 trace 排在后面。参数存于 `app_settings`（`analysis.queue`），保存即作用于运行中的 worker，缺省值等于改动前的硬编码值。
 - 历史回填改为持续的后台任务：水位不足时自动补一批，按 `recorded_at` 从新到旧推进，游标（`analysis.backfill`）走到最旧的 trace 后自动完成；页面可查看推进位置、一键重新回填。解析失败按「最大尝试次数」重试后才记 failed，`running` 超过 5 分钟的任务在启动时与运行中回收，关停打断的解析会归还任务且不计入重试次数。回填默认只扫可声明工作目录的客户端（DSH / Claude Code / Codex，参考部署上省掉约九成 IO），可切到「全部 trace」；入队改为批量语句，重分析队列的批量与间隔也进入同一面板。
 - 轨迹页新增时间线：输入 / 模型 / 工具三条泳道，首字节在模型泳道内以分界线表示；「时长」与「实际时间」两个开关组合出序列、时间·等宽、真实时长、实际时间线四种刻度（默认序列会去掉轮次之间的空闲）；拖动选区即过滤下方轨迹、滚轮以光标为中心缩放、右键拖动平移、双击或 Esc 清除，悬停显示时刻与耗时；轨迹搜索会高亮时间线上命中的步骤并淡出其余；两个开关的状态记在本地存储。

@@ -5,7 +5,10 @@
 package store
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/kingfs/Trajecta/pkg/observe"
@@ -316,6 +319,32 @@ func (s *Store) GetObservationSummary(traceID string) (ObservationSummary, error
 	return summary, nil
 }
 
+// MatchFingerprint turns the bytes a finding proved into the value kept in
+// trace_findings.match_hash. It is HMAC-keyed by the same local secret that keys
+// the secret-mapping index, so a stored row does not carry a digest that a
+// mobile number or an identity number can be enumerated from; the value itself
+// is never stored. A store opened without a local key is already plaintext, and
+// the domain-separated unkeyed digest is the best available there.
+func (s *Store) MatchFingerprint(matched []byte) string {
+	const domain = "findings/match/v1"
+	if len(matched) == 0 {
+		return ""
+	}
+	var sum []byte
+	if s != nil && s.secrets != nil && len(s.secrets.indexKey) > 0 {
+		mac := hmac.New(sha256.New, s.secrets.indexKey)
+		mac.Write([]byte(domain))
+		mac.Write(matched)
+		sum = mac.Sum(nil)
+	} else {
+		digest := sha256.New()
+		digest.Write([]byte(domain + "/plain"))
+		digest.Write(matched)
+		sum = digest.Sum(nil)
+	}
+	return hex.EncodeToString(sum[:])[:16]
+}
+
 func (s *Store) SaveFindings(traceID string, findings []observe.Finding) error {
 	s.notifyChange(ChangeTraffic)
 	if strings.TrimSpace(traceID) == "" {
@@ -333,6 +362,14 @@ func (s *Store) SaveFindings(traceID string, findings []observe.Finding) error {
 		if finding.TraceID == "" {
 			finding.TraceID = traceID
 		}
+		// The matched bytes never reach a row: the store owns the local key, so
+		// it is the only place that can turn them into a fingerprint that is not
+		// brute-forceable (a bare SHA-256 of a mobile number is). A caller that
+		// already set MatchHash keeps it.
+		if finding.MatchHash == "" && len(finding.Matched) > 0 {
+			finding.MatchHash = s.MatchFingerprint(finding.Matched)
+		}
+		finding.Matched = nil
 		normalized = append(normalized, finding)
 	}
 	// A multi-row INSERT cannot name the same (trace_id, finding_id) twice:

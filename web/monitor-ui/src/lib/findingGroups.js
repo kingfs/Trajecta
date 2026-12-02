@@ -8,7 +8,8 @@
  * occurrence has its own evidence path - so the presentation groups them:
  * one card, one excerpt, and one location button per proof.
  *
- * The backend supplies `match_hash` (a truncated SHA-256 of the matched bytes)
+ * The backend supplies `match_hash` (the store's keyed fingerprint of the
+ * matched bytes)
  * and, when it has already grouped, a `locations` array. The client fallback
  * keeps older servers working: it groups by the same hash when present, or by
  * the normalized path plus the redacted excerpt when it is not.
@@ -37,26 +38,22 @@ export function findingRule(title) {
 }
 
 /**
- * Map the analyzer and XIR path vocabularies onto one occurrence key. The
- * analyzer names a Responses input item `$.input[N]`; the XIR audit projection
- * names the same item `$.messages[N].parts[0]`.
+ * Map the analyzer and XIR path vocabularies onto one place. The analyzer names
+ * a Responses input item `$.input[N]`; the XIR audit projection names the same
+ * item `$.messages[N]`, and its content parts `$.messages[N].parts[K]`. They
+ * agree on the container, which is also the conversation step, so that is the
+ * key. Any other path is returned unchanged.
  */
-export function normalizeFindingPath(path) {
+export function findingPathPlace(path) {
   let value = String(path || "");
   const marker = "#path#";
   const at = value.indexOf(marker);
   if (at >= 0) {
     value = value.slice(at + marker.length);
   }
-  const prefix = "$.messages[";
-  const suffix = "].parts[0]";
-  if (value.startsWith(prefix) && value.endsWith(suffix)) {
-    const index = value.slice(prefix.length, value.length - suffix.length);
-    if (/^\d+$/.test(index)) {
-      return `$.input[${index}]`;
-    }
-  }
-  return value;
+  value = value.trim();
+  const match = /^\$(?:\.messages|\.input)\[(\d+)\]/.exec(value);
+  return match ? `$.message[${match[1]}]` : value;
 }
 
 function groupCategory(item) {
@@ -69,19 +66,41 @@ function groupCategory(item) {
 /** The grouping key for one finding view. */
 export function findingGroupKey(item) {
   const rule = findingRule(item.title);
+  const category = groupCategory(item);
   const hash = String(item.match_hash || "").trim();
   if (hash) {
-    return [groupCategory(item), rule, hash].join("\x00");
+    return [category, rule, hash].join("\x00");
   }
-  if (item.source === "xir") {
-    return [groupCategory(item), rule, normalizeFindingPath(item.evidence_path)].join("\x00");
-  }
-  return [
-    groupCategory(item),
-    rule,
-    normalizeFindingPath(item.evidence_path),
-    item.evidence_excerpt || "",
-  ].join("\x00");
+  // Rows written before match_hash existed. The place, not the full path: the
+  // projection copies a message's text onto the message node, so the same
+  // bytes were recorded once for the message and once for its content part.
+  // The redacted excerpt keeps two different values of one rule in one message
+  // apart.
+  return [category, rule, findingPathPlace(item.evidence_path), item.evidence_excerpt || ""].join("\x00");
+}
+
+/**
+ * Whether a persisted analyzer row already proves this finding: the same rule
+ * at the same value. A row with a match hash is decided by the hash; an older
+ * row without one is decided by the place. Without this the client would still
+ * show the analyzer row and the advisory XIR row of one value as two
+ * occurrences.
+ */
+function coveredByAnalyzer(item, analyzerItems) {
+  const rule = findingRule(item.title);
+  const category = groupCategory(item);
+  const hash = String(item.match_hash || "").trim();
+  const place = findingPathPlace(item.evidence_path);
+  return analyzerItems.some((have) => {
+    if (groupCategory(have) !== category || findingRule(have.title) !== rule) {
+      return false;
+    }
+    const haveHash = String(have.match_hash || "").trim();
+    if (haveHash && hash) {
+      return haveHash === hash;
+    }
+    return findingPathPlace(have.evidence_path) === place;
+  });
 }
 
 function locationOf(item) {
@@ -126,10 +145,17 @@ export function groupFindings(items) {
     });
   }
 
+  // A persisted analyzer row already proves the value the advisory XIR row
+  // reports; only the analyzer location is a distinct occurrence.
+  const analyzerItems = list.filter((item) => item.source === "analyzer");
+  const candidates = list.filter(
+    (item) => item.source !== "xir" || !coveredByAnalyzer(item, analyzerItems),
+  );
+
   const order = [];
   const groups = new Map();
   const locations = new Map();
-  for (const item of list) {
+  for (const item of candidates) {
     const key = findingGroupKey(item);
     let group = groups.get(key);
     if (!group) {

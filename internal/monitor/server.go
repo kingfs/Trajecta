@@ -411,9 +411,9 @@ type findingView struct {
 	// XIR/detect item surfaced on the same read path.
 	Source    string    `json:"source,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
-	// MatchHash is a truncated SHA-256 of the exact matched bytes. It is the
-	// grouping key across nodes and across the analyzer/XIR planes; the value
-	// itself is never part of this view.
+	// MatchHash is the store's keyed fingerprint of the exact matched bytes. It
+	// is the grouping key across nodes and across the analyzer/XIR planes; the
+	// value itself is never part of this view.
 	MatchHash string `json:"match_hash,omitempty"`
 	// OccurrenceCount and Locations present one issue with every place it was
 	// proven. Locations always carries the full list, with one entry for a
@@ -2240,7 +2240,7 @@ func handleTraceFindings(w http.ResponseWriter, r *http.Request, st *store.Store
 	for _, finding := range findings {
 		items = append(items, findingViewFromObservation(finding))
 	}
-	items = append(items, xirFindings(entry, items, filter, det, suppressed)...)
+	items = append(items, xirFindings(st, entry, items, filter, det, suppressed)...)
 	items = groupFindingViews(items)
 	writeJSON(w, http.StatusOK, findingListResponse{
 		ID:       entry.ID,
@@ -2536,7 +2536,7 @@ func findingViewFromObservation(finding observe.Finding) findingView {
 // xirFindings surfaces the on-demand XIR/detect detections that the persisted
 // analyzer pass did not already record. They are advisory and never carry the
 // matched value; the source field keeps the two planes distinguishable.
-func xirFindings(entry store.LogEntry, existing []findingView, filter store.FindingFilter, detectors *detector.Runtime, suppressed func(rule string, value []byte) bool) []findingView {
+func xirFindings(st *store.Store, entry store.LogEntry, existing []findingView, filter store.FindingFilter, detectors *detector.Runtime, suppressed func(rule string, value []byte) bool) []findingView {
 	if strings.TrimSpace(entry.LogPath) == "" {
 		return nil
 	}
@@ -2553,7 +2553,7 @@ func xirFindings(entry store.LogEntry, existing []findingView, filter store.Find
 	}
 	out := make([]findingView, 0, len(result.Detections))
 	for _, detection := range result.Detections {
-		item := xirDetectionFinding(entry.ID, entry.Header.Meta.Time, detection)
+		item := xirDetectionFinding(entry.ID, entry.Header.Meta.Time, detection, st.MatchFingerprint(detection.Matched))
 		if filter.Category != "" && item.Category != filter.Category {
 			continue
 		}
@@ -2565,12 +2565,51 @@ func xirFindings(entry store.LogEntry, existing []findingView, filter store.Find
 			continue
 		}
 		seen[key] = struct{}{}
+		// The exact-path check above can never fire across the two planes: the
+		// analyzer titles a credential finding "Credential: <rule>" while the
+		// XIR plane titles it "Sensitive data: <rule>", and the two projections
+		// name the same node with different paths. Compare the rule and the
+		// value instead, so a trace that the analyzer already covered does not
+		// show every matched value twice.
+		if coveredByAnalyzer(item, existing) {
+			continue
+		}
 		out = append(out, item)
 	}
 	return out
 }
 
-func xirDetectionFinding(traceID string, when time.Time, detection auditpkg.Detection) findingView {
+// coveredByAnalyzer reports whether a persisted analyzer finding already proves
+// the same rule at the same value. A new row carries the match hash, so the
+// hash decides; a row written before match_hash existed carries only its place,
+// which is the coarsest common key. A different value of the same rule at the
+// same place is still a second finding and is kept.
+func coveredByAnalyzer(item findingView, existing []findingView) bool {
+	rule := findingRule(item.Title)
+	if rule == "" {
+		return false
+	}
+	category := findingGroupCategory(item)
+	hash := strings.TrimSpace(item.MatchHash)
+	place := findingPathPlace(item.EvidencePath)
+	for _, have := range existing {
+		if findingGroupCategory(have) != category || findingRule(have.Title) != rule {
+			continue
+		}
+		haveHash := strings.TrimSpace(have.MatchHash)
+		switch {
+		case haveHash != "" && hash != "":
+			if haveHash == hash {
+				return true
+			}
+		case findingPathPlace(have.EvidencePath) == place:
+			return true
+		}
+	}
+	return false
+}
+
+func xirDetectionFinding(traceID string, when time.Time, detection auditpkg.Detection, matchHash string) findingView {
 	severity := "low"
 	switch {
 	case detection.Confidence >= 0.9:
@@ -2593,7 +2632,7 @@ func xirDetectionFinding(traceID string, when time.Time, detection auditpkg.Dete
 		Description:     "Advisory XIR detection; the matched value is not included.",
 		EvidencePath:    detection.Path,
 		NodeID:          detection.Path,
-		MatchHash:       detection.MatchHash,
+		MatchHash:       matchHash,
 		Detector:        "pkg/detect/secretmask",
 		DetectorVersion: "xir",
 		Source:          "xir",
@@ -2638,22 +2677,32 @@ func findingGroupCategory(item findingView) string {
 	return "credential_leak"
 }
 
-// normalizeFindingPath maps the two path vocabularies onto one occurrence key:
-// the analyzer names a Responses input item $.input[N], while the XIR audit
-// projection names the same item $.messages[N].parts[0].
-func normalizeFindingPath(path string) string {
-	if i := strings.Index(path, "#path#"); i >= 0 {
-		path = path[i+len("#path#"):]
+// findingPathPlace names the container a finding path belongs to, unifying the
+// two path vocabularies: the analyzer names a Responses input item `$.input[N]`
+// while the XIR audit projection names the same item `$.messages[N].parts[K]`.
+// A finding on a message's content part and one on the message itself therefore
+// share a place, which is what the legacy grouping key and the cross-plane
+// duplicate check need.
+func findingPathPlace(path string) string {
+	value := strings.TrimSpace(path)
+	if i := strings.Index(value, "#path#"); i >= 0 {
+		value = strings.TrimSpace(value[i+len("#path#"):])
 	}
-	const prefix = "$.messages["
-	const suffix = "].parts[0]"
-	if strings.HasPrefix(path, prefix) && strings.HasSuffix(path, suffix) {
-		index := strings.TrimSuffix(strings.TrimPrefix(path, prefix), suffix)
-		if _, err := strconv.Atoi(index); err == nil {
-			return "$.input[" + index + "]"
+	for _, prefix := range []string{"$.messages[", "$.input["} {
+		if !strings.HasPrefix(value, prefix) {
+			continue
 		}
+		end := strings.Index(value[len(prefix):], "]")
+		if end < 0 {
+			continue
+		}
+		index := value[len(prefix) : len(prefix)+end]
+		if _, err := strconv.Atoi(index); err != nil {
+			continue
+		}
+		return "$.message[" + index + "]"
 	}
-	return path
+	return value
 }
 
 func findingGroupKey(item findingView) string {
@@ -2661,13 +2710,13 @@ func findingGroupKey(item findingView) string {
 	if hash := strings.TrimSpace(item.MatchHash); hash != "" {
 		return findingGroupCategory(item) + "\x00" + rule + "\x00" + hash
 	}
-	// Rows written before match_hash existed: group identical analyzer
-	// excerpts, and XIR detections by their normalized path. Different values
-	// with the same title therefore stay apart.
-	if item.Source == "xir" {
-		return findingGroupCategory(item) + "\x00" + rule + "\x00" + normalizeFindingPath(item.EvidencePath)
-	}
-	return findingGroupCategory(item) + "\x00" + rule + "\x00" + normalizeFindingPath(item.EvidencePath) + "\x00" + item.EvidenceExcerpt
+	// Rows written before match_hash existed. The place, not the full path:
+	// the projection copies a message's text onto the message node, so the
+	// same bytes were recorded once for the message and once for its content
+	// part. The redacted excerpt keeps two different values of one rule in one
+	// message apart. XIR rows carry no excerpt, so for them the place alone is
+	// the key.
+	return findingGroupCategory(item) + "\x00" + rule + "\x00" + findingPathPlace(item.EvidencePath) + "\x00" + item.EvidenceExcerpt
 }
 
 // groupFindingViews folds one issue with N occurrences into one view. The
