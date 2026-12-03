@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { PrimaryNav } from "./PrimaryNav";
+import { Topbar } from "./Topbar";
 import { PageLoadingMask } from "./common/LoadingOverlay";
 import { CommandPalette } from "./CommandPalette";
 import { useI18n } from "../lib/i18n";
+import { cn } from "../lib/utils";
 
 const SIDEBAR_COLLAPSED_KEY = "trajecta.monitor.sidebar.collapsed";
 
@@ -104,13 +106,18 @@ export function AppShell({ children, user, onLogout }) {
   }, [location.pathname]);
 
   return (
-    <div className={collapsed ? "app-shell app-shell-collapsed" : "app-shell"}>
+    <div
+      className={cn(
+        "app-shell grid-rows-[auto_minmax(0,1fr)]",
+        collapsed ? "app-shell-collapsed" : "",
+      )}
+    >
       {/* First in the document on purpose: nine destinations and an account menu
           sit above the content on every page. */}
       <a className="skip-link" href="#main-content">
         {t("nav.skipToContent")}
       </a>
-      <aside className="app-sidebar">
+      <aside className="app-sidebar row-span-2">
         <PrimaryNav
           user={user}
           onLogout={onLogout}
@@ -119,7 +126,8 @@ export function AppShell({ children, user, onLogout }) {
           onOpenPalette={() => setPaletteOpen(true)}
         />
       </aside>
-      <main className="app-main" id="main-content" ref={mainRef} tabIndex={-1}>
+      <Topbar onOpenPalette={() => setPaletteOpen(true)} />
+      <main className="app-main col-start-2 row-start-2" id="main-content" ref={mainRef} tabIndex={-1}>
         {children}
         <PageLoadingMask />
       </main>

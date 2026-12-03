@@ -82,6 +82,20 @@
   --sidebar-width: 264px;
   --sidebar-width-collapsed: 72px;
 
+  /* Density. A console row is read in a column, so the height is a token and
+     not a per-table constant: 36px is the compact default, 44px the comfortable
+     one a reader switches to for long model names. */
+  --row-h: 36px;
+  --row-h-comfortable: 44px;
+
+  /* Chart data hues. They are deliberately NOT status hues: a series colour
+     must never have to mean "good" or "bad", because the same chart already
+     uses the status ramps for thresholds and failure markers. */
+  --data-1: #7dd3fc;
+  --data-2: #c4b5fd;
+  --data-3: #86efac;
+  --data-4: #fcd34d;
+
   /* Motion. `--ease-out-soft` is the curve the `motion` package's default
      spring settles onto, so CSS and JS animations agree. */
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
@@ -103,24 +117,24 @@
      axis of its own - a slate scale beside a warm accent reads as two
      palettes. */
   --bg-canvas: #0b0b0c;
-  --bg-base: #0e0e0f;
-  --surface-1: #131312;
-  --surface-2: #191917;
-  --surface-3: #201f1c;
-  --surface-inset: #0a0a0b;
-  --surface-hover: #26231f;
-  --surface-inverse: #f2eee6;
+  --bg-base: #0e0e10;
+  --surface-1: #17171a;
+  --surface-2: #1e1e22;
+  --surface-3: #26262b;
+  --surface-inset: #09090b;
+  --surface-hover: #2b2b31;
+  --surface-inverse: #f4f1ea;
   --on-inverse: #141210;
 
   /* Borders. Three deliberate steps: a hairline that is visible on the canvas,
      a control edge, and a boundary a reader can find without looking. */
-  --border-subtle: #2a2825;
-  --border: #3a3732;
-  --border-strong: #4d4841;
+  --border-subtle: #2c2c32;
+  --border: #3c3c44;
+  --border-strong: #4e4e57;
 
-  --text-primary: #f2eee6;
-  --text-secondary: #b8b1a5;
-  --text-tertiary: #8f887c;
+  --text-primary: #f4f1ea;
+  --text-secondary: #aaa49c;
+  --text-tertiary: #9a948d;
   --text-inverse: #141210;
 
   /* Signal copper. It is the one chromatic accent: primary action, current
@@ -199,9 +213,9 @@
 :root[data-theme="light"] {
   /* A warm paper desk under near-white cards. The canvas is a step darker than
      the cards so a panel is a surface rather than a border floating on white. */
-  --bg-canvas: #f2eee7;
+  --bg-canvas: #f4f1ea;
   --bg-base: var(--bg-canvas);
-  --surface-1: #fbf8f2;
+  --surface-1: #fcfaf6;
   --surface-2: #f2ede4;
   --surface-3: #e8e1d6;
   --surface-inset: #e9e3d9;
@@ -209,9 +223,9 @@
   --surface-inverse: #1c1a17;
   --on-inverse: #f7f3ec;
 
-  --border-subtle: #ddd5c9;
-  --border: #ccc2b3;
-  --border-strong: #b2a695;
+  --border-subtle: #d9d2c6;
+  --border: #c4b9a9;
+  --border-strong: #a99c8a;
 
   --text-primary: #1c1a17;
   --text-secondary: #544d44;

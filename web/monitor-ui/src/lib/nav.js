@@ -22,7 +22,10 @@ export const NAV_GROUPS = [
     id: "observe",
     labelKey: "nav.group.observe",
     items: [
-      { to: "/overview", labelKey: "nav.overview", icon: "grid" },
+      // 实时 is the first destination on purpose: the proxy is a live system,
+      // and "what is happening right now" is the question a reader opens the
+      // console to answer. /overview is kept as a redirect for old bookmarks.
+      { to: "/live", labelKey: "nav.live", icon: "activity", legacyPaths: ["/overview"] },
       { to: "/traces", labelKey: "nav.traffic", icon: "activity" },
       { to: "/events", labelKey: "nav.events", icon: "bell", badge: "events" },
       { to: "/audit", labelKey: "nav.quality", icon: "shield" },
@@ -106,4 +109,3 @@ export function isLegacyActive(to) {
   }
   return (LEGACY_ACTIVE_PATHS[to] || []).some((alias) => pathMatches(current, alias));
 }
-

@@ -12,9 +12,9 @@ import { AccessPage } from "./routes/AccessPage";
 import { ProviderDetailPage } from "./routes/ChannelDetailPage";
 import { ProvidersPage } from "./routes/ChannelsPage";
 import { EventsPage } from "./routes/EventsPage";
+import { LivePage } from "./routes/LivePage";
 import { ModelDetailPage } from "./routes/ModelDetailPage";
 import { ModelsPage } from "./routes/ModelsPage";
-import { OverviewPage } from "./routes/OverviewPage";
 import { QualityPage } from "./routes/QualityPage";
 import { SessionDetailPage } from "./routes/SessionDetailPage";
 import { SystemPage } from "./routes/SystemPage";
@@ -126,7 +126,11 @@ function App() {
         <MonitorErrorBoundary key={location.pathname}>
         <Routes>
           <Route path="/" element={<Navigate to="/overview" replace />} />
-          <Route path="/overview" element={<OverviewPage />} />
+          {/* 实时 is the first destination. /overview is the pre-Console-2.0
+              address of the same idea and redirects, so an old bookmark lands
+              on the live wire rather than on a 404. */}
+          <Route path="/live" element={<LivePage />} />
+          <Route path="/overview" element={<LegacyRedirect to="/live" />} />
 
           <Route path="/traces" element={<TrafficPage />} />
           <Route path="/traces/:traceID" element={<TraceDetailPage />} />

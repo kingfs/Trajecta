@@ -156,6 +156,13 @@
   --color-violet-soft: var(--violet-soft);
   --color-violet-border: var(--violet-border);
 
+  /* Chart series. Deliberately separate from the status ramps: a series colour
+     must never have to mean "good" or "bad". */
+  --color-data-1: var(--data-1);
+  --color-data-2: var(--data-2);
+  --color-data-3: var(--data-3);
+  --color-data-4: var(--data-4);
+
   /* --- Radius, type, motion ------------------------------------------- */
   --radius-xs: var(--radius-xs);
   --radius-sm: var(--radius-sm);
