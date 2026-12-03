@@ -18,6 +18,14 @@ analysis:
   # workers, `trajecta analyze`, and the Monitor/MCP on-demand reparse paths.
   parser_engine: xir
 
+# The Monitor certificate imported through the UI is written here for the Caddy
+# in front of it, and Caddy is asked to reload through its admin API. Leaving
+# caddy_admin_url empty keeps imports local to the database and the directory.
+tls:
+  cert_dir: "/certs"
+  caddy_admin_url: ""
+  caddyfile_path: ""
+
 monitor:
   port: "8081"
   # Timezone for the day-based windows ("today") and the calendar buckets in the

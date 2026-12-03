@@ -1,0 +1,14 @@
+# Opt-in HTTPS for the LLM proxy.
+#
+# The base stack publishes only the Monitor over TLS and leaves the proxy on
+# plain HTTP (port 8080 inside, TRAJECTA_HOST_SERVER_PORT on the host). This
+# overlay turns on Caddy's second site, which serves the same certificate on
+# :8443 and forwards to the proxy, and publishes that port.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.llm-https.yml up -d
+services:
+  caddy:
+    environment:
+      TRAJECTA_LLM_HTTPS: "on"
+    ports:
+      - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_LLM_HTTPS_PORT:-9443}:8443"

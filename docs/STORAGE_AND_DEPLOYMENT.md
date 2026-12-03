@@ -4,6 +4,14 @@
 
 ## 入站 TLS 与宿主机端口
 
+默认拓扑在 Monitor 前面放了一个 Caddy 容器（`docker/caddy`），它是 Monitor 的 HTTPS 入口：Caddy 在 `443` 上提供 TLS，反代到 `trajecta:8081`，宿主端口是 `TRAJECTA_HOST_MONITOR_HTTPS_PORT`（默认 `8443`，绑定地址沿用 `TRAJECTA_HOST_BIND_ADDRESS`）。Monitor 自己的明文端口仍然保留，但只绑回环，用于排障。镜像内置一份构建期生成的自签名证书（`/etc/caddy/certs`，SAN 含 `trajecta.local`、`localhost`、`caddy`、`127.0.0.1`），容器首次启动时复制成 `/certs/active.crt|key`，因此整套服务开箱即 HTTPS；浏览器会提示自签名不可信，这是预期的，导入正式证书后消失。
+
+证书可以在 Monitor 的 **系统 → TLS 证书** 页导入（管理员）：服务端校验证书与私钥配对、未过期，把证书 PEM 与**用本地密钥加密**的私钥写进 `app_settings`（键 `tls.certificate`），同时原子写入共享卷 `/certs/active.crt|key`（私钥 0600），再调用 Caddy 的 `POST /load`（`Content-Type: text/caddyfile`、`Cache-Control: must-revalidate`，否则 Caddy 认为配置未变而跳过重载）完成热替换，无需重启任一容器。Caddy 的 admin 端点只监听容器网络的 `:2019`、不发布到宿主机，并开启 `enforce_origin`。Caddy 不可达时导入仍然成功（字节已落盘），错误显示在页面上，Caddy 下次启动或下次导入生效；`tls.caddy_admin_url` 为空可以完全关闭热加载。相关配置：`tls.cert_dir`（默认 `/certs`）、`tls.caddy_admin_url`、`tls.caddyfile_path`（默认 `<cert_dir>/Caddyfile`），对应环境变量 `TRAJECTA_TLS_CERT_DIR` / `TRAJECTA_TLS_CADDY_ADMIN_URL` / `TRAJECTA_TLS_CADDYFILE_PATH`。
+
+LLM 代理的 HTTPS 是 Caddy 的可选第二个站点：默认不发布端口、站点文件为空；用 `docker compose -f docker-compose.yml -f docker-compose.llm-https.yml up -d` 打开后，Caddy 在 `:8443` 上用同一份证书反代到 `trajecta:8080`，宿主端口由 `TRAJECTA_HOST_LLM_HTTPS_PORT`（默认 `9443`）决定。代理进程本身仍然只监听明文 8080 / 宿主 38080，不引入第二套 TLS 栈。
+
+不想用 Caddy 的部署仍可直接在进程内终止 TLS：
+
 `server.tls_cert` / `server.tls_key`（环境变量 `TRAJECTA_SERVER_TLS_CERT` / `TRAJECTA_SERVER_TLS_KEY`）必须同时设置或同时留空。设置后 proxy 与 Monitor/MCP 共用证书并使用 HTTPS；配置不成对或证书无法加载时，serve 在数据库迁移前退出，不降级到 HTTP。证书不自动续期，替换文件后需要重启服务。客户端必须信任签发 CA，且访问地址应匹配证书 SAN；生成的 Codex 默认地址为 `https://127.0.0.1:<port>/v1`，使用域名证书时需改成对应域名。
 
 Compose 的 proxy/Monitor 宿主机端口默认只绑定 `127.0.0.1`，升级后远程客户端将无法直接连接。确需外部访问时显式设置 `TRAJECTA_HOST_BIND_ADDRESS`，并配置 TLS、反向代理或防火墙。此变量不控制 Postgres、可选 searxng 或容器网络内的监听范围；后两项的宿主机端口需单独限制。
@@ -117,7 +125,8 @@ Raw cassette (.http, LLM_PROXY_V3)
 - `trajecta`：gateway、Monitor、MCP、recorder、本地 Responses runtime。
 - `postgres`：应用/认证数据库，保存用户、令牌、trace index、channel/model 状态、Responses 状态与 audit 表；`trajecta` 通过 `depends_on` 等待其 healthcheck 通过。
 - `searxng`：可选 hosted `web_search` provider 容器，只在 Compose `search` profile 下启动。
-- 卷：`trajecta-data` 挂到 `/app/data`（cassette 与显式选择的 SQLite 库都在这里），另有 `postgres-data`、`searxng-data`。
+- `caddy`：Monitor 的 TLS 入口，内置自签名默认证书，证书文件与 `trajecta` 共享 `caddy-certs` 卷；LLM 代理的 HTTPS 站点由 `docker-compose.llm-https.yml` 叠加开启。
+- 卷：`trajecta-data` 挂到 `/app/data`（cassette 与显式选择的 SQLite 库都在这里），`caddy-certs` 挂到 `/certs`，另有 `postgres-data`、`searxng-data`。
 - 镜像自身声明 `VOLUME ["/app/data"]` 与 `EXPOSE 8080 8081`（gateway 与 Monitor）；`/app/config` 刻意不做 volume（匿名卷曾长期遮蔽镜像内配置，见 `Dockerfile` 注释），配置由 compose 以只读 bind mount 挂入；宿主端口由 compose 的 `TRAJECTA_HOST_SERVER_PORT` / `TRAJECTA_HOST_MONITOR_PORT` 映射。
 
 compose 中 `trajecta` 的启动命令只有 `serve -c /app/config/config.yaml`，**没有** `db migrate up` 步骤；迁移由进程内 `auto_migrate: true` 完成（签入的 `config/config.yaml` 即为该配置）。

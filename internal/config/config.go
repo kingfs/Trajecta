@@ -55,6 +55,21 @@ type Config struct {
 		ParserEngine string `yaml:"parser_engine"`
 	} `yaml:"analysis"`
 
+	// TLS wires the Monitor certificate import page to the reverse proxy that
+	// terminates TLS. The certificate itself lives in the application database;
+	// these are the paths and the admin endpoint the running process uses.
+	TLS struct {
+		// CertDir is the directory Caddy reads its certificate from. The Monitor
+		// writes active.crt / active.key there on import.
+		CertDir string `yaml:"cert_dir"`
+		// CaddyAdminURL is Caddy's admin endpoint. Empty disables the reload:
+		// imports are still stored and written for Caddy's next start.
+		CaddyAdminURL string `yaml:"caddy_admin_url"`
+		// CaddyfilePath is the configuration document Caddy runs, posted back to
+		// the admin endpoint after a certificate change.
+		CaddyfilePath string `yaml:"caddyfile_path"`
+	} `yaml:"tls"`
+
 	Monitor struct {
 		Port string `yaml:"port"`
 		// Timezone names the IANA zone the Monitor's day-based windows
@@ -983,6 +998,9 @@ func applyEnvOverrides(cfg *Config) {
 	envDuration(&cfg.Server.ReadTimeout, "TRAJECTA_SERVER_READ_TIMEOUT")
 	envDuration(&cfg.Server.WriteTimeout, "TRAJECTA_SERVER_WRITE_TIMEOUT")
 	envDuration(&cfg.Server.UpstreamResponseHeaderTimeout, "TRAJECTA_SERVER_UPSTREAM_RESPONSE_HEADER_TIMEOUT")
+	envString(&cfg.TLS.CertDir, "TRAJECTA_TLS_CERT_DIR")
+	envString(&cfg.TLS.CaddyAdminURL, "TRAJECTA_TLS_CADDY_ADMIN_URL")
+	envString(&cfg.TLS.CaddyfilePath, "TRAJECTA_TLS_CADDYFILE_PATH")
 	envString(&cfg.Monitor.Port, "TRAJECTA_MONITOR_PORT")
 	envBool(&cfg.MCP.Enabled, "TRAJECTA_MCP_ENABLED")
 	envString(&cfg.MCP.Path, "TRAJECTA_MCP_PATH")
@@ -1248,6 +1266,28 @@ func (c Config) AuthCookieSecure() bool {
 		return true
 	}
 	return *c.Auth.CookieSecure
+}
+
+// TLSCertDir is where the Monitor writes the certificate Caddy serves.
+func (c Config) TLSCertDir() string {
+	if dir := strings.TrimSpace(c.TLS.CertDir); dir != "" {
+		return dir
+	}
+	return "/certs"
+}
+
+// TLSCaddyAdminURL is Caddy's admin endpoint, or "" when no reload is wanted.
+func (c Config) TLSCaddyAdminURL() string {
+	return strings.TrimSpace(c.TLS.CaddyAdminURL)
+}
+
+// TLSCaddyfilePath is the Caddyfile posted back to Caddy after a certificate
+// change. It defaults to the copy Caddy seeds next to the certificate.
+func (c Config) TLSCaddyfilePath() string {
+	if path := strings.TrimSpace(c.TLS.CaddyfilePath); path != "" {
+		return path
+	}
+	return filepath.Join(c.TLSCertDir(), "Caddyfile")
 }
 
 // ServerScheme reports the scheme both listeners use. TLS is all-or-nothing:

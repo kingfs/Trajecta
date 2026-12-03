@@ -36,3 +36,5 @@ __pycache__/
 
 # 本地性能趋势快照（不入库）
 bench-results/
+# Caddy's shared certificate directory (the imported pair is a local secret)
+caddy-certs/

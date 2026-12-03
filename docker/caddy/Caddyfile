@@ -1,0 +1,37 @@
+# The TLS front door for the Monitor.
+#
+# One certificate serves the Monitor and, when the compose override enables it,
+# the LLM proxy. The files are read from /certs, a directory shared with the
+# Trajecta container: the Monitor imports a certificate, writes it there, and
+# asks this process to reload through the admin API. The image's self-signed
+# default is seeded into that directory by the entrypoint on first start, so the
+# stack boots into HTTPS without any operator action.
+#
+# The admin endpoint is not published. It is reachable only from the compose
+# network, and it is pinned to the one origin Trajecta calls it from.
+{
+	admin :2019 {
+		enforce_origin
+		origins http://caddy:2019 http://127.0.0.1:2019 http://localhost:2019
+	}
+	# The certificate is always provided explicitly; there is no ACME here.
+	auto_https off
+}
+
+:443 {
+	tls /certs/active.crt /certs/active.key
+	encode zstd gzip
+
+	reverse_proxy {$TRAJECTA_MONITOR_UPSTREAM:trajecta:8081} {
+		# The Monitor's login rejects a request whose Origin host differs from
+		# the Host it received. Preserve the browser's Host - including its port,
+		# which `{host}` strips - instead of rewriting it to the upstream address.
+		header_up Host {http.request.hostport}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
+
+# The LLM proxy's HTTPS listener is opt-in: the entrypoint writes an empty file
+# here unless TRAJECTA_LLM_HTTPS=on (docker-compose.llm-https.yml sets it), and
+# a glob import needs at least one file to match.
+import /certs/sites/*.caddy

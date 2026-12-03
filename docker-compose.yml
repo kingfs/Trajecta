@@ -15,18 +15,46 @@ services:
       TRAJECTA_RESPONSES_CODEX_COMPAT_ENABLED: ${TRAJECTA_RESPONSES_CODEX_COMPAT_ENABLED:-true}
       TRAJECTA_RESPONSES_CODEX_COMPAT_AUTO_INJECT_HOSTED_TOOLS: ${TRAJECTA_RESPONSES_CODEX_COMPAT_AUTO_INJECT_HOSTED_TOOLS:-web_search}
       TRAJECTA_TOOLS_WEB_SEARCH_ENABLED: ${TRAJECTA_TOOLS_WEB_SEARCH_ENABLED:-true}
+      # The Monitor certificate is imported through the UI, persisted in the
+      # database, and materialised for Caddy in the shared /certs volume. The
+      # admin URL is what makes a replacement take effect without a restart.
+      TRAJECTA_TLS_CERT_DIR: /certs
+      TRAJECTA_TLS_CADDY_ADMIN_URL: http://caddy:2019
+      TRAJECTA_TLS_CADDYFILE_PATH: /certs/Caddyfile
     ports:
       - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_SERVER_PORT:-8080}:8080"
       - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_MONITOR_PORT:-8081}:8081"
     volumes:
       - ./config/config.yaml:/app/config/config.yaml:ro
       - trajecta-data:/app/data
+      - caddy-certs:/certs
     extra_hosts:
       - "host.docker.internal:host-gateway"
     command:
       - serve
       - -c
       - /app/config/config.yaml
+
+  # TLS front door for the Monitor. It reads the certificate pair Trajecta
+  # writes into the shared caddy-certs volume and is reloaded through its admin
+  # API when a new pair is imported. The LLM proxy keeps its own plain HTTP
+  # listener on trajecta:8080; its HTTPS surface is the opt-in site in
+  # docker-compose.llm-https.yml.
+  caddy:
+    build:
+      context: ./docker/caddy
+    image: trajecta-caddy:local
+    depends_on:
+      - trajecta
+    environment:
+      TRAJECTA_MONITOR_UPSTREAM: trajecta:8081
+      TRAJECTA_LLM_UPSTREAM: trajecta:8080
+      TRAJECTA_LLM_HTTPS: ${TRAJECTA_LLM_HTTPS:-off}
+    ports:
+      - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_MONITOR_HTTPS_PORT:-8443}:443"
+    volumes:
+      - caddy-certs:/certs
+    restart: on-failure
 
   postgres:
     image: postgres:17-alpine
@@ -68,3 +96,4 @@ volumes:
   trajecta-data:
   postgres-data:
   searxng-data:
+  caddy-certs:

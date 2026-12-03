@@ -15,6 +15,9 @@ export const apiPaths = {
   systemHost: "/api/system/host",
   systemDatabase: "/api/system/db",
   systemSlowQueries: "/api/system/slow-queries",
+  // The Monitor certificate: the read describes what is being served, the PUT
+  // replaces it (admin only) and asks Caddy to reload.
+  tlsCertificate: "/api/tls/certificate",
   events: "/api/events",
   eventsSummary: "/api/events/summary",
   eventsSocket: "/api/events/ws",
@@ -214,6 +217,18 @@ export function postJSON(path, payload, options = {}) {
   return requestJSON(path, {
     ...options,
     method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function putJSON(path, payload, options = {}) {
+  return requestJSON(path, {
+    ...options,
+    method: "PUT",
     headers: {
       "Content-Type": "application/json",
       ...(options.headers || {}),

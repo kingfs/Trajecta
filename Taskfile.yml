@@ -294,6 +294,11 @@ tasks:
         -t trajecta:local
         .
 
+  docker:build:caddy:
+    desc: Build the Caddy TLS front end (self-signed default certificate baked in)
+    cmds:
+      - docker build -t trajecta-caddy:local docker/caddy
+
   docker:up:
     desc: Start trajecta with docker compose
     cmds:
