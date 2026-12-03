@@ -189,6 +189,29 @@ func (s *Service) ReparseTrace(ctx context.Context, traceID string, opts TraceOp
 	return result, nil
 }
 
+// RegroupFindings re-derives one trace's stored findings and nothing else.
+//
+// It parses the cassette, runs the detector snapshot, and replaces the findings
+// rows; it deliberately does not write the observation back, refresh the derived
+// indexes, or record an analysis job. That is the one-off backfill behind
+// `trajecta analyze regroup-findings`: historical rows get their value
+// fingerprint and a container/child duplicate folds into the precise node, while
+// the command stays cheap enough to run next to a live server.
+func (s *Service) RegroupFindings(ctx context.Context, traceID string) (FindingsResult, error) {
+	obs, err := observeworker.ReparseTraceWithEngine(ctx, s.store, s.registry, s.parserEngine, traceID)
+	if err != nil {
+		return FindingsResult{}, err
+	}
+	findings, err := s.currentRunner().Analyze(ctx, obs)
+	if err != nil {
+		return FindingsResult{}, err
+	}
+	if err := s.store.SaveFindings(traceID, findings); err != nil {
+		return FindingsResult{}, err
+	}
+	return findingsResult(traceID, findings), nil
+}
+
 func (s *Service) RescanTrace(ctx context.Context, traceID string) (Result, error) {
 	job, err := s.createTraceJob(JobTypeTraceRescan, traceID, []string{StepScanFindings})
 	if err != nil {
