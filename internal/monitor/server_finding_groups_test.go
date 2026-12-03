@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -91,14 +92,14 @@ func TestTraceFindingsGroupsAnalyzerOccurrences(t *testing.T) {
 			ID: "finding-a", TraceID: entry.ID, Category: "credential_leak", Severity: observe.SeverityHigh,
 			Confidence: 0.9, Title: "Credential: openai.legacy_key", Description: "same rule",
 			EvidencePath:    "trace#" + entry.ID + "#node#node-a#path#$.messages[0].content",
-			EvidenceExcerpt: "…[redacted]…", NodeID: "node-a", MatchHash: "shared-hash",
+			EvidenceExcerpt: "…[redacted]…", NodeID: "node-a", Matched: []byte(key),
 			Detector: "credential", DetectorVersion: "0.2.0",
 		},
 		{
 			ID: "finding-b", TraceID: entry.ID, Category: "credential_leak", Severity: observe.SeverityHigh,
 			Confidence: 0.9, Title: "Credential: openai.legacy_key", Description: "same rule",
 			EvidencePath:    "trace#" + entry.ID + "#node#node-b#path#$.messages[1].content",
-			EvidenceExcerpt: "…[redacted]…", NodeID: "node-b", MatchHash: "shared-hash",
+			EvidenceExcerpt: "…[redacted]…", NodeID: "node-b", Matched: []byte(key),
 			Detector: "credential", DetectorVersion: "0.2.0",
 		},
 	}
@@ -210,6 +211,74 @@ func TestTraceFindingsCountsOneValuePerPlace(t *testing.T) {
 		}
 		if !strings.HasSuffix(location.NodePath, ".content") {
 			t.Fatalf("location node_path = %q, want the content part, not the message container", location.NodePath)
+		}
+	}
+}
+
+// A category filter must not resurrect the advisory copy of a value the default
+// view already attributes to the analyzer: filter the cards, not the rows the
+// duplicate check needs.
+func TestTraceFindingsFilterKeepsTheGroupedViewConsistent(t *testing.T) {
+	key := "sk-" + strings.Repeat("A", 20) + "T3BlbkFJ" + strings.Repeat("B", 20)
+	entry, st := findingGroupsParsedFixture(t, key)
+
+	cases := []struct {
+		query     string
+		wantItems int
+		wantLocs  int
+	}{
+		{"category=credential_leak", 1, 2},
+		{"severity=high", 1, 2},
+		// The value was detected as a credential; the advisory plane reported
+		// it as secret_leak, but its card is the analyzer's.
+		{"category=secret_leak", 0, 0},
+	}
+	for _, tc := range cases {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/traces/"+entry.ID+"/findings?"+tc.query, nil)
+		handleTraceFindings(rr, req, st, entry, nil, nil)
+		payload := decodeFindingList(t, rr)
+		if len(payload.Items) != tc.wantItems || payload.Total != tc.wantItems {
+			t.Fatalf("%s: items = %d total = %d, want %d", tc.query, len(payload.Items), payload.Total, tc.wantItems)
+		}
+		if tc.wantItems > 0 && len(payload.Items[0].Locations) != tc.wantLocs {
+			t.Fatalf("%s: locations = %d, want %d", tc.query, len(payload.Items[0].Locations), tc.wantLocs)
+		}
+	}
+}
+
+// The synthetic XIR id carries a JSON path. A decoded `/` inside it must not
+// turn the locate route into a 404.
+func TestTraceFindingLocateAcceptsAPathWithSlash(t *testing.T) {
+	key := "sk-" + strings.Repeat("A", 20) + "T3BlbkFJ" + strings.Repeat("B", 20)
+	entry, st := findingGroupsFixture(t, key)
+	findingID := "xir:secretmask.path:0:$.messages[0]/odd"
+	locateURL := "/api/traces/" + entry.ID + "/findings/" + url.PathEscape(findingID) + "/locate"
+	rr := httptest.NewRecorder()
+	traceAPIHandlerWithSuppression(st, nil, nil).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, locateURL, nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", rr.Code, rr.Body.String())
+	}
+	var located findingLocateResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &located); err != nil {
+		t.Fatalf("decode locate: %v", err)
+	}
+	if located.FindingID != findingID {
+		t.Fatalf("finding_id = %q, want %q", located.FindingID, findingID)
+	}
+}
+
+// A negative or non-numeric start is a malformed id, not a locate at 0.
+func TestLocateXIRFindingRejectsMalformedIDs(t *testing.T) {
+	entry, st := findingGroupsFixture(t, "sk-"+strings.Repeat("A", 20)+"T3BlbkFJ"+strings.Repeat("B", 20))
+	for _, id := range []string{
+		"xir:rule:-1:$.messages[0]",
+		"xir:rule:notanumber:$.messages[0]",
+		"xir:rule:0:",
+		"xir:rule",
+	} {
+		if _, ok := locateXIRFinding(context.Background(), st, entry, id); ok {
+			t.Fatalf("locateXIRFinding(%q) accepted a malformed id", id)
 		}
 	}
 }

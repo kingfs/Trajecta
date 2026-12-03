@@ -111,7 +111,7 @@ func locateXIRFinding(ctx context.Context, st *store.Store, entry store.LogEntry
 		return findingLocateResponse{}, false
 	}
 	start, err := strconv.Atoi(parts[1])
-	if err != nil || parts[1] == "" {
+	if err != nil || start < 0 || parts[1] == "" {
 		return findingLocateResponse{}, false
 	}
 	path := parts[2]

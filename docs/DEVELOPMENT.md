@@ -204,7 +204,7 @@ trajecta -c config/config.yaml --format json db secret status
 ```
 
 - `status` 只输出路径、可读性与 fingerprint，不打印密钥；`export --out` 以 `0600` 权限写备份文件，不带 `--out` 时把 key 写到 stdout。
-- `rotate --yes` 缺少 `--yes` 会拒绝执行；确认后备份旧 key、写入新 key，并重加密渠道 API key 与敏感 header。
+- `rotate --yes` 缺少 `--yes` 会拒绝执行；确认后备份旧 key、写入新 key，并重加密渠道 API key 与敏感 header。同一事务里还会清空 `trace_findings.match_hash`：该列是按本地密钥做的 HMAC 指纹，换 key 后旧值不再与重算值相等，留着会把同一个值拆成两张卡；清空后审计读退回按位置归并，重分析会写入新指纹。
 
 ## 集成测试分层
 
