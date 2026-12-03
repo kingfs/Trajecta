@@ -7,6 +7,7 @@ import { DatabasePanel } from "./system/DatabasePanel";
 import { SlowQueryPanel } from "./system/SlowQueryPanel";
 import { ToolsPanel } from "./system/ToolsPanel";
 import { AnalysisQueuePanel } from "./system/AnalysisQueuePanel";
+import { TLSPanel } from "./system/TLSPanel";
 import { useI18n } from "../lib/i18n";
 
 // The system page is admin-only and reads three independent snapshots - host and
@@ -35,6 +36,7 @@ export function SystemPage() {
         { id: "slow", label: t("system.tabSlowQueries"), element: <SlowQueryPanel /> },
         { id: "queue", label: t("system.tabQueue"), element: <AnalysisQueuePanel /> },
         { id: "tools", label: t("system.tabTools"), element: <ToolsPanel /> },
+        { id: "tls", label: t("system.tabTLS"), element: <TLSPanel /> },
       ]}
     />
   );

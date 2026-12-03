@@ -28,6 +28,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/internal/tlscert"
 	"github.com/kingfs/Trajecta/pkg/observe"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
@@ -532,6 +533,10 @@ type RouteOptions struct {
 	// prefix answers 404 instead of falling through to the SPA index, so the
 	// switch has an observable off state.
 	DebugPprofEnabled bool
+	// TLSCertificates is the Monitor certificate service. It owns the imported
+	// pair (stored in the database, materialised for Caddy) and the reload that
+	// makes a replacement visible. Nil disables the certificate page's actions.
+	TLSCertificates *tlscert.Service
 	// About is the About page's slice of configuration: the build identity
 	// injected at link time into package main, plus the two switches the page
 	// renders. A zero value is a valid, quiet answer - a version-less dev build
@@ -884,6 +889,10 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	// request, so this is admin-only like the rest of the system surface.
 	mux.HandleFunc("/api/settings/network-proxy", monitorAdminRequired(networkProxySettingsAPIHandler(st), monitorVerifier))
 	mux.HandleFunc("/api/settings/rates-alerts", monitorAdminRequired(ratesAlertsSettingsAPIHandler(st), monitorVerifier))
+	// The certificate decides what every browser is served, so reading it is
+	// open to any signed-in operator (it is a status page) and replacing it is
+	// admin-only.
+	mux.HandleFunc("/api/tls/certificate", monitorAuthRequired(tlsCertificateAPIHandler(opt.TLSCertificates), monitorVerifier))
 	mux.HandleFunc("/api/model-aliases/validate", monitorAuthRequired(modelAliasValidateAPIHandler(st), monitorVerifier))
 	mux.HandleFunc("/api/model-aliases", monitorAdminRequired(configurationAPIHandler(st, opt.Router, opt.ChannelService, func(st *store.Store, _ *router.Router, _ *channel.Service) http.HandlerFunc {
 		return modelAliasListCreateAPIHandler(st)

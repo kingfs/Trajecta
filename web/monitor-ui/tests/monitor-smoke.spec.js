@@ -11,6 +11,9 @@ const MASK_STAND_IN = `sk-proj-${"s".repeat(60)}T3BlbkFJ${"c".repeat(56)}`;
 // The release check is the one read on the About page that only happens when a
 // person presses the button, so what was requested is itself the assertion.
 let releaseCheckReads = [];
+// What the certificate form sent, captured by the test that drives it.
+let tlsUploads = [];
+let tlsImported = false;
 
 // The mocked socket, when a test needs the server side of a realtime push.
 let realtimeSocket = null;
@@ -18,6 +21,8 @@ let realtimeSubscribed = false;
 
 test.beforeEach(async ({ page }) => {
   releaseCheckReads = [];
+  tlsUploads = [];
+  tlsImported = false;
   realtimeSocket = null;
   realtimeSubscribed = false;
   // The Monitor UI defaults to Chinese when no language is persisted, while
@@ -333,6 +338,22 @@ test.beforeEach(async ({ page }) => {
     if (path === "/api/version/latest") {
       releaseCheckReads.push(url.toString());
       return route.fulfill({ json: releaseCheckPayload() });
+    }
+    if (path === "/api/tls/certificate") {
+      const imported = tlsImported
+        ? {
+            ...tlsCertificatePayload(),
+            source: "imported",
+            uploaded_at: "2026-12-03T04:00:00Z",
+            info: { ...tlsCertificatePayload().info, subject: "CN=imported.test", self_signed: false },
+          }
+        : tlsCertificatePayload();
+      if (method === "PUT") {
+        tlsUploads.push(route.request().postDataJSON());
+        tlsImported = true;
+        return route.fulfill({ json: imported });
+      }
+      return route.fulfill({ json: imported });
     }
     if (path === "/api/system/host") {
       return route.fulfill({ json: systemHostPayload() });
@@ -1651,6 +1672,29 @@ test("server-side tool bindings live on the system page", async ({ page }) => {
   await expect(page.getByText("do-not-leak")).toHaveCount(0);
 });
 
+test("the system page imports a monitor TLS certificate", async ({ page }) => {
+  await page.goto("/system?tab=tls");
+  await expect(page.getByRole("tab", { name: "TLS certificate", selected: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Monitor TLS certificate" })).toBeVisible();
+  await expect(page.getByText("CN=trajecta.local").first()).toBeVisible();
+  await expect(page.getByText("Built-in self-signed")).toBeVisible();
+
+  const submit = page.getByRole("button", { name: "Import and reload" });
+  await expect(submit).toBeDisabled();
+  await page.locator("#tls-cert").fill("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----");
+  await page.locator("#tls-key").fill("-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----");
+  await expect(submit).toBeEnabled();
+  await submit.click();
+
+  await expect.poll(() => tlsUploads.length).toBe(1);
+  expect(tlsUploads[0].cert_pem).toContain("BEGIN CERTIFICATE");
+  expect(tlsUploads[0].key_pem).toContain("BEGIN PRIVATE KEY");
+  // The read is invalidated after the write, so the page shows the imported
+  // certificate rather than the default it first loaded.
+  await expect(page.getByText("CN=imported.test").first()).toBeVisible();
+  await expect(page.getByText("Imported", { exact: true })).toBeVisible();
+});
+
 test("the system page exposes the outbound proxy policy", async ({ page }) => {
   await page.goto("/system?tab=network");
   await expect(page.getByRole("tab", { name: "Network proxy", selected: true })).toBeVisible();
@@ -2188,6 +2232,28 @@ function parsedObservationPayload() {
     // the assistant's last message alone.
     request_tree: [instruction, { ...input, children: [inputPart] }, call, result, callFailed, resultFailed, toolDecl, futureItem, unnamedMessage],
     response_tree: [reasoning, out],
+  };
+}
+
+// The certificate status the system page renders: the self-signed default the
+// Caddy image seeds on first boot.
+function tlsCertificatePayload() {
+  return {
+    configured: true,
+    source: "default",
+    info: {
+      subject: "CN=trajecta.local",
+      issuer: "CN=trajecta.local",
+      dns_names: ["trajecta.local", "localhost"],
+      ip_addresses: ["127.0.0.1"],
+      not_before: "2026-12-03T00:00:00Z",
+      not_after: "2036-12-03T00:00:00Z",
+      fingerprint: "AA:BB:CC",
+      self_signed: true,
+    },
+    cert_dir: "/certs",
+    caddy_admin_url: "http://caddy:2019",
+    caddyfile_path: "/certs/Caddyfile",
   };
 }
 
