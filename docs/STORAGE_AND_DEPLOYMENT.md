@@ -217,6 +217,7 @@ trajecta analyze backfill-exchanges [--dry-run]
 trajecta analyze session --session-id <id>
 trajecta analyze batch --all --limit 1000    # 或 --trace-id/--request-id/--session-id/过滤器
 trajecta analyze refresh --all
+trajecta analyze regroup-findings [--apply] [--limit 200] [--sleep 50ms] [--trace-id <id>]
 trajecta db summary rebuild sessions [--session-id <id>]
 trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 ```
@@ -226,6 +227,8 @@ trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 `db cleanup requests` 用来清掉误报或探活产生的错误请求（例如模型未启用时的 404），并同步修掉它们的派生统计。选择器是 `--status <code>`（可重复或逗号分隔）、`--failed`（所有非 2xx，或 2xx 但记了 `error_text`）或 `--trace-id <id>`，至少给一个；`--session-id` / `--model` / `--endpoint` / `--upstream` / `--since` / `--until` / `--limit` 只做收窄。状态选择只匹配 client-visible 的 `logs` 行（`exchange_kind` 为 `''` / `entry` / `proxy`），命中的请求会连同它的 `exchange_kind='model'` 子 exchange 一起删；显式 `--trace-id` 则绕过这个限制，可直接删一条子 exchange。`--apply` 在同一个事务里删除 `upstream_exchanges`、`trace_observations`、`trace_findings`、`trace_resources`、`credential_mask_audits`、`credential_mask_event_states`、`analysis_runs`、`parse_jobs`、`target_type='trace'` 的 `analysis_jobs` 与孤立的 `resources` 目录行，随后按受影响 session 重建 `session_summaries`（最后一个可见请求被删掉的 session 汇总行会一起消失）与 `session_projects`（最后一个带声明的 trace 被删掉时该会话的项目归属一起消失）；`trace_projects` 与资源关系一样属于可重建的 trace 派生表，随删除一起清掉。cassette 文件是唯一事实源，删除它才不会被下一次 `Store.Sync` 重新索引回来，所以 `--apply` 默认同时删除对应的 `.http`（带输出目录包含性与 `.http` 后缀校验）；`--keep-cassettes` 只清库。`--purge-references` 还会删除指向这些 trace 的 `system_events`，以及旧库遗留的 `dataset_examples` / `scores` 引用行（默认保留，`system_events` 与 `db secret-mapping prune --purge-audits` 的取舍一致）。eval 功能已整体退役：新库不再建 `datasets` / `dataset_examples` / `eval_runs` / `scores` / `experiment_runs` 五张表（Postgres 历史迁移仍建表、旧库数据原样保留），清理前会先查表是否存在（SQLite `sqlite_master` / Postgres `information_schema`），表不存在时按零引用处理、不报错；无论是否清理，报告里的 `reference_counts` 都会给出实际存在的引用表仍指向被删 trace 的行数，未加 `--purge-references` 时还会带一条 warning。`request_audits` / `execution_events` / `tool_call_audits` / `responses` 是 Responses runtime 的持久化审计与状态，不按 trace 派生，本命令不动它们。写库前建议先停 `serve`，SQLite 在运行中可能因文件锁失败。
 
 `analyze batch` 支持 `--repair-usage`、`--reparse`、`--scan`、`--enqueue`、`--rewrite-cassette`、`--workers`、`--limit` 以及 `--provider` / `--model` / `--status` / `--observation` 等过滤器；`analyze refresh` 固定执行 reparse + scan（没有 `--reparse` / `--scan` 开关），另支持 `--repair-usage`、`--rewrite-cassette`、`--enqueue`、`--workers`、`--limit` 与同样的过滤器。对历史 cassette 的 usage repair 默认只修 DB 指标，只有显式传 `--rewrite-cassette` 才会重写 V3 prelude。
+
+`analyze regroup-findings` 是审计页“一个敏感值一张卡、卡内多个可跳转位置”的一次性历史回填。它挑选 `trace_findings` 里仍是空的 `credential_leak` / `pii_leak` 指纹（`match_hash`，历史行或本地密钥轮换清空后的行），逐条重解析 cassette、重跑检测器并重写该 trace 的 findings：值得到按本地密钥派生的指纹（跨消息同值合并成一张卡），父子节点的重复行折叠到更精确的那个节点。它只写 `trace_findings`——不写 observation、不刷派生索引、不产生 analysis_job；默认 dry run，`--apply` 才落库，`--limit` 限制单次处理量，`--sleep` 在 trace 之间让出数据库（默认 50ms）；Postgres 上可以跟在运行中的 `serve` 后面跑（它只写 `trace_findings`，与解析 worker 相同形状、后写者覆盖），SQLite 仍是单写者，建议先停 `serve`。处理过的 trace 会离开候选集，重复执行即从中断处继续；`--trace-id` 可点名处理（含已处理过的），`--all` 则对所有仍有 findings 的 trace 重算——包括已经带指纹、但由更早的检测器版本写入的行。`tool_error` / `provider_safety_block` 这类整节点 finding 本来就没有匹配跨度，不会被选中，也就不会让一次回填永远跑不完。
 
 ## 数据体积与归档策略
 

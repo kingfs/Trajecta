@@ -2,15 +2,19 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kingfs/Trajecta/internal/appdb"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/detector"
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	"github.com/kingfs/Trajecta/internal/sessionanalysis"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -108,6 +112,7 @@ func newAnalyzeCommand(runtime *Runtime) *cobra.Command {
 	cmd.AddCommand(newAnalyzeReanalyzeCommand(runtime))
 	cmd.AddCommand(newAnalyzeBatchCommand(runtime))
 	cmd.AddCommand(newAnalyzeRefreshCommand(runtime))
+	cmd.AddCommand(newAnalyzeRegroupFindingsCommand(runtime))
 	cmd.AddCommand(newAnalyzeSessionCommand(runtime))
 	return cmd
 }
@@ -1036,6 +1041,199 @@ func runAnalyzeScan(opts analyzeScanOptions) int {
 	if err := WriteResult(stdoutOrDefault(opts.stdout), opts.format, "analyze scan", output, func(w io.Writer) error {
 		_, err := fmt.Fprintf(w, "scanned trace %s (%d findings)\n", opts.traceID, result.FindingCount)
 		return err
+	}); err != nil {
+		slog.Error("Write command result failed", "error", err)
+		return 1
+	}
+	return 0
+}
+
+type analyzeRegroupOptions struct {
+	configPath string
+	traceIDs   []string
+	limit      int
+	sleep      time.Duration
+	apply      bool
+	all        bool
+	format     string
+	stdout     io.Writer
+}
+
+// analyzeRegroupResult is the command's machine-readable answer. FindingsBefore
+// is the stored row count of the selected traces, FindingsAfter what the
+// current detector output produces: the gap is the duplicate rows that used to
+// render as extra cards.
+type analyzeRegroupResult struct {
+	Mode         string   `json:"mode"`
+	Candidates   int      `json:"candidates"`
+	Selected     int      `json:"selected"`
+	Processed    int      `json:"processed"`
+	Failed       int      `json:"failed"`
+	Skipped      int      `json:"skipped"`
+	FindingsFrom int      `json:"findings_before"`
+	FindingsTo   int      `json:"findings_after"`
+	Remaining    int64    `json:"findings_remaining"`
+	Warnings     []string `json:"warnings,omitempty"`
+}
+
+func newAnalyzeRegroupFindingsCommand(runtime *Runtime) *cobra.Command {
+	var opts analyzeRegroupOptions
+	cmd := &cobra.Command{
+		Use:   "regroup-findings",
+		Short: "Give historical findings their value fingerprint and fold duplicate node rows",
+		Long: `Re-derive the stored findings of traces recorded before the audit read grouped
+one value found in several places into one card.
+
+Without --apply the command only reports the work. With --apply it re-parses each
+selected cassette and rewrites that trace's findings rows: the value gets its
+keyed fingerprint (so the same value in two messages is one card with two
+locations) and a container/child duplicate folds into the precise node. Only
+trace_findings is written - not the observation, the derived indexes, or an
+analysis job - and the run is paced between traces, so it can follow a live
+server. Each processed trace leaves the candidate set, so re-running continues
+where the previous run stopped; --limit caps a single run.`,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Args:          cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.configPath = runtime.ConfigPath()
+			opts.format = runtime.OutputFormat()
+			opts.stdout = cmd.OutOrStdout()
+			if opts.limit < 0 {
+				return UsageError("--limit must not be negative", "limit")
+			}
+			if opts.sleep < 0 {
+				return UsageError("--sleep must not be negative", "sleep")
+			}
+			return RunCode(func() int {
+				return runAnalyzeRegroupFindings(opts)
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&opts.apply, "apply", false, "Rewrite the findings; without it the command only reports the work")
+	cmd.Flags().IntVar(&opts.limit, "limit", 200, "Maximum traces processed in this run; 0 means every candidate")
+	cmd.Flags().StringArrayVar(&opts.traceIDs, "trace-id", nil, "Process these trace IDs instead of the automatic selection; may be repeated")
+	cmd.Flags().DurationVar(&opts.sleep, "sleep", 50*time.Millisecond, "Pause between traces so a running server keeps its share of the database; 0 disables the pause")
+	cmd.Flags().BoolVar(&opts.all, "all", false, "Re-derive every trace that has stored findings, not only the ones without a fingerprint")
+	return cmd
+}
+
+func runAnalyzeRegroupFindings(opts analyzeRegroupOptions) int {
+	cfg, err := config.Load(opts.configPath)
+	if err != nil {
+		slog.Error("Failed to load config", "path", opts.configPath, "error", err)
+		return 1
+	}
+	traceStore, err := appdb.Open(cfg)
+	if err != nil {
+		slog.Error("Failed to initialize trace store", "error", err)
+		return 1
+	}
+	defer traceStore.Close()
+
+	// The detector snapshot carries the operator's plugin switches; a broken
+	// snapshot must not stop a maintenance read, so fall back to the builtin set
+	// the rest of the CLI already uses.
+	optsForService := reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine}
+	if det, err := detector.NewRuntime(context.Background(), traceStore); err != nil {
+		slog.Warn("Detector plugin settings are unusable; regrouping with the builtin detectors", "error", err)
+	} else {
+		optsForService.DetectorRuntime = det
+	}
+	service := reanalysis.New(traceStore, optsForService)
+
+	selection, err := regroupSelection(traceStore, opts)
+	if err != nil {
+		slog.Error("Failed to select traces", "error", err)
+		return 1
+	}
+	result := analyzeRegroupResult{
+		Mode:       "dry-run",
+		Candidates: len(selection),
+		Selected:   len(selection),
+	}
+	for _, item := range selection {
+		result.FindingsFrom += item.Findings
+	}
+	if opts.apply {
+		result.Mode = "apply"
+		regroupTraces(service, selection, opts, &result)
+	}
+	if remaining, err := traceStore.CountFindingsNeedingRegroup(); err != nil {
+		slog.Warn("Failed to count remaining findings", "error", err)
+	} else {
+		result.Remaining = remaining
+	}
+	return writeRegroupResult(opts, result)
+}
+
+// regroupSelection resolves which traces this run covers. An explicit --trace-id
+// set wins (the operator asked for those traces by name); otherwise the command
+// takes the traces that still have findings without a fingerprint.
+func regroupSelection(traceStore *store.Store, opts analyzeRegroupOptions) ([]store.FindingTraceCount, error) {
+	if len(opts.traceIDs) > 0 {
+		out := make([]store.FindingTraceCount, 0, len(opts.traceIDs))
+		for _, traceID := range opts.traceIDs {
+			findings, err := traceStore.ListFindings(traceID, store.FindingFilter{})
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, store.FindingTraceCount{TraceID: traceID, Findings: len(findings)})
+		}
+		return out, nil
+	}
+	if opts.all {
+		return traceStore.ListTracesWithFindings(opts.limit)
+	}
+	return traceStore.ListTracesNeedingRegroup(opts.limit)
+}
+
+// regroupTraces rewrites the selected traces one at a time. A trace that cannot
+// be rebuilt is counted and reported, never fatal: a retention-pruned cassette
+// or a corrupt one must not stop the rest of the sweep.
+func regroupTraces(service *reanalysis.Service, selection []store.FindingTraceCount, opts analyzeRegroupOptions, result *analyzeRegroupResult) {
+	ctx := context.Background()
+	for index, item := range selection {
+		if index > 0 && opts.sleep > 0 {
+			time.Sleep(opts.sleep)
+		}
+		findings, err := service.RegroupFindings(ctx, item.TraceID)
+		if err != nil {
+			// A trace whose cassette was pruned by retention can never be
+			// rebuilt; count it apart from a real failure so the operator can
+			// tell the two apart in the summary.
+			if errors.Is(err, os.ErrNotExist) {
+				result.Skipped++
+				result.Warnings = append(result.Warnings, fmt.Sprintf("trace %s skipped: cassette missing", item.TraceID))
+				slog.Warn("Skipped trace without a cassette", "trace_id", item.TraceID, "error", err)
+				continue
+			}
+			result.Failed++
+			result.Warnings = append(result.Warnings, fmt.Sprintf("trace %s failed: %v", item.TraceID, err))
+			slog.Warn("Failed to regroup trace findings", "trace_id", item.TraceID, "error", err)
+			continue
+		}
+		result.Processed++
+		result.FindingsTo += findings.Count
+	}
+}
+
+func writeRegroupResult(opts analyzeRegroupOptions, result analyzeRegroupResult) int {
+	if err := WriteResult(stdoutOrDefault(opts.stdout), opts.format, "analyze regroup-findings", result, func(w io.Writer) error {
+		fmt.Fprintf(w, "finding regroup (%s)\n", result.Mode)
+		fmt.Fprintf(w, "candidates: %d traces\n", result.Candidates)
+		fmt.Fprintf(w, "findings_before: %d\n", result.FindingsFrom)
+		if result.Mode == "dry-run" {
+			fmt.Fprintf(w, "run again with --apply to rewrite them\n")
+			fmt.Fprintf(w, "findings_remaining: %d\n", result.Remaining)
+			return nil
+		}
+		fmt.Fprintf(w, "processed: %d\n", result.Processed)
+		fmt.Fprintf(w, "skipped: %d\n", result.Skipped)
+		fmt.Fprintf(w, "failed: %d\n", result.Failed)
+		fmt.Fprintf(w, "findings_after: %d\n", result.FindingsTo)
+		fmt.Fprintf(w, "findings_remaining: %d\n", result.Remaining)
+		return nil
 	}); err != nil {
 		slog.Error("Write command result failed", "error", err)
 		return 1

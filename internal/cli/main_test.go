@@ -4694,3 +4694,163 @@ debug:
 		t.Fatalf("Stats() error = %v", err)
 	}
 }
+
+// The one-off backfill behind `analyze regroup-findings`: a trace recorded
+// before the value fingerprint existed has findings rows without one. The dry
+// run must not write, and --apply must re-derive the rows from the cassette so
+// the audit read can group one value across the messages it appears in.
+func TestRunAnalyzeRegroupFindingsBackfillsLegacyRows(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	dbPath := filepath.Join(dir, "trajecta.sqlite3")
+	configBody := []byte(strings.TrimSpace(`
+server:
+  port: "8080"
+monitor:
+  port: ""
+database:
+  driver: "sqlite"
+  dsn: "file:` + dbPath + `?mode=rwc"
+debug:
+  output_dir: "` + dir + `"
+  mask_key: false
+`))
+	if err := os.WriteFile(configPath, configBody, 0o644); err != nil {
+		t.Fatalf("WriteFile(config) error = %v", err)
+	}
+
+	reqHead := "POST /v1/responses HTTP/1.1\r\nHost: example.com\r\n\r\n"
+	reqBody := `{"model":"gpt-5.1","input":"hello with AKIAIOSFODNN7EXAMPLE"}`
+	resHead := "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
+	resBody := `{"id":"resp_1","object":"response","created_at":1741476777,"status":"completed","model":"gpt-5.1","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+	header := recordfile.RecordHeader{
+		Version: "LLM_PROXY_V3",
+		Meta: recordfile.MetaData{
+			RequestID:  "req-regroup",
+			Time:       time.Date(2026, 5, 13, 10, 0, 0, 0, time.UTC),
+			Model:      "gpt-5.1",
+			Provider:   "openai_compatible",
+			Operation:  "responses",
+			Endpoint:   "/v1/responses",
+			URL:        "/v1/responses",
+			Method:     "POST",
+			StatusCode: 200,
+		},
+		Layout: recordfile.LayoutInfo{
+			ReqHeaderLen: int64(len(reqHead)),
+			ReqBodyLen:   int64(len(reqBody)),
+			ResHeaderLen: int64(len(resHead)),
+			ResBodyLen:   int64(len(resBody)),
+		},
+	}
+	prelude, err := recordfile.MarshalPrelude(header, recordfile.BuildEvents(header))
+	if err != nil {
+		t.Fatalf("MarshalPrelude() error = %v", err)
+	}
+	logPath := filepath.Join(dir, "trace-regroup.http")
+	if err := os.WriteFile(logPath, []byte(string(prelude)+reqHead+reqBody+"\n"+resHead+resBody), 0o644); err != nil {
+		t.Fatalf("WriteFile(trace) error = %v", err)
+	}
+
+	st, err := store.NewWithDatabase(dir, "sqlite", "file:"+dbPath+"?mode=rwc", 4, 4)
+	if err != nil {
+		t.Fatalf("NewWithDatabase() error = %v", err)
+	}
+	if err := st.UpsertLogWithGrouping(logPath, header, store.GroupingInfo{}); err != nil {
+		t.Fatalf("UpsertLogWithGrouping() error = %v", err)
+	}
+	traceID := mustTraceIDFromStore(t, st, logPath)
+	// The historical shape: a credential finding with no matched span recorded,
+	// which is what a row written before the fingerprint column looks like.
+	legacy := observe.Finding{
+		ID:              "finding-legacy",
+		TraceID:         traceID,
+		Category:        "credential_leak",
+		Severity:        observe.SeverityHigh,
+		Confidence:      0.9,
+		Title:           "Credential: aws.access_key_id",
+		EvidencePath:    "trace#" + traceID + "#node#node-legacy#path#$.input[0]",
+		EvidenceExcerpt: "…[redacted]…",
+		NodeID:          "node-legacy",
+		Detector:        "credential",
+		DetectorVersion: "0.2.0",
+	}
+	if err := st.SaveFindings(traceID, []observe.Finding{legacy}); err != nil {
+		t.Fatalf("SaveFindings(legacy) error = %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	var dry bytes.Buffer
+	if code := runAnalyzeRegroupFindings(analyzeRegroupOptions{
+		configPath: configPath,
+		limit:      10,
+		format:     "json",
+		stdout:     &dry,
+	}); code != 0 {
+		t.Fatalf("dry run = %d, want 0: %s", code, dry.String())
+	}
+	var dryEnvelope struct {
+		Result analyzeRegroupResult `json:"result"`
+	}
+	if err := json.Unmarshal(dry.Bytes(), &dryEnvelope); err != nil {
+		t.Fatalf("decode dry run: %v", err)
+	}
+	if dryEnvelope.Result.Mode != "dry-run" || dryEnvelope.Result.Candidates != 1 || dryEnvelope.Result.Remaining != 1 {
+		t.Fatalf("dry run result = %+v", dryEnvelope.Result)
+	}
+
+	// A dry run must not touch the rows.
+	st, err = store.NewWithDatabase(dir, "sqlite", "file:"+dbPath+"?mode=rwc", 4, 4)
+	if err != nil {
+		t.Fatalf("reopen store error = %v", err)
+	}
+	untouched, err := st.ListFindings(traceID, store.FindingFilter{})
+	if err != nil {
+		t.Fatalf("ListFindings() error = %v", err)
+	}
+	if len(untouched) != 1 || untouched[0].MatchHash != "" {
+		t.Fatalf("dry run rewrote findings: %+v", untouched)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	var applied bytes.Buffer
+	if code := runAnalyzeRegroupFindings(analyzeRegroupOptions{
+		configPath: configPath,
+		limit:      10,
+		apply:      true,
+		format:     "json",
+		stdout:     &applied,
+	}); code != 0 {
+		t.Fatalf("apply = %d, want 0: %s", code, applied.String())
+	}
+	var appliedEnvelope struct {
+		Result analyzeRegroupResult `json:"result"`
+	}
+	if err := json.Unmarshal(applied.Bytes(), &appliedEnvelope); err != nil {
+		t.Fatalf("decode apply: %v", err)
+	}
+	if appliedEnvelope.Result.Mode != "apply" || appliedEnvelope.Result.Processed != 1 ||
+		appliedEnvelope.Result.Failed != 0 || appliedEnvelope.Result.Remaining != 0 {
+		t.Fatalf("apply result = %+v", appliedEnvelope.Result)
+	}
+
+	st, err = store.NewWithDatabase(dir, "sqlite", "file:"+dbPath+"?mode=rwc", 4, 4)
+	if err != nil {
+		t.Fatalf("reopen store after apply error = %v", err)
+	}
+	defer st.Close()
+	regrouped, err := st.ListFindings(traceID, store.FindingFilter{})
+	if err != nil {
+		t.Fatalf("ListFindings() after apply error = %v", err)
+	}
+	if len(regrouped) != 1 {
+		t.Fatalf("findings after apply = %d, want 1: %+v", len(regrouped), regrouped)
+	}
+	if regrouped[0].MatchHash == "" {
+		t.Fatalf("finding still has no fingerprint: %+v", regrouped[0])
+	}
+}

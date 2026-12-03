@@ -19,8 +19,14 @@ import (
 
 func findingGroupsFixture(t *testing.T, key string) (store.LogEntry, *store.Store) {
 	t.Helper()
+	return findingGroupsBodyFixture(t, `{"model":"gpt-5.1","messages":[{"role":"user","content":"first `+key+`"},{"role":"user","content":"second `+key+`"}]}`)
+}
+
+// findingGroupsBodyFixture indexes one chat request with an arbitrary history,
+// so a test can control how many places a value appears in.
+func findingGroupsBodyFixture(t *testing.T, reqBody string) (store.LogEntry, *store.Store) {
+	t.Helper()
 	outputDir := t.TempDir()
-	reqBody := `{"model":"gpt-5.1","messages":[{"role":"user","content":"first ` + key + `"},{"role":"user","content":"second ` + key + `"}]}`
 	resBody := `{"id":"resp_1","object":"chat.completion","model":"gpt-5.1","choices":[{"message":{"role":"assistant","content":"ok"}}]}`
 	content := buildRecordFixtureWithStatusHeadersAndMutator(t, "/v1/chat/completions", false, "200 OK", nil, reqBody, resBody,
 		func(header *recordfile.RecordHeader) {
@@ -280,5 +286,54 @@ func TestLocateXIRFindingRejectsMalformedIDs(t *testing.T) {
 		if _, ok := locateXIRFinding(context.Background(), st, entry, id); ok {
 			t.Fatalf("locateXIRFinding(%q) accepted a malformed id", id)
 		}
+	}
+}
+
+// The requirement the audit read exists for: one sensitive value is one card,
+// with one clickable place per occurrence - not one card per occurrence, and not
+// one card per detector artifact. A second value is its own card.
+func TestTraceFindingsOneValueOneCardManyPlaces(t *testing.T) {
+	keyA := "sk-" + strings.Repeat("A", 20) + "T3BlbkFJ" + strings.Repeat("B", 20)
+	keyB := "sk-" + strings.Repeat("C", 20) + "T3BlbkFJ" + strings.Repeat("D", 20)
+	reqBody := `{"model":"gpt-5.1","messages":[` +
+		`{"role":"user","content":"a ` + keyA + `"},` +
+		`{"role":"user","content":"b ` + keyA + `"},` +
+		`{"role":"user","content":"c ` + keyA + `"},` +
+		`{"role":"user","content":"d ` + keyB + `"}]}`
+	entry, st := findingGroupsBodyFixture(t, reqBody)
+	runtime, err := detector.NewRuntime(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("detector.NewRuntime() error = %v", err)
+	}
+	observeworker.New(st, observeworker.Options{BatchSize: 1, Detectors: runtime, AutoScan: true}).RunOnce(context.Background())
+
+	rr := httptest.NewRecorder()
+	handleTraceFindings(rr, httptest.NewRequest(http.MethodGet, "/api/traces/"+entry.ID+"/findings", nil), st, entry, runtime, nil)
+	payload := decodeFindingList(t, rr)
+	if len(payload.Items) != 2 {
+		t.Fatalf("cards = %d, want 2 (one per value): %+v", len(payload.Items), payload.Items)
+	}
+	// The first card is keyA (it appears first in the history): three places,
+	// each with its own clickable location id.
+	byCount := map[int]findingView{}
+	for _, item := range payload.Items {
+		byCount[item.OccurrenceCount] = item
+	}
+	three, ok := byCount[3]
+	if !ok {
+		t.Fatalf("no card with 3 occurrences: %+v", payload.Items)
+	}
+	if len(three.Locations) != 3 {
+		t.Fatalf("locations = %d, want 3", len(three.Locations))
+	}
+	seen := map[string]bool{}
+	for _, location := range three.Locations {
+		if location.FindingID == "" || seen[location.FindingID] {
+			t.Fatalf("location = %+v, want one distinct id per place", location)
+		}
+		seen[location.FindingID] = true
+	}
+	if _, ok := byCount[1]; !ok {
+		t.Fatalf("the second value must be its own single-place card: %+v", payload.Items)
 	}
 }
