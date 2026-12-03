@@ -737,6 +737,7 @@ func runDBSecretRotateWithOptions(opts dbSecretOptions) int {
 		fmt.Fprintf(w, "channels: %d\n", result.ChannelCount)
 		fmt.Fprintf(w, "api_keys: %d\n", result.APIKeyCount)
 		fmt.Fprintf(w, "secret_headers: %d\n", result.HeaderCount)
+		fmt.Fprintf(w, "finding_fingerprints: %d\n", result.FindingHashCount)
 		return nil
 	}); err != nil {
 		slog.Error("Write db secret rotate result failed", "error", err)

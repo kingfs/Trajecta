@@ -103,3 +103,25 @@ func TestCredentialDetectorCollapsesNestedNodeFindings(t *testing.T) {
 		t.Fatalf("evidence path = %q, want the child path %q", findings[0].EvidencePath, child.Path)
 	}
 }
+
+// A path is deeper when it sits below the same node; sibling indices that only
+// share a text prefix (`$.input[1]` and `$.input[10]`) must not count.
+func TestIsDeeperNodePath(t *testing.T) {
+	cases := []struct {
+		child, parent string
+		want          bool
+	}{
+		{"$.messages[0].content", "$.messages[0]", true},
+		{"$.messages[0]", "$.messages[0].content", false},
+		{"$.messages[0]", "$.messages[0]", false},
+		{"$.input[10]", "$.input[1]", false},
+		{"$.input[1].content[0].text", "$.input[1]", true},
+		{"", "$.input[1]", false},
+		{"$.input[1]", "", false},
+	}
+	for _, tc := range cases {
+		if got := isDeeperNodePath(tc.child, tc.parent); got != tc.want {
+			t.Errorf("isDeeperNodePath(%q, %q) = %v, want %v", tc.child, tc.parent, got, tc.want)
+		}
+	}
+}

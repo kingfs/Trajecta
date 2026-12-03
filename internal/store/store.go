@@ -348,6 +348,13 @@ type SecretRotationResult struct {
 	ChannelCount   int    `json:"channel_count"`
 	APIKeyCount    int    `json:"api_key_count"`
 	HeaderCount    int    `json:"header_count"`
+	// FindingHashCount is how many stored finding fingerprints the new key
+	// invalidated. They are blanked rather than left stale: a fingerprint is
+	// keyed by the local secret, so an old one no longer matches the value
+	// recomputed on the next audit read and would split one issue into two
+	// cards. The read falls back to per-place grouping until a reanalysis writes
+	// new ones.
+	FindingHashCount int64 `json:"finding_hash_count"`
 }
 
 type rotatedChannelSecret struct {
@@ -1439,33 +1446,47 @@ func (s *Store) RotateLocalSecretKey() (SecretRotationResult, error) {
 		_ = os.Remove(backupPath)
 		return SecretRotationResult{}, err
 	}
-	if err := s.applyRotatedChannelSecrets(rotated); err != nil {
+	clearedFindings, err := s.applyRotatedSecrets(rotated)
+	if err != nil {
 		_ = os.WriteFile(s.secrets.keyPath, []byte(base64.RawStdEncoding.EncodeToString(oldKey)+"\n"), 0o600)
 		return SecretRotationResult{}, err
 	}
 	s.secrets = newBox
 	result.BackupPath = backupPath
+	result.FindingHashCount = clearedFindings
 	return result, nil
 }
 
-func (s *Store) applyRotatedChannelSecrets(items []rotatedChannelSecret) error {
+func (s *Store) applyRotatedSecrets(items []rotatedChannelSecret) (int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer tx.Rollback()
 	for _, item := range items {
 		if item.hasAPIKey {
 			if _, err := s.execTx(tx, `UPDATE channel_configs SET api_key_ciphertext = ?, headers_json = ?, updated_at = ? WHERE id = ?`, item.apiKey, item.headersJSON, time.Now().UTC().Format(timeLayout), item.id); err != nil {
-				return err
+				return 0, err
 			}
 			continue
 		}
 		if _, err := s.execTx(tx, `UPDATE channel_configs SET headers_json = ?, updated_at = ? WHERE id = ?`, item.headersJSON, time.Now().UTC().Format(timeLayout), item.id); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return tx.Commit()
+	// The finding fingerprint is HMAC-keyed by the key being replaced, so every
+	// stored value stops matching the one a fresh audit read computes. Blank the
+	// stale ones in the same transaction: the read degrades to per-place
+	// grouping instead of showing one issue as two cards until a reanalysis.
+	var cleared int64
+	if res, err := s.execTx(tx, `UPDATE trace_findings SET match_hash = '' WHERE match_hash <> ''`); err != nil {
+		return 0, err
+	} else if res != nil {
+		if n, err := res.RowsAffected(); err == nil {
+			cleared = n
+		}
+	}
+	return cleared, tx.Commit()
 }
 
 func readLocalSecretKey(keyPath string) ([]byte, error) {

@@ -1999,8 +1999,11 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 			handleTraceSessionSteps(w, r, st, entry)
 		case len(parts) == 2 && parts[1] == "findings" && r.Method == http.MethodGet:
 			handleTraceFindings(w, r, st, entry, det, suppressed)
-		case len(parts) == 4 && parts[1] == "findings" && parts[3] == "locate" && r.Method == http.MethodGet:
-			handleTraceFindingLocate(w, r, st, entry, parts[2])
+		case len(parts) >= 4 && parts[1] == "findings" && parts[len(parts)-1] == "locate" && r.Method == http.MethodGet:
+			// The id is everything between "findings/" and "/locate": a
+			// synthetic XIR id carries a JSON path, and a decoded `/` inside it
+			// must not turn the route into a 404.
+			handleTraceFindingLocate(w, r, st, entry, strings.Join(parts[2:len(parts)-1], "/"))
 		case len(parts) == 4 && parts[1] == "secret-masks" && parts[3] == "locate" && r.Method == http.MethodGet:
 			handleTraceMaskLocate(w, r, st, entry, parts[2])
 		case len(parts) == 2 && parts[1] == "resources" && r.Method == http.MethodGet:
@@ -2230,7 +2233,11 @@ func handleTraceFindings(w http.ResponseWriter, r *http.Request, st *store.Store
 		Category: strings.TrimSpace(r.URL.Query().Get("category")),
 		Severity: strings.TrimSpace(r.URL.Query().Get("severity")),
 	}
-	findings, err := st.ListFindings(entry.ID, filter)
+	// Read the whole trace, then merge and group, then filter. Filtering first
+	// would hide the analyzer row from the cross-plane duplicate check, so a
+	// category view would show the advisory XIR copy of a value the default
+	// view already attributes to the analyzer.
+	findings, err := st.ListFindings(entry.ID, store.FindingFilter{})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -2239,8 +2246,8 @@ func handleTraceFindings(w http.ResponseWriter, r *http.Request, st *store.Store
 	for _, finding := range findings {
 		items = append(items, findingViewFromObservation(finding))
 	}
-	items = append(items, xirFindings(st, entry, items, filter, det, suppressed)...)
-	items = groupFindingViews(items)
+	items = append(items, xirFindings(st, entry, items, det, suppressed)...)
+	items = filterFindingViews(groupFindingViews(items), filter)
 	writeJSON(w, http.StatusOK, findingListResponse{
 		ID:       entry.ID,
 		Items:    items,
@@ -2248,6 +2255,26 @@ func handleTraceFindings(w http.ResponseWriter, r *http.Request, st *store.Store
 		Severity: filter.Severity,
 		Category: filter.Category,
 	})
+}
+
+// filterFindingViews applies the list's category/severity filter to grouped
+// cards. Every location in a group shares the representative's category, so the
+// filter never splits a card.
+func filterFindingViews(items []findingView, filter store.FindingFilter) []findingView {
+	if filter.Category == "" && filter.Severity == "" {
+		return items
+	}
+	out := make([]findingView, 0, len(items))
+	for _, item := range items {
+		if filter.Category != "" && item.Category != filter.Category {
+			continue
+		}
+		if filter.Severity != "" && item.Severity != filter.Severity {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 func handleTracePerformance(w http.ResponseWriter, entry store.LogEntry) {
@@ -2535,7 +2562,7 @@ func findingViewFromObservation(finding observe.Finding) findingView {
 // xirFindings surfaces the on-demand XIR/detect detections that the persisted
 // analyzer pass did not already record. They are advisory and never carry the
 // matched value; the source field keeps the two planes distinguishable.
-func xirFindings(st *store.Store, entry store.LogEntry, existing []findingView, filter store.FindingFilter, detectors *detector.Runtime, suppressed func(rule string, value []byte) bool) []findingView {
+func xirFindings(st *store.Store, entry store.LogEntry, existing []findingView, detectors *detector.Runtime, suppressed func(rule string, value []byte) bool) []findingView {
 	if strings.TrimSpace(entry.LogPath) == "" {
 		return nil
 	}
@@ -2553,12 +2580,6 @@ func xirFindings(st *store.Store, entry store.LogEntry, existing []findingView, 
 	out := make([]findingView, 0, len(result.Detections))
 	for _, detection := range result.Detections {
 		item := xirDetectionFinding(entry.ID, entry.Header.Meta.Time, detection, st.MatchFingerprint(detection.Matched))
-		if filter.Category != "" && item.Category != filter.Category {
-			continue
-		}
-		if filter.Severity != "" && item.Severity != filter.Severity {
-			continue
-		}
 		key := item.EvidencePath + "\x00" + item.Title
 		if _, ok := seen[key]; ok {
 			continue
@@ -2695,11 +2716,12 @@ func findingPathPlace(path string) string {
 		if end < 0 {
 			continue
 		}
-		index := value[len(prefix) : len(prefix)+end]
-		if _, err := strconv.Atoi(index); err != nil {
+		index, err := strconv.Atoi(value[len(prefix) : len(prefix)+end])
+		if err != nil || index < 0 {
 			continue
 		}
-		return "$.message[" + index + "]"
+		// Canonical form: `[01]` and `[1]` name the same item.
+		return "$.message[" + strconv.Itoa(index) + "]"
 	}
 	return value
 }

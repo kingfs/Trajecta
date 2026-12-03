@@ -364,11 +364,9 @@ func (s *Store) SaveFindings(traceID string, findings []observe.Finding) error {
 		}
 		// The matched bytes never reach a row: the store owns the local key, so
 		// it is the only place that can turn them into a fingerprint that is not
-		// brute-forceable (a bare SHA-256 of a mobile number is). A caller that
-		// already set MatchHash keeps it.
-		if finding.MatchHash == "" && len(finding.Matched) > 0 {
-			finding.MatchHash = s.MatchFingerprint(finding.Matched)
-		}
+		// brute-forceable (a bare SHA-256 of a mobile number is). The value is
+		// always derived here, so a caller cannot inject a digest of its own.
+		finding.MatchHash = s.MatchFingerprint(finding.Matched)
 		finding.Matched = nil
 		normalized = append(normalized, finding)
 	}
