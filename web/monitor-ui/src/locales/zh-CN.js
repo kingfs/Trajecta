@@ -319,6 +319,8 @@ export default {
   "providers.advanced": "高级选项",
   "providers.validateBeforeCreate": "创建渠道前请先校验配置。",
   "providers.routingDisabled": "上游已停用：不参与新请求路由，保留模型选择。",
+  "providers.statusDisabled": "已停用",
+  "providers.neverProbed": "尚未探测",
   "providers.chooseModels": "连接已保存：请进入详情发现或添加模型并启用。",
   "providers.routingEnabled": "已允许参与路由；实际可用性取决于模型配置和运行健康状态。",
   "providers.cancel": "取消",

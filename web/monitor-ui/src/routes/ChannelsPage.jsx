@@ -5,6 +5,7 @@ import { Card } from "../components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { Badge } from "../components/ui/badge";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { StatCard } from "../components/common/Display";
 import { PageHeader } from "../components/common/PageHeader";
@@ -23,6 +24,7 @@ import { useI18n } from "../lib/i18n";
 import { useWriteMutation } from "../lib/mutations";
 import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow, setOrDeleteParam } from "../lib/monitor";
 import { localizedName, planDisplayName, projectPlan, planKeyPlaceholder, pluginDrawerFacts } from "../lib/plugins";
+import { cn } from "../lib/utils";
 
 // The create form asks only for what a channel actually needs. Interface
 // capabilities are detected per model now, so the legacy channel-level
@@ -667,16 +669,36 @@ function ProviderCard({ item, windowValue, onRefresh }) {
   };
 
   const saving = setEnabled.isPending || removeProvider.isPending;
+  // The card's left edge is the health signal: green when the channel is
+  // enabled and its last probe succeeded, amber when it is enabled but the
+  // probe failed or never ran, and a neutral hairline when it is switched off.
+  // Colour is backed by the badge text, never the only carrier.
+  const healthTone = !item.enabled ? "default" : item.last_probe_status === "success" ? "success" : "warning";
+  const healthLabel = !item.enabled
+    ? t("providers.statusDisabled")
+    : item.last_probe_status
+      ? item.last_probe_status
+      : t("providers.neverProbed");
   return (
-    <Link className="upstream-card" to={buildProviderLink(item.id, windowValue)}>
-      <div className="upstream-card-head">
-        <div>
+    <Link
+      className="upstream-card relative flex flex-col gap-3 overflow-hidden pl-4"
+      to={buildProviderLink(item.id, windowValue)}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "absolute inset-y-0 left-0 w-[2px]",
+          healthTone === "success" && "bg-success",
+          healthTone === "warning" && "bg-warning",
+          healthTone === "default" && "bg-border-subtle",
+        )}
+      />
+      <div className="upstream-card-head flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <p className="eyebrow">{item.provider_preset || "custom"}</p>
-          <h2>{item.name || item.id}</h2>
+          <h2 className="truncate text-base font-semibold text-foreground">{item.name || item.id}</h2>
         </div>
-        <div className="trace-tag-group">
-          {item.plan_name ? <InlineTag tone="accent">{language === "en" ? item.plan_name : (item.plan_name_zh || item.plan_name)}</InlineTag> : null}
-          {item.provider_preset && item.plugin_enabled === false ? <InlineTag tone="danger">{t("providers.pluginDisabled")}</InlineTag> : null}
+        <div className="flex shrink-0 items-center gap-1.5">
           <Switch checked={Boolean(item.enabled)} onChange={(enabled) => setEnabled.mutate(enabled)} disabled={saving} label={`${item.name || item.id} enabled`} />
           <Button variant="default" size="icon" type="button" onClick={deleteProvider} disabled={saving} title={t("providers.deleteTitle")} aria-label={t("providers.deleteConfirm", { name: item.name || item.id })}>
             <DeleteIcon />
@@ -692,10 +714,16 @@ function ProviderCard({ item, windowValue, onRefresh }) {
           >
             {t("providers.probe")}
           </Button>
-          <InlineTag tone={item.source === "bootstrap" ? "gold" : "green"}>{providerSourceLabel(item.source)}</InlineTag>
-          {item.secret_storage_mode ? <InlineTag tone={item.secret_storage_mode === "plaintext-local" ? "gold" : "green"}>{item.secret_storage_mode}</InlineTag> : null}
-          {item.last_probe_status ? <InlineTag tone={item.last_probe_status === "success" ? "green" : "danger"}>{item.last_probe_status}</InlineTag> : null}
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge tone={healthTone} dot>{healthLabel}</Badge>
+        {item.plan_name ? <Badge tone="accent">{language === "en" ? item.plan_name : (item.plan_name_zh || item.plan_name)}</Badge> : null}
+        {item.provider_preset && item.plugin_enabled === false ? <Badge tone="danger">{t("providers.pluginDisabled")}</Badge> : null}
+        {item.source ? <Badge tone={item.source === "bootstrap" ? "warning" : "success"}>{providerSourceLabel(item.source)}</Badge> : null}
+        {item.secret_storage_mode ? (
+          <Badge tone={item.secret_storage_mode === "plaintext-local" ? "warning" : "success"}>{item.secret_storage_mode}</Badge>
+        ) : null}
       </div>
       <div className="upstream-meta-grid">
         <Metric label={t("overview.models")} value={`${formatCount(item.enabled_model_count)} / ${formatCount(item.model_count)}`} />

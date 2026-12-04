@@ -319,6 +319,8 @@ export default {
   "providers.advanced": "Advanced options",
   "providers.validateBeforeCreate": "Validate setup before creating the channel.",
   "providers.routingDisabled": "Channel disabled: excluded from new requests; model choices are preserved.",
+  "providers.statusDisabled": "Disabled",
+  "providers.neverProbed": "never probed",
   "providers.chooseModels": "Connection saved: open details to discover or add models and enable your selection.",
   "providers.routingEnabled": "Routing enabled; availability depends on model configuration and runtime health.",
   "providers.cancel": "Cancel",
