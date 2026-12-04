@@ -134,7 +134,7 @@ func providerModelDetectAPIHandler(st *store.Store, svc *channel.Service, rtr *r
 				Protocols:      providerModelDetectProtocols(detections[i].Protocols),
 			}
 		}
-		applied, skippedReasons, applyErr := applyProviderModelDetect(r.Context(), st, req, detections)
+		applied, skippedReasons, applyErr := applyProviderModelDetect(r.Context(), st, rtr, service, req, detections)
 		if applyErr != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "model detection not applied: " + applyErr.Error()})
 			return
@@ -144,10 +144,6 @@ func providerModelDetectAPIHandler(st *store.Store, svc *channel.Service, rtr *r
 			items[i].SkippedReason = skippedReasons[i]
 		}
 
-		if err := reloadRouterFromChannels(rtr, service); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
-			return
-		}
 		writeJSON(w, http.StatusOK, providerModelDetectResponse{
 			ChannelID:  req.ChannelID,
 			Overwrite:  req.Overwrite,
@@ -230,7 +226,7 @@ func providerModelDetectProtocols(reports []channel.ModelInterfaceProtocolReport
 // transaction. overwrite=false only fills a NULL column; overwrite=true replaces
 // an explicit value too. Models whose protocol family has no capability columns
 // (messages/generate_content) are report-only.
-func applyProviderModelDetect(ctx context.Context, st *store.Store, req providerModelDetectRequest, detections []channel.ModelInterfaceDetection) ([]providerModelDetectApplied, []string, error) {
+func applyProviderModelDetect(ctx context.Context, st *store.Store, rtr *router.Router, service *channel.Service, req providerModelDetectRequest, detections []channel.ModelInterfaceDetection) ([]providerModelDetectApplied, []string, error) {
 	applied := make([]providerModelDetectApplied, len(detections))
 	skipped := make([]string, len(detections))
 	err := st.ConfigurationTransaction(ctx, func(tx *store.Store, commit func() error) error {
@@ -291,7 +287,18 @@ func applyProviderModelDetect(ctx context.Context, st *store.Store, req provider
 			}
 			applied[i] = value
 		}
-		return commit()
+		// Publish the routing snapshot before the commit, the same way a channel
+		// write does. Committing first meant a failed reload answered 500 while the
+		// new supports_* values were already persisted and the router still served
+		// the old snapshot.
+		if rtr == nil || service == nil {
+			return commit()
+		}
+		targets, err := service.WithStore(tx).RuntimeTargets()
+		if err != nil {
+			return err
+		}
+		return rtr.ReloadWithCommit(targets, commit)
 	})
 	if err != nil {
 		return nil, nil, err

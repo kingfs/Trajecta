@@ -75,16 +75,14 @@ func (w *Worker) Run(ctx context.Context) {
 	if w == nil || w.store == nil || w.service == nil {
 		return
 	}
-	if count, err := w.store.ReclaimStaleAnalysisJobs(time.Now().UTC().Add(-staleJobAfter)); err != nil {
-		slog.Warn("Reclaim interrupted analysis jobs failed", "error", err)
-	} else if count > 0 {
-		slog.Info("Reclaimed interrupted analysis jobs", "count", count)
-	}
+	w.reclaimStale()
 	w.runOnce(ctx)
 	// The tick is short and the pass is due-time driven, so a policy change is
 	// honoured on the next tick instead of at the next full interval.
 	lastRun := time.Now()
+	lastReclaim := time.Now()
 	const tick = 250 * time.Millisecond
+	const reclaimInterval = time.Minute
 	ticker := time.NewTicker(tick)
 	defer ticker.Stop()
 	for {
@@ -92,6 +90,13 @@ func (w *Worker) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			// Reclaiming only at startup stranded every job whose worker died
+			// after this process started: the row stayed 'running' with a fresh
+			// updated_at, so the startup cutoff never matched it again.
+			if now.Sub(lastReclaim) >= reclaimInterval {
+				w.reclaimStale()
+				lastReclaim = now
+			}
 			interval, _ := w.pacing()
 			if now.Sub(lastRun) < interval {
 				continue
@@ -99,6 +104,14 @@ func (w *Worker) Run(ctx context.Context) {
 			w.runOnce(ctx)
 			lastRun = now
 		}
+	}
+}
+
+func (w *Worker) reclaimStale() {
+	if count, err := w.store.ReclaimStaleAnalysisJobs(time.Now().UTC().Add(-staleJobAfter)); err != nil {
+		slog.Warn("Reclaim interrupted analysis jobs failed", "error", err)
+	} else if count > 0 {
+		slog.Info("Reclaimed interrupted analysis jobs", "count", count)
 	}
 }
 
@@ -113,14 +126,22 @@ func (w *Worker) runOnce(ctx context.Context) {
 		slog.Warn("Claim analysis jobs failed", "error", err)
 		return
 	}
-	for _, job := range jobs {
+	for i, job := range jobs {
 		select {
 		case <-ctx.Done():
+			for _, pending := range jobs[i:] {
+				_ = w.store.ReleaseAnalysisJob(pending.ID)
+			}
 			return
 		default:
 		}
 		if _, err := w.service.ExecuteJob(ctx, job); err != nil {
 			slog.Warn("Analysis job failed", "job_id", job.ID, "job_type", job.JobType, "target_id", job.TargetID, "error", err)
+			if ctx.Err() != nil {
+				// Shutdown, not a job failure: put the claim back so a restart
+				// does not wait out the stale cutoff.
+				_ = w.store.ReleaseAnalysisJob(job.ID)
+			}
 		}
 	}
 }

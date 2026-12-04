@@ -47,6 +47,10 @@ type importState struct {
 	desiredFiles map[string]desiredFile
 	// files accumulates the cassette outcomes.
 	files FileImportReport
+	// backups maps an overwritten cassette path to the file the import moved
+	// aside before replacing it, so a rolled-back transaction can restore the
+	// target's own bytes. The old rollback only removed files it created.
+	backups map[string]string
 }
 
 func newImportState(ctx context.Context, view *store.Store, log *Logger, outputDir string, apply bool, result *ImportResult, channelMap map[string]string) *importState {
@@ -63,6 +67,7 @@ func newImportState(ctx context.Context, view *store.Store, log *Logger, outputD
 		skipTraces:        map[string]bool{},
 		skipPaths:         map[string]bool{},
 		byName:            map[string]*TableImportReport{},
+		backups:           map[string]string{},
 	}
 }
 

@@ -31,6 +31,10 @@ type UsageSniffer struct {
 	Events      *[]recorder.RecordEvent
 	Start       time.Time
 	TTFTMs      *int64
+	// WriteErr is the first cassette write failure. A short cassette must never
+	// look complete: the handler turns this into Meta.Error and a recording
+	// failure event instead of indexing a body that no longer matches Layout.
+	WriteErr error
 }
 
 func (s *UsageSniffer) Read(p []byte) (n int, err error) {
@@ -44,8 +48,12 @@ func (s *UsageSniffer) Read(p []byte) (n int, err error) {
 		}
 		data := p[:n]
 		if s.File != nil {
-			if written, wErr := s.File.Write(data); wErr == nil && s.Count != nil {
+			written, wErr := s.File.Write(data)
+			if s.Count != nil && written > 0 {
 				*s.Count += int64(written)
+			}
+			if wErr != nil && s.WriteErr == nil {
+				s.WriteErr = wErr
 			}
 		}
 		if s.Pipeline != nil {

@@ -92,14 +92,33 @@ func (s *Store) EnqueueParseJobsInLane(traceIDs []string, lane string) (int, err
 			INSERT INTO parse_jobs (trace_id, status, priority, attempts, created_at, updated_at)
 			VALUES `+strings.Join(values, ",")+`
 			ON CONFLICT (trace_id) DO UPDATE
-			SET status = 'queued', attempts = 0, last_error = '', updated_at = excluded.updated_at,
+			SET status = CASE
+			        WHEN parse_jobs.status = 'running' THEN parse_jobs.status
+			        ELSE 'queued'
+			    END,
+			    attempts = CASE
+			        WHEN parse_jobs.status = 'running' THEN parse_jobs.attempts
+			        ELSE 0
+			    END,
+			    last_error = CASE
+			        WHEN parse_jobs.status = 'running' THEN parse_jobs.last_error
+			        ELSE ''
+			    END,
+			    -- A running row keeps its updated_at too: the timestamp is the
+			    -- stale-claim lease, and refreshing it here would make an
+			    -- abandoned parse unreclaimable. Only a queued row is re-laned.
+			    updated_at = CASE
+			        WHEN parse_jobs.status = 'running' THEN parse_jobs.updated_at
+			        ELSE excluded.updated_at
+			    END,
 			    -- A trace that is already waiting (or running) in the fresh lane keeps
 			    -- its place: the historical sweep must not demote work the proxy just
 			    -- queued. Any other prior lane is replaced, which is what lets the
 			    -- sweep pick up a trace whose earlier parse finished before project
 			    -- attribution existed.
 			    priority = CASE
-			        WHEN parse_jobs.priority = 'fresh' AND parse_jobs.status IN ('queued', 'running') THEN 'fresh'
+			        WHEN parse_jobs.status = 'running' THEN parse_jobs.priority
+			        WHEN parse_jobs.priority = 'fresh' AND parse_jobs.status = 'queued' THEN 'fresh'
 			        ELSE excluded.priority
 			    END
 		`, args...)
@@ -228,14 +247,14 @@ func (s *Store) CountParseJobs(status string, lane string) (int, error) {
 // it were recorded as an attempt, three redeploys during active parses would
 // bury a healthy trace as failed. This un-counts the attempt the claim just
 // added.
-func (s *Store) ReleaseParseJob(id int64) error {
+func (s *Store) ReleaseParseJob(id int64, attempts int) error {
 	_, err := s.db.Exec(`
 		UPDATE parse_jobs
 		SET status = 'queued',
 		    attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END,
 		    updated_at = ?
-		WHERE id = ?
-	`, time.Now().UTC(), id)
+		WHERE id = ? AND status = 'running' AND attempts = ?
+	`, time.Now().UTC(), id, attempts)
 	if err != nil {
 		return err
 	}
@@ -249,30 +268,40 @@ func (s *Store) ReleaseParseJob(id int64) error {
 // is not, so a trace gets ParseMaxAttempts claims before it is buried. A requeued
 // job keeps its lane and goes to the back of that lane (ordering is by
 // updated_at), which spaces retries out without a separate backoff column.
-func (s *Store) RequeueOrFailParseJob(id int64, maxAttempts int, lastError string) (string, error) {
+func (s *Store) RequeueOrFailParseJob(id int64, attempts int, maxAttempts int, lastError string) (string, error) {
 	if maxAttempts <= 0 {
 		maxAttempts = 1
 	}
-	job, err := s.getParseJob(id)
+	now := time.Now().UTC()
+	nextStatus := "queued"
+	if attempts >= maxAttempts {
+		nextStatus = "failed"
+	}
+	result, err := s.db.Exec(`
+		UPDATE parse_jobs
+		SET status = ?, last_error = ?, updated_at = ?
+		WHERE id = ? AND status = 'running' AND attempts = ?
+	`, nextStatus, textPreview(lastError, 2000), now, id, attempts)
 	if err != nil {
 		return "", err
 	}
-	if job.Attempts < maxAttempts {
-		_, err := s.db.Exec(`
-			UPDATE parse_jobs
-			SET status = 'queued', last_error = ?, updated_at = ?
-			WHERE id = ?
-		`, textPreview(lastError, 2000), time.Now().UTC(), id)
+	affected, err := result.RowsAffected()
+	if err == nil && affected == 0 {
+		// This worker no longer owns the row: it overran the stale cutoff and a
+		// newer claim (or a fresh re-enqueue) now owns it. Do not rewrite it.
+		return "stale", nil
+	}
+	s.notifyChange(ChangeTraffic)
+	if nextStatus == "failed" {
+		job, err := s.getParseJob(id)
 		if err != nil {
-			return "", err
+			return "failed", err
 		}
-		s.notifyChange(ChangeTraffic)
-		return "queued", nil
+		if _, err := s.UpsertSystemEvent(systemEventForParseFailure(job)); err != nil {
+			return "failed", err
+		}
 	}
-	if err := s.MarkParseJobFailed(id, lastError); err != nil {
-		return "", err
-	}
-	return "failed", nil
+	return nextStatus, nil
 }
 
 // ReclaimStaleParseJobs returns jobs whose worker died mid-run to the queue.
@@ -332,13 +361,13 @@ func (s *Store) ReclaimStaleAnalysisJobs(olderThan time.Time) (int64, error) {
 	return count, nil
 }
 
-func (s *Store) MarkParseJobDone(id int64) error {
+func (s *Store) MarkParseJobDone(id int64, attempts int) error {
 	s.notifyChange(ChangeTraffic)
 	_, err := s.db.Exec(`
 		UPDATE parse_jobs
 		SET status = 'parsed', last_error = '', updated_at = ?
-		WHERE id = ?
-	`, time.Now().UTC(), id)
+		WHERE id = ? AND status = 'running' AND attempts = ?
+	`, time.Now().UTC(), id, attempts)
 	return err
 }
 
@@ -468,14 +497,26 @@ func (s *Store) ListAnalysisJobs(status string, targetType string, targetID stri
 	return scanAnalysisJobs(rows)
 }
 
+// ErrAnalysisJobNotQueued reports that a job was claimed by another executor
+// (or already finished) before this caller could take it.
+var ErrAnalysisJobNotQueued = errors.New("analysis job is no longer queued")
+
 func (s *Store) MarkAnalysisJobRunning(id int64) error {
 	s.notifyChange(ChangeTraffic)
-	_, err := s.db.Exec(`
+	now := time.Now().UTC()
+	result, err := s.db.Exec(`
 		UPDATE analysis_jobs
 		SET status = 'running', attempts = attempts + 1, started_at = COALESCE(started_at, ?), updated_at = ?
-		WHERE id = ?
-	`, time.Now().UTC(), time.Now().UTC(), id)
-	return err
+		WHERE id = ? AND status = 'queued'
+	`, now, now, id)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err == nil && affected == 0 {
+		return ErrAnalysisJobNotQueued
+	}
+	return nil
 }
 
 // ClaimAnalysisJobsForWorker is the analysis-job counterpart of ClaimParseJobs:
@@ -510,30 +551,61 @@ func (s *Store) ClaimAnalysisJobsForWorker(limit int) ([]AnalysisJobRecord, erro
 	return scanAnalysisJobs(rows)
 }
 
+// ErrAnalysisJobNotRunning reports that a completion or failure arrived for a
+// job this caller no longer owns (cancelled, reclaimed, or already finished).
+var ErrAnalysisJobNotRunning = errors.New("analysis job is no longer running")
+
+// ReleaseAnalysisJob returns a claimed job to the queue without counting the
+// attempt, for shutdown and other interruptions that are not the job's fault.
+func (s *Store) ReleaseAnalysisJob(id int64) error {
+	_, err := s.db.Exec(`
+		UPDATE analysis_jobs
+		SET status = 'queued',
+		    attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END,
+		    updated_at = ?
+		WHERE id = ? AND status = 'running'
+	`, time.Now().UTC(), id)
+	if err != nil {
+		return err
+	}
+	s.notifyChange(ChangeTraffic)
+	return nil
+}
+
 func (s *Store) MarkAnalysisJobCompleted(id int64, resultJSON string) error {
 	s.notifyChange(ChangeTraffic)
 	if strings.TrimSpace(resultJSON) == "" {
 		resultJSON = "{}"
 	}
 	now := time.Now().UTC()
-	_, err := s.db.Exec(`
+	result, err := s.db.Exec(`
 		UPDATE analysis_jobs
 		SET status = 'completed', result_json = ?, last_error = '', finished_at = ?, updated_at = ?
-		WHERE id = ?
+		WHERE id = ? AND status = 'running'
 	`, resultJSON, now, now, id)
-	return err
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err == nil && affected == 0 {
+		return ErrAnalysisJobNotRunning
+	}
+	return nil
 }
 
 func (s *Store) MarkAnalysisJobFailed(id int64, lastError string) error {
 	s.notifyChange(ChangeTraffic)
 	now := time.Now().UTC()
-	_, err := s.db.Exec(`
+	result, err := s.db.Exec(`
 		UPDATE analysis_jobs
 		SET status = 'failed', last_error = ?, finished_at = ?, updated_at = ?
-		WHERE id = ?
+		WHERE id = ? AND status = 'running'
 	`, textPreview(lastError, 2000), now, now, id)
 	if err != nil {
 		return err
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr == nil && affected == 0 {
+		return ErrAnalysisJobNotRunning
 	}
 	job, err := s.GetAnalysisJob(id)
 	if err != nil {

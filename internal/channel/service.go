@@ -400,6 +400,33 @@ func applyProviderProbeSuggestions(channel store.ChannelConfigRecord, report pro
 	return updated, fields, nil
 }
 
+// Channel probes are serialized per channel.
+//
+// Availability is a timestamp comparison: channel_models.last_probe_at against
+// channel_configs.last_probe_at. Two probes of one channel that overlap can
+// therefore finish out of order, and the older result then stamps the newer
+// anchor while its own (stale) model list looks authoritative - models the
+// provider still serves disappear from routing as "removed". There is no
+// single-flight anywhere in the probe path, so two Monitor tabs were enough to
+// trigger it. One probe per channel at a time makes the completion order the
+// start order.
+var channelProbeGate = struct {
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}{locks: map[string]*sync.Mutex{}}
+
+func lockChannelProbe(channelID string) func() {
+	channelProbeGate.mu.Lock()
+	lock := channelProbeGate.locks[channelID]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		channelProbeGate.locks[channelID] = lock
+	}
+	channelProbeGate.mu.Unlock()
+	lock.Lock()
+	return lock.Unlock
+}
+
 func (s *Service) ProbeWithOptions(channelID string, options ProbeOptions) (ProbeResult, error) {
 	if s == nil || s.store == nil {
 		return ProbeResult{}, errors.New("channel service store is required")
@@ -408,6 +435,8 @@ func (s *Service) ProbeWithOptions(channelID string, options ProbeOptions) (Prob
 	if channelID == "" {
 		return ProbeResult{}, errors.New("channel id is required")
 	}
+	unlockProbe := lockChannelProbe(channelID)
+	defer unlockProbe()
 	startedAt := time.Now().UTC()
 	result := ProbeResult{ChannelID: channelID, StartedAt: startedAt}
 

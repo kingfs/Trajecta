@@ -789,7 +789,7 @@ func (r *Router) Initialize() error {
 	if len(r.Targets()) == 0 {
 		return nil
 	}
-	if _, err := r.refreshAll(); err != nil {
+	if _, err := r.refreshAll(true); err != nil {
 		return err
 	}
 	r.mu.Lock()
@@ -836,7 +836,7 @@ func (r *Router) ReloadWithCommit(targetCfgs []config.UpstreamTargetConfig, comm
 		}
 	}
 
-	r.refreshTargetsInMemory(nextTargets)
+	r.refreshTargetsInMemory(nextTargets, true)
 
 	// Commit before publishing: the running snapshot must never describe
 	// configuration the database rejected, while a failed commit has to leave
@@ -914,7 +914,7 @@ func (r *Router) StartBackgroundRefresh() {
 		for {
 			select {
 			case <-ticker.C:
-				if _, err := r.refreshAll(); err != nil {
+				if _, err := r.refreshAll(true); err != nil {
 					continue
 				}
 				r.mu.Lock()
@@ -927,7 +927,74 @@ func (r *Router) StartBackgroundRefresh() {
 	}()
 }
 
+// RefreshNow is the operator refresh: it re-discovers model inventory and lets
+// a successful discovery decay a troubled channel to probation.
 func (r *Router) RefreshNow() (int, error) {
+	return r.refreshNow(true)
+}
+
+// RefreshDiscoveryNow refreshes model inventory without touching health.
+//
+// The all-targets-open branch of the retry loop uses it: a request waiting for
+// a window to elapse should still see a provider that added models, but a
+// discovery refresh is not evidence that an open circuit recovered, so it must
+// not decay the breaker. RefreshNow (the operator action) keeps that decay.
+func (r *Router) RefreshDiscoveryNow() (int, error) {
+	return r.refreshNow(false)
+}
+
+// ProbeAfterRetry re-admits the targets a request has already tried, after a
+// backoff, as probation probes.
+//
+// The proxy used to call RefreshNow here, which decayed *every* troubled target
+// and every per-model breaker to probation on every failed round: an unrelated
+// channel's open window disappeared because one client retried. This variant
+// refreshes inventory only, then moves exactly the tried targets (and their
+// model-scoped breakers) from open to probation, so the retry gets one probe of
+// the thing it actually failed on and nothing else changes.
+func (r *Router) ProbeAfterRetry(targetIDs []string) {
+	if r == nil || len(targetIDs) == 0 {
+		return
+	}
+	_, _ = r.refreshAll(false)
+	try := make(map[string]struct{}, len(targetIDs))
+	for _, id := range targetIDs {
+		try[id] = struct{}{}
+	}
+	r.mu.RLock()
+	targets := append([]*Target(nil), r.targets...)
+	r.mu.RUnlock()
+	for _, target := range targets {
+		if _, ok := try[target.ID]; !ok {
+			continue
+		}
+		target.reopenAsProbation()
+	}
+	r.mu.Lock()
+	r.rebuildCatalog()
+	r.mu.Unlock()
+}
+
+// reopenAsProbation gives one retry probe to a breaker this request opened.
+func (t *Target) reopenAsProbation() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.healthState == HealthOpen {
+		t.healthState = HealthProbation
+		t.openUntil = time.Time{}
+		t.consecutiveFailures = 0
+	}
+	for _, state := range t.modelHealth {
+		if state == nil || state.healthState != HealthOpen {
+			continue
+		}
+		state.healthState = HealthProbation
+		state.openUntil = time.Time{}
+		state.consecutiveFailures = 0
+	}
+}
+
+func (r *Router) refreshNow(heal bool) (int, error) {
 	if r == nil {
 		return 0, nil
 	}
@@ -948,7 +1015,7 @@ func (r *Router) RefreshNow() (int, error) {
 		r.refreshMu.Unlock()
 	}()
 
-	usable, err := r.refreshAll()
+	usable, err := r.refreshAll(heal)
 	if err != nil {
 		return usable, err
 	}
@@ -1344,47 +1411,84 @@ func (r *Router) selectTargetsWith(req *http.Request, body []byte, excludeIDs []
 	// conversation onto the fallback for the whole TTL; if the target is really
 	// down, its circuit breaker opens and the normal break/rebind path takes over.
 	stickyHeld := hasStickyBinding && stickyTarget != nil && stringSliceContains(excludeIDs, stickyTarget.ID)
-	switch {
-	case stickyHeld:
-		decision.withStickyTarget("hold", stickyFingerprint, nil, "", targetAlias(stickyTarget, stickyTargetID))
-	case hasStickyBinding:
-		if bound := findTargetByRouteTargetID(selectionPool, stickyTargetID); bound != nil && stickyTargetBusy(bound) && len(selectionPool) > 1 {
-			// The bound target is already executing a request. A concurrent
-			// sibling must not queue behind it just to keep the prompt cache:
-			// this is exactly the heterogeneous pair where the slow target is
-			// busy and the fast one is idle. Let the normal cost comparison
-			// decide, but keep the binding (do not rebind) so sequential
-			// traffic returns to it once it is free again.
-			if picked, pickedScore := r.pick(selectionPool, features); picked != bound {
-				selected = picked
-				score = pickedScore
-				decision.withStickyTarget("spill", stickyFingerprint, nil, "", targetAlias(bound, stickyTargetID))
-			} else {
+	// Admission and ranking are one loop because reservation can lose a race:
+	// canSelect only observed the target earlier, and a sibling request may have
+	// taken the last probation slot since. tryStart re-checks and reserves under
+	// the same lock; a loss drops the target for this selection and re-ranks the
+	// rest instead of over-admitting it.
+	pool := selectionPool
+	admissionExcluded := map[string]struct{}{}
+	var shouldBind, emitBind bool
+	for {
+		selected = nil
+		shouldBind = false
+		emitBind = false
+		switch {
+		case stickyHeld:
+			decision.withStickyTarget("hold", stickyFingerprint, nil, "", targetAlias(stickyTarget, stickyTargetID))
+		case hasStickyBinding:
+			if bound := findTargetByRouteTargetID(pool, stickyTargetID); bound != nil && stickyTargetBusy(bound) && len(pool) > 1 {
+				// The bound target is already executing a request. A concurrent
+				// sibling must not queue behind it just to keep the prompt cache:
+				// this is exactly the heterogeneous pair where the slow target is
+				// busy and the fast one is idle. Let the normal cost comparison
+				// decide, but keep the binding (do not rebind) so sequential
+				// traffic returns to it once it is free again.
+				if picked, pickedScore := r.pick(pool, features); picked != bound {
+					selected = picked
+					score = pickedScore
+					decision.withStickyTarget("spill", stickyFingerprint, nil, "", targetAlias(bound, stickyTargetID))
+				} else {
+					selected = bound
+					score = pickedScore
+					decision.withStickyTarget("hit", stickyFingerprint, bound, bound.ID, "")
+				}
+			} else if bound := findTargetByRouteTargetID(pool, stickyTargetID); bound != nil {
 				selected = bound
-				score = pickedScore
-				decision.withStickyTarget("hit", stickyFingerprint, bound, bound.ID, "")
-			}
-		} else if bound := findTargetByRouteTargetID(selectionPool, stickyTargetID); bound != nil {
-			selected = bound
-			score = r.expectedCost(bound, features)
-			if best := r.stickyRebalanceTarget(selectionPool, bound, features); best != nil {
-				r.sticky.Bind(stickyKey, best.RouteTargetID)
-				selected = best
-				score = r.expectedCost(best, features)
-				decision.withStickyTarget("rebalance", stickyFingerprint, best, best.ID, targetAlias(bound, stickyTargetID))
+				score = r.expectedCost(bound, features)
+				if best := r.stickyRebalanceTarget(pool, bound, features); best != nil {
+					selected = best
+					score = r.expectedCost(best, features)
+					shouldBind = !opts.DryRun && stickyKey != ""
+					decision.withStickyTarget("rebalance", stickyFingerprint, best, best.ID, targetAlias(bound, stickyTargetID))
+				} else {
+					decision.withStickyTarget("hit", stickyFingerprint, bound, bound.ID, "")
+				}
 			} else {
-				decision.withStickyTarget("hit", stickyFingerprint, bound, bound.ID, "")
+				decision.withStickyTarget("break", stickyFingerprint, stickyTarget, targetAlias(stickyTarget, stickyTargetID), targetAlias(stickyTarget, stickyTargetID))
 			}
-		} else {
-			decision.withStickyTarget("break", stickyFingerprint, stickyTarget, targetAlias(stickyTarget, stickyTargetID), targetAlias(stickyTarget, stickyTargetID))
+		case stickyKey != "":
+			decision.withSticky("miss", stickyFingerprint, "", "")
 		}
-	case stickyKey != "":
-		decision.withSticky("miss", stickyFingerprint, "", "")
+		if selected == nil {
+			selected, score = r.pick(pool, features)
+			shouldBind = !opts.DryRun && stickyKey != "" && !stickyHeld
+			emitBind = shouldBind
+		}
+		if opts.DryRun {
+			break
+		}
+		if selected.tryStart(time.Now(), model, features) {
+			break
+		}
+		admissionExcluded[selected.ID] = struct{}{}
+		pool = filterTargetPool(pool, admissionExcluded)
+		if len(pool) == 0 {
+			pool = filterTargetPool(available, admissionExcluded)
+		}
+		if len(pool) == 0 {
+			reason := SelectionFailureAllTargetsOpen
+			message := fmt.Sprintf("all upstream targets are temporarily unavailable for model %q", model)
+			return nil, &SelectionError{
+				Reason:   reason,
+				Message:  message,
+				Decision: decision.withFailure(reason),
+			}
+		}
 	}
-	if selected == nil {
-		selected, score = r.pick(selectionPool, features)
-		if !opts.DryRun && stickyKey != "" && !stickyHeld {
-			r.sticky.Bind(stickyKey, selected.RouteTargetID)
+	if shouldBind {
+		r.sticky.Bind(stickyKey, selected.RouteTargetID)
+		if emitBind {
 			if hasStickyBinding {
 				previousTarget := findTargetByRouteTargetID(candidates, stickyTargetID)
 				decision.withStickyTarget("bind", stickyFingerprint, selected, selected.ID, targetAlias(previousTarget, stickyTargetID))
@@ -1392,9 +1496,6 @@ func (r *Router) selectTargetsWith(req *http.Request, body []byte, excludeIDs []
 				decision.withStickyTarget("bind", stickyFingerprint, selected, selected.ID, "")
 			}
 		}
-	}
-	if !opts.DryRun {
-		selected.onStart(features)
 	}
 
 	candidateIDs := make([]string, 0, len(available))
@@ -1587,6 +1688,20 @@ func stringSliceContains(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func filterTargetPool(pool []*Target, excluded map[string]struct{}) []*Target {
+	out := make([]*Target, 0, len(pool))
+	for _, target := range pool {
+		if target == nil {
+			continue
+		}
+		if _, skip := excluded[target.ID]; skip {
+			continue
+		}
+		out = append(out, target)
+	}
+	return out
 }
 
 func findTargetByRouteTargetID(targets []*Target, routeTargetID string) *Target {
@@ -1931,31 +2046,32 @@ func (r *Router) refreshTarget(target *Target) ([]string, string, error) {
 	return models, status, discoverErr
 }
 
-func (r *Router) refreshAll() (int, error) {
+func (r *Router) refreshAll(heal bool) (int, error) {
 	r.mu.RLock()
 	targets := append([]*Target(nil), r.targets...)
 	r.mu.RUnlock()
-	return r.refreshTargets(targets)
+	return r.refreshTargets(targets, heal)
 }
 
 // refreshTargets is the background and proxy entry point. The router only
 // updates its in-memory snapshot: upstream discovery results are not
 // configuration, and the legacy upstream_targets/upstream_models tables are no
 // longer written by the router.
-func (r *Router) refreshTargets(targets []*Target) (int, error) {
-	return r.refreshTargetsInMemory(targets), nil
+func (r *Router) refreshTargets(targets []*Target, heal ...bool) (int, error) {
+	return r.refreshTargetsInMemory(targets, heal...), nil
 }
 
 // refreshTargetsInMemory refreshes targets over the network and applies the
 // result to the running targets.
-func (r *Router) refreshTargetsInMemory(targets []*Target) int {
+func (r *Router) refreshTargetsInMemory(targets []*Target, heal ...bool) int {
+	wantHeal := len(heal) == 0 || heal[0]
 	var usable int
 	for _, target := range targets {
 		models, status, refreshErr := r.refreshTarget(target)
 		if refreshErr == nil || len(models) > 0 {
 			usable++
 		}
-		target.setRefreshResult(models, status, refreshErr, r.failureThreshold, r.openWindow, r.costs)
+		target.setRefreshResult(models, status, refreshErr, r.failureThreshold, r.openWindow, r.costs, wantHeal)
 	}
 	return usable
 }
@@ -1995,7 +2111,8 @@ func (t *Target) modelNames() []string {
 	return models
 }
 
-func (t *Target) setRefreshResult(models []string, status string, refreshErr error, failureThreshold int64, openWindow time.Duration, costs costConfig) {
+func (t *Target) setRefreshResult(models []string, status string, refreshErr error, failureThreshold int64, openWindow time.Duration, costs costConfig, heal ...bool) {
+	wantHeal := len(heal) == 0 || heal[0]
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.models = make(map[string]struct{}, len(models))
@@ -2011,7 +2128,9 @@ func (t *Target) setRefreshResult(models []string, status string, refreshErr err
 	} else {
 		t.lastRefreshError = ""
 	}
-	t.applyRefreshHealthLocked(models, status, refreshErr, failureThreshold, openWindow, costs)
+	if wantHeal {
+		t.applyRefreshHealthLocked(models, status, refreshErr, failureThreshold, openWindow, costs)
+	}
 }
 
 func (t *Target) applyRefreshHealthLocked(models []string, status string, refreshErr error, failureThreshold int64, openWindow time.Duration, costs costConfig) {
@@ -2080,6 +2199,21 @@ func (t *Target) inheritRuntimeState(old *Target) {
 	t.timeoutRate = old.timeoutRate
 	t.cancelRate = old.cancelRate
 	t.healthState = old.healthState
+	// Per-model breakers are health state, not configuration. Dropping them let
+	// any unrelated management write (a display-name edit, enabling one model)
+	// reset a recovering model to healthy. In-flight counters are deliberately
+	// not copied: they belong to the retired objects and would never be released
+	// on the new target.
+	if len(old.modelHealth) > 0 {
+		t.modelHealth = make(map[string]*modelHealthState, len(old.modelHealth))
+		for model, state := range old.modelHealth {
+			if state == nil {
+				continue
+			}
+			copied := *state
+			t.modelHealth[model] = &copied
+		}
+	}
 }
 
 func (t *Target) snapshot() Snapshot {
@@ -2175,15 +2309,20 @@ func (t *Target) promoteAllElapsedWindowsLocked(now time.Time) {
 }
 
 func (t *Target) promoteTargetWindowLocked(now time.Time) {
-	if t.healthState == HealthOpen && !t.openUntil.IsZero() && now.After(t.openUntil) {
+	// `!now.Before` rather than `now.After`: canSelect treats the circuit as
+	// closed at now == openUntil, so promotion has to happen at the same instant
+	// or the decision trace reports an open channel next to selectable=true.
+	if t.healthState == HealthOpen && !t.openUntil.IsZero() && !now.Before(t.openUntil) {
 		t.healthState = HealthProbation
+		t.openUntil = time.Time{}
 	}
 }
 
 func (t *Target) promoteModelWindowLocked(now time.Time, modelKey string) {
 	if state := t.modelHealth[modelKey]; state != nil {
-		if state.healthState == HealthOpen && !state.openUntil.IsZero() && now.After(state.openUntil) {
+		if state.healthState == HealthOpen && !state.openUntil.IsZero() && !now.Before(state.openUntil) {
 			state.healthState = HealthProbation
+			state.openUntil = time.Time{}
 		}
 	}
 }
@@ -2336,6 +2475,11 @@ func (t *Target) supportsModelLocked(model string) bool {
 func (t *Target) onStart(req RequestFeatures) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.startLocked(req)
+}
+
+// startLocked increments the in-flight counters. The caller holds t.mu.
+func (t *Target) startLocked(req RequestFeatures) {
 	t.inflight++
 	if req.Stream {
 		t.inflightStreaming++
@@ -2348,6 +2492,40 @@ func (t *Target) onStart(req RequestFeatures) {
 		}
 		t.modelInflight[modelKey]++
 	}
+}
+
+// tryStart is canSelect and onStart in one critical section.
+//
+// Selection used to check the gate with canSelect and reserve later with
+// onStart, two separate acquisitions of t.mu. Two concurrent requests for a
+// target in probation both saw inflight == 0 and both were admitted, so the
+// documented "one probe per probation window" invariant held only for
+// sequential callers. This re-checks the same gates under the lock that
+// performs the increment, so losing the race simply makes the candidate
+// unavailable for this request.
+func (t *Target) tryStart(now time.Time, model string, req RequestFeatures) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.promoteElapsedWindowsLocked(now, model)
+	if t.healthState == HealthOpen && !t.openUntil.IsZero() && now.Before(t.openUntil) {
+		return false
+	}
+	if t.healthState == HealthProbation && t.inflight >= probationInflightLimit {
+		return false
+	}
+	modelKey := normalizeModelKey(model)
+	if modelKey != "" {
+		if state := t.modelHealth[modelKey]; state != nil {
+			if state.healthState == HealthOpen && !state.openUntil.IsZero() && now.Before(state.openUntil) {
+				return false
+			}
+			if state.healthState == HealthProbation && t.modelInflight[modelKey] >= probationInflightLimit {
+				return false
+			}
+		}
+	}
+	t.startLocked(req)
+	return true
 }
 
 func (t *Target) onRelease(req RequestFeatures) {
@@ -2400,6 +2578,15 @@ func (t *Target) onFinish(req RequestFeatures, outcome Outcome, costs costConfig
 	case t.healthState == HealthProbation && outcome.Success:
 		t.healthState = HealthHealthy
 		t.openUntil = time.Time{}
+		t.consecutiveFailures = 0
+	case t.healthState == HealthProbation && healthFailure:
+		// A failed probation probe is evidence the channel is still broken, so it
+		// must re-open the window. Without this case the switch fell through to the
+		// default branch and reported the channel healthy again: a single failed
+		// request after a refresh heal restored full concurrency for every model.
+		// The per-model scope has always opened on the same event.
+		t.healthState = HealthOpen
+		t.openUntil = time.Now().Add(openWindow)
 		t.consecutiveFailures = 0
 	case t.consecutiveFailures >= failureThreshold || t.errorRate >= costs.ErrorRateOpen || t.timeoutRate >= costs.TimeoutRateOpen:
 		t.healthState = HealthOpen

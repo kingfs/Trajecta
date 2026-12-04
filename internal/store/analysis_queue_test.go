@@ -104,7 +104,7 @@ func TestSweepMovesAFinishedFreshJobToTheBackfillLane(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimParseJobs() error = %v", err)
 	}
-	if err := st.MarkParseJobDone(jobs[0].ID); err != nil {
+	if err := st.MarkParseJobDone(jobs[0].ID, jobs[0].Attempts); err != nil {
 		t.Fatalf("MarkParseJobDone() error = %v", err)
 	}
 	if err := st.EnqueueParseJobInLane("t1", ParsePriorityBackfill); err != nil {
@@ -156,14 +156,14 @@ func TestRequeueOrFailParseJobRespectsAttempts(t *testing.T) {
 	}
 
 	job := claimed()
-	if status, err := st.RequeueOrFailParseJob(job.ID, 2, "transient"); err != nil || status != "queued" {
+	if status, err := st.RequeueOrFailParseJob(job.ID, job.Attempts, 2, "transient"); err != nil || status != "queued" {
 		t.Fatalf("first failure = %q, %v; want requeued", status, err)
 	}
 	job = claimed()
 	if job.Attempts != 2 {
 		t.Fatalf("attempts = %d, want 2", job.Attempts)
 	}
-	if status, err := st.RequeueOrFailParseJob(job.ID, 2, "permanent"); err != nil || status != "failed" {
+	if status, err := st.RequeueOrFailParseJob(job.ID, job.Attempts, 2, "permanent"); err != nil || status != "failed" {
 		t.Fatalf("second failure = %q, %v; want failed at the cap", status, err)
 	}
 	failed, err := st.ListParseJobs("failed", 10)
@@ -315,7 +315,7 @@ func TestReleaseParseJobReturnsTheClaimWithoutCountingAnAttempt(t *testing.T) {
 	if jobs[0].Attempts != 1 {
 		t.Fatalf("attempts after claim = %d, want 1", jobs[0].Attempts)
 	}
-	if err := st.ReleaseParseJob(jobs[0].ID); err != nil {
+	if err := st.ReleaseParseJob(jobs[0].ID, jobs[0].Attempts); err != nil {
 		t.Fatalf("ReleaseParseJob() error = %v", err)
 	}
 	queued, err := st.ListParseJobs("queued", 10)

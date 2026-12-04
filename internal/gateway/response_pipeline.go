@@ -74,6 +74,16 @@ func (p *ResponsePipeline) Reader() io.ReadCloser {
 	return p.sniffer
 }
 
+// WriteError reports the first failure writing the response bytes to the
+// cassette, if any. Callers must not index a cassette whose recorded body is
+// shorter than the bytes they served.
+func (p *ResponsePipeline) WriteError() error {
+	if p == nil || p.sniffer == nil {
+		return nil
+	}
+	return p.sniffer.WriteErr
+}
+
 // Restored reports how many masked stand-ins were restored for the client.
 func (p *ResponsePipeline) Restored() int {
 	if p == nil || p.restorer == nil {

@@ -227,7 +227,7 @@ func (w *Worker) runLane(ctx context.Context, batchSize int, claim func(int) ([]
 		select {
 		case <-ctx.Done():
 			for _, pending := range jobs[i:] {
-				_ = w.store.ReleaseParseJob(pending.ID)
+				_ = w.store.ReleaseParseJob(pending.ID, pending.Attempts)
 			}
 			return
 		default:
@@ -239,7 +239,7 @@ func (w *Worker) runLane(ctx context.Context, batchSize int, claim func(int) ([]
 				// picks them up immediately instead of waiting out the stale-job
 				// cutoff.
 				for _, pending := range jobs[i+1:] {
-					_ = w.store.ReleaseParseJob(pending.ID)
+					_ = w.store.ReleaseParseJob(pending.ID, pending.Attempts)
 				}
 				return
 			}
@@ -337,12 +337,12 @@ func (w *Worker) processJob(ctx context.Context, job store.ParseJobRecord, maxAt
 		if ctx.Err() != nil {
 			// Interrupted by shutdown, not by anything the trace did: release the
 			// claim without counting an attempt.
-			if releaseErr := w.store.ReleaseParseJob(job.ID); releaseErr != nil {
+			if releaseErr := w.store.ReleaseParseJob(job.ID, job.Attempts); releaseErr != nil {
 				slog.Warn("Release parse job failed", "job_id", job.ID, "error", releaseErr)
 			}
 			return err
 		}
-		if _, markErr := w.store.RequeueOrFailParseJob(job.ID, maxAttempts, err.Error()); markErr != nil {
+		if _, markErr := w.store.RequeueOrFailParseJob(job.ID, job.Attempts, maxAttempts, err.Error()); markErr != nil {
 			slog.Warn("Record parse job failure failed", "job_id", job.ID, "error", markErr)
 		}
 		return err
@@ -364,7 +364,7 @@ func (w *Worker) processJob(ctx context.Context, job store.ParseJobRecord, maxAt
 		return fail(err)
 	}
 	w.scanFindings(ctx, job.TraceID, obs)
-	if err := w.store.MarkParseJobDone(job.ID); err != nil {
+	if err := w.store.MarkParseJobDone(job.ID, job.Attempts); err != nil {
 		return err
 	}
 	return nil

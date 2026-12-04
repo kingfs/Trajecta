@@ -1057,7 +1057,10 @@ func jsonUnescapeValue(s string) string {
 // of length n. A long value is almost certainly an armored block, whose literal
 // prefix is shared with every other PEM block; see chainLongFake.
 func chainEntry(n int) int {
-	if n > chainLongFake {
+	// >=, not >: chainLongFake is the length at which a fake is already in the
+	// range the longer literal prefix exists for. A 256-byte fake took the short
+	// threshold and a shared PEM header could open a chain that never completes.
+	if n >= chainLongFake {
 		return chainMinEntryLong
 	}
 	return chainMinEntry

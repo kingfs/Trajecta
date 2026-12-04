@@ -89,9 +89,14 @@ func Import(ctx context.Context, st *store.Store, outputDir string, opts ImportO
 	filesPlaced := map[string]bool{}
 	targetsLoaded := false
 	var targets []targetChannel
+	// The apply pass owns the backups; the dry-run pass never writes a file.
+	var appliedState *importState
 
 	run := func(view *store.Store, apply bool) error {
 		s := newImportState(ctx, view, log, outputDir, apply, result, opts.ChannelMap)
+		if apply {
+			appliedState = s
+		}
 		s.manifest = manifest
 		s.resolver.strategyCreate = strategy == "create"
 		s.keepExistingFiles = opts.KeepExistingFiles
@@ -180,7 +185,21 @@ func Import(ctx context.Context, st *store.Store, outputDir string, opts ImportO
 				log.Warnf("rollback could not remove %s: %v", path, rmErr)
 			}
 		}
+		if appliedState != nil {
+			for targetPath, backupPath := range appliedState.backups {
+				if rbErr := os.Rename(backupPath, targetPath); rbErr != nil {
+					log.Warnf("rollback could not restore %s from %s: %v", targetPath, backupPath, rbErr)
+				}
+			}
+		}
 		return nil, err
+	}
+	if appliedState != nil {
+		for _, backupPath := range appliedState.backups {
+			if rmErr := os.Remove(backupPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				log.Warnf("could not remove import backup %s: %v", backupPath, rmErr)
+			}
+		}
 	}
 
 	// Session summaries are derived from logs; rebuilding them here is what
@@ -369,9 +388,31 @@ func (s *importState) writeCassetteFile(hdr *tar.Header, body io.Reader, targetP
 		_ = os.Remove(tmp)
 		return err
 	}
+	if existed {
+		// Move the target's own bytes aside first. A bare rename over the file
+		// loses them for good if the transaction later rolls back, leaving the
+		// vault holding the bundle's cassette while the index still describes the
+		// target's row.
+		backup := targetPath + ".import-backup"
+		_ = os.Remove(backup)
+		if err := os.Rename(targetPath, backup); err != nil {
+			_ = os.Remove(tmp)
+			return fmt.Errorf("preserve existing cassette: %w", err)
+		}
+		s.backups[targetPath] = backup
+	}
 	if err := os.Rename(tmp, targetPath); err != nil {
 		_ = os.Remove(tmp)
+		if backup, ok := s.backups[targetPath]; ok {
+			if restoreErr := os.Rename(backup, targetPath); restoreErr != nil {
+				s.log.Warnf("could not restore %s after a failed cassette write: %v", targetPath, restoreErr)
+			}
+			delete(s.backups, targetPath)
+		}
 		return err
+	}
+	if !existed {
+		*created = append(*created, targetPath)
 	}
 	mt := hdr.ModTime
 	if desired.modTimeNs > 0 {
@@ -382,9 +423,6 @@ func (s *importState) writeCassetteFile(hdr *tar.Header, body io.Reader, targetP
 	// imported set.
 	if err := os.Chtimes(targetPath, mt, mt); err != nil {
 		return err
-	}
-	if !existed {
-		*created = append(*created, targetPath)
 	}
 	return nil
 }

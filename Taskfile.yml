@@ -159,6 +159,11 @@ tasks:
     cmds:
       - go test -short ./...
 
+  verify:state-machines:
+    desc: Exhaustively model-check the implicit state machines with TLC (needs .tla/tla2tools.jar)
+    cmds:
+      - ./formal/run.sh
+
   test:race:
     desc: Run unit tests with the Go race detector
     cmds:

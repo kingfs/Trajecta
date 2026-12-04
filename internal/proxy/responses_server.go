@@ -117,10 +117,11 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 	httpReq, recordReq, err := buildResponsesServerChatRequest(ctx, selection, sendBody)
 	if err != nil {
 		a.router.Complete(selection, router.Outcome{
-			Success:    false,
-			StatusCode: http.StatusInternalServerError,
-			DurationMs: float64(time.Since(start).Milliseconds()),
-			Stream:     chatReq.Stream,
+			Success:      false,
+			StatusCode:   http.StatusInternalServerError,
+			DurationMs:   float64(time.Since(start).Milliseconds()),
+			Stream:       chatReq.Stream,
+			RequestError: true,
 		})
 		completed = true
 		return runtime.ChatCompletionResponse{}, err
@@ -148,10 +149,11 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 	logInfo, err := a.recorder.PrepareLogFileWithOptionsAndBody(recordReq, prepareOpts, body)
 	if err != nil {
 		a.router.Complete(selection, router.Outcome{
-			Success:    false,
-			StatusCode: http.StatusInternalServerError,
-			DurationMs: float64(time.Since(start).Milliseconds()),
-			Stream:     chatReq.Stream,
+			Success:      false,
+			StatusCode:   http.StatusInternalServerError,
+			DurationMs:   float64(time.Since(start).Milliseconds()),
+			Stream:       chatReq.Stream,
+			RequestError: true,
 		})
 		completed = true
 		return runtime.ChatCompletionResponse{}, fmt.Errorf("prepare chat completion recording: %w", err)
@@ -201,10 +203,11 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 		})
 		a.recordUpstreamExchange(ctx, logInfo, start, time.Now(), 0)
 		a.router.Complete(selection, router.Outcome{
-			Success:    false,
-			StatusCode: 0,
-			DurationMs: float64(time.Since(start).Milliseconds()),
-			Stream:     chatReq.Stream,
+			Success:        false,
+			StatusCode:     0,
+			DurationMs:     float64(time.Since(start).Milliseconds()),
+			Stream:         chatReq.Stream,
+			ClientCanceled: ctx.Err() != nil,
 		})
 		completed = true
 		return runtime.ChatCompletionResponse{}, fmt.Errorf("send chat completion request: %w", err)
@@ -222,6 +225,9 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 	}
 	if err != nil {
 		logInfo.Header.Meta.Error = err.Error()
+		logInfo.Header.Meta.StatusCode = httpResp.StatusCode
+		logInfo.Header.Meta.ContentLength = logInfo.Header.Layout.ResBodyLen
+		logInfo.Header.Layout.IsStream = llm.DetectStreamingResponse(httpResp.Header)
 		modelCallStatus := responsesModelCallFailureStatus(err)
 		if uErr := a.recorder.SubmitLogFile(logInfo); uErr != nil {
 			slog.Error("Failed to update responses chat completion log file", "path", logInfo.Path, "err", uErr)
@@ -234,11 +240,12 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 		})
 		a.recordUpstreamExchange(ctx, logInfo, start, time.Now(), httpResp.StatusCode)
 		a.router.Complete(selection, router.Outcome{
-			Success:    false,
-			StatusCode: httpResp.StatusCode,
-			DurationMs: float64(time.Since(start).Milliseconds()),
-			TTFTMs:     float64(logInfo.Header.Meta.TTFTMs),
-			Stream:     chatReq.Stream,
+			Success:        false,
+			StatusCode:     httpResp.StatusCode,
+			DurationMs:     float64(time.Since(start).Milliseconds()),
+			TTFTMs:         float64(logInfo.Header.Meta.TTFTMs),
+			Stream:         chatReq.Stream,
+			ClientCanceled: ctx.Err() != nil,
 		})
 		completed = true
 		return runtime.ChatCompletionResponse{}, err
@@ -280,11 +287,12 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 	a.recordUpstreamExchange(ctx, logInfo, start, start.Add(duration), statusCode)
 
 	a.router.Complete(selection, router.Outcome{
-		Success:    responseErr == nil && statusCode >= 200 && statusCode < 300,
-		StatusCode: statusCode,
-		DurationMs: float64(duration.Milliseconds()),
-		TTFTMs:     float64(logInfo.Header.Meta.TTFTMs),
-		Stream:     chatReq.Stream,
+		Success:        responseErr == nil && statusCode >= 200 && statusCode < 300,
+		StatusCode:     statusCode,
+		DurationMs:     float64(duration.Milliseconds()),
+		TTFTMs:         float64(logInfo.Header.Meta.TTFTMs),
+		Stream:         chatReq.Stream,
+		ClientCanceled: ctx.Err() != nil,
 	})
 	completed = true
 	if responseErr != nil {
@@ -429,8 +437,8 @@ func (h *Handler) serveLocalResponsesWithBody(w http.ResponseWriter, r *http.Req
 	}
 
 	tee := newResponsesEntryRecordingResponseWriter(w, entryRecorder)
+	defer tee.finalize()
 	localHandler.ServeHTTP(tee, localReq)
-	tee.finalize()
 }
 
 func (h *Handler) localResponsesPath(path string) bool {

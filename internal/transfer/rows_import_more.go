@@ -509,6 +509,23 @@ func (s *importState) handleLogs(body io.Reader, size int64) error {
 				src.Path, src.TraceID,
 			)
 		}
+		// logs is unique on trace_id as well as on path. A bundle whose trace
+		// already exists under a different path (imported after a layout rename,
+		// or recorded live here and re-imported from another deployment) would
+		// otherwise reach the INSERT and abort the whole import on the unique
+		// index, after cassettes were already placed. Detect it as a conflict.
+		var existingPathForTrace any
+		if traceErr := s.view.TransferQueryRow(s.ctx,
+			`SELECT path FROM logs WHERE trace_id = ?`, src.TraceID).Scan(&existingPathForTrace); traceErr == nil {
+			if other := anyString(existingPathForTrace); other != "" && other != src.Path {
+				rep.SkippedConflict++
+				s.skipPaths[src.Path] = true
+				s.skipTraces[src.TraceID] = true
+				s.desiredFiles[targetEntry] = desiredFile{modTimeNs: src.ModTimeNs, skip: true}
+				s.result.warn("trace %s is already indexed at %s (bundle path %s); skipped", src.TraceID, other, src.Path)
+				return nil
+			}
+		}
 		rep.Inserted++
 		if !s.apply {
 			return nil

@@ -69,7 +69,7 @@ func TestBackgroundWritesPublishTrafficChanges(t *testing.T) {
 	waitForTopic("a usage update")
 
 	drain(changes)
-	if err := st.MarkParseJobDone(1); err != nil {
+	if err := st.MarkParseJobDone(1, 1); err != nil {
 		t.Fatalf("MarkParseJobDone error = %v", err)
 	}
 	waitForTopic("a parse job transition")

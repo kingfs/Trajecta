@@ -6091,6 +6091,9 @@ func TestMarkAnalysisJobFailedCreatesSystemEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAnalysisJob() error = %v", err)
 	}
+	if err := st.MarkAnalysisJobRunning(job.ID); err != nil {
+		t.Fatalf("MarkAnalysisJobRunning() error = %v", err)
+	}
 	if err := st.MarkAnalysisJobFailed(job.ID, "parser failed"); err != nil {
 		t.Fatalf("MarkAnalysisJobFailed() error = %v", err)
 	}

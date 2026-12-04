@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -226,8 +227,10 @@ func (t *loginThrottle) reset(key string) {
 	t.mu.Unlock()
 }
 
-// pruneLocked drops expired entries, and clears the map if a flood of distinct
-// keys filled it. Clearing only loses the throttle, never credentials.
+// pruneLocked drops expired entries. When a flood of distinct keys fills the
+// map it evicts the oldest unblocked entries first and never clears an active
+// block: wiping the map reset every real block, and the username half of the key
+// is attacker-chosen, so 4097 distinct usernames used to defeat the throttle.
 func (t *loginThrottle) pruneLocked(now time.Time) {
 	for key, entry := range t.entries {
 		if entry.blockedUntil.After(now) {
@@ -237,8 +240,41 @@ func (t *loginThrottle) pruneLocked(now time.Time) {
 			delete(t.entries, key)
 		}
 	}
+	if len(t.entries) <= t.maxKeys {
+		return
+	}
+	type victim struct {
+		key   string
+		start time.Time
+	}
+	victims := make([]victim, 0, len(t.entries))
+	for key, entry := range t.entries {
+		if entry.blockedUntil.After(now) {
+			continue
+		}
+		victims = append(victims, victim{key: key, start: entry.windowStart})
+	}
+	sort.Slice(victims, func(i, j int) bool { return victims[i].start.Before(victims[j].start) })
+	for _, candidate := range victims {
+		if len(t.entries) <= t.maxKeys {
+			return
+		}
+		delete(t.entries, candidate.key)
+	}
+	// Only active blocks remain. Keep the newest maxKeys of them; an attacker
+	// cannot manufacture these without first failing real logins.
 	if len(t.entries) > t.maxKeys {
-		t.entries = make(map[string]loginThrottleEntry)
+		blocked := make([]victim, 0, len(t.entries))
+		for key, entry := range t.entries {
+			blocked = append(blocked, victim{key: key, start: entry.windowStart})
+		}
+		sort.Slice(blocked, func(i, j int) bool { return blocked[i].start.Before(blocked[j].start) })
+		for _, candidate := range blocked {
+			if len(t.entries) <= t.maxKeys {
+				return
+			}
+			delete(t.entries, candidate.key)
+		}
 	}
 }
 

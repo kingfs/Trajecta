@@ -38,3 +38,8 @@ __pycache__/
 bench-results/
 # Caddy's shared certificate directory (the imported pair is a local secret)
 caddy-certs/
+
+# TLA+ toolchain jar (downloaded locally, never committed)
+.tla/
+formal/out/
+formal/tla/*_TTrace_*

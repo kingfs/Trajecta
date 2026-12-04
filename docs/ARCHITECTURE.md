@@ -168,6 +168,8 @@ Monitor 的会话轨迹导出在 `{{output_dir}}/trajectory-cache/` 维护一个
 
 `ConfigurationTransaction` 串行化管理配置写入：全程持有进程级配置锁、upstream 写锁与单个 SQL 事务，提交成功后才发布路由快照。router 不再写 `upstream_targets` / `upstream_models`（它们只是旧运行时快照与兼容投影），刷新结果只更新内存快照，因此一次配置提交之后不会再被后台刷新用旧数据覆盖。
 
+并发正确性还依赖几组没有集中声明的状态机：路由健康/熔断与 probation 名额（`Target.tryStart` 在同一次加锁内重验并占用名额）、sticky 绑定、限流器、解析/分析任务队列（claim 用 `UPDATE ... RETURNING`，完成/失败要求 `status='running'` 且 claim token 匹配，worker 运行中周期 reclaim）、历史回填游标、流式还原链、配置发布、渠道探测、TLS 与登录限流。完整的状态、事件、不变式与残余风险见 [隐式状态机清单](./STATE_MACHINES.md)；其中并发/崩溃交错部分另有 TLA+ 模型与 TLC 反例（`formal/`，`./formal/run.sh`）。修改这些状态转换时应先改模型与清单，再改代码。
+
 渠道配置只来自应用数据库：YAML 的 `upstream` / `upstreams` 已移除，`config.Load` 遇到这两个键会报错并提示在 Monitor 配置。`GET /api/settings/channels` 返回 `channel.Service.HasConfiguration()`：`channels.initialized` 标记为真，或 DB 中已存在任意渠道行，都报告 `{"initialized": true}`；`DELETE /api/settings/channels` 只清除标记，不再触发任何重新导入。不存在 YAML 只读模式，Monitor 的渠道/模型/别名写操作始终走 `ConfigurationTransaction`。
 
 ## 事实源边界

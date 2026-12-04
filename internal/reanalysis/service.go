@@ -172,16 +172,13 @@ func (s *Service) ReparseTrace(ctx context.Context, traceID string, opts TraceOp
 	if opts.Scan {
 		steps = append(steps, StepScanFindings)
 	}
-	job, err := s.createTraceJob(JobTypeTraceReparse, traceID, steps)
+	job, err := s.createTraceJobRunning(JobTypeTraceReparse, traceID, steps)
 	if err != nil {
 		return Result{}, err
 	}
 	// This call runs the job inline instead of handing it to the worker, which
 	// would have claimed it as running; mark it here so attempts and started_at
 	// are recorded exactly once.
-	if err := s.store.MarkAnalysisJobRunning(job.ID); err != nil {
-		return Result{}, err
-	}
 	result, err := s.runTraceJob(ctx, job, opts)
 	if err != nil {
 		return Result{}, err
@@ -213,11 +210,8 @@ func (s *Service) RegroupFindings(ctx context.Context, traceID string) (Findings
 }
 
 func (s *Service) RescanTrace(ctx context.Context, traceID string) (Result, error) {
-	job, err := s.createTraceJob(JobTypeTraceRescan, traceID, []string{StepScanFindings})
+	job, err := s.createTraceJobRunning(JobTypeTraceRescan, traceID, []string{StepScanFindings})
 	if err != nil {
-		return Result{}, err
-	}
-	if err := s.store.MarkAnalysisJobRunning(job.ID); err != nil {
 		return Result{}, err
 	}
 	result, err := s.runTraceJob(ctx, job, TraceOptions{Scan: true})
@@ -228,11 +222,8 @@ func (s *Service) RescanTrace(ctx context.Context, traceID string) (Result, erro
 }
 
 func (s *Service) RepairTraceUsage(ctx context.Context, traceID string, opts RepairUsageOptions) (Result, error) {
-	job, err := s.createTraceJob(JobTypeTraceRepair, traceID, []string{StepRepairUsage})
+	job, err := s.createTraceJobRunning(JobTypeTraceRepair, traceID, []string{StepRepairUsage})
 	if err != nil {
-		return Result{}, err
-	}
-	if err := s.store.MarkAnalysisJobRunning(job.ID); err != nil {
 		return Result{}, err
 	}
 	result, err := s.runRepairUsageJob(ctx, job, opts)
@@ -243,11 +234,8 @@ func (s *Service) RepairTraceUsage(ctx context.Context, traceID string, opts Rep
 }
 
 func (s *Service) ReanalyzeTrace(ctx context.Context, traceID string) (Result, error) {
-	job, err := s.createTraceJob(JobTypeTraceReanalyze, traceID, []string{StepReparseObservation, StepScanFindings})
+	job, err := s.createTraceJobRunning(JobTypeTraceReanalyze, traceID, []string{StepReparseObservation, StepScanFindings})
 	if err != nil {
-		return Result{}, err
-	}
-	if err := s.store.MarkAnalysisJobRunning(job.ID); err != nil {
 		return Result{}, err
 	}
 	result, err := s.runTraceJob(ctx, job, TraceOptions{Scan: true})
@@ -278,11 +266,8 @@ func (s *Service) EnqueueTraceReanalyze(traceID string) (store.AnalysisJobRecord
 }
 
 func (s *Service) ReanalyzeSession(ctx context.Context, sessionID string, opts SessionOptions) (Result, error) {
-	job, err := s.createSessionJob(sessionID, opts)
+	job, err := s.createSessionJobRunning(sessionID, opts)
 	if err != nil {
-		return Result{}, err
-	}
-	if err := s.store.MarkAnalysisJobRunning(job.ID); err != nil {
 		return Result{}, err
 	}
 	return s.runSessionJob(ctx, job, opts)
@@ -293,11 +278,8 @@ func (s *Service) EnqueueSessionReanalyze(sessionID string, opts SessionOptions)
 }
 
 func (s *Service) ReanalyzeBatch(ctx context.Context, opts BatchOptions) (Result, error) {
-	job, err := s.createBatchJob(opts)
+	job, err := s.createBatchJobRunning(opts)
 	if err != nil {
-		return Result{}, err
-	}
-	if err := s.store.MarkAnalysisJobRunning(job.ID); err != nil {
 		return Result{}, err
 	}
 	return s.runBatchJob(ctx, job, opts)
@@ -334,11 +316,18 @@ func (s *Service) ExecuteJob(ctx context.Context, job store.AnalysisJobRecord) (
 }
 
 func (s *Service) runRepairUsageJob(ctx context.Context, job store.AnalysisJobRecord, opts RepairUsageOptions) (Result, error) {
-	// The caller already marked the job running: the worker claimed it, and the
-	// synchronous wrappers marked it right after creating it.
+	// The caller already owns the job: the worker claimed it, or an inline
+	// wrapper created it in the running state.
 	var err error
 	defer func() {
 		if err != nil {
+			if ctx.Err() != nil {
+				// Interrupted, not failed: put the claim back so a restart does
+				// not wait out the stale cutoff, and never mark a canceled job
+				// failed.
+				_ = s.store.ReleaseAnalysisJob(job.ID)
+				return
+			}
 			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
 		}
 	}()
@@ -431,6 +420,17 @@ func (s *Service) repairUsage(traceID string, opts RepairUsageOptions) (UsageRep
 }
 
 func (s *Service) createTraceJob(jobType string, traceID string, steps []string) (store.AnalysisJobRecord, error) {
+	return s.createTraceJobWithStatus(jobType, traceID, steps, "queued")
+}
+
+// createTraceJobRunning creates a job that this call executes inline. Creating
+// it already running is what keeps the background worker from claiming the same
+// row between the insert and the inline run: the worker only claims 'queued'.
+func (s *Service) createTraceJobRunning(jobType string, traceID string, steps []string) (store.AnalysisJobRecord, error) {
+	return s.createTraceJobWithStatus(jobType, traceID, steps, "running")
+}
+
+func (s *Service) createTraceJobWithStatus(jobType string, traceID string, steps []string, status string) (store.AnalysisJobRecord, error) {
 	if s == nil || s.store == nil {
 		return store.AnalysisJobRecord{}, errors.New("reanalysis store is nil")
 	}
@@ -442,19 +442,29 @@ func (s *Service) createTraceJob(jobType string, traceID string, steps []string)
 		return store.AnalysisJobRecord{}, err
 	}
 	now := s.now()
-	return s.store.CreateAnalysisJob(store.AnalysisJobRecord{
+	job := store.AnalysisJobRecord{
 		JobType:    jobType,
 		TargetType: TargetTypeTrace,
 		TargetID:   traceID,
-		Status:     "queued",
+		Status:     status,
 		StepsJSON:  string(stepsJSON),
 		ResultJSON: "{}",
 		CreatedAt:  now,
 		UpdatedAt:  now,
-	})
+	}
+	markInlineJobRunning(&job, status, now)
+	return s.store.CreateAnalysisJob(job)
 }
 
 func (s *Service) createSessionJob(sessionID string, opts SessionOptions) (store.AnalysisJobRecord, error) {
+	return s.createSessionJobWithStatus(sessionID, opts, "queued")
+}
+
+func (s *Service) createSessionJobRunning(sessionID string, opts SessionOptions) (store.AnalysisJobRecord, error) {
+	return s.createSessionJobWithStatus(sessionID, opts, "running")
+}
+
+func (s *Service) createSessionJobWithStatus(sessionID string, opts SessionOptions, status string) (store.AnalysisJobRecord, error) {
 	if s == nil || s.store == nil {
 		return store.AnalysisJobRecord{}, errors.New("reanalysis store is nil")
 	}
@@ -474,19 +484,29 @@ func (s *Service) createSessionJob(sessionID string, opts SessionOptions) (store
 		return store.AnalysisJobRecord{}, err
 	}
 	now := s.now()
-	return s.store.CreateAnalysisJob(store.AnalysisJobRecord{
+	job := store.AnalysisJobRecord{
 		JobType:    JobTypeSessionReanalyze,
 		TargetType: TargetTypeSession,
 		TargetID:   sessionID,
-		Status:     "queued",
+		Status:     status,
 		StepsJSON:  string(stepsJSON),
 		ResultJSON: "{}",
 		CreatedAt:  now,
 		UpdatedAt:  now,
-	})
+	}
+	markInlineJobRunning(&job, status, now)
+	return s.store.CreateAnalysisJob(job)
 }
 
 func (s *Service) createBatchJob(opts BatchOptions) (store.AnalysisJobRecord, error) {
+	return s.createBatchJobWithStatus(opts, "queued")
+}
+
+func (s *Service) createBatchJobRunning(opts BatchOptions) (store.AnalysisJobRecord, error) {
+	return s.createBatchJobWithStatus(opts, "running")
+}
+
+func (s *Service) createBatchJobWithStatus(opts BatchOptions, status string) (store.AnalysisJobRecord, error) {
 	if s == nil || s.store == nil {
 		return store.AnalysisJobRecord{}, errors.New("reanalysis store is nil")
 	}
@@ -515,26 +535,45 @@ func (s *Service) createBatchJob(opts BatchOptions) (store.AnalysisJobRecord, er
 		return store.AnalysisJobRecord{}, err
 	}
 	now := s.now()
-	return s.store.CreateAnalysisJob(store.AnalysisJobRecord{
+	job := store.AnalysisJobRecord{
 		JobType:     JobTypeBatchReanalyze,
 		TargetType:  TargetTypeBatch,
 		TargetID:    "trace_filter",
-		Status:      "queued",
+		Status:      status,
 		StepsJSON:   string(stepsJSON),
 		RequestJSON: string(requestJSON),
 		ResultJSON:  "{}",
 		CreatedAt:   now,
 		UpdatedAt:   now,
-	})
+	}
+	markInlineJobRunning(&job, status, now)
+	return s.store.CreateAnalysisJob(job)
+}
+
+// markInlineJobRunning stamps the fields the worker's claim would have set, so
+// attempts and started_at are recorded exactly once for an inline execution.
+func markInlineJobRunning(job *store.AnalysisJobRecord, status string, now time.Time) {
+	if job == nil || status != "running" {
+		return
+	}
+	job.Attempts = 1
+	job.StartedAt = now
 }
 
 func (s *Service) runTraceJob(ctx context.Context, job store.AnalysisJobRecord, opts TraceOptions) (Result, error) {
-	// The caller already marked the job running: the worker claimed it, and the
-	// synchronous wrappers marked it right after creating it.
+	// The caller already owns the job: the worker claimed it, or an inline
+	// wrapper created it in the running state.
 	result := Result{Job: job}
 	var err error
 	defer func() {
 		if err != nil {
+			if ctx.Err() != nil {
+				// Interrupted, not failed: put the claim back so a restart does
+				// not wait out the stale cutoff, and never mark a canceled job
+				// failed.
+				_ = s.store.ReleaseAnalysisJob(job.ID)
+				return
+			}
 			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
 		}
 	}()
@@ -603,12 +642,19 @@ func (s *Service) runTraceJob(ctx context.Context, job store.AnalysisJobRecord, 
 }
 
 func (s *Service) runSessionJob(ctx context.Context, job store.AnalysisJobRecord, opts SessionOptions) (Result, error) {
-	// The caller already marked the job running: the worker claimed it, and the
-	// synchronous wrappers marked it right after creating it.
+	// The caller already owns the job: the worker claimed it, or an inline
+	// wrapper created it in the running state.
 	result := Result{Job: job}
 	var err error
 	defer func() {
 		if err != nil {
+			if ctx.Err() != nil {
+				// Interrupted, not failed: put the claim back so a restart does
+				// not wait out the stale cutoff, and never mark a canceled job
+				// failed.
+				_ = s.store.ReleaseAnalysisJob(job.ID)
+				return
+			}
 			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
 		}
 	}()
@@ -708,12 +754,19 @@ func (s *Service) runSessionJob(ctx context.Context, job store.AnalysisJobRecord
 }
 
 func (s *Service) runBatchJob(ctx context.Context, job store.AnalysisJobRecord, opts BatchOptions) (Result, error) {
-	// The caller already marked the job running: the worker claimed it, and the
-	// synchronous wrappers marked it right after creating it.
+	// The caller already owns the job: the worker claimed it, or an inline
+	// wrapper created it in the running state.
 	result := Result{Job: job}
 	var err error
 	defer func() {
 		if err != nil {
+			if ctx.Err() != nil {
+				// Interrupted, not failed: put the claim back so a restart does
+				// not wait out the stale cutoff, and never mark a canceled job
+				// failed.
+				_ = s.store.ReleaseAnalysisJob(job.ID)
+				return
+			}
 			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
 		}
 	}()

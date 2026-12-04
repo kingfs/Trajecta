@@ -797,13 +797,16 @@ func (s *streamWriter) write(event string, payload protocol.StreamEvent) error {
 	if _, err := io.WriteString(s.w, "event: "+event+"\n"); err != nil {
 		return err
 	}
+	// The event line is already on the wire. Mark the stream as written before
+	// the data frame so a failure there cannot be followed by a JSON error body
+	// after a half terminal frame.
+	s.wrote = true
 	if _, err := io.WriteString(s.w, "data: "+string(data)+"\n\n"); err != nil {
 		return err
 	}
 	if flusher, ok := s.w.(http.Flusher); ok {
 		flusher.Flush()
 	}
-	s.wrote = true
 	return nil
 }
 

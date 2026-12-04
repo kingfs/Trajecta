@@ -269,11 +269,11 @@ func (s *Store) SaveObservation(obs observe.TraceObservation) error {
 		INSERT INTO parse_jobs (trace_id, status, attempts, created_at, updated_at)
 		VALUES (?, ?, 1, ?, ?)
 		ON CONFLICT (trace_id) DO UPDATE
-		SET status = excluded.status,
+		SET status = 'parsed',
 			attempts = CASE WHEN parse_jobs.attempts = 0 THEN 1 ELSE parse_jobs.attempts END,
 			last_error = '',
 			updated_at = excluded.updated_at
-	`, obs.TraceID, string(obs.Status), now, now); err != nil {
+	`, obs.TraceID, "parsed", now, now); err != nil {
 		return err
 	}
 	return tx.Commit()

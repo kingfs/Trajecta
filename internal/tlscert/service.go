@@ -57,6 +57,11 @@ type Service struct {
 	mu            sync.Mutex
 	lastReloadAt  time.Time
 	lastReloadErr string
+
+	// writeMu serialises the file+row+reload sequence. Two concurrent uploads
+	// could otherwise interleave active.crt from one request with active.key
+	// from the other, which is a pair neither request validated.
+	writeMu sync.Mutex
 }
 
 func NewService(st *store.Store, opts Options) *Service {
@@ -143,6 +148,8 @@ func (s *Service) Import(ctx context.Context, certPEM, keyPEM []byte) (Status, e
 	if err != nil {
 		return Status{}, err
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	if err := Write(s.opts.CertDir, certPEM, keyPEM); err != nil {
 		return Status{}, err
 	}
@@ -189,6 +196,8 @@ func (s *Service) Sync(ctx context.Context) error {
 	if _, err := Parse([]byte(stored.CertPEM), []byte(stored.KeyPEM), s.now()); err != nil {
 		return fmt.Errorf("stored certificate is unusable: %w", err)
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	if err := Write(s.opts.CertDir, []byte(stored.CertPEM), []byte(stored.KeyPEM)); err != nil {
 		return err
 	}

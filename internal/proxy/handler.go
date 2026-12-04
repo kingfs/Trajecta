@@ -847,6 +847,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	// One lease per client request, not one per attempt. The lease is released
+	// at the top of the next iteration; a handler that retried three times used
+	// to hold three concurrency slots (possibly in different buckets) until it
+	// returned, throttling itself and every other request behind it.
+	var releaseAttemptLease = func() {}
+	defer func() { releaseAttemptLease() }()
+
 	// Keep the client's original path for path-carried model rewrites: a retry
 	// may select another target with a different wire model, and the previous
 	// attempt already rewrote r.URL.Path.
@@ -854,6 +861,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 重试循环：优先快速尝试候选上游目标；所有候选短时不可用时，在
 	// 30s 预算内做指数退避后重新选择，避免把短暂上游抖动直接暴露成 502。
 	for {
+		releaseAttemptLease()
+		releaseAttemptLease = func() {}
 		var selErr error
 		if len(triedIDs) == 0 {
 			selection, selErr = h.router.SelectWithBody(r, bodyBytes)
@@ -884,7 +893,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				} else {
 					retryAttempt++
 					triedIDs = nil
-					_, _ = h.router.RefreshNow()
+					_, _ = h.router.RefreshDiscoveryNow()
 					retryEvents = append(retryEvents, retryEvent("routing.refresh", retryAttempt, 0, "", 0, "all_targets_open", true))
 					continue
 				}
@@ -915,7 +924,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if lease != nil {
-					defer lease.Release()
+					held := lease
+					releaseAttemptLease = func() { held.Release() }
 				}
 			}
 		}
@@ -1007,6 +1017,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Success:    false,
 				StatusCode: http.StatusInternalServerError,
 				Stream:     selection.Request.Stream,
+				// The cassette write failed on this host; the upstream was never
+				// contacted, so this must not count against the channel.
+				RequestError: true,
 			})
 			lastErr = err
 			break
@@ -1080,9 +1093,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 					break
 				}
+				h.router.ProbeAfterRetry(triedIDs)
 				retryAttempt++
 				triedIDs = nil
-				_, _ = h.router.RefreshNow()
 				retryEvents = append(retryEvents, retryEvent("routing.refresh", retryAttempt, 0, selection.Target.ID, 0, reqErr.Error(), true))
 			}
 			continue
@@ -1143,9 +1156,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 					break
 				}
+				h.router.ProbeAfterRetry(triedIDs)
 				retryAttempt++
 				triedIDs = nil
-				_, _ = h.router.RefreshNow()
 				retryEvents = append(retryEvents, retryEvent("routing.refresh", retryAttempt, 0, selection.Target.ID, resp.StatusCode, logInfo.Header.Meta.Error, true))
 			}
 			continue
@@ -2262,14 +2275,23 @@ func (h *Handler) writeUpstreamResponse(
 
 	isStream := llm.DetectStreamingResponse(resp.Header)
 
-	// Write separator and response header to log file.
-	logInfo.File.Write([]byte("\n"))
+	// Write separator and response header to log file. A failed write here makes
+	// the record structurally unreadable (the layout offsets no longer describe
+	// the bytes), so it is surfaced on the trace instead of being dropped.
+	if _, err := logInfo.File.Write([]byte("\n")); err != nil {
+		logInfo.Header.Meta.Error = "failed to write response separator to cassette: " + err.Error()
+		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{Type: "recording.failed", Time: start, Attributes: map[string]interface{}{"error": err.Error()}})
+	}
 	headerBuf := bytes.NewBufferString(fmt.Sprintf("%s %s\r\n", resp.Proto, resp.Status))
 	resp.Header.Write(headerBuf)
 	headerBuf.WriteString("\r\n")
-	n, _ := logInfo.File.Write(headerBuf.Bytes())
+	n, headerErr := logInfo.File.Write(headerBuf.Bytes())
 	logInfo.Header.Layout.ResHeaderLen = int64(n)
 	logInfo.Header.Layout.IsStream = isStream
+	if headerErr != nil {
+		logInfo.Header.Meta.Error = "failed to write response header to cassette: " + headerErr.Error()
+		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{Type: "recording.failed", Time: start, Attributes: map[string]interface{}{"error": headerErr.Error()}})
+	}
 
 	// Wrap response body with UsageSniffer. The restorer goes underneath the
 	// sniffer rather than around it: UsageSniffer writes the bytes it read into
@@ -2307,8 +2329,19 @@ func (h *Handler) writeUpstreamResponse(
 	if isStream || resp.ContentLength < 0 {
 		bodyWriter = flushAfterWrite{w: irw}
 	}
-	if _, err := io.Copy(bodyWriter, resp.Body); err != nil && err != io.EOF && !errors.Is(err, context.Canceled) && originalReq.Context().Err() == nil {
-		logInfo.Header.Meta.Error = "failed to copy response body: " + err.Error()
+	if _, err := io.Copy(bodyWriter, resp.Body); err != nil && err != io.EOF {
+		switch {
+		case errors.Is(err, context.Canceled) || originalReq.Context().Err() != nil:
+			// The client went away. The cassette is a prefix by definition, and
+			// saying so is what keeps it from reading as a complete exchange.
+			logInfo.Header.Meta.Error = "client disconnected before the response completed"
+		default:
+			logInfo.Header.Meta.Error = "failed to copy response body: " + err.Error()
+		}
+	}
+	if writeErr := responsePipeline.WriteError(); writeErr != nil && logInfo.Header.Meta.Error == "" {
+		logInfo.Header.Meta.Error = "failed to write response body to cassette: " + writeErr.Error()
+		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{Type: "recording.failed", Time: start, Attributes: map[string]interface{}{"error": writeErr.Error()}})
 	}
 
 	// Close the sniffer so Finalize() runs before we call UpdateLogFile.
@@ -2629,7 +2662,9 @@ func (h *Handler) closeLogFile(logInfo *recorder.LogInfo) {
 	}
 	_ = logInfo.File.Close()
 	if logInfo.Path != "" {
-		_ = os.Remove(logInfo.Path)
+		if err := os.Remove(logInfo.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("Failed to remove a discarded retry cassette", "path", logInfo.Path, "err", err)
+		}
 	}
 }
 
