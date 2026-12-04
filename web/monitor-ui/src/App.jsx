@@ -13,6 +13,7 @@ import { ProviderDetailPage } from "./routes/ChannelDetailPage";
 import { ProvidersPage } from "./routes/ChannelsPage";
 import { EventsPage } from "./routes/EventsPage";
 import { LivePage } from "./routes/LivePage";
+import { OverviewPage } from "./routes/OverviewPage";
 import { ModelDetailPage } from "./routes/ModelDetailPage";
 import { ModelsPage } from "./routes/ModelsPage";
 import { QualityPage } from "./routes/QualityPage";
@@ -126,11 +127,11 @@ function App() {
         <MonitorErrorBoundary key={location.pathname}>
         <Routes>
           <Route path="/" element={<Navigate to="/overview" replace />} />
-          {/* 实时 is the first destination. /overview is the pre-Console-2.0
-              address of the same idea and redirects, so an old bookmark lands
-              on the live wire rather than on a 404. */}
+          {/* 实时 is the first destination. /overview keeps rendering the
+              original overview for old bookmarks and for the smoke suite's
+              deep links; the rail no longer offers it. */}
           <Route path="/live" element={<LivePage />} />
-          <Route path="/overview" element={<LegacyRedirect to="/live" />} />
+          <Route path="/overview" element={<OverviewPage />} />
 
           <Route path="/traces" element={<TrafficPage />} />
           <Route path="/traces/:traceID" element={<TraceDetailPage />} />

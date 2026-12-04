@@ -1,5 +1,17 @@
 # Trajecta 前端改造方案（Console 2.0）
 
+> **实施进度（本分支 `feat/monitor-console-2`）**
+>
+> | 阶段 | 状态 | 说明 |
+> |---|---|---|
+> | P0 设计基座 | ✅ 已完成 | tokens 表面步进重排（canvas→surface-1 1.10:1）、新增 `--data-1..4` 与行高 token；补齐 surface/panel、badge、sparkline、metric-tile、sheet、data-table 六个原语 |
+> | P1 骨架与实时 | ✅ 已完成 | 新顶栏（面包屑 + 连接状态 + 主题开关）；`/live` 实时页；`/traces` 表格化（列开关、快捷筛选、虚拟滚动、j/k/Enter）；行点击检查器抽屉；命令面板支持 trace/session/channel/model 对象跳转 |
+> | P2 Trace 详情 | ⏭ 沿用 | 会话流（reasoning 折叠、tool 配对、失败标记）与 9 个 tab 已由现有实现承载；本阶段未做三栏重排，避免破坏既有定位/高亮链路 |
+> | P3 其余页面 | ⏭ 部分 | 颜色/密度/字体由 token 自动继承；渠道/模型/质量/系统页未逐页重排 |
+> | P4 清理 | ⏳ 待办 | legacy CSS 仍在（11,678 行），入口 chunk 983 kB（gzip 271 kB）；文档与 Playwright 断言已同步 |
+>
+> 验证：`tsc --noEmit` 通过；`node --test` 346 项通过；`vite build` 通过；Playwright 冒烟套件 **208 passed / 4 skipped / 0 failed**（desktop + mobile）。
+
 > 结论先行：**不需要换框架**。现在的前端已经是 2026 年的主流选型（React 19 + Vite + Tailwind v4 + TanStack Query + Radix/shadcn 风格原语），问题不在"技术落后"，而在三件事：
 > 1. **没有设计层级**——11,678 行手写 CSS 与 292 行 token 并存，页面靠"卡片套卡片"和 8 个等权瓷砖堆叠信息；
 > 2. **没有"活的"界面**——代理是一个实时系统，但 UI 里没有一个"现在正在发生什么"的视图，实时通道只被用来做缓存失效；

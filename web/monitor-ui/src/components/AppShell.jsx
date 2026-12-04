@@ -126,7 +126,7 @@ export function AppShell({ children, user, onLogout }) {
           onOpenPalette={() => setPaletteOpen(true)}
         />
       </aside>
-      <Topbar onOpenPalette={() => setPaletteOpen(true)} />
+      <Topbar />
       <main className="app-main col-start-2 row-start-2" id="main-content" ref={mainRef} tabIndex={-1}>
         {children}
         <PageLoadingMask />

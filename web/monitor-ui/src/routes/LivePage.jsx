@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Pause, Play } from "lucide-react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -43,6 +43,7 @@ const PAGE_SIZE = 100;
 
 export function LivePage() {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const [paused, setPaused] = useState(false);
   const [frozen, setFrozen] = useState([]);
   const [windowValue, setWindowValue] = useState(() => normalizeAnalyticsWindow(new URLSearchParams(window.location.search).get("window")));
@@ -173,9 +174,7 @@ export function LivePage() {
             rows={rows}
             rowHeight={40}
             getRowId={(item) => String(item.id || item.trace_id)}
-            onRowClick={(item) => {
-              window.location.assign(buildTraceLink(item.trace_id || item.id, "live"));
-            }}
+            onRowClick={(item) => navigate(buildTraceLink(item.trace_id || item.id, "live"))}
             empty={<EmptyState title={t("live.noTraffic")} detail={t("live.noTrafficDetail")} compact />}
           />
         </Panel>

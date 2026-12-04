@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ChevronRight, Moon, Radio, Search, Sun, Wifi, WifiOff } from "lucide-react";
+import { ChevronRight, Moon, Radio, Sun, Wifi, WifiOff } from "lucide-react";
 import { useI18n } from "../lib/i18n";
 import { useRealtimeStatus } from "../hooks/useRealtimeStatus";
 import { RealtimeStatus } from "../lib/realtime";
@@ -41,7 +41,7 @@ function useBreadcrumb() {
   }, [location.pathname, t]);
 }
 
-export function Topbar({ onOpenPalette, className }) {
+export function Topbar({ className }) {
   const { t } = useI18n();
   const trail = useBreadcrumb();
   const status = useRealtimeStatus();
@@ -64,7 +64,7 @@ export function Topbar({ onOpenPalette, className }) {
         className,
       )}
     >
-      <nav aria-label={t("nav.primary")} className="flex min-w-0 flex-1 items-center gap-1 text-sm">
+      <nav aria-label={t("topbar.breadcrumb")} className="flex min-w-0 flex-1 items-center gap-1 text-sm">
         {trail.map((crumb, index) => (
           <React.Fragment key={`${crumb.label}-${index}`}>
             {index > 0 ? <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-faint" /> : null}
@@ -87,15 +87,6 @@ export function Topbar({ onOpenPalette, className }) {
           <StatusIcon size={12} aria-hidden="true" />
           <span className="hidden sm:inline">{t(state.key)}</span>
         </span>
-        <button
-          type="button"
-          onClick={onOpenPalette}
-          aria-label={t("palette.open")}
-          title={t("palette.open")}
-          className="cursor-pointer rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <Search size={15} aria-hidden="true" />
-        </button>
         <button
           type="button"
           onClick={() => applyTheme(resolved === "dark" ? "light" : "dark")}

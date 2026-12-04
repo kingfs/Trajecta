@@ -7,6 +7,9 @@ import { NavIcon } from "./NavIcon";
 import { navGroups } from "../lib/nav";
 import { useI18n } from "../lib/i18n";
 import { applyTheme, currentTheme, THEME_KEY } from "../lib/theme";
+import { useJSON } from "../hooks/useJSON";
+import { apiPaths, apiURL } from "../lib/api";
+import { buildTraceLink } from "../lib/monitor";
 
 /*
  * ⌘K / Ctrl K quick navigation.
@@ -21,11 +24,26 @@ import { applyTheme, currentTheme, THEME_KEY } from "../lib/theme";
  * the three actions are local. There is no separate index to maintain, and a
  * destination added to the rail appears here on the next render.
  *
+ * Console 2.0 adds the second half of a command palette: the objects. A reader
+ * who knows a trace id, a session id, a channel or a model should not have to
+ * find the list page it lives on first. The object reads are debounced and only
+ * fire once the query is long enough to be selective, so opening the palette
+ * costs nothing.
+ *
  * The component is mounted once, above the routes. Escape, focus trapping, the
  * portal and focus return are Radix Dialog's; the arrow-key model is ours
  * because focus stays in the input, which is what makes typing and moving at
  * the same time work.
  */
+function useDebounced(value, delay) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
 export function CommandPalette({ open, onOpenChange, user }) {
   const { t, language, setLanguage } = useI18n();
   const navigate = useNavigate();
@@ -33,6 +51,86 @@ export function CommandPalette({ open, onOpenChange, user }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listRef = useRef(null);
+  const needle = useDebounced(query.trim(), 220);
+  const objectQuery = needle.length >= 4 ? needle : "";
+
+  // The object reads. They are parked below four characters, and the cache
+  // makes the second open of the same query free.
+  const traces = useJSON(
+    objectQuery ? apiURL(apiPaths.traces, { q: objectQuery, page_size: "5", window: "all" }) : null,
+    [objectQuery],
+  );
+  const sessions = useJSON(
+    objectQuery ? apiURL(apiPaths.sessions, { q: objectQuery, page_size: "4", window: "all" }) : null,
+    [objectQuery],
+  );
+  const channels = useJSON(apiPaths.providers, []);
+  const models = useJSON(apiPaths.models, []);
+
+  // The object rows. They are only present while a selective query is typed,
+  // and they are built here rather than inside `items` so the memo below stays
+  // about the static destinations and actions.
+  const objectItems = useMemo(() => {
+    if (!objectQuery) {
+      return [];
+    }
+    const group = t("palette.objects");
+    const needleLower = objectQuery.toLowerCase();
+    const rows = [];
+    for (const item of (traces.data?.items || []).slice(0, 5)) {
+      const id = String(item.trace_id || item.id || "");
+      if (!id) continue;
+      rows.push({
+        id: `trace-${id}`,
+        kind: "object",
+        group,
+        label: id,
+        detail: `${item.model || ""} · ${item.status_code ?? ""}`,
+        icon: "activity",
+        to: buildTraceLink(id, "palette"),
+      });
+    }
+    for (const item of (sessions.data?.items || []).slice(0, 4)) {
+      const id = String(item.session_id || item.id || "");
+      if (!id) continue;
+      rows.push({
+        id: `session-${id}`,
+        kind: "object",
+        group,
+        label: id,
+        detail: t("traffic.tabSessions"),
+        icon: "layers",
+        to: `/sessions/${encodeURIComponent(id)}`,
+      });
+    }
+    for (const item of (channels.data?.items || []).slice(0, 4)) {
+      const label = String(item.name || item.id || "");
+      if (!label.toLowerCase().includes(needleLower)) continue;
+      rows.push({
+        id: `channel-${item.id}`,
+        kind: "object",
+        group,
+        label,
+        detail: t("nav.providers"),
+        icon: "plug",
+        to: `/channels/${encodeURIComponent(item.id)}`,
+      });
+    }
+    for (const item of (models.data?.items || []).slice(0, 4)) {
+      const label = String(item.model || item.id || "");
+      if (!label.toLowerCase().includes(needleLower)) continue;
+      rows.push({
+        id: `model-${label}`,
+        kind: "object",
+        group,
+        label,
+        detail: t("nav.models"),
+        icon: "box",
+        to: `/models/${encodeURIComponent(label)}`,
+      });
+    }
+    return rows;
+  }, [channels.data, models.data, objectQuery, sessions.data, t, traces.data]);
 
   const items = useMemo(() => {
     const destinations = navGroups(user).flatMap((group) =>
@@ -48,6 +146,7 @@ export function CommandPalette({ open, onOpenChange, user }) {
     );
     return [
       ...destinations,
+      ...objectItems,
       {
         id: "action-refresh",
         kind: "action",
@@ -79,8 +178,9 @@ export function CommandPalette({ open, onOpenChange, user }) {
         icon: "language",
         run: () => setLanguage(language === "zh-CN" ? "en" : "zh-CN"),
       },
+      ...objectItems,
     ];
-  }, [language, queryClient, setLanguage, t, user]);
+  }, [language, objectItems, queryClient, setLanguage, t, user]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -126,7 +226,7 @@ export function CommandPalette({ open, onOpenChange, user }) {
       return;
     }
     close();
-    if (item.kind === "destination") {
+    if (item.kind === "destination" || item.kind === "object") {
       navigate(item.to);
       return;
     }

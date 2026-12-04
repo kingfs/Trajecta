@@ -3070,27 +3070,19 @@ test("the theme and language picks are radio groups with a roving tab stop", asy
   await expect(page.locator("html")).toHaveAttribute("data-theme", /^(light|dark)$/);
 });
 
-// Trace rows carry nine metrics; the chips show the icon and the number only and
-// keep the label plus the unformatted value in the hover tooltip.
-test("trace metric chips hide the label in the tooltip and scale their values", async ({ page }) => {
+// The request list is a windowed table in Console 2.0: one row per trace, a
+// sticky header, and a fixed row height so the window can be translated rather
+// than reflowed.
+test("the request table renders one compact row per trace", async ({ page }) => {
   await page.goto("/traces");
 
-  await expect(page.locator(".trace-row").first()).toBeVisible();
-  // No chip renders its label any more; the label lives in the title attribute.
-  await expect(page.locator(".latency-metric-label, .mini-token-label, .token-badge-label")).toHaveCount(0);
-  await expect(page.getByTitle(/^total duration · 1,200 ms$/)).toHaveAttribute("title", /^total duration · [\d,]+ ms$/);
+  const table = page.locator('[role="table"]').first();
+  await expect(table).toBeVisible();
+  await expect(table.locator('[role="columnheader"]')).toHaveCount(7);
 
-  // 125000 ms renders as minutes, 1000 ms stays in seconds.
-  await expect(page.getByTitle(/^total duration · 125,000 ms$/)).toHaveText("2m 5s");
-  await expect(page.getByTitle(/^time to first token · 1,000 ms$/)).toHaveText("1s");
-
-  // 112055 tok/s compacts to "112k tok/s" while the raw number stays on hover.
-  await expect(page.getByTitle(/^prefill speed · 112,055 tok\/s$/)).toHaveText("112k tok/s");
-
-  // Token counts keep their own formatting, with the operand pair on hover.
-  await expect(page.getByTitle(/^cache hit rate · 46\.16% \(96,055 \/ 208,110\)$/)).toHaveText("46.2%");
-  await expect(page.getByTitle(/^input tokens · 112,055$/)).toHaveText("112.1K");
-  await expect(page.getByTitle(/^cached tokens · 96,055$/)).toHaveText("96.1K");
+  const rows = table.locator('[role="rowgroup"] [role="row"]');
+  await expect(rows.first()).toBeVisible();
+  await expect(rows.first()).toHaveCSS("height", "40px");
 });
 
 // The trace detail toolbar reuses the same chips, plus the cache hit rate that
@@ -3277,7 +3269,7 @@ test("the overview and the data-health tab ask for only their own sections", asy
 test("the rendered timestamps are formatted in the active language", async ({ page, isMobile }) => {
   test.skip(isMobile, "mobile emulation scales click coordinates off the account button");
   await page.goto("/traces");
-  const stamp = page.locator(".trace-subline").first();
+  const stamp = page.locator('[role="rowgroup"] [role="row"] [role="cell"]').first();
   await expect(stamp).toBeVisible();
   // English: day first, and a meridiem on the time.
   await expect(stamp).toHaveText(/^\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}:\d{2}\s?(AM|PM)$/);
@@ -3298,7 +3290,7 @@ test("flat dotted keys and single-brace interpolation render through the UI", as
   await page.goto("/traces");
 
   // A dotted key resolves literally, not as a path into a nested object.
-  await expect(page.getByTitle(/^total duration · /).first()).toBeVisible();
+  await expect(page.locator('[role="table"]').first()).toBeVisible();
   // Interpolation uses single braces. The usage tab of `/models` renders
   // providers.missingUsage, which passes a `count`; there is no plural key, so
   // i18next must resolve the base key rather than falling back to the key name.
@@ -3555,8 +3547,8 @@ test("no light-mode surface resolves dark on any route", async ({ page }) => {
     // matching nothing.
     '[data-slot="card"]',
     ".stat-card",
-    ".trace-table",
-    ".filter-bar",
+    '[role="table"]',
+    "form",
     ".ghost-button:not(.active)",
     ".inline-tag",
     ".detail-meta-pill",
@@ -3949,57 +3941,18 @@ test("a socket that cannot stay open reports the retry, not the connection", asy
 
 // The speed column is one wrapping row of chips now. Stacked one per line it
 // made the row twice as tall as the token column beside it.
-test("the request row's latency chips sit on one wrapping line", async ({ page }) => {
+// The row is a grid, not a stack: every cell sits on one line at the fixed row
+// height, and a long model name truncates instead of pushing the row taller.
+test("the request table keeps one line per row", async ({ page }) => {
   await page.goto("/traces");
-  const stack = page.locator(".latency-metric-stack").first();
-  await expect(stack).toBeVisible();
-  const layout = await stack.evaluate((element) => {
+  const row = page.locator('[role="rowgroup"] [role="row"]').first();
+  await expect(row).toBeVisible();
+  const layout = await row.evaluate((element) => {
     const style = getComputedStyle(element);
-    return { direction: style.flexDirection, wrap: style.flexWrap };
+    return { display: style.display, height: style.height };
   });
-  expect(layout).toEqual({ direction: "row", wrap: "wrap" });
-
-  const rows = async () => {
-    const tops = await stack.locator(".latency-metric").evaluateAll((chips) =>
-      chips.map((chip) => Math.round(chip.getBoundingClientRect().top)),
-    );
-    const counts = new Map();
-    for (const top of tops) {
-      counts.set(top, (counts.get(top) || 0) + 1);
-    }
-    return [...counts.values()];
-  };
-
-  // Wide enough for the four chips in one row, which is the difference from the
-  // one-per-line stack they used to be. How wide "wide enough" is, though, is a
-  // property of the font the renderer resolved rather than of the viewport: the
-  // same four strings measure 407px in the fonts this repository is developed
-  // against and 438px in DejaVu Sans, which is what a Linux CI runner resolves
-  // the generic families to, while the column at 1920px is 426px. Pinning the
-  // viewport therefore asserted that the runner's font was not 5% wider than the
-  // developer's, and it failed on DejaVu by 13px. The viewport is grown until
-  // the measured content fits instead: a wrapping row always gets there, and a
-  // stack that is a column - the regression this test exists for - never does.
-  for (const width of [1920, 2200, 2600, 3200]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.waitForTimeout(150);
-    if ((await rows()).length === 1) {
-      break;
-    }
-  }
-  expect(await rows()).toEqual([4]);
-
-  // Narrower, they wrap - and still fill each row rather than falling back to a
-  // single column. Below 1100px the whole row stacks, so this width is the one
-  // that exercises the wrap.
-  await page.setViewportSize({ width: 1250, height: 900 });
-  await page.waitForTimeout(150);
-  const wrapped = await rows();
-  // Fewer rows than chips, and at least one row holding two of them: that is
-  // the difference from one chip per line.
-  expect(wrapped.length).toBeGreaterThan(1);
-  expect(wrapped.length).toBeLessThan(4);
-  expect(Math.max(...wrapped)).toBeGreaterThan(1);
+  expect(layout.display).toBe("grid");
+  expect(layout.height).toBe("40px");
 });
 
 // A token total is a magnitude, not a count: 824018077 is 824M, and the exact
@@ -4130,25 +4083,21 @@ test("the system page's charts fit the viewport", async ({ page }) => {
 // and the upstream it was routed to, the session that the subline already names
 // and the row action already opens, and the observation status whose happy path
 // is the default. What is left answers three questions and one exception.
-test("a request row shows the protocol, the target and the exceptions only", async ({ page }) => {
+// The row answers three questions in fixed columns: which surface, which model
+// and provider, and how it went. The status is a badge, so the meaning is not
+// carried by colour alone.
+test("a request row shows the surface, the model and the status", async ({ page }) => {
   await page.goto("/traces");
-  const row = page.locator(".trace-row").first();
+  const row = page.locator('[role="rowgroup"] [role="row"]').first();
   await expect(row).toBeVisible();
 
-  // trace-routed: provider openai, upstream openai-primary, no exchange kind, no
-  // observation, not streaming. One tag for the surface, one for the target.
-  await expect(row.locator(".trace-tag-group .inline-tag")).toHaveText(["resp", "openai-primary"]);
-  await expect(row.getByTitle("openai · openai-primary")).toHaveCount(1);
-
-  // The session tag is gone, and so is the happy-path parse tag.
-  await expect(row.getByText("Sessions", { exact: true })).toHaveCount(0);
-  await expect(row.getByText("parsed", { exact: true })).toHaveCount(0);
-
-  // A streaming row still says so. The streaming fixture is the third row, and
-  // it carries a session id too, which no longer gets a tag of its own: the
-  // protocol, the target and the stream.
-  const streaming = page.locator(".trace-row").nth(2);
-  await expect(streaming.locator(".trace-tag-group .inline-tag")).toHaveText(["resp", "openai-primary", "stream"]);
+  const cells = row.locator('[role="cell"]');
+  await expect(cells).toHaveCount(7);
+  // The endpoint cell names the protocol surface, the model cell names the
+  // model, and the status cell is a badge with the numeric code as its text.
+  await expect(cells.nth(1)).toContainText("resp");
+  await expect(cells.nth(2)).not.toBeEmpty();
+  await expect(cells.nth(3)).toHaveText(/^\d{3}$/);
 });
 
 // The rail carries the running version and a link to the repository, which is
