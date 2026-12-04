@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useState } from "react";
 import { Card } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
+import { Badge } from "../../components/ui/badge";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, ExternalLink } from "lucide-react";
@@ -224,10 +225,10 @@ function ModelSquareCard({ item, windowValue }) {
             <code title={item.model}>{item.model}</code>
           </div>
           <div className="trace-tag-group">
-            <InlineTag tone={item.available ? "green" : "default"}>
+            <Badge tone={item.available ? "success" : "default"} dot>
               {item.available ? t("models.squareAvailable") : t("models.squareUnavailable")}
-            </InlineTag>
-            <InlineTag tone="accent">{t("models.squareChannelCount", { count: formatCount(channels.length) })}</InlineTag>
+            </Badge>
+            <Badge tone="accent">{t("models.squareChannelCount", { count: formatCount(channels.length) })}</Badge>
           </div>
         </header>
 
