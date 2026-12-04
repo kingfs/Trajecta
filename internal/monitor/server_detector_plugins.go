@@ -12,6 +12,7 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -124,83 +125,90 @@ func detectorPluginDetailAPIHandler(st *store.Store, rt *detector.Runtime, mappi
 			})
 			return
 		}
-		cfg, err := detector.LoadConfig(r.Context(), st)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		original := cloneDetectorConfig(cfg)
-
-		if req.Enabled != nil && !*req.Enabled && reg.Plugin.HasLane(detector.LaneHot) && !req.Force {
-			if count := mappingCount(r.Context(), mappings); count > 0 {
-				writeJSON(w, http.StatusConflict, map[string]any{
-					"error":         "plugin_in_use",
-					"message":       "plugin has stand-in mappings; disabling it stops masking new values. Confirm with force.",
-					"mapping_count": count,
-				})
-				return
+		var (
+			updated detector.Config
+			snap    *detector.Snapshot
+		)
+		// The read-modify-write runs inside the configuration transaction, so
+		// two concurrent PATCHes cannot both start from the same snapshot and
+		// have the later writer overwrite the earlier one. The candidate is
+		// compiled before commit and installed afterwards; Install cannot fail,
+		// so the stored row and the live snapshot cannot disagree.
+		err := st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+			cfg, err := detector.LoadConfig(r.Context(), tx)
+			if err != nil {
+				return err
 			}
-		}
-
-		if req.Enabled != nil {
-			enabled := make(map[string]bool, len(cfg.Enabled))
-			for _, existing := range cfg.Enabled {
-				enabled[existing] = true
-			}
-			enabled[id] = *req.Enabled
-			cfg.Enabled = cfg.Enabled[:0]
-			for pluginID, on := range enabled {
-				if on {
-					cfg.Enabled = append(cfg.Enabled, pluginID)
+			if req.Enabled != nil && !*req.Enabled && reg.Plugin.HasLane(detector.LaneHot) && !req.Force {
+				if count := mappingCount(r.Context(), mappings); count > 0 {
+					return &pluginPatchRejection{status: http.StatusConflict, body: map[string]any{
+						"error":         "plugin_in_use",
+						"message":       "plugin has stand-in mappings; disabling it stops masking new values. Confirm with force.",
+						"mapping_count": count,
+					}}
 				}
 			}
-			sort.Strings(cfg.Enabled)
-		}
-		if req.Settings != nil {
-			if cfg.Settings == nil {
-				cfg.Settings = make(map[string]json.RawMessage)
+			if req.Enabled != nil {
+				enabled := make(map[string]bool, len(cfg.Enabled))
+				for _, existing := range cfg.Enabled {
+					enabled[existing] = true
+				}
+				enabled[id] = *req.Enabled
+				cfg.Enabled = cfg.Enabled[:0]
+				for pluginID, on := range enabled {
+					if on {
+						cfg.Enabled = append(cfg.Enabled, pluginID)
+					}
+				}
+				sort.Strings(cfg.Enabled)
 			}
-			cfg.Settings[id] = req.Settings
-		}
-
-		// Compile the candidate state before persisting it: a settings payload
-		// that cannot build a scanner (an unknown hot_scan value, a bad rule
-		// name type) must be rejected here instead of being written and then
-		// failing every later republish.
-		if err := detector.ValidateConfig(cfg); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid plugin settings: " + err.Error()})
-			return
-		}
-		if err := detector.SaveConfig(r.Context(), st, cfg); err != nil {
+			if req.Settings != nil {
+				if cfg.Settings == nil {
+					cfg.Settings = make(map[string]json.RawMessage)
+				}
+				cfg.Settings[id] = req.Settings
+			}
+			if err := detector.ValidateConfig(cfg); err != nil {
+				return &pluginPatchRejection{status: http.StatusBadRequest, body: map[string]string{"error": "invalid plugin settings: " + err.Error()}}
+			}
+			if rt != nil {
+				compiled, err := rt.CompileConfig(cfg)
+				if err != nil {
+					return &pluginPatchRejection{status: http.StatusBadRequest, body: map[string]string{"error": "invalid plugin settings: " + err.Error()}}
+				}
+				snap = compiled
+			}
+			if err := detector.SaveConfig(r.Context(), tx, cfg); err != nil {
+				return err
+			}
+			updated = cfg
+			return commit()
+		})
+		if err != nil {
+			var rejection *pluginPatchRejection
+			if errors.As(err, &rejection) {
+				writeJSON(w, rejection.status, rejection.body)
+				return
+			}
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		if rt != nil {
-			if err := rt.Republish(r.Context()); err != nil {
-				// Restore the previous state so the stored row and the live
-				// snapshot cannot disagree.
-				_ = detector.SaveConfig(r.Context(), st, original)
-				_ = rt.Republish(r.Context())
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "plugin state was not applied: " + err.Error()})
-				return
-			}
+		if rt != nil && snap != nil {
+			rt.Install(snap)
 		}
-		writeJSON(w, http.StatusOK, detectorPluginItemFrom(reg.Plugin, cfg))
+		writeJSON(w, http.StatusOK, detectorPluginItemFrom(reg.Plugin, updated))
 	}
 }
 
-// cloneDetectorConfig copies the persisted state so a failed republish can put
-// the previous row back.
-func cloneDetectorConfig(cfg detector.Config) detector.Config {
-	out := detector.Config{UpdatedAt: cfg.UpdatedAt, Enabled: append([]string(nil), cfg.Enabled...)}
-	if len(cfg.Settings) > 0 {
-		out.Settings = make(map[string]json.RawMessage, len(cfg.Settings))
-		for id, raw := range cfg.Settings {
-			out.Settings[id] = append(json.RawMessage(nil), raw...)
-		}
-	}
-	return out
+// pluginPatchRejection carries an HTTP response out of a transaction callback:
+// returning it rolls the transaction back and the handler writes the status
+// after the callback returns.
+type pluginPatchRejection struct {
+	status int
+	body   any
 }
+
+func (e *pluginPatchRejection) Error() string { return "plugin patch rejected" }
 
 // mappingCount reads the live vault's mapping count for the disable check. A nil
 // vault or a read failure reports zero so the check fails open (the badge is

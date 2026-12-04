@@ -4648,3 +4648,58 @@ func seedResponseForAutoCompactTest(t *testing.T, store Store, id string, model 
 func tokenCounts(usage protocol.Usage) [3]int {
 	return [3]int{usage.InputTokens, usage.OutputTokens, usage.TotalTokens}
 }
+
+// TestStreamOutputIndicesStayStableWhenContentPrecedesReasoning pins the lazy
+// index allocation: a provider that sends content before reasoning must not move
+// the already-announced message to another output_index. Each item keeps the
+// index it claimed, and the terminal events use the same value.
+func TestStreamOutputIndicesStayStableWhenContentPrecedesReasoning(t *testing.T) {
+	client := &fakeChatClient{
+		streamEvents: []ChatStreamEvent{
+			{ChoiceIndex: 0, ContentDelta: "Hello"},
+			{ChoiceIndex: 0, ReasoningDelta: "thinking"},
+		},
+		streamResp: ChatCompletionResponse{
+			Choices: []ChatChoice{{
+				Message:      ChatMessage{Role: "assistant", Content: "Hello", ReasoningContent: "thinking"},
+				FinishReason: "stop",
+			}},
+		},
+	}
+	rt := New(Config{DefaultModel: "fallback-model"}, client, NewMemoryStore())
+	sink := &richTextResponseStreamSink{}
+
+	resp, err := rt.CreateStream(context.Background(), protocol.CreateResponseRequest{
+		Input:  "hello",
+		Stream: true,
+	}, sink)
+	if err != nil {
+		t.Fatalf("CreateStream() error = %v", err)
+	}
+
+	added := map[string]int{}
+	done := map[string]int{}
+	for _, item := range sink.outputAdded {
+		added[item.Item.Type] = item.OutputIndex
+	}
+	for _, item := range sink.outputDone {
+		done[item.Item.Type] = item.OutputIndex
+	}
+	if added["message"] != 0 {
+		t.Fatalf("message added index = %d, want 0", added["message"])
+	}
+	if added["reasoning"] != 1 {
+		t.Fatalf("reasoning added index = %d, want 1", added["reasoning"])
+	}
+	if done["message"] != added["message"] || done["reasoning"] != added["reasoning"] {
+		t.Fatalf("added indices = %v, done indices = %v; terminal events must use the claimed index", added, done)
+	}
+	for _, delta := range sink.deltas {
+		if delta.OutputIndex != 0 {
+			t.Fatalf("text delta index = %d, want the claimed 0", delta.OutputIndex)
+		}
+	}
+	if len(resp.Output) != 2 || resp.Output[0].Type != "message" || resp.Output[1].Type != "reasoning" {
+		t.Fatalf("final output order = %#v, want message then reasoning to match their indices", resp.Output)
+	}
+}

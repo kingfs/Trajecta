@@ -248,7 +248,7 @@ func (s *SecretMappingStore) encodeSuppression(supp secretmask.Suppression) ([]b
 
 func (s *SecretMappingStore) decodeSuppression(value []byte) (secretmask.Suppression, error) {
 	plain := value
-	if bytes.HasPrefix(value, []byte(secretEnvelopeV1)) {
+	if bytes.HasPrefix(value, []byte(secretEnvelopePrefix)) {
 		box := s.secretBox()
 		if box == nil || box.aead == nil {
 			return secretmask.Suppression{}, errors.New("suppression is encrypted but no local key is configured")

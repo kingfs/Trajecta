@@ -3,6 +3,7 @@ package detector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -223,6 +224,25 @@ func (r *Runtime) Snapshot() *Snapshot {
 // Republish reloads the plugin state and atomically replaces the snapshot. The
 // monitor calls it after a successful enable/disable write so a change takes
 // effect without a restart; a build failure leaves the previous snapshot live.
+// CompileConfig builds the immutable snapshot for cfg without touching the
+// live one. A caller that must persist and publish atomically compiles first,
+// commits the row, then calls Install: the swap itself cannot fail, so the
+// stored row and the running snapshot cannot diverge.
+func (r *Runtime) CompileConfig(cfg Config) (*Snapshot, error) {
+	if r == nil {
+		return nil, errors.New("detector runtime is nil")
+	}
+	return buildSnapshot(cfg, &r.stats)
+}
+
+// Install atomically replaces the live snapshot with one built by CompileConfig.
+func (r *Runtime) Install(snap *Snapshot) {
+	if r == nil || snap == nil {
+		return
+	}
+	r.snap.Store(snap)
+}
+
 func (r *Runtime) Republish(ctx context.Context) error {
 	cfg, err := LoadConfig(ctx, r.st)
 	if err != nil {

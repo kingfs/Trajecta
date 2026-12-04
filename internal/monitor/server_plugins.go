@@ -9,6 +9,7 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -235,47 +236,69 @@ func pluginDetailAPIHandler(st *store.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid plugin payload: enabled is required"})
 			return
 		}
-		settings, err := loadChannelPluginSettings(r.Context(), st)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		if !*req.Enabled {
-			refs, enabledChannels, enabledModels := pluginChannelStats(st, plugin.ID)
-			if enabledChannels > 0 && !req.Force {
-				active := make([]pluginChannelRef, 0, enabledChannels)
-				for _, ref := range refs {
-					if ref.Enabled {
-						active = append(active, ref)
+		var settings channelPluginSettings
+		// Read-modify-write inside the configuration transaction. Channel writes
+		// use the same transaction, so the in-use check and the save cannot
+		// interleave with a channel that starts using the plugin, and two
+		// concurrent PATCHes cannot lose one another's toggle.
+		err := st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+			loaded, err := loadChannelPluginSettings(r.Context(), tx)
+			if err != nil {
+				return err
+			}
+			if !*req.Enabled {
+				refs, enabledChannels, enabledModels := pluginChannelStats(tx, plugin.ID)
+				if enabledChannels > 0 && !req.Force {
+					active := make([]pluginChannelRef, 0, enabledChannels)
+					for _, ref := range refs {
+						if ref.Enabled {
+							active = append(active, ref)
+						}
 					}
+					return &pluginPatchRejection{status: http.StatusConflict, body: map[string]any{
+						"error":                 "plugin_in_use",
+						"message":               "plugin has enabled channels; disable the channels first or confirm with force",
+						"enabled_channel_count": enabledChannels,
+						"enabled_model_count":   enabledModels,
+						"channels":              active,
+					}}
 				}
-				writeJSON(w, http.StatusConflict, map[string]any{
-					"error":                 "plugin_in_use",
-					"message":               "plugin has enabled channels; disable the channels first or confirm with force",
-					"enabled_channel_count": enabledChannels,
-					"enabled_model_count":   enabledModels,
-					"channels":              active,
-				})
+			}
+			enabled := make(map[string]bool, len(loaded.Enabled))
+			for _, existing := range loaded.Enabled {
+				enabled[existing] = true
+			}
+			enabled[plugin.ID] = *req.Enabled
+			loaded.Enabled = loaded.Enabled[:0]
+			for id, on := range enabled {
+				if on {
+					loaded.Enabled = append(loaded.Enabled, id)
+				}
+			}
+			sort.Strings(loaded.Enabled)
+			if err := saveChannelPluginSettings(r.Context(), tx, loaded); err != nil {
+				return err
+			}
+			settings = loaded
+			return commit()
+		})
+		if err != nil {
+			var rejection *pluginPatchRejection
+			if errors.As(err, &rejection) {
+				writeJSON(w, rejection.status, rejection.body)
 				return
 			}
-		}
-		enabled := make(map[string]bool, len(settings.Enabled))
-		for _, existing := range settings.Enabled {
-			enabled[existing] = true
-		}
-		enabled[plugin.ID] = *req.Enabled
-		settings.Enabled = settings.Enabled[:0]
-		for id, on := range enabled {
-			if on {
-				settings.Enabled = append(settings.Enabled, id)
-			}
-		}
-		sort.Strings(settings.Enabled)
-		if err := saveChannelPluginSettings(r.Context(), st, settings); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, pluginItemFrom(plugin, *req.Enabled))
+		enabled := false
+		for _, id := range settings.Enabled {
+			if id == plugin.ID {
+				enabled = true
+				break
+			}
+		}
+		writeJSON(w, http.StatusOK, pluginItemFrom(plugin, enabled))
 	}
 }
 

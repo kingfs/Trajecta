@@ -97,7 +97,7 @@ Raw cassette (.http, LLM_PROXY_V3)
 | `db migrate optimize-indexes` | Postgres 索引优化 | 仅 Postgres 生效，应用非事务性 `CREATE INDEX CONCURRENTLY`；支持 `--dry-run`，SQLite 报 not applicable |
 | `db summary rebuild sessions` | 派生汇总重建 | 从 logs 重建 `session_summaries`；支持 `--session-id`、`--dry-run` |
 | `db cleanup requests` | 按 HTTP 状态删录制与派生数据 | 默认 dry-run，`--apply` 才写库；`--status` / `--failed` / `--trace-id` 至少给一个；删除匹配的 `logs` 行（含其 `exchange_kind='model'` 子 exchange）、`upstream_exchanges`、按 trace 的派生行与对应 cassette，并按 session 重建 `session_summaries`；`--keep-cassettes` 只清库，`--purge-references` 才会动 `system_events` 与旧库遗留的 `dataset_examples` / `scores` 引用行（eval 已退役，这两张表不存在时自动跳过） |
-| `db secret status` / `export` / `rotate` | 本地 channel secret 加密密钥 | `rotate` 必须显式 `--yes`；`export` 支持 `--out` |
+| `db secret status` / `export` / `rotate` | 本地 secret keyring（`trace_index.keys.json` + 活动 `trace_index.secret`） | `rotate` 必须显式 `--yes`，只在运维手动执行时发生；先把新旧 key 写入 keyring 再重加密，旧 key 保留；`export` 支持 `--out` |
 | `db secret-mapping stats` / `list` / `delete` / `prune` / `compact` | 本地 bbolt 遮蔽映射文件（不是 application DB 表） | 必须在 serve 停止后运行（bbolt 排他锁）；写命令默认 dry-run，`--apply` 才落盘；`stats`/`list`/`delete`/`prune` 经 `appdb.Open` 打开 application DB（受 `auto_migrate` 影响），`compact` 只做原始字节复制、不连库；`--purge-audits` 会删 `credential_mask_audits` 行但不动 `system_events` |
 | `auth migrate up` / `down` / `status` | 认证表 | 见下一节 |
 | `migrate`（顶层） | cassette 重写与索引重建 | 默认 `--rewrite-v2 --rebuild-index`，支持 `--dry-run`；打开应用库时同样受 `auto_migrate` 影响，不会运行 auth migrator |

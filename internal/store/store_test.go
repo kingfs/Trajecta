@@ -2316,10 +2316,10 @@ func TestChannelConfigAndModelsRoundTrip(t *testing.T) {
 	if err := st.db.QueryRow(`SELECT api_key_ciphertext, headers_json, api_type, mode, capabilities_json FROM channel_configs WHERE id = ?`, "openai-primary").Scan(&rawAPIKey, &rawHeaders, &rawAPIType, &rawMode, &rawCapabilities); err != nil {
 		t.Fatalf("query raw channel config error = %v", err)
 	}
-	if string(rawAPIKey) == "sk-secret" || !strings.HasPrefix(string(rawAPIKey), secretEnvelopeV1) {
+	if string(rawAPIKey) == "sk-secret" || !strings.HasPrefix(string(rawAPIKey), secretEnvelopePrefix) {
 		t.Fatalf("raw api_key_ciphertext = %q, want encrypted envelope", string(rawAPIKey))
 	}
-	if strings.Contains(rawHeaders, "Bearer hidden") || !strings.Contains(rawHeaders, secretEnvelopeV1) || !strings.Contains(rawHeaders, `"X-Test":"true"`) {
+	if strings.Contains(rawHeaders, "Bearer hidden") || !strings.Contains(rawHeaders, secretEnvelopePrefix) || !strings.Contains(rawHeaders, `"X-Test":"true"`) {
 		t.Fatalf("raw headers_json = %q, want encrypted secret header and plaintext non-secret header", rawHeaders)
 	}
 	if rawAPIType != "chat_completions" || rawMode != "responses_server" || rawCapabilities != `{"responses":false,"chat_completions":true,"tool_calling":true}` {

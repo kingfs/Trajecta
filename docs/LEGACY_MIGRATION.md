@@ -179,7 +179,7 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 
 - **SQLite 只读**：默认 `auto` 先尝试 `mode=ro`，被文件系统拒绝时回退 `immutable=1`。`immutable` 在存在非空 `-wal`/`-journal` 时会被拒绝，避免读到过期快照；打开可写（`rw`）需要显式指定。
 - **进度可观测**：长任务每 2 秒打印一行进度（扫描/重写/复制/跳过/失败计数）。
-- **`trace_index.secret`**：`{{output_dir}}/trace_index.secret`（权限 600）是 `channel_configs.api_key_ciphertext` 与部分 `headers_json` 的本地加密密钥。迁移 SQLite 数据时**保持它与数据目录在一起**，否则历史密文在新环境里无法解密。
+- **`trace_index.secret` / `trace_index.keys.json`**：`{{output_dir}}/trace_index.secret`（权限 600）是当前活动密钥，`{{output_dir}}/trace_index.keys.json` 是保留旧 key 的 keyring，二者共同决定 `channel_configs.api_key_ciphertext`、敏感 `headers_json` 等密文能否解密。迁移 SQLite 数据时**两个文件都要与数据目录一起保留**，否则历史密文在新环境里可能无法解密。
 - **不要在校验失败时归档**：归档闸门依赖主键校验；`--force` 只应在确认过源数据已被 Postgres 覆盖后使用。若缺失只出现在运行时快照表 `upstream_targets` / `upstream_models` 中，用 `--tolerate-snapshot-drift` 精确豁免这两张表，而不是用 `--force` 关闭全部校验。
 
 ## 故障处理

@@ -73,3 +73,42 @@ func TestResponsesRetryStaysOnTheNativeRoute(t *testing.T) {
 		t.Fatal("the recorded route plan does not report a proxy_pass execution mode, so the answer did not come from the native pass-through path")
 	}
 }
+
+// TestLocalResponsesRetriesRetryableChatStatus pins the local-runtime half of
+// the retry contract: a /v1/responses request answered through responses_server
+// translation must try the next candidate after a retryable Chat Completions
+// status, exactly like the pass-through path does.
+func TestLocalResponsesRetriesRetryableChatStatus(t *testing.T) {
+	var calls atomic.Int32
+	chat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":{"message":"chat overloaded"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, matrixJSONBody(protocolChatCompletions))
+	}))
+	t.Cleanup(chat.Close)
+
+	target := newMatrixUpstream(t, protocolChatCompletions).target("chat-backend", 100, matrixModel)
+	target.Upstream.BaseURL = chat.URL + "/v1"
+	target.Upstream.APIType = "chat_completions"
+	target.Upstream.ProviderPreset = "openai"
+
+	server, _ := newMatrixHandlerWithOutputDir(t, target)
+	resp, err := http.Post(server.URL+"/v1/responses", "application/json",
+		strings.NewReader(`{"model":"`+matrixModel+`","input":"hi"}`))
+	if err != nil {
+		t.Fatalf("POST error = %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200 after the local runtime retried; body = %s", resp.StatusCode, body)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("chat upstream received %d request(s), want the original and one retry", got)
+	}
+}

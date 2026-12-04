@@ -475,10 +475,10 @@ func (r *Runtime) CreateStream(ctx context.Context, req protocol.CreateResponseR
 			role = ModelExchangeRoleToolFollowup
 		}
 		messageID := "msg_" + strconv.FormatInt(time.Now().UnixNano(), 36)
-		outputOffset := len(output)
-		functionStream := newFunctionCallStreamState(sink, outputOffset)
-		textStream := newMessageTextStreamState(sink, outputOffset, messageID)
-		reasoningStream := newReasoningTextStreamState(sink, outputOffset)
+		alloc := &outputIndexAllocator{next: len(output)}
+		functionStream := newFunctionCallStreamState(sink, alloc)
+		textStream := newMessageTextStreamState(sink, alloc, messageID)
+		reasoningStream := newReasoningTextStreamState(sink, alloc)
 		callCtx := withNextModelCallMetadata(ctx, role, responseID)
 		chatResp, err := streamer.ChatCompletionStream(callCtx, chatReq, func(event ChatStreamEvent) error {
 			if event.ChoiceIndex != 0 {
@@ -487,12 +487,6 @@ func (r *Runtime) CreateStream(ctx context.Context, req protocol.CreateResponseR
 			if event.ReasoningDelta != "" {
 				if err := sendInProgress(); err != nil {
 					return err
-				}
-				// The reasoning item precedes the message item in the final
-				// output, so shift the other streams once it appears.
-				if !reasoningStream.started {
-					textStream.outputIndex++
-					functionStream.outputOffset++
 				}
 				if err := reasoningStream.delta(event.ReasoningDelta); err != nil {
 					return err
@@ -532,12 +526,16 @@ func (r *Runtime) CreateStream(ctx context.Context, req protocol.CreateResponseR
 		if err := functionStream.argumentsDone(outputItems); err != nil {
 			return protocol.Response{}, err
 		}
-		if err := textStream.done(outputItems); err != nil {
-			return protocol.Response{}, err
-		}
+		// Reasoning is announced before the message when both are present, so
+		// finish it first: whichever item starts first claims the lower index,
+		// and the terminal events must follow the same order.
 		if err := reasoningStream.done(firstReasoning(chatResp)); err != nil {
 			return protocol.Response{}, err
 		}
+		if err := textStream.done(outputItems); err != nil {
+			return protocol.Response{}, err
+		}
+		outputItems = orderOutputItemsByIndex(outputItems, reasoningStream, textStream, functionStream)
 		calls, hasToolCalls, allExecutable := r.executableToolCalls(chatResp, functionExecutors, req, model)
 		if !hasToolCalls || !allExecutable {
 			output = append(output, outputItems...)
@@ -627,6 +625,27 @@ func streamOutputItemDone(sink ResponseStreamSink, outputIndex int, item protoco
 	})
 }
 
+// outputIndexAllocator hands out response output indices in first-use order.
+//
+// The three streaming item kinds (reasoning, message text, function calls) used
+// to start from one shared offset and shift the others when reasoning appeared
+// late. If content arrived first, its added/first deltas were already emitted at
+// the old index while later deltas moved to the new one, so one item appeared at
+// two indices. An index is now claimed once, when the item actually starts, and
+// never changes; the final output array is ordered by the claimed indices.
+type outputIndexAllocator struct {
+	next int
+}
+
+func (a *outputIndexAllocator) take() int {
+	if a == nil {
+		return 0
+	}
+	index := a.next
+	a.next++
+	return index
+}
+
 type messageTextStreamState struct {
 	sink         ResponseStreamSink
 	itemSink     OutputItemAddedStreamSink
@@ -634,6 +653,7 @@ type messageTextStreamState struct {
 	textDoneSink OutputTextDoneStreamSink
 	outputSink   OutputItemStreamSink
 	outputIndex  int
+	alloc        *outputIndexAllocator
 	itemID       string
 	text         strings.Builder
 	started      bool
@@ -647,17 +667,18 @@ type reasoningTextStreamState struct {
 	itemSink    OutputItemAddedStreamSink
 	outputSink  OutputItemStreamSink
 	outputIndex int
+	alloc       *outputIndexAllocator
 	itemID      string
 	text        strings.Builder
 	started     bool
 	doneSent    bool
 }
 
-func newReasoningTextStreamState(sink ResponseStreamSink, outputIndex int) *reasoningTextStreamState {
+func newReasoningTextStreamState(sink ResponseStreamSink, alloc *outputIndexAllocator) *reasoningTextStreamState {
 	out := &reasoningTextStreamState{
-		sink:        sink,
-		outputIndex: outputIndex,
-		itemID:      "rs_" + strconv.FormatInt(time.Now().UnixNano(), 36),
+		sink:   sink,
+		alloc:  alloc,
+		itemID: "rs_" + strconv.FormatInt(time.Now().UnixNano(), 36),
 	}
 	out.reasoning, _ = sink.(ReasoningTextStreamSink)
 	out.contentSink, _ = sink.(ContentPartStreamSink)
@@ -690,6 +711,7 @@ func (s *reasoningTextStreamState) start() error {
 		return nil
 	}
 	s.started = true
+	s.outputIndex = s.alloc.take()
 	item := protocol.OutputItem{
 		ID:      s.itemID,
 		Type:    "reasoning",
@@ -761,11 +783,11 @@ func (s *reasoningTextStreamState) done(reasoning string) error {
 	return nil
 }
 
-func newMessageTextStreamState(sink ResponseStreamSink, outputIndex int, itemID string) *messageTextStreamState {
+func newMessageTextStreamState(sink ResponseStreamSink, alloc *outputIndexAllocator, itemID string) *messageTextStreamState {
 	out := &messageTextStreamState{
-		sink:        sink,
-		outputIndex: outputIndex,
-		itemID:      itemID,
+		sink:   sink,
+		alloc:  alloc,
+		itemID: itemID,
 	}
 	richTextLifecycle := false
 	if contentSink, ok := sink.(ContentPartStreamSink); ok {
@@ -856,6 +878,7 @@ func (s *messageTextStreamState) start() error {
 		return nil
 	}
 	s.started = true
+	s.outputIndex = s.alloc.take()
 	part := protocol.ContentPart{Type: "output_text"}
 	if s.itemSink != nil {
 		if err := s.itemSink.OutputItemAdded(ResponseOutputItemAdded{
@@ -991,9 +1014,9 @@ func incrementalStreamSupportsTools(tools []protocol.Tool, webSearchReady bool) 
 }
 
 type functionCallStreamState struct {
-	sink         FunctionCallArgumentStreamSink
-	outputOffset int
-	calls        map[int]*functionCallStreamCall
+	sink  FunctionCallArgumentStreamSink
+	alloc *outputIndexAllocator
+	calls map[int]*functionCallStreamCall
 }
 
 type functionCallStreamCall struct {
@@ -1003,8 +1026,8 @@ type functionCallStreamCall struct {
 	arguments strings.Builder
 }
 
-func newFunctionCallStreamState(sink ResponseStreamSink, outputOffset int) *functionCallStreamState {
-	out := &functionCallStreamState{outputOffset: outputOffset}
+func newFunctionCallStreamState(sink ResponseStreamSink, alloc *outputIndexAllocator) *functionCallStreamState {
+	out := &functionCallStreamState{alloc: alloc}
 	if functionSink, ok := sink.(FunctionCallArgumentStreamSink); ok {
 		out.sink = functionSink
 	}
@@ -1043,13 +1066,12 @@ func (s *functionCallStreamState) argumentsDone(outputItems []protocol.OutputIte
 			itemsByCallID[item.CallID] = item
 		}
 	}
-	indexes := make([]int, 0, len(s.calls))
-	for index := range s.calls {
-		indexes = append(indexes, index)
+	calls := make([]*functionCallStreamCall, 0, len(s.calls))
+	for _, call := range s.calls {
+		calls = append(calls, call)
 	}
-	sort.Ints(indexes)
-	for _, index := range indexes {
-		call := s.calls[index]
+	sort.Slice(calls, func(i, j int) bool { return calls[i].index < calls[j].index })
+	for _, call := range calls {
 		if item, ok := itemsByCallID[call.callID]; ok {
 			call.itemID = item.ID
 		}
@@ -1076,7 +1098,7 @@ func (s *functionCallStreamState) call(delta ChatStreamToolCallDelta) *functionC
 			callID = "call_" + strconv.Itoa(delta.Index)
 		}
 		call = &functionCallStreamCall{
-			index:  s.outputOffset + delta.Index,
+			index:  s.alloc.take(),
 			callID: callID,
 			itemID: "fc_" + callID,
 		}
@@ -3407,4 +3429,70 @@ func newResponseID() string {
 
 func newInputID() string {
 	return "in_" + strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
+// claimedIndex reports the output index an item already claimed, if it started.
+func (s *reasoningTextStreamState) claimedIndex() (int, bool) {
+	if s == nil || !s.started {
+		return 0, false
+	}
+	return s.outputIndex, true
+}
+
+func (s *messageTextStreamState) claimedIndex() (int, bool) {
+	if s == nil || !s.started {
+		return 0, false
+	}
+	return s.outputIndex, true
+}
+
+// claimedIndexes maps both the call id and the item id to the index a function
+// call claimed when it was first observed.
+func (s *functionCallStreamState) claimedIndexes() map[string]int {
+	out := map[string]int{}
+	if s == nil {
+		return out
+	}
+	for _, call := range s.calls {
+		out[call.callID] = call.index
+		out[call.itemID] = call.index
+	}
+	return out
+}
+
+// orderOutputItemsByIndex keeps the final response array in the same order as
+// the stream indices clients already received. Items that never streamed (tool
+// outputs, hosted-tool results) keep their relative order after them.
+func orderOutputItemsByIndex(items []protocol.OutputItem, reasoning *reasoningTextStreamState, text *messageTextStreamState, functions *functionCallStreamState) []protocol.OutputItem {
+	if len(items) < 2 {
+		return items
+	}
+	rank := map[string]int{}
+	if index, ok := reasoning.claimedIndex(); ok && reasoning.itemID != "" {
+		rank[reasoning.itemID] = index
+	}
+	if index, ok := text.claimedIndex(); ok && text.itemID != "" {
+		rank[text.itemID] = index
+	}
+	for id, index := range functions.claimedIndexes() {
+		rank[id] = index
+	}
+	position := func(item protocol.OutputItem) (int, bool) {
+		if index, ok := rank[item.ID]; ok {
+			return index, true
+		}
+		return 0, false
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		left, leftKnown := position(items[i])
+		right, rightKnown := position(items[j])
+		if leftKnown != rightKnown {
+			return leftKnown
+		}
+		if leftKnown && rightKnown {
+			return left < right
+		}
+		return false
+	})
+	return items
 }

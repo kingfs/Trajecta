@@ -286,3 +286,57 @@ func (suppressionStub) DeleteSuppression(uint64) (secretmask.Suppression, bool, 
 func (suppressionStub) Suppressed(rule string, real []byte) bool {
 	return rule == "aws.access_key_id" && string(real) == "AKIAIOSFODNN7EXAMPLE"
 }
+
+func TestConcurrentDetectorPatchesDoNotLoseUpdates(t *testing.T) {
+	st := newPluginTestStore(t)
+	rt, err := detector.NewRuntime(context.Background(), st)
+	if err != nil {
+		t.Fatalf("NewRuntime() error = %v", err)
+	}
+	var ids []string
+	for _, plugin := range detector.Plugins() {
+		if !plugin.AlwaysOn && len(ids) < 2 {
+			ids = append(ids, plugin.ID)
+		}
+	}
+	if len(ids) < 2 {
+		t.Skip("need two toggleable detector plugins")
+	}
+	start := make(chan struct{})
+	errs := make(chan string, 2)
+	for _, id := range ids {
+		id := id
+		go func() {
+			<-start
+			rr := httptest.NewRecorder()
+			detectorPluginDetailAPIHandler(st, rt, nil).ServeHTTP(rr, httptest.NewRequest(http.MethodPatch, "/api/detector-plugins/"+id, strings.NewReader(`{"enabled":true}`)))
+			if rr.Code != http.StatusOK {
+				errs <- rr.Body.String()
+				return
+			}
+			errs <- ""
+		}()
+	}
+	close(start)
+	for i := 0; i < 2; i++ {
+		if msg := <-errs; msg != "" {
+			t.Fatalf("concurrent detector PATCH failed: %s", msg)
+		}
+	}
+	cfg, err := detector.LoadConfig(context.Background(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := map[string]bool{}
+	for _, id := range cfg.Enabled {
+		enabled[id] = true
+	}
+	for _, id := range ids {
+		if !enabled[id] {
+			t.Fatalf("detector %s missing from %v after concurrent PATCHes", id, cfg.Enabled)
+		}
+	}
+	if snap := rt.Snapshot(); snap == nil {
+		t.Fatal("runtime snapshot is nil after PATCHes")
+	}
+}

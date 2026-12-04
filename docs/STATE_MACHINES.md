@@ -105,7 +105,7 @@
 - 状态：frame 组装、`wrote` 标志、输出项索引、reasoning/text/function 三个流。
 - 不变式：终态事件之后不再写字节；每个输出项的 added/delta/done 使用同一 index。
 - 本次修复：半写出的 `event:` 帧也把 `wrote` 置真，避免在半个终态帧后追加 JSON 错误体。
-- 已知边界：先 content 后 reasoning 的乱序 delta 仍会在 reasoning 首次出现时平移输出索引；严格客户端可能拒绝。修复它需要把“输出索引分配”改成惰性游标，属于 Responses runtime 的单独改造。
+- 本次修复：输出索引改为惰性分配——reasoning / message / function call 各自在第一次产出时领取索引，added/delta/done 不再改变；最终 `output` 按领取顺序排列。先 content 后 reasoning 的 provider 不会再出现同一个 item 两个索引。
 
 ## 13. 配置事务与路由发布（`store.ConfigurationTransaction`、`Router.ReloadWithCommit`）
 
@@ -127,7 +127,7 @@
 - 状态：`app_settings` 中的整份 JSON 文档 + detector 的原子快照。
 - 事件：PATCH、编译/校验、republish、失败回滚、`plugin_in_use` 检查。
 - 不变式：编译失败不替换快照；`AlwaysOn` 不可禁用；热路径插件仍有映射时返回 409。
-- 已知边界：PATCH 是“读整份文档—改—写整份文档”，两个并发 PATCH 会丢一次更新；`plugin_in_use` 检查是 check-then-act。影响是 UI/开关一致性，不影响路由。
+- 本次修复：PATCH 的读改写放进 `ConfigurationTransaction`，与渠道写共用配置锁；检测插件先编译候选快照，提交后原子安装，消除了“写库成功但发布失败”的中间态。
 
 ## 16. TLS 证书（`internal/tlscert`）
 
@@ -137,12 +137,12 @@
 - 本次修复：`writeMu` 串行化 Import/Sync 的“写文件—写库—reload”。
 - 已知边界：`active.crt` 与 `active.key` 是两次 rename，进程在两次 rename 之间崩溃仍可能留下不匹配的一对；恢复靠重新上传或备份。
 
-## 17. 本地密钥轮换（`store.RotateSecret`）
+## 17. 本地密钥轮换（`store.RotateLocalSecretKey`）
 
 - 状态：本地 secret 文件、`*.bak.<ts>`、所有密文列。
 - 事件：rotate 命令、崩溃、运行中的 serve。
-- 不变式：新密钥落盘与行重加密必须可恢复地绑定。
-- 已知边界：当前顺序是“备份 → 写新 key → 事务内重加密”，崩溃窗口内会出现“新 key + 旧密文”；命令应在 serve 停止时运行（文档已要求），但代码没有强制锁。
+- 本次修复：keyring + `tlsec:v2:<key-id>` 信封。轮换先把新旧 key 原子写入 `trace_index.keys.json`，再重加密渠道、TLS 与凭据遮蔽审计行，最后更新兼容用的 `trace_index.secret`；旧 key 保留，任意一步崩溃或运行中 rotate 都可读。触发方式仍然只有运维手动执行 `trajecta db secret rotate`，没有自动轮换。
+- 已知边界：keyring 会保留退役 key，需要运维在确认无旧密文后手动清理；Monitor JWT 由活动 key 派生，轮换会使现有登录失效（安全预期）。
 
 ## 18. 登录限流（`monitor/server_auth.go`）
 
@@ -178,7 +178,7 @@
 | 7 | 探测乱序 | 按 channel 串行化 | 已修复 |
 | 8 | 导入回滚 / trace 冲突 | `internal/transfer` 测试 | 已修复 |
 | 9 | 登录限流清表 | `internal/monitor` 测试 | 已修复 |
-| 10 | 密钥轮换崩溃窗口 | 代码审查 | **未修复**（需改变落盘协议） |
-| 11 | 插件开关丢更新 | 代码审查 | **未修复**（需 app_settings CAS） |
-| 12 | Responses 输出索引平移 | 代码审查 | **未修复**（需惰性索引分配） |
-| 13 | 本地 Responses 无重试 | 代码审查 | **未修复**（能力缺口） |
+| 10 | 密钥轮换崩溃窗口 | `secret_keyring_test.go` 的“中断轮换”与“连续轮换”用例 | 已修复（keyring + v2 信封） |
+| 11 | 插件开关丢更新 | `TestConcurrentPluginPatchesDoNotLoseUpdates`、`TestConcurrentDetectorPatchesDoNotLoseUpdates` | 已修复（ConfigurationTransaction + 编译后原子安装） |
+| 12 | Responses 输出索引平移 | `TestStreamOutputIndicesStayStableWhenContentPrecedesReasoning` | 已修复（惰性索引分配） |
+| 13 | 本地 Responses 无重试 | `TestLocalResponsesRetriesRetryableChatStatus` | 已修复（共享重试语义） |

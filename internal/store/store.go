@@ -3,7 +3,6 @@ package store
 import (
 	"bytes"
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
@@ -323,11 +322,18 @@ type secretBox struct {
 	mode        string
 	keyPath     string
 	fingerprint string
-	// indexKey is the raw local key, kept so the secret-mapping store can key
+	// indexKey is the raw active key, kept so the secret-mapping store can key
 	// its dedupe index with HMAC rather than an unkeyed hash. An unkeyed hash of
 	// a mobile number is brute-forceable in seconds, and the index key is part of
 	// the on-disk file.
 	indexKey []byte
+	// keys retains every key that may still have sealed a row. A rotation keeps
+	// the previous keys here so a crash between writing the new active key and
+	// re-encrypting the rows cannot make the installation unreadable.
+	keys        map[string]*secretKey
+	activeID    string
+	keyring     *localKeyring
+	keyringPath string
 }
 
 type SecretStatus struct {
@@ -1221,15 +1227,12 @@ func newLocalSecretBox(outputDir string) (*secretBox, error) {
 		outputDir = "."
 	}
 	keyPath := filepath.Join(outputDir, localSecretKeyFile)
-	key, err := readOrCreateLocalSecretKey(keyPath)
+	keyringPath := filepath.Join(outputDir, localSecretKeyringFile)
+	ring, err := loadOrCreateKeyring(outputDir)
 	if err != nil {
 		return nil, err
 	}
-	box, err := secretBoxFromKey(key, keyPath)
-	if err != nil {
-		return nil, err
-	}
-	return box, nil
+	return newSecretBoxFromKeyring(ring, keyPath, keyringPath)
 }
 
 func readOrCreateLocalSecretKey(keyPath string) ([]byte, error) {
@@ -1263,29 +1266,24 @@ func secretBoxFromKey(key []byte, keyPath string) (*secretBox, error) {
 	if len(key) != 32 {
 		return nil, fmt.Errorf("local secret key must be 32 bytes, got %d", len(key))
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
+	id := localKeyID(key)
+	ring := &localKeyring{
+		Version: 1,
+		Active:  id,
+		Keys: []localKeyEntry{{
+			ID:        id,
+			Key:       base64.RawStdEncoding.EncodeToString(key),
+			CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		}},
 	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256(key)
-	return &secretBox{
-		aead:        aead,
-		mode:        "encrypted-local",
-		keyPath:     keyPath,
-		fingerprint: hex.EncodeToString(sum[:8]),
-		indexKey:    append([]byte(nil), key...),
-	}, nil
+	return newSecretBoxFromKeyring(ring, keyPath, "")
 }
 
 func (b *secretBox) encryptSecretBytes(plaintext []byte) ([]byte, error) {
 	if len(plaintext) == 0 {
 		return nil, nil
 	}
-	if bytes.HasPrefix(plaintext, []byte(secretEnvelopeV1)) {
+	if bytes.HasPrefix(plaintext, []byte(secretEnvelopePrefix)) {
 		return append([]byte(nil), plaintext...), nil
 	}
 	if b == nil || b.aead == nil {
@@ -1297,7 +1295,7 @@ func (b *secretBox) encryptSecretBytes(plaintext []byte) ([]byte, error) {
 	}
 	sealed := b.aead.Seal(nil, nonce, plaintext, nil)
 	payload := append(nonce, sealed...)
-	out := secretEnvelopeV1 + base64.RawStdEncoding.EncodeToString(payload)
+	out := secretEnvelopeV2 + b.activeID + ":" + base64.RawStdEncoding.EncodeToString(payload)
 	return []byte(out), nil
 }
 
@@ -1305,23 +1303,7 @@ func (b *secretBox) decryptSecretBytes(value []byte) ([]byte, error) {
 	if len(value) == 0 {
 		return nil, nil
 	}
-	if !bytes.HasPrefix(value, []byte(secretEnvelopeV1)) {
-		return append([]byte(nil), value...), nil
-	}
-	if b == nil || b.aead == nil {
-		return nil, errors.New("encrypted local secret cannot be decrypted without a local key")
-	}
-	encoded := strings.TrimPrefix(string(value), secretEnvelopeV1)
-	payload, err := base64.RawStdEncoding.DecodeString(encoded)
-	if err != nil {
-		return nil, err
-	}
-	nonceSize := b.aead.NonceSize()
-	if len(payload) < nonceSize {
-		return nil, errors.New("encrypted local secret payload is too short")
-	}
-	nonce, ciphertext := payload[:nonceSize], payload[nonceSize:]
-	return b.aead.Open(nil, nonce, ciphertext, nil)
+	return b.decryptWithKeyring(value)
 }
 
 func (s *Store) SecretStorageMode() string {
@@ -1381,19 +1363,44 @@ func (s *Store) RotateLocalSecretKey() (SecretRotationResult, error) {
 	if strings.TrimSpace(s.secrets.keyPath) == "" {
 		return SecretRotationResult{}, errors.New("local secret key path is not configured")
 	}
-	oldKey, err := readLocalSecretKey(s.secrets.keyPath)
-	if err != nil {
-		return SecretRotationResult{}, err
+	if strings.TrimSpace(s.secrets.keyringPath) == "" || s.secrets.keyring == nil {
+		return SecretRotationResult{}, errors.New("local secret keyring is not configured")
 	}
-	oldBox, err := secretBoxFromKey(oldKey, s.secrets.keyPath)
-	if err != nil {
-		return SecretRotationResult{}, err
+	oldBox := s.secrets
+	oldKey := oldBox.keys[oldBox.activeID]
+	if oldKey == nil {
+		return SecretRotationResult{}, errors.New("active local secret key is missing")
 	}
 	newKey := make([]byte, 32)
 	if _, err := io.ReadFull(rand.Reader, newKey); err != nil {
 		return SecretRotationResult{}, err
 	}
-	newBox, err := secretBoxFromKey(newKey, s.secrets.keyPath)
+	newID := localKeyID(newKey)
+	if newID == oldBox.activeID {
+		return SecretRotationResult{}, errors.New("generated local secret key repeats the active key")
+	}
+	now := time.Now().UTC()
+	ring := oldBox.keyring.clone()
+	for i := range ring.Keys {
+		if ring.Keys[i].ID == oldBox.activeID {
+			ring.Keys[i].RetiredAt = now.Format(time.RFC3339)
+		}
+	}
+	ring.Keys = append(ring.Keys, localKeyEntry{
+		ID:        newID,
+		Key:       base64.RawStdEncoding.EncodeToString(newKey),
+		CreatedAt: now.Format(time.RFC3339),
+	})
+	ring.Active = newID
+
+	// Persist the keyring before touching any ciphertext. If the process dies
+	// after this point, the old key is still in the ring and every row remains
+	// readable; if it dies before, nothing changed. This ordering is the whole
+	// fix: the previous code overwrote the only key first.
+	if err := writeKeyring(oldBox.keyringPath, ring); err != nil {
+		return SecretRotationResult{}, err
+	}
+	newBox, err := newSecretBoxFromKeyring(ring, oldBox.keyPath, oldBox.keyringPath)
 	if err != nil {
 		return SecretRotationResult{}, err
 	}
@@ -1407,7 +1414,7 @@ func (s *Store) RotateLocalSecretKey() (SecretRotationResult, error) {
 	rotated := make([]rotatedChannelSecret, 0, len(rows))
 	result := SecretRotationResult{
 		Mode:           newBox.mode,
-		KeyPath:        s.secrets.keyPath,
+		KeyPath:        oldBox.keyPath,
 		OldFingerprint: oldBox.fingerprint,
 		NewFingerprint: newBox.fingerprint,
 		ChannelCount:   len(rows),
@@ -1437,18 +1444,18 @@ func (s *Store) RotateLocalSecretKey() (SecretRotationResult, error) {
 		rotated = append(rotated, item)
 	}
 
-	encodedNewKey := []byte(base64.RawStdEncoding.EncodeToString(newKey) + "\n")
-	backupPath := s.secrets.keyPath + ".bak." + time.Now().UTC().Format("20060102T150405Z")
-	if err := os.WriteFile(backupPath, []byte(base64.RawStdEncoding.EncodeToString(oldKey)+"\n"), 0o600); err != nil {
+	backupPath := oldBox.keyPath + ".bak." + now.Format("20060102T150405Z")
+	if err := os.WriteFile(backupPath, []byte(base64.RawStdEncoding.EncodeToString(oldKey.raw)+"\n"), 0o600); err != nil {
 		return SecretRotationResult{}, err
 	}
-	if err := os.WriteFile(s.secrets.keyPath, encodedNewKey, 0o600); err != nil {
-		_ = os.Remove(backupPath)
+	if err := writeLocalSecretKey(oldBox.keyPath, newKey); err != nil {
 		return SecretRotationResult{}, err
 	}
 	clearedFindings, err := s.applyRotatedSecrets(rotated, oldBox, newBox)
 	if err != nil {
-		_ = os.WriteFile(s.secrets.keyPath, []byte(base64.RawStdEncoding.EncodeToString(oldKey)+"\n"), 0o600)
+		// The keyring already carries both keys, so the old ciphertext stays
+		// readable. Leave the new key active: rolling the ring back would only
+		// reopen the crash window we just closed.
 		return SecretRotationResult{}, err
 	}
 	s.secrets = newBox
@@ -1473,6 +1480,13 @@ func (s *Store) applyRotatedSecrets(items []rotatedChannelSecret, previous, next
 		if _, err := s.execTx(tx, `UPDATE channel_configs SET headers_json = ?, updated_at = ? WHERE id = ?`, item.headersJSON, time.Now().UTC().Format(timeLayout), item.id); err != nil {
 			return 0, err
 		}
+	}
+	// Credential-mask audit rows hold the real and stand-in values sealed with
+	// the same local key. Re-seal them in this transaction: the reader keeps its
+	// metadata-only fallback, but a rotation should not deliberately leave the
+	// audit table unreadable.
+	if err := s.reencryptMaskAuditsTx(tx, previous, next); err != nil {
+		return 0, fmt.Errorf("reseal credential mask audits: %w", err)
 	}
 	// The finding fingerprint is HMAC-keyed by the key being replaced, so every
 	// stored value stops matching the one a fresh audit read computes. Blank the
@@ -1571,7 +1585,7 @@ func (s *Store) decryptHeadersJSON(headersJSON string) (string, error) {
 		return "", err
 	}
 	for key, value := range headers {
-		if !isSecretChannelHeader(key) || !strings.HasPrefix(value, secretEnvelopeV1) {
+		if !isSecretChannelHeader(key) || !strings.HasPrefix(value, secretEnvelopePrefix) {
 			continue
 		}
 		plaintext, err := s.decryptSecretBytes([]byte(value))

@@ -56,7 +56,64 @@ func (a *responsesChatCompletionsAdapter) ChatCompletionStream(ctx context.Conte
 	return a.chatCompletion(ctx, chatReq, handle)
 }
 
+// responsesChatAttempt carries the per-attempt facts the retry loop needs. The
+// adapter used to select and call once; the pass-through path retries the next
+// candidate on a retryable status, and /v1/responses answered through the local
+// runtime now behaves the same way.
+type responsesChatAttempt struct {
+	targetID       string
+	candidateCount int
+	retryAfter     *time.Duration
+	retryable      bool
+}
+
 func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, chatReq runtime.ChatCompletionRequest, handle runtime.ChatStreamCallback) (runtime.ChatCompletionResponse, error) {
+	tried := []string{}
+	deadline := time.Now().Add(upstreamRetryBudget)
+	retryAttempt := 0
+	var lastErr error
+	for {
+		streamed := false
+		wrapped := handle
+		if handle != nil {
+			wrapped = func(event runtime.ChatStreamEvent) error {
+				streamed = true
+				return handle(event)
+			}
+		}
+		attempt := &responsesChatAttempt{}
+		response, err := a.chatCompletionOnce(ctx, chatReq, wrapped, tried, attempt, &streamed)
+		if err == nil {
+			return response, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil || !attempt.retryable || !time.Now().Before(deadline) {
+			return runtime.ChatCompletionResponse{}, lastErr
+		}
+		if attempt.targetID != "" {
+			tried = append(tried, attempt.targetID)
+		}
+		if attempt.targetID != "" && attempt.candidateCount > 0 && len(tried) < attempt.candidateCount {
+			continue
+		}
+		// The round is exhausted: back off, give the tried targets one probation
+		// probe, and start a new round within the same budget.
+		delay := retryDelay(retryAttempt, attempt.retryAfter, deadline)
+		if !sleepBeforeRetry(ctx, delay) {
+			if ctx.Err() != nil {
+				return runtime.ChatCompletionResponse{}, lastErr
+			}
+			return runtime.ChatCompletionResponse{}, lastErr
+		}
+		if len(tried) > 0 {
+			a.router.ProbeAfterRetry(tried)
+		}
+		tried = nil
+		retryAttempt++
+	}
+}
+
+func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context, chatReq runtime.ChatCompletionRequest, handle runtime.ChatStreamCallback, triedIDs []string, attempt *responsesChatAttempt, streamed *bool) (runtime.ChatCompletionResponse, error) {
 	if a == nil || a.router == nil {
 		return runtime.ChatCompletionResponse{}, errors.New("responses chat completions router is required")
 	}
@@ -74,10 +131,23 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 	routeReq.Header.Set("Content-Type", "application/json")
 	applyCorrelationHeaders(routeReq.Header, ctx)
 
-	selection, err := a.router.SelectWithBody(routeReq, body)
+	var selection *router.Selection
+	if len(triedIDs) == 0 {
+		selection, err = a.router.SelectWithBody(routeReq, body)
+	} else {
+		selection, err = a.router.SelectWithExclusion(routeReq, body, triedIDs)
+	}
 	if err != nil {
+		if router.SelectionFailureReason(err) == router.SelectionFailureAllTargetsOpen {
+			// All candidates are inside their open window. The outer loop may
+			// wait it out (up to the retry budget) instead of answering 502 now.
+			attempt.retryable = true
+			attempt.candidateCount = 1
+		}
 		return runtime.ChatCompletionResponse{}, err
 	}
+	attempt.targetID = selection.Target.ID
+	attempt.candidateCount = selection.CandidateCount
 	wireModel := selection.Target.ResolveModelAliasForProtocol(selection.Request.ModelName, string(selection.Request.Protocol))
 	if rewrittenBody, rewritten := gateway.RewriteModelAlias(body, selection.Request.ModelName, wireModel); rewritten {
 		body = rewrittenBody
@@ -210,6 +280,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 			ClientCanceled: ctx.Err() != nil,
 		})
 		completed = true
+		attempt.retryable = ctx.Err() == nil && (streamed == nil || !*streamed)
 		return runtime.ChatCompletionResponse{}, fmt.Errorf("send chat completion request: %w", err)
 	}
 	defer httpResp.Body.Close()
@@ -248,6 +319,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 			ClientCanceled: ctx.Err() != nil,
 		})
 		completed = true
+		attempt.retryable = ctx.Err() == nil && (streamed == nil || !*streamed) && isRetryableStatus(httpResp.StatusCode)
 		return runtime.ChatCompletionResponse{}, err
 	}
 
@@ -296,6 +368,12 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 	})
 	completed = true
 	if responseErr != nil {
+		attempt.retryable = ctx.Err() == nil &&
+			(streamed == nil || !*streamed) &&
+			statusCode > 0 && isRetryableStatus(statusCode)
+		if attempt.retryable {
+			attempt.retryAfter = parseRetryAfter(httpResp.Header.Get("Retry-After"), time.Now())
+		}
 		return runtime.ChatCompletionResponse{}, responseErr
 	}
 	return chatResp, nil

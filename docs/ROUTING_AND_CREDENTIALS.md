@@ -180,7 +180,7 @@ V3 cassette routing event 实际会写入的安全字段包括：`route_target_i
 - `redaction.SafeCredentialHint` 先做 metadata 脱敏再截断到 32 字符，值等于 `REDACTED` 时按空处理。
 - 渠道 API 返回值中的 `headers` 会对敏感 header 名（如 `Authorization`、`api-key`、`token` 类）掩码为 `***`；写路径接受 `{ "keep": true }` 表示保留原值，避免 UI 回传掩码覆盖真实密钥。
 - 渠道 API 始终不返回明文 API key，只返回 `api_key_hint` 与 `secret_storage_mode`；`base_url` 按配置原样返回，路由事件里的候选 base URL 才会做 URL 脱敏。
-- 本地 secret：API key 与敏感 header 以 `tlsec:v1:` envelope 保存，主密钥文件是 `{{output_dir}}/trace_index.secret`（权限 `0600`，本地 AES-GCM）；历史明文保持可读，下次写入时转为加密 envelope。
+- 本地 secret：API key 与敏感 header 以 `tlsec:v2:<key-id>:` envelope 保存，主密钥文件是 `{{output_dir}}/trace_index.secret`（权限 `0600`，本地 AES-GCM），完整 keyring 在 `{{output_dir}}/trace_index.keys.json`。历史 `tlsec:v1:` 与旧 key-id 的密文仍可读；历史明文保持可读，下次写入时转为加密 envelope。
 - 运维入口：`trajecta db secret status`（检查 key 文件、可读性与 fingerprint）、`db secret export --out backup.key`、`db secret rotate --yes`（备份旧 key、生成新 key、全量重加密）。CLI 直读 store，不经 HTTP；原管理 API `/api/secrets/local-key` 已退役（P3 API-only 死端点处置）。
 - 没有加密能力时 `secret_storage_mode` 为 `plaintext-local`，UI 据此提示本地风险。
 

@@ -81,7 +81,7 @@ secret_masking:
 | `by_real` | `HMAC(本地密钥, 真值)` | 插入序号，用来去重与按真值查找 |
 
 - **真值只存一条。** 去重键是真值本身（HMAC），不是 `(规则, 真值)`：同一个敏感值不管在哪个会话、哪一天、被哪条规则命中，永远只有一条转换关系。重复写入直接跳过，先记录的假值获胜。
-- **加密。** `real` / `fake` 用本地密钥（`trace_index.secret`，`store.SecretStorageMode()`）封成 `tlsec:v1:` 信封；`by_real` 用 HMAC 而不是裸 SHA-256，因为 11 位手机号的裸摘要可以被离线穷举。没有本地密钥时退化为明文（与 `credential_mask_audits` 的 `plaintext-local` 一致）。
+- **加密。** `real` / `fake` 用本地活动密钥（`trace_index.secret`，`store.SecretStorageMode()`）封成 `tlsec:v2:<key-id>` 信封；keyring（`trace_index.keys.json`）保留旧 key，历史 `tlsec:v1:` 也能读。`by_real` 用 HMAC 而不是裸 SHA-256，因为 11 位手机号的裸摘要可以被离线穷举。没有本地密钥时退化为明文（与 `credential_mask_audits` 的 `plaintext-local` 一致）。
 - **只存必要信息。** 值里只有 `real` 与 `fake`：规则和检测时间属于审计行，转换和还原都不需要它们。
 - **异步写入。** `Vault` 在内存里插入新映射后，把 `(real, fake)` 投进一个有界队列；后台 goroutine 每 25 ms 或每 128 条提交一个 bbolt 事务。队列满（1024）时该次 append 同步落盘，绝不丢映射。`Handler.Close()` → `Vault.Close()` 会先排空队列再关文件；`serve` 在退出时调用它。
 - **启动加载。** 默认加载全部（`load_limit: 0`）且不淘汰，已记录的假值不会被挤出内存；正数只加载最新 N 条（按插入序号倒序取），用启动内存换识别窗口。内存里没有的真值在首次遇到时先按 `by_real` 查文件：这就是「映射已淘汰/不在窗口内，但真值再次出现时仍得到原假值」的保证。查文件只发生在首次遇到某个真值，已命中的值走内存。
@@ -134,7 +134,7 @@ secret_masking:
 3. `--apply` 落盘，再 `compact --apply` 回收文件空间（确认后删除 `.bak`）；
 4. 重启 serve：被删除的旧假值不再被识别，模型上下文里若还带着它们，会被当作新值重新遮蔽；历史 cassette 与已保留的审计行不受影响。
 
-退出码沿用 CLI 契约：成功 0，操作失败 1，用法错误 3。`stats`/`list`/`delete`/`prune` 需要 application DB（真值用 `trace_index.secret` 解密、HMAC 索引也用它）；DB 连不上时这些命令会失败，`compact` 只做原始字节复制、不依赖 DB。密钥轮换后旧行不可解密：`stats` 的不可读行计数与 `list` 会显示，用 `delete --seq` 清理；`prune` 无法解密的审计行计入 `undecryptable_audit_rows`。
+退出码沿用 CLI 契约：成功 0，操作失败 1，用法错误 3。`stats`/`list`/`delete`/`prune` 需要 application DB（真值用 `trace_index.secret` 解密、HMAC 索引也用它）；DB 连不上时这些命令会失败，`compact` 只做原始字节复制、不依赖 DB。密钥轮换后旧 key 仍在 keyring 中，旧行仍可解密；只有被运维显式清理掉的 key 才产生不可读行，`stats` 的不可读行计数与 `list` 会显示，用 `delete --seq` 清理。
 
 ## 识别与打分
 
@@ -342,7 +342,7 @@ API 的 trace 范围统一使用 query 参数，与 `GET /api/secret-masks?trace
 - MCP 工具 `list_credential_masks`：同参数，返回同样的字段。
 - Monitor UI 两个入口都读这个接口：事件页的事件详情在 `category: credential_masked` 时就地列出该规则的替换对（并保留 `details_json` 作为原始证据），trace 详情的「审计」标签页在发现项之上先列出这条请求里所有被替换的凭据；从事件详情点进 trace 会直接落在「审计」标签页，因为答案在那里。两个入口都把真值与假值分行完整打印，并给出偏移、长度、置信度与 `storage_mode`。
 
-密钥轮换或丢失时，无法解密的行仍会被列出，`original` 返回空——`rule`、`trace_id`、偏移仍能用于定位，旁边的 cassette 里就有原文；一条读不出来的行不该让整页查询失败。
+密钥丢失或旧 key 被清理后，无法解密的行仍会被列出，`original` 返回空——`rule`、`trace_id`、偏移仍能用于定位，旁边的 cassette 里就有原文；一条读不出来的行不该让整页查询失败。
 
 ## 已知边界
 
@@ -354,7 +354,7 @@ API 的 trace 范围统一使用 query 参数，与 `GET /api/secret-masks?trace
 - **只有正数 `load_limit` 才有识别窗口。** 默认加载全部，任何记录过的假值都能被 `byFake` 认识。设置正数后，一条比窗口更旧、且已从内存淘汰的假值如果再次出现，会被当成新值再遮蔽一次；真值本身不受影响，它第一次再次出现时会按 `by_real` 查文件并复用原假值。窗口越大覆盖越久，代价是启动内存。
 - **映射文件是本机、单实例文件。** bbolt 有排他文件锁：同一个 `output_dir` 不能被两个 Trajecta 进程同时打开映射文件，第二个进程会在启动时报错，而不是静默降级。它也不跨机器共享——在另一台机器上，同一个真值会渲染出不同的假值。共享 `output_dir`（NFS 等）不适合放 bbolt 文件；把 `mapping_store.path` 指到本地磁盘，或关掉它。
 - **映射文件打不开时启动失败。** 路径不可写、文件损坏或被另一个进程锁住时，`newSecretVault` 返回错误，handler 创建失败，进程退出。这里刻意不静默退回纯内存：静默退回会让重启后的假值重新变成第二个假值，正是本能力要修的问题；要么修好文件，要么显式设置 `mapping_store.enabled: false` 接受重启失效。
-- **本地密钥轮换后旧映射不可读。** 映射值用 `trace_index.secret` 封存，`by_real` 也用同一把密钥做 HMAC；轮换密钥后，旧行无法解密、新查找也按新 HMAC 落空。代理会跳过不可读行并重新渲染、写入新行，旧行成为孤儿；需要干净重建时删除 `secret_mask_mappings.db`。这与 `credential_mask_audits` 在密钥轮换后读不出 `original` 的边界一致。
+- **本地密钥轮换后的映射索引。** 映射值用 keyring 中的 key 封存，旧 key 保留，所以轮换后旧值仍可解密；`by_real` 的 HMAC 用活动 key，旧索引项按新 HMAC 查不到，读路径退化为逐行解码。`credential_mask_audits` 会在轮换事务内重加密，不再出现读不出 `original` 的历史行。需要干净重建索引时删除 `secret_mask_mappings.db`（只影响旧假值复用）。
 - **只有上游托管的工具看不到真值。** 客户端工具与本地 runtime 执行工具时拿到的是还原后的真值（见「在代理中的接入点」），HMAC 签名、AWS SigV4、签发 JWT 这类必须在真值上运算的操作在那里可以完成；provider-executed / hosted tools 在厂商侧执行，只看到假值，同样的操作会失败。
 - **身份证的生日不保留。** 假值的出生日期是重新渲染的合法日期，不是真值里的那一天。任何把身份证号与另一处出生日期交叉比对的下游（例如 KYC）都会对不上；需要这个一致性的流程应关闭遮蔽，或只依赖号码自身的校验位。
 - **手机号的后 8 位不保留。** 假值只保留号段，后 8 位是重新渲染的。依赖末四位做展示、核对或「请输入完整号码」类校验的下游会对不上；号段本身是公开的运营商分配，不构成个人信息。

@@ -480,7 +480,7 @@ func (s *SecretMappingStore) encode(m secretmask.Mapping) ([]byte, error) {
 
 func (s *SecretMappingStore) decode(value []byte) (secretmask.Mapping, error) {
 	plain := value
-	if bytes.HasPrefix(value, []byte(secretEnvelopeV1)) {
+	if bytes.HasPrefix(value, []byte(secretEnvelopePrefix)) {
 		box := s.secretBox()
 		if box == nil || box.aead == nil {
 			return secretmask.Mapping{}, errors.New("mapping is encrypted but no local key is configured")

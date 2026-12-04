@@ -347,7 +347,7 @@ func (s *SecretMappingStore) secretMappingEntry(seq uint64, value []byte) Secret
 }
 
 func isEncryptedSecretMappingValue(value []byte) bool {
-	return bytes.HasPrefix(value, []byte(secretEnvelopeV1))
+	return bytes.HasPrefix(value, []byte(secretEnvelopePrefix))
 }
 
 // deleteSecretMappingIndexEntries removes every by_real entry whose value names

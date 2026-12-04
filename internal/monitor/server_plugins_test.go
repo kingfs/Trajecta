@@ -321,3 +321,46 @@ func TestLegacyPresetChannelTriggersDisableCheck(t *testing.T) {
 		t.Fatalf("legacy channel not reported by the disable check: %+v", conflict)
 	}
 }
+
+// TestConcurrentPluginPatchesDoNotLoseUpdates pins the transaction around the
+// read-modify-write: two PATCHes for different plugins must both survive.
+func TestConcurrentPluginPatchesDoNotLoseUpdates(t *testing.T) {
+	st := newPluginTestStore(t)
+	plugins := pkgupstream.Plugins()
+	if len(plugins) < 2 {
+		t.Skip("need two channel plugins")
+	}
+	first, second := plugins[0].ID, plugins[1].ID
+	start := make(chan struct{})
+	errs := make(chan string, 2)
+	for _, id := range []string{first, second} {
+		id := id
+		go func() {
+			<-start
+			rr := httptest.NewRecorder()
+			pluginDetailAPIHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodPatch, "/api/plugins/"+id, strings.NewReader(`{"enabled":true}`)))
+			if rr.Code != http.StatusOK {
+				errs <- rr.Body.String()
+				return
+			}
+			errs <- ""
+		}()
+	}
+	close(start)
+	for i := 0; i < 2; i++ {
+		if msg := <-errs; msg != "" {
+			t.Fatalf("concurrent PATCH failed: %s", msg)
+		}
+	}
+	settings, err := loadChannelPluginSettings(context.Background(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := map[string]bool{}
+	for _, id := range settings.Enabled {
+		enabled[id] = true
+	}
+	if !enabled[first] || !enabled[second] {
+		t.Fatalf("enabled = %v, want both %s and %s", settings.Enabled, first, second)
+	}
+}
