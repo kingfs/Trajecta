@@ -34,6 +34,17 @@ expect_violation() {
   fi
 }
 
+expect_property_violation() {
+  local spec="$1" cfg="$2" property="$3" code
+  code=$(run_tlc "$spec" "$cfg")
+  if grep -q "Temporal property $property was violated" "formal/out/$cfg.log"; then
+    echo "ok   $cfg: property $property found"
+  else
+    echo "FAIL $cfg: expected a violation of property $property (tlc exit $code)"
+    failed=1
+  fi
+}
+
 expect_pass() {
   local spec="$1" cfg="$2" code
   code=$(run_tlc "$spec" "$cfg")
@@ -58,6 +69,23 @@ expect_violation JobQueue JobQueue.buggy.status StatusInVocabulary
 expect_violation JobQueue JobQueue.buggy.completion CompletionFromCurrentClaim
 expect_pass      JobQueue JobQueue.fixed
 expect_pass      JobQueue JobQueue.fixed-noleak
+
+echo "KeyRotation: the crash window around the local secret..."
+expect_violation KeyRotation KeyRotation.buggy EveryRowDecryptable
+expect_pass      KeyRotation KeyRotation.fixed
+
+echo "PluginConfig: two concurrent PATCHes for different plugins..."
+expect_violation PluginConfig PluginConfig.buggy BothApplied
+expect_pass      PluginConfig PluginConfig.fixed
+
+echo "OutputIndices: items announced before reasoning arrives..."
+expect_violation OutputIndices OutputIndices.buggy IndicesUnique
+expect_violation OutputIndices OutputIndices.buggy.stability IndexStable
+expect_pass      OutputIndices OutputIndices.fixed
+
+echo "LocalRetry: the local Responses retry loop..."
+expect_property_violation LocalRetry LocalRetry.buggy EventuallySuccess
+expect_pass               LocalRetry LocalRetry.fixed
 
 if [ "$failed" -ne 0 ]; then
   echo "state-machine verification failed" >&2
