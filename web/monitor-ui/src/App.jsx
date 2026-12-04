@@ -8,27 +8,31 @@ import { RealtimeProvider } from "./components/RealtimeProvider";
 import { apiPaths, clearLegacyMonitorToken, loginMonitor, logoutMonitor, requestJSON } from "./lib/api";
 import { toast } from "sonner";
 import { useI18n } from "./lib/i18n";
-import { AccessPage } from "./routes/AccessPage";
-import { ProviderDetailPage } from "./routes/ChannelDetailPage";
-import { ProvidersPage } from "./routes/ChannelsPage";
-import { EventsPage } from "./routes/EventsPage";
-import { LivePage } from "./routes/LivePage";
-import { OverviewPage } from "./routes/OverviewPage";
-import { ModelDetailPage } from "./routes/ModelDetailPage";
-import { ModelsPage } from "./routes/ModelsPage";
-import { QualityPage } from "./routes/QualityPage";
-import { SessionDetailPage } from "./routes/SessionDetailPage";
-import { SystemPage } from "./routes/SystemPage";
-import { TraceDetailPage } from "./routes/TraceDetailPage";
-import { TrafficPage } from "./routes/TrafficPage";
-import { UpstreamDetailPage } from "./routes/UpstreamDetailPage";
-
-// The About page is the only route that is not on the way to anything else, and
-// it is the only one that opens the release check. Loading it on demand keeps the
-// entry chunk under the size the build warns about, which is the same trade
-// components/common/Charts.jsx and Display.jsx already make.
-const AboutPage = React.lazy(() => import("./routes/AboutPage").then((module) => ({ default: module.AboutPage })));
-const PluginsPage = React.lazy(() => import("./routes/PluginsPage").then((module) => ({ default: module.PluginsPage })));
+// Every page is a route-level chunk.
+//
+// The entry bundle used to carry all fifteen pages plus the auth shell, which is
+// 1.0 MB before the browser has drawn anything. A console is opened at one URL:
+// the shell, the rail and that page are the only things the first paint needs, so
+// each page is loaded on demand behind one Suspense boundary. The fallback is the
+// same shell the old lazy routes used, so a slow chunk is a moment of "loading"
+// rather than a layout jump.
+const lazyPage = (loader) => React.lazy(loader);
+const AccessPage = lazyPage(() => import("./routes/AccessPage").then((m) => ({ default: m.AccessPage })));
+const ProviderDetailPage = lazyPage(() => import("./routes/ChannelDetailPage").then((m) => ({ default: m.ProviderDetailPage })));
+const ProvidersPage = lazyPage(() => import("./routes/ChannelsPage").then((m) => ({ default: m.ProvidersPage })));
+const EventsPage = lazyPage(() => import("./routes/EventsPage").then((m) => ({ default: m.EventsPage })));
+const LivePage = lazyPage(() => import("./routes/LivePage").then((m) => ({ default: m.LivePage })));
+const OverviewPage = lazyPage(() => import("./routes/OverviewPage").then((m) => ({ default: m.OverviewPage })));
+const ModelDetailPage = lazyPage(() => import("./routes/ModelDetailPage").then((m) => ({ default: m.ModelDetailPage })));
+const ModelsPage = lazyPage(() => import("./routes/ModelsPage").then((m) => ({ default: m.ModelsPage })));
+const QualityPage = lazyPage(() => import("./routes/QualityPage").then((m) => ({ default: m.QualityPage })));
+const SessionDetailPage = lazyPage(() => import("./routes/SessionDetailPage").then((m) => ({ default: m.SessionDetailPage })));
+const SystemPage = lazyPage(() => import("./routes/SystemPage").then((m) => ({ default: m.SystemPage })));
+const TraceDetailPage = lazyPage(() => import("./routes/TraceDetailPage").then((m) => ({ default: m.TraceDetailPage })));
+const TrafficPage = lazyPage(() => import("./routes/TrafficPage").then((m) => ({ default: m.TrafficPage })));
+const UpstreamDetailPage = lazyPage(() => import("./routes/UpstreamDetailPage").then((m) => ({ default: m.UpstreamDetailPage })));
+const AboutPage = lazyPage(() => import("./routes/AboutPage").then((m) => ({ default: m.AboutPage })));
+const PluginsPage = lazyPage(() => import("./routes/PluginsPage").then((m) => ({ default: m.PluginsPage })));
 
 function App() {
   const { t } = useI18n();
@@ -125,6 +129,7 @@ function App() {
     <RealtimeProvider>
       <AppShell user={auth.user} onLogout={logout}>
         <MonitorErrorBoundary key={location.pathname}>
+        <Suspense fallback={<RouteLoading />}>
         <Routes>
           <Route path="/" element={<Navigate to="/overview" replace />} />
           {/* 实时 is the first destination. /overview keeps rendering the
@@ -145,11 +150,11 @@ function App() {
           <Route path="/channels/:channelID" element={<ProviderDetailPage />} />
           <Route path="/models" element={<ModelsPage />} />
           <Route path="/models/:model" element={<ModelDetailPage />} />
-          <Route path="/plugins" element={<Suspense fallback={<RouteLoading />}><PluginsPage /></Suspense>} />
+          <Route path="/plugins" element={<PluginsPage />} />
           <Route path="/connect" element={<AccessPage />} />
 
           <Route path="/system" element={<SystemPage />} />
-          <Route path="/about" element={<Suspense fallback={<RouteLoading />}><AboutPage /></Suspense>} />
+          <Route path="/about" element={<AboutPage />} />
           <Route path="/upstreams/:upstreamID" element={<UpstreamDetailPage />} />
 
           {/* Pre-redesign addresses. Everything below redirects, preserving the
@@ -168,6 +173,7 @@ function App() {
           <Route path="/routing" element={<LegacyRedirect to="/channels" />} />
           <Route path="*" element={<Navigate to="/overview" replace />} />
         </Routes>
+        </Suspense>
         </MonitorErrorBoundary>
       </AppShell>
     </RealtimeProvider>
