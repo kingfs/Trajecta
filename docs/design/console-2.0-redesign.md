@@ -1,5 +1,8 @@
 # Trajecta 前端改造方案（Console 2.0）
 
+> 本文是**设计依据**（配色、布局、信息架构、差距分析）。
+> 阶段拆解、任务台账与当前进度见同目录 [console-2.0-plan.md](./console-2.0-plan.md)。
+
 > **实施进度（本分支 `feat/monitor-console-2`）**
 >
 > | 阶段 | 状态 | 说明 |
