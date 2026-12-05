@@ -4,7 +4,7 @@
  * Loaded after pages.css in the same `legacy` cascade layer, so it settles the
  * frame, the overview's readout strip and the quick-navigation palette without
  * reaching for utilities or !important. The new visual language is deliberately
- * narrow: warm graphite surfaces, one signal-copper accent, hairlines instead
+ * narrow: near-black surfaces, one violet accent, hairlines instead
  * of shadows, and flat data regions instead of cards inside cards. Everything
  * here is still a token consumer - the palette lives in tokens.css.
  */
@@ -1319,7 +1319,7 @@ body {
 }
 
 .model-square-detail-link {
-  color: var(--accent-solid);
+  color: var(--accent);
   white-space: nowrap;
 }
 

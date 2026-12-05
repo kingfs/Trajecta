@@ -15,11 +15,11 @@
  * Trajecta Console design tokens.
  *
  * The neutral axis and the accent are declared here, not taken from a ramp: the
- * console is a warm graphite instrument with one signal-copper accent, and a
- * slate ramp beside it reads as two palettes. Status hues (green, amber, red,
- * cyan, violet) still come from @radix-ui/colors, because their steps are
- * already tuned against each other and give the console a state vocabulary that
- * does not depend on the accent:
+ * console is a cool near-black instrument with one violet accent, and a slate
+ * ramp beside it reads as two palettes. Status hues (green, amber, red, cyan,
+ * violet) still come from @radix-ui/colors, because their steps are already
+ * tuned against each other and give the console a state vocabulary that does
+ * not depend on the accent:
  *
  *   step 3  tint background           step 9  solid fill
  *   step 7  tint border               step 11 status text
@@ -29,22 +29,36 @@
  * stylesheets re-point the five status ramps under `.dark`, and applyTheme()
  * puts `dark` on <html> beside `data-theme`, so a status token needs one
  * declaration rather than one per theme. The surfaces, text levels, borders and
- * the accent are stated twice on purpose: the light theme is warm paper, the
- * dark theme is near-black graphite, and neither is a tint of the other.
+ * the accent are stated twice on purpose: the light theme is a cool paper, the
+ * dark theme is near-black, and neither is a tint of the other.
  *
- * The surface order is part of the design: a light theme stacks near-white cards
- * on a darker paper canvas, a dark theme lifts cards off a near-black canvas, so
+ * The surface order is part of the design: a light theme stacks white cards on
+ * a slightly darker canvas, a dark theme lifts cards off a near-black canvas, so
  * the steps swap direction rather than values. Shadows are themed separately
  * because they are invisible on a dark background.
+ *
+ * The accent is violet rather than a warm hue for two reasons: it never
+ * collides with the amber warning ramp, and it leaves the status hues to mean
+ * only what they say. `--accent` is the tone for text and icons, `--accent-solid`
+ * the fill, `--accent-soft` / `--accent-border` the tint and its edge, and
+ * `--accent-strong` the label that goes on the tint.
+ *
+ * `tests-unit/tokens.test.js` asserts the relationships below (text contrast on
+ * every surface, status readability, ordered borders, visible surface steps), so
+ * a hand edit that breaks one fails there rather than in someone's eyes.
  *
  * Everything else here is theme-independent: type, spacing, radii and motion.
  */
 
 :root {
-  /* Typography */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-mono: "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --text-label: 0.6875rem;
+  /* Typography. Inter and JetBrains Mono are bundled (fontsource) so the
+     console renders the same on every machine; the system faces stay in the
+     stack as the fallback while the font files load. */
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
+  /* 12px is the floor. The label step used to be 11px, which is below the
+     size at which a CJK glyph stays legible on a laptop panel. */
+  --text-label: 0.75rem;
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-base: 0.875rem;
@@ -96,43 +110,48 @@
  * complete theme.
  */
 :root {
-  /* Surfaces. A warm graphite frame, not a blue-black one: the tint comes from
-     the signal copper at the very bottom of its chroma, which keeps the frame
-     and the accent in the same family without washing the neutrals. The values
-     are composites rather than ramp steps because the console needs a neutral
-     axis of its own - a slate scale beside a warm accent reads as two
-     palettes. */
-  --bg-canvas: #0b0b0c;
-  --bg-base: #0e0e0f;
-  --surface-1: #131312;
-  --surface-2: #191917;
-  --surface-3: #201f1c;
-  --surface-inset: #0a0a0b;
-  --surface-hover: #26231f;
-  --surface-inverse: #f2eee6;
-  --on-inverse: #141210;
+  /* Surfaces. A cool near-black frame. The values are composites rather than
+     ramp steps because the console needs a neutral axis of its own - a slate
+     scale beside a violet accent reads as two palettes. Each step is at least
+     1.05:1 from the one it sits on, which is what makes a card a surface rather
+     than a border floating on the canvas. */
+  --bg-canvas: #0a0a0d;
+  --bg-base: #0c0c0f;
+  --surface-1: #121217;
+  --surface-2: #18181d;
+  --surface-3: #1f1f26;
+  --surface-inset: #08080b;
+  --surface-hover: #1c1c22;
+  --surface-inverse: #f4f4f6;
+  --on-inverse: #0a0a0d;
 
   /* Borders. Three deliberate steps: a hairline that is visible on the canvas,
      a control edge, and a boundary a reader can find without looking. */
-  --border-subtle: #2a2825;
-  --border: #3a3732;
-  --border-strong: #4d4841;
+  --border-subtle: #22222a;
+  --border: #2d2d36;
+  --border-strong: #3d3d49;
 
-  --text-primary: #f2eee6;
-  --text-secondary: #b8b1a5;
-  --text-tertiary: #8f887c;
-  --text-inverse: #141210;
+  --text-primary: #f4f4f6;
+  --text-secondary: #a6a6b0;
+  --text-tertiary: #8a8a94;
+  --text-inverse: #0a0a0d;
 
-  /* Signal copper. It is the one chromatic accent: primary action, current
-     selection, focus and the recording mark. Status still owns green, amber,
-     red and cyan, so the accent never has to mean "good" or "bad". */
-  --accent: #ff9b73;
-  --accent-solid: #c24a22;
-  --accent-hover: #d65a2e;
-  --accent-soft: #2a1710;
-  --accent-border: #5e2d1c;
-  --accent-strong: #ffc7ad;
-  --on-accent: #fff8f3;
+  /* Violet. It is the one chromatic accent: primary action, current selection
+     and focus. Status still owns green, amber, red and cyan, so the accent
+     never has to mean "good" or "bad", and it stays clear of the amber warning
+     ramp that a warm accent would sit next to. */
+  --accent: #8f80ff;
+  --accent-solid: #6657f0;
+  --accent-hover: #7a6cf8;
+  --accent-soft: #201e37;
+  --accent-border: #3c3573;
+  --accent-strong: #c4bbff;
+  --on-accent: #ffffff;
+
+  /* Live. The realtime connection and anything that is streaming right now.
+     It is not a status: a connected socket is not "healthy", it is "here". */
+  --live: #2dd4bf;
+  --live-soft: #0f2a2a;
 
   --success: var(--green-11);
   --success-solid: var(--green-9);
@@ -180,12 +199,28 @@
   --violet-strong: var(--violet-12);
   --on-violet: #ffffff;
 
+  /* Chart series. A series is a category, not a status, so the palette is a
+     separate vocabulary from the ramps above: it leads with the accent so a
+     one-series chart belongs to the same console as the buttons, and the rest
+     are chosen for separation. Light theme re-declares the set, because a
+     stroke that reads on near-black is too pale on paper. */
+  --chart-1: #8b7cff;
+  --chart-2: #2dd4bf;
+  --chart-3: #60a5fa;
+  --chart-4: #fbbf24;
+  --chart-5: #f87171;
+  --chart-6: #c084fc;
+  --chart-7: #4ade80;
+  --chart-8: #94a3b8;
+
   --chart-grid: color-mix(in srgb, var(--border-subtle) 72%, transparent);
   --shadow-xs: 0 1px 2px oklch(0 0 0 / 0.4);
   --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.4);
   --shadow-md: 0 8px 24px oklch(0 0 0 / 0.42);
   --shadow-lg: 0 24px 60px oklch(0 0 0 / 0.54);
-  --scrim: oklch(0.01 0.002 70 / 0.85);
+  /* Nearly opaque: a dialog has to separate from a page that is already
+     near-black, and a translucent scrim over this canvas barely darkens it. */
+  --scrim: oklch(0 0 0 / 0.88);
   color-scheme: dark;
 }
 
@@ -197,34 +232,35 @@
  * through lightness.
  */
 :root[data-theme="light"] {
-  /* A warm paper desk under near-white cards. The canvas is a step darker than
-     the cards so a panel is a surface rather than a border floating on white. */
-  --bg-canvas: #f2eee7;
-  --bg-base: var(--bg-canvas);
-  --surface-1: #fbf8f2;
-  --surface-2: #f2ede4;
-  --surface-3: #e8e1d6;
-  --surface-inset: #e9e3d9;
-  --surface-hover: #e5ddd1;
-  --surface-inverse: #1c1a17;
-  --on-inverse: #f7f3ec;
+  --bg-canvas: #f7f7f8;
+  --bg-base: #f1f1f3;
+  --surface-1: #ffffff;
+  --surface-2: #f3f3f5;
+  --surface-3: #e9e9ee;
+  --surface-inset: #f1f1f4;
+  --surface-hover: #ececf0;
+  --surface-inverse: #18181b;
+  --on-inverse: #fafafa;
 
-  --border-subtle: #ddd5c9;
-  --border: #ccc2b3;
-  --border-strong: #b2a695;
+  --border-subtle: #e0e0e5;
+  --border: #d0d0d7;
+  --border-strong: #b4b4be;
 
-  --text-primary: #1c1a17;
-  --text-secondary: #544d44;
-  --text-tertiary: #675e52;
-  --text-inverse: #f7f3ec;
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-tertiary: #66666e;
+  --text-inverse: #fafafa;
 
-  --accent: #a83a17;
-  --accent-solid: #a83a17;
-  --accent-hover: #8f2f10;
-  --accent-soft: #f8e7dc;
-  --accent-border: #e6b69f;
-  --accent-strong: #6f2408;
-  --on-accent: #fffaf5;
+  --accent: #5b46e8;
+  --accent-solid: #5b46e8;
+  --accent-hover: #4a35d0;
+  --accent-soft: #f0eefd;
+  --accent-border: #c6bef7;
+  --accent-strong: #3d2bb0;
+  --on-accent: #ffffff;
+
+  --live: #0f766e;
+  --live-soft: #e6f5f3;
 
   --success: color-mix(in oklab, var(--green-11) 82%, var(--green-12));
   --warning: color-mix(in oklab, var(--amber-11) 80%, var(--amber-12));
@@ -232,12 +268,21 @@
   --info: color-mix(in oklab, var(--cyan-11) 82%, var(--cyan-12));
   --violet: color-mix(in oklab, var(--violet-11) 88%, var(--violet-12));
 
+  --chart-1: #6d5cf5;
+  --chart-2: #0d9488;
+  --chart-3: #2563eb;
+  --chart-4: #d97706;
+  --chart-5: #dc2626;
+  --chart-6: #9333ea;
+  --chart-7: #16a34a;
+  --chart-8: #64748b;
+
   --chart-grid: color-mix(in srgb, var(--border-subtle) 78%, transparent);
-  --shadow-xs: 0 1px 2px oklch(0.25 0.02 70 / 0.05);
-  --shadow-sm: 0 1px 2px oklch(0.25 0.02 70 / 0.06), 0 1px 3px oklch(0.25 0.02 70 / 0.04);
-  --shadow-md: 0 6px 20px oklch(0.25 0.02 70 / 0.08);
-  --shadow-lg: 0 20px 48px oklch(0.25 0.02 70 / 0.12);
-  --scrim: oklch(0.20 0.02 70 / 0.42);
+  --shadow-xs: 0 1px 2px oklch(0.25 0.02 270 / 0.05);
+  --shadow-sm: 0 1px 2px oklch(0.25 0.02 270 / 0.06), 0 1px 3px oklch(0.25 0.02 270 / 0.04);
+  --shadow-md: 0 6px 20px oklch(0.25 0.02 270 / 0.08);
+  --shadow-lg: 0 20px 48px oklch(0.25 0.02 270 / 0.12);
+  --scrim: oklch(0.20 0.02 270 / 0.42);
   color-scheme: light;
 }
 
@@ -260,7 +305,7 @@
 :root[data-theme="light"] {
   --chrome-bg: color-mix(in srgb, var(--bg-canvas) 82%, transparent);
   --page-glow: none;
-  --rail-bg: #f7f3ec;
+  --rail-bg: #f1f1f3;
   --rail-shadow: none;
   --edge-highlight: inset 0 1px 0 #ffffff;
 }

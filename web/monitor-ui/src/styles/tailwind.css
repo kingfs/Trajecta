@@ -127,6 +127,22 @@
   --color-primary-foreground: var(--on-accent);
   --color-ring: var(--accent-border);
 
+  /* Live is not a status: it marks the realtime connection and anything that
+     is streaming right now. */
+  --color-live: var(--live);
+  --color-live-soft: var(--live-soft);
+
+  /* Chart series, one name per hue so a chart component can address them by
+     index without carrying a palette of its own. */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+
   --color-success: var(--success);
   --color-success-strong: var(--success-strong);
   --color-success-solid: var(--success-solid);

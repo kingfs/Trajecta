@@ -1,11 +1,11 @@
 /*
  * XIR structure map (质量 → XIR 结构).
  *
- * The map is an instrument panel, not a chart: it follows the console's warm
- * graphite surfaces and signal-copper accent, with one hue per IR section
- * (request copper, response cyan, stream violet) and the status ramps for the
- * plugin overlay. Every colour resolves through tokens.css so both themes
- * work without a second declaration; the only new ramp is blue, imported in
+ * The map is an instrument panel, not a chart: it follows the console's
+ * near-black surfaces and violet accent, with one hue per IR section (request
+ * violet, response cyan, stream amber) and the status ramps for the plugin
+ * overlay. Every colour resolves through tokens.css so both themes work
+ * without a second declaration; the only new ramp is blue, imported in
  * tokens.css for the seventh plugin family.
  *
  * Geometry constants (card size, column/row pitch) live in lib/xirStructure.js
@@ -24,7 +24,9 @@
 .xir-sec-exchange { --sec-color: var(--accent); }
 .xir-sec-request { --sec-color: var(--accent); }
 .xir-sec-response { --sec-color: var(--info); }
-.xir-sec-stream { --sec-color: var(--violet); }
+/* Amber rather than violet: the request branch owns the accent, and two
+   branches in the same hue made the legend unreadable. */
+.xir-sec-stream { --sec-color: var(--warning); }
 
 /* --- Reading strip and layout -------------------------------------------- */
 .xir-stats {
@@ -324,7 +326,7 @@
   filter: saturate(0.45);
 }
 
-/* The exchange root: a warm copper frame. */
+/* The exchange root: an accent frame. */
 .xir-card.xir-root {
   border-color: var(--accent-border);
   background:

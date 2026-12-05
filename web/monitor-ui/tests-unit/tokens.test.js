@@ -107,7 +107,7 @@ for (const [name, tokens] of Object.entries(themes)) {
         ["text-secondary", 4.5],
         // The third level is for de-emphasised labels; it is held to the same
         // bar as body text rather than to the large-text bar, because the
-        // labels that use it are 11px.
+        // labels that use it are 12px.
         ["text-tertiary", 4.5],
       ]) {
         const ratio = contrastRatio(resolve(tokens, text), resolve(tokens, surface));

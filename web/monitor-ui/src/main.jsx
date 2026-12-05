@@ -13,6 +13,7 @@ import { applyTheme, watchSystemTheme } from "./lib/theme";
 // properties, and the theme attribute selectors it uses have to keep beating
 // the `:root` defaults. Everything else is imported by tailwind.css, which
 // demotes it into a `legacy` layer below Tailwind's utilities.
+import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./styles/tailwind.css";
 

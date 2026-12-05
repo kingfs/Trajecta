@@ -15,12 +15,13 @@ import {
 import { formatCount, formatTimelineBucketLabel } from "../../lib/monitor";
 import { useI18n } from "../../lib/i18n";
 
-// Series palette. It has to stay legible on both themes, so the hues are the
-// desaturated cousins of the semantic colours rather than the raw tokens. The
-// signal copper leads so a one-series chart belongs to the same console as the
-// buttons and the active rail entry; the rest are chosen for separation, not
-// for matching a state - a chart series is a category, not a status.
-const COLORS = ["#d9653b", "#5b8cff", "#3ecf8e", "#a78bfa", "#e3a008", "#22a7c4", "#f2555a", "#8f9b93"];
+// Series palette. The eight hues are the `--chart-*` tokens, which each theme
+// declares for itself: a stroke that reads on near-black is too pale on paper,
+// so the light theme re-states the set. The accent leads, so a one-series chart
+// belongs to the same console as the buttons and the active rail entry; the
+// rest are chosen for separation, not for matching a state - a chart series is
+// a category, not a status.
+const COLORS = Array.from({ length: 8 }, (_, index) => `var(--chart-${index + 1})`);
 
 export function MultiLineChart({
   items = [],

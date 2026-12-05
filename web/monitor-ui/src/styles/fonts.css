@@ -1,0 +1,31 @@
+/*
+ * The two UI typefaces, self-hosted.
+ *
+ * The console is a local-first tool that has to look the same on a machine
+ * with no network, so the fonts are bundled rather than fetched from a CDN.
+ * They come from the `@fontsource-variable/*` packages, and only the Latin
+ * subset is declared: the interface ships in zh-CN and English, CJK falls
+ * through to the system faces named in `--font-sans`, and the few symbols
+ * outside the Latin range (⌘, →) already did.
+ *
+ * The files are referenced through the package rather than copied into the
+ * repository, so the licence (SIL OFL 1.1, shipped inside each package) and the
+ * provenance stay with the dependency. Vite hashes them into `assets/` at
+ * build time, and the Monitor CSP already allows `font-src 'self'`.
+ */
+
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("../../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+}
