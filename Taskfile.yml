@@ -38,12 +38,20 @@ tasks:
       - bun install --frozen-lockfile
       - bun run typecheck
 
+  ui:lint:
+    desc: Lint and format-check the TypeScript modules of the Monitor UI
+    dir: web/monitor-ui
+    cmds:
+      - bun install --frozen-lockfile
+      - bun run lint
+
   ui:test:
-    desc: Run type-check, unit and browser smoke tests for the Monitor UI
+    desc: Run type-check, lint, unit and browser smoke tests for the Monitor UI
     dir: web/monitor-ui
     cmds:
       - bun install --frozen-lockfile
       - bun run typecheck
+      - bun run lint
       - bun run test:unit
       - bun run test:ui
 

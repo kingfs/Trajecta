@@ -1,0 +1,37 @@
+import { cva, type VariantProps } from "class-variance-authority";
+import type React from "react";
+import { cn } from "@/lib/utils";
+
+/*
+ * The small label chip: a state, a count, a category. It replaces the `.tag`
+ * family and the hand-written `InlineTag` in components/common/Badges.jsx.
+ *
+ * The tinted variants follow the recipe tokens.css documents: the tint is the
+ * hue's `-soft` step and the label is its `-strong` step, which is the pair the
+ * token tests assert at 4.5:1 in both themes. Using the hue itself as the label
+ * (what the legacy tags do) is a little lighter and fails AA on the light
+ * theme's warning tint.
+ */
+const badgeVariants = cva(
+  "inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 font-sans text-xs font-medium leading-none",
+  {
+    variants: {
+      variant: {
+        default: "h-5 border-border bg-secondary text-muted-foreground",
+        outline: "h-5 border-border bg-transparent text-foreground",
+        brand: "h-5 border-transparent bg-brand-soft text-brand-strong",
+        success: "h-5 border-transparent bg-success-soft text-success-strong",
+        warning: "h-5 border-transparent bg-warning-soft text-warning-strong",
+        danger: "h-5 border-transparent bg-danger-soft text-danger-strong",
+        info: "h-5 border-transparent bg-info-soft text-info-strong",
+      },
+    },
+    defaultVariants: { variant: "default" },
+  },
+);
+
+export function Badge({ className, variant, ...props }: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+  return <span data-slot="badge" className={cn(badgeVariants({ variant }), className)} {...props} />;
+}
+
+export { badgeVariants };

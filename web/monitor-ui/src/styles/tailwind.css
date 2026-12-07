@@ -85,6 +85,46 @@
   }
 }
 
+/*
+ * Enter and exit for the floating primitives (dialog, sheet, popover, menu,
+ * tooltip). Radix publishes `data-state`, and its Presence keeps a closing
+ * element mounted until the animation on it ends, so a CSS keyframe gets a real
+ * exit transition without a JavaScript animation library holding the element
+ * open. The transform in the keyframes composes with the `translate` property
+ * Tailwind uses to centre a dialog, so the card stays centred while it scales.
+ * `motion-reduce:animate-none` on the primitives is the same opt-out the legacy
+ * sheets apply through a media query.
+ */
+@theme {
+  --animate-trajecta-overlay-in: trajecta-overlay-in 160ms var(--ease-out-soft);
+  --animate-trajecta-overlay-out: trajecta-overlay-out 120ms var(--ease-out-soft);
+  --animate-trajecta-content-in: trajecta-content-in 200ms var(--ease-out-soft);
+  --animate-trajecta-content-out: trajecta-content-out 120ms var(--ease-out-soft);
+
+  @keyframes trajecta-overlay-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes trajecta-overlay-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes trajecta-content-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.985);
+    }
+  }
+  @keyframes trajecta-content-out {
+    to {
+      opacity: 0;
+      transform: translateY(4px) scale(0.99);
+    }
+  }
+}
+
 @theme inline {
   /* --- Surfaces ------------------------------------------------------- */
   --color-background: var(--bg-canvas);

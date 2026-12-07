@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { cn } from "../../lib/utils";
 
 /*
@@ -27,5 +27,6 @@ export function Input({ className, type = "text", ...props }: React.ComponentPro
 }
 
 export function Label({ className, ...props }: React.ComponentProps<"label">) {
+  // biome-ignore lint/a11y/noLabelWithoutControl: a primitive, not a call site; the caller supplies htmlFor or nests the control
   return <label className={cn("font-sans text-xs font-medium text-muted-foreground", className)} {...props} />;
 }

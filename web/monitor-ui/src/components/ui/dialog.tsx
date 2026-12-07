@@ -1,9 +1,9 @@
-import React from "react";
-import { Button } from "./button";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { cn } from "../../lib/utils";
+import type React from "react";
 import { useI18n } from "../../lib/i18n";
+import { cn } from "../../lib/utils";
+import { Button } from "./button";
 
 /*
  * Replaces the hand-rolled `.nav-modal-backdrop` + `role="dialog"` markup that
@@ -39,10 +39,7 @@ export function DialogContent({ className, children, showClose = false, closeLab
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="nav-modal-backdrop" />
       <DialogPrimitive.Content
-        className={cn(
-          "nav-modal fixed top-1/2 left-1/2 z-[201] -translate-x-1/2 -translate-y-1/2 outline-none",
-          className,
-        )}
+        className={cn("nav-modal fixed top-1/2 left-1/2 z-[201] -translate-x-1/2 -translate-y-1/2 outline-none", className)}
         {...props}
       >
         {children}
@@ -63,12 +60,7 @@ export function DialogTitle({ className, ...props }: React.ComponentProps<typeof
 }
 
 export function DialogDescription({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Description>) {
-  return (
-    <DialogPrimitive.Description
-      className={cn("m-0 mt-1 font-sans text-sm text-muted-foreground", className)}
-      {...props}
-    />
-  );
+  return <DialogPrimitive.Description className={cn("m-0 mt-1 font-sans text-sm text-muted-foreground", className)} {...props} />;
 }
 
 export function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {

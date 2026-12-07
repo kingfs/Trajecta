@@ -1,5 +1,5 @@
-import React from "react";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
+import type React from "react";
 import { cn } from "../../lib/utils";
 
 /*
@@ -63,12 +63,7 @@ export function SegmentedControl({
   };
 
   return (
-    <RadioGroupPrimitive.Root
-      orientation={orientation}
-      className={cn("view-toggle", className)}
-      onKeyDown={handleKeyDown}
-      {...props}
-    >
+    <RadioGroupPrimitive.Root orientation={orientation} className={cn("view-toggle", className)} onKeyDown={handleKeyDown} {...props}>
       {children}
     </RadioGroupPrimitive.Root>
   );

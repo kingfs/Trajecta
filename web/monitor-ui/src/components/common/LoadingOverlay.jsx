@@ -2,6 +2,7 @@ import React from "react";
 import { useIsFetching } from "@tanstack/react-query";
 import { useDelayedFlag } from "../../hooks/useDelayedFlag";
 import { useI18n } from "../../lib/i18n";
+import { useSkeletonScopeActive } from "../patterns/skeleton-scope";
 
 // A 30-day list, a cold session trajectory or a database-backed audit table can
 // take seconds, and a window or filter change keeps the previous response on
@@ -23,7 +24,13 @@ export function PageLoadingMask() {
   const { t } = useI18n();
   const fetching = useIsFetching({ type: "active", predicate: (query) => query.state.data === undefined }) > 0;
   const visible = useDelayedFlag(fetching, 200);
+  // A region that renders its own skeleton (AsyncBoundary) is already telling
+  // the reader what is loading; a scrim over the grey boxes would say it twice.
+  const skeletonActive = useSkeletonScopeActive();
 
+  if (skeletonActive) {
+    return null;
+  }
   return (
     <div className={`page-loading-mask${visible ? " page-loading-mask-visible" : ""}`} aria-hidden={visible ? "false" : "true"}>
       <div className="page-loading-pill" role="status" aria-live="polite">

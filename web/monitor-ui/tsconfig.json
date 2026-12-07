@@ -21,6 +21,16 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
 
+    /*
+     * `@/` is the import prefix new modules use (the shadcn/ui convention, so a
+     * component copied from the registry works unmodified). Vite resolves the
+     * same alias in vite.config.js. The `.jsx` files keep their relative
+     * imports until they are migrated.
+     */
+    "paths": {
+      "@/*": ["./src/*"]
+    },
+
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
