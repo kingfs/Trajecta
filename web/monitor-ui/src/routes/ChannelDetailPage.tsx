@@ -1,20 +1,12 @@
+import { FlaskConical, Home, Pencil, Radar, ScanSearch, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import {
-  DeleteIcon,
-  DetailMetaPill,
-  DetectIcon,
-  EditIcon,
-  HomeIcon,
-  InlineTag as LegacyInlineTag,
-  ProbeIcon,
-  TestIcon,
-} from "../components/common/Badges";
-import { SingleUsageCharts } from "../components/common/Charts";
-import { Switch } from "../components/common/Controls";
-import { StatCard } from "../components/common/Display";
-import { EmptyState as LegacyEmptyState } from "../components/common/EmptyState";
-import { WindowToggle } from "../components/common/Tabs";
+import { DetailMetaPill, InlineTag, type InlineTagTone } from "@/components/patterns/badges";
+import { SingleUsageCharts } from "@/components/patterns/charts";
+import { StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Switch } from "@/components/patterns/switch-control";
+import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
@@ -366,42 +358,6 @@ type EditProviderDialogProps = {
   onSave: () => void;
 };
 
-/*
- * `components/common/Badges.jsx` and `components/common/EmptyState.jsx` are
- * still the pre-TypeScript sheet components. Without annotations TypeScript
- * infers every destructured prop that has no default as required (`title` on
- * the chip, `icon` on the empty state), which is not the contract the call
- * sites use. These two thin wrappers state the real props and pass them
- * through unchanged, so the rendered markup stays the legacy sheet's.
- */
-type InlineTagProps = {
-  children?: ReactNode;
-  tone?: string;
-  title?: string;
-  className?: string;
-};
-
-function InlineTag({ children, tone, title, className }: InlineTagProps) {
-  return (
-    <LegacyInlineTag tone={tone} title={title} className={className}>
-      {children}
-    </LegacyInlineTag>
-  );
-}
-
-type EmptyStateProps = {
-  title: ReactNode;
-  detail?: string;
-  tone?: "default" | "danger";
-  compact?: boolean;
-};
-
-function EmptyState({ title, detail, tone, compact }: EmptyStateProps) {
-  // `icon` is what picks the tone's glyph, so `undefined` keeps the legacy
-  // behaviour of drawing one for the full-height variant only.
-  return <LegacyEmptyState title={title} detail={detail} tone={tone} compact={compact} icon={undefined} />;
-}
-
 export function ProviderDetailPage() {
   const refresh = useRefresh();
   const { providerID = "", channelID = "" } = useParams();
@@ -735,7 +691,7 @@ export function ProviderDetailPage() {
             <div className="detail-toolbar-actions">
               <Button asChild variant="default" size="icon">
                 <Link to="/channels" title={t("channelDetail.backToProviders")} aria-label={t("channelDetail.backToProviders")}>
-                  <HomeIcon />
+                  <Home size={16} aria-hidden="true" />
                 </Link>
               </Button>
               <Button
@@ -747,7 +703,11 @@ export function ProviderDetailPage() {
                 title={detectAll.isPending ? t("channels.detectingAll") : t("channels.detectAll")}
                 aria-label={t("channels.detectAll")}
               >
-                {detectAll.isPending ? <span className="provider-model-test-spinner" aria-hidden="true" /> : <DetectIcon />}
+                {detectAll.isPending ? (
+                  <span className="provider-model-test-spinner" aria-hidden="true" />
+                ) : (
+                  <ScanSearch size={16} aria-hidden="true" />
+                )}
               </Button>
               <Button
                 variant="default"
@@ -758,7 +718,7 @@ export function ProviderDetailPage() {
                 title={t("channelDetail.probeProvider")}
                 aria-label={t("channelDetail.probeProvider")}
               >
-                <ProbeIcon />
+                <Radar size={16} aria-hidden="true" />
               </Button>
               <DialogTrigger asChild>
                 <Button
@@ -768,7 +728,7 @@ export function ProviderDetailPage() {
                   title={t("channelDetail.editProvider")}
                   aria-label={t("channelDetail.editProvider")}
                 >
-                  <EditIcon />
+                  <Pencil size={16} aria-hidden="true" />
                 </Button>
               </DialogTrigger>
               <Button
@@ -780,7 +740,7 @@ export function ProviderDetailPage() {
                 title={t("providers.deleteTitle")}
                 aria-label={t("providers.deleteTitle")}
               >
-                <DeleteIcon />
+                <Trash2 size={16} aria-hidden="true" />
               </Button>
               <Switch
                 checked={Boolean(provider.enabled)}
@@ -1227,7 +1187,11 @@ function ProviderModelRow({
               title={detecting ? t("channelDetail.detecting") : t("channelDetail.detectInterfaces")}
               aria-label={t("channelDetail.detectInterfaceAria", { model: item.model })}
             >
-              {detecting ? <span className="provider-model-test-spinner" aria-hidden="true" /> : <DetectIcon />}
+              {detecting ? (
+                <span className="provider-model-test-spinner" aria-hidden="true" />
+              ) : (
+                <ScanSearch size={16} aria-hidden="true" />
+              )}
             </Button>
           ) : null}
           {testable ? (
@@ -1240,7 +1204,11 @@ function ProviderModelRow({
               title={testLabel}
               aria-label={t("channelDetail.testModelAria", { model: item.model })}
             >
-              {testing ? <span className="provider-model-test-spinner" aria-hidden="true" /> : <TestIcon />}
+              {testing ? (
+                <span className="provider-model-test-spinner" aria-hidden="true" />
+              ) : (
+                <FlaskConical size={16} aria-hidden="true" />
+              )}
             </Button>
           ) : null}
           {canDelete ? (
@@ -1253,7 +1221,7 @@ function ProviderModelRow({
               title={t("channelDetail.deleteModel")}
               aria-label={t("channelDetail.deleteModelAria", { model: item.model })}
             >
-              <DeleteIcon />
+              <Trash2 size={16} aria-hidden="true" />
             </Button>
           ) : null}
         </div>
@@ -1396,7 +1364,7 @@ function ModelTestResult({ result, disabling, onDisableResponses }: ModelTestRes
     <div className="provider-model-test-result" role="status" aria-live="polite">
       <div className="provider-model-test-head">
         <span className="provider-model-test-title">{t("channelDetail.testResultTitle")}</span>
-        {summaryLabel ? <InlineTag tone={summary.tone}>{summaryLabel}</InlineTag> : null}
+        {summaryLabel ? <InlineTag tone={summary.tone as InlineTagTone}>{summaryLabel}</InlineTag> : null}
         {testLatencyText(t, summary.durationMs) ? (
           <span className="provider-model-test-duration">{testLatencyText(t, summary.durationMs)}</span>
         ) : null}
@@ -1474,7 +1442,7 @@ function InterfaceChipRow({ chips, label = "" }: InterfaceChipRowProps) {
         return (
           // biome-ignore lint/a11y/useSemanticElements: one chip is a span the legacy sheet styles; an <li> would change the box.
           <span key={chip.key} role="listitem">
-            <InlineTag tone={chip.tone}>{t(chip.labelKey)}</InlineTag>
+            <InlineTag tone={chip.tone as InlineTagTone}>{t(chip.labelKey)}</InlineTag>
           </span>
         );
       })}

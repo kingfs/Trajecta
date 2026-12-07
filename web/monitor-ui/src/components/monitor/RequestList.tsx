@@ -1,3 +1,4 @@
+import { Download, Eye, Layers } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { apiPaths } from "../../lib/api";
@@ -18,8 +19,8 @@ import {
   generationTokensPerSecond,
   prefillTokensPerSecond,
 } from "../../lib/monitor";
-import { DownloadIcon, InlineTag, LatencyMetric, MiniToken, StackIcon, ViewIcon } from "../common/Badges";
-import { EmptyState } from "../common/EmptyState";
+import { InlineTag, LatencyMetric, MiniToken } from "../patterns/badges";
+import { EmptyState } from "../patterns/empty-state";
 import { Button } from "../ui/button";
 
 /** i18next's translate function, as the i18n provider hands it out. */
@@ -520,10 +521,10 @@ function TokenMetrics({ item }: { item: TokenCounts }) {
   return (
     <div className="trace-token-stack">
       <div className="token-inline-row">
-        <MiniToken metric={t("metric.inputTokens")} value={item.prompt_tokens} tone="accent" icon="input" />
-        <MiniToken metric={t("metric.outputTokens")} value={item.completion_tokens} tone="green" icon="output" />
-        <MiniToken metric={t("metric.totalTokens")} value={item.total_tokens} tone="default" icon="total" />
-        <MiniToken metric={t("metric.cachedTokens")} value={item.cached_tokens} tone="gold" icon="cached" />
+        <MiniToken metric={t("metric.inputTokens")} value={item.prompt_tokens ?? ""} tone="accent" icon="input" />
+        <MiniToken metric={t("metric.outputTokens")} value={item.completion_tokens ?? ""} tone="green" icon="output" />
+        <MiniToken metric={t("metric.totalTokens")} value={item.total_tokens ?? ""} tone="default" icon="total" />
+        <MiniToken metric={t("metric.cachedTokens")} value={item.cached_tokens ?? ""} tone="gold" icon="cached" />
         <MiniToken
           metric={t("metric.cacheRate")}
           value={formatCacheRate(item.cached_tokens, item.total_tokens)}
@@ -558,7 +559,7 @@ function RowActions({
             title={t("requests.viewSession")}
             aria-label={t("requests.viewSession")}
           >
-            <StackIcon />
+            <Layers size={16} aria-hidden="true" />
           </Link>
         </Button>
       ) : null}
@@ -582,12 +583,12 @@ function RowActions({
           title={t("requests.viewTrace")}
           aria-label={t("requests.viewTrace")}
         >
-          <ViewIcon />
+          <Eye size={16} aria-hidden="true" />
         </Link>
       </Button>
       <Button asChild variant="default" size="icon">
         <a href={apiPaths.traceDownload(itemID)} title={t("requests.downloadTrace")} aria-label={t("requests.downloadTrace")}>
-          <DownloadIcon />
+          <Download size={16} aria-hidden="true" />
         </a>
       </Button>
     </div>

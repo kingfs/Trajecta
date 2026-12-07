@@ -1,4 +1,3 @@
-import React from "react";
 import { useIsFetching } from "@tanstack/react-query";
 import { useDelayedFlag } from "../../hooks/useDelayedFlag";
 import { useI18n } from "../../lib/i18n";

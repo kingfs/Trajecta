@@ -1,14 +1,14 @@
-import { Link2 } from "lucide-react";
+import { Link2, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { DeleteIcon, InlineTag as LegacyInlineTag, PlusIcon } from "../components/common/Badges";
-import { MultiLineChart } from "../components/common/Charts";
-import { Switch } from "../components/common/Controls";
-import { StatCard } from "../components/common/Display";
-import { EmptyState as LegacyEmptyState } from "../components/common/EmptyState";
-import { PageHeader } from "../components/common/PageHeader";
-import { WindowToggle } from "../components/common/Tabs";
+import { InlineTag } from "@/components/patterns/badges";
+import { MultiLineChart } from "@/components/patterns/charts";
+import { StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { PageHeader } from "@/components/patterns/page-header";
+import { Switch } from "@/components/patterns/switch-control";
+import { WindowToggle } from "@/components/patterns/window-toggle";
 import { ChannelRoutingPanels } from "../components/monitor/ChannelRoutingPanels";
 import { PluginDetailDrawer } from "../components/monitor/PluginDetailDrawer";
 import { Button } from "../components/ui/button";
@@ -24,46 +24,6 @@ import { useI18n } from "../lib/i18n";
 import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow, setOrDeleteParam } from "../lib/monitor";
 import { useWriteMutation } from "../lib/mutations";
 import { localizedName, planDisplayName, planKeyPlaceholder, pluginDrawerFacts, projectPlan } from "../lib/plugins";
-
-/*
- * components/common/Badges.jsx and EmptyState.jsx are still JavaScript, and
- * TypeScript infers a destructured parameter without a default as a required
- * prop even though the component treats it as optional (`title` on InlineTag,
- * `icon` on EmptyState). These two wrappers restore the optionality, so every
- * call site below reads exactly as it did and the rendered markup is unchanged:
- * a prop passed as `undefined` emits no attribute, which is what the omitted
- * prop did.
- */
-
-type TagTone = "default" | "accent" | "green" | "gold" | "danger";
-
-type TagProps = {
-  children?: ReactNode;
-  tone?: TagTone;
-  title?: string;
-  className?: string;
-};
-
-function InlineTag({ children, tone = "default", title, className = "" }: TagProps) {
-  return (
-    <LegacyInlineTag tone={tone} title={title} className={className}>
-      {children}
-    </LegacyInlineTag>
-  );
-}
-
-type StateProps = {
-  title: ReactNode;
-  /** The legacy component renders this into a text div, so every caller passes a string. */
-  detail?: string;
-  tone?: "default" | "danger";
-  compact?: boolean;
-  icon?: ReactNode;
-};
-
-function EmptyState({ title, detail = "", tone = "default", compact = false, icon }: StateProps) {
-  return <LegacyEmptyState title={title} detail={detail} tone={tone} compact={compact} icon={icon} />;
-}
 
 /* ------------------------------------------------------------------ types */
 
@@ -440,7 +400,7 @@ export function ProvidersPage() {
             </div>
             <div className="panel-head-actions">
               <Button variant="primary" className="icon-text-button" type="button" onClick={() => setFormOpen(true)}>
-                <PlusIcon />
+                <Plus size={16} aria-hidden="true" />
                 <span>{t("providers.new")}</span>
               </Button>
             </div>
@@ -1220,7 +1180,7 @@ function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
             title={t("providers.deleteTitle")}
             aria-label={t("providers.deleteConfirm", { name: item.name || item.id })}
           >
-            <DeleteIcon />
+            <Trash2 size={16} aria-hidden="true" />
           </Button>
           <Button
             variant="ghost"

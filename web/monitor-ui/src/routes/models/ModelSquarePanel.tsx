@@ -1,8 +1,8 @@
 import { ArrowUpRight, ExternalLink } from "lucide-react";
 import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Pager } from "@/components/common/Pager";
 import { InlineTag } from "@/components/patterns/badges";
+import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { CollapsibleCard, StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";

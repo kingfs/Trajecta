@@ -1,8 +1,8 @@
 import { Info, LoaderCircle, Lock, LogOut, type LucideIcon, Monitor, Moon, Radio, Search, Sun, WifiOff, X } from "lucide-react";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { GitHubMark } from "@/components/common/GitHubMark";
 import { NavIcon } from "@/components/NavIcon";
+import { GitHubMark } from "@/components/patterns/github-mark";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";

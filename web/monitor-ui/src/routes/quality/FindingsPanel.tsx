@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Pager } from "@/components/common/Pager";
 import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
+import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

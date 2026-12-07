@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Pager } from "@/components/common/Pager";
 import { InlineTag } from "@/components/patterns/badges";
+import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";

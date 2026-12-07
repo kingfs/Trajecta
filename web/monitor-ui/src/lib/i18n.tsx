@@ -1,28 +1,47 @@
-import React, { createContext, useContext, useEffect, useMemo } from "react";
-import i18next from "i18next";
-import { initReactI18next, useTranslation } from "react-i18next";
+import i18next, { type InitOptions, type TFunction } from "i18next";
 import resourcesToBackend from "i18next-resources-to-backend";
+import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
+import { initReactI18next, useTranslation } from "react-i18next";
 import {
+  baseOptions,
+  currentLanguage,
   DEFAULT_LANGUAGE,
   FALLBACK_LANGUAGE,
   LANGUAGE_KEY,
-  baseOptions,
-  currentLanguage,
   languageOptions,
   loadMessages,
   normalizeLanguage,
   supportedLanguages,
 } from "./i18nOptions";
 
-export { LANGUAGE_KEY, currentLanguage, languageOptions, normalizeLanguage, supportedLanguages };
+export { currentLanguage, LANGUAGE_KEY, languageOptions, normalizeLanguage, supportedLanguages };
 
-let bootstrap;
+/** The values a message may interpolate; i18next reads them as a flat object. */
+export type TranslationValues = Record<string, unknown>;
+
+/** One key in one language. The signature every call site already uses. */
+export type Translate = (key: string, values?: TranslationValues) => string;
+
+/**
+ * The context value.
+ *
+ * `setLanguage` returns `void | Promise<void>` rather than `Promise<void>`
+ * because the stand-in returned without a provider resolves nothing; a caller
+ * that wants to wait can still `await` it.
+ */
+export type I18nContextValue = {
+  language: string;
+  setLanguage: (nextLanguage: string) => void | Promise<void>;
+  t: Translate;
+};
+
+let bootstrap: Promise<TFunction> | undefined;
 
 /**
  * Resolves once the active language is usable. Callers must await it before
  * rendering, because until then `t()` returns keys.
  */
-export function bootstrapI18n() {
+export function bootstrapI18n(): Promise<TFunction> {
   if (!bootstrap) {
     bootstrap = (async () => {
       i18next.use(resourcesToBackend(loadMessages)).use(initReactI18next);
@@ -38,7 +57,13 @@ export function bootstrapI18n() {
       // No `resources` here on purpose: passing them makes i18next treat every
       // language as already bundled and never consult the backend, which is
       // exactly what switching language at runtime needs it to do.
-      return i18next.init({ ...baseOptions(), lng: usable ? language : FALLBACK_LANGUAGE });
+      // `baseOptions()` is written as a plain object literal in a JS-shaped
+      // module, so its literals widened (`fallbackLng: boolean` rather than
+      // `false`, `load: string` rather than the union). i18next declares the
+      // narrow types; the runtime options object is still exactly what
+      // `baseOptions()` returns, and this assertion is that one boundary.
+      const options = { ...baseOptions(), lng: usable ? language : FALLBACK_LANGUAGE } as unknown as InitOptions;
+      return i18next.init(options);
     })();
   }
   return bootstrap;
@@ -49,16 +74,16 @@ export function bootstrapI18n() {
  * Returns the key itself when i18next has not been initialised yet, which is
  * what i18next would do anyway.
  */
-export function translate(language, key, values = {}) {
+export function translate(language: string, key: string, values: TranslationValues = {}): string {
   if (!i18next.isInitialized) {
     return key;
   }
   return i18next.getFixedT(normalizeLanguage(language))(key, values);
 }
 
-const I18nContext = createContext(null);
+const I18nContext = createContext<I18nContextValue | null>(null);
 
-export function I18nProvider({ children }) {
+export function I18nProvider({ children }: { children: ReactNode }) {
   const { i18n, t } = useTranslation();
   const language = normalizeLanguage(i18n.resolvedLanguage || i18n.language);
 
@@ -66,8 +91,8 @@ export function I18nProvider({ children }) {
     document.documentElement.lang = language === "en" ? "en" : "zh-CN";
   }, [language]);
 
-  const value = useMemo(() => {
-    const setLanguage = async (nextLanguage) => {
+  const value = useMemo<I18nContextValue>(() => {
+    const setLanguage = async (nextLanguage: string) => {
       const normalized = normalizeLanguage(nextLanguage);
       window.localStorage.setItem(LANGUAGE_KEY, normalized);
       // Load first, switch second: `changeLanguage` on its own renders one frame
@@ -88,16 +113,11 @@ export function I18nProvider({ children }) {
 /**
  * The active language, a setter for it, and `t`.
  *
- * @returns {{
- *   language: string,
- *   setLanguage: (next: string) => void | Promise<void>,
- *   t: (key: string, values?: Record<string, unknown>) => string,
- * }} the context value, or a stand-in that translates with the default
- *   language when there is no provider. The return type is written out because
- *   the stand-in's `setLanguage` takes no argument, and a TypeScript caller
- *   reading the union cannot pass one.
+ * Returns the context value, or a stand-in that translates with the default
+ * language when there is no provider. `I18nContextValue` writes the shape down
+ * once, so a caller does not have to read the union of the two.
  */
-export function useI18n() {
+export function useI18n(): I18nContextValue {
   const value = useContext(I18nContext);
   if (!value) {
     return {

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n";
-import { EmptyState } from "../common/EmptyState";
+import { EmptyState } from "../patterns/empty-state";
 
 /** One `{ label, count }` row of a distribution (`countItemSchema` on the wire). */
 export type BreakdownItem = {

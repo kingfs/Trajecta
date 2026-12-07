@@ -16,7 +16,7 @@ import {
   turnScale,
   windowAggregate,
 } from "../../lib/sessionSteps";
-import { InlineTag } from "../common/Badges";
+import { InlineTag } from "../patterns/badges";
 import { SegmentedControl, SegmentedControlItem } from "../ui/segmented-control";
 import type {
   SessionStep,

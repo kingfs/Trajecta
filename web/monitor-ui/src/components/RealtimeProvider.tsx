@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useRef } from "react";
 import {
   RealtimeStatus,
   realtimeSocketURL,
@@ -40,18 +40,18 @@ const RECONNECT_MAX_MS = 300_000;
 
 // `children` has no default: a default of `null` infers the prop as `null`,
 // which makes every TypeScript caller that renders a child a type error.
-export function RealtimeProvider({ children }) {
+export function RealtimeProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const socketRef = useRef(null);
+  const socketRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
     let disposed = false;
-    let socket = null;
+    let socket: WebSocket | null = null;
     let reconnectTimer = 0;
     let flushTimer = 0;
     let sendTimer = 0;
     let retryDelay = RECONNECT_MIN_MS;
-    const pending = new Set();
+    const pending = new Set<string>();
 
     const flush = () => {
       flushTimer = 0;
@@ -64,7 +64,7 @@ export function RealtimeProvider({ children }) {
       }
     };
 
-    const signal = (topic) => {
+    const signal = (topic: string) => {
       pending.add(topic);
       if (flushTimer) {
         return;
@@ -126,9 +126,7 @@ export function RealtimeProvider({ children }) {
         // the one failure a reader cannot see: say it once, with the delay the
         // retry will use, and let the sidebar indicator carry the state from
         // there.
-        console.warn(
-          `[realtime] the console socket closed; retrying /api/events/ws in ${retryDelay}ms (cap 300000ms)`,
-        );
+        console.warn(`[realtime] the console socket closed; retrying /api/events/ws in ${retryDelay}ms (cap 300000ms)`);
         reconnectTimer = window.setTimeout(connect, retryDelay);
         retryDelay = Math.min(retryDelay * 2, RECONNECT_MAX_MS);
       };

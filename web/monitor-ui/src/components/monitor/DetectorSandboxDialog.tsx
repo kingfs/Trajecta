@@ -3,8 +3,8 @@ import { apiPaths, postJSON } from "../../lib/api";
 import { sandboxFindingRows, sandboxStandInState } from "../../lib/detectorStats";
 import { useI18n } from "../../lib/i18n";
 import { useWriteMutation } from "../../lib/mutations";
-import { InlineTag } from "../common/Badges";
-import { EmptyState } from "../common/EmptyState";
+import { InlineTag } from "../patterns/badges";
+import { EmptyState } from "../patterns/empty-state";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 

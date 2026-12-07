@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { buildPathDocument, childJSONPath, describeJSONValue, joinJSONPath, parseNodePayload, previewJSONValue } from "../../lib/jsonTree";
-import { InlineTag } from "../common/Badges";
+import { InlineTag } from "../patterns/badges";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 
@@ -235,9 +235,8 @@ function NodeLabel({ node, value }: NodeLabelProps) {
   const role = node.role ? ` · ${node.role}` : "";
   return (
     <span className="json-node-tags">
-      {/* `common/Badges.jsx` has no default for `title`, so an untyped call site
-          leaves it out and the chip renders without the attribute; passing it
-          explicitly says the same thing to the type checker. */}
+      {/* `patterns/badges` has no default for `title`; passing it explicitly
+          keeps the chip rendering without the attribute. */}
       <InlineTag tone={labelTone(label)} title={undefined}>
         {label}
         {role}

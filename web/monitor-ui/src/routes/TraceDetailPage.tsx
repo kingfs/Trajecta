@@ -1,11 +1,11 @@
-import type React from "react";
+import { Download, Home, Layers } from "lucide-react";
 import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { DetailMetaPill, DownloadIcon, HomeIcon, InlineTag as LegacyInlineTag, StackIcon, TokenBadge } from "../components/common/Badges";
-import { CodeBlock, CollapsibleCard, MessageContent, StatCard } from "../components/common/Display";
-import { EmptyState as LegacyEmptyState } from "../components/common/EmptyState";
-import { TabStrip, Tabs, TabsContent } from "../components/common/Tabs";
+import { DetailMetaPill, InlineTag, TokenBadge } from "@/components/patterns/badges";
+import { CodeBlock, CollapsibleCard, MessageContent, StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { TabStrip, Tabs, TabsContent } from "@/components/patterns/tabbed-page";
 import type { CredentialMaskItem } from "../components/monitor/CredentialMasks";
 import { CredentialMaskSection } from "../components/monitor/CredentialMasks";
 import type { ProtocolTreeNode } from "../components/monitor/ProtocolTree";
@@ -306,31 +306,8 @@ type TraceActionResponse = {
   job?: { id?: string; status?: string };
 };
 
-/*
- * components/common/Badges.jsx and EmptyState.jsx are still JavaScript, and
- * their inferred props make a destructured member without a default required
- * (`title` on the chip, `icon` on the empty state) although both are optional
- * at runtime. These typed views state the contract the call sites use, so the
- * markup stays the legacy markup until those modules are migrated.
- */
-type InlineTagProps = {
-  children?: React.ReactNode;
-  tone?: "default" | "green" | "danger" | "gold" | "accent" | "blue";
-  title?: string;
-  className?: string;
-};
-
-type InlineTagComponent = React.ComponentType<InlineTagProps>;
-
-type EmptyStateComponent = React.ComponentType<{
-  title: React.ReactNode;
-  detail?: React.ReactNode;
-  tone?: "default" | "danger";
-  compact?: boolean;
-}>;
-
-const InlineTag: InlineTagComponent = LegacyInlineTag as unknown as InlineTagComponent;
-const EmptyState: EmptyStateComponent = LegacyEmptyState as unknown as EmptyStateComponent;
+/** The chip primitive this page hands to its own panels. */
+type InlineTagComponent = typeof InlineTag;
 
 /** The display primitives this page hands to its own panels. */
 type CodeBlockComponent = typeof CodeBlock;
@@ -690,7 +667,7 @@ export function TraceDetailPage() {
                 title={fromSessionID ? t("traceDetail.backToSession") : t("traceDetail.backToList")}
                 aria-label={fromSessionID ? t("traceDetail.backToSession") : t("traceDetail.backToList")}
               >
-                <HomeIcon />
+                <Home size={16} aria-hidden="true" />
               </Link>
             </Button>
             {session?.session_id ? (
@@ -700,7 +677,7 @@ export function TraceDetailPage() {
                   title={t("requests.viewSession")}
                   aria-label={t("requests.viewSession")}
                 >
-                  <StackIcon />
+                  <Layers size={16} aria-hidden="true" />
                 </Link>
               </Button>
             ) : null}
@@ -712,7 +689,7 @@ export function TraceDetailPage() {
               title={t("traceDetail.downloadHttp")}
               aria-label={t("requests.downloadTrace")}
             >
-              <DownloadIcon />
+              <Download size={16} aria-hidden="true" />
             </Button>
             {responsesAuditLink ? (
               <Button asChild variant="primary">

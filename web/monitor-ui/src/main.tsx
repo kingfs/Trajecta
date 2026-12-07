@@ -1,14 +1,14 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { NuqsAdapter } from "nuqs/adapters/react-router/v7";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { NuqsAdapter } from "nuqs/adapters/react-router/v7";
 import App from "./App";
 import { Toaster } from "./components/ui/sonner";
 import { AuthProvider } from "./lib/auth";
-import { I18nProvider, bootstrapI18n } from "./lib/i18n";
-import { queryClient } from "./lib/queryClient";
+import { bootstrapI18n, I18nProvider } from "./lib/i18n";
 import { MotionProvider } from "./lib/motion";
+import { queryClient } from "./lib/queryClient";
 import { applyTheme, watchSystemTheme } from "./lib/theme";
 
 // tokens.css stays outside the cascade layers: it only declares custom
@@ -28,7 +28,10 @@ watchSystemTheme();
 // been fetched. bootstrapI18n falls back to English if that fetch fails, so a
 // broken locale degrades to English instead of a blank page.
 bootstrapI18n().finally(() => {
-  ReactDOM.createRoot(document.getElementById("root")).render(
+  // index.html always ships the mount point; the assertion is what lets
+  // `createRoot` keep its non-null parameter without a branch that can never
+  // be taken here.
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
       <QueryClientProvider client={queryClient}>
         <MotionProvider>

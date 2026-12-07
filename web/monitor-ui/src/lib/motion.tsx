@@ -1,5 +1,5 @@
-import React from "react";
 import { LazyMotion, MotionConfig, m } from "motion/react";
+import type { ReactNode } from "react";
 
 /*
  * The one place `motion` is imported.
@@ -28,7 +28,7 @@ import { LazyMotion, MotionConfig, m } from "motion/react";
  */
 const loadFeatures = () => import("./motionFeatures").then((module) => module.default);
 
-export function MotionProvider({ children }) {
+export function MotionProvider({ children }: { children: ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
       <LazyMotion features={loadFeatures} strict>

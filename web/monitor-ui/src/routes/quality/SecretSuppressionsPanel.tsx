@@ -1,8 +1,8 @@
 import { Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Pager } from "@/components/common/Pager";
 import { InlineTag } from "@/components/patterns/badges";
+import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

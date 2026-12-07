@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Pager } from "@/components/common/Pager";
 import { SessionList } from "@/components/monitor/SessionList";
+import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";

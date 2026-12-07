@@ -9,7 +9,7 @@ import {
   groupCredentialMasks,
   sortCredentialMasks,
 } from "../../lib/credentialMasks";
-import { EmptyState } from "../common/EmptyState";
+import { EmptyState } from "../patterns/empty-state";
 import { Card } from "../ui/card";
 
 /*

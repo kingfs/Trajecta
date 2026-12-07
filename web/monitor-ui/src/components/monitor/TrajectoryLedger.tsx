@@ -11,7 +11,7 @@ import {
   turnKey,
   turnRange,
 } from "../../lib/sessionSteps";
-import { InlineTag } from "../common/Badges";
+import { InlineTag } from "../patterns/badges";
 import { Input } from "../ui/input";
 import type {
   SessionStep,

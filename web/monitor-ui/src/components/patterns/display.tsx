@@ -382,7 +382,7 @@ function shouldCollapseContent(value: string, collapsedLines: number): boolean {
  * uses the same classes, so a slow chunk is a moment of unstyled text rather than
  * an empty box.
  */
-const MarkdownBlock = lazy(() => import("../common/MarkdownBlock"));
+const MarkdownBlock = lazy(() => import("./markdown-block"));
 
 type MarkdownContentProps = {
   value: string;

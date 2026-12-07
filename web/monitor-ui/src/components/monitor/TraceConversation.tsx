@@ -15,9 +15,9 @@ import {
   toolOutputOf,
 } from "../../lib/conversation";
 import { useI18n } from "../../lib/i18n";
-import { InlineTag } from "../common/Badges";
-import { MessageContent } from "../common/Display";
-import { EmptyState } from "../common/EmptyState";
+import { InlineTag } from "../patterns/badges";
+import { MessageContent } from "../patterns/display";
+import { EmptyState } from "../patterns/empty-state";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
@@ -221,7 +221,7 @@ function kindTone(kind: string) {
   if (kind === "error" || kind === "refusal") {
     return "danger";
   }
-  return "";
+  return "default";
 }
 
 function stepTitle(step: ConversationStepData) {
@@ -324,7 +324,7 @@ function ConversationResult({ result, open, onToggle, highlight = "", find = "",
       <div className="conversation-result-head">
         <span className="conversation-dim mono">{t("conversation.result")}</span>
         {raw.status ? (
-          <InlineTag title={undefined} tone={failed ? "danger" : ""}>
+          <InlineTag title={undefined} tone={failed ? "danger" : "default"}>
             {String(raw.status)}
           </InlineTag>
         ) : null}

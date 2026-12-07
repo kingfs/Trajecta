@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatDateTime } from "../../lib/monitor";
 import { allDirectoryIDs, buildResourceForest, defaultExpandedIDs } from "../../lib/resourceTree";
-import { InlineTag } from "../common/Badges";
+import { InlineTag } from "../patterns/badges";
 import { Button } from "../ui/button";
 
 /*

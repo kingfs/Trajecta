@@ -1,9 +1,10 @@
+import { Layers } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { SessionListItem } from "../../lib/api/schemas";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime, formatDuration, formatProviderTag, formatTokenCount, projectName } from "../../lib/monitor";
-import { InlineTag, StackIcon } from "../common/Badges";
-import { EmptyState } from "../common/EmptyState";
+import { InlineTag } from "../patterns/badges";
+import { EmptyState } from "../patterns/empty-state";
 import { Button } from "../ui/button";
 
 export type SessionListProps = {
@@ -76,7 +77,7 @@ export function SessionList({ items }: SessionListProps) {
                 title={t("requests.viewSession")}
                 aria-label={t("requests.viewSession")}
               >
-                <StackIcon />
+                <Layers size={16} aria-hidden="true" />
               </Link>
             </Button>
           </div>
