@@ -1,39 +1,40 @@
-import React from "react";
-import { Card } from "../../components/ui/card";
-import { Button } from "../../components/ui/button";
 import { Link } from "react-router-dom";
-import { EmptyState } from "../../components/common/EmptyState";
-import { DetailMetaPill, InlineTag } from "../../components/common/Badges";
-import { useJSON } from "../../hooks/useJSON";
-import { useRefresh } from "../../hooks/useRefresh";
-import { apiPaths, apiURL, postJSON } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { useWriteMutation } from "../../lib/mutations";
-import { formatDateTime } from "../../lib/monitor";
+import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { useJSON } from "@/hooks/useJSON";
+import { useRefresh } from "@/hooks/useRefresh";
+import { apiPaths, apiURL, postJSON } from "@/lib/api";
+import { type AnalysisJobList, type AnalysisList, analysisJobListSchema, analysisListSchema } from "@/lib/api/schemas";
+import { useI18n } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/monitor";
+import { useWriteMutation } from "@/lib/mutations";
 
 export function AnalysisPanel() {
   const refresh = useRefresh();
   const { t } = useI18n();
-  const analysis = useJSON(apiURL(apiPaths.analysis, { limit: "50" }), []);
-  const jobs = useJSON(apiURL(apiPaths.analysisJobs, { limit: "50" }), []);
-  const items = analysis.data?.items || [];
-  const jobItems = jobs.data?.items || [];
+  const analysis = useJSON<AnalysisList>(apiURL(apiPaths.analysis, { limit: "50" }), [], { schema: analysisListSchema });
+  const jobs = useJSON<AnalysisJobList>(apiURL(apiPaths.analysisJobs, { limit: "50" }), [], { schema: analysisJobListSchema });
+  const items = analysis.data?.items ?? [];
+  const jobItems = jobs.data?.items ?? [];
 
   // The two batches share one busy flag because they disable both buttons while
   // either is in flight; each mutation owns its own pending state now.
   const runMissingUsageBatch = useWriteMutation({
     mutationFn: () => postJSON(apiPaths.analysisBatchReanalyze, { mode: "async", missing_usage: true, limit: 1000, repair_usage: true }),
-    success: (response) => t("analysis.queuedJob", { id: response?.job?.id || "-" }),
+    success: (response: { job?: { id?: number | string } } | null) => t("analysis.queuedJob", { id: response?.job?.id || "-" }),
     error: "sessionDetail.requestFailed",
     onSuccess: () => refresh(),
   });
 
   const runAnalysisRepairBatch = useWriteMutation({
-    mutationFn: () => Promise.all([
-      postJSON(apiPaths.analysisBatchReanalyze, { mode: "async", observation: "failed", limit: 1000, reparse: true, scan: true }),
-      postJSON(apiPaths.analysisBatchReanalyze, { mode: "async", observation: "unparsed", limit: 1000, reparse: true, scan: true }),
-    ]),
-    success: (responses) => t("analysis.queuedJobs", { count: responses.length }),
+    mutationFn: () =>
+      Promise.all([
+        postJSON(apiPaths.analysisBatchReanalyze, { mode: "async", observation: "failed", limit: 1000, reparse: true, scan: true }),
+        postJSON(apiPaths.analysisBatchReanalyze, { mode: "async", observation: "unparsed", limit: 1000, reparse: true, scan: true }),
+      ]),
+    success: (responses: unknown[]) => t("analysis.queuedJobs", { count: responses.length }),
     error: "sessionDetail.requestFailed",
     onSuccess: () => refresh(),
   });
@@ -47,7 +48,7 @@ export function AnalysisPanel() {
             <h2>{t("analysis.jobQueue")}</h2>
             <p className="trace-subline">{t("analysis.jobsHint")}</p>
           </div>
-          <div className="panel-head-actions" role="group" aria-label={t("analysis.batchRepair")}>
+          <div className="panel-head-actions" role="toolbar" aria-label={t("analysis.batchRepair")}>
             <InlineTag>{t("analysis.jobs", { count: jobs.data?.total ?? 0 })}</InlineTag>
             <Button variant="primary" type="button" disabled={batchBusy} onClick={() => runAnalysisRepairBatch.mutate()}>
               {batchBusy ? t("analysis.queueing") : t("analysis.refreshProblemData")}
@@ -66,9 +67,13 @@ export function AnalysisPanel() {
                 <div className="finding-card-head">
                   <div>
                     <strong>{job.job_type}</strong>
-                    <span>{job.target_type} / {job.target_id}</span>
+                    <span>
+                      {job.target_type} / {job.target_id}
+                    </span>
                   </div>
-                  <InlineTag tone={job.status === "completed" ? "green" : job.status === "failed" ? "danger" : "gold"}>{job.status}</InlineTag>
+                  <InlineTag tone={job.status === "completed" ? "green" : job.status === "failed" ? "danger" : "gold"}>
+                    {job.status}
+                  </InlineTag>
                 </div>
                 <div className="detail-meta-strip">
                   <DetailMetaPill label={t("analysis.metaJob")} value={job.id} />
@@ -76,7 +81,13 @@ export function AnalysisPanel() {
                   <DetailMetaPill label={t("analysis.metaCreated")} value={formatDateTime(job.created_at)} />
                   <DetailMetaPill label={t("analysis.metaUpdated")} value={formatDateTime(job.updated_at)} />
                 </div>
-                <pre className="code-block">{JSON.stringify({ steps: job.steps || [], request: job.request || {}, result: job.result || {}, error: job.last_error || "" }, null, 2)}</pre>
+                <pre className="code-block">
+                  {JSON.stringify(
+                    { steps: job.steps || [], request: job.request || {}, result: job.result || {}, error: job.last_error || "" },
+                    null,
+                    2,
+                  )}
+                </pre>
               </article>
             ))}
           </div>
@@ -100,7 +111,9 @@ export function AnalysisPanel() {
                 <div className="finding-card-head">
                   <div>
                     <strong>{run.kind}</strong>
-                    <span>{run.analyzer} {run.analyzer_version}</span>
+                    <span>
+                      {run.analyzer} {run.analyzer_version}
+                    </span>
                   </div>
                   <InlineTag tone={run.status === "completed" ? "green" : "gold"}>{run.status}</InlineTag>
                 </div>
@@ -111,8 +124,16 @@ export function AnalysisPanel() {
                   <DetailMetaPill label={t("analysis.metaCreated")} value={formatDateTime(run.created_at)} />
                 </div>
                 <div className="action-group action-group-start">
-                  {run.session_id ? <Button asChild variant="ghost" to={`/sessions/${encodeURIComponent(run.session_id)}`}><Link to={`/sessions/${encodeURIComponent(run.session_id)}`}>{t("analysis.openSession")}</Link></Button> : null}
-                  {run.trace_id ? <Button asChild variant="ghost" to={`/traces/${encodeURIComponent(run.trace_id)}`}><Link to={`/traces/${encodeURIComponent(run.trace_id)}`}>{t("analysis.openTrace")}</Link></Button> : null}
+                  {run.session_id ? (
+                    <Button asChild variant="ghost">
+                      <Link to={`/sessions/${encodeURIComponent(run.session_id)}`}>{t("analysis.openSession")}</Link>
+                    </Button>
+                  ) : null}
+                  {run.trace_id ? (
+                    <Button asChild variant="ghost">
+                      <Link to={`/traces/${encodeURIComponent(run.trace_id)}`}>{t("analysis.openTrace")}</Link>
+                    </Button>
+                  ) : null}
                 </div>
               </article>
             ))}

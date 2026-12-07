@@ -693,6 +693,42 @@ export const analysisRunSchema = z.object({
 });
 export type AnalysisRun = z.infer<typeof analysisRunSchema>;
 
+/** `GET /api/analysis` -> `analysisListResponse`. */
+export const analysisListSchema = z.object({
+  session_id: z.string().optional(),
+  trace_id: z.string().optional(),
+  items: z.array(analysisRunSchema).nullable(),
+  total: z.number(),
+});
+export type AnalysisList = z.infer<typeof analysisListSchema>;
+
+/** `analysisJobView`: one batch job behind the analysis queue. */
+export const analysisJobSchema = z.object({
+  id: z.number(),
+  job_type: z.string(),
+  target_type: z.string(),
+  target_id: z.string(),
+  status: z.string(),
+  // A nil slice marshals as null; the handler appends onto it.
+  steps: z.array(z.string()).nullable(),
+  request: z.unknown(),
+  result: z.unknown(),
+  last_error: z.string().optional(),
+  attempts: z.number(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  started_at: z.string().optional(),
+  finished_at: z.string().optional(),
+});
+export type AnalysisJob = z.infer<typeof analysisJobSchema>;
+
+/** `GET /api/analysis/jobs` -> `analysisJobListResponse`. */
+export const analysisJobListSchema = z.object({
+  items: z.array(analysisJobSchema).nullable(),
+  total: z.number(),
+});
+export type AnalysisJobList = z.infer<typeof analysisJobListSchema>;
+
 /**
  * `GET /api/sessions/{id}` -> `sessionDetailResponse`.
  *

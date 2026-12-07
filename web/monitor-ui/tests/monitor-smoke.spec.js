@@ -2274,6 +2274,7 @@ function tlsCertificatePayload() {
 
 function parsedFindingsPayload() {
   return {
+    id: "parsed",
     total: 1,
     items: [
       {
@@ -2289,6 +2290,7 @@ function parsedFindingsPayload() {
         detector_version: "1",
         confidence: 0.91,
         evidence_excerpt: '{"path":"/etc/shadow"}',
+        created_at: new Date().toISOString(),
       },
     ],
   };
