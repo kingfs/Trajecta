@@ -1,14 +1,74 @@
-import React, { useEffect, useState } from "react";
-import { Card } from "../../components/ui/card";
-import { Input } from "../../components/ui/input";
-import { Button } from "../../components/ui/button";
+import { type FormEvent, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { EmptyState } from "../../components/common/EmptyState";
-import { DetailMetaPill, InlineTag } from "../../components/common/Badges";
-import { CodeBlock } from "../../components/common/Display";
-import { apiPaths, apiURL, requestJSON } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { formatDateTime, setOrDeleteParam } from "../../lib/monitor";
+import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
+import { CodeBlock } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { apiPaths, apiURL, requestJSON } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { formatDateTime, setOrDeleteParam } from "@/lib/monitor";
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+type AuditRecord = {
+  id?: string;
+  method?: string;
+  path?: string;
+  status?: string;
+  response_id?: string;
+  error_text?: string;
+  created_at?: string;
+  conversation_id?: string;
+  client_request_id?: string;
+  body_sha256?: string;
+  body_preview?: string;
+  header_json?: unknown;
+};
+
+type ExecutionEvent = {
+  id?: string;
+  event_type?: string;
+  occurred_at?: string;
+  status?: string;
+  phase?: string;
+  response_id?: string;
+  message?: string;
+  details_json?: unknown;
+};
+
+type Exchange = {
+  id?: string;
+  exchange_kind?: string;
+  exchange_role?: string;
+  sequence_index?: number;
+  model?: string;
+  provider?: string;
+  upstream_id?: string;
+  route_target?: string;
+  endpoint?: string;
+  cassette_path?: string;
+  error_text?: string;
+  status_code?: number;
+  trace_id?: string;
+  started_at?: string;
+};
+
+type ResponsesTrace = {
+  query?: { request_audit_id?: string };
+  request_audit?: AuditRecord;
+  events?: ExecutionEvent[];
+  entry_exchange?: Exchange | null;
+  model_exchanges?: Exchange[];
+  upstream_exchanges?: Exchange[];
+};
+
+type TraceState = {
+  loading: boolean;
+  data: ResponsesTrace | null;
+  error: string;
+};
 
 export function LineagePanel() {
   const { t } = useI18n();
@@ -16,7 +76,7 @@ export function LineagePanel() {
   const responseID = searchParams.get("response_id") || "";
   const requestAuditID = searchParams.get("request_audit_id") || "";
   const [traceForm, setTraceForm] = useState({ responseID, requestAuditID });
-  const [traceState, setTraceState] = useState({ loading: false, data: null, error: "" });
+  const [traceState, setTraceState] = useState<TraceState>({ loading: false, data: null, error: "" });
 
   useEffect(() => {
     setTraceForm({ responseID, requestAuditID });
@@ -38,16 +98,17 @@ export function LineagePanel() {
     }
     setTraceState((current) => ({ ...current, loading: true, error: "" }));
     requestJSON(apiURL(apiPaths.responsesAuditTrace, traceParams), { signal: controller.signal })
-      .then((data) => {
+      .then((data: ResponsesTrace) => {
         if (!cancelled) {
           setTraceState({ loading: false, data, error: "" });
         }
       })
-      .catch((error) => {
-        if (cancelled || error.name === "AbortError") {
+      .catch((error: unknown) => {
+        const err = error as Error;
+        if (cancelled || err.name === "AbortError") {
           return;
         }
-        setTraceState({ loading: false, data: null, error: error.message || t("audit.loadResponsesTraceError") });
+        setTraceState({ loading: false, data: null, error: err.message || t("audit.loadResponsesTraceError") });
       });
     return () => {
       cancelled = true;
@@ -55,7 +116,7 @@ export function LineagePanel() {
     };
   }, [responseID, requestAuditID, t]);
 
-  const applyTraceQuery = (event) => {
+  const applyTraceQuery = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     setOrDeleteParam(next, "response_id", traceForm.responseID.trim());
@@ -71,59 +132,71 @@ export function LineagePanel() {
   };
 
   return (
-    <>
-      <Card as="section" className="responses-audit-panel">
-        <div className="panel-head">
-          <div>
-            <h2>{t("audit.responsesTraceTitle")}</h2>
-          </div>
-          {traceState.data ? (
-            <InlineTag tone={traceState.data.request_audit?.status === "completed" ? "green" : "gold"}>{traceState.data.request_audit?.status || t("lineage.loaded")}</InlineTag>
-          ) : null}
+    <Card as="section" className="responses-audit-panel">
+      <div className="panel-head">
+        <div>
+          <h2>{t("audit.responsesTraceTitle")}</h2>
         </div>
-        <form className="filter-bar responses-audit-query" onSubmit={applyTraceQuery}>
-          <Input
-            className="min-w-[180px]"
-            type="search"
-            placeholder={t("audit.responseId")}
-            value={traceForm.responseID}
-            onChange={(event) => setTraceForm((current) => ({ ...current, responseID: event.target.value }))}
-          />
-          <Input
-            className="min-w-[180px]"
-            type="search"
-            placeholder={t("audit.requestAuditId")}
-            value={traceForm.requestAuditID}
-            onChange={(event) => setTraceForm((current) => ({ ...current, requestAuditID: event.target.value }))}
-          />
-          <Button variant="primary" type="submit" disabled={!traceForm.responseID.trim() && !traceForm.requestAuditID.trim()}>{t("audit.loadTrace")}</Button>
-          <Button variant="ghost" type="button" onClick={resetTraceQuery}>{t("audit.clear")}</Button>
-        </form>
-        {!responseID && !requestAuditID ? <EmptyState title={t("audit.noResponsesTrace")} detail={t("audit.noResponsesTraceDetail")} compact /> : null}
-        {traceState.loading ? <EmptyState title={t("audit.loadingResponsesTrace")} detail={t("audit.loadingResponsesTraceDetail")} compact /> : null}
-        {traceState.error ? <EmptyState title={t("audit.loadResponsesTraceError")} detail={traceState.error} tone="danger" compact /> : null}
-        {traceState.data ? <ResponsesAuditTrace trace={traceState.data} /> : null}
-      </Card>
-    </>
+        {traceState.data ? (
+          <InlineTag tone={traceState.data.request_audit?.status === "completed" ? "green" : "gold"}>
+            {traceState.data.request_audit?.status || t("lineage.loaded")}
+          </InlineTag>
+        ) : null}
+      </div>
+      <form className="filter-bar responses-audit-query" onSubmit={applyTraceQuery}>
+        <Input
+          className="min-w-[180px]"
+          type="search"
+          placeholder={t("audit.responseId")}
+          value={traceForm.responseID}
+          onChange={(event) => setTraceForm((current) => ({ ...current, responseID: event.target.value }))}
+        />
+        <Input
+          className="min-w-[180px]"
+          type="search"
+          placeholder={t("audit.requestAuditId")}
+          value={traceForm.requestAuditID}
+          onChange={(event) => setTraceForm((current) => ({ ...current, requestAuditID: event.target.value }))}
+        />
+        <Button variant="primary" type="submit" disabled={!traceForm.responseID.trim() && !traceForm.requestAuditID.trim()}>
+          {t("audit.loadTrace")}
+        </Button>
+        <Button variant="ghost" type="button" onClick={resetTraceQuery}>
+          {t("audit.clear")}
+        </Button>
+      </form>
+      {!responseID && !requestAuditID ? (
+        <EmptyState title={t("audit.noResponsesTrace")} detail={t("audit.noResponsesTraceDetail")} compact />
+      ) : null}
+      {traceState.loading ? (
+        <EmptyState title={t("audit.loadingResponsesTrace")} detail={t("audit.loadingResponsesTraceDetail")} compact />
+      ) : null}
+      {traceState.error ? <EmptyState title={t("audit.loadResponsesTraceError")} detail={traceState.error} tone="danger" compact /> : null}
+      {traceState.data ? <ResponsesAuditTrace trace={traceState.data} /> : null}
+    </Card>
   );
 }
 
-function ResponsesAuditTrace({ trace }) {
+function ResponsesAuditTrace({ trace }: { trace: ResponsesTrace }) {
   const { t } = useI18n();
   const audit = trace.request_audit || {};
   const events = trace.events || [];
   const entryExchange = trace.entry_exchange || null;
-  const exchanges = trace.model_exchanges?.length ? trace.model_exchanges : (trace.upstream_exchanges || []);
+  const exchanges = trace.model_exchanges?.length ? trace.model_exchanges : trace.upstream_exchanges || [];
   return (
     <div className="responses-audit-trace">
       <div className="finding-card responses-audit-record">
         <div className="finding-card-head">
           <div>
-            <strong>{audit.method || t("lineage.requestFallback")} {audit.path || "/v1/responses"}</strong>
+            <strong>
+              {audit.method || t("lineage.requestFallback")} {audit.path || "/v1/responses"}
+            </strong>
             <span>{audit.id || trace.query?.request_audit_id || "-"}</span>
           </div>
           <div className="trace-tag-group">
-            <InlineTag tone={audit.status === "completed" ? "green" : audit.error_text ? "danger" : "gold"}>{audit.status || t("lineage.unknown")}</InlineTag>
+            <InlineTag tone={audit.status === "completed" ? "green" : audit.error_text ? "danger" : "gold"}>
+              {audit.status || t("lineage.unknown")}
+            </InlineTag>
             {audit.response_id ? <InlineTag tone="accent">{audit.response_id}</InlineTag> : null}
           </div>
         </div>
@@ -160,7 +233,13 @@ function ResponsesAuditTrace({ trace }) {
             {events.map((event) => (
               <article key={event.id} className="timeline-item">
                 <div className="timeline-rail">
-                  <span className={event.status === "failed" || event.status === "rejected" ? "timeline-dot timeline-dot-danger" : "timeline-dot timeline-dot-live"} />
+                  <span
+                    className={
+                      event.status === "failed" || event.status === "rejected"
+                        ? "timeline-dot timeline-dot-danger"
+                        : "timeline-dot timeline-dot-live"
+                    }
+                  />
                 </div>
                 <div className="timeline-card">
                   <div className="timeline-head">
@@ -191,13 +270,17 @@ function ResponsesAuditTrace({ trace }) {
           </div>
           <InlineTag>{exchanges.length}</InlineTag>
         </div>
-        {exchanges.length ? <ResponsesExchangeTable exchanges={exchanges} /> : <EmptyState title={t("lineage.noModelExchanges")} detail={t("lineage.noModelExchangesDetail")} compact />}
+        {exchanges.length ? (
+          <ResponsesExchangeTable exchanges={exchanges} />
+        ) : (
+          <EmptyState title={t("lineage.noModelExchanges")} detail={t("lineage.noModelExchangesDetail")} compact />
+        )}
       </section>
     </div>
   );
 }
 
-function ResponsesEntryExchangeSummary({ exchange }) {
+function ResponsesEntryExchangeSummary({ exchange }: { exchange: Exchange }) {
   const { t } = useI18n();
   return (
     <section className="responses-audit-section">
@@ -205,7 +288,9 @@ function ResponsesEntryExchangeSummary({ exchange }) {
         <div>
           <h2>{t("audit.entryExchange")}</h2>
         </div>
-        <InlineTag tone={exchange.error_text || Number(exchange.status_code || 0) >= 400 ? "danger" : "green"}>{exchange.status_code || (exchange.error_text ? t("lineage.error") : t("lineage.entry"))}</InlineTag>
+        <InlineTag tone={exchange.error_text || Number(exchange.status_code || 0) >= 400 ? "danger" : "green"}>
+          {exchange.status_code || (exchange.error_text ? t("lineage.error") : t("lineage.entry"))}
+        </InlineTag>
       </div>
       <div className="detail-meta-strip responses-entry-exchange-summary">
         <DetailMetaPill label={t("lineage.kind")} value={exchangeLabel(exchange.exchange_kind || "entry", t)} />
@@ -221,7 +306,7 @@ function ResponsesEntryExchangeSummary({ exchange }) {
   );
 }
 
-function ResponsesExchangeTable({ exchanges }) {
+function ResponsesExchangeTable({ exchanges }: { exchanges: Exchange[] }) {
   const { t } = useI18n();
   return (
     <div className="responses-exchange-table">
@@ -235,10 +320,17 @@ function ResponsesExchangeTable({ exchanges }) {
         <span>{t("lineage.started")}</span>
       </div>
       {exchanges.map((exchange) => (
-        <div className="responses-exchange-row" key={exchange.id || exchange.trace_id || `${exchange.exchange_role || "exchange"}-${exchange.sequence_index || 0}`}>
+        <div
+          className="responses-exchange-row"
+          key={exchange.id || exchange.trace_id || `${exchange.exchange_role || "exchange"}-${exchange.sequence_index || 0}`}
+        >
           <span>
-            <span className="responses-exchange-primary">{exchangeLabel(exchange.exchange_role || exchange.exchange_kind || "model", t)}</span>
-            <span className="responses-exchange-subline">{exchangeLabel(exchange.exchange_kind || "model", t)} / {t("lineage.seq")} {formatSequence(exchange.sequence_index)}</span>
+            <span className="responses-exchange-primary">
+              {exchangeLabel(exchange.exchange_role || exchange.exchange_kind || "model", t)}
+            </span>
+            <span className="responses-exchange-subline">
+              {exchangeLabel(exchange.exchange_kind || "model", t)} / {t("lineage.seq")} {formatSequence(exchange.sequence_index)}
+            </span>
           </span>
           <span>
             <span className="responses-exchange-primary">{exchange.model || "-"}</span>
@@ -246,9 +338,17 @@ function ResponsesExchangeTable({ exchanges }) {
           </span>
           <span className="mono">{exchange.endpoint || "-"}</span>
           <span>
-            <InlineTag tone={exchange.error_text || Number(exchange.status_code || 0) >= 400 ? "danger" : "green"}>{exchange.status_code || (exchange.error_text ? t("lineage.error") : "-")}</InlineTag>
+            <InlineTag tone={exchange.error_text || Number(exchange.status_code || 0) >= 400 ? "danger" : "green"}>
+              {exchange.status_code || (exchange.error_text ? t("lineage.error") : "-")}
+            </InlineTag>
           </span>
-          <span className="mono">{exchange.trace_id ? <Link to={`/traces/${encodeURIComponent(exchange.trace_id)}`}>{exchange.trace_id}</Link> : exchange.id || "-"}</span>
+          <span className="mono">
+            {exchange.trace_id ? (
+              <Link to={`/traces/${encodeURIComponent(exchange.trace_id)}`}>{exchange.trace_id}</Link>
+            ) : (
+              exchange.id || "-"
+            )}
+          </span>
           <span className="mono">{exchange.cassette_path || "-"}</span>
           <span>{formatDateTime(exchange.started_at)}</span>
           {exchange.error_text ? <span className="responses-exchange-error">{exchange.error_text}</span> : null}
@@ -258,11 +358,11 @@ function ResponsesExchangeTable({ exchanges }) {
   );
 }
 
-function formatSequence(value) {
+function formatSequence(value: unknown) {
   return Number.isFinite(Number(value)) && Number(value) !== 0 ? String(value) : "0";
 }
 
-function exchangeLabel(value = "", t) {
+function exchangeLabel(value = "", t: Translate) {
   switch (String(value || "").trim()) {
     case "primary_model_call":
       return t("lineage.model");
@@ -282,13 +382,13 @@ function exchangeLabel(value = "", t) {
   }
 }
 
-function formatJSON(value, t) {
+function formatJSON(value: unknown, t: Translate) {
   if (!hasObjectFields(value)) {
     return t("lineage.noJSON");
   }
   return JSON.stringify(value, null, 2);
 }
 
-function hasObjectFields(value) {
+function hasObjectFields(value: unknown) {
   return Boolean(value && typeof value === "object" && Object.keys(value).length);
 }

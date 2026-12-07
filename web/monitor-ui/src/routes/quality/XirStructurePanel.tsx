@@ -1,23 +1,29 @@
-import React, { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { ChevronRight, Lock, X } from "lucide-react";
-import { Card } from "../../components/ui/card";
-import { Button } from "../../components/ui/button";
-import { InlineTag } from "../../components/common/Badges";
-import { EmptyState } from "../../components/common/EmptyState";
-import { StatCard } from "../../components/common/Display";
-import { XirStructureMap } from "../../components/monitor/XirStructureMap";
-import { DetectorPluginSwitch } from "../../components/monitor/DetectorPluginSwitch";
-import { DetectorPluginConflictDialog } from "../../components/monitor/DetectorPluginConflictDialog";
-import { useJSON } from "../../hooks/useJSON";
-import { apiPaths } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { useDetectorPluginToggle } from "../../hooks/useDetectorPluginToggle";
-import { localizedName as pluginName, orderedDetectorLanes } from "../../lib/plugins";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { DetectorPluginConflictDialog } from "@/components/monitor/DetectorPluginConflictDialog";
+import { DetectorPluginSwitch } from "@/components/monitor/DetectorPluginSwitch";
+import { XirStructureMap } from "@/components/monitor/XirStructureMap";
+import { InlineTag } from "@/components/patterns/badges";
+import { StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { useDetectorPluginToggle } from "@/hooks/useDetectorPluginToggle";
+import { useJSON } from "@/hooks/useJSON";
+import { apiPaths } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { orderedDetectorLanes, localizedName as pluginName } from "@/lib/plugins";
 import {
-  buildPointPluginIndex, buildStructureIndex, hookedNodeIds,
-  localizedName, localizedDescription, pluginColor, pluginsForNode, structureStats,
-} from "../../lib/xirStructure";
+  buildPointPluginIndex,
+  buildStructureIndex,
+  localizedDescription,
+  localizedName,
+  pluginColor,
+  pluginsForNode,
+  structureStats,
+} from "@/lib/xirStructure";
+import type { PluginConflict, PluginItem } from "../plugins/types";
 
 /*
  * XirStructurePanel is 质量 → XIR 结构: a static, protocol-neutral picture of
@@ -31,14 +37,23 @@ import {
  * plugin catalog is admin-only, and its absence degrades to a note rather than
  * an error page.
  */
+type XirStructureData = Record<string, unknown>;
+
+type XirPlugin = PluginItem & { points?: unknown[] };
+
+type XirPluginList = {
+  items: XirPlugin[] | null;
+};
+
 export function XirStructurePanel() {
   const { t, language } = useI18n();
-  const structure = useJSON(apiPaths.xirStructure);
-  const pluginsQuery = useJSON(apiPaths.detectorPlugins);
-  const { busyID, conflict, setConflict, enable, requestDisable, onToggle } = useDetectorPluginToggle();
+  const structure = useJSON<XirStructureData>(apiPaths.xirStructure);
+  const pluginsQuery = useJSON<XirPluginList>(apiPaths.detectorPlugins);
+  const { busyID, conflict: hookConflict, setConflict, enable, requestDisable, onToggle } = useDetectorPluginToggle();
+  const conflict = hookConflict as PluginConflict | null;
 
   const index = useMemo(() => buildStructureIndex(structure.data), [structure.data]);
-  const items = pluginsQuery.data?.items || [];
+  const items = pluginsQuery.data?.items ?? [];
   const pluginIndex = useMemo(() => buildPointPluginIndex(items), [items]);
   const stats = useMemo(() => structureStats(index, pluginIndex), [index, pluginIndex]);
   const enabledCount = items.filter((item) => item.enabled).length;
@@ -46,10 +61,12 @@ export function XirStructurePanel() {
   const [focusId, setFocusId] = useState("");
   const [selectedId, setSelectedId] = useState("");
 
-  const focusPlugin = items.find((item) => item.id === focusId) || null;
+  const focusPlugin = items.find((item) => item.id === focusId) ?? null;
   const selectedNode = selectedId ? index.byId.get(selectedId) || null : null;
   const pointInfo = selectedNode?.point
-    ? index.points.find((info) => info.point === selectedNode.point)
+    ? index.points.find(
+        (info: { point?: string; reserved?: boolean; description?: string; description_zh?: string }) => info.point === selectedNode.point,
+      )
     : null;
   const selectedActing = selectedNode ? pluginsForNode(selectedNode, pluginIndex) : [];
 
@@ -86,9 +103,9 @@ export function XirStructurePanel() {
           <XirStructureMap
             index={index}
             pluginIndex={pluginIndex}
-            focusPlugin={focusPlugin}
+            focusPlugin={focusPlugin as never}
             selectedId={selectedId}
-            onSelect={(id) => setSelectedId((prev) => (prev === id ? "" : id))}
+            onSelect={(id: string) => setSelectedId((prev) => (prev === id ? "" : id))}
           />
         </Card>
 
@@ -97,7 +114,13 @@ export function XirStructurePanel() {
             <Card className="xir-detail">
               <div className="xir-detail-head">
                 <p className="eyebrow">{t("xir.nodeDetail")}</p>
-                <Button variant="subtle" size="icon-sm" onClick={() => setSelectedId("")} aria-label={t("common.close")} title={t("common.close")}>
+                <Button
+                  variant="subtle"
+                  size="icon-sm"
+                  onClick={() => setSelectedId("")}
+                  aria-label={t("common.close")}
+                  title={t("common.close")}
+                >
                   <X size={14} aria-hidden="true" />
                 </Button>
               </div>
@@ -108,7 +131,9 @@ export function XirStructurePanel() {
                 <div className="xir-detail-point">
                   <code className="xir-point">{selectedNode.point}</code>
                   {pointInfo?.reserved ? <InlineTag tone="gold">{t("xir.pointReserved")}</InlineTag> : null}
-                  {pointInfo ? <p>{language === "en" ? pointInfo.description : pointInfo.description_zh || pointInfo.description}</p> : null}
+                  {pointInfo ? (
+                    <p>{language === "en" ? pointInfo.description : pointInfo.description_zh || pointInfo.description}</p>
+                  ) : null}
                   {pointInfo?.reserved ? <p className="xir-detail-nopoint">{t("xir.pointReservedNote")}</p> : null}
                 </div>
               ) : (
@@ -143,7 +168,9 @@ export function XirStructurePanel() {
           <Card className="xir-plugin-rail">
             <div className="xir-rail-head">
               <h2>{t("xir.pluginRail")}</h2>
-              {!pluginsUnavailable ? <InlineTag tone="accent">{t("xir.enabledCount", { enabled: enabledCount, total: items.length })}</InlineTag> : null}
+              {!pluginsUnavailable ? (
+                <InlineTag tone="accent">{t("xir.enabledCount", { enabled: enabledCount, total: items.length })}</InlineTag>
+              ) : null}
             </div>
             <p className="xir-rail-hint">{t("xir.pluginRailHint")}</p>
             {pluginsUnavailable ? (
@@ -154,10 +181,11 @@ export function XirStructurePanel() {
                   const focused = focusId === item.id;
                   const color = pluginColor(item.id, ordinal);
                   return (
+                    // biome-ignore lint/a11y/useSemanticElements: the row contains the enable switch, so it cannot be a button element
                     <div
                       key={item.id}
                       className={`xir-plugin ${focused ? "is-focused" : ""} ${item.enabled ? "" : "is-off"}`}
-                      style={{ "--plugin-color": color }}
+                      style={{ ["--plugin-color" as string]: color }}
                       role="button"
                       tabIndex={0}
                       aria-pressed={focused}
@@ -177,15 +205,18 @@ export function XirStructurePanel() {
                         <span className="xir-plugin-meta">
                           {item.contract ? <InlineTag tone="default">{t(`plugins.contract.${item.contract}`)}</InlineTag> : null}
                           {orderedDetectorLanes(item.lanes).map((lane) => (
-                            <InlineTag key={lane} tone={lane === "hot" ? "gold" : "default"}>{t(`plugins.lane.${lane}`)}</InlineTag>
+                            <InlineTag key={lane} tone={lane === "hot" ? "gold" : "default"}>
+                              {t(`plugins.lane.${lane}`)}
+                            </InlineTag>
                           ))}
                           <em>{t("xir.pointCount", { count: (item.points || []).length })}</em>
                         </span>
                       </span>
                       <DetectorPluginSwitch
                         item={item}
+                        label={t("plugins.enableSwitch")}
                         disabled={busyID === item.id || enable.isPending}
-                        onChange={(next) => onToggle(item, next)}
+                        onChange={(next: boolean) => onToggle(item, next)}
                       />
                     </div>
                   );
@@ -214,7 +245,9 @@ export function XirStructurePanel() {
         conflict={conflict}
         busy={conflict ? busyID === conflict.plugin.id : false}
         onCancel={() => setConflict(null)}
-        onConfirm={() => requestDisable(conflict.plugin, true)}
+        onConfirm={() => {
+          if (conflict) void requestDisable(conflict.plugin, true);
+        }}
       />
     </>
   );
