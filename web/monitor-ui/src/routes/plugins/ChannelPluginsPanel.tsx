@@ -1,38 +1,50 @@
-import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { ChevronRight, ExternalLink, KeyRound } from "lucide-react";
-import { Card } from "../../components/ui/card";
-import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import { InlineTag } from "../../components/common/Badges";
-import { EmptyState } from "../../components/common/EmptyState";
-import { Switch } from "../../components/common/Controls";
-import { PluginDetailDrawer } from "../../components/monitor/PluginDetailDrawer";
-import { useJSON } from "../../hooks/useJSON";
-import { apiPaths, patchJSON } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { useWriteMutation } from "../../lib/mutations";
-import { localizedName, localizedDescription, pluginDrawerFacts, filterPlugins } from "../../lib/plugins";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { PluginDetailDrawer } from "@/components/monitor/PluginDetailDrawer";
+import { InlineTag } from "@/components/patterns/badges";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Switch } from "@/components/patterns/switch-control";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useJSON } from "@/hooks/useJSON";
+import { apiPaths, patchJSON } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { useWriteMutation } from "@/lib/mutations";
+import { filterPlugins, localizedDescription, localizedName, pluginDrawerFacts } from "@/lib/plugins";
+import type { PluginConflict, PluginConflictChannel, PluginItem, PluginList } from "./types";
 
 // ChannelPluginsPanel presents what each vendor plugin offers: name,
 // description, docs/key links and the enable switch. Clicking a card opens the
 // detail drawer (interfaces, API bases, plans). Channel-association facts are
 // deliberately absent here; only the disable check queries them, and the
 // server's 409 payload drives that confirmation.
+type PluginApiError = {
+  status?: number;
+  message?: string;
+  payload?: {
+    error?: string;
+    channels?: PluginConflictChannel[];
+    enabled_channel_count?: number;
+    enabled_model_count?: number;
+  };
+};
+
 export function ChannelPluginsPanel() {
   const { t, language } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const plugins = useJSON(apiPaths.plugins, []);
+  const plugins = useJSON<PluginList>(apiPaths.plugins, []);
   const [busyID, setBusyID] = useState("");
   const [detailID, setDetailID] = useState("");
   const [query, setQuery] = useState("");
   // conflict holds the server's 409 payload: the enabled channels that must be
   // acknowledged before the plugin's catalog cards are hidden.
-  const [conflict, setConflict] = useState(null);
+  const [conflict, setConflict] = useState<PluginConflict | null>(null);
 
   const invalidateCatalog = () => {
     queryClient.invalidateQueries({ queryKey: ["GET", apiPaths.plugins] });
@@ -40,12 +52,15 @@ export function ChannelPluginsPanel() {
   };
 
   const enable = useWriteMutation({
-    mutationFn: (item) => patchJSON(apiPaths.plugin(item.id), { enabled: true }),
+    mutationFn: (item: PluginItem) => patchJSON(apiPaths.plugin(item.id), { enabled: true }),
     success: "plugins.enabledToast",
-    invalidate: [["GET", apiPaths.plugins], ["GET", apiPaths.providerCatalog]],
+    invalidate: [
+      ["GET", apiPaths.plugins],
+      ["GET", apiPaths.providerCatalog],
+    ],
   });
 
-  const requestDisable = async (item, force) => {
+  const requestDisable = async (item: PluginItem, force: boolean) => {
     setBusyID(item.id);
     try {
       await patchJSON(apiPaths.plugin(item.id), { enabled: false, force: Boolean(force) });
@@ -53,36 +68,37 @@ export function ChannelPluginsPanel() {
       setConflict(null);
       invalidateCatalog();
     } catch (err) {
-      if (err?.status === 409 && err?.payload?.error === "plugin_in_use") {
+      const error = err as PluginApiError;
+      if (error.status === 409 && error.payload?.error === "plugin_in_use") {
         setConflict({
           plugin: item,
-          channels: Array.isArray(err.payload.channels) ? err.payload.channels : [],
-          enabledChannelCount: err.payload.enabled_channel_count || 0,
-          enabledModelCount: err.payload.enabled_model_count || 0,
+          channels: Array.isArray(error.payload.channels) ? error.payload.channels : [],
+          enabledChannelCount: error.payload.enabled_channel_count || 0,
+          enabledModelCount: error.payload.enabled_model_count || 0,
         });
       } else {
-        toast.error(err?.message || t("common.actionFailed"));
+        toast.error(error.message || t("common.actionFailed"));
       }
     } finally {
       setBusyID("");
     }
   };
 
-  const onToggle = (item, next) => {
+  const onToggle = (item: PluginItem, next: boolean) => {
     if (next) {
       enable.mutate(item);
       return;
     }
     // The server owns the check; the non-force attempt returns the affected
     // channels when any are enabled, and succeeds directly otherwise.
-    requestDisable(item, false);
+    void requestDisable(item, false);
   };
 
-  const items = plugins.data?.items || [];
-  const visibleItems = filterPlugins(items, query);
+  const items = plugins.data?.items ?? [];
+  const visibleItems = filterPlugins(items, query) as PluginItem[];
   // Resolve the open drawer against the freshest data so a toggle made inside
   // it is reflected without closing it.
-  const detailItem = detailID ? (items.find((item) => item.id === detailID) || null) : null;
+  const detailItem = detailID ? (items.find((item) => item.id === detailID) ?? null) : null;
 
   if (plugins.error) {
     return <EmptyState title={t("plugins.loadError")} detail={plugins.error} tone="danger" />;
@@ -134,6 +150,8 @@ export function ChannelPluginsPanel() {
             </div>
             <p className="plugin-card-desc">{localizedDescription(item, language)}</p>
             <div className="plugin-card-foot">
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: the row only keeps a link click from opening the drawer. */}
+              {/* biome-ignore lint/a11y/useKeyWithClickEvents: the links inside are the controls and keep their own keyboard behaviour. */}
               <div className="plugin-links" onClick={(event) => event.stopPropagation()}>
                 {item.docs_url ? (
                   <a href={item.docs_url} target="_blank" rel="noreferrer">
@@ -156,15 +174,20 @@ export function ChannelPluginsPanel() {
           </Card>
         ))}
         {!items.length ? <EmptyState title={t("plugins.none")} detail={t("plugins.noneDetail")} /> : null}
-        {items.length && !visibleItems.length ? <EmptyState title={t("plugins.searchEmpty")} detail={t("plugins.searchEmptyDetail")} /> : null}
+        {items.length && !visibleItems.length ? (
+          <EmptyState title={t("plugins.searchEmpty")} detail={t("plugins.searchEmptyDetail")} />
+        ) : null}
       </div>
 
       <PluginDetailDrawer
         facts={pluginDrawerFacts(detailItem)}
         open={Boolean(detailItem)}
-        onClose={() => { if (conflict) setConflict(null); else setDetailID(""); }}
+        onClose={() => {
+          if (conflict) setConflict(null);
+          else setDetailID("");
+        }}
         enabled={Boolean(detailItem?.enabled)}
-        onToggle={detailItem ? (next) => onToggle(detailItem, next) : undefined}
+        onToggle={detailItem ? (next: boolean) => onToggle(detailItem, next) : undefined}
         toggleDisabled={busyID === detailID || enable.isPending}
       />
 
@@ -193,13 +216,17 @@ export function ChannelPluginsPanel() {
               ))}
             </ul>
             <DialogFooter>
-              <Button variant="ghost" type="button" onClick={() => setConflict(null)}>{t("common.cancel")}</Button>
-              <Button variant="ghost" type="button" onClick={() => navigate("/channels")}>{t("plugins.goChannels")}</Button>
+              <Button variant="ghost" type="button" onClick={() => setConflict(null)}>
+                {t("common.cancel")}
+              </Button>
+              <Button variant="ghost" type="button" onClick={() => navigate("/channels")}>
+                {t("plugins.goChannels")}
+              </Button>
               <Button
                 variant="primary"
                 type="button"
                 disabled={busyID === conflict.plugin.id}
-                onClick={() => requestDisable(conflict.plugin, true)}
+                onClick={() => void requestDisable(conflict.plugin, true)}
               >
                 {t("plugins.disableAnyway")}
               </Button>
