@@ -484,39 +484,10 @@ body {
   }
 }
 
-/* ------------------------------------------------- flat inner surfaces */
-
-/* A card is the page's one elevation step; a bordered table, filter bar or
- * empty state inside it is a second step doing the same job. These inner
- * surfaces keep their layout and lose the card costume, so the reader sees one
- * frame and a set of data regions rather than a box inside a box. */
-[data-slot="card"] .filter-bar,
-[data-slot="card"] .trace-table,
-[data-slot="card"] .session-table,
-[data-slot="card"] .empty-state,
-[data-slot="card"] .empty-state-inline,
-[data-slot="card"] .breakdown-card,
-[data-slot="card"] .system-gauge,
-[data-slot="card"] .system-table {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
 [data-slot="card"] .filter-bar {
   padding: 0 0 var(--space-3);
   margin-bottom: var(--space-3);
   border-bottom: 1px solid var(--border-subtle);
-}
-
-[data-slot="card"] .empty-state-inline {
-  padding: var(--space-4) 0;
-  text-align: left;
-}
-
-[data-slot="card"] .empty-state-inline .empty-state-action {
-  justify-content: flex-start;
 }
 
 [data-slot="card"] .system-gauge {
@@ -1055,35 +1026,6 @@ body {
 
 .conversation-worklog-body .conversation-step:last-child {
   padding-bottom: 0;
-}
-
-/* The routing page keeps the 200-row summary read but paints 50 rows at a
- * time; the pager sits above the list, not inside the summary card. */
-
-/* The pager field is a small numeric input, not another full form control. */
-.pager-jump {
-  display: inline-flex;
-  align-items: center;
-}
-
-.pager-input {
-  width: 48px;
-  height: 26px;
-  padding: 0 4px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-inset);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-label);
-  line-height: 1;
-  text-align: center;
-}
-
-.pager-input:focus {
-  outline: none;
-  border-color: var(--accent-border);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* The provider metric pills carry a missing-usage note; the browser's default

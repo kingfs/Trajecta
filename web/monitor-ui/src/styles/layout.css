@@ -607,16 +607,6 @@ html {
   display: block;
 }
 
-.topbar-meta,
-.panel-head-actions,
-.page-header-actions,
-.pager {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
 /* -------------------------------------------------------------- tabs */
 
 /* --------------------------------------------------- segmented control */
