@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
-import { Button } from "../../components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import { EmptyState } from "../../components/common/EmptyState";
-import { apiPaths, requestJSON } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
+import { useCallback, useEffect, useState } from "react";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { apiPaths, requestJSON } from "@/lib/api";
+import type { About } from "@/lib/api/schemas";
+import { useI18n } from "@/lib/i18n";
 import { SystemFact } from "../system/format";
 
 /*
@@ -26,17 +27,30 @@ import { SystemFact } from "../system/format";
  * comparable", "turned off" and "unreachable" all render here; a thrown error
  * means the Monitor itself did not answer, which is a different sentence.
  */
-export function UpdateCheckDialog({ about, onClose }) {
+type UpdateCheckResult = {
+  status: string;
+  current_version?: string;
+  latest_version?: string;
+  error?: string;
+};
+
+type CheckState = {
+  status: "loading" | "done" | "failed";
+  result: UpdateCheckResult | null;
+  error: string;
+};
+
+export function UpdateCheckDialog({ about, onClose }: { about?: About; onClose: () => void }) {
   const { t } = useI18n();
-  const [state, setState] = useState({ status: "loading", result: null, error: "" });
+  const [state, setState] = useState<CheckState>({ status: "loading", result: null, error: "" });
 
   const check = useCallback(async () => {
     setState({ status: "loading", result: null, error: "" });
     try {
-      const result = await requestJSON(apiPaths.versionLatest);
+      const result = (await requestJSON(apiPaths.versionLatest)) as UpdateCheckResult;
       setState({ status: "done", result, error: "" });
     } catch (error) {
-      setState({ status: "failed", result: null, error: error?.message || String(error) });
+      setState({ status: "failed", result: null, error: error instanceof Error ? error.message : String(error) });
     }
   }, []);
 
@@ -45,9 +59,7 @@ export function UpdateCheckDialog({ about, onClose }) {
   }, [check]);
 
   const result = state.result;
-  const retryable =
-    state.status === "failed" ||
-    (state.status === "done" && result && ["unavailable", "unknown"].includes(result.status));
+  const retryable = state.status === "failed" || (state.status === "done" && result && ["unavailable", "unknown"].includes(result.status));
 
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
@@ -65,9 +77,7 @@ export function UpdateCheckDialog({ about, onClose }) {
         </DialogHeader>
 
         <div className="about-update-body" aria-live="polite">
-          {state.status === "failed" ? (
-            <EmptyState tone="danger" title={t("about.update.monitorFailed")} detail={state.error} />
-          ) : null}
+          {state.status === "failed" ? <EmptyState tone="danger" title={t("about.update.monitorFailed")} detail={state.error} /> : null}
 
           {state.status === "done" && result ? <UpdateStatus result={result} about={about} /> : null}
 
@@ -77,10 +87,7 @@ export function UpdateCheckDialog({ about, onClose }) {
                 label={t("about.update.current")}
                 value={result?.current_version || about?.version || t("about.versionUnknown")}
               />
-              <SystemFact
-                label={t("about.update.latest")}
-                value={result ? result.latest_version || "—" : t("about.update.checking")}
-              />
+              <SystemFact label={t("about.update.latest")} value={result ? result.latest_version || "—" : t("about.update.checking")} />
             </div>
           ) : null}
         </div>
@@ -100,7 +107,7 @@ export function UpdateCheckDialog({ about, onClose }) {
   );
 }
 
-function UpdateStatus({ result, about }) {
+function UpdateStatus({ result, about }: { result: UpdateCheckResult; about?: About }) {
   const { t } = useI18n();
 
   if (result.status === "update_available") {
@@ -143,7 +150,6 @@ function UpdateStatus({ result, about }) {
 
   return (
     <EmptyState
-      tone="warning"
       title={result.status === "disabled" ? t("about.update.disabled") : t("about.update.unavailable")}
       detail={result.status === "disabled" ? t("about.update.disabledDetail") : result.error || ""}
     />
