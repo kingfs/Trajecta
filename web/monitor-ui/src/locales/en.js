@@ -527,6 +527,7 @@ export default {
   "models.squareStatsLabel": "Model square overview",
   "models.squareStatsModels": "Models",
   "models.squareStatsAvailable": "Callable models",
+  "models.squareAvailableRate": "{pct}% callable",
   "models.squareStatsChannels": "Serving channels",
   "models.squareStatsMatched": "Catalogue matched",
   "models.squareStatsMatchedDetail": "Resolved from the Argus catalog",

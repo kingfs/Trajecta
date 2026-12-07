@@ -3,10 +3,12 @@ import { Card } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
 import { Badge } from "../../components/ui/badge";
+import { MetricTile } from "../../components/ui/metric-tile";
+import { FieldLabel, Surface } from "../../components/ui/surface";
 import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, ExternalLink } from "lucide-react";
-import { CollapsibleCard, StatCard } from "../../components/common/Display";
+import { CollapsibleCard } from "../../components/common/Display";
 import { InlineTag } from "../../components/common/Badges";
 import { EmptyState } from "../../components/common/EmptyState";
 import { Pager } from "../../components/common/Pager";
@@ -106,11 +108,40 @@ export function ModelSquarePanel() {
 
   return (
     <>
-      <section className="hero-grid" aria-label={t("models.squareStatsLabel")}>
-        <StatCard label={t("models.squareStatsModels")} value={formatCount(summary.models || 0)} />
-        <StatCard label={t("models.squareStatsAvailable")} value={formatCount(summary.available || 0)} accent={summary.available ? "accent-green" : ""} />
-        <StatCard label={t("models.squareStatsChannels")} value={formatCount(summary.channels || 0)} />
-        <StatCard label={t("models.squareStatsMatched")} value={formatCount(summary.matched || 0)} detail={t("models.squareStatsMatchedDetail")} />
+      {/* Bento, not four equal tiles: the catalogue size is the headline and
+          carries the available/unavailable split, so it takes two columns;
+          the other three readings stay one column each. */}
+      <section className="grid gap-3 lg:grid-cols-4" aria-label={t("models.squareStatsLabel")}>
+        <Surface className="flex flex-col justify-between gap-3 p-4 lg:col-span-2">
+          <FieldLabel>{t("models.squareStatsModels")}</FieldLabel>
+          <div className="flex items-end justify-between gap-3">
+            <strong className="text-2xl leading-none font-semibold tabular-nums">
+              {formatCount(summary.models || 0)}
+            </strong>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {t("models.squareAvailableRate", {
+                pct: summary.models ? Math.round((summary.available / summary.models) * 100) : 0,
+              })}
+            </span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-pill bg-secondary">
+            <div
+              className="h-full rounded-pill bg-success"
+              style={{ width: `${summary.models ? Math.round((summary.available / summary.models) * 100) : 0}%` }}
+            />
+          </div>
+        </Surface>
+        <MetricTile
+          label={t("models.squareStatsAvailable")}
+          value={formatCount(summary.available || 0)}
+          tone={summary.available ? "success" : "default"}
+        />
+        <MetricTile label={t("models.squareStatsChannels")} value={formatCount(summary.channels || 0)} />
+        <MetricTile
+          label={t("models.squareStatsMatched")}
+          value={formatCount(summary.matched || 0)}
+          detail={t("models.squareStatsMatchedDetail")}
+        />
       </section>
 
       <Card as="section">

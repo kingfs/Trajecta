@@ -527,6 +527,7 @@ export default {
   "models.squareStatsLabel": "模型广场概览",
   "models.squareStatsModels": "模型",
   "models.squareStatsAvailable": "可调用模型",
+  "models.squareAvailableRate": "可调用率 {pct}%",
   "models.squareStatsChannels": "可用渠道",
   "models.squareStatsMatched": "已收录元数据",
   "models.squareStatsMatchedDetail": "匹配 Argus 模型库",
