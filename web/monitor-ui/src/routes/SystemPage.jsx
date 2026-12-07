@@ -8,6 +8,7 @@ import { SlowQueryPanel } from "./system/SlowQueryPanel";
 import { ToolsPanel } from "./system/ToolsPanel";
 import { AnalysisQueuePanel } from "./system/AnalysisQueuePanel";
 import { TLSPanel } from "./system/TLSPanel";
+import { SystemHealthStrip } from "./system/SystemHealthStrip";
 import { useI18n } from "../lib/i18n";
 
 // The system page is admin-only and reads three independent snapshots - host and
@@ -28,6 +29,7 @@ export function SystemPage() {
     <TabbedPage
       title={t("system.title")}
       defaultTab="runtime"
+      banner={<SystemHealthStrip />}
       tabs={[
         { id: "runtime", label: t("system.tabHost"), element: <HostPanel /> },
         { id: "server", label: t("system.tabServer"), element: <ServerPanel /> },

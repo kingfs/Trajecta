@@ -17,7 +17,7 @@ import { useI18n } from "../lib/i18n";
  * header and is how a panel exposes its own primary action (a repair button, a
  * create button) without owning the header.
  */
-export function TabbedPage({ title, tabs, defaultTab }) {
+export function TabbedPage({ title, tabs, defaultTab, banner }) {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const fallback = defaultTab || tabs[0]?.id;
@@ -42,6 +42,7 @@ export function TabbedPage({ title, tabs, defaultTab }) {
   return (
     <div className="shell shell-list">
       <PageHeader title={title} actions={active.actions} />
+      {banner}
       {/* Radix owns the tab semantics end to end now, so the trigger and the
           panel it controls are generated from one value and the aria-controls
           pair is real. The active value still comes from `?tab=`. */}
