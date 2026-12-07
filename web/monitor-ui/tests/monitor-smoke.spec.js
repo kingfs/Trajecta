@@ -1723,8 +1723,12 @@ test("access page renders protocol entrypoint examples", async ({ page }) => {
   await page.goto("/connect");
   await expect(page.getByRole("heading", { name: "Access" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Client setup", selected: true })).toBeVisible();
+  // One recipe at a time: the reader picks the shape their client speaks and
+  // gets a single base URL and request to copy.
   await expect(page.getByText("OpenAI-compatible Chat Completions")).toBeVisible();
-  await expect(page.getByText("OpenAI Responses / Codex")).toBeVisible();
+  await expect(page.getByText("/v1/chat/completions").first()).toBeVisible();
+
+  await page.getByRole("radio", { name: "Anthropic Messages" }).click();
   await expect(page.getByText("Anthropic Messages / Claude Code")).toBeVisible();
   await expect(page.getByText("/anthropic/messages").first()).toBeVisible();
 });

@@ -96,7 +96,7 @@ P4 ███░░░░░░░  50%   收尾（文档/测试、入口体积�
 | P3-4 | 质量 `/quality` | 收件箱式 findings：severity 分组、批量分诊、定位预览 | `Panel` + `DataTable`（severity/category/title/trace/detector/操作）+ 行点击 `Sheet` 预览（级别、描述、trace/node/detector、证据路径、打开步骤/协议）；URL 保留 `category`/`severity`/`page` | ✅ |
 | P3-5 | 插件 `/plugins` | 市场式网格：图标、厂商、区域、开关、冲突提示 | `Surface` 网格 + `Sheet` 冲突详情 | ⏳ |
 | P3-6 | 系统 `/system` | 健康仪表盘（状态 + 迷你趋势 + 一个主操作），替代 8 个表单 tab | `TabbedPage` 新增 `banner` 槽；`SystemHealthStrip`：CPU/内存/磁盘/运行时长/两条队列 6 个 `MetricTile`（CPU/内存带 sparkline），按阈值定 tone，顶部一个总体 `Badge`；8 个 tab 保留为细节 | ✅（健康条） |
-| P3-7 | 接入 `/connect`、事件 `/events`、关于 `/about` | 接入向导（选 harness → base_url → 片段 → 验证）；事件收件箱保留 | 向导式分步表单；事件页沿用 + 流式 | ⏳ |
+| P3-7 | 接入 `/connect`、事件 `/events`、关于 `/about` | 接入向导（选 harness → base_url → 片段 → 验证）；事件收件箱保留 | 接入页改为「先选协议形态 → 单条配方 + base URL/请求两个复制按钮」的渐进披露；事件页与关于页沿用（结构已达标） | ✅ |
 
 ---
 
@@ -152,9 +152,9 @@ P4 ███░░░░░░░  50%   收尾（文档/测试、入口体积�
 | P0 | 5 | 0 | 0 |
 | P1 | 6 | 0 | 0 |
 | P2 | 0 | 0 | 4 |
-| P3 | 4 | 0 | 3 |
+| P3 | 5 | 0 | 2 |
 | P4 | 2 | 0 | 2 |
-| **合计** | **17** | **0** | **9** |
+| **合计** | **18** | **0** | **8** |
 
 ---
 
