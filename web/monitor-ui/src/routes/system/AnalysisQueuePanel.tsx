@@ -1,15 +1,15 @@
-import React, { useEffect, useState } from "react";
-import { Card } from "../../components/ui/card";
-import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
-import { Switch } from "../../components/ui/switch";
-import { EmptyState } from "../../components/common/EmptyState";
-import { StatCard } from "../../components/common/Display";
-import { InlineTag } from "../../components/common/Badges";
-import { apiPaths, patchJSON, postJSON, requestJSON } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { formatDateTime, formatRawNumber } from "../../lib/monitor";
-import { useWriteMutation } from "../../lib/mutations";
+import { useEffect, useState } from "react";
+import { InlineTag } from "@/components/patterns/badges";
+import { StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { apiPaths, patchJSON, postJSON, requestJSON } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { formatDateTime, formatRawNumber } from "@/lib/monitor";
+import { useWriteMutation } from "@/lib/mutations";
 
 /**
  * The parse queue: two lanes, one policy.
@@ -25,23 +25,69 @@ import { useWriteMutation } from "../../lib/mutations";
  * reaches the running worker before the response lands, so slowing a sweep down
  * does not need a restart.
  */
+type QueueDepth = {
+  fresh_queued?: number;
+  fresh_running?: number;
+  backfill_queued?: number;
+  backfill_running?: number;
+  running?: number;
+  failed?: number;
+  attributed?: number;
+};
+
+type QueueBackfill = {
+  project_through?: string;
+  completed_at?: string | null;
+};
+
+type QueueView = {
+  runtime_attached?: boolean;
+  parse_batch_size?: number;
+  parse_interval_ms?: number;
+  parse_max_attempts?: number;
+  backfill_enabled?: boolean;
+  backfill_batch_size?: number;
+  backfill_interval_ms?: number;
+  backfill_chunk_size?: number;
+  backfill_low_watermark?: number;
+  backfill_scope?: string;
+  analysis_batch_size?: number;
+  analysis_interval_ms?: number;
+  queue?: QueueDepth;
+  backfill?: QueueBackfill;
+};
+
+type QueueForm = {
+  parse_batch_size: number | string;
+  parse_interval_ms: number | string;
+  parse_max_attempts: number | string;
+  backfill_enabled: boolean;
+  backfill_batch_size: number | string;
+  backfill_interval_ms: number | string;
+  backfill_chunk_size: number | string;
+  backfill_low_watermark: number | string;
+  backfill_scope: "all" | "declarers";
+  analysis_batch_size: number | string;
+  analysis_interval_ms: number | string;
+};
+
 export function AnalysisQueuePanel() {
   const { t } = useI18n();
-  const [form, setForm] = useState(null);
-  const [view, setView] = useState(null);
+  const [form, setForm] = useState<QueueForm | null>(null);
+  const [view, setView] = useState<QueueView | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
     requestJSON(apiPaths.settingsAnalysisQueue)
-      .then((payload) => {
+      .then((payload: QueueView) => {
         if (cancelled) return;
         setView(payload);
         setForm(formFromPayload(payload));
         setLoadError("");
       })
-      .catch((error) => {
+      .catch((error: Error) => {
         if (!cancelled) setLoadError(error.message);
       })
       .finally(() => {
@@ -52,12 +98,13 @@ export function AnalysisQueuePanel() {
     };
   }, []);
 
-  const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const update = <K extends keyof QueueForm>(key: K, value: QueueForm[K]) =>
+    setForm((current) => (current ? { ...current, [key]: value } : current));
   const save = useWriteMutation({
-    mutationFn: () => patchJSON(apiPaths.settingsAnalysisQueue, payloadFromForm(form)),
+    mutationFn: () => patchJSON(apiPaths.settingsAnalysisQueue, payloadFromForm(form as QueueForm)),
     success: "system.queueSaved",
     error: "system.queueSaveFailed",
-    onSuccess: (payload) => {
+    onSuccess: (payload: QueueView | null) => {
       setView(payload);
       setForm(formFromPayload(payload));
     },
@@ -66,17 +113,25 @@ export function AnalysisQueuePanel() {
     mutationFn: () => postJSON(apiPaths.analysisQueueResetBackfill, {}),
     success: "system.queueResetDone",
     error: "system.queueSaveFailed",
-    onSuccess: (payload) => {
+    onSuccess: (payload: QueueView | null) => {
       setView(payload);
       setForm(formFromPayload(payload));
     },
   });
 
   if (loadError) {
-    return <Card as="section"><EmptyState title={t("system.queueUnavailable")} detail={loadError} tone="danger" compact /></Card>;
+    return (
+      <Card as="section">
+        <EmptyState title={t("system.queueUnavailable")} detail={loadError} tone="danger" compact />
+      </Card>
+    );
   }
   if (loading || !form || !view) {
-    return <Card as="section"><p className="system-note">{t("system.loading")}</p></Card>;
+    return (
+      <Card as="section">
+        <p className="system-note">{t("system.loading")}</p>
+      </Card>
+    );
   }
 
   const depth = view.queue || {};
@@ -92,7 +147,11 @@ export function AnalysisQueuePanel() {
           <p className="system-note">{t("system.queueIntro")}</p>
         </div>
         <div className="trace-tag-group">
-          {view.runtime_attached ? <InlineTag tone="green">{t("system.queueAttached")}</InlineTag> : <InlineTag tone="gold">{t("system.queueDetached")}</InlineTag>}
+          {view.runtime_attached ? (
+            <InlineTag tone="green">{t("system.queueAttached")}</InlineTag>
+          ) : (
+            <InlineTag tone="gold">{t("system.queueDetached")}</InlineTag>
+          )}
           {completed ? <InlineTag tone="accent">{t("system.queueBackfillComplete")}</InlineTag> : null}
         </div>
       </div>
@@ -109,7 +168,11 @@ export function AnalysisQueuePanel() {
           detail={t("system.queueRunningDetail", { count: formatRawNumber(depth.backfill_running || 0) })}
         />
         <StatCard label={t("system.queueRunning")} value={formatRawNumber(depth.running || 0)} />
-        <StatCard label={t("system.queueFailed")} value={formatRawNumber(depth.failed || 0)} accent={(depth.failed || 0) > 0 ? "accent-red" : ""} />
+        <StatCard
+          label={t("system.queueFailed")}
+          value={formatRawNumber(depth.failed || 0)}
+          accent={(depth.failed || 0) > 0 ? "accent-red" : ""}
+        />
         <StatCard label={t("system.queueAttributed")} value={formatRawNumber(depth.attributed || 0)} />
       </div>
 
@@ -121,9 +184,10 @@ export function AnalysisQueuePanel() {
         }}
       >
         <h3 className="provider-form-wide">{t("system.queueFreshSection")}</h3>
-        <label>
+        <label htmlFor="queue-parse-batch">
           {t("system.queueBatchSize")}
           <Input
+            id="queue-parse-batch"
             type="number"
             min="1"
             max="500"
@@ -133,9 +197,10 @@ export function AnalysisQueuePanel() {
           />
           <span className="system-note">{t("system.queueBatchSizeHint")}</span>
         </label>
-        <label>
+        <label htmlFor="queue-parse-interval">
           {t("system.queueInterval")}
           <Input
+            id="queue-parse-interval"
             type="number"
             min="200"
             step="100"
@@ -145,9 +210,10 @@ export function AnalysisQueuePanel() {
           />
           <span className="system-note">{t("system.queueIntervalHint")}</span>
         </label>
-        <label>
+        <label htmlFor="queue-parse-max-attempts">
           {t("system.queueMaxAttempts")}
           <Input
+            id="queue-parse-max-attempts"
             type="number"
             min="1"
             max="20"
@@ -159,8 +225,9 @@ export function AnalysisQueuePanel() {
         </label>
 
         <h3 className="provider-form-wide">{t("system.queueBackfillSection")}</h3>
-        <label className="provider-form-check provider-form-wide">
+        <label className="provider-form-check provider-form-wide" htmlFor="queue-backfill-enabled">
           <Switch
+            id="queue-backfill-enabled"
             checked={form.backfill_enabled}
             onCheckedChange={(checked) => update("backfill_enabled", checked)}
             aria-label={t("system.queueBackfillEnabled")}
@@ -168,9 +235,10 @@ export function AnalysisQueuePanel() {
           />
           <span>{t("system.queueBackfillEnabled")}</span>
         </label>
-        <label>
+        <label htmlFor="queue-backfill-batch">
           {t("system.queueBackfillBatchSize")}
           <Input
+            id="queue-backfill-batch"
             type="number"
             min="1"
             max="200"
@@ -179,9 +247,10 @@ export function AnalysisQueuePanel() {
             disabled={save.isPending}
           />
         </label>
-        <label>
+        <label htmlFor="queue-backfill-interval">
           {t("system.queueBackfillInterval")}
           <Input
+            id="queue-backfill-interval"
             type="number"
             min="200"
             step="100"
@@ -190,9 +259,10 @@ export function AnalysisQueuePanel() {
             disabled={save.isPending}
           />
         </label>
-        <label>
+        <label htmlFor="queue-backfill-chunk">
           {t("system.queueBackfillChunk")}
           <Input
+            id="queue-backfill-chunk"
             type="number"
             min="1"
             max="5000"
@@ -202,9 +272,10 @@ export function AnalysisQueuePanel() {
           />
           <span className="system-note">{t("system.queueBackfillChunkHint")}</span>
         </label>
-        <label>
+        <label htmlFor="queue-backfill-watermark">
           {t("system.queueBackfillWatermark")}
           <Input
+            id="queue-backfill-watermark"
             type="number"
             min="1"
             max="10000"
@@ -215,12 +286,13 @@ export function AnalysisQueuePanel() {
           <span className="system-note">{t("system.queueBackfillWatermarkHint")}</span>
         </label>
 
-        <label>
+        <label htmlFor="queue-backfill-scope">
           {t("system.queueBackfillScope")}
           <select
+            id="queue-backfill-scope"
             className="input"
             value={form.backfill_scope}
-            onChange={(event) => update("backfill_scope", event.target.value)}
+            onChange={(event) => update("backfill_scope", event.target.value as QueueForm["backfill_scope"])}
             disabled={save.isPending}
           >
             <option value="declarers">{t("system.queueScopeDeclarers")}</option>
@@ -230,9 +302,10 @@ export function AnalysisQueuePanel() {
         </label>
 
         <h3 className="provider-form-wide">{t("system.queueAnalysisSection")}</h3>
-        <label>
+        <label htmlFor="queue-analysis-batch">
           {t("system.queueAnalysisBatchSize")}
           <Input
+            id="queue-analysis-batch"
             type="number"
             min="1"
             max="500"
@@ -241,9 +314,10 @@ export function AnalysisQueuePanel() {
             disabled={save.isPending}
           />
         </label>
-        <label>
+        <label htmlFor="queue-analysis-interval">
           {t("system.queueAnalysisInterval")}
           <Input
+            id="queue-analysis-interval"
             type="number"
             min="200"
             step="100"
@@ -281,7 +355,7 @@ export function AnalysisQueuePanel() {
   );
 }
 
-function formFromPayload(payload) {
+function formFromPayload(payload: QueueView | null | undefined): QueueForm {
   return {
     parse_batch_size: payload?.parse_batch_size ?? 10,
     parse_interval_ms: payload?.parse_interval_ms ?? 5000,
@@ -297,7 +371,7 @@ function formFromPayload(payload) {
   };
 }
 
-function payloadFromForm(form) {
+function payloadFromForm(form: QueueForm) {
   return {
     parse_batch_size: Number(form.parse_batch_size),
     parse_interval_ms: Number(form.parse_interval_ms),

@@ -1,12 +1,11 @@
-import React from "react";
-import { Card } from "../../components/ui/card";
-import { MultiLineChart, UsageDonut } from "../../components/common/Charts";
-import { EmptyState } from "../../components/common/EmptyState";
-import { useJSON } from "../../hooks/useJSON";
-import { apiPaths } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { formatTime } from "../../lib/monitor";
-import { SystemFact, formatBytes, formatCount, formatPercentPoints, formatRate, formatUptime } from "./format";
+import { MultiLineChart, UsageDonut } from "@/components/patterns/charts";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Card } from "@/components/ui/card";
+import { useJSON } from "@/hooks/useJSON";
+import { apiPaths } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { formatTime } from "@/lib/monitor";
+import { formatBytes, formatCount, formatPercentPoints, formatRate, formatUptime, SystemFact } from "./format";
 
 /**
  * Host resources: what the machine is doing.
@@ -29,9 +28,65 @@ import { SystemFact, formatBytes, formatCount, formatPercentPoints, formatRate, 
  * already the first line of the trend, and on a large machine they were a wall
  * of noise rather than a reading.
  */
+type DiskEntry = {
+  mount: string;
+  device?: string;
+  filesystem?: string;
+  total_bytes?: number;
+  used_bytes?: number;
+};
+
+type DiskRow = DiskEntry & { mounts: string[]; extraMounts: number };
+
+type NetworkInterface = {
+  name: string;
+  loopback?: boolean;
+  rx_bytes?: number;
+  tx_bytes?: number;
+  rx_bytes_per_sec?: number;
+  tx_bytes_per_sec?: number;
+};
+
+type HostHistoryPoint = {
+  at: string;
+  cpu_percent?: number;
+  memory_percent?: number;
+  rx_bytes_per_sec?: number;
+  tx_bytes_per_sec?: number;
+};
+
+type HostPayload = {
+  unsupported?: boolean;
+  reason?: string;
+  warnings?: string[];
+  host?: { hostname?: string; uptime_seconds?: number; kernel?: string };
+  cpu?: {
+    user_percent?: number;
+    system_percent?: number;
+    iowait_percent?: number;
+    idle_percent?: number;
+    cores?: number;
+    load1?: number;
+    load5?: number;
+    load15?: number;
+  };
+  memory?: {
+    total_bytes?: number;
+    used_bytes?: number;
+    available_bytes?: number;
+    cached_bytes?: number;
+    swap_total_bytes?: number;
+    swap_used_bytes?: number;
+    used_percent?: number;
+  };
+  disk?: DiskEntry[];
+  network?: { interfaces?: NetworkInterface[]; rx_bytes_per_sec?: number; tx_bytes_per_sec?: number };
+  history?: HostHistoryPoint[];
+};
+
 export function HostPanel() {
   const { t } = useI18n();
-  const host = useJSON(apiPaths.systemHost, []);
+  const host = useJSON<HostPayload>(apiPaths.systemHost, []);
   const live = host.data;
 
   // A container host reports one overlay device per image layer and one bind
@@ -48,7 +103,7 @@ export function HostPanel() {
 
   // The two percentages share one chart because they share one unit. Throughput
   // does not, so it gets its own below rather than a second y-axis.
-  const history = live?.history || [];
+  const history = live?.history ?? [];
   const trendItems = history.map((point) => ({
     time: point.at,
     series: {
@@ -73,7 +128,7 @@ export function HostPanel() {
     { key: "tx", name: t("system.netTxRate") },
   ];
   // Same story for bridges and veth pairs that have never carried a byte.
-  const interfaces = (live?.network?.interfaces || [])
+  const interfaces = (live?.network?.interfaces ?? [])
     .filter((item) => Number(item.rx_bytes || 0) + Number(item.tx_bytes || 0) > 0)
     .sort((a, b) => Number(b.rx_bytes || 0) + Number(b.tx_bytes || 0) - (Number(a.rx_bytes || 0) + Number(a.tx_bytes || 0)));
 
@@ -98,9 +153,7 @@ export function HostPanel() {
         <div>
           <h2>{t("system.hostSection")}</h2>
         </div>
-        <div className="panel-head-actions">
-          {live?.host?.hostname ? <span className="badge">{live.host.hostname}</span> : null}
-        </div>
+        <div className="panel-head-actions">{live?.host?.hostname ? <span className="badge">{live.host.hostname}</span> : null}</div>
       </div>
 
       {host.error ? <EmptyState tone="danger" title={t("system.runtimeUnavailable")} detail={host.error} /> : null}
@@ -114,6 +167,7 @@ export function HostPanel() {
               <strong>{t("system.hostSection")}</strong>
               <ul>
                 {(live.warnings || []).map((warning, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a warning may repeat word for word
                   <li key={index}>{warning}</li>
                 ))}
               </ul>
@@ -143,7 +197,10 @@ export function HostPanel() {
               subheading each for two rows of values. */}
           <div className="system-subhead">
             <h3>{t("system.hostFacts")}</h3>
-            <span className="system-note">{t("system.loadAverage")}: {formatNumber3(live.cpu?.load1)} / {formatNumber3(live.cpu?.load5)} / {formatNumber3(live.cpu?.load15)}</span>
+            <span className="system-note">
+              {t("system.loadAverage")}: {formatNumber3(live.cpu?.load1)} / {formatNumber3(live.cpu?.load5)} /{" "}
+              {formatNumber3(live.cpu?.load15)}
+            </span>
           </div>
           <div className="system-kv">
             <SystemFact label={t("system.cpuUser")} value={formatPercentPoints(live.cpu?.user_percent)} />
@@ -188,7 +245,14 @@ export function HostPanel() {
                     together, and it is the number to quote when the question is
                     "how much can a new process get". */}
                 <SystemFact label={t("system.memAvailable")} value={formatBytes(memoryAvailable)} />
-                <SystemFact label={t("system.swap")} value={Number(live.memory?.swap_total_bytes || 0) > 0 ? `${formatBytes(live.memory?.swap_used_bytes)} / ${formatBytes(live.memory?.swap_total_bytes)}` : "—"} />
+                <SystemFact
+                  label={t("system.swap")}
+                  value={
+                    Number(live.memory?.swap_total_bytes || 0) > 0
+                      ? `${formatBytes(live.memory?.swap_used_bytes)} / ${formatBytes(live.memory?.swap_total_bytes)}`
+                      : "—"
+                  }
+                />
               </div>
             </section>
 
@@ -249,7 +313,11 @@ export function HostPanel() {
                 // The cumulative counters are the row's title rather than two more
                 // columns: they are totals since boot, so they only grow and said
                 // nothing the rates beside them did not already answer.
-                <div className="trace-row system-row system-table-row--net" key={item.name} title={`${t("system.netRx")} ${formatBytes(item.rx_bytes)} · ${t("system.netTx")} ${formatBytes(item.tx_bytes)}`}>
+                <div
+                  className="trace-row system-row system-table-row--net"
+                  key={item.name}
+                  title={`${t("system.netRx")} ${formatBytes(item.rx_bytes)} · ${t("system.netTx")} ${formatBytes(item.tx_bytes)}`}
+                >
                   <span className="mono">
                     {item.name}
                     {item.loopback ? <span className="system-tag">{t("system.netLoopback")}</span> : null}
@@ -270,7 +338,7 @@ export function HostPanel() {
 
 // Three decimals: a load average of 0.40 and one of 0.04 are different machines,
 // and at two decimals they read the same.
-function formatNumber3(value) {
+function formatNumber3(value: unknown) {
   const number = Number(value);
   if (!Number.isFinite(number)) {
     return "—";
@@ -280,19 +348,19 @@ function formatNumber3(value) {
 
 // Fold disk entries that describe the same device down to one row and keep the
 // shortest mount path as its label, because that is the one a human recognises.
-function collapseDisks(list) {
-  const byDevice = new Map();
-  for (const item of list || []) {
+function collapseDisks(list?: DiskEntry[]): DiskRow[] {
+  const byDevice = new Map<string, DiskRow>();
+  for (const item of list ?? []) {
     const key = item.device || `${item.filesystem}:${item.total_bytes}:${item.used_bytes}`;
     const existing = byDevice.get(key);
     if (!existing) {
-      byDevice.set(key, { ...item, mounts: [item.mount] });
+      byDevice.set(key, { ...item, mounts: [item.mount], extraMounts: 0 });
       continue;
     }
     existing.mounts.push(item.mount);
   }
   return [...byDevice.values()].map((entry) => {
     const mounts = entry.mounts.slice().sort((a, b) => a.length - b.length || a.localeCompare(b));
-    return { ...entry, mount: mounts[0], extraMounts: mounts.length - 1 };
+    return { ...entry, mount: mounts[0] ?? entry.mount, extraMounts: mounts.length - 1 };
   });
 }
