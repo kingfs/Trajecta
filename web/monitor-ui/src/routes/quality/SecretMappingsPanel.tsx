@@ -1,21 +1,48 @@
-import React, { useEffect, useState } from "react";
 import { ShieldOff, Trash2 } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Card } from "../../components/ui/card";
-import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
-import { EmptyState } from "../../components/common/EmptyState";
-import { Pager } from "../../components/common/Pager";
-import { DetailMetaPill, InlineTag } from "../../components/common/Badges";
-import { useJSON } from "../../hooks/useJSON";
-import { useRefresh } from "../../hooks/useRefresh";
-import { apiPaths, apiURL, deleteJSON, postJSON } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { useWriteMutation } from "../../lib/mutations";
-import { setOrDeleteParam } from "../../lib/monitor";
+import { Pager } from "@/components/common/Pager";
+import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { useJSON } from "@/hooks/useJSON";
+import { useRefresh } from "@/hooks/useRefresh";
+import { apiPaths, apiURL, deleteJSON, postJSON } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { setOrDeleteParam } from "@/lib/monitor";
+import { useWriteMutation } from "@/lib/mutations";
 import { formatBytes, formatCount } from "../system/format";
 
 const PAGE_SIZE = 25;
+
+type MappingStore = {
+  path?: string;
+  file_size_bytes?: number;
+  entry_count?: number;
+  encrypted_rows?: number;
+  plaintext_rows?: number;
+  unreadable_rows?: number;
+};
+
+type SecretMapping = {
+  seq: number;
+  real?: string;
+  fake?: string;
+  real_length?: number;
+  fake_length?: number;
+  encrypted?: boolean;
+  decode_error?: string;
+};
+
+type MappingList = {
+  items: SecretMapping[] | null;
+  total: number;
+  total_pages?: number;
+  store?: MappingStore;
+  available?: boolean;
+};
 
 /**
  * The global credential-mapping table.
@@ -46,12 +73,12 @@ export function SecretMappingsPanel() {
   if (q) {
     params.set("q", q);
   }
-  const mappings = useJSON(apiURL(apiPaths.secretMappings, params), [page, q]);
+  const mappings = useJSON<MappingList>(apiURL(apiPaths.secretMappings, params), [page, q]);
   const data = mappings.data;
-  const items = data?.items || [];
+  const items = data?.items ?? [];
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, data?.total_pages ?? 1);
-  const store = data?.store || null;
+  const store = data?.store ?? null;
   const available = data?.available !== false;
 
   // Deleting the last row of the last page leaves the URL pointing past the
@@ -70,13 +97,13 @@ export function SecretMappingsPanel() {
   }, [data, page, totalPages, searchParams, setSearchParams]);
 
   const removeMapping = useWriteMutation({
-    mutationFn: (seq) => deleteJSON(apiPaths.secretMapping(seq)),
-    success: (result) => t("quality.mappings.deleted", { seq: result?.seq ?? "-" }),
+    mutationFn: (seq: number) => deleteJSON(apiPaths.secretMapping(seq)),
+    success: (result: { seq?: number } | null) => t("quality.mappings.deleted", { seq: result?.seq ?? "-" }),
     error: "quality.mappings.deleteError",
     onSuccess: () => refresh(),
   });
   const suppressMapping = useWriteMutation({
-    mutationFn: (item) =>
+    mutationFn: (item: SecretMapping) =>
       postJSON(apiPaths.secretSuppressions, {
         rule: "",
         real: item.real,
@@ -88,9 +115,9 @@ export function SecretMappingsPanel() {
   });
   const busySeq = removeMapping.isPending ? removeMapping.variables : null;
   const suppressingSeq = suppressMapping.isPending ? suppressMapping.variables?.seq : null;
-  const rowBusy = (seq) => busySeq === seq || suppressingSeq === seq;
+  const rowBusy = (seq: number) => busySeq === seq || suppressingSeq === seq;
 
-  const applySearch = (event) => {
+  const applySearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     setOrDeleteParam(next, "q", query.trim());
@@ -104,7 +131,7 @@ export function SecretMappingsPanel() {
     next.delete("page");
     setSearchParams(next);
   };
-  const setPage = (nextPage) => {
+  const setPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
     if (nextPage <= 1) {
       next.delete("page");
@@ -113,12 +140,12 @@ export function SecretMappingsPanel() {
     }
     setSearchParams(next);
   };
-  const confirmDelete = (item) => {
+  const confirmDelete = (item: SecretMapping) => {
     if (window.confirm(t("quality.mappings.deleteConfirm", { seq: item.seq }))) {
       removeMapping.mutate(item.seq);
     }
   };
-  const confirmSuppress = (item) => {
+  const confirmSuppress = (item: SecretMapping) => {
     if (window.confirm(t("quality.mappings.suppressConfirm"))) {
       suppressMapping.mutate(item);
     }
@@ -139,11 +166,7 @@ export function SecretMappingsPanel() {
             <span className="trace-subline">{t("quality.mappings.subtitle")}</span>
           </div>
         </div>
-        <EmptyState
-          title={t("quality.mappings.unavailable")}
-          detail={t("quality.mappings.unavailableDetail")}
-          tone="default"
-        />
+        <EmptyState title={t("quality.mappings.unavailable")} detail={t("quality.mappings.unavailableDetail")} tone="default" />
       </Card>
     );
   }
@@ -157,9 +180,7 @@ export function SecretMappingsPanel() {
         </div>
         <div className="panel-head-actions">
           <InlineTag tone={total ? "gold" : "default"}>
-            {q
-              ? t("quality.mappings.matchCount", { count: total })
-              : t("quality.mappings.count", { count: total })}
+            {q ? t("quality.mappings.matchCount", { count: total }) : t("quality.mappings.count", { count: total })}
           </InlineTag>
           <Button variant="ghost" type="button" onClick={() => refresh()}>
             {t("common.refresh")}
@@ -221,22 +242,12 @@ export function SecretMappingsPanel() {
                   )}
                   {item.decode_error ? <InlineTag tone="danger">{t("quality.mappings.unreadableTag")}</InlineTag> : null}
                   {!item.decode_error ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={rowBusy(item.seq)}
-                      onClick={() => confirmSuppress(item)}
-                    >
+                    <Button variant="ghost" size="sm" disabled={rowBusy(item.seq)} onClick={() => confirmSuppress(item)}>
                       <ShieldOff size={13} aria-hidden="true" />
                       <span>{t("quality.mappings.suppress")}</span>
                     </Button>
                   ) : null}
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    disabled={rowBusy(item.seq)}
-                    onClick={() => confirmDelete(item)}
-                  >
+                  <Button variant="danger" size="sm" disabled={rowBusy(item.seq)} onClick={() => confirmDelete(item)}>
                     <Trash2 size={13} aria-hidden="true" />
                     <span>{t("quality.mappings.delete")}</span>
                   </Button>
@@ -263,7 +274,13 @@ export function SecretMappingsPanel() {
         <EmptyState
           title={q ? t("quality.mappings.emptySearch") : t("quality.mappings.empty")}
           detail={t("quality.mappings.emptyDetail")}
-          action={q ? <Button variant="ghost" type="button" onClick={resetSearch}>{t("common.reset")}</Button> : null}
+          action={
+            q ? (
+              <Button variant="ghost" type="button" onClick={resetSearch}>
+                {t("common.reset")}
+              </Button>
+            ) : null
+          }
         />
       )}
     </Card>

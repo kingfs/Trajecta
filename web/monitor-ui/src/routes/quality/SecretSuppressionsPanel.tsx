@@ -1,20 +1,37 @@
-import React, { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Card } from "../../components/ui/card";
-import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
-import { EmptyState } from "../../components/common/EmptyState";
-import { Pager } from "../../components/common/Pager";
-import { InlineTag } from "../../components/common/Badges";
-import { useJSON } from "../../hooks/useJSON";
-import { useRefresh } from "../../hooks/useRefresh";
-import { apiPaths, apiURL, deleteJSON, postJSON } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { useWriteMutation } from "../../lib/mutations";
-import { formatDateTime, setOrDeleteParam } from "../../lib/monitor";
+import { Pager } from "@/components/common/Pager";
+import { InlineTag } from "@/components/patterns/badges";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { useJSON } from "@/hooks/useJSON";
+import { useRefresh } from "@/hooks/useRefresh";
+import { apiPaths, apiURL, deleteJSON, postJSON } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { formatDateTime, setOrDeleteParam } from "@/lib/monitor";
+import { useWriteMutation } from "@/lib/mutations";
 
 const PAGE_SIZE = 25;
+
+type Suppression = {
+  id: number;
+  rule?: string;
+  reason?: string;
+  real?: string;
+  created_at: string;
+  decode_error?: boolean;
+};
+
+type SuppressionList = {
+  items: Suppression[] | null;
+  total: number;
+  total_pages?: number;
+  rules?: string[];
+  available?: boolean;
+};
 
 /**
  * The false-positive list.
@@ -46,12 +63,12 @@ export function SecretSuppressionsPanel() {
   if (q) {
     params.set("q", q);
   }
-  const suppressions = useJSON(apiURL(apiPaths.secretSuppressions, params), [page, q]);
+  const suppressions = useJSON<SuppressionList>(apiURL(apiPaths.secretSuppressions, params), [page, q]);
   const data = suppressions.data;
-  const items = data?.items || [];
+  const items = data?.items ?? [];
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, data?.total_pages ?? 1);
-  const rules = data?.rules || [];
+  const rules = data?.rules ?? [];
   const available = data?.available !== false;
 
   useEffect(() => {
@@ -67,7 +84,7 @@ export function SecretSuppressionsPanel() {
   }, [data, page, totalPages, searchParams, setSearchParams]);
 
   const add = useWriteMutation({
-    mutationFn: (payload) => postJSON(apiPaths.secretSuppressions, payload),
+    mutationFn: (payload: { rule: string; real: string; reason: string }) => postJSON(apiPaths.secretSuppressions, payload),
     success: "quality.suppressions.added",
     error: "quality.suppressions.addError",
     onSuccess: () => {
@@ -79,21 +96,21 @@ export function SecretSuppressionsPanel() {
   });
 
   const remove = useWriteMutation({
-    mutationFn: (id) => deleteJSON(apiPaths.secretSuppression(id)),
+    mutationFn: (id: number) => deleteJSON(apiPaths.secretSuppression(id)),
     success: "quality.suppressions.deleted",
     error: "quality.suppressions.deleteError",
     onSuccess: () => refresh(),
   });
   const busyID = remove.isPending ? remove.variables : null;
 
-  const submit = (event) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!real) {
       return;
     }
     add.mutate({ rule: rule.trim(), real, reason: reason.trim() });
   };
-  const applySearch = (event) => {
+  const applySearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     setOrDeleteParam(next, "q", query.trim());
@@ -107,7 +124,7 @@ export function SecretSuppressionsPanel() {
     next.delete("page");
     setSearchParams(next);
   };
-  const setPage = (nextPage) => {
+  const setPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
     if (nextPage <= 1) {
       next.delete("page");
@@ -116,7 +133,7 @@ export function SecretSuppressionsPanel() {
     }
     setSearchParams(next);
   };
-  const confirmDelete = (item) => {
+  const confirmDelete = (item: Suppression) => {
     if (window.confirm(t("quality.suppressions.deleteConfirm"))) {
       remove.mutate(item.id);
     }
@@ -152,9 +169,10 @@ export function SecretSuppressionsPanel() {
           </div>
         </div>
         <form className="suppression-form-grid" onSubmit={submit}>
-          <label className="suppression-field">
+          <label className="suppression-field" htmlFor="suppression-rule">
             <span className="credential-mask-label">{t("quality.suppressions.rule")}</span>
             <Input
+              id="suppression-rule"
               list="secret-suppression-rules"
               placeholder={t("quality.suppressions.rulePlaceholder")}
               value={rule}
@@ -166,18 +184,20 @@ export function SecretSuppressionsPanel() {
               <option key={name} value={name} />
             ))}
           </datalist>
-          <label className="suppression-field">
+          <label className="suppression-field" htmlFor="suppression-value">
             <span className="credential-mask-label">{t("quality.suppressions.value")}</span>
             <Input
+              id="suppression-value"
               className="mono"
               placeholder={t("quality.suppressions.valuePlaceholder")}
               value={real}
               onChange={(event) => setReal(event.target.value)}
             />
           </label>
-          <label className="suppression-field">
+          <label className="suppression-field" htmlFor="suppression-reason">
             <span className="credential-mask-label">{t("quality.suppressions.reason")}</span>
             <Input
+              id="suppression-reason"
               placeholder={t("quality.suppressions.reasonPlaceholder")}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -197,9 +217,7 @@ export function SecretSuppressionsPanel() {
           </div>
           <div className="panel-head-actions">
             <InlineTag tone={total ? "gold" : "default"}>
-              {q
-                ? t("quality.suppressions.matchCount", { count: total })
-                : t("quality.suppressions.count", { count: total })}
+              {q ? t("quality.suppressions.matchCount", { count: total }) : t("quality.suppressions.count", { count: total })}
             </InlineTag>
             <Button variant="ghost" type="button" onClick={() => refresh()}>
               {t("common.refresh")}
@@ -236,16 +254,9 @@ export function SecretSuppressionsPanel() {
                   </div>
                   <div className="trace-tag-group">
                     <InlineTag>#{item.id}</InlineTag>
-                    {item.decode_error ? (
-                      <InlineTag tone="danger">{t("quality.suppressions.decodeErrorTag")}</InlineTag>
-                    ) : null}
+                    {item.decode_error ? <InlineTag tone="danger">{t("quality.suppressions.decodeErrorTag")}</InlineTag> : null}
                     <InlineTag>{formatDateTime(item.created_at)}</InlineTag>
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      disabled={busyID === item.id}
-                      onClick={() => confirmDelete(item)}
-                    >
+                    <Button variant="danger" size="sm" disabled={busyID === item.id} onClick={() => confirmDelete(item)}>
                       <Trash2 size={13} aria-hidden="true" />
                       <span>{t("quality.suppressions.delete")}</span>
                     </Button>
@@ -266,7 +277,13 @@ export function SecretSuppressionsPanel() {
           <EmptyState
             title={q ? t("quality.suppressions.emptySearch") : t("quality.suppressions.empty")}
             detail={t("quality.suppressions.emptyDetail")}
-            action={q ? <Button variant="ghost" type="button" onClick={resetSearch}>{t("common.reset")}</Button> : null}
+            action={
+              q ? (
+                <Button variant="ghost" type="button" onClick={resetSearch}>
+                  {t("common.reset")}
+                </Button>
+              ) : null
+            }
           />
         )}
       </Card>
