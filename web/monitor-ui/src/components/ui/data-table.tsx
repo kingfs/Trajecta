@@ -135,7 +135,7 @@ export function DataTable<T>({
                       : undefined
                   }
                   className={cn(
-                    "absolute inset-x-0 grid items-center gap-3 border-b border-border-subtle px-3 text-sm",
+                    "absolute inset-x-0 grid items-center gap-3 border-b border-border-subtle px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                     onRowClick && "cursor-pointer",
                     selected ? "bg-accent" : "hover:bg-accent/60",
                   )}

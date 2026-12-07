@@ -811,14 +811,6 @@
   opacity: 1;
 }
 
-.resource-tree-partial {
-  margin: 0 0 10px;
-  color: var(--muted);
-  font-family: var(--font-sans);
-  font-size: 0.8rem;
-  line-height: 1.5;
-}
-
 /*
  * The locate action sits immediately after the resource name, where the reader
  * asked for it. It is always in the DOM so the name does not shift when the
@@ -3935,12 +3927,6 @@ a:focus-visible {
   color: var(--text);
 }
 
-.provider-entry-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 14px;
-}
-
 .provider-card-probe-button {
   min-height: 32px;
   padding: 0 10px;
@@ -3954,21 +3940,6 @@ a:focus-visible {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
-}
-
-.provider-entry-card {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface-2);
-}
-
-.provider-entry-card h3 {
-  margin: 0;
-  font-size: 1.05rem;
 }
 
 .connect-code {
