@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { InlineTag } from "@/components/patterns/badges";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ type SuppressionList = {
  */
 export function SecretSuppressionsPanel() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const refresh = useRefresh();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
@@ -133,10 +135,9 @@ export function SecretSuppressionsPanel() {
     }
     setSearchParams(next);
   };
-  const confirmDelete = (item: Suppression) => {
-    if (window.confirm(t("quality.suppressions.deleteConfirm"))) {
-      remove.mutate(item.id);
-    }
+  const confirmDelete = async (item: Suppression) => {
+    if (!(await confirm({ title: t("quality.suppressions.deleteConfirm"), tone: "danger" }))) return;
+    remove.mutate(item.id);
   };
 
   if (suppressions.error) {
@@ -256,7 +257,14 @@ export function SecretSuppressionsPanel() {
                     <InlineTag>#{item.id}</InlineTag>
                     {item.decode_error ? <InlineTag tone="danger">{t("quality.suppressions.decodeErrorTag")}</InlineTag> : null}
                     <InlineTag>{formatDateTime(item.created_at)}</InlineTag>
-                    <Button variant="danger" size="sm" disabled={busyID === item.id} onClick={() => confirmDelete(item)}>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      disabled={busyID === item.id}
+                      onClick={() => {
+                        void confirmDelete(item);
+                      }}
+                    >
                       <Trash2 size={13} aria-hidden="true" />
                       <span>{t("quality.suppressions.delete")}</span>
                     </Button>

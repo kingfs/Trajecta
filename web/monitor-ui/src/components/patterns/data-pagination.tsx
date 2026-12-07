@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * remember. Enter commits, the value is clamped to the served range, and the
  * component holds no state the page does not own.
  *
- * This is the migration of components/common/Pager.jsx; `total` is the one
+ * This replaces the retired components/common/Pager.jsx; `total` is the one
  * addition, and only when a caller has the row count to show.
  */
 export type DataPaginationProps = {

@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 /*
  * The one "there is nothing here" surface. It replaces
- * components/common/EmptyState.jsx with the same props and the same two
+ * the retired components/common/EmptyState.jsx with the same props and the same two
  * shapes, written against the primitives instead of the legacy sheet.
  *
  * The full variant is a page-level state (a panel with nothing in it) and

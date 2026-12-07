@@ -8,7 +8,7 @@ import { formatCount, formatTimelineBucketLabel } from "@/lib/monitor";
  * a third of the bundle, and needed by four pages out of twenty - out of the
  * entry chunk.
  *
- * This is the Tailwind rewrite of components/common/ChartsImpl.jsx. Every
+ * This replaces the retired components/common/ChartsImpl.jsx. Every
  * export name, every prop and every class name is unchanged: the smoke suite
  * queries `line-chart-card`, `usage-donut` and `usage-donut-center`, and
  * `usage-chart-grid`, `usage-chart-panel` and `breakdown-title` are the names

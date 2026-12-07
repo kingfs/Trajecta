@@ -87,10 +87,18 @@ test("re-running the sweep clears the cursor after a confirmation", async ({ pag
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url().includes("/reset-backfill")) resets.push(request.url());
   });
-  page.on("dialog", (dialog) => dialog.accept());
 
   await page.goto("/system?tab=queue");
   await page.getByRole("button", { name: "Re-run the historical sweep" }).click();
+
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByText(
+      "Re-running queues history again from the newest trace (parse only; nothing already attributed is changed). Continue?",
+    ),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: /^confirm$/i }).click();
 
   await expect.poll(() => resets.length).toBe(1);
   await expect(page.getByText("The sweep has not started yet")).toBeVisible();

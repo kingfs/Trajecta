@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 /*
  * The small read-only chips: a tag, a metric, a token count, a metadata pill.
  *
- * They are the Tailwind rewrite of components/common/Badges.jsx, with the same
+ * They replace the retired components/common/Badges.jsx with the same
  * export names and the same props, so a page can move its import without
  * changing a call site. The class names stay because the smoke suite queries
  * them (`inline-tag`, `metric`, `token-badge`, `latency-metric`,

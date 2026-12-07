@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { DetailMetaPill, InlineTag, type InlineTagTone } from "@/components/patterns/badges";
 import { SingleUsageCharts } from "@/components/patterns/charts";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Switch } from "@/components/patterns/switch-control";
@@ -364,6 +365,7 @@ export function ProviderDetailPage() {
   const effectiveProviderID = providerID || channelID;
   const navigate = useNavigate();
   const { t } = useI18n();
+  const confirm = useConfirm();
   const [searchParams, setSearchParams] = useSearchParams();
   const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
   const [modelDraft, setModelDraft] = useState("");
@@ -593,16 +595,14 @@ export function ProviderDetailPage() {
     (setModelsEnabled.isPending && (setModelsEnabled.variables?.enabled ? "models-enable" : "models-disable")) ||
     "";
 
-  const confirmDeleteProvider = () => {
-    if (window.confirm(t("providers.deleteConfirm", { name: provider.name || effectiveProviderID }))) {
-      deleteProvider.mutate();
-    }
+  const confirmDeleteProvider = async () => {
+    if (!(await confirm({ title: t("providers.deleteConfirm", { name: provider.name || effectiveProviderID }), tone: "danger" }))) return;
+    deleteProvider.mutate();
   };
 
-  const confirmDeleteModel = (model: string) => {
-    if (window.confirm(t("channelDetail.deleteModelConfirm", { model }))) {
-      deleteModel.mutate({ model });
-    }
+  const confirmDeleteModel = async (model: string) => {
+    if (!(await confirm({ title: t("channelDetail.deleteModelConfirm", { model }), tone: "danger" }))) return;
+    deleteModel.mutate({ model });
   };
 
   const runModelTest = (model: string) => {
@@ -735,7 +735,9 @@ export function ProviderDetailPage() {
                 variant="default"
                 size="icon"
                 type="button"
-                onClick={confirmDeleteProvider}
+                onClick={() => {
+                  void confirmDeleteProvider();
+                }}
                 disabled={busy === "delete-provider"}
                 title={t("providers.deleteTitle")}
                 aria-label={t("providers.deleteTitle")}
@@ -881,7 +883,9 @@ export function ProviderDetailPage() {
                       onTest={() => runModelTest(model.model)}
                       onDetect={() => runModelDetect(model.model)}
                       onDisableResponses={() => runDisableResponses(model.model)}
-                      onDelete={() => confirmDeleteModel(model.model)}
+                      onDelete={() => {
+                        void confirmDeleteModel(model.model);
+                      }}
                       onSaveProtocols={(protocols) => saveModelProtocols.mutate({ model: model.model, protocols })}
                       savingProtocols={saveModelProtocols.isPending}
                     />

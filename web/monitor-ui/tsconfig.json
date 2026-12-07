@@ -1,10 +1,9 @@
 {
   "compilerOptions": {
     /*
-     * Incremental adoption: `include` lists only the modules that are already
-     * TypeScript, so the 44 remaining .jsx files keep working and keep not being
-     * checked. `allowJs` is what lets the typed modules be imported from them.
-     * Widening this is a matter of renaming the next file and adding its path.
+     * The migration is complete: every module under src is TypeScript. `include`
+     * still names .ts/.tsx explicitly, and `allowJs` remains for the test
+     * fixtures and any future JavaScript helper.
      */
     "target": "ES2022",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
@@ -22,10 +21,9 @@
     "skipLibCheck": true,
 
     /*
-     * `@/` is the import prefix new modules use (the shadcn/ui convention, so a
+     * `@/` is the import prefix the console uses (the shadcn/ui convention, so a
      * component copied from the registry works unmodified). Vite resolves the
-     * same alias in vite.config.js. The `.jsx` files keep their relative
-     * imports until they are migrated.
+     * same alias in vite.config.js.
      */
     "paths": {
       "@/*": ["./src/*"]

@@ -2,7 +2,7 @@ import { Switch as SwitchPrimitive } from "@/components/ui/switch";
 
 /*
  * The enabled/disabled toggle used across the provider, model and access pages.
- * It replaces components/common/Controls.jsx with the same props, so the call
+ * It replaces the retired components/common/Controls.jsx with the same props, so the call
  * sites did not move.
  *
  * The implementation is the Radix switch primitive: a real `role="switch"` with

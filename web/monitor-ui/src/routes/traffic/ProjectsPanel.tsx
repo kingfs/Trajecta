@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { InlineTag } from "@/components/patterns/badges";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
@@ -48,6 +49,7 @@ type ApiError = { message?: string; payload?: { error?: string } };
 //   the alias undoes it.
 export function ProjectsPanel() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const refresh = useRefresh();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
@@ -179,7 +181,7 @@ export function ProjectsPanel() {
   // history in the background at its own pace. The progress and the throttle
   // live on 系统 → 分析队列.
   const backfill = async () => {
-    if (!window.confirm(t("projects.backfillConfirm"))) return;
+    if (!(await confirm({ title: t("projects.backfillConfirm"), tone: "danger" }))) return;
     setBusy(true);
     try {
       await postJSON(apiPaths.analysisQueueResetBackfill, {});

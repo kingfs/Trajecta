@@ -2,6 +2,7 @@ import { ShieldOff, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,7 @@ type MappingList = {
  */
 export function SecretMappingsPanel() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const refresh = useRefresh();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
@@ -140,15 +142,13 @@ export function SecretMappingsPanel() {
     }
     setSearchParams(next);
   };
-  const confirmDelete = (item: SecretMapping) => {
-    if (window.confirm(t("quality.mappings.deleteConfirm", { seq: item.seq }))) {
-      removeMapping.mutate(item.seq);
-    }
+  const confirmDelete = async (item: SecretMapping) => {
+    if (!(await confirm({ title: t("quality.mappings.deleteConfirm", { seq: item.seq }), tone: "danger" }))) return;
+    removeMapping.mutate(item.seq);
   };
-  const confirmSuppress = (item: SecretMapping) => {
-    if (window.confirm(t("quality.mappings.suppressConfirm"))) {
-      suppressMapping.mutate(item);
-    }
+  const confirmSuppress = async (item: SecretMapping) => {
+    if (!(await confirm({ title: t("quality.mappings.suppressConfirm") }))) return;
+    suppressMapping.mutate(item);
   };
 
   if (mappings.error) {
@@ -242,12 +242,26 @@ export function SecretMappingsPanel() {
                   )}
                   {item.decode_error ? <InlineTag tone="danger">{t("quality.mappings.unreadableTag")}</InlineTag> : null}
                   {!item.decode_error ? (
-                    <Button variant="ghost" size="sm" disabled={rowBusy(item.seq)} onClick={() => confirmSuppress(item)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={rowBusy(item.seq)}
+                      onClick={() => {
+                        void confirmSuppress(item);
+                      }}
+                    >
                       <ShieldOff size={13} aria-hidden="true" />
                       <span>{t("quality.mappings.suppress")}</span>
                     </Button>
                   ) : null}
-                  <Button variant="danger" size="sm" disabled={rowBusy(item.seq)} onClick={() => confirmDelete(item)}>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    disabled={rowBusy(item.seq)}
+                    onClick={() => {
+                      void confirmDelete(item);
+                    }}
+                  >
                     <Trash2 size={13} aria-hidden="true" />
                     <span>{t("quality.mappings.delete")}</span>
                   </Button>

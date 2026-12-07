@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  * The shared display primitives: a disclosure, a stat tile, a code block and the
  * body of a conversation message.
  *
- * This is the TypeScript rewrite of components/common/Display.jsx, with the same
+ * This replaces the retired components/common/Display.jsx with the same
  * four exports and the same props, so a page can move its import without
  * touching a call site. Every legacy class name stays on its element
  * (`collapse-card`, `collapse-head`, `collapse-body`, `stat-card`,

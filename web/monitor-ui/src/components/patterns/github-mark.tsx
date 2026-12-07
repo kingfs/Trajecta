@@ -1,6 +1,6 @@
 /*
  * The GitHub mark, as a component. It replaces
- * components/common/GitHubMark.jsx with the same props and the same path.
+ * the retired components/common/GitHubMark.jsx with the same props and the same path.
  *
  * lucide-react dropped its brand icons, so `Github` is not importable any more;
  * a generic glyph in its place would be worse than useless on the one link whose

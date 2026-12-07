@@ -15,7 +15,7 @@ import { useI18n } from "@/lib/i18n";
 /*
  * Confirmation for an action that cannot be undone, as a promise.
  *
- * Nine call sites still use `window.confirm`: a native dialog with no styling,
+ * The console used to call `window.confirm`: a native dialog with no styling,
  * no description of what exactly is about to be removed, and a button order
  * that differs between browsers. The shape that replaces it is the one those
  * call sites already have - `if (!window.confirm(message)) return;` - so the

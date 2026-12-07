@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { InlineTag } from "@/components/patterns/badges";
 import { MultiLineChart } from "@/components/patterns/charts";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
@@ -1126,6 +1127,7 @@ type ProviderCardProps = {
 
 function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
   const { t, language } = useI18n();
+  const confirm = useConfirm();
   const summary: Partial<UsageSummary> = item.summary || {};
   const [probeOpen, setProbeOpen] = useState(false);
   // Called with the next value only. Bubble suppression lives in the Switch,
@@ -1142,12 +1144,11 @@ function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
     onSuccess: () => onRefresh?.(),
   });
 
-  const deleteProvider = (event: ReactMouseEvent<HTMLButtonElement>) => {
+  const deleteProvider = async (event: ReactMouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    if (window.confirm(t("providers.deleteConfirm", { name: item.name || item.id }))) {
-      removeProvider.mutate();
-    }
+    if (!(await confirm({ title: t("providers.deleteConfirm", { name: item.name || item.id }), tone: "danger" }))) return;
+    removeProvider.mutate();
   };
 
   const saving = setEnabled.isPending || removeProvider.isPending;
@@ -1175,7 +1176,9 @@ function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
             variant="default"
             size="icon"
             type="button"
-            onClick={deleteProvider}
+            onClick={(event) => {
+              void deleteProvider(event);
+            }}
             disabled={saving}
             title={t("providers.deleteTitle")}
             aria-label={t("providers.deleteConfirm", { name: item.name || item.id })}

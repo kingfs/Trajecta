@@ -2,6 +2,7 @@ import { Check, Copy, Plus } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { InlineTag, type InlineTagTone } from "@/components/patterns/badges";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ type CreatedToken = { token: string; prefix?: string };
 export function TokensPanel() {
   const refresh = useRefresh();
   const { t } = useI18n();
+  const confirm = useConfirm();
   const [createOpen, setCreateOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const tokens = useJSON<TokenList>(apiPaths.authTokens, []);
@@ -60,10 +62,9 @@ export function TokensPanel() {
     onSuccess: refresh,
   });
 
-  const confirmDelete = (item: AuthToken) => {
-    if (window.confirm(t("tokens.deleteConfirm", { name: item.name || item.id }))) {
-      deleteToken.mutate({ tokenID: item.id });
-    }
+  const confirmDelete = async (item: AuthToken) => {
+    if (!(await confirm({ title: t("tokens.deleteConfirm", { name: item.name || item.id }), tone: "danger" }))) return;
+    deleteToken.mutate({ tokenID: item.id });
   };
 
   const busyToken = revokeToken.isPending ? revokeToken.variables?.tokenID : deleteToken.isPending ? deleteToken.variables?.tokenID : "";
@@ -102,7 +103,9 @@ export function TokensPanel() {
             items={visibleItems}
             busyToken={busyToken ?? ""}
             onRevoke={(tokenID) => revokeToken.mutate({ tokenID })}
-            onDelete={confirmDelete}
+            onDelete={(item) => {
+              void confirmDelete(item);
+            }}
           />
         ) : null}
       </Card>

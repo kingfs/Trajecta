@@ -6,7 +6,7 @@ import { buttonVariants } from "./button";
 /*
  * The confirmation for an action that cannot be undone: delete a channel,
  * revoke a token, drop a masking mapping. It replaces the nine
- * `window.confirm` calls, which have no styling, no keyboard hint and no way
+ * native `window.confirm` calls, which had no styling, no keyboard hint and no way
  * to say what exactly is about to be removed.
  *
  * AlertDialog rather than Dialog: it has no close button and Escape does not

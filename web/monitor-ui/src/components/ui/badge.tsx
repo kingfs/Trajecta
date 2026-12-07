@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 /*
  * The small label chip: a state, a count, a category. It replaces the `.tag`
- * family and the hand-written `InlineTag` in components/common/Badges.jsx.
+ * family and the `InlineTag` in components/patterns/badges.tsx.
  *
  * The tinted variants follow the recipe tokens.css documents: the tint is the
  * hue's `-soft` step and the label is its `-strong` step, which is the pair the

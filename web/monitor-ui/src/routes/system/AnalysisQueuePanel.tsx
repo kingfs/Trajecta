@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { InlineTag } from "@/components/patterns/badges";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";
@@ -73,6 +74,7 @@ type QueueForm = {
 
 export function AnalysisQueuePanel() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const [form, setForm] = useState<QueueForm | null>(null);
   const [view, setView] = useState<QueueView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -118,6 +120,10 @@ export function AnalysisQueuePanel() {
       setForm(formFromPayload(payload));
     },
   });
+  const confirmResetBackfill = async () => {
+    if (!(await confirm({ title: t("system.queueResetConfirm"), tone: "danger" }))) return;
+    resetBackfill.mutate();
+  };
 
   if (loadError) {
     return (
@@ -336,7 +342,7 @@ export function AnalysisQueuePanel() {
             type="button"
             disabled={resetBackfill.isPending}
             onClick={() => {
-              if (window.confirm(t("system.queueResetConfirm"))) resetBackfill.mutate();
+              void confirmResetBackfill();
             }}
           >
             {t("system.queueResetBackfill")}
