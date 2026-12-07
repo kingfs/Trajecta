@@ -1,18 +1,25 @@
-import React, { useEffect, useState } from "react";
-import { Card } from "../../components/ui/card";
-import { Input } from "../../components/ui/input";
-import { Button } from "../../components/ui/button";
+import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { StatCard } from "../../components/common/Display";
-import { EmptyState } from "../../components/common/EmptyState";
-import { Pager } from "../../components/common/Pager";
-import { SessionList } from "../../components/monitor/SessionList";
-import { useJSON } from "../../hooks/useJSON";
-import { apiPaths, apiURL } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { formatRawNumber, formatTokenCount, normalizeListWindow, setOrDeleteParam, summarizeSessionItems } from "../../lib/monitor";
+import { Pager } from "@/components/common/Pager";
+import { SessionList } from "@/components/monitor/SessionList";
+import { StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { useJSON } from "@/hooks/useJSON";
+import { apiPaths, apiURL } from "@/lib/api";
+import { type SessionList as SessionListData, sessionListSchema } from "@/lib/api/schemas";
+import { useI18n } from "@/lib/i18n";
+import { formatRawNumber, formatTokenCount, normalizeListWindow, setOrDeleteParam, summarizeSessionItems } from "@/lib/monitor";
 
 const PAGE_SIZE = 50;
+
+type FilterState = {
+  query: string;
+  provider: string;
+  model: string;
+};
 
 export function SessionsPanel() {
   const { t } = useI18n();
@@ -25,8 +32,8 @@ export function SessionsPanel() {
   // like every other query parameter); it is not one of the text filters, so it
   // has its own chip and its own clear action.
   const project = searchParams.get("project") || "";
-  const windowValue = normalizeListWindow(searchParams.get("window"));
-  const [filters, setFilters] = useState({ query, provider, model });
+  const windowValue = normalizeListWindow(searchParams.get("window") ?? undefined);
+  const [filters, setFilters] = useState<FilterState>({ query, provider, model });
   const requestParams = new URLSearchParams({
     page: String(page),
     page_size: String(PAGE_SIZE),
@@ -44,7 +51,11 @@ export function SessionsPanel() {
     requestParams.set("project", project);
   }
   requestParams.set("window", windowValue);
-  const { loading, data, error } = useJSON(apiURL(apiPaths.sessions, requestParams), [page, query, provider, model, project, windowValue]);
+  const { loading, data, error } = useJSON<SessionListData>(
+    apiURL(apiPaths.sessions, requestParams),
+    [page, query, provider, model, project, windowValue],
+    { schema: sessionListSchema },
+  );
 
   useEffect(() => {
     setFilters({ query, provider, model });
@@ -52,12 +63,12 @@ export function SessionsPanel() {
 
   const items = data?.items ?? [];
   const sessionStats = summarizeSessionItems(items);
-  const goToPage = (nextPage) => {
+  const goToPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
     next.set("page", String(nextPage));
     setSearchParams(next);
   };
-  const applyFilters = (event) => {
+  const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     next.set("page", "1");
@@ -93,7 +104,11 @@ export function SessionsPanel() {
           title={formatRawNumber(sessionStats.totalTokens)}
           accent="accent-gold"
         />
-        <StatCard label={`${t("sessions.recentTitle")} · ${t("sessions.avgSuccess")}`} value={`${sessionStats.avgSuccessRate.toFixed(1)}%`} accent="accent-green" />
+        <StatCard
+          label={`${t("sessions.recentTitle")} · ${t("sessions.avgSuccess")}`}
+          value={`${sessionStats.avgSuccessRate.toFixed(1)}%`}
+          accent="accent-green"
+        />
         <p className="system-note">{t("sessions.pageScope")}</p>
       </section>
 

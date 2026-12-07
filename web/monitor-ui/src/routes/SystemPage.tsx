@@ -1,14 +1,13 @@
-import React from "react";
-import { TabbedPage } from "../components/TabbedPage";
-import { HostPanel } from "./system/HostPanel";
-import { ServerPanel } from "./system/ServerPanel";
-import { NetworkProxyPanel } from "./system/NetworkProxyPanel";
-import { DatabasePanel } from "./system/DatabasePanel";
-import { SlowQueryPanel } from "./system/SlowQueryPanel";
-import { ToolsPanel } from "./system/ToolsPanel";
-import { AnalysisQueuePanel } from "./system/AnalysisQueuePanel";
-import { TLSPanel } from "./system/TLSPanel";
+import { TabbedPage } from "@/components/patterns/tabbed-page";
 import { useI18n } from "../lib/i18n";
+import { AnalysisQueuePanel } from "./system/AnalysisQueuePanel";
+import { DatabasePanel } from "./system/DatabasePanel";
+import { HostPanel } from "./system/HostPanel";
+import { NetworkProxyPanel } from "./system/NetworkProxyPanel";
+import { ServerPanel } from "./system/ServerPanel";
+import { SlowQueryPanel } from "./system/SlowQueryPanel";
+import { TLSPanel } from "./system/TLSPanel";
+import { ToolsPanel } from "./system/ToolsPanel";
 
 // The system page is admin-only and reads three independent snapshots - host and
 // process runtime, PostgreSQL statistics, slow statements - plus the server-side

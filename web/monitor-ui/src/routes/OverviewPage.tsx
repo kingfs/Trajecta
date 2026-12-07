@@ -1,19 +1,29 @@
-import React, { useState } from "react";
-import { Card } from "../components/ui/card";
-import { Button } from "../components/ui/button";
+import { type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { BreakdownList } from "../components/monitor/BreakdownList";
-import { MultiLineChart } from "../components/common/Charts";
-import { InlineTag } from "../components/common/Badges";
-import { StatCard } from "../components/common/Display";
-import { EmptyState } from "../components/common/EmptyState";
-import { PageHeader } from "../components/common/PageHeader";
-import { WindowToggle } from "../components/common/Tabs";
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
-import { RequestList } from "../components/monitor/RequestList";
-import { useJSON } from "../hooks/useJSON";
-import { apiPaths, apiURL } from "../lib/api";
-import { useI18n } from "../lib/i18n";
+import { BreakdownList } from "@/components/monitor/BreakdownList";
+import { RequestList } from "@/components/monitor/RequestList";
+import { InlineTag } from "@/components/patterns/badges";
+import { MultiLineChart } from "@/components/patterns/charts";
+import { StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { PageHeader } from "@/components/patterns/page-header";
+import { WindowToggle } from "@/components/patterns/window-toggle";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import { useJSON } from "@/hooks/useJSON";
+import { apiPaths, apiURL } from "@/lib/api";
+import {
+  type CountItem,
+  type EventSummary,
+  eventSummarySchema,
+  type Finding,
+  type Overview,
+  overviewSchema,
+  type RoutingFailure,
+} from "@/lib/api/schemas";
+import { formatEvidenceTarget } from "@/lib/conversation";
+import { useI18n } from "@/lib/i18n";
 import {
   buildModelLink,
   buildRoutingLink,
@@ -29,51 +39,92 @@ import {
   normalizeAnalyticsWindow,
   normalizeUpstreamWindow,
   setOrDeleteParam,
-} from "../lib/monitor";
-import { formatEvidenceTarget } from "../lib/conversation";
+} from "@/lib/monitor";
 
-// The overview answers three questions in order: how much traffic and how did it
-// go (the tiles), what does the shape of that traffic look like (trends and
-// distribution), and what needs a human (the attention lists). Two blocks that
-// used to live here did not belong to any of them: the provider card grid was a
-// second, worse copy of the provider page, and derived-data health is a property
-// of the parsing pipeline rather than of the last hour of traffic - it now has
-// its own tab under 质量.
+/*
+ * The overview answers three questions in order: how much traffic and how did it
+ * go (the tiles), what does the shape of that traffic look like (trends and
+ * distribution), and what needs a human (the attention lists). Two blocks that
+ * used to live here did not belong to any of them: the provider card grid was a
+ * second, worse copy of the provider page, and derived-data health is a property
+ * of the parsing pipeline rather than of the last hour of traffic - it now has
+ * its own tab under 质量.
+ */
+
+/** One dimension of the distribution switch, with the rows it draws. */
+type BreakdownOption = {
+  id: string;
+  label: string;
+  items: CountItem[];
+  formatter: (item: CountItem) => string;
+};
+
 export function OverviewPage() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
-  const windowValue = normalizeAnalyticsWindow(searchParams.get("window"));
+  const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
   const [breakdownKind, setBreakdownKind] = useState("models");
   // The traffic half only. The pipeline-health half is all-time and scans tables
   // that do not shrink with the window, and this page renders none of it.
-  const { loading, data, error } = useJSON(apiURL(apiPaths.overview, { window: windowValue, sections: "traffic" }), [windowValue]);
+  const { loading, data, error } = useJSON<Overview>(
+    apiURL(apiPaths.overview, { window: windowValue, sections: "traffic" }),
+    [windowValue],
+    { schema: overviewSchema },
+  );
   // The same URL the rail reads for its unread badge. Asking for it with this
   // page's window used to make the page issue a second summary request whose
   // unread count disagreed with the badge ten pixels to its left; one URL also
   // lets TanStack Query answer both call sites with one request.
-  const { data: eventSummary } = useJSON(apiURL(apiPaths.eventsSummary, { window: "all" }));
+  const { data: eventSummary } = useJSON<EventSummary>(apiURL(apiPaths.eventsSummary, { window: "all" }), [], {
+    schema: eventSummarySchema,
+  });
 
-  const summary = data?.summary || {};
-  const breakdown = data?.breakdown || {};
-  const attention = data?.attention || {};
-  const findingCount = (breakdown.finding_categories || []).reduce((sum, item) => sum + Number(item.count || 0), 0);
-  const rateBreachCount = (eventSummary?.by_category || []).filter((item) => item.label === "rate_breach").reduce((sum, item) => sum + Number(item.count || 0), 0);
+  const summary = data?.summary;
+  const breakdown = data?.breakdown;
+  const attention = data?.attention;
+  const findingCount = (breakdown?.finding_categories ?? []).reduce((sum, item) => sum + Number(item.count || 0), 0);
+  const rateBreachCount = (eventSummary?.by_category ?? [])
+    .filter((item) => item.label === "rate_breach")
+    .reduce((sum, item) => sum + Number(item.count || 0), 0);
 
-  const setWindow = (nextWindow) => {
+  const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
     setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
 
-  const breakdownOptions = [
-    { id: "models", label: t("nav.models"), items: breakdown.models || [], formatter: (item) => item.label || "unknown-model" },
-    { id: "providers", label: t("nav.providers"), items: breakdown.providers || [], formatter: (item) => formatProviderTag(item.label) },
-    { id: "endpoints", label: t("overview.endpoints"), items: breakdown.endpoints || [], formatter: (item) => formatEndpointTag(item.label) },
-    { id: "upstreams", label: t("overview.upstreams"), items: breakdown.upstreams || [], formatter: (item) => item.label || "unknown-upstream" },
-    { id: "routing_failures", label: t("overview.routingFailures"), items: breakdown.routing_failure_reasons || [], formatter: (item) => formatFailureReason(item.label) },
-    { id: "finding_categories", label: t("overview.findingCategories"), items: breakdown.finding_categories || [], formatter: (item) => formatFailureReason(item.label) },
+  const breakdownOptions: BreakdownOption[] = [
+    { id: "models", label: t("nav.models"), items: breakdown?.models ?? [], formatter: (item) => item.label || "unknown-model" },
+    { id: "providers", label: t("nav.providers"), items: breakdown?.providers ?? [], formatter: (item) => formatProviderTag(item.label) },
+    {
+      id: "endpoints",
+      label: t("overview.endpoints"),
+      items: breakdown?.endpoints ?? [],
+      formatter: (item) => formatEndpointTag(item.label),
+    },
+    {
+      id: "upstreams",
+      label: t("overview.upstreams"),
+      items: breakdown?.upstreams ?? [],
+      formatter: (item) => item.label || "unknown-upstream",
+    },
+    {
+      id: "routing_failures",
+      label: t("overview.routingFailures"),
+      items: breakdown?.routing_failure_reasons ?? [],
+      formatter: (item) => formatFailureReason(item.label),
+    },
+    {
+      id: "finding_categories",
+      label: t("overview.findingCategories"),
+      items: breakdown?.finding_categories ?? [],
+      formatter: (item) => formatFailureReason(item.label),
+    },
   ];
-  const activeBreakdown = breakdownOptions.find((option) => option.id === breakdownKind) || breakdownOptions[0];
+  const activeBreakdown = breakdownOptions.find((option) => option.id === breakdownKind) ?? breakdownOptions[0];
+  if (!activeBreakdown) {
+    return null;
+  }
 
   return (
     <div className="shell shell-list">
@@ -86,21 +137,58 @@ export function OverviewPage() {
       {loading && !data ? <EmptyState title={t("overview.loading")} detail={t("overview.loadingDetail")} /> : null}
 
       <section className="hero-grid" aria-label={t("overview.title")}>
-        <StatCard label={t("overview.requests")} value={formatCount(summary.request_count ?? 0)} detail={t("overview.activeSessions", { count: formatCount(summary.session_count ?? 0) })} />
-        <StatCard label={t("common.successRate")} value={`${Number(summary.success_rate ?? 0).toFixed(1)}%`} detail={t("overview.successful", { count: formatCount(summary.success_request ?? 0) })} accent="accent-green" />
-        <StatCard label={t("overview.failed")} value={formatCount(summary.failed_request ?? 0)} detail={t("overview.recentFailures", { count: attention.recent_failures?.length ?? 0 })} accent={(summary.failed_request ?? 0) > 0 ? "accent-red" : ""} />
-        <StatCard label={t("overview.tokens")} value={formatTokenCount(summary.total_tokens ?? 0)} detail={t("overview.streamingTraces", { count: formatCount(summary.stream_count ?? 0) })} title={String(summary.total_tokens ?? 0)} />
-        <StatCard label={t("overview.rpm")} value={formatCount(summary.current_rpm ?? 0)} detail={t("overview.rateDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0), peak: formatCount(summary.peak_rpm ?? 0) })} />
-        <StatCard label={t("overview.tpm")} value={formatTokenCount(summary.current_tpm ?? 0)} detail={t("overview.rateDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0), peak: formatTokenCount(summary.peak_tpm ?? 0) })} />
-        <StatCard label={t("common.avgTtft")} value={formatDuration(summary.avg_ttft_ms ?? 0)} detail={`p95 ${formatDuration(summary.p95_ttft_ms ?? 0)}`} />
-        <StatCard label={t("overview.latency")} value={formatDuration(summary.avg_duration_ms ?? 0)} detail={`p95 ${formatDuration(summary.p95_duration_ms ?? 0)}`} />
+        <StatCard
+          label={t("overview.requests")}
+          value={formatCount(summary?.request_count ?? 0)}
+          detail={t("overview.activeSessions", { count: formatCount(summary?.session_count ?? 0) })}
+        />
+        <StatCard
+          label={t("common.successRate")}
+          value={`${Number(summary?.success_rate ?? 0).toFixed(1)}%`}
+          detail={t("overview.successful", { count: formatCount(summary?.success_request ?? 0) })}
+          accent="accent-green"
+        />
+        <StatCard
+          label={t("overview.failed")}
+          value={formatCount(summary?.failed_request ?? 0)}
+          detail={t("overview.recentFailures", { count: attention?.recent_failures?.length ?? 0 })}
+          accent={(summary?.failed_request ?? 0) > 0 ? "accent-red" : ""}
+        />
+        <StatCard
+          label={t("overview.tokens")}
+          value={formatTokenCount(summary?.total_tokens ?? 0)}
+          detail={t("overview.streamingTraces", { count: formatCount(summary?.stream_count ?? 0) })}
+          title={String(summary?.total_tokens ?? 0)}
+        />
+        <StatCard
+          label={t("overview.rpm")}
+          value={formatCount(summary?.current_rpm ?? 0)}
+          detail={t("overview.rateDetail", { avg: formatRateAvg(summary?.avg_rpm ?? 0), peak: formatCount(summary?.peak_rpm ?? 0) })}
+        />
+        <StatCard
+          label={t("overview.tpm")}
+          value={formatTokenCount(summary?.current_tpm ?? 0)}
+          detail={t("overview.rateDetail", { avg: formatRateAvg(summary?.avg_tpm ?? 0), peak: formatTokenCount(summary?.peak_tpm ?? 0) })}
+        />
+        <StatCard
+          label={t("common.avgTtft")}
+          value={formatDuration(summary?.avg_ttft_ms ?? 0)}
+          detail={`p95 ${formatDuration(summary?.p95_ttft_ms ?? 0)}`}
+        />
+        <StatCard
+          label={t("overview.latency")}
+          value={formatDuration(summary?.avg_duration_ms ?? 0)}
+          detail={`p95 ${formatDuration(summary?.p95_duration_ms ?? 0)}`}
+        />
       </section>
 
       {rateBreachCount > 0 ? (
-        <Button asChild variant="ghost" className="icon-text-button" to="/events?category=rate_breach">
+        <Button asChild variant="ghost" className="icon-text-button">
           <Link to="/events?category=rate_breach">
             <span>{t("overview.rateBreach")}</span>
-            <span className="nav-item-badge nav-item-badge-alert">{t("overview.rateBreachDetail", { count: formatCount(rateBreachCount) })}</span>
+            <span className="nav-item-badge nav-item-badge-alert">
+              {t("overview.rateBreachDetail", { count: formatCount(rateBreachCount) })}
+            </span>
           </Link>
         </Button>
       ) : null}
@@ -118,7 +206,7 @@ export function OverviewPage() {
           <section className="usage-chart-panel">
             <div className="breakdown-title">{t("overview.requestsFailures")}</div>
             <MultiLineChart
-              items={(data?.timeline || []).map((item) => ({
+              items={(data?.timeline ?? []).map((item) => ({
                 time: item.time,
                 series: {
                   requests: { value: item.request_count },
@@ -136,7 +224,7 @@ export function OverviewPage() {
           <section className="usage-chart-panel">
             <div className="breakdown-title">{t("overview.tokens")}</div>
             <MultiLineChart
-              items={(data?.timeline || []).map((item) => ({ time: item.time, value: item.total_tokens }))}
+              items={(data?.timeline ?? []).map((item) => ({ time: item.time, value: item.total_tokens }))}
               series={[{ key: "value", name: t("overview.tokens") }]}
               metric="value"
               height={220}
@@ -145,7 +233,7 @@ export function OverviewPage() {
           <section className="usage-chart-panel">
             <div className="breakdown-title">{t("overview.rate")}</div>
             <MultiLineChart
-              items={(data?.timeline || []).map((item) => ({
+              items={(data?.timeline ?? []).map((item) => ({
                 time: item.time,
                 series: {
                   rpm: { value: Number(item.rpm || 0) },
@@ -163,7 +251,7 @@ export function OverviewPage() {
           <section className="usage-chart-panel">
             <div className="breakdown-title">{t("overview.ttftLatency")}</div>
             <MultiLineChart
-              items={(data?.timeline || []).map((item) => ({
+              items={(data?.timeline ?? []).map((item) => ({
                 time: item.time,
                 series: {
                   ttft: { value: Number(item.avg_ttft_ms || 0) / 1000 },
@@ -203,7 +291,7 @@ export function OverviewPage() {
           title={activeBreakdown.label}
           items={activeBreakdown.items}
           formatter={activeBreakdown.formatter}
-          linkFor={(item) => buildOverviewBreakdownLink(activeBreakdown.id, item.label, windowValue)}
+          linkFor={(item: CountItem) => buildOverviewBreakdownLink(activeBreakdown.id, item.label, windowValue)}
         />
       </Card>
 
@@ -213,33 +301,39 @@ export function OverviewPage() {
             <h2>{t("overview.needsReview")}</h2>
           </div>
           <div className="panel-head-actions">
-            <Button asChild variant="ghost" className="icon-text-button" to="/audit">
+            <Button asChild variant="ghost" className="icon-text-button">
               <Link to="/audit">
                 <span>{t("overview.audit")}</span>
                 <span className="nav-item-badge">{formatCount(findingCount)}</span>
               </Link>
             </Button>
-            <Button asChild variant="ghost" className="icon-text-button" to="/events">
+            <Button asChild variant="ghost" className="icon-text-button">
               <Link to="/events">
                 <span>{t("overview.systemEvents")}</span>
-                <span className={`nav-item-badge${Number(eventSummary?.unread || 0) > 0 ? " nav-item-badge-alert" : ""}`}>{formatCount(eventSummary?.unread ?? 0)}</span>
+                <span className={`nav-item-badge${Number(eventSummary?.unread || 0) > 0 ? " nav-item-badge-alert" : ""}`}>
+                  {formatCount(eventSummary?.unread ?? 0)}
+                </span>
               </Link>
             </Button>
-            <Button asChild variant="ghost" to={buildRoutingLink(normalizeUpstreamWindow(windowValue))}><Link to={buildRoutingLink(normalizeUpstreamWindow(windowValue))}>{t("overview.routing")}</Link></Button>
+            <Button asChild variant="ghost">
+              <Link to={buildRoutingLink(normalizeUpstreamWindow(windowValue))}>{t("overview.routing")}</Link>
+            </Button>
           </div>
         </div>
         <div className="overview-attention-grid">
           <AttentionPanel title={t("overview.recentFailuresTitle")} emptyTitle={t("overview.noRecentFailures")}>
-            {(attention.recent_failures || []).length ? <RequestList items={attention.recent_failures || []} fromView="overview" focusFailures /> : null}
+            {attention?.recent_failures?.length ? (
+              <RequestList items={attention.recent_failures} fromView="overview" focusFailures />
+            ) : null}
           </AttentionPanel>
           <AttentionPanel title={t("overview.slowTraces")} emptyTitle={t("overview.noSlowTraces")}>
-            {(attention.slow_traces || []).length ? <RequestList items={attention.slow_traces || []} fromView="overview" /> : null}
+            {attention?.slow_traces?.length ? <RequestList items={attention.slow_traces} fromView="overview" /> : null}
           </AttentionPanel>
           <AttentionPanel title={t("overview.highRiskFindings")} emptyTitle={t("overview.noHighRiskFindings")}>
-            {(attention.high_risk_findings || []).length ? <FindingQueue items={attention.high_risk_findings || []} /> : null}
+            {attention?.high_risk_findings?.length ? <FindingQueue items={attention.high_risk_findings} /> : null}
           </AttentionPanel>
           <AttentionPanel title={t("overview.routingFailures")} emptyTitle={t("overview.noRoutingFailures")}>
-            {(attention.routing_failures || []).length ? <RoutingFailureQueue items={attention.routing_failures || []} /> : null}
+            {attention?.routing_failures?.length ? <RoutingFailureQueue items={attention.routing_failures} /> : null}
           </AttentionPanel>
         </div>
       </Card>
@@ -247,7 +341,7 @@ export function OverviewPage() {
   );
 }
 
-function AttentionPanel({ title, emptyTitle, children }) {
+function AttentionPanel({ title, emptyTitle, children }: { title: ReactNode; emptyTitle: ReactNode; children?: ReactNode }) {
   const { t } = useI18n();
   return (
     <section className="overview-attention-panel">
@@ -257,12 +351,16 @@ function AttentionPanel({ title, emptyTitle, children }) {
   );
 }
 
-function FindingQueue({ items }) {
+function FindingQueue({ items }: { items: Finding[] }) {
   const { t } = useI18n();
   return (
     <div className="overview-queue">
       {items.map((item) => (
-        <Link className="overview-queue-row" key={item.id} to={buildTraceLink(item.trace_id, "overview", "", "conversation", "", item.node_id || item.evidence_path || "")}>
+        <Link
+          className="overview-queue-row"
+          key={item.id}
+          to={buildTraceLink(item.trace_id, "overview", "", "conversation", "", item.node_id || item.evidence_path || "")}
+        >
           <div>
             <strong>{item.title || item.category || t("overview.finding")}</strong>
             <span>{formatEvidenceTarget(item.evidence_path || item.node_id) || item.trace_id}</span>
@@ -277,11 +375,15 @@ function FindingQueue({ items }) {
   );
 }
 
-function RoutingFailureQueue({ items }) {
+function RoutingFailureQueue({ items }: { items: RoutingFailure[] }) {
   return (
     <div className="overview-queue">
       {items.map((item) => (
-        <Link className="overview-queue-row" key={`${item.trace_id}-${item.recorded_at}`} to={buildTraceLink(item.trace_id, "overview", "", "", "failure")}>
+        <Link
+          className="overview-queue-row"
+          key={`${item.trace_id}-${item.recorded_at}`}
+          to={buildTraceLink(item.trace_id, "overview", "", "", "failure")}
+        >
           <div>
             <strong>{item.model || "unknown-model"}</strong>
             <span>{formatDateTime(item.recorded_at)}</span>
@@ -297,7 +399,7 @@ function RoutingFailureQueue({ items }) {
   );
 }
 
-function buildOverviewBreakdownLink(kind, value, windowValue) {
+function buildOverviewBreakdownLink(kind: string, value: unknown, windowValue: string) {
   const label = String(value || "").trim();
   if (!label) {
     return "";

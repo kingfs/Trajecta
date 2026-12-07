@@ -1,8 +1,7 @@
-import React from "react";
-import { TabbedPage } from "../components/TabbedPage";
+import { TabbedPage } from "@/components/patterns/tabbed-page";
+import { useI18n } from "../lib/i18n";
 import { ConnectPanel } from "./access/ConnectPanel";
 import { TokensPanel } from "./access/TokensPanel";
-import { useI18n } from "../lib/i18n";
 
 // 接入 groups the two halves of "let a client talk to the proxy": the protocol
 // entrypoint cheat sheet, and the tokens that authenticate the client.

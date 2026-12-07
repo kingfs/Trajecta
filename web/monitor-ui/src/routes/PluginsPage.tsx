@@ -1,5 +1,4 @@
-import React from "react";
-import { TabbedPage } from "../components/TabbedPage";
+import { TabbedPage } from "@/components/patterns/tabbed-page";
 import { useI18n } from "../lib/i18n";
 import { ChannelPluginsPanel } from "./plugins/ChannelPluginsPanel";
 import { DetectorPluginsPanel } from "./plugins/DetectorPluginsPanel";

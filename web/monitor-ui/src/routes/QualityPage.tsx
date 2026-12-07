@@ -1,21 +1,19 @@
-import React, { Suspense } from "react";
+import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
-import { TabbedPage } from "../components/TabbedPage";
-import { EmptyState } from "../components/common/EmptyState";
-import { FindingsPanel } from "./quality/FindingsPanel";
-import { LineagePanel } from "./quality/LineagePanel";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { TabbedPage } from "@/components/patterns/tabbed-page";
+import { useI18n } from "../lib/i18n";
 import { AnalysisPanel } from "./quality/AnalysisPanel";
 import { DataHealthPanel } from "./quality/DataHealthPanel";
+import { FindingsPanel } from "./quality/FindingsPanel";
+import { LineagePanel } from "./quality/LineagePanel";
 import { SecretMappingsPanel } from "./quality/SecretMappingsPanel";
 import { SecretSuppressionsPanel } from "./quality/SecretSuppressionsPanel";
-import { useI18n } from "../lib/i18n";
 
 // The structure map is the heaviest quality panel (SVG canvas, pan/zoom, the
 // plugin overlay); it loads on demand like the About and Plugins routes so the
 // findings list every reader opens first stays in the main chunk.
-const XirStructurePanel = React.lazy(() =>
-  import("./quality/XirStructurePanel").then((module) => ({ default: module.XirStructurePanel })),
-);
+const XirStructurePanel = lazy(() => import("./quality/XirStructurePanel").then((module) => ({ default: module.XirStructurePanel })));
 
 // The audit page used to be three unrelated things stacked in one scroll: a
 // deterministic findings list, a Responses-lineage lookup tool, and a

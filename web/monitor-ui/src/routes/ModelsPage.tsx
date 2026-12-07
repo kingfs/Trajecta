@@ -1,7 +1,6 @@
-import React from "react";
 import { useSearchParams } from "react-router-dom";
-import { TabbedPage } from "../components/TabbedPage";
-import { WindowToggle } from "../components/common/Tabs";
+import { TabbedPage } from "@/components/patterns/tabbed-page";
+import { WindowToggle } from "@/components/patterns/window-toggle";
 import { useI18n } from "../lib/i18n";
 import { normalizeAnalyticsWindow, setOrDeleteParam } from "../lib/monitor";
 import { ModelSquarePanel } from "./models/ModelSquarePanel";
@@ -36,8 +35,8 @@ export function ModelsPage() {
 function UsageWindowControl() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
-  const windowValue = normalizeAnalyticsWindow(searchParams.get("window"));
-  const setWindow = (nextWindow) => {
+  const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
+  const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
     setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     next.delete("page");

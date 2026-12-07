@@ -1,14 +1,15 @@
-import React, { useState } from "react";
 import { ExternalLink, FileText, LifeBuoy, RefreshCw, Tag } from "lucide-react";
-import { GitHubMark } from "../components/common/GitHubMark";
-import { Button } from "../components/ui/button";
-import { Card } from "../components/ui/card";
-import { EmptyState } from "../components/common/EmptyState";
-import { PageHeader } from "../components/common/PageHeader";
-import { useJSON } from "../hooks/useJSON";
-import { apiPaths } from "../lib/api";
-import { useI18n } from "../lib/i18n";
-import { formatDateTime } from "../lib/monitor";
+import { type ReactNode, useState } from "react";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { GitHubMark } from "@/components/patterns/github-mark";
+import { PageHeader } from "@/components/patterns/page-header";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { useJSON } from "@/hooks/useJSON";
+import { apiPaths } from "@/lib/api";
+import { type About, aboutSchema } from "@/lib/api/schemas";
+import { useI18n } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/monitor";
 import { UpdateCheckDialog } from "./about/UpdateCheckDialog";
 import { SystemFact } from "./system/format";
 
@@ -36,7 +37,7 @@ import { SystemFact } from "./system/format";
  */
 export function AboutPage() {
   const { t } = useI18n();
-  const { loading, data, error } = useJSON(apiPaths.about);
+  const { loading, data, error } = useJSON<About>(apiPaths.about, [], { schema: aboutSchema });
   const [checkOpen, setCheckOpen] = useState(false);
 
   const version = data?.version || "";
@@ -63,7 +64,9 @@ export function AboutPage() {
         <>
           <Card as="section" className="about-hero-card">
             <div className="about-hero">
-              <span className="about-mark" aria-hidden="true">T</span>
+              <span className="about-mark" aria-hidden="true">
+                T
+              </span>
               <div className="about-hero-copy">
                 <h2>{data.name || "Trajecta"}</h2>
                 <p className="about-tagline">{t("about.tagline")}</p>
@@ -104,7 +107,7 @@ export function AboutPage() {
   );
 }
 
-function AboutLink({ href, icon, label }) {
+function AboutLink({ href, icon, label }: { href?: string; icon: ReactNode; label: string }) {
   if (!href) {
     return null;
   }

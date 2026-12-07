@@ -1,6 +1,5 @@
-import React from "react";
-import { Card } from "../../components/ui/card";
-import { useI18n } from "../../lib/i18n";
+import { Card } from "@/components/ui/card";
+import { useI18n } from "@/lib/i18n";
 
 const baseOrigin = () => {
   if (typeof window === "undefined") {
@@ -9,11 +8,20 @@ const baseOrigin = () => {
   return window.location.origin;
 };
 
+type ConnectionExample = {
+  title: string;
+  baseURL: string;
+  endpoint: string;
+  detail: string;
+  curl: string;
+};
+
 export function ConnectPanel() {
   const { t } = useI18n();
   const origin = baseOrigin();
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the environment placeholder is printed verbatim
   const token = "${TRAJECTA_TOKEN}";
-  const examples = [
+  const examples: ConnectionExample[] = [
     {
       title: "OpenAI-compatible Chat Completions",
       baseURL: `${origin}/v1`,
@@ -47,36 +55,34 @@ export function ConnectPanel() {
   ];
 
   return (
-    <>
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("connect.chooseAPI")}</h2>
-          </div>
-          <div className="panel-head-actions">
-            <span className="badge">{origin}</span>
-          </div>
+    <Card as="section">
+      <div className="panel-head">
+        <div>
+          <h2>{t("connect.chooseAPI")}</h2>
         </div>
-        <p className="system-note">{t("connect.copyHint")}</p>
-        <div className="provider-entry-grid">
-          {examples.map((item) => (
-            <article className="provider-entry-card" key={item.title}>
-              <div>
-                <p className="eyebrow">{item.endpoint}</p>
-                <h3>{item.title}</h3>
-              </div>
-              <p className="trace-subline">{item.detail}</p>
-              <div className="detail-meta-strip">
-                <span className="detail-meta-pill">
-                  <span className="detail-meta-label">{t("connect.baseURL")}</span>
-                  <strong className="mono">{item.baseURL}</strong>
-                </span>
-              </div>
-              <pre className="code-block connect-code">{item.curl}</pre>
-            </article>
-          ))}
+        <div className="panel-head-actions">
+          <span className="badge">{origin}</span>
         </div>
-      </Card>
-    </>
+      </div>
+      <p className="system-note">{t("connect.copyHint")}</p>
+      <div className="provider-entry-grid">
+        {examples.map((item) => (
+          <article className="provider-entry-card" key={item.title}>
+            <div>
+              <p className="eyebrow">{item.endpoint}</p>
+              <h3>{item.title}</h3>
+            </div>
+            <p className="trace-subline">{item.detail}</p>
+            <div className="detail-meta-strip">
+              <span className="detail-meta-pill">
+                <span className="detail-meta-label">{t("connect.baseURL")}</span>
+                <strong className="mono">{item.baseURL}</strong>
+              </span>
+            </div>
+            <pre className="code-block connect-code">{item.curl}</pre>
+          </article>
+        ))}
+      </div>
+    </Card>
   );
 }

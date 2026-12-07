@@ -1,19 +1,28 @@
-import React, { useEffect, useState } from "react";
-import { Card } from "../../components/ui/card";
-import { Input } from "../../components/ui/input";
-import { Button } from "../../components/ui/button";
+import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { StatCard } from "../../components/common/Display";
-import { EmptyState } from "../../components/common/EmptyState";
-import { Pager } from "../../components/common/Pager";
-import { RequestList } from "../../components/monitor/RequestList";
-import { useJSON } from "../../hooks/useJSON";
-import { apiPaths, apiURL } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { formatDuration, formatTokenCount, normalizeListWindow, setOrDeleteParam } from "../../lib/monitor";
-import { KNOWN_HARNESS_IDS } from "../../lib/harness";
+import { Pager } from "@/components/common/Pager";
+import { RequestList } from "@/components/monitor/RequestList";
+import { StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { useJSON } from "@/hooks/useJSON";
+import { apiPaths, apiURL } from "@/lib/api";
+import { type TraceList, traceListSchema } from "@/lib/api/schemas";
+import { KNOWN_HARNESS_IDS } from "@/lib/harness";
+import { useI18n } from "@/lib/i18n";
+import { formatDuration, formatTokenCount, normalizeListWindow, setOrDeleteParam } from "@/lib/monitor";
 
 const PAGE_SIZE = 50;
+
+type FilterState = {
+  query: string;
+  provider: string;
+  model: string;
+  harness: string;
+  observation: string;
+};
 
 export function RequestsPanel() {
   const { t } = useI18n();
@@ -24,8 +33,8 @@ export function RequestsPanel() {
   const model = searchParams.get("model") || "";
   const harness = searchParams.get("harness") || "";
   const observation = searchParams.get("observation") || "";
-  const windowValue = normalizeListWindow(searchParams.get("window"));
-  const [filters, setFilters] = useState({ query, provider, model, harness, observation });
+  const windowValue = normalizeListWindow(searchParams.get("window") ?? undefined);
+  const [filters, setFilters] = useState<FilterState>({ query, provider, model, harness, observation });
   const requestParams = new URLSearchParams({
     page: String(page),
     page_size: String(PAGE_SIZE),
@@ -46,20 +55,24 @@ export function RequestsPanel() {
     requestParams.set("observation", observation);
   }
   requestParams.set("window", windowValue);
-  const { loading, data, error } = useJSON(apiURL(apiPaths.traces, requestParams), [page, query, provider, model, harness, observation, windowValue]);
+  const { loading, data, error } = useJSON<TraceList>(
+    apiURL(apiPaths.traces, requestParams),
+    [page, query, provider, model, harness, observation, windowValue],
+    { schema: traceListSchema },
+  );
 
   useEffect(() => {
     setFilters({ query, provider, model, harness, observation });
   }, [query, provider, model, harness, observation]);
 
   const items = data?.items ?? [];
-  const stats = data?.stats ?? {};
-  const goToPage = (nextPage) => {
+  const stats = data?.stats;
+  const goToPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
     next.set("page", String(nextPage));
     setSearchParams(next);
   };
-  const applyFilters = (event) => {
+  const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     next.set("page", "1");
@@ -85,10 +98,15 @@ export function RequestsPanel() {
   return (
     <>
       <section className="hero-grid">
-        <StatCard label={t("common.total")} value={stats.total_request ?? 0} />
-        <StatCard label={t("common.avgTtft")} value={formatDuration(stats.avg_ttft ?? 0)} title={`${stats.avg_ttft ?? 0} ms`} />
-        <StatCard label={t("common.tokens")} value={formatTokenCount(stats.total_tokens ?? 0)} accent="accent-gold" title={String(stats.total_tokens ?? 0)} />
-        <StatCard label={t("common.success")} value={`${Number(stats.success_rate ?? 0).toFixed(1)}%`} accent="accent-green" />
+        <StatCard label={t("common.total")} value={stats?.total_request ?? 0} />
+        <StatCard label={t("common.avgTtft")} value={formatDuration(stats?.avg_ttft ?? 0)} title={`${stats?.avg_ttft ?? 0} ms`} />
+        <StatCard
+          label={t("common.tokens")}
+          value={formatTokenCount(stats?.total_tokens ?? 0)}
+          accent="accent-gold"
+          title={String(stats?.total_tokens ?? 0)}
+        />
+        <StatCard label={t("common.success")} value={`${Number(stats?.success_rate ?? 0).toFixed(1)}%`} accent="accent-green" />
       </section>
 
       <Card as="section">
