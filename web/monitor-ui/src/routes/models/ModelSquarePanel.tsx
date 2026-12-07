@@ -1,25 +1,18 @@
-import React, { useEffect, useId, useMemo, useState } from "react";
-import { Card } from "../../components/ui/card";
-import { Input } from "../../components/ui/input";
-import { Button } from "../../components/ui/button";
-import { SegmentedControl, SegmentedControlItem } from "../../components/ui/segmented-control";
-import { Link, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, ExternalLink } from "lucide-react";
-import { CollapsibleCard, StatCard } from "../../components/common/Display";
-import { InlineTag } from "../../components/common/Badges";
-import { EmptyState } from "../../components/common/EmptyState";
-import { Pager } from "../../components/common/Pager";
-import { useJSON } from "../../hooks/useJSON";
-import { apiPaths, apiURL } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { ModelAliasesPanel } from "../RoutingPage";
-import {
-  buildModelLink,
-  formatCount,
-  formatTokenCount,
-  normalizeAnalyticsWindow,
-  setOrDeleteParam,
-} from "../../lib/monitor";
+import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Pager } from "@/components/common/Pager";
+import { InlineTag } from "@/components/patterns/badges";
+import { CollapsibleCard, StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import { useJSON } from "@/hooks/useJSON";
+import { apiPaths, apiURL } from "@/lib/api";
+import { type ModelSquare, type ModelSquareChannel, type ModelSquareItem, modelSquareSchema } from "@/lib/api/schemas";
+import { useI18n } from "@/lib/i18n";
 import {
   modelCapabilityChips,
   modelContextWindow,
@@ -27,9 +20,13 @@ import {
   modelDisplayName,
   modelMaxOutput,
   safeExternalURL,
-} from "../../lib/modelFacts";
+} from "@/lib/modelFacts";
+import { buildModelLink, formatCount, formatTokenCount, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
+import { ModelAliasesPanel } from "../RoutingPage";
 
 const PAGE_SIZE = 24;
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /**
  * The model square: what this installation can route right now.
@@ -46,14 +43,14 @@ const PAGE_SIZE = 24;
 export function ModelSquarePanel() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
-  const scope = searchParams.get("scope") === "all" ? "all" : "enabled";
+  const scope: "all" | "enabled" = searchParams.get("scope") === "all" ? "all" : "enabled";
   // The square and the usage tab are two lists on one page. They deliberately
   // do not share `q`/`page`: the square searches catalogue fields (provider,
   // description) that the usage list does not, and a search typed there used to
   // leave the usage tab empty after a switch. `square_*` keeps each tab's
   // filter and page its own.
   const queryValue = searchParams.get("square_q") || "";
-  const windowValue = normalizeAnalyticsWindow(searchParams.get("window"));
+  const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
   const page = Math.max(1, Number.parseInt(searchParams.get("square_page") || "1", 10) || 1);
   const [queryDraft, setQueryDraft] = useState(queryValue);
 
@@ -64,9 +61,9 @@ export function ModelSquarePanel() {
   if (queryValue) {
     params.set("square_q", queryValue);
   }
-  const square = useJSON(apiURL(apiPaths.modelSquare, params), [scope, queryValue]);
-  const items = square.data?.items || [];
-  const summary = square.data?.summary || {};
+  const square = useJSON<ModelSquare>(apiURL(apiPaths.modelSquare, params), [scope, queryValue], { schema: modelSquareSchema });
+  const items = square.data?.items ?? [];
+  const summary = square.data?.summary;
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   const pageItems = useMemo(() => items.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE), [items, currentPage]);
@@ -88,7 +85,7 @@ export function ModelSquarePanel() {
     setSearchParams(next, { replace: true });
   }, [square.data, page, totalPages, searchParams, setSearchParams]);
 
-  const applySearch = (event) => {
+  const applySearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     setOrDeleteParam(next, "square_q", queryDraft);
@@ -96,7 +93,7 @@ export function ModelSquarePanel() {
     setSearchParams(next);
   };
 
-  const selectScope = (nextScope) => {
+  const selectScope = (nextScope: string) => {
     const next = new URLSearchParams(searchParams);
     setOrDeleteParam(next, "scope", nextScope === "all" ? "all" : "");
     next.delete("square_page");
@@ -106,10 +103,18 @@ export function ModelSquarePanel() {
   return (
     <>
       <section className="hero-grid" aria-label={t("models.squareStatsLabel")}>
-        <StatCard label={t("models.squareStatsModels")} value={formatCount(summary.models || 0)} />
-        <StatCard label={t("models.squareStatsAvailable")} value={formatCount(summary.available || 0)} accent={summary.available ? "accent-green" : ""} />
-        <StatCard label={t("models.squareStatsChannels")} value={formatCount(summary.channels || 0)} />
-        <StatCard label={t("models.squareStatsMatched")} value={formatCount(summary.matched || 0)} detail={t("models.squareStatsMatchedDetail")} />
+        <StatCard label={t("models.squareStatsModels")} value={formatCount(summary?.models ?? 0)} />
+        <StatCard
+          label={t("models.squareStatsAvailable")}
+          value={formatCount(summary?.available ?? 0)}
+          accent={summary?.available ? "accent-green" : ""}
+        />
+        <StatCard label={t("models.squareStatsChannels")} value={formatCount(summary?.channels ?? 0)} />
+        <StatCard
+          label={t("models.squareStatsMatched")}
+          value={formatCount(summary?.matched ?? 0)}
+          detail={t("models.squareStatsMatchedDetail")}
+        />
       </section>
 
       <Card as="section">
@@ -131,10 +136,16 @@ export function ModelSquarePanel() {
             placeholder={t("models.squareSearch")}
           />
           <SegmentedControl value={scope} onValueChange={selectScope} aria-label={t("models.squareScope")}>
-            <SegmentedControlItem value="enabled" active={scope === "enabled"}>{t("models.squareScopeEnabled")}</SegmentedControlItem>
-            <SegmentedControlItem value="all" active={scope === "all"}>{t("models.squareScopeAll")}</SegmentedControlItem>
+            <SegmentedControlItem value="enabled" active={scope === "enabled"}>
+              {t("models.squareScopeEnabled")}
+            </SegmentedControlItem>
+            <SegmentedControlItem value="all" active={scope === "all"}>
+              {t("models.squareScopeAll")}
+            </SegmentedControlItem>
           </SegmentedControl>
-          <Button variant="ghost" type="submit">{t("common.apply")}</Button>
+          <Button variant="ghost" type="submit">
+            {t("common.apply")}
+          </Button>
           <Button
             variant="ghost"
             type="button"
@@ -157,7 +168,9 @@ export function ModelSquarePanel() {
       {square.data ? (
         pageItems.length ? (
           <section className="model-square-grid" aria-label={t("models.squareCatalogTitle")}>
-            {pageItems.map((item) => <ModelSquareCard key={item.model} item={item} windowValue={windowValue} />)}
+            {pageItems.map((item) => (
+              <ModelSquareCard key={item.model} item={item} windowValue={windowValue} />
+            ))}
           </section>
         ) : (
           <EmptyState
@@ -177,7 +190,7 @@ export function ModelSquarePanel() {
   );
 }
 
-function setPage(searchParams, setSearchParams, nextPage) {
+function setPage(searchParams: URLSearchParams, setSearchParams: ReturnType<typeof useSearchParams>[1], nextPage: number) {
   const next = new URLSearchParams(searchParams);
   if (nextPage <= 1) {
     next.delete("square_page");
@@ -187,11 +200,11 @@ function setPage(searchParams, setSearchParams, nextPage) {
   setSearchParams(next);
 }
 
-function ModelSquareCard({ item, windowValue }) {
+function ModelSquareCard({ item, windowValue }: { item: ModelSquareItem; windowValue: string }) {
   const { language, t } = useI18n();
   const titleID = useId();
-  const facts = item.facts || null;
-  const channels = item.channels || [];
+  const facts = item.facts ?? null;
+  const channels = item.channels ?? [];
   const protocols = Array.isArray(item.protocols) ? item.protocols : [];
   const title = modelDisplayName(item, facts);
   const description = modelDescription(facts, language);
@@ -203,7 +216,7 @@ function ModelSquareCard({ item, windowValue }) {
   const modelCardURL = safeExternalURL(facts?.model_card_url);
   // The series and the configured display name are both shown only when they
   // add a distinction: repeating the card title as a "series" chip is noise.
-  const relations = [];
+  const relations: string[] = [];
   for (const relation of [facts?.series || facts?.family, item.display_name]) {
     const value = String(relation || "").trim();
     if (!value || value.toLowerCase() === String(title).toLowerCase() || value.toLowerCase() === item.model.toLowerCase()) {
@@ -237,29 +250,42 @@ function ModelSquareCard({ item, windowValue }) {
 
         {relations.length ? (
           <div className="model-square-relations">
-            {relations.map((relation) => <span key={relation}>{relation}</span>)}
+            {relations.map((relation) => (
+              <span key={relation}>{relation}</span>
+            ))}
           </div>
         ) : null}
 
         <div className="model-square-metrics">
-          <SquareMetric label={t("models.squareContext")} value={contextWindow ? formatTokenCount(contextWindow) : t("models.squareUnknown")} />
+          <SquareMetric
+            label={t("models.squareContext")}
+            value={contextWindow ? formatTokenCount(contextWindow) : t("models.squareUnknown")}
+          />
           <SquareMetric label={t("models.squareMaxOutput")} value={maxOutput ? formatTokenCount(maxOutput) : t("models.squareUnknown")} />
           <SquareMetric label={t("models.squareProviders")} value={providers ? formatCount(providers) : t("models.squareUnknown")} />
         </div>
 
         {protocols.length ? (
-          <div className="model-square-capabilities" aria-label={t("models.squareProtocols")}>
-            {protocols.map((protocol) => <InlineTag key={protocol} tone="accent">{protocol}</InlineTag>)}
-          </div>
+          <fieldset className="model-square-capabilities m-0 min-w-0 border-0 p-0" aria-label={t("models.squareProtocols")}>
+            {protocols.map((protocol) => (
+              <InlineTag key={protocol} tone="accent">
+                {protocol}
+              </InlineTag>
+            ))}
+          </fieldset>
         ) : null}
 
         {capabilities.length ? (
-          <div className="model-square-capabilities" aria-label={t("models.squareCapabilities")}>
-            {capabilities.map((chip) => <InlineTag key={chip} tone="default">{chip}</InlineTag>)}
-          </div>
+          <fieldset className="model-square-capabilities m-0 min-w-0 border-0 p-0" aria-label={t("models.squareCapabilities")}>
+            {capabilities.map((chip: string) => (
+              <InlineTag key={chip} tone="default">
+                {chip}
+              </InlineTag>
+            ))}
+          </fieldset>
         ) : null}
 
-        <div className="model-square-channels" aria-label={t("models.squareChannelSupport")}>
+        <fieldset className="model-square-channels m-0 min-w-0 border-0 p-0" aria-label={t("models.squareChannelSupport")}>
           {channels.map((channel) => (
             <span
               key={channel.channel_id}
@@ -270,7 +296,7 @@ function ModelSquareCard({ item, windowValue }) {
               {channel.channel_name || channel.channel_id}
             </span>
           ))}
-        </div>
+        </fieldset>
       </Link>
 
       <footer className="model-square-footer">
@@ -298,7 +324,7 @@ function ModelSquareCard({ item, windowValue }) {
   );
 }
 
-function SquareMetric({ label, value }) {
+function SquareMetric({ label, value }: { label: string; value: string }) {
   return (
     <span className="model-square-metric">
       <span>{label}</span>
@@ -307,13 +333,12 @@ function SquareMetric({ label, value }) {
   );
 }
 
-
-function channelProviderLabel(channels, t) {
+function channelProviderLabel(channels: ModelSquareChannel[], t: Translate) {
   const preset = channels.find((channel) => channel.provider_preset)?.provider_preset;
   return preset || t("models.squareConfigured");
 }
 
-function channelTitle(channel, model, t) {
+function channelTitle(channel: ModelSquareChannel, model: string, t: Translate) {
   const name = channel.channel_name || channel.channel_id;
   const parts = [name];
   if (channel.channel_name && channel.channel_id && channel.channel_name !== channel.channel_id) {
@@ -326,7 +351,7 @@ function channelTitle(channel, model, t) {
   return parts.join(" · ");
 }
 
-function channelStatusLabel(channel, t) {
+function channelStatusLabel(channel: ModelSquareChannel, t: Translate) {
   if (!channel.channel_enabled) {
     return t("models.channelDisabled");
   }
@@ -340,7 +365,7 @@ function channelStatusLabel(channel, t) {
   }
 }
 
-function providerCount(channels) {
+function providerCount(channels: ModelSquareChannel[]) {
   const providers = new Set();
   for (const channel of channels) {
     if (channel.provider_preset) {

@@ -1,22 +1,37 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Card } from "../../components/ui/card";
-import { Input } from "../../components/ui/input";
-import { Button } from "../../components/ui/button";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { StatCard } from "../../components/common/Display";
-import { EmptyState } from "../../components/common/EmptyState";
-import { Pager } from "../../components/common/Pager";
-import { InlineTag } from "../../components/common/Badges";
-import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import { useJSON } from "../../hooks/useJSON";
-import { useRefresh } from "../../hooks/useRefresh";
-import { apiPaths, apiURL, postJSON, requestJSON } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { canOpenSystemPage } from "../../lib/nav";
-import { formatDateTime, formatRawNumber, formatTokenCount, normalizeListWindow, setOrDeleteParam } from "../../lib/monitor";
 import { toast } from "sonner";
+import { Pager } from "@/components/common/Pager";
+import { InlineTag } from "@/components/patterns/badges";
+import { StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useJSON } from "@/hooks/useJSON";
+import { useRefresh } from "@/hooks/useRefresh";
+import { apiPaths, apiURL, postJSON, requestJSON } from "@/lib/api";
+import {
+  type ProjectDetection,
+  type ProjectList,
+  type ProjectListItem,
+  projectDetectionSchema,
+  projectListSchema,
+} from "@/lib/api/schemas";
+import { useI18n } from "@/lib/i18n";
+import { formatDateTime, formatRawNumber, formatTokenCount, normalizeListWindow, setOrDeleteParam } from "@/lib/monitor";
+import { canOpenSystemPage } from "@/lib/nav";
 
 const PAGE_SIZE = 50;
+
+type ProjectAlias = { alias_key: string; canonical_key: string; canonical_root?: string };
+
+type AliasList = { items: ProjectAlias[] | null };
+
+type MonitorUser = { role?: string; scope?: string };
+
+type ApiError = { message?: string; payload?: { error?: string } };
 
 // The project list answers "how many sessions do we have per project".
 //
@@ -37,9 +52,9 @@ export function ProjectsPanel() {
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
   const query = searchParams.get("q") || "";
-  const windowValue = normalizeListWindow(searchParams.get("window"));
+  const windowValue = normalizeListWindow(searchParams.get("window") ?? undefined);
   const [filters, setFilters] = useState({ query });
-  const [mergeSource, setMergeSource] = useState(null);
+  const [mergeSource, setMergeSource] = useState<ProjectListItem | null>(null);
   const [mergeTarget, setMergeTarget] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -51,16 +66,21 @@ export function ProjectsPanel() {
     requestParams.set("q", query);
   }
   requestParams.set("window", windowValue);
-  const { loading, data, error } = useJSON(apiURL(apiPaths.projects, requestParams), [page, query, windowValue]);
-  const detection = useJSON(apiURL(apiPaths.projectsDetection, { window: windowValue }), [windowValue]);
-  const aliases = useJSON(apiPaths.projectAliases);
-  const me = useJSON(apiPaths.authMe);
+  const { loading, data, error } = useJSON<ProjectList>(apiURL(apiPaths.projects, requestParams), [page, query, windowValue], {
+    schema: projectListSchema,
+  });
+  const detection = useJSON<ProjectDetection>(apiURL(apiPaths.projectsDetection, { window: windowValue }), [windowValue], {
+    schema: projectDetectionSchema,
+  });
+  const aliases = useJSON<AliasList>(apiPaths.projectAliases);
+  const me = useJSON<MonitorUser>(apiPaths.authMe);
   const canAdmin = canOpenSystemPage(me.data);
   // Merge targets come from the unfiltered project list, so a merge can point
   // at a project that the current search or window does not show.
-  const targets = useJSON(
+  const targets = useJSON<ProjectList>(
     canAdmin ? apiURL(apiPaths.projects, { window: "all", page: "1", page_size: "200" }) : null,
     [canAdmin],
+    { schema: projectListSchema },
   );
 
   useEffect(() => {
@@ -71,20 +91,20 @@ export function ProjectsPanel() {
   const identified = data?.identified_sessions ?? 0;
   const totalSessions = data?.total_sessions ?? 0;
   const coverage = totalSessions > 0 ? (100 * identified) / totalSessions : 0;
-  const detectionData = detection.data ?? {};
-  const rejected = detectionData.rejected ?? 0;
+  const detectionData = detection.data;
+  const rejected = detectionData?.rejected ?? 0;
   const aliasItems = aliases.data?.items ?? [];
-  const targetItems = useMemo(
+  const targetItems = useMemo<ProjectListItem[]>(
     () => (targets.data?.items ?? []).filter((item) => item.root_key !== mergeSource?.root_key),
     [targets.data, mergeSource],
   );
 
-  const goToPage = (nextPage) => {
+  const goToPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
     next.set("page", String(nextPage));
     setSearchParams(next);
   };
-  const applyFilters = (event) => {
+  const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     next.set("page", "1");
@@ -98,7 +118,7 @@ export function ProjectsPanel() {
     next.delete("q");
     setSearchParams(next);
   };
-  const openProject = (rootKey) => {
+  const openProject = (rootKey: string) => {
     const next = new URLSearchParams(searchParams);
     next.set("tab", "sessions");
     next.set("project", rootKey);
@@ -106,7 +126,7 @@ export function ProjectsPanel() {
     setSearchParams(next);
   };
 
-  const openMerge = (item) => {
+  const openMerge = (item: ProjectListItem) => {
     setMergeSource(item);
     setMergeTarget("");
   };
@@ -117,7 +137,7 @@ export function ProjectsPanel() {
     setMergeSource(null);
     setMergeTarget("");
   };
-  const submitMerge = async (event) => {
+  const submitMerge = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const target = targetItems.find((item) => item.root_key === mergeTarget);
     if (!target || !mergeSource) {
@@ -135,19 +155,21 @@ export function ProjectsPanel() {
       closeMerge();
       refresh();
     } catch (err) {
-      toast.error(err?.payload?.error || err?.message || t("common.actionFailed"));
+      const error = err as ApiError;
+      toast.error(error.payload?.error || error.message || t("common.actionFailed"));
     } finally {
       setBusy(false);
     }
   };
-  const deleteAlias = async (aliasKey) => {
+  const deleteAlias = async (aliasKey: string) => {
     setBusy(true);
     try {
       await requestJSON(apiURL(apiPaths.projectAliases, { alias_key: aliasKey }), { method: "DELETE" });
       toast.success(t("projects.aliasDeleted"));
       refresh();
     } catch (err) {
-      toast.error(err?.payload?.error || err?.message || t("common.actionFailed"));
+      const error = err as ApiError;
+      toast.error(error.payload?.error || error.message || t("common.actionFailed"));
     } finally {
       setBusy(false);
     }
@@ -164,7 +186,8 @@ export function ProjectsPanel() {
       toast.success(t("projects.backfillStarted"));
       refresh();
     } catch (err) {
-      toast.error(err?.payload?.error || err?.message || t("common.actionFailed"));
+      const error = err as ApiError;
+      toast.error(error.payload?.error || error.message || t("common.actionFailed"));
     } finally {
       setBusy(false);
     }
@@ -229,7 +252,12 @@ export function ProjectsPanel() {
             </div>
             {items.map((item) => (
               <div key={item.root_key} className="project-row">
-                <button type="button" className="project-open" onClick={() => openProject(item.root_key)} title={t("projects.openSessions")}>
+                <button
+                  type="button"
+                  className="project-open"
+                  onClick={() => openProject(item.root_key)}
+                  title={t("projects.openSessions")}
+                >
                   <span className="project-path-cell">
                     <strong className="mono project-path">{item.root}</strong>
                     <span className="trace-tag-group">
@@ -265,9 +293,7 @@ export function ProjectsPanel() {
             ))}
           </div>
         ) : null}
-        {!loading && !error && !items.length ? (
-          <EmptyState title={t("projects.noFound")} detail={t("projects.noFoundDetail")} />
-        ) : null}
+        {!loading && !error && !items.length ? <EmptyState title={t("projects.noFound")} detail={t("projects.noFoundDetail")} /> : null}
       </Card>
 
       <Card as="section">
@@ -278,25 +304,25 @@ export function ProjectsPanel() {
           </div>
           <div className="panel-head-actions">
             <span className="project-detection-count">
-              {t("projects.detectionDeclared")} <strong>{detectionData.declared ?? 0}</strong>
+              {t("projects.detectionDeclared")} <strong>{detectionData?.declared ?? 0}</strong>
             </span>
             <span className={`project-detection-count${rejected > 0 ? " is-warn" : ""}`}>
               {t("projects.detectionRejected")} <strong>{rejected}</strong>
             </span>
           </div>
         </div>
-        {(detectionData.by_reason || []).length ? (
+        {(detectionData?.by_reason ?? []).length ? (
           <div className="project-detection-reasons">
-            {(detectionData.by_reason || []).map((reason) => (
+            {(detectionData?.by_reason ?? []).map((reason) => (
               <InlineTag key={reason.label} tone="default" title={t("projects.detectionReasonHint")}>
                 {reason.label} · {reason.count}
               </InlineTag>
             ))}
           </div>
         ) : null}
-        {(detectionData.recent || []).length ? (
+        {(detectionData?.recent ?? []).length ? (
           <ul className="project-rejection-list">
-            {(detectionData.recent || []).map((item) => (
+            {(detectionData?.recent ?? []).map((item) => (
               <li key={item.trace_id} className="project-rejection">
                 <span className="mono">{item.reason}</span>
                 <span className="project-rejection-evidence mono" title={item.evidence}>
@@ -348,9 +374,10 @@ export function ProjectsPanel() {
                 </DialogClose>
               </DialogHeader>
               <p className="system-note">{t("projects.mergeNote")}</p>
-              <label className="project-merge-label">
+              <label className="project-merge-label" htmlFor="project-merge-target">
                 {t("projects.mergeTarget")}
                 <select
+                  id="project-merge-target"
                   className="filter-input filter-select"
                   value={mergeTarget}
                   onChange={(event) => setMergeTarget(event.target.value)}
