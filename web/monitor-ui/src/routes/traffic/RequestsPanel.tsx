@@ -2,8 +2,8 @@ import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { RequestList } from "@/components/monitor/RequestList";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -97,17 +97,17 @@ export function RequestsPanel() {
 
   return (
     <>
-      <section className="hero-grid">
-        <StatCard label={t("common.total")} value={stats?.total_request ?? 0} />
-        <StatCard label={t("common.avgTtft")} value={formatDuration(stats?.avg_ttft ?? 0)} title={`${stats?.avg_ttft ?? 0} ms`} />
-        <StatCard
+      <StatStrip>
+        <Stat label={t("common.total")} value={stats?.total_request ?? 0} />
+        <Stat label={t("common.avgTtft")} value={formatDuration(stats?.avg_ttft ?? 0)} title={`${stats?.avg_ttft ?? 0} ms`} />
+        <Stat
           label={t("common.tokens")}
           value={formatTokenCount(stats?.total_tokens ?? 0)}
-          accent="accent-gold"
+          tone="warning"
           title={String(stats?.total_tokens ?? 0)}
         />
-        <StatCard label={t("common.success")} value={`${Number(stats?.success_rate ?? 0).toFixed(1)}%`} accent="accent-green" />
-      </section>
+        <Stat label={t("common.success")} value={`${Number(stats?.success_rate ?? 0).toFixed(1)}%`} tone="success" />
+      </StatStrip>
 
       <Card as="section">
         <div className="panel-head">

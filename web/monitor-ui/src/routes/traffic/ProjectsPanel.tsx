@@ -6,6 +6,15 @@ import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { FilterBar, FilterField } from "@/components/patterns/filter-bar";
+import {
+  FILTER_STATE_OPTIONS,
+  parseAsInteger,
+  parseAsString,
+  parseAsStringLiteral,
+  useQueryParam,
+  useQueryStates,
+} from "@/components/patterns/url-state";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -21,7 +30,7 @@ import {
   projectListSchema,
 } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { formatDateTime, formatRawNumber, formatTokenCount, normalizeListWindow, setOrDeleteParam } from "@/lib/monitor";
+import { DEFAULT_WINDOW, formatDateTime, formatRawNumber, formatTokenCount, MONITOR_WINDOW_OPTIONS } from "@/lib/monitor";
 import { canOpenSystemPage } from "@/lib/nav";
 
 const PAGE_SIZE = 50;
@@ -51,11 +60,24 @@ export function ProjectsPanel() {
   const { t } = useI18n();
   const confirm = useConfirm();
   const refresh = useRefresh();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
-  const query = searchParams.get("q") || "";
-  const windowValue = normalizeListWindow(searchParams.get("window") ?? undefined);
-  const [filters, setFilters] = useState({ query });
+  // The committed filter is the URL, read and written through the shared nuqs
+  // wrappers: `q` and `page` are this panel's own refinements, and `window` is
+  // the page header's choice, read here only. The router's `setSearchParams` is
+  // kept for the hand-off to the session tab, which is a navigation rather
+  // than a filter.
+  const [, setSearchParams] = useSearchParams();
+  const [{ q: query, page: requestedPage }, commitQuery] = useQueryStates(
+    {
+      q: parseAsString.withDefault(""),
+      page: parseAsInteger.withDefault(1),
+    },
+    FILTER_STATE_OPTIONS,
+  );
+  const [windowValue] = useQueryParam("window", parseAsStringLiteral(MONITOR_WINDOW_OPTIONS), { defaultValue: DEFAULT_WINDOW });
+  const page = Math.max(1, requestedPage);
+  // The search box is a draft of the committed `q`: typing does not refilter
+  // the list until 应用 is pressed, so the URL stays the one source of truth.
+  const [queryDraft, setQueryDraft] = useState(query);
   const [mergeSource, setMergeSource] = useState<ProjectListItem | null>(null);
   const [mergeTarget, setMergeTarget] = useState("");
   const [busy, setBusy] = useState(false);
@@ -86,7 +108,7 @@ export function ProjectsPanel() {
   );
 
   useEffect(() => {
-    setFilters({ query });
+    setQueryDraft(query);
   }, [query]);
 
   const items = data?.items ?? [];
@@ -102,26 +124,21 @@ export function ProjectsPanel() {
   );
 
   const goToPage = (nextPage: number) => {
-    const next = new URLSearchParams(searchParams);
-    next.set("page", String(nextPage));
-    setSearchParams(next);
+    void commitQuery({ page: nextPage });
   };
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const next = new URLSearchParams(searchParams);
-    next.set("page", "1");
-    setOrDeleteParam(next, "q", filters.query);
-    setSearchParams(next);
+    void commitQuery({ page: 1, q: queryDraft.trim() });
   };
   const resetFilters = () => {
-    setFilters({ query: "" });
-    const next = new URLSearchParams(searchParams);
-    next.set("page", "1");
-    next.delete("q");
-    setSearchParams(next);
+    setQueryDraft("");
+    void commitQuery({ page: 1, q: "" });
   };
   const openProject = (rootKey: string) => {
-    const next = new URLSearchParams(searchParams);
+    // Start from the URL actually shown rather than react-router's snapshot:
+    // the filter updates above are written straight to the history entry, so
+    // the router's copy can be one filter change behind.
+    const next = new URLSearchParams(window.location.search);
     next.set("tab", "sessions");
     next.set("project", rootKey);
     next.delete("page");
@@ -224,20 +241,27 @@ export function ProjectsPanel() {
             <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />
           </div>
         </div>
-        <form className="filter-bar" onSubmit={applyFilters}>
-          <Input
-            className="min-w-[260px]"
-            type="search"
-            placeholder={t("projects.search")}
-            value={filters.query}
-            onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
-          />
-          <Button variant="ghost" type="submit">
-            {t("common.apply")}
-          </Button>
-          <Button variant="ghost" type="button" onClick={resetFilters}>
-            {t("common.reset")}
-          </Button>
+        <form onSubmit={applyFilters}>
+          <FilterBar className="filter-bar">
+            <FilterField label={t("projects.search")}>
+              {({ id }) => (
+                <Input
+                  id={id}
+                  className="min-w-[260px]"
+                  type="search"
+                  placeholder={t("projects.search")}
+                  value={queryDraft}
+                  onChange={(event) => setQueryDraft(event.target.value)}
+                />
+              )}
+            </FilterField>
+            <Button variant="ghost" type="submit">
+              {t("common.apply")}
+            </Button>
+            <Button variant="ghost" type="button" onClick={resetFilters}>
+              {t("common.reset")}
+            </Button>
+          </FilterBar>
         </form>
 
         {error ? <EmptyState title={t("projects.loadError")} detail={error} tone="danger" /> : null}

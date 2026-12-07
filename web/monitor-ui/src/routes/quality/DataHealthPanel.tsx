@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
+import { AsyncBoundary } from "@/components/patterns/async-boundary";
 import { StatCard } from "@/components/patterns/display";
-import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useJSON } from "@/hooks/useJSON";
@@ -30,68 +30,69 @@ export function DataHealthPanel() {
     schema: eventSummarySchema,
   });
 
-  const observation = data?.observation;
-  const analysis = data?.analysis;
-  const queued = (observation?.queued ?? 0) + (observation?.running ?? 0);
-
   return (
-    <>
-      {error ? <EmptyState title={t("overview.loadError")} detail={error} tone="danger" /> : null}
-      {loading && !data ? <EmptyState title={t("overview.loading")} detail={t("overview.loadingDetail")} /> : null}
+    <AsyncBoundary loading={loading} error={error} data={data} errorTitle={t("overview.loadError")}>
+      {(overview) => {
+        const observation = overview.observation;
+        const analysis = overview.analysis;
+        const queued = (observation?.queued ?? 0) + (observation?.running ?? 0);
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("health.parsed")}</h2>
-          </div>
-          <div className="panel-head-actions">
-            <Button asChild variant="ghost">
-              <Link to="/events">{t("health.openEvents")}</Link>
-            </Button>
-          </div>
-        </div>
-        <p className="system-note">{t("health.subtitle")}</p>
-        <div className="hero-grid hero-grid-compact overview-health-grid">
-          <StatCard
-            label={t("health.unreadEvents")}
-            value={eventSummary?.unread ?? 0}
-            detail={
-              eventSummary?.last_seen_at
-                ? t("health.latest", { time: formatDateTime(eventSummary.last_seen_at) })
-                : t("health.noRuntimeExceptions")
-            }
-            accent={(eventSummary?.unread ?? 0) ? "accent-red" : "accent-green"}
-          />
-          <StatCard
-            label={t("health.parsed")}
-            value={observation?.parsed ?? 0}
-            detail={t("health.parsedDetail", { count: observation?.total_observations ?? 0 })}
-            accent="accent-green"
-          />
-          <Link className="stat-card stat-card-link" to="/traces?observation=unparsed">
-            <span>{t("health.unparsed")}</span>
-            <strong>{observation?.unparsed ?? 0}</strong>
-            <small className="stat-detail">{t("health.unparsedDetail")}</small>
-          </Link>
-          <StatCard
-            label={t("health.parseQueue")}
-            value={queued}
-            detail={t("health.queueDetail", { queued: observation?.queued ?? 0, running: observation?.running ?? 0 })}
-            accent={queued ? "accent-gold" : ""}
-          />
-          <StatCard
-            label={t("nav.analysis")}
-            value={analysis?.total ?? 0}
-            detail={t("health.analysisFailed", { count: analysis?.failed ?? 0 })}
-            accent={(analysis?.failed ?? 0) ? "accent-red" : "accent-gold"}
-          />
-        </div>
-        <div className="panel-foot-actions">
-          <Button asChild variant="ghost">
-            <Link to="/traces?observation=unparsed">{t("health.viewUnparsed")}</Link>
-          </Button>
-        </div>
-      </Card>
-    </>
+        return (
+          <Card as="section">
+            <div className="panel-head">
+              <div>
+                <h2>{t("health.parsed")}</h2>
+              </div>
+              <div className="panel-head-actions">
+                <Button asChild variant="ghost">
+                  <Link to="/events">{t("health.openEvents")}</Link>
+                </Button>
+              </div>
+            </div>
+            <p className="system-note">{t("health.subtitle")}</p>
+            <div className="hero-grid hero-grid-compact overview-health-grid">
+              <StatCard
+                label={t("health.unreadEvents")}
+                value={eventSummary?.unread ?? 0}
+                detail={
+                  eventSummary?.last_seen_at
+                    ? t("health.latest", { time: formatDateTime(eventSummary.last_seen_at) })
+                    : t("health.noRuntimeExceptions")
+                }
+                accent={(eventSummary?.unread ?? 0) ? "accent-red" : "accent-green"}
+              />
+              <StatCard
+                label={t("health.parsed")}
+                value={observation?.parsed ?? 0}
+                detail={t("health.parsedDetail", { count: observation?.total_observations ?? 0 })}
+                accent="accent-green"
+              />
+              <Link className="stat-card stat-card-link" to="/traces?observation=unparsed">
+                <span>{t("health.unparsed")}</span>
+                <strong>{observation?.unparsed ?? 0}</strong>
+                <small className="stat-detail">{t("health.unparsedDetail")}</small>
+              </Link>
+              <StatCard
+                label={t("health.parseQueue")}
+                value={queued}
+                detail={t("health.queueDetail", { queued: observation?.queued ?? 0, running: observation?.running ?? 0 })}
+                accent={queued ? "accent-gold" : ""}
+              />
+              <StatCard
+                label={t("nav.analysis")}
+                value={analysis?.total ?? 0}
+                detail={t("health.analysisFailed", { count: analysis?.failed ?? 0 })}
+                accent={(analysis?.failed ?? 0) ? "accent-red" : "accent-gold"}
+              />
+            </div>
+            <div className="panel-foot-actions">
+              <Button asChild variant="ghost">
+                <Link to="/traces?observation=unparsed">{t("health.viewUnparsed")}</Link>
+              </Button>
+            </div>
+          </Card>
+        );
+      }}
+    </AsyncBoundary>
   );
 }

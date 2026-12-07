@@ -4,9 +4,9 @@ import { BreakdownList } from "@/components/monitor/BreakdownList";
 import { RequestList } from "@/components/monitor/RequestList";
 import { InlineTag } from "@/components/patterns/badges";
 import { MultiLineChart } from "@/components/patterns/charts";
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -136,51 +136,51 @@ export function OverviewPage() {
       {error ? <EmptyState title={t("overview.loadError")} detail={error} tone="danger" /> : null}
       {loading && !data ? <EmptyState title={t("overview.loading")} detail={t("overview.loadingDetail")} /> : null}
 
-      <section className="hero-grid" aria-label={t("overview.title")}>
-        <StatCard
+      <StatStrip aria-label={t("overview.title")}>
+        <Stat
           label={t("overview.requests")}
           value={formatCount(summary?.request_count ?? 0)}
           detail={t("overview.activeSessions", { count: formatCount(summary?.session_count ?? 0) })}
         />
-        <StatCard
+        <Stat
           label={t("common.successRate")}
           value={`${Number(summary?.success_rate ?? 0).toFixed(1)}%`}
           detail={t("overview.successful", { count: formatCount(summary?.success_request ?? 0) })}
-          accent="accent-green"
+          tone="success"
         />
-        <StatCard
+        <Stat
           label={t("overview.failed")}
           value={formatCount(summary?.failed_request ?? 0)}
           detail={t("overview.recentFailures", { count: attention?.recent_failures?.length ?? 0 })}
-          accent={(summary?.failed_request ?? 0) > 0 ? "accent-red" : ""}
+          tone={(summary?.failed_request ?? 0) > 0 ? "danger" : "default"}
         />
-        <StatCard
+        <Stat
           label={t("overview.tokens")}
           value={formatTokenCount(summary?.total_tokens ?? 0)}
           detail={t("overview.streamingTraces", { count: formatCount(summary?.stream_count ?? 0) })}
           title={String(summary?.total_tokens ?? 0)}
         />
-        <StatCard
+        <Stat
           label={t("overview.rpm")}
           value={formatCount(summary?.current_rpm ?? 0)}
           detail={t("overview.rateDetail", { avg: formatRateAvg(summary?.avg_rpm ?? 0), peak: formatCount(summary?.peak_rpm ?? 0) })}
         />
-        <StatCard
+        <Stat
           label={t("overview.tpm")}
           value={formatTokenCount(summary?.current_tpm ?? 0)}
           detail={t("overview.rateDetail", { avg: formatRateAvg(summary?.avg_tpm ?? 0), peak: formatTokenCount(summary?.peak_tpm ?? 0) })}
         />
-        <StatCard
+        <Stat
           label={t("common.avgTtft")}
           value={formatDuration(summary?.avg_ttft_ms ?? 0)}
           detail={`p95 ${formatDuration(summary?.p95_ttft_ms ?? 0)}`}
         />
-        <StatCard
+        <Stat
           label={t("overview.latency")}
           value={formatDuration(summary?.avg_duration_ms ?? 0)}
           detail={`p95 ${formatDuration(summary?.p95_duration_ms ?? 0)}`}
         />
-      </section>
+      </StatStrip>
 
       {rateBreachCount > 0 ? (
         <Button asChild variant="ghost" className="icon-text-button">

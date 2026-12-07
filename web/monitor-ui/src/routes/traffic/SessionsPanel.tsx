@@ -2,8 +2,8 @@ import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { SessionList } from "@/components/monitor/SessionList";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -95,22 +95,22 @@ export function SessionsPanel() {
 
   return (
     <>
-      <section className="hero-grid">
-        <StatCard label={t("sessions.title")} value={sessionStats.totalSessions} />
-        <StatCard label={`${t("sessions.recentTitle")} · ${t("common.requests")}`} value={sessionStats.totalRequests} />
-        <StatCard
+      <StatStrip>
+        <Stat label={t("sessions.title")} value={sessionStats.totalSessions} />
+        <Stat label={`${t("sessions.recentTitle")} · ${t("common.requests")}`} value={sessionStats.totalRequests} />
+        <Stat
           label={`${t("sessions.recentTitle")} · ${t("common.tokens")}`}
           value={formatTokenCount(sessionStats.totalTokens)}
           title={formatRawNumber(sessionStats.totalTokens)}
-          accent="accent-gold"
+          tone="warning"
         />
-        <StatCard
+        <Stat
           label={`${t("sessions.recentTitle")} · ${t("sessions.avgSuccess")}`}
           value={`${sessionStats.avgSuccessRate.toFixed(1)}%`}
-          accent="accent-green"
+          tone="success"
         />
         <p className="system-note">{t("sessions.pageScope")}</p>
-      </section>
+      </StatStrip>
 
       <Card as="section">
         <div className="panel-head">

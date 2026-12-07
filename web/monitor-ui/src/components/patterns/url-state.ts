@@ -25,8 +25,8 @@ export type QueryParamOptions<T> = {
 };
 
 export function useQueryParam<T>(key: string, parse: SingleParser<T>, { defaultValue, history = "replace" }: QueryParamOptions<T>) {
-  return useQueryState(key, { ...parse, defaultValue, clearOnDefault: true, history });
+  return useQueryState(key, { ...parse, defaultValue, clearOnDefault: true, history, shallow: false });
 }
 
 /** The options to spread into `useQueryStates` for a group of filter parameters. */
-export const FILTER_STATE_OPTIONS = { clearOnDefault: true, history: "replace" } as const;
+export const FILTER_STATE_OPTIONS = { clearOnDefault: true, history: "replace", shallow: false } as const;
