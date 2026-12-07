@@ -128,6 +128,47 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+
+function sessionDetailPayload() {
+  return {
+    summary: {
+      session_id: "sess-1",
+      session_source: "header.session_id",
+      request_count: 5,
+      success_request: 5,
+      failed_request: 0,
+      success_rate: 100,
+      providers: [],
+      first_seen: "2026-06-22T08:00:00Z",
+      last_seen: "2026-06-22T08:05:00Z",
+      last_model: "gpt-5",
+      total_tokens: 100,
+      avg_ttft: 120,
+      total_duration_ms: 2400,
+      stream_count: 0,
+    },
+    project: { root: "/data/src/github.com/kingfs/Trajecta", root_key: "/data/src/github.com/kingfs/Trajecta", source: "dsh_runtime_context" },
+    breakdown: { models: [], endpoints: [], failed_traces: 0 },
+    timeline: [],
+    performance: {
+      request_count: 5,
+      success_request: 5,
+      failed_request: 0,
+      success_rate: 100,
+      duration_ms: 2400,
+      ttft_ms: 120,
+      tokens_per_sec: 41.7,
+      total_tokens: 100,
+      prompt_tokens: 60,
+      completion_tokens: 40,
+      cached_tokens: 0,
+      cache_ratio: 0,
+    },
+    traces: [],
+    analysis: [],
+  };
+}
+
 test("statistics tab pages through the session in both directions", async ({ page }) => {
   await page.goto("/traces/trace-1?tab=stats");
   await expect(page.getByText("Steps 3–4 · 5 in the session")).toBeVisible();
@@ -258,14 +299,7 @@ test("the project a harness declared is shown on the trace and session pages", a
   await page.route("**/api/sessions/sess-1/trajectory", (route) => route.fulfill({ json: { steps: [], extra: { warnings: [] } } }));
   await page.route("**/api/sessions/sess-1", (route) =>
     route.fulfill({
-      json: {
-        summary: { session_id: "sess-1", request_count: 5, providers: [], success_rate: 100 },
-        project: { root: "/data/src/github.com/kingfs/Trajecta", root_key: "/data/src/github.com/kingfs/Trajecta", source: "dsh_runtime_context" },
-        breakdown: { models: [], endpoints: [], failed_traces: 0 },
-        timeline: [],
-        traces: [],
-        analysis: [],
-      },
+      json: sessionDetailPayload(),
     }),
   );
   await page.goto("/sessions/sess-1");
@@ -277,14 +311,7 @@ test("session page reuses the step model in its own tabs", async ({ page }) => {
   await page.route("**/api/sessions/sess-1/trajectory", (route) => route.fulfill({ json: { steps: [], extra: { warnings: [] } } }));
   await page.route("**/api/sessions/sess-1", (route) =>
     route.fulfill({
-      json: {
-        summary: { session_id: "sess-1", request_count: 5, providers: [], success_rate: 100 },
-        project: { root: "/data/src/github.com/kingfs/Trajecta", root_key: "/data/src/github.com/kingfs/Trajecta", source: "dsh_runtime_context" },
-        breakdown: { models: [], endpoints: [], failed_traces: 0 },
-        timeline: [],
-        traces: [],
-        analysis: [],
-      },
+      json: sessionDetailPayload(),
     }),
   );
 

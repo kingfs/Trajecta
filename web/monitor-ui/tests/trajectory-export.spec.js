@@ -1,7 +1,37 @@
 import { expect, test } from "@playwright/test";
 
 const session = {
-  summary: { session_id: "export-session", session_source: "header.session_id", request_count: 1, providers: [] },
+  summary: {
+    session_id: "export-session",
+    session_source: "header.session_id",
+    request_count: 1,
+    success_request: 1,
+    failed_request: 0,
+    success_rate: 100,
+    providers: [],
+    first_seen: "2026-06-22T08:00:00Z",
+    last_seen: "2026-06-22T08:01:00Z",
+    last_model: "gpt-5",
+    total_tokens: 10,
+    avg_ttft: 120,
+    total_duration_ms: 1200,
+    stream_count: 0,
+  },
+  breakdown: { models: [], endpoints: [], failed_traces: 0 },
+  performance: {
+    request_count: 1,
+    success_request: 1,
+    failed_request: 0,
+    success_rate: 100,
+    duration_ms: 1200,
+    ttft_ms: 120,
+    tokens_per_sec: 8.3,
+    total_tokens: 10,
+    prompt_tokens: 6,
+    completion_tokens: 4,
+    cached_tokens: 0,
+    cache_ratio: 0,
+  },
   traces: [], timeline: [], analysis: [],
 };
 
