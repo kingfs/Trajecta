@@ -29,10 +29,38 @@ function interfaceObject(overrides = {}) {
   };
 }
 
+
+const CHANNEL_DEFAULTS = {
+  description: "",
+  api_type: "chat_completions",
+  plugin_enabled: true,
+  protocol_family: "openai_compatible",
+  routing_profile: "openai_default",
+  secret_storage_mode: "encrypted-local",
+  proxy: { enabled: false, http_proxy: "", https_proxy: "", no_proxy: "" },
+  enabled: true,
+  priority: 100,
+  weight: 1,
+  capacity_hint: 1,
+  model_discovery: "list_models",
+  model_count: 0,
+  enabled_model_count: 0,
+};
+
+function fullChannel(channel = {}) {
+  return {
+    ...CHANNEL_DEFAULTS,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    ...channel,
+  };
+}
+
 function channelListPayload() {
   return {
+    refreshed_at: new Date().toISOString(),
     items: [
-      {
+      fullChannel({
         id: "openai-primary",
         name: "OpenAI Primary",
         provider_preset: "openai",
@@ -42,16 +70,16 @@ function channelListPayload() {
         base_url: "https://api.openai.example/v1",
         model_count: 3,
         enabled_model_count: 2,
-        summary: { request_count: 12, failed_request: 1, total_tokens: 23000, success_rate: 90 },
+        summary: usageSummary({ request_count: 12, failed_request: 1, total_tokens: 23000, success_rate: 90 }),
         trends: [],
         last_probe_status: "success",
-      },
+      }),
     ],
   };
 }
 
 function channelDetailPayload() {
-  return {
+  return fullChannel({
     id: "openai-primary",
     name: "OpenAI Primary",
     provider_preset: "openai",
@@ -66,35 +94,54 @@ function channelDetailPayload() {
     headers: {},
     model_count: 3,
     enabled_model_count: 2,
-    summary: { request_count: 12, failed_request: 1, missing_usage_request: 0, total_tokens: 23000, success_rate: 90 },
+    summary: usageSummary({ request_count: 12, failed_request: 1, missing_usage_request: 0, total_tokens: 23000, success_rate: 90 }),
     trends: [],
     recent_failures: [],
     recent_probe_runs: [],
     models_usage: [
       {
+        channel_id: "openai-primary",
+        channel_name: "OpenAI Primary",
         model: "gpt-5",
         enabled: true,
+        channel_enabled: true,
+        available: true,
+        state: "unverified",
+        routable: true,
         source: "manual",
-        summary: {},
+        summary: usageSummary(),
         interfaces: interfaceObject({ chat_completions: true, native_responses: true }),
       },
       {
+        channel_id: "openai-primary",
+        channel_name: "OpenAI Primary",
         model: "gpt-4.1",
         enabled: true,
+        channel_enabled: true,
+        available: true,
+        state: "unverified",
+        routable: true,
         source: "manual",
-        summary: {},
+        summary: usageSummary(),
         interfaces: interfaceObject({ chat_completions: true, responses_via_chat: true, messages: true }),
       },
       {
         // Discovered but disabled, and never detected: the card shows the
         // unknown chip until the operator enables it.
+        channel_id: "openai-primary",
+        channel_name: "OpenAI Primary",
         model: "gpt-new",
         enabled: false,
+        channel_enabled: true,
+        available: false,
+        state: "disabled",
+        routable: true,
         source: "discovered",
-        summary: {},
+        summary: usageSummary(),
+        interfaces: interfaceObject({}),
       },
     ],
-  };
+  });
 }
 
 function modelDetailPayload() {

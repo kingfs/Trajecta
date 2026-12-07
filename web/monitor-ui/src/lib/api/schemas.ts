@@ -461,7 +461,7 @@ export const recordHeaderSchema = z.object({
   version: z.string(),
   meta: recordMetaSchema,
   layout: recordLayoutSchema,
-  usage: recordUsageSchema,
+  usage: recordUsageSchema.optional(),
 });
 export type RecordHeader = z.infer<typeof recordHeaderSchema>;
 
@@ -543,9 +543,19 @@ export type ChatMessage = z.infer<typeof chatMessageSchema>;
 export const requestToolSchema = z.object({
   source: z.string().optional(),
   type: z.string(),
-  name: z.string(),
+  // The recorder emits the flat RequestTool shape; a raw OpenAI request (and
+  // older cassettes) carries the same facts under `function`. The UI's
+  // normalizeDeclaredTool accepts both, so the contract does too.
+  name: z.string().optional(),
   description: z.string().optional(),
-  parameters: z.string().optional(),
+  parameters: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(),
+  function: z
+    .object({
+      name: z.string().optional(),
+      description: z.string().optional(),
+      parameters: z.unknown().optional(),
+    })
+    .optional(),
 });
 export type RequestTool = z.infer<typeof requestToolSchema>;
 

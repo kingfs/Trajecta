@@ -1,0 +1,287 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSessionSteps } from "../../hooks/useSessionSteps";
+import { useI18n } from "../../lib/i18n";
+import { buildLedgerRows, hasEstimates, matchedTraceIDs } from "../../lib/sessionSteps";
+import { InlineTag } from "../common/Badges";
+import { EmptyState } from "../common/EmptyState";
+import { Button } from "../ui/button";
+import { Card } from "../ui/card";
+import { StepsStatsTable } from "./StepsStatsTable";
+import { TrajectoryLedger } from "./TrajectoryLedger";
+import { TrajectoryTimeline } from "./TrajectoryTimeline";
+
+/*
+ * The shell both step views share: fetch one window, explain how it was
+ * derived, and hand the turns to the table or the ledger.
+ *
+ * The panel is deliberately loud about two things a reader would otherwise
+ * misread: the turn grouping is inferred from the exchange sequence (the proxy
+ * cannot see agent events), and a step whose cassette was not read in time has
+ * numbers but no content. Both arrive as tags on the header rather than as
+ * silent gaps.
+ */
+
+/*
+ * The step model (`internal/sessionsteps`) narrowed to the members these two
+ * views read. The endpoint has no schema in `lib/api/schemas.ts` and the hook
+ * that fetches it is still `.js`, so the read arrives untyped and the cast in
+ * the component is the one place the shape is committed to.
+ *
+ * These types are exported because the ledger renders the same turns: it
+ * imports them rather than restating the payload, so the two files cannot drift
+ * apart.
+ */
+export type SessionStepUsage = {
+  input?: number;
+  output?: number;
+  context?: number;
+  cache_read?: number;
+  cache_write?: number;
+  cache_hit?: number;
+  reasoning?: number;
+};
+
+/** `ttft_ms` is null for a non-streamed exchange; null is "not measured". */
+export type SessionStepTiming = {
+  wall_ms?: number | null;
+  model_ms?: number | null;
+  ttft_ms?: number | null;
+  tool_wait_ms?: number | null;
+};
+
+/** One entry of `did.tools`: a tool name and how often it ran in the step. */
+export type SessionStepTool = {
+  name?: string;
+  calls?: number;
+};
+
+export type SessionStepToolCall = {
+  id?: string;
+  name?: string;
+  /** The server's truncated argument preview, not the raw JSON. */
+  args?: string;
+};
+
+export type SessionStepToolResult = {
+  call_id?: string;
+  text?: string;
+  is_error?: boolean;
+};
+
+export type SessionStepContent = {
+  answer?: string;
+  tool_calls?: SessionStepToolCall[];
+  tool_results?: SessionStepToolResult[];
+};
+
+export type SessionStep = {
+  trace_id: string;
+  global_index?: number;
+  model?: string;
+  status?: number;
+  is_stream?: boolean;
+  usage?: SessionStepUsage;
+  timing?: SessionStepTiming;
+  content?: SessionStepContent;
+  did?: { calls?: number; answer_chars?: number; tools?: SessionStepTool[] };
+  /** Which values were inferred rather than measured (`content_pending`, ...). */
+  estimated?: string[];
+  started_at?: string;
+  ended_at?: string;
+};
+
+/** The first client-visible fact of a turn: what opened it. */
+export type SessionTurnTrigger = {
+  kind?: string;
+  text?: string;
+};
+
+export type SessionStepsTurn = {
+  index?: number;
+  /** The merge's stable identity for the turn; see `turnKey` in the lib. */
+  key?: string;
+  wall_ms?: number;
+  started_at?: string;
+  trigger?: SessionTurnTrigger;
+  steps?: SessionStep[];
+};
+
+export type SessionStepsWindow = {
+  first_step?: number | null;
+  last_step?: number | null;
+  has_before?: boolean;
+  has_after?: boolean;
+  content_pending?: number;
+  budget_ms?: number;
+  /** Number of pages merged into this view; set by the client, not the server. */
+  pages?: number;
+  returned?: number;
+};
+
+export type SessionStepsTotals = {
+  steps?: number;
+  turns?: number;
+  context?: number;
+  output?: number;
+};
+
+/** One window of the step model, as `lib/sessionSteps.mergeViews` returns it. */
+export type SessionStepsView = {
+  session_id?: string;
+  focus_trace_id?: string;
+  builder_version?: string;
+  window?: SessionStepsWindow;
+  totals?: SessionStepsTotals;
+  turns?: SessionStepsTurn[];
+  warnings?: string[];
+};
+
+export type SessionStepsPanelProps = {
+  /** Which tab is showing; it picks the table or the ledger. */
+  mode: "trajectory" | "stats";
+  /** Read one trace's window, ending at that trace. */
+  traceID?: string;
+  /** Read a whole session's window. */
+  sessionID?: string;
+  /** The row the page is showing, highlighted in both views. */
+  activeTraceID?: string;
+  /** Open the trace a step row points at; the ledger and the table both call it. */
+  onOpenTrace?: (traceID: string) => void;
+};
+
+/** Whether two id sets are the same, so a re-render does not replace the state. */
+function sameIDSet(left: ReadonlySet<string> | null, right: ReadonlySet<string> | null): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  if (left.size !== right.size) return false;
+  for (const value of left) {
+    if (!right.has(value)) return false;
+  }
+  return true;
+}
+
+export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activeTraceID }: SessionStepsPanelProps) {
+  const { t } = useI18n();
+  const {
+    view: rawView,
+    loading,
+    error,
+    canLoadOlder,
+    canLoadNewer,
+    loadingOlder,
+    loadingNewer,
+    loadOlder,
+    loadNewer,
+  } = useSessionSteps({ traceID, sessionID });
+  // The hook still returns an untyped page; this is where it becomes the view
+  // model above.
+  const view = rawView as SessionStepsView | null;
+  // The timeline's range selection, as the set of steps it touches. It is
+  // state here because both the timeline (marks) and the ledger (filter) read
+  // it, and only the timeline knows the geometry.
+  const [focusTraceIDs, setFocusTraceIDs] = useState<Set<string> | null>(null);
+  // The search drives the ledger's filter and the timeline's highlight, so it
+  // lives here rather than inside the ledger.
+  const [query, setQuery] = useState("");
+  const ledgerRows = useMemo(() => (view ? buildLedgerRows(view.turns || []) : []), [view]);
+  const searchMatches = useMemo(() => matchedTraceIDs(ledgerRows, query), [ledgerRows, query]);
+  const handleSelection = useCallback((ids: Set<string> | null) => {
+    setFocusTraceIDs((current) => (sameIDSet(current, ids) ? current : ids));
+  }, []);
+  // A different trace or session is a different timeline, so the selection the
+  // previous one made no longer applies.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the ids are the trigger; the effect itself only resets state
+  useEffect(() => {
+    setFocusTraceIDs(null);
+  }, [traceID, sessionID]);
+
+  if (loading && !view) {
+    return <EmptyState title={t("steps.loading")} detail={t("steps.loadingDetail")} icon={undefined} />;
+  }
+  // A failed page fetch must not throw away the pages already on screen; only
+  // a failure with nothing loaded is a full error state.
+  if (error && !view) {
+    return <EmptyState title={t("steps.loadError")} detail={error} tone="danger" icon={undefined} />;
+  }
+  if (!view || !(view.turns || []).length) {
+    return <EmptyState title={t("steps.empty")} detail={sessionID ? t("steps.emptyDetail") : t("steps.emptyNoSession")} icon={undefined} />;
+  }
+  const window = view.window || {};
+  const totals = view.totals || {};
+  const pending = Number(window.content_pending || 0);
+  const estimated = hasEstimates(view);
+
+  return (
+    <Card as="section" className="steps-panel">
+      <div className="panel-head">
+        <div>
+          <h2>{mode === "trajectory" ? t("traceDetail.tabTrajectory") : t("traceDetail.tabStats")}</h2>
+          <p className="panel-subtitle">
+            {t("steps.windowSummary", {
+              first: window.first_step ?? 0,
+              last: window.last_step ?? 0,
+              steps: totals.steps ?? 0,
+            })}
+          </p>
+        </div>
+        <div className="trace-tag-group">
+          {estimated ? (
+            <InlineTag tone="gold" title={undefined}>
+              {t("steps.inferred")}
+            </InlineTag>
+          ) : null}
+          {pending ? (
+            <InlineTag tone="gold" title={undefined}>
+              {t("steps.contentPending", { count: pending })}
+            </InlineTag>
+          ) : null}
+          {(window.pages ?? 0) > 1 ? (
+            <InlineTag tone="accent" title={undefined}>
+              {t("steps.pagesLoaded", { count: window.pages })}
+            </InlineTag>
+          ) : null}
+        </div>
+      </div>
+      {error ? <p className="steps-page-error">{error}</p> : null}
+      {window.has_before || window.has_after ? (
+        <div className="steps-pager">
+          {window.has_before ? (
+            <Button variant="ghost" size="sm" onClick={loadOlder} disabled={!canLoadOlder}>
+              {loadingOlder ? t("steps.loadingOlder") : t("steps.loadOlder")}
+            </Button>
+          ) : null}
+          {window.has_after ? (
+            <Button variant="ghost" size="sm" onClick={loadNewer} disabled={!canLoadNewer}>
+              {loadingNewer ? t("steps.loadingNewer") : t("steps.loadNewer")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {mode === "trajectory" ? (
+        <>
+          <TrajectoryTimeline
+            turns={view.turns}
+            activeTraceID={activeTraceID}
+            searchMatches={searchMatches}
+            onSelectionChange={handleSelection}
+            hasBefore={Boolean(window.has_before)}
+            onLoadOlder={loadOlder}
+            loadingOlder={loadingOlder}
+          />
+          <TrajectoryLedger
+            view={view}
+            onOpenTrace={onOpenTrace}
+            activeTraceID={activeTraceID}
+            focusTraceIDs={focusTraceIDs}
+            onClearFocus={() => setFocusTraceIDs(null)}
+            query={query}
+            onQueryChange={setQuery}
+          />
+        </>
+      ) : (
+        <StepsStatsTable view={view} onOpenTrace={onOpenTrace} activeTraceID={activeTraceID} />
+      )}
+      <p className="steps-footnote">{t("steps.footnote")}</p>
+    </Card>
+  );
+}

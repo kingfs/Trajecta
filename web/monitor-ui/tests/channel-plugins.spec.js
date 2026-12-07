@@ -152,7 +152,7 @@ test.beforeEach(async ({ page }) => {
       });
     }
     if (path === "/api/channels" && method === "GET") {
-      return route.fulfill({ json: { items: [] } });
+      return route.fulfill({ json: { items: [], refreshed_at: new Date().toISOString() } });
     }
     if (path === "/api/channels" && method === "POST") {
       const body = route.request().postDataJSON();

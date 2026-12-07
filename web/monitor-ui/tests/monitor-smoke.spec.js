@@ -1383,6 +1383,7 @@ test("a value found in two places is one finding card with two locations", async
   await page.route("**/api/traces/trace-parsed/findings", (route) =>
     route.fulfill({
       json: {
+        id: "parsed",
         total: 1,
         items: [
           {
@@ -1398,6 +1399,7 @@ test("a value found in two places is one finding card with two locations", async
             detector_version: "1",
             confidence: 0.91,
             evidence_excerpt: '{"path":"/etc/shadow"}',
+            created_at: new Date().toISOString(),
             match_hash: "0123456789abcdef",
             occurrence_count: 2,
             locations: [
@@ -1938,6 +1940,7 @@ function channelDetailPayload() {
     base_url: "https://api.openai.example/v1",
     provider_preset: "openai",
     api_type: "chat_completions",
+    plugin_enabled: true,
     mode: "responses_server",
     capabilities: { responses: false, chat_completions: true, tool_calling: true },
     protocol_family: "openai_compatible",
@@ -1949,6 +1952,7 @@ function channelDetailPayload() {
     model_resource: "",
     api_key_hint: "sk-...test",
     secret_storage_mode: "encrypted-local",
+    proxy: { enabled: false, http_proxy: "", https_proxy: "", no_proxy: "" },
     headers: { Authorization: "***", "X-Test": "visible" },
     enabled: true,
     priority: 100,
@@ -1963,13 +1967,14 @@ function channelDetailPayload() {
     summary: usageSummary({ request_count: 12, failed_request: 1, missing_usage_request: 1, total_tokens: 23000 }),
     trends: trendItems(),
     models_usage: [
-      { channel_id: "openai-primary", model: "gpt-5", enabled: true, source: "manual", summary: usageSummary({ request_count: 10, missing_usage_request: 1, total_tokens: 20000 }) },
-      { channel_id: "openai-primary", model: "gpt-4.1", enabled: true, source: "manual", summary: usageSummary({ request_count: 2, total_tokens: 3000 }) },
-      { channel_id: "openai-primary", model: "gpt-new", enabled: false, source: "discovered", summary: usageSummary() },
+      { channel_id: "openai-primary", model: "gpt-5", enabled: true, channel_enabled: true, available: true, state: "unverified", routable: true, source: "manual", "interfaces": { "chat_completions": true, "native_responses": false, "responses_via_chat": false, "messages": false, "generate_content": false }, summary: usageSummary({ request_count: 10, missing_usage_request: 1, total_tokens: 20000 }) },
+      { channel_id: "openai-primary", model: "gpt-4.1", enabled: true, channel_enabled: true, available: true, state: "unverified", routable: true, source: "manual", "interfaces": { "chat_completions": true, "native_responses": false, "responses_via_chat": false, "messages": false, "generate_content": false }, summary: usageSummary({ request_count: 2, total_tokens: 3000 }) },
+      { channel_id: "openai-primary", model: "gpt-new", enabled: false, channel_enabled: true, available: false, state: "disabled", routable: true, source: "discovered", "interfaces": { "chat_completions": true, "native_responses": false, "responses_via_chat": false, "messages": false, "generate_content": false }, summary: usageSummary() },
     ],
     recent_failures: [{
       trace_id: "trace-failed",
       model: "gpt-5",
+      endpoint: "/v1/responses",
       status_code: 429,
       reason: "http_429",
       recorded_at: new Date().toISOString(),
@@ -2159,7 +2164,9 @@ function credentialMaskPayload() {
 
 function tracePayload() {
   return {
+    id: "trace-routed",
     header: {
+      version: "LLM_PROXY_V3",
       meta: {
         request_id: "trace-routed",
         time: new Date().toISOString(),
@@ -2193,6 +2200,24 @@ function tracePayload() {
     ],
     events: [],
     tools: [],
+    tool_calls: [],
+    ai_content: "",
+    ai_blocks: [],
+    resources: 0,
+    performance: {
+      request_count: 1,
+      success_request: 1,
+      failed_request: 0,
+      success_rate: 100,
+      duration_ms: 1200,
+      ttft_ms: 120,
+      tokens_per_sec: 100,
+      total_tokens: 120,
+      prompt_tokens: 100,
+      completion_tokens: 20,
+      cached_tokens: 0,
+      cache_ratio: 0,
+    },
   };
 }
 
@@ -2306,6 +2331,7 @@ function parsedTracePayload() {
   const payload = tracePayload();
   return {
     ...payload,
+    id: "trace-parsed",
     header: { ...payload.header, meta: { ...payload.header.meta, request_id: "trace-parsed" } },
     // Empty on purpose: the conversation must come from the observation nodes,
     // not from the messages the recorder extracted.
@@ -2322,6 +2348,7 @@ function toolsTracePayload() {
   const payload = tracePayload();
   return {
     ...payload,
+    id: "trace-tools",
     header: { ...payload.header, meta: { ...payload.header.meta, request_id: "trace-tools", endpoint: "/v1/chat/completions" } },
     messages: [
       { role: "tool", content: "total 12", message_type: "tool_result", tool_call_id: "call_1" },
@@ -2894,7 +2921,19 @@ test("disabled channel preserves model choices without claiming availability", a
   await page.route("**/api/channels/openai-primary?*", (route) => {
     const payload = channelDetailPayload();
     payload.enabled = false;
-    payload.models_usage.push({ model: "historical-model", source: "trace", enabled: false, summary: {} });
+    payload.models_usage.push({
+      channel_id: "openai-primary",
+      channel_name: "OpenAI Primary",
+      model: "historical-model",
+      enabled: false,
+      channel_enabled: true,
+      available: false,
+      state: "removed",
+      routable: false,
+      source: "trace",
+      summary: usageSummary(),
+      interfaces: { chat_completions: false, native_responses: false, responses_via_chat: false, messages: false, generate_content: false },
+    });
     return route.fulfill({ json: payload });
   });
   await page.goto("/providers/openai-primary");
