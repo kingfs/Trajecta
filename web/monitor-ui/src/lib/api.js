@@ -182,10 +182,38 @@ export function logoutMonitor() {
   return requestJSON(apiPaths.authLogout, { method: "POST" });
 }
 
+/**
+ * @param {string} path
+ * @param {Record<string, string | number | boolean | null | undefined> | URLSearchParams | null} [params]
+ *   Query parameters. The type is spelled out because the default of `null`
+ *   alone infers as `null`, which makes every TypeScript call site with a
+ *   parameter object a type error.
+ * @returns {string}
+ */
 export function apiURL(path, params = null) {
   const query = params instanceof URLSearchParams ? params.toString() : new URLSearchParams(params || {}).toString();
   return query ? `${path}?${query}` : path;
 }
+
+/*
+ * A 401 on anything but the auth handshake itself means the session cookie is
+ * gone: the console was signed in, the server no longer agrees, and without a
+ * signal every read on screen fails on its own and the page fills with error
+ * states. It is a window event rather than a callback because `requestJSON` is
+ * a plain module with no provider to talk to; `AuthProvider` listens for it and
+ * puts the login screen back. The promise still rejects exactly as before, so
+ * the call site that made the request still sees its own failure.
+ */
+export const UNAUTHORIZED_EVENT = "trajecta:unauthorized";
+
+/*
+ * The three paths whose 401 is an answer rather than an expiry: a rejected
+ * sign-in, "this deployment has no auth" and "is this cookie still good" are
+ * all supposed to answer 401, and the login screen already has a message for
+ * each of them. Everything else - including /api/auth/me, whose 401 after a
+ * login means the browser refused the cookie - is a session that ended.
+ */
+const UNAUTHORIZED_SILENT_PATHS = new Set([apiPaths.authLogin, apiPaths.authStatus, apiPaths.authCheck]);
 
 /**
  * @param {string} path
@@ -205,6 +233,17 @@ export async function requestJSON(path, { method = "GET", headers = {}, body, si
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
+    // `window` is absent under `node --test`, which exercises this module with
+    // a mocked fetch; a signal there would be a crash rather than a signal.
+    if (
+      response.status === 401 &&
+      typeof window !== "undefined" &&
+      typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function" &&
+      !UNAUTHORIZED_SILENT_PATHS.has(String(path).split("?")[0])
+    ) {
+      window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+    }
     const err = new Error(payload.error || payload.error_text || `request failed: ${response.status}`);
     err.payload = payload;
     err.status = response.status;
@@ -264,4 +303,3 @@ export async function downloadBlob(path) {
   }
   return response.blob();
 }
-

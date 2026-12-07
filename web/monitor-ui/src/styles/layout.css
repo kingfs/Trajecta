@@ -813,3 +813,32 @@ html {
     display: none;
   }
 }
+
+/* ------------------------------------------------------------- phone shell */
+
+/*
+ * Below 720px the shell has no rail: AppShell renders a top bar with the drawer
+ * trigger instead. The grid loses its rail column, the loading mask covers the
+ * whole viewport rather than starting at the rail's edge, and every sticky page
+ * header pins below the bar rather than under it. `--sticky-top` is written on
+ * the shell, so a header that does not know the bar exists still lands in the
+ * right place.
+ *
+ * The selector names both classes on purpose. `console.css` loads after this
+ * sheet and still carries the pre-redesign phone rule (a 64px rail column) at
+ * the same specificity, so `.app-shell-phone` alone loses on order and the
+ * content column collapses into the rail's 64px. Two classes outrank it and
+ * keep the phone shell independent of import order.
+ */
+.app-shell.app-shell-phone {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app-shell-phone .page-loading-mask {
+  left: 0;
+}
+
+.app-shell-phone .topbar,
+.app-shell-phone .page-header {
+  top: var(--sticky-top, 0px);
+}

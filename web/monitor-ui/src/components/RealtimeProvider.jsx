@@ -38,7 +38,9 @@ const RECONNECT_MIN_MS = 1_000;
 // server overnight does not have to remember to reload the page.
 const RECONNECT_MAX_MS = 300_000;
 
-export function RealtimeProvider({ children = null }) {
+// `children` has no default: a default of `null` infers the prop as `null`,
+// which makes every TypeScript caller that renders a child a type error.
+export function RealtimeProvider({ children }) {
   const queryClient = useQueryClient();
   const socketRef = useRef(null);
 

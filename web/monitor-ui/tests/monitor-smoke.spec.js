@@ -412,6 +412,16 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+// On a phone the rail lives in a drawer behind the bar's menu button; a test
+// that reaches for rail chrome opens it first.
+async function openRail(page, isMobile) {
+  if (!isMobile) {
+    return;
+  }
+  await page.getByRole("button", { name: "Primary navigation" }).click();
+  await expect(page.getByRole("dialog", { name: "Primary navigation" })).toBeVisible();
+}
+
 // The browser's first subscription frame is what proves the console socket is
 // ready for a server push; sending before it would race the page's own connect.
 async function pushRealtimeTopic(topic) {
@@ -642,8 +652,9 @@ test("the old provider and routing addresses redirect to the channel page", asyn
 // The rail no longer draws a routing entry: the page it named is gone, and the
 // two controls worth keeping are advanced cards on the channel page. The entry
 // also has to light up for the old redirect paths while they are in flight.
-test("the rail has no routing entry and channels is the surviving destination", async ({ page }) => {
+test("the rail has no routing entry and channels is the surviving destination", async ({ page, isMobile }) => {
   await page.goto("/overview");
+  await openRail(page, isMobile);
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(nav.locator('a[href="/channels"]')).toBeVisible();
   await expect(nav.locator('a[href="/routing"]')).toHaveCount(0);
@@ -652,6 +663,7 @@ test("the rail has no routing entry and channels is the surviving destination", 
   // The old path is still in the address bar for one render before the redirect
   // lands, and the channel entry must be the active one for that render.
   await page.goto("/routing");
+  await openRail(page, isMobile);
   await expect(nav.locator('a[href="/channels"]')).toHaveClass(/nav-item-active/);
 });
 
@@ -1127,7 +1139,7 @@ test("a link to a panel marks the panel it landed on", async ({ page }) => {
 // panels stays on screen: the conversation lands on its newest turn, which is the
 // bottom of the page, and a tab row that scrolled away would send the reader back
 // up to leave the panel they are reading.
-test("the tab strip stays on screen while the page scrolls", async ({ page }) => {
+test("the tab strip stays on screen while the page scrolls", async ({ page, isMobile }) => {
   await page.goto("/traces/trace-parsed");
   const strip = page.locator(".trace-tabs");
   await expect(strip).toBeVisible();
@@ -1136,7 +1148,10 @@ test("the tab strip stays on screen while the page scrolls", async ({ page }) =>
   await expect(page.locator("#node_in")).toBeInViewport();
   const box = await strip.boundingBox();
   const header = await page.locator(".topbar").boundingBox();
-  expect(Math.round(box.y)).toBeLessThanOrEqual(Math.round(header.height) + 1);
+  // On a phone the shell adds its own bar above the header, so the strip pins
+  // one bar-height lower than the header alone would put it.
+  const phoneBar = isMobile ? 44 : 0;
+  expect(Math.round(box.y)).toBeLessThanOrEqual(Math.round(header.height) + phoneBar + 1);
 
   // And it holds the tabs for the panel being read.
   await strip.getByRole("tab", { name: "Tool calls" }).click();
@@ -2985,7 +3000,8 @@ test("quick navigation opens from the rail and the keyboard", async ({ page }) =
 // to the rail, a centred modal, and now a panel anchored to the account button.
 // The two properties below are the ones both earlier shapes got wrong - it opens
 // upwards from the button, and it is wider than the rail it hangs off.
-test("the account panel opens above the rail button and overflows the rail", async ({ page }) => {
+test("the account panel opens above the rail button and overflows the rail", async ({ page, isMobile }) => {
+  test.skip(isMobile, "there is no rail on a phone for the panel to overflow");
   await page.goto("/overview");
   const trigger = page.getByRole("button", { name: "Account" }).first();
   const rail = page.locator(".app-sidebar");
@@ -3928,8 +3944,9 @@ test("both themes keep their surfaces and borders legible", async ({ page }) => 
 // The three socket states are one glyph each, and the glyph says which one it
 // is without a word beside it: the rail has the width for an icon and the
 // tooltip carries the sentence.
-test("the sidebar reports the socket state in one glyph", async ({ page }) => {
+test("the sidebar reports the socket state in one glyph", async ({ page, isMobile }) => {
   await page.goto("/overview");
+  await openRail(page, isMobile);
   const status = page.locator(".realtime-indicator");
   await expect(status).toHaveCount(1);
   await expect(status).toHaveAttribute("aria-label", "Live push data");
@@ -3939,9 +3956,10 @@ test("the sidebar reports the socket state in one glyph", async ({ page }) => {
   await expect(status).toHaveText("");
 });
 
-test("a socket that cannot stay open reports the retry, not the connection", async ({ page }) => {
+test("a socket that cannot stay open reports the retry, not the connection", async ({ page, isMobile }) => {
   await page.routeWebSocket(/\/api\/events\/ws/, (socket) => socket.close());
   await page.goto("/overview");
+  await openRail(page, isMobile);
   const status = page.locator(".realtime-indicator");
   await expect(status).toHaveAttribute("data-status", "retrying");
   await expect(status).toHaveAttribute("aria-label", "Disconnected, reconnecting…");
@@ -4158,6 +4176,7 @@ test("a request row shows the protocol, the target and the exceptions only", asy
 test("the rail carries the version and the repository link", async ({ page, isMobile }) => {
   await page.goto("/overview");
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await openRail(page, isMobile);
 
   await expect(page.getByRole("link", { name: "Open the About page" })).toHaveAttribute("href", "/about");
 
@@ -4281,7 +4300,8 @@ test("the About page does not widen the document", async ({ page, isMobile }) =>
 // The footer is a new row inside the rail's account block. The rail is a fixed
 // width and clips its contents, so a footer wider than the rail reads as a
 // rendering fault rather than as a control.
-test("the rail footer stays inside the rail", async ({ page }) => {
+test("the rail footer stays inside the rail", async ({ page, isMobile }) => {
+  test.skip(isMobile, "there is no rail on a phone; the footer is in the drawer");
   await page.goto("/overview");
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
@@ -4296,9 +4316,10 @@ test("the rail footer stays inside the rail", async ({ page }) => {
 // The foot of the rail is one row: the build, the socket state and the
 // repository link. Stacked, the socket's single glyph cost a whole extra row and
 // the block read as a gap rather than a footer, so all three share a line.
-test("the rail footer keeps the build, the socket state and the repository on one row", async ({ page }) => {
+test("the rail footer keeps the build, the socket state and the repository on one row", async ({ page, isMobile }) => {
   await page.goto("/overview");
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await openRail(page, isMobile);
 
   const footer = page.locator(".nav-footer");
   await expect(footer.locator(".realtime-indicator")).toHaveCount(1);

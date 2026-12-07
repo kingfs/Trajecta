@@ -85,6 +85,18 @@ export function I18nProvider({ children }) {
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
+/**
+ * The active language, a setter for it, and `t`.
+ *
+ * @returns {{
+ *   language: string,
+ *   setLanguage: (next: string) => void | Promise<void>,
+ *   t: (key: string, values?: Record<string, unknown>) => string,
+ * }} the context value, or a stand-in that translates with the default
+ *   language when there is no provider. The return type is written out because
+ *   the stand-in's `setLanguage` takes no argument, and a TypeScript caller
+ *   reading the union cannot pass one.
+ */
 export function useI18n() {
   const value = useContext(I18nContext);
   if (!value) {

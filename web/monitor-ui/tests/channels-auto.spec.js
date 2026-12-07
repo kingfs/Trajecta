@@ -1,5 +1,15 @@
 import { expect, test } from "@playwright/test";
 
+// On a phone the rail lives in a drawer behind the bar's menu button; a test
+// that reaches for rail chrome opens it first.
+async function openRail(page, isMobile) {
+  if (!isMobile) {
+    return;
+  }
+  await page.getByRole("button", { name: "Primary navigation" }).click();
+  await expect(page.getByRole("dialog", { name: "Primary navigation" })).toBeVisible();
+}
+
 // The channel page's auto-detection surface: the terminology rename, the
 // simplified create form, the computed interface chips, the per-model detect
 // action, the enable-triggered detect and the channel-wide detect. Every
@@ -237,10 +247,16 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("channels use channel terminology and a two-mode create form", async ({ page }) => {
+test("channels use channel terminology and a two-mode create form", async ({ page, isMobile }) => {
   await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
+  await openRail(page, isMobile);
   await expect(page.getByRole("link", { name: "Channels", exact: true }).first()).toBeVisible();
+  if (isMobile) {
+    // The drawer is a modal overlay; close it before reaching into the page.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Primary navigation" })).toHaveCount(0);
+  }
   await expect(page.getByRole("button", { name: "New channel" })).toBeVisible();
 
   await page.getByRole("button", { name: "New channel" }).click();

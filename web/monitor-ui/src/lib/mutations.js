@@ -17,15 +17,28 @@ import { useI18n } from "./i18n";
  * one toast per outcome. Callers keep the part that is actually theirs, which is
  * what to do with the result.
  *
- * @param mutationFn the request; usually `() => postJSON(path, payload)`
- * @param success an i18n key, or a function of the result, toasted on success.
- *   Omit it when the outcome itself decides - a request that succeeds while the
- *   job it queued reports failure reads as a failure.
- * @param error an i18n key used when the failure carries no message of its own,
- *   or a function of the error when the message needs more context than that
- * @param invalidate query keys to refetch once the write lands
- * @param onSuccess the caller's own follow-up, run after invalidation
- * @param onError the caller's own recovery, run after the toast
+ * The members, in the order they are read:
+ *
+ *   - `mutationFn` is the request; usually `() => postJSON(path, payload)`.
+ *   - `success` is an i18n key, or a function of the result, toasted on
+ *     success. Omit it when the outcome itself decides - a request that
+ *     succeeds while the job it queued reports failure reads as a failure.
+ *   - `error` is an i18n key used when the failure carries no message of its
+ *     own, or a function of the error when the message needs more context.
+ *   - `invalidate` are query keys to refetch once the write lands.
+ *   - `onSuccess` is the caller's own follow-up, run after invalidation.
+ *   - `onError` is the caller's own recovery, run after the toast.
+ *
+ * @param {{
+ *   mutationFn: (variables?: any) => Promise<any>,
+ *   success?: string | ((data: any, variables: any) => string),
+ *   error?: string | ((error: any, variables: any) => string),
+ *   invalidate?: unknown[][],
+ *   onSuccess?: (data: any, variables: any) => void,
+ *   onError?: (error: any, variables: any) => void,
+ * }} options the type is written out so the optional members are optional for
+ *   TypeScript callers: without it every member infers as required and a
+ *   `.tsx` call site that omits `onError` does not compile.
  */
 export function useWriteMutation({ mutationFn, success, error, invalidate = [], onSuccess, onError }) {
   const queryClient = useQueryClient();
