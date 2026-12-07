@@ -1,10 +1,17 @@
-import React from "react";
+import type { ReactNode } from "react";
 
 // Shared formatting for the system page. These helpers used to be private to the
 // single SystemPage module; every panel on the page needs them, and three copies
 // of formatBytes would drift.
 
-export function SystemFact({ label, value, accent = "" }) {
+export type SystemFactProps = {
+  label: ReactNode;
+  value: ReactNode;
+  /** A legacy tone class such as `system-fact-warn`. */
+  accent?: string;
+};
+
+export function SystemFact({ label, value, accent = "" }: SystemFactProps) {
   return (
     <div className={`system-fact ${accent}`.trim()}>
       <span>{label}</span>
@@ -13,9 +20,16 @@ export function SystemFact({ label, value, accent = "" }) {
   );
 }
 
+/** A Postgres byte setting: `raw`/`value` plus the unit it is expressed in. */
+export type SettingBytes = {
+  raw?: number | string;
+  value?: number | string;
+  unit?: string;
+};
+
 // Postgres reports byte settings with unit "8kB" (shared_buffers) or "B"
 // (work_mem); the raw value is only meaningful converted.
-export function formatSettingBytes(setting) {
+export function formatSettingBytes(setting: SettingBytes): string {
   const raw = Number(setting.raw ?? setting.value);
   if (!Number.isFinite(raw)) {
     return "";
@@ -24,7 +38,7 @@ export function formatSettingBytes(setting) {
   return formatBytes(raw * multiplier);
 }
 
-export function formatBytes(value) {
+export function formatBytes(value: unknown): string {
   const bytes = Number(value);
   if (!Number.isFinite(bytes)) {
     return "—";
@@ -40,7 +54,7 @@ export function formatBytes(value) {
   return `${bytes < 0 ? "-" : ""}${rendered} ${units[unit]}`;
 }
 
-export function formatRate(bytesPerSecond) {
+export function formatRate(bytesPerSecond: unknown): string {
   const rate = Number(bytesPerSecond);
   if (!Number.isFinite(rate)) {
     return "—";
@@ -48,7 +62,7 @@ export function formatRate(bytesPerSecond) {
   return `${formatBytes(rate)}/s`;
 }
 
-export function formatCount(value) {
+export function formatCount(value: unknown): string {
   const number = Number(value);
   if (!Number.isFinite(number)) {
     return "—";
@@ -56,7 +70,7 @@ export function formatCount(value) {
   return number.toLocaleString("en-US");
 }
 
-export function formatNumber(value, digits = 2) {
+export function formatNumber(value: unknown, digits = 2): string {
   const number = Number(value);
   if (!Number.isFinite(number)) {
     return "—";
@@ -65,7 +79,7 @@ export function formatNumber(value, digits = 2) {
 }
 
 // Ratio in [0,1] rendered as a percentage.
-export function formatPercent(value) {
+export function formatPercent(value: unknown): string {
   const number = Number(value);
   if (!Number.isFinite(number)) {
     return "—";
@@ -75,7 +89,7 @@ export function formatPercent(value) {
 
 // Value that is already expressed in percentage points, which is how the host
 // metrics endpoint reports CPU and memory usage.
-export function formatPercentPoints(value, digits = 1) {
+export function formatPercentPoints(value: unknown, digits = 1): string {
   const number = Number(value);
   if (!Number.isFinite(number)) {
     return "—";
@@ -83,7 +97,7 @@ export function formatPercentPoints(value, digits = 1) {
   return `${number.toFixed(digits)} %`;
 }
 
-export function formatMs(value) {
+export function formatMs(value: unknown): string {
   const ms = Number(value);
   if (!Number.isFinite(ms)) {
     return "—";
@@ -97,7 +111,7 @@ export function formatMs(value) {
   return `${(ms * 1000).toFixed(0)} µs`;
 }
 
-export function formatUptime(seconds) {
+export function formatUptime(seconds: unknown): string {
   const total = Number(seconds);
   if (!Number.isFinite(total) || total < 0) {
     return "—";
