@@ -2860,7 +2860,10 @@ function trendItems() {
     request_count: index + 1,
     failed_request: index === 4 ? 1 : 0,
     total_tokens: (index + 1) * 1000,
+    missing_usage_request: 0,
     model_count: 1,
+    rpm: 0,
+    tpm: 0,
   }));
 }
 

@@ -1,34 +1,24 @@
-import React, { useEffect, useState } from "react";
-import { Card } from "../components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
-import { Input } from "../components/ui/input";
-import { Button } from "../components/ui/button";
-import { toast } from "sonner";
+import { ExternalLink, Home, ScanSearch } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ExternalLink } from "lucide-react";
-import { StatCard } from "../components/common/Display";
-import { TabStrip, Tabs, TabsContent, WindowToggle } from "../components/common/Tabs";
-import { DetailMetaPill, DetectIcon, HomeIcon, InlineTag } from "../components/common/Badges";
-import { EmptyState } from "../components/common/EmptyState";
-import { SingleUsageCharts } from "../components/common/Charts";
-import { useJSON } from "../hooks/useJSON";
-import { useRefresh } from "../hooks/useRefresh";
-import { apiPaths, apiURL, patchJSON, postJSON } from "../lib/api";
-import { useI18n } from "../lib/i18n";
-import { useWriteMutation } from "../lib/mutations";
-import {
-  buildModelDetectPayload,
-  detectAppliedLabels,
-  interfaceChipsOrUnknown,
-  summarizeDetectResult,
-} from "../lib/interfaces";
-import {
-  modelCapabilityChips,
-  modelContextWindow,
-  modelDescription,
-  modelMaxOutput,
-  safeExternalURL,
-} from "../lib/modelFacts";
+import { toast } from "sonner";
+import { DetailMetaPill, InlineTag, type InlineTagTone } from "@/components/patterns/badges";
+import { SingleUsageCharts } from "@/components/patterns/charts";
+import { StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { TabStrip, Tabs, TabsContent } from "@/components/patterns/tabbed-page";
+import { WindowToggle } from "@/components/patterns/window-toggle";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useJSON } from "@/hooks/useJSON";
+import { useRefresh } from "@/hooks/useRefresh";
+import { apiPaths, apiURL, patchJSON, postJSON } from "@/lib/api";
+import { type ModelDetail, type ModelFacts, type ModelListItem, modelDetailSchema, type UsageSummary } from "@/lib/api/schemas";
+import { useI18n } from "@/lib/i18n";
+import { buildModelDetectPayload, detectAppliedLabels, interfaceChipsOrUnknown, summarizeDetectResult } from "@/lib/interfaces";
+import { modelCapabilityChips, modelContextWindow, modelDescription, modelMaxOutput, safeExternalURL } from "@/lib/modelFacts";
 import {
   buildProviderLink,
   formatCount,
@@ -37,30 +27,73 @@ import {
   formatTokenCount,
   normalizeAnalyticsWindow,
   setOrDeleteParam,
-} from "../lib/monitor";
+} from "@/lib/monitor";
+import { useWriteMutation } from "@/lib/mutations";
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+type ModelChannel = NonNullable<ModelDetail["channels"]>[number] & {
+  compact_history_item_threshold?: number;
+  profile_adoption_status?: string;
+  profile_source?: string;
+  supports_embeddings?: boolean | null;
+};
+
+type ModelSpecSuggestion = {
+  id?: string;
+  name?: string;
+  description?: string;
+  description_cn?: string;
+  summary?: string;
+  context_window?: number;
+  max_output_tokens?: number;
+  supports_chat_completions?: boolean;
+  supports_embeddings?: boolean;
+};
+
+type ModelSpec = {
+  matched?: boolean;
+  suggestion?: ModelSpecSuggestion;
+};
+
+type CapabilityValue = "on" | "off" | "";
+
+type ModelConfigForm = {
+  display_name: string;
+  enabled: boolean;
+  supports_responses: CapabilityValue;
+  supports_chat_completions: CapabilityValue;
+  supports_embeddings: CapabilityValue;
+  context_window: string;
+  max_output_tokens: string;
+  compact_history_item_threshold: string;
+  upstream_model: string;
+  profile_source: string;
+  profile_adoption_status: string;
+};
 
 export function ModelDetailPage() {
   const { model = "" } = useParams();
   const { language, t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
-  const windowValue = normalizeAnalyticsWindow(searchParams.get("window"));
+  const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
   const tab = searchParams.get("tab") === "usage" ? "usage" : "overview";
   const params = new URLSearchParams();
   params.set("window", windowValue);
-  const detail = useJSON(apiURL(apiPaths.model(model), params), [model, windowValue]);
-  const spec = useJSON(apiPaths.modelSpecLookup(model), [model]);
-  const modelItem = detail.data?.model || {};
-  const summary = modelItem.summary || {};
-  const trends = detail.data?.trends || [];
-  const channels = detail.data?.channels || [];
-  const facts = detail.data?.facts || null;
+  const detail = useJSON<ModelDetail>(apiURL(apiPaths.model(model), params), [model, windowValue], { schema: modelDetailSchema });
+  const spec = useJSON<ModelSpec>(apiPaths.modelSpecLookup(model), [model]);
+  const modelItem: ModelListItem | undefined = detail.data?.model;
+  const summary: UsageSummary | undefined = modelItem?.summary;
+  const trends = detail.data?.trends ?? [];
+  const channels: ModelChannel[] = detail.data?.channels ?? [];
+  const facts: ModelFacts | null = detail.data?.facts ?? null;
 
-  const setWindow = (nextWindow) => {
+  const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
     setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
-  const setTab = (nextTab) => {
+  const setTab = (nextTab: string) => {
     const next = new URLSearchParams(searchParams);
     if (nextTab === "overview") {
       next.delete("tab");
@@ -75,25 +108,29 @@ export function ModelDetailPage() {
       <header className="topbar detail-topbar">
         <div className="detail-title-block">
           <div className="detail-heading-row">
-            <h1>{modelItem.display_name || model}</h1>
+            <h1>{modelItem?.display_name || model}</h1>
             <div className="trace-tag-group detail-tag-group">
-              <InlineTag tone="accent">{t("models.availableChannels", { count: formatCount(detail.data?.available_channel_count || 0) })}</InlineTag>
-              <InlineTag>{t("models.channels", { count: formatCount(modelItem.channel_count || 0) })}</InlineTag>
+              <InlineTag tone="accent">
+                {t("models.availableChannels", { count: formatCount(detail.data?.available_channel_count || 0) })}
+              </InlineTag>
+              <InlineTag>{t("models.channels", { count: formatCount(modelItem?.channel_count ?? 0) })}</InlineTag>
             </div>
           </div>
           <div className="detail-meta-strip">
-            <DetailMetaPill label={t("common.requests")} value={formatCount(summary.request_count)} />
-            <DetailMetaPill label={t("common.tokens")} value={formatCount(summary.total_tokens)} />
-            {summary.missing_usage_request ? <DetailMetaPill label={t("models.missingUsageShort")} value={formatCount(summary.missing_usage_request)} /> : null}
-            <DetailMetaPill label={t("common.failed")} value={formatCount(summary.failed_request)} />
-            <DetailMetaPill label={t("models.lastSeen")} value={formatDateTime(summary.last_seen)} />
+            <DetailMetaPill label={t("common.requests")} value={formatCount(summary?.request_count)} />
+            <DetailMetaPill label={t("common.tokens")} value={formatCount(summary?.total_tokens)} />
+            {summary?.missing_usage_request ? (
+              <DetailMetaPill label={t("models.missingUsageShort")} value={formatCount(summary.missing_usage_request)} />
+            ) : null}
+            <DetailMetaPill label={t("common.failed")} value={formatCount(summary?.failed_request)} />
+            <DetailMetaPill label={t("models.lastSeen")} value={formatDateTime(summary?.last_seen)} />
           </div>
         </div>
         <div className="topbar-meta detail-toolbar">
           <div className="detail-toolbar-actions">
             <Button asChild variant="default" size="icon">
               <Link to="/models" title={t("models.back")} aria-label={t("models.back")}>
-                <HomeIcon />
+                <Home size={16} aria-hidden="true" />
               </Link>
             </Button>
           </div>
@@ -126,7 +163,13 @@ export function ModelDetailPage() {
                 </div>
               </div>
               <div className="channel-model-table">
-                {channels.length ? channels.map((channel) => <ModelChannelSupportRow key={channel.channel_id} item={channel} windowValue={windowValue} t={t} />) : <EmptyState title={t("models.noChannels")} detail={t("models.noChannelsDetail")} compact />}
+                {channels.length ? (
+                  channels.map((channel) => (
+                    <ModelChannelSupportRow key={channel.channel_id} item={channel} windowValue={windowValue} t={t} />
+                  ))
+                ) : (
+                  <EmptyState title={t("models.noChannels")} detail={t("models.noChannelsDetail")} compact />
+                )}
               </div>
             </Card>
 
@@ -135,13 +178,28 @@ export function ModelDetailPage() {
                 <div>
                   <h2>{t("models.codexConfig")}</h2>
                 </div>
-                {spec.data?.suggestion ? <InlineTag tone={spec.data.matched ? "green" : "accent"}>{spec.data.matched ? t("models.specMatched") : t("models.specCandidate")}</InlineTag> : null}
+                {spec.data?.suggestion ? (
+                  <InlineTag tone={spec.data.matched ? "green" : "accent"}>
+                    {spec.data.matched ? t("models.specMatched") : t("models.specCandidate")}
+                  </InlineTag>
+                ) : null}
               </div>
               {spec.error ? <EmptyState title={t("models.specLoadError")} detail={spec.error} tone="danger" compact /> : null}
               <div className="model-config-grid">
-                {channels.length ? channels.map((channel) => (
-                  <ModelConfigCard key={`${channel.channel_id}-config`} item={channel} model={model} suggestion={spec.data?.suggestion} language={language} t={t} />
-                )) : <EmptyState title={t("models.noConfigTargets")} detail={t("models.noChannelsDetail")} compact />}
+                {channels.length ? (
+                  channels.map((channel) => (
+                    <ModelConfigCard
+                      key={`${channel.channel_id}-config`}
+                      item={channel}
+                      model={model}
+                      suggestion={spec.data?.suggestion}
+                      language={language}
+                      t={t}
+                    />
+                  ))
+                ) : (
+                  <EmptyState title={t("models.noConfigTargets")} detail={t("models.noChannelsDetail")} compact />
+                )}
               </div>
             </Card>
           </TabsContent>
@@ -154,12 +212,32 @@ export function ModelDetailPage() {
                 </div>
               </div>
               <div className="hero-grid hero-grid-compact">
-                <StatCard label={t("common.requests")} value={formatCount(summary.request_count)} />
-                <StatCard label={t("common.errors")} value={formatCount(summary.failed_request)} accent={summary.failed_request ? "accent-red" : ""} />
-                <StatCard label={t("common.tokens")} value={formatCount(summary.total_tokens)} detail={usageCoverageDetail(summary.missing_usage_request, t)} />
-                <StatCard label={t("models.today")} value={formatCount(modelItem.today?.total_tokens)} detail={usageCoverageDetail(modelItem.today?.missing_usage_request, t)} />
-                <StatCard label={t("overview.rpm")} value={formatCount(summary.current_rpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0) })} />
-                <StatCard label={t("overview.tpm")} value={formatCount(summary.current_tpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })} />
+                <StatCard label={t("common.requests")} value={formatCount(summary?.request_count)} />
+                <StatCard
+                  label={t("common.errors")}
+                  value={formatCount(summary?.failed_request)}
+                  accent={summary?.failed_request ? "accent-red" : ""}
+                />
+                <StatCard
+                  label={t("common.tokens")}
+                  value={formatCount(summary?.total_tokens)}
+                  detail={usageCoverageDetail(summary?.missing_usage_request, t)}
+                />
+                <StatCard
+                  label={t("models.today")}
+                  value={formatCount(modelItem?.today?.total_tokens)}
+                  detail={usageCoverageDetail(modelItem?.today?.missing_usage_request, t)}
+                />
+                <StatCard
+                  label={t("overview.rpm")}
+                  value={formatCount(summary?.current_rpm ?? 0)}
+                  detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary?.avg_rpm ?? 0) })}
+                />
+                <StatCard
+                  label={t("overview.tpm")}
+                  value={formatCount(summary?.current_tpm ?? 0)}
+                  detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary?.avg_tpm ?? 0) })}
+                />
               </div>
             </Card>
 
@@ -179,7 +257,11 @@ export function ModelDetailPage() {
                 </div>
               </div>
               <div className="channel-model-table">
-                {channels.length ? channels.map((channel) => <ModelChannelRow key={channel.channel_id} item={channel} windowValue={windowValue} t={t} />) : <EmptyState title={t("models.noChannels")} detail={t("models.noChannelsDetail")} compact />}
+                {channels.length ? (
+                  channels.map((channel) => <ModelChannelRow key={channel.channel_id} item={channel} windowValue={windowValue} t={t} />)
+                ) : (
+                  <EmptyState title={t("models.noChannels")} detail={t("models.noChannelsDetail")} compact />
+                )}
               </div>
             </Card>
           </TabsContent>
@@ -189,7 +271,17 @@ export function ModelDetailPage() {
   );
 }
 
-function ModelFactsCard({ model, facts, channels, language }) {
+function ModelFactsCard({
+  model,
+  facts,
+  channels,
+  language,
+}: {
+  model: string;
+  facts: ModelFacts | null;
+  channels: ModelChannel[];
+  language: string;
+}) {
   const { t } = useI18n();
   const description = modelDescription(facts, language);
   const contextWindow = modelContextWindow(facts, channels);
@@ -203,7 +295,11 @@ function ModelFactsCard({ model, facts, channels, language }) {
         <div>
           <h2>{t("models.factsTitle")}</h2>
         </div>
-        {facts ? <InlineTag tone="green">{t("models.factsMatched")}</InlineTag> : <InlineTag tone="gold">{t("models.factsUnmatched")}</InlineTag>}
+        {facts ? (
+          <InlineTag tone="green">{t("models.factsMatched")}</InlineTag>
+        ) : (
+          <InlineTag tone="gold">{t("models.factsUnmatched")}</InlineTag>
+        )}
       </div>
       <div className="model-facts-head">
         <div className="model-facts-identity">
@@ -230,7 +326,10 @@ function ModelFactsCard({ model, facts, channels, language }) {
         {description || t("models.factsNoDescription")}
       </p>
       <div className="model-facts-metrics">
-        <DetailMetaPill label={t("models.squareContext")} value={contextWindow ? formatTokenCount(contextWindow) : t("models.squareUnknown")} />
+        <DetailMetaPill
+          label={t("models.squareContext")}
+          value={contextWindow ? formatTokenCount(contextWindow) : t("models.squareUnknown")}
+        />
         <DetailMetaPill label={t("models.squareMaxOutput")} value={maxOutput ? formatTokenCount(maxOutput) : t("models.squareUnknown")} />
         {facts?.family ? <DetailMetaPill label={t("models.factsFamily")} value={facts.family} /> : null}
         {facts?.series && facts.series.toLowerCase() !== String(facts.family || "").toLowerCase() ? (
@@ -239,12 +338,18 @@ function ModelFactsCard({ model, facts, channels, language }) {
       </div>
       {capabilities.length ? (
         <div className="model-facts-chips">
-          {capabilities.map((chip) => <InlineTag key={chip} tone="default">{chip}</InlineTag>)}
+          {capabilities.map((chip: string) => (
+            <InlineTag key={chip} tone="default">
+              {chip}
+            </InlineTag>
+          ))}
         </div>
       ) : null}
       {facts?.tags?.length ? (
         <div className="model-facts-tags">
-          {facts.tags.slice(0, 16).map((tag) => <span key={tag}>{tag}</span>)}
+          {facts.tags.slice(0, 16).map((tag) => (
+            <span key={tag}>{tag}</span>
+          ))}
         </div>
       ) : null}
       {!facts ? <p className="trace-subline">{t("models.factsUnmatchedDetail")}</p> : null}
@@ -252,17 +357,22 @@ function ModelFactsCard({ model, facts, channels, language }) {
   );
 }
 
-function ModelChannelSupportRow({ item, windowValue, t }) {
+function ModelChannelSupportRow({ item, windowValue, t }: { item: ModelChannel; windowValue: string; t: Translate }) {
   const supportState = channelSupportState(item, t);
   return (
     <Link className="channel-model-row model-support-row" to={buildProviderLink(item.channel_id, windowValue)}>
       <div>
         <strong>{item.channel_name || item.channel_id}</strong>
-        <span>{item.channel_id}{item.source ? ` ${item.source}` : ""}</span>
+        <span>
+          {item.channel_id}
+          {item.source ? ` ${item.source}` : ""}
+        </span>
       </div>
       <InlineTag tone={supportState.tone}>{supportState.label}</InlineTag>
       <span className="channel-interface-chips-compact">
-        {interfaceChipsOrUnknown(item.interfaces).map((chip) => t(chip.labelKey)).join(" · ")}
+        {interfaceChipsOrUnknown(item.interfaces)
+          .map((chip) => t(chip.labelKey))
+          .join(" · ")}
       </span>
       <span title={item.upstream_model || ""}>{item.upstream_model || item.model}</span>
       <span>{item.context_window ? formatTokenCount(item.context_window) : t("models.squareUnknown")}</span>
@@ -270,7 +380,7 @@ function ModelChannelSupportRow({ item, windowValue, t }) {
   );
 }
 
-function channelSupportState(item, t) {
+function channelSupportState(item: ModelChannel, t: Translate): { label: string; tone: InlineTagTone } {
   if (item.source === "trace") {
     return { label: t("channelDetail.historyOnlyTag"), tone: "default" };
   }
@@ -292,9 +402,9 @@ function channelSupportState(item, t) {
   }
 }
 
-function ModelChannelRow({ item, windowValue, t }) {
+function ModelChannelRow({ item, windowValue, t }: { item: ModelChannel; windowValue: string; t: Translate }) {
   const supportState = channelSupportState(item, t);
-  const summary = item.summary || {};
+  const summary = item.summary;
   return (
     <Link className="channel-model-row" to={buildProviderLink(item.channel_id, windowValue)}>
       <div>
@@ -303,27 +413,57 @@ function ModelChannelRow({ item, windowValue, t }) {
       </div>
       <InlineTag tone={supportState.tone}>{supportState.label}</InlineTag>
       <span className="channel-interface-chips-compact">
-        {interfaceChipsOrUnknown(item.interfaces).map((chip) => t(chip.labelKey)).join(" · ")}
+        {interfaceChipsOrUnknown(item.interfaces)
+          .map((chip) => t(chip.labelKey))
+          .join(" · ")}
       </span>
-      <span>{t("models.reqShort", { count: formatCount(summary.request_count) })}</span>
-      <span>{t("models.errShort", { count: formatCount(summary.failed_request) })}</span>
-      <span>{t("models.tokShort", { count: formatCount(summary.total_tokens) })}{summary.missing_usage_request ? ` · ${usageCoverageDetail(summary.missing_usage_request, t)}` : ""}</span>
-      <span>{t("overview.rpm")}: {formatCount(summary.current_rpm ?? 0)} · {t("overview.tpm")}: {formatCount(summary.current_tpm ?? 0)}</span>
+      <span>{t("models.reqShort", { count: formatCount(summary?.request_count) })}</span>
+      <span>{t("models.errShort", { count: formatCount(summary?.failed_request) })}</span>
+      <span>
+        {t("models.tokShort", { count: formatCount(summary?.total_tokens) })}
+        {summary?.missing_usage_request ? ` · ${usageCoverageDetail(summary?.missing_usage_request, t)}` : ""}
+      </span>
+      <span>
+        {t("overview.rpm")}: {formatCount(summary?.current_rpm ?? 0)} · {t("overview.tpm")}: {formatCount(summary?.current_tpm ?? 0)}
+      </span>
     </Link>
   );
 }
 
-function ModelConfigCard({ item, model, suggestion, language, t }) {
+function ModelConfigCard({
+  item,
+  model,
+  suggestion,
+  language,
+  t,
+}: {
+  item: ModelChannel;
+  model: string;
+  suggestion?: ModelSpecSuggestion;
+  language: string;
+  t: Translate;
+}) {
   const refresh = useRefresh();
   const [form, setForm] = useState(() => modelConfigFormFromItem(item));
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [detectResult, setDetectResult] = useState(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the form follows these scalar columns, not the row identity
   useEffect(() => {
     setForm(modelConfigFormFromItem(item));
-  }, [item.channel_id, item.context_window, item.max_output_tokens, item.compact_history_item_threshold, item.upstream_model, item.profile_adoption_status, item.supports_responses, item.supports_chat_completions, item.supports_embeddings]);
+  }, [
+    item.channel_id,
+    item.context_window,
+    item.max_output_tokens,
+    item.compact_history_item_threshold,
+    item.upstream_model,
+    item.profile_adoption_status,
+    item.supports_responses,
+    item.supports_chat_completions,
+    item.supports_embeddings,
+  ]);
 
-  const update = (key, value) => {
+  const update = <K extends keyof ModelConfigForm>(key: K, value: ModelConfigForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
   };
 
@@ -357,7 +497,8 @@ function ModelConfigCard({ item, model, suggestion, language, t }) {
   // Re-detect this model's interfaces on this channel. The response also updates
   // the row's interfaces, which the detail read refetches.
   const detect = useWriteMutation({
-    mutationFn: () => postJSON(apiPaths.providerModelDetect, buildModelDetectPayload({ channelID: item.channel_id, model, overwrite: true })),
+    mutationFn: () =>
+      postJSON(apiPaths.providerModelDetect, buildModelDetectPayload({ channelID: item.channel_id, model, overwrite: true })),
     success: (result) => t("channels.detectApplied", { count: formatCount(summarizeDetectResult(result).appliedCount) }),
     error: "channels.detectFailed",
     onSuccess: (result) => {
@@ -372,7 +513,13 @@ function ModelConfigCard({ item, model, suggestion, language, t }) {
   const skippedReason = typeof detectedItem.skipped_reason === "string" ? detectedItem.skipped_reason.trim() : "";
 
   return (
-    <form className="model-config-card" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
+    <form
+      className="model-config-card"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save.mutate();
+      }}
+    >
       <div className="model-config-card-head">
         <div>
           <strong>{item.channel_id}</strong>
@@ -388,15 +535,25 @@ function ModelConfigCard({ item, model, suggestion, language, t }) {
             title={detect.isPending ? t("channels.autoDetecting") : t("channels.detectReDetect")}
             aria-label={`${t("channels.detectReDetect")} ${item.channel_id}`}
           >
-            {detect.isPending ? <span className="provider-model-test-spinner" aria-hidden="true" /> : <DetectIcon />}
+            {detect.isPending ? (
+              <span className="provider-model-test-spinner" aria-hidden="true" />
+            ) : (
+              <ScanSearch size={16} aria-hidden="true" />
+            )}
           </Button>
-          <Button variant="ghost" type="button" onClick={applySuggestion} disabled={!suggestion}>{t("models.applySpec")}</Button>
-          <Button variant="primary" type="submit" disabled={save.isPending}>{save.isPending ? t("common.saving") : t("common.save")}</Button>
+          <Button variant="ghost" type="button" onClick={applySuggestion} disabled={!suggestion}>
+            {t("models.applySpec")}
+          </Button>
+          <Button variant="primary" type="submit" disabled={save.isPending}>
+            {save.isPending ? t("common.saving") : t("common.save")}
+          </Button>
         </div>
       </div>
       <div className="channel-interface-chips">
         {interfaceChipsOrUnknown(item.interfaces).map((chip) => (
-          <InlineTag key={chip.key} tone={chip.tone}>{t(chip.labelKey)}</InlineTag>
+          <InlineTag key={chip.key} tone={chip.tone}>
+            {t(chip.labelKey)}
+          </InlineTag>
         ))}
       </div>
       {detected ? (
@@ -412,7 +569,11 @@ function ModelConfigCard({ item, model, suggestion, language, t }) {
           </div>
           {detectedLabels.length ? (
             <div className="channel-interface-chips">
-              {detectedLabels.map((labelKey) => <InlineTag key={labelKey} tone="green">{t(labelKey)}</InlineTag>)}
+              {detectedLabels.map((labelKey) => (
+                <InlineTag key={labelKey} tone="green">
+                  {t(labelKey)}
+                </InlineTag>
+              ))}
             </div>
           ) : null}
           {skippedReason ? <p className="channel-detect-skipped">{t("channels.detectSkipped", { reason: skippedReason })}</p> : null}
@@ -421,92 +582,131 @@ function ModelConfigCard({ item, model, suggestion, language, t }) {
       {suggestion ? (
         <div className="model-spec-summary">
           <strong>{suggestion.name || suggestion.id}</strong>
-          <span>{language === "zh-CN" ? suggestion.description_cn || suggestion.summary : suggestion.description || suggestion.summary}</span>
+          <span>
+            {language === "zh-CN" ? suggestion.description_cn || suggestion.summary : suggestion.description || suggestion.summary}
+          </span>
         </div>
       ) : null}
       <div className="model-config-fields">
-        <label>
+        <label htmlFor="model-display-name">
           <span>{t("models.displayName")}</span>
-          <Input value={form.display_name} onChange={(event) => update("display_name", event.target.value)} />
+          <Input id="model-display-name" value={form.display_name} onChange={(event) => update("display_name", event.target.value)} />
         </label>
-        <label>
+        <label htmlFor="model-upstream-model">
           <span>{t("models.upstreamModel")}</span>
-          <Input value={form.upstream_model} onChange={(event) => update("upstream_model", event.target.value)} placeholder={model} />
+          <Input
+            id="model-upstream-model"
+            value={form.upstream_model}
+            onChange={(event) => update("upstream_model", event.target.value)}
+            placeholder={model}
+          />
         </label>
-        <label>
+        <label htmlFor="model-context-window">
           <span>{t("models.contextWindow")}</span>
-          <Input type="number" min="0" value={form.context_window} onChange={(event) => update("context_window", event.target.value)} />
+          <Input
+            id="model-context-window"
+            type="number"
+            min="0"
+            value={form.context_window}
+            onChange={(event) => update("context_window", event.target.value)}
+          />
         </label>
-        <label>
+        <label htmlFor="model-max-output">
           <span>{t("models.maxOutput")}</span>
-          <Input type="number" min="0" value={form.max_output_tokens} onChange={(event) => update("max_output_tokens", event.target.value)} />
+          <Input
+            id="model-max-output"
+            type="number"
+            min="0"
+            value={form.max_output_tokens}
+            onChange={(event) => update("max_output_tokens", event.target.value)}
+          />
         </label>
-        <label>
+        <label htmlFor="model-compact-threshold">
           <span>{t("models.compactThreshold")}</span>
-          <Input type="number" min="0" value={form.compact_history_item_threshold} onChange={(event) => update("compact_history_item_threshold", event.target.value)} />
+          <Input
+            id="model-compact-threshold"
+            type="number"
+            min="0"
+            value={form.compact_history_item_threshold}
+            onChange={(event) => update("compact_history_item_threshold", event.target.value)}
+          />
         </label>
-        <label>
+        <div>
           <span>{t("models.adoption")}</span>
           <Select value={form.profile_adoption_status} onValueChange={(next) => update("profile_adoption_status", next)}>
-            <SelectTrigger aria-label={t("models.adoption")} className="w-full"><SelectValue placeholder={t("models.reportOnly")} /></SelectTrigger>
+            <SelectTrigger aria-label={t("models.adoption")} className="w-full">
+              <SelectValue placeholder={t("models.reportOnly")} />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem value="">{t("models.reportOnly")}</SelectItem>
               <SelectItem value="adopted">{t("models.adopted")}</SelectItem>
             </SelectContent>
           </Select>
-        </label>
+        </div>
       </div>
       <div className="model-capability-toggles">
-        <label><input type="checkbox" checked={form.enabled} onChange={(event) => update("enabled", event.target.checked)} />{t("overview.enabled")}</label>
+        <label>
+          <input type="checkbox" checked={form.enabled} onChange={(event) => update("enabled", event.target.checked)} />
+          {t("overview.enabled")}
+        </label>
       </div>
       <Button variant="ghost" type="button" className="channel-advanced-toggle" onClick={() => setAdvancedOpen((open) => !open)}>
         {advancedOpen ? t("providers.hideAdvanced") : t("channels.advancedOverrides")}
       </Button>
       {advancedOpen ? (
         <>
-        <p className="trace-subline">{t("channels.advancedOverridesHint")}</p>
-        <div className="model-capability-toggles">
-        <label>
-          <span>Responses</span>
-          <Select value={form.supports_responses} onValueChange={(next) => update("supports_responses", next)}>
-            <SelectTrigger aria-label="Responses" className="w-full"><SelectValue placeholder={t("models.capabilityInherit")} /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">{t("models.capabilityInherit")}</SelectItem>
-              <SelectItem value="on">{t("models.capabilitySupported")}</SelectItem>
-              <SelectItem value="off">{t("models.capabilityUnsupported")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </label>
-        <label>
-          <span>Chat Completions</span>
-          <Select value={form.supports_chat_completions} onValueChange={(next) => update("supports_chat_completions", next)}>
-            <SelectTrigger aria-label="Chat Completions" className="w-full"><SelectValue placeholder={t("models.capabilityInherit")} /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">{t("models.capabilityInherit")}</SelectItem>
-              <SelectItem value="on">{t("models.capabilitySupported")}</SelectItem>
-              <SelectItem value="off">{t("models.capabilityUnsupported")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </label>
-        <label>
-          <span>Embeddings</span>
-          <Select value={form.supports_embeddings} onValueChange={(next) => update("supports_embeddings", next)}>
-            <SelectTrigger aria-label="Embeddings" className="w-full"><SelectValue placeholder={t("models.capabilityInherit")} /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">{t("models.capabilityInherit")}</SelectItem>
-              <SelectItem value="on">{t("models.capabilitySupported")}</SelectItem>
-              <SelectItem value="off">{t("models.capabilityUnsupported")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </label>
-        </div>
+          <p className="trace-subline">{t("channels.advancedOverridesHint")}</p>
+          <div className="model-capability-toggles">
+            <div>
+              <span>Responses</span>
+              <Select value={form.supports_responses} onValueChange={(next) => update("supports_responses", next as CapabilityValue)}>
+                <SelectTrigger aria-label="Responses" className="w-full">
+                  <SelectValue placeholder={t("models.capabilityInherit")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">{t("models.capabilityInherit")}</SelectItem>
+                  <SelectItem value="on">{t("models.capabilitySupported")}</SelectItem>
+                  <SelectItem value="off">{t("models.capabilityUnsupported")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <span>Chat Completions</span>
+              <Select
+                value={form.supports_chat_completions}
+                onValueChange={(next) => update("supports_chat_completions", next as CapabilityValue)}
+              >
+                <SelectTrigger aria-label="Chat Completions" className="w-full">
+                  <SelectValue placeholder={t("models.capabilityInherit")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">{t("models.capabilityInherit")}</SelectItem>
+                  <SelectItem value="on">{t("models.capabilitySupported")}</SelectItem>
+                  <SelectItem value="off">{t("models.capabilityUnsupported")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <span>Embeddings</span>
+              <Select value={form.supports_embeddings} onValueChange={(next) => update("supports_embeddings", next as CapabilityValue)}>
+                <SelectTrigger aria-label="Embeddings" className="w-full">
+                  <SelectValue placeholder={t("models.capabilityInherit")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">{t("models.capabilityInherit")}</SelectItem>
+                  <SelectItem value="on">{t("models.capabilitySupported")}</SelectItem>
+                  <SelectItem value="off">{t("models.capabilityUnsupported")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
         </>
       ) : null}
     </form>
   );
 }
 
-function modelConfigFormFromItem(item) {
+function modelConfigFormFromItem(item: Partial<ModelChannel>): ModelConfigForm {
   return {
     display_name: item.display_name || "",
     enabled: Boolean(item.enabled),
@@ -522,7 +722,7 @@ function modelConfigFormFromItem(item) {
   };
 }
 
-function modelConfigPayload(form) {
+function modelConfigPayload(form: ModelConfigForm) {
   return {
     display_name: form.display_name,
     enabled: form.enabled,
@@ -541,7 +741,7 @@ function modelConfigPayload(form) {
 // The per-model capability columns are tri-state: unset means "inherit the
 // channel-level capabilities", so the form keeps an explicit "inherit" option
 // instead of defaulting an unset column to a boolean and pinning it on save.
-function capabilityFormValue(value) {
+function capabilityFormValue(value: unknown): CapabilityValue {
   if (value === true) {
     return "on";
   }
@@ -551,7 +751,7 @@ function capabilityFormValue(value) {
   return "";
 }
 
-function capabilityPayloadValue(value) {
+function capabilityPayloadValue(value: CapabilityValue): boolean | null {
   if (value === "on") {
     return true;
   }
@@ -561,12 +761,12 @@ function capabilityPayloadValue(value) {
   return null;
 }
 
-function intOrZero(value) {
-  const parsed = Number.parseInt(value, 10);
+function intOrZero(value: string | number): number {
+  const parsed = Number.parseInt(String(value), 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
-function usageCoverageDetail(missing, t) {
+function usageCoverageDetail(missing: number | undefined, t: Translate): string {
   const count = Number(missing || 0);
   return count > 0 ? t("providers.missingUsage", { count: formatCount(count) }) : "";
 }

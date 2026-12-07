@@ -100,30 +100,48 @@ function channelDetailPayload() {
 function modelDetailPayload() {
   return {
     model: {
+      model: "gpt-5",
       display_name: "gpt-5",
-      enabled_channel_count: 2,
+      provider_count: 1,
       channel_count: 2,
-      summary: { request_count: 12, failed_request: 0, missing_usage_request: 0, total_tokens: 23000 },
+      enabled_channel_count: 2,
+      channels: ["openai-primary", "backup-channel"],
+      summary: usageSummary({ request_count: 12 }),
+      today: usageSummary({ request_count: 4 }),
     },
     trends: [],
+    facts: undefined,
+    available_channel_count: 2,
+    refreshed_at: new Date().toISOString(),
+    window: "24h",
     channels: [
       {
         channel_id: "openai-primary",
+        channel_name: "OpenAI Primary",
+        model: "gpt-5",
         source: "manual",
         enabled: true,
+        channel_enabled: true,
+        available: true,
+        state: "unverified",
+        routable: true,
         interfaces: interfaceObject({ chat_completions: true, native_responses: true }),
         supports_responses: true,
         supports_chat_completions: true,
-        summary: { request_count: 10, failed_request: 0, missing_usage_request: 0, total_tokens: 20000 },
+        summary: usageSummary({ request_count: 10 }),
       },
       {
         channel_id: "backup-channel",
+        channel_name: "Backup",
+        model: "gpt-5",
         source: "manual",
         enabled: true,
+        channel_enabled: true,
+        available: true,
+        state: "unverified",
+        routable: true,
         interfaces: interfaceObject({ chat_completions: true, responses_via_chat: true }),
-        supports_responses: null,
-        supports_chat_completions: null,
-        summary: { request_count: 2, failed_request: 0, missing_usage_request: 0, total_tokens: 3000 },
+        summary: usageSummary({ request_count: 2 }),
       },
     ],
   };
@@ -420,4 +438,25 @@ test("Chinese console calls the surface 渠道", async ({ page }) => {
 
 function assertDetectBody(body, expected) {
   expect(body).toEqual(expected);
+}
+
+function usageSummary(overrides = {}) {
+  return {
+    request_count: 0,
+    success_request: 0,
+    failed_request: 0,
+    success_rate: 100,
+    missing_usage_request: 0,
+    total_tokens: 0,
+    prompt_tokens: 0,
+    completion_tokens: 0,
+    cached_tokens: 0,
+    avg_ttft: 0,
+    avg_duration_ms: 0,
+    current_rpm: 0,
+    current_tpm: 0,
+    avg_rpm: 0,
+    avg_tpm: 0,
+    ...overrides,
+  };
 }
