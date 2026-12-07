@@ -1,18 +1,20 @@
-import React, { useEffect, useState } from "react";
-import { Card } from "../components/ui/card";
-import { Input } from "../components/ui/input";
-import { Button } from "../components/ui/button";
+import { Home } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { StatCard } from "../components/common/Display";
-import { WindowToggle } from "../components/common/Tabs";
-import { DetailMetaPill, HomeIcon, InlineTag, TokenBadge } from "../components/common/Badges";
-import { EmptyState } from "../components/common/EmptyState";
-import { BreakdownList } from "../components/monitor/BreakdownList";
-import { RequestList } from "../components/monitor/RequestList";
-import { RoutingFailureTimeline } from "../components/monitor/RoutingFailureTimeline";
-import { useJSON } from "../hooks/useJSON";
-import { apiPaths, apiURL } from "../lib/api";
-import { useI18n } from "../lib/i18n";
+import { BreakdownList } from "@/components/monitor/BreakdownList";
+import { RequestList } from "@/components/monitor/RequestList";
+import { RoutingFailureTimeline } from "@/components/monitor/RoutingFailureTimeline";
+import { DetailMetaPill, InlineTag, TokenBadge } from "@/components/patterns/badges";
+import { StatCard } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { WindowToggle } from "@/components/patterns/window-toggle";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { useJSON } from "@/hooks/useJSON";
+import { apiPaths, apiURL } from "@/lib/api";
+import type { CountItem, TraceListItem } from "@/lib/api/schemas";
+import { useI18n } from "@/lib/i18n";
 import {
   buildRoutingLink,
   buildTraceLink,
@@ -30,13 +32,76 @@ import {
   normalizeUpstreamWindow,
   resolveThresholdState,
   setOrDeleteParam,
-} from "../lib/monitor";
+} from "@/lib/monitor";
+
+type UpstreamTarget = {
+  id?: string;
+  name?: string;
+  provider_preset?: string;
+  routing_profile?: string;
+  protocol_family?: string;
+  health_state?: string;
+  base_url?: string;
+  last_seen?: string;
+  request_count?: number;
+  success_rate?: number;
+  avg_ttft?: number;
+  total_tokens?: number;
+  current_rpm?: number;
+  current_tpm?: number;
+  failed_request?: number;
+  inflight?: number;
+  weight?: number;
+  capacity_hint?: number;
+  error_rate?: number;
+  timeout_rate?: number;
+  ttft_fast_ms?: number;
+  latency_fast_ms?: number;
+  last_refresh_status?: string;
+  models?: string[];
+  recent_models?: string[];
+  last_model?: string;
+};
+
+type HealthThresholds = {
+  error_rate_degraded?: number;
+  error_rate_open?: number;
+  timeout_rate_degraded?: number;
+  timeout_rate_open?: number;
+  ttft_degraded_ratio?: number;
+  failure_threshold?: number;
+  open_window?: string;
+};
+
+type UpstreamFailure = {
+  trace_id: string;
+  status_code: number;
+  endpoint: string;
+  reason?: string;
+  model?: string;
+  recorded_at: string;
+  error_text?: string;
+};
+
+type UpstreamDetail = {
+  target?: UpstreamTarget;
+  breakdown?: {
+    failed_traces?: number;
+    failure_reasons?: CountItem[];
+    models?: CountItem[];
+    endpoints?: CountItem[];
+  };
+  traces?: TraceListItem[];
+  timeline?: UpstreamFailure[];
+  failure_timeline?: unknown[];
+  health_thresholds?: HealthThresholds;
+};
 
 export function UpstreamDetailPage() {
   const { upstreamID = "" } = useParams();
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
-  const windowValue = normalizeUpstreamWindow(searchParams.get("window"));
+  const windowValue = normalizeUpstreamWindow(searchParams.get("window") ?? undefined);
   const modelValue = searchParams.get("model") || "";
   const [modelDraft, setModelDraft] = useState(modelValue);
   const [catalogQuery, setCatalogQuery] = useState("");
@@ -45,7 +110,7 @@ export function UpstreamDetailPage() {
   if (modelValue) {
     params.set("model", modelValue);
   }
-  const detail = useJSON(apiURL(apiPaths.upstream(upstreamID), params), [upstreamID, windowValue, modelValue]);
+  const detail = useJSON<UpstreamDetail>(apiURL(apiPaths.upstream(upstreamID), params), [upstreamID, windowValue, modelValue]);
   const target = detail.data?.target;
   const breakdown = detail.data?.breakdown;
   const traces = detail.data?.traces ?? [];
@@ -53,8 +118,8 @@ export function UpstreamDetailPage() {
   const failureTimeline = detail.data?.failure_timeline ?? [];
   const thresholds = detail.data?.health_thresholds;
   const topFailureReason = breakdown?.failure_reasons?.[0]?.label || "";
-  const catalogModels = target?.models || [];
-  const recentModels = target?.recent_models || [];
+  const catalogModels = target?.models ?? [];
+  const recentModels = target?.recent_models ?? [];
   const normalizedCatalogQuery = catalogQuery.trim().toLowerCase();
   const visibleCatalogModels = normalizedCatalogQuery
     ? catalogModels.filter((model) => model.toLowerCase().includes(normalizedCatalogQuery))
@@ -63,12 +128,12 @@ export function UpstreamDetailPage() {
     ? recentModels.filter((model) => model.toLowerCase().includes(normalizedCatalogQuery))
     : recentModels;
 
-  const setWindow = (nextWindow) => {
+  const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
     setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
-  const applyModel = (event) => {
+  const applyModel = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     setOrDeleteParam(next, "model", modelDraft);
@@ -102,8 +167,12 @@ export function UpstreamDetailPage() {
         <div className="topbar-meta detail-toolbar">
           <div className="detail-toolbar-actions">
             <Button asChild variant="default" size="icon">
-              <Link to={buildRoutingLink(windowValue, modelValue)} title={t("upstreamDetail.backToRouting")} aria-label={t("upstreamDetail.backToRouting")}>
-                <HomeIcon />
+              <Link
+                to={buildRoutingLink(windowValue, modelValue)}
+                title={t("upstreamDetail.backToRouting")}
+                aria-label={t("upstreamDetail.backToRouting")}
+              >
+                <Home size={16} aria-hidden="true" />
               </Link>
             </Button>
           </div>
@@ -133,8 +202,10 @@ export function UpstreamDetailPage() {
             onChange={(event) => setModelDraft(event.target.value)}
             placeholder={t("upstreamDetail.filterByModel")}
           />
-          <Button variant="ghost" type="submit">{t("common.apply")}</Button>
-          <Button 
+          <Button variant="ghost" type="submit">
+            {t("common.apply")}
+          </Button>
+          <Button
             variant="ghost"
             type="button"
             onClick={() => {
@@ -150,7 +221,9 @@ export function UpstreamDetailPage() {
       </Card>
 
       {detail.error ? <EmptyState title={t("upstreamDetail.loadError")} detail={detail.error} tone="danger" /> : null}
-      {detail.loading && !detail.data ? <EmptyState title={t("upstreamDetail.loading")} detail={t("upstreamDetail.loadingDetail")} /> : null}
+      {detail.loading && !detail.data ? (
+        <EmptyState title={t("upstreamDetail.loading")} detail={t("upstreamDetail.loadingDetail")} />
+      ) : null}
 
       {detail.data ? (
         <div className="detail-grid detail-grid-compact">
@@ -162,7 +235,11 @@ export function UpstreamDetailPage() {
             </div>
             <div className="hero-grid hero-grid-compact">
               <StatCard label={t("common.requests")} value={target?.request_count ?? 0} />
-              <StatCard label={t("common.failed")} value={breakdown?.failed_traces ?? 0} accent={(breakdown?.failed_traces ?? 0) > 0 ? "accent-red" : ""} />
+              <StatCard
+                label={t("common.failed")}
+                value={breakdown?.failed_traces ?? 0}
+                accent={(breakdown?.failed_traces ?? 0) > 0 ? "accent-red" : ""}
+              />
               <StatCard label={t("upstreamDetail.inflight")} value={target?.inflight ?? 0} />
               <StatCard label={t("providers.capacity")} value={formatCapacity(target?.weight, target?.capacity_hint)} />
             </div>
@@ -201,33 +278,56 @@ export function UpstreamDetailPage() {
                   <div className="breakdown-row">
                     <span className="breakdown-label">{t("upstreamDetail.errorRate")}</span>
                     <div className="trace-tag-group">
-                      <InlineTag tone={metricThresholdTone(resolveThresholdState(target?.error_rate, thresholds?.error_rate_degraded, thresholds?.error_rate_open))}>
+                      <InlineTag
+                        tone={metricThresholdTone(
+                          resolveThresholdState(target?.error_rate, thresholds?.error_rate_degraded, thresholds?.error_rate_open),
+                        )}
+                      >
                         {resolveThresholdState(target?.error_rate, thresholds?.error_rate_degraded, thresholds?.error_rate_open)}
                       </InlineTag>
-                      <strong>{formatRatio(target?.error_rate)} / {formatRatio(thresholds?.error_rate_degraded)} / {formatRatio(thresholds?.error_rate_open)}</strong>
+                      <strong>
+                        {formatRatio(target?.error_rate)} / {formatRatio(thresholds?.error_rate_degraded)} /{" "}
+                        {formatRatio(thresholds?.error_rate_open)}
+                      </strong>
                     </div>
                   </div>
                   <div className="breakdown-row">
                     <span className="breakdown-label">{t("upstreamDetail.timeoutRate")}</span>
                     <div className="trace-tag-group">
-                      <InlineTag tone={metricThresholdTone(resolveThresholdState(target?.timeout_rate, thresholds?.timeout_rate_degraded, thresholds?.timeout_rate_open))}>
+                      <InlineTag
+                        tone={metricThresholdTone(
+                          resolveThresholdState(target?.timeout_rate, thresholds?.timeout_rate_degraded, thresholds?.timeout_rate_open),
+                        )}
+                      >
                         {resolveThresholdState(target?.timeout_rate, thresholds?.timeout_rate_degraded, thresholds?.timeout_rate_open)}
                       </InlineTag>
-                      <strong>{formatRatio(target?.timeout_rate)} / {formatRatio(thresholds?.timeout_rate_degraded)} / {formatRatio(thresholds?.timeout_rate_open)}</strong>
+                      <strong>
+                        {formatRatio(target?.timeout_rate)} / {formatRatio(thresholds?.timeout_rate_degraded)} /{" "}
+                        {formatRatio(thresholds?.timeout_rate_open)}
+                      </strong>
                     </div>
                   </div>
                   <div className="breakdown-row">
                     <span className="breakdown-label">{t("upstreamDetail.ttftRatio")}</span>
                     <div className="trace-tag-group">
-                      <InlineTag tone={metricThresholdTone(resolveThresholdState(computeTTFTRatio(target), thresholds?.ttft_degraded_ratio, null))}>
+                      <InlineTag
+                        tone={metricThresholdTone(resolveThresholdState(computeTTFTRatio(target), thresholds?.ttft_degraded_ratio, null))}
+                      >
                         {resolveThresholdState(computeTTFTRatio(target), thresholds?.ttft_degraded_ratio, null)}
                       </InlineTag>
-                      <strong>{formatMultiplier(computeTTFTRatio(target))} / {formatMultiplier(thresholds?.ttft_degraded_ratio)}</strong>
+                      <strong>
+                        {formatMultiplier(computeTTFTRatio(target))} / {formatMultiplier(thresholds?.ttft_degraded_ratio)}
+                      </strong>
                     </div>
                   </div>
                   <div className="breakdown-row">
                     <span className="breakdown-label">{t("upstreamDetail.routerGates")}</span>
-                    <strong>{t("upstreamDetail.routerGateValue", { failures: thresholds?.failure_threshold ?? 0, window: thresholds?.open_window || "-" })}</strong>
+                    <strong>
+                      {t("upstreamDetail.routerGateValue", {
+                        failures: thresholds?.failure_threshold ?? 0,
+                        window: thresholds?.open_window || "-",
+                      })}
+                    </strong>
                   </div>
                 </div>
               </section>
@@ -240,8 +340,18 @@ export function UpstreamDetailPage() {
               </div>
             </div>
             <div className="session-breakdown-grid">
-              <BreakdownList title={t("upstreamDetail.models")} items={breakdown?.models || []} formatter={(item) => item.label} />
-              <BreakdownList title={t("upstreamDetail.endpoints")} items={breakdown?.endpoints || []} formatter={(item) => formatEndpointTag(item.label)} />
+              <BreakdownList
+                title={t("upstreamDetail.models")}
+                items={breakdown?.models ?? []}
+                linkFor={undefined as never}
+                formatter={(item: CountItem) => item.label}
+              />
+              <BreakdownList
+                title={t("upstreamDetail.endpoints")}
+                items={breakdown?.endpoints ?? []}
+                linkFor={undefined as never}
+                formatter={(item: CountItem) => formatEndpointTag(item.label)}
+              />
             </div>
           </Card>
           <Card as="section" id="models">
@@ -309,7 +419,7 @@ export function UpstreamDetailPage() {
           </div>
         </div>
         {failureTimeline.length ? (
-          <RoutingFailureTimeline items={failureTimeline} />
+          <RoutingFailureTimeline items={failureTimeline as never[]} />
         ) : (
           <EmptyState title={t("upstreamDetail.noFailureTimeline")} detail={t("upstreamDetail.noFailureTimelineDetail")} />
         )}
@@ -324,7 +434,11 @@ export function UpstreamDetailPage() {
         {timeline.length ? (
           <div className="upstream-failure-list upstream-failure-list-detail">
             {timeline.map((failure) => (
-              <Link key={failure.trace_id} className="upstream-failure-card" to={buildTraceLink(failure.trace_id, "requests", "", "", "failure")}>
+              <Link
+                key={failure.trace_id}
+                className="upstream-failure-card"
+                to={buildTraceLink(failure.trace_id, "requests", "", "", "failure")}
+              >
                 <div className="trace-tag-group">
                   <InlineTag tone="danger">{failure.status_code}</InlineTag>
                   <InlineTag tone="accent">{formatEndpointTag(failure.endpoint)}</InlineTag>
@@ -347,13 +461,21 @@ export function UpstreamDetailPage() {
             <h2>{t("upstreamDetail.latestRoutedTraces")}</h2>
           </div>
         </div>
-        {traces.length ? <RequestList items={traces} focusFailures /> : <EmptyState title={t("upstreamDetail.noRoutedTraces")} detail={t("upstreamDetail.noRoutedTracesDetail")} />}
+        {traces.length ? (
+          <RequestList items={traces} focusFailures />
+        ) : (
+          <EmptyState title={t("upstreamDetail.noRoutedTraces")} detail={t("upstreamDetail.noRoutedTracesDetail")} />
+        )}
       </Card>
     </div>
   );
 }
 
-function buildUpstreamHealthSummary(target, failureReasons = [], thresholds = null) {
+function buildUpstreamHealthSummary(
+  target: UpstreamTarget | undefined,
+  failureReasons: CountItem[] = [],
+  thresholds: HealthThresholds | null = null,
+) {
   const health = formatHealthLabel(target?.health_state || "unknown");
   const errorRate = formatRatio(target?.error_rate);
   const timeoutRate = formatRatio(target?.timeout_rate);
