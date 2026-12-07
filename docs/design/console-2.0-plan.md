@@ -94,7 +94,7 @@ P4 ███░░░░░░░  50%   收尾（文档/测试、入口体积�
 | P3-2 | 渠道 `/channels` | 卡片网格：健康点 + 模型 chips + 协议徽章；详情页含连接测试与 Explain 漏斗 | 卡片左缘 2px 健康条（绿/琥珀/发丝线）+ 标题行与操作行分离 + plan/plugin/source/secret-storage 统一为 `Badge`；Explain 漏斗待做 | ✅（卡片） |
 | P3-3 | 模型 `/models` | bento 模型广场：能力矩阵 + 可用渠道 + 成功率 | 可用性/渠道数统一为 `Badge`（带 dot，不靠颜色单独承载）；bento 网格与成功率待做 | 🟡 |
 | P3-4 | 质量 `/quality` | 收件箱式 findings：severity 分组、批量分诊、定位预览 | `Panel` + `DataTable`（severity/category/title/trace/detector/操作）+ 行点击 `Sheet` 预览（级别、描述、trace/node/detector、证据路径、打开步骤/协议）；URL 保留 `category`/`severity`/`page` | ✅ |
-| P3-5 | 插件 `/plugins` | 市场式网格：图标、厂商、区域、开关、冲突提示 | `Surface` 网格 + `Sheet` 冲突详情 | ⏳ |
+| P3-5 | 插件 `/plugins` | 市场式网格：图标、厂商、区域、开关、冲突提示 | 现有 `plugin-card`（head / name / desc / foot + 开关 + 冲突列表）已是目标形态，本阶段沿用；`Sheet` 冲突详情待做 | ⏭ 沿用 |
 | P3-6 | 系统 `/system` | 健康仪表盘（状态 + 迷你趋势 + 一个主操作），替代 8 个表单 tab | `TabbedPage` 新增 `banner` 槽；`SystemHealthStrip`：CPU/内存/磁盘/运行时长/两条队列 6 个 `MetricTile`（CPU/内存带 sparkline），按阈值定 tone，顶部一个总体 `Badge`；8 个 tab 保留为细节 | ✅（健康条） |
 | P3-7 | 接入 `/connect`、事件 `/events`、关于 `/about` | 接入向导（选 harness → base_url → 片段 → 验证）；事件收件箱保留 | 接入页改为「先选协议形态 → 单条配方 + base URL/请求两个复制按钮」的渐进披露；事件页与关于页沿用（结构已达标） | ✅ |
 
@@ -189,3 +189,4 @@ P4 ███░░░░░░░  50%   收尾（文档/测试、入口体积�
 | 2026-12-04 | 建立 `feat/monitor-console-2`；完成 P0、P1；文档与测试同步；Playwright 208/4/0 全绿 |
 | 2026-12-04 | P4-3 入口拆分：15 页改为路由级 chunk，入口 1,001 → 325 kB（gzip 273 → 101 kB） |
 | 2026-12-04 | P3-2 渠道卡片健康信号（左缘 2px + 文本徽章）；P3-3 模型广场徽章统一 |
+| 2026-12-07 | P3-4 质量发现项表格化 + 预览抽屉；P3-6 系统健康条；P3-7 接入页单配方渐进披露 |
