@@ -700,6 +700,8 @@ export default {
   "audit.noFindings": "No findings",
   "audit.noFindingsDetail": "No deterministic audit findings have been stored yet.",
   "audit.openFinding": "Open Finding",
+  "audit.title": "Finding",
+  "audit.location": "Location",
   // The read surface of credential masking (GET /api/secret-masks). The event
   // carries only the rule and the offsets; the pair is printed here.
   "masks.title": "Credential masking",

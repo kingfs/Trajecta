@@ -37,7 +37,13 @@ export function Panel({ className, header, actions, flush = false, children, ...
           {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
         </header>
       ) : null}
-      <div className={cn("min-h-0 flex-1", flush ? "" : "p-4")}>{children}</div>
+      <div
+        data-slot="panel-body"
+        data-flush={flush ? "true" : undefined}
+        className={cn("min-h-0 flex-1", flush ? "" : "p-4")}
+      >
+        {children}
+      </div>
     </section>
   );
 }

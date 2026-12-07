@@ -700,6 +700,8 @@ export default {
   "audit.noFindings": "没有发现项",
   "audit.noFindingsDetail": "尚未存储确定性的审计发现项。",
   "audit.openFinding": "打开发现项",
+  "audit.title": "发现项",
+  "audit.location": "位置",
   // 凭据遮蔽的读写面（GET /api/secret-masks）。事件只带规则与偏移，真值与假值在这里显示。
   "masks.title": "凭据遮蔽",
   "masks.sectionDetail": "本次请求里被替换的凭据：左边是客户端发送的真值，右边是实际上游收到的假值。",

@@ -1424,11 +1424,14 @@ test("a conversation anchor in the URL lands on its step", async ({ page }) => {
 // carries, and links to the conversation step.
 test("the findings list links a finding to its conversation step", async ({ page }) => {
   await page.goto("/audit?tab=findings");
-  const row = page.locator(".finding-card");
+  const row = page.locator('[role="rowgroup"] [role="row"]').first();
   await expect(row).toContainText("Attempt to read a credential file");
-  const link = row.getByRole("link", { name: /Open the conversation at this step/ });
-  await expect(link).toContainText("$.input[4] · #5");
+  // The row opens the preview drawer; the step link lives there, so the reader
+  // keeps their place in the queue.
+  await row.click();
+  const link = page.getByRole("link", { name: /Open the conversation at this step/ });
   await expect(link).toHaveAttribute("href", "/traces/trace-parsed?view=quality&node=node_result_failed");
+  await expect(page.locator('[role="dialog"]')).toContainText("$.input[4] · #5");
 });
 
 // Landing on a long step opens it, because the reader came for the sentence.
@@ -3809,32 +3812,31 @@ test("every route and every tab renders without reaching the error boundary", as
   }
 });
 
-// The page sections were `.panel` elements: 20px of padding, no shadow, and a
-// 16px gap between stacked sections that the layout sheet cancels for a section
-// sitting directly under the page body. All three are easy to lose in a
-// migration to a primitive, and none of them would fail a functional test.
+// The page sections are `Panel` elements in Console 2.0: a flat region with a
+// hairline, 16px of padding and no shadow. The old `.panel` box was 20px; the
+// primitive is the one place the number lives now.
 test("the card sections keep the panel box", async ({ page }) => {
   await page.goto("/audit");
-  const card = page.locator('[data-slot="card"]').first();
+  const card = page.locator('[data-slot="panel"]').first();
   await expect(card).toBeVisible();
+  // The padding lives on the body region; the radius, the hairline and the
+  // absence of a shadow belong to the section.
+  const padding = await card
+    .locator('[data-slot="panel-body"]')
+    .first()
+    .evaluate((element) => getComputedStyle(element).padding);
   const box = await card.evaluate((element) => {
     const style = getComputedStyle(element);
-    return {
-      padding: style.padding,
-      radius: style.borderRadius,
-      shadow: style.boxShadow,
-      margin: style.marginBottom,
-      tag: element.tagName,
-    };
+    return { radius: style.borderRadius, shadow: style.boxShadow };
   });
-  expect(box.padding).toBe("20px");
+  expect(padding).toBe("16px");
   expect(box.radius).toBe("12px");
   expect(box.shadow).toBe("none");
   // The surface stays a <section>: a card is not a reason to flatten the
-  // document outline.
-  expect(box.tag).toBe("SECTION");
-  // A section directly under the page body hugs the bottom of the page.
-  expect(box.margin).toBe("0px");
+  // document outline, and a section directly under the page body hugs the
+  // bottom of the page.
+  await expect(card).toHaveJSProperty("tagName", "SECTION");
+  await expect(card).toHaveCSS("margin-bottom", "0px");
 });
 
 // One heading layer per page. A page used to stack a group eyebrow ("监控")

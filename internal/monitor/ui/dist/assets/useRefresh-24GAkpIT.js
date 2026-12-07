@@ -1,1 +1,0 @@
-import{et as e}from"./useJSON-DiZKvyka.js";function t(){let t=e();return()=>t.invalidateQueries()}export{t};

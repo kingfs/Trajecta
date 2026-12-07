@@ -1,22 +1,48 @@
 import React from "react";
-import { Card } from "../../components/ui/card";
+import { useSearchParams } from "react-router-dom";
 import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
-import { Link, useSearchParams } from "react-router-dom";
+import { Badge } from "../../components/ui/badge";
+import { DataTable } from "../../components/ui/data-table";
+import { Sheet, SheetContent, SheetSection, SheetSectionTitle } from "../../components/ui/sheet";
+import { Panel } from "../../components/ui/surface";
 import { EmptyState } from "../../components/common/EmptyState";
 import { Pager } from "../../components/common/Pager";
-import { DetailMetaPill, InlineTag } from "../../components/common/Badges";
+import { DetailMetaPill } from "../../components/common/Badges";
 import { useJSON } from "../../hooks/useJSON";
 import { apiPaths, apiURL } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { buildTraceLink, setOrDeleteParam } from "../../lib/monitor";
 import { formatEvidenceTarget } from "../../lib/conversation";
 
+/*
+ * 质量 → 发现项.
+ *
+ * Console 2.0 turns the finding queue into an inbox: a dense table with the
+ * severity as the first column, and a preview drawer that keeps the reader in
+ * the queue instead of throwing them into a trace page per row.
+ *
+ * The URL remains the state (`category`, `severity`, `page`), so a filtered
+ * queue is still shareable.
+ */
 const PAGE_SIZE = 25;
+const SEVERITY_TONE = {
+  critical: "danger",
+  high: "danger",
+  medium: "warning",
+  low: "default",
+};
+const SEVERITY_LABEL = {
+  critical: "audit.severityCritical",
+  high: "audit.severityHigh",
+  medium: "audit.severityMedium",
+  low: "audit.severityLow",
+};
 
 export function FindingsPanel() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [selected, setSelected] = React.useState(null);
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
   const category = searchParams.get("category") || "";
   const severity = searchParams.get("severity") || "";
@@ -68,67 +94,175 @@ export function FindingsPanel() {
     }
   }, [findings.data, page, totalPages, searchParams, setSearchParams]);
 
+  const traceLink = (finding) =>
+    buildTraceLink(
+      finding.trace_id,
+      "quality",
+      "",
+      "conversation",
+      "",
+      finding.node_id || finding.evidence_path || "",
+    );
+
+  const columns = React.useMemo(
+    () => [
+      {
+        id: "severity",
+        width: "104px",
+        header: t("common.severity"),
+        cell: (finding) => (
+          <Badge tone={SEVERITY_TONE[finding.severity] || "default"} dot>
+            {SEVERITY_LABEL[finding.severity] ? t(SEVERITY_LABEL[finding.severity]) : finding.severity || "—"}
+          </Badge>
+        ),
+      },
+      {
+        id: "title",
+        width: "minmax(0, 1.6fr)",
+        header: t("audit.title"),
+        cell: (finding) => (
+          <span className="flex min-w-0 flex-col">
+            <strong className="truncate font-medium text-foreground">{finding.title || finding.category}</strong>
+            <span className="truncate text-xs text-faint">{finding.description || finding.evidence_path}</span>
+          </span>
+        ),
+      },
+      {
+        id: "category",
+        width: "150px",
+        header: t("audit.category"),
+        cell: (finding) => <Badge>{finding.category || "—"}</Badge>,
+      },
+      {
+        id: "trace",
+        width: "minmax(0, 1fr)",
+        header: t("common.trace"),
+        cell: (finding) => <span className="truncate font-mono text-xs text-muted-foreground">{finding.trace_id}</span>,
+      },
+      {
+        id: "detector",
+        width: "150px",
+        header: t("common.detector"),
+        cell: (finding) => (
+          <span className="truncate text-xs text-muted-foreground">
+            {`${finding.detector || "-"} ${finding.detector_version || ""}`.trim()}
+          </span>
+        ),
+      },
+      {
+        id: "actions",
+        width: "132px",
+        align: "right",
+        header: t("common.actions"),
+        cell: (finding) => (
+          <span className="flex items-center justify-end gap-1">
+            <Button asChild variant="ghost" size="sm">
+              <a
+                href={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}
+                onClick={(event) => event.stopPropagation()}
+              >
+                {t("audit.openFinding")}
+              </a>
+            </Button>
+          </span>
+        ),
+      },
+    ],
+    [t],
+  );
+
   return (
     <>
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("audit.crossTraceFindings")}</h2>
-          </div>
-          <div className="panel-head-actions">
-            <InlineTag tone={items.length ? "danger" : "green"}>{t("audit.totalFindings", { count: total })}</InlineTag>
+      <Panel
+        header={
+          <h2 className="text-sm font-semibold text-foreground">{t("audit.crossTraceFindings")}</h2>
+        }
+        actions={
+          <>
+            <Badge tone={items.length ? "danger" : "success"}>{t("audit.totalFindings", { count: total })}</Badge>
             <Pager page={currentPage} totalPages={totalPages} onChange={setPage} />
-          </div>
-        </div>
-        <form className="filter-bar" onSubmit={(event) => event.preventDefault()}>
-          <Input className="min-w-[180px]" type="search" placeholder={t("audit.category")} value={category} onChange={(event) => setFilter("category", event.target.value)} />
-          <select className="filter-input" aria-label={t("common.severity")} value={severity} onChange={(event) => setFilter("severity", event.target.value)}>
+          </>
+        }
+      >
+        <form className="flex flex-wrap items-center gap-2 border-b border-border-subtle p-3" onSubmit={(event) => event.preventDefault()}>
+          <Input
+            className="w-[220px] min-w-[180px]"
+            type="search"
+            placeholder={t("audit.category")}
+            value={category}
+            onChange={(event) => setFilter("category", event.target.value)}
+          />
+          <select
+            className="h-8 rounded-md border border-border bg-input px-2 text-sm text-foreground"
+            aria-label={t("common.severity")}
+            value={severity}
+            onChange={(event) => setFilter("severity", event.target.value)}
+          >
             <option value="">{t("audit.anySeverity")}</option>
             <option value="critical">{t("audit.severityCritical")}</option>
             <option value="high">{t("audit.severityHigh")}</option>
             <option value="medium">{t("audit.severityMedium")}</option>
             <option value="low">{t("audit.severityLow")}</option>
           </select>
-          <Button variant="ghost" type="button" onClick={resetFilters}>{t("common.reset")}</Button>
+          <Button variant="ghost" size="sm" type="button" onClick={resetFilters}>{t("common.reset")}</Button>
         </form>
-        {findings.error ? <EmptyState title={t("audit.loadFindingsError")} detail={findings.error} tone="danger" /> : null}
-        {findings.loading && !findings.data ? <EmptyState title={t("audit.loadingFindings")} detail={t("audit.loadingFindingsDetail")} /> : null}
-        {items.length ? (
-          <div className="finding-list">
-            {items.map((finding) => (
-              <article key={`${finding.trace_id}-${finding.id}`} className="finding-card">
-                <div className="finding-card-head">
-                  <div>
-                    <strong>{finding.title || finding.category}</strong>
-                    <span>{finding.description || finding.evidence_path}</span>
-                  </div>
-                  <div className="trace-tag-group">
-                    <InlineTag tone={finding.severity === "high" || finding.severity === "critical" ? "danger" : "gold"}>{finding.severity}</InlineTag>
-                    <InlineTag>{finding.category}</InlineTag>
-                  </div>
-                </div>
-                <div className="detail-meta-strip">
-                  <DetailMetaPill label={t("common.trace")} value={finding.trace_id} mono />
-                  <DetailMetaPill label={t("common.node")} value={finding.node_id || "-"} mono />
-                  <DetailMetaPill label={t("common.detector")} value={`${finding.detector || "-"} ${finding.detector_version || ""}`.trim()} />
-                </div>
-                <div className="finding-card-where">
-                  <Link className="mono" to={buildTraceLink(finding.trace_id, "quality", "", "conversation", "", finding.node_id || finding.evidence_path || "")} title={finding.evidence_path || finding.node_id}>
-                    {t("conversation.openStep")}
-                    <span className="finding-card-where-label mono">{formatEvidenceTarget(finding.evidence_path || finding.node_id)}</span>
-                  </Link>
-                </div>
-                <div className="action-group action-group-start">
-                  <Button asChild variant="ghost" to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}><Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}>{t("audit.openFinding")}</Link></Button>
-                  <Button asChild variant="ghost" to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=protocol`}><Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=protocol`}>{t("audit.protocol")}</Link></Button>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : findings.data ? (
-          <EmptyState title={t("audit.noFindings")} detail={t("audit.noFindingsDetail")} />
+
+        {findings.error ? <div className="p-4"><EmptyState title={t("audit.loadFindingsError")} detail={findings.error} tone="danger" /></div> : null}
+        {findings.loading && !findings.data ? (
+          <div className="p-4"><EmptyState title={t("audit.loadingFindings")} detail={t("audit.loadingFindingsDetail")} /></div>
         ) : null}
-      </Card>
+
+        <div className="h-[560px]">
+          <DataTable
+            ariaLabel={t("audit.crossTraceFindings")}
+            columns={columns}
+            rows={items}
+            rowHeight={48}
+            selectedId={selected ? `${selected.trace_id}-${selected.id}` : null}
+            getRowId={(finding) => `${finding.trace_id}-${finding.id}`}
+            onRowClick={(finding) => setSelected(finding)}
+            empty={<EmptyState title={t("audit.noFindings")} detail={t("audit.noFindingsDetail")} compact />}
+          />
+        </div>
+      </Panel>
+
+      <Sheet
+        open={Boolean(selected)}
+        onOpenChange={(open) => (!open ? setSelected(null) : null)}
+      >
+        <SheetContent title={selected ? selected.title || selected.category : ""}>
+          {selected ? (
+            <>
+            <SheetSection>
+              <SheetSectionTitle>{t("common.severity")}</SheetSectionTitle>
+              <Badge tone={SEVERITY_TONE[selected.severity] || "default"} dot>
+                {SEVERITY_LABEL[selected.severity] ? t(SEVERITY_LABEL[selected.severity]) : selected.severity || "—"}
+              </Badge>
+              <p className="mt-2 text-sm text-muted-foreground">{selected.description || selected.evidence_path}</p>
+            </SheetSection>
+            <SheetSection>
+              <SheetSectionTitle>{t("audit.location")}</SheetSectionTitle>
+              <DetailMetaPill label={t("common.trace")} value={selected.trace_id} mono />
+              <DetailMetaPill label={t("common.node")} value={selected.node_id || "-"} mono />
+              <DetailMetaPill label={t("common.detector")} value={`${selected.detector || "-"} ${selected.detector_version || ""}`.trim()} />
+              <p className="mt-2 font-mono text-xs break-all text-muted-foreground">
+                {formatEvidenceTarget(selected.evidence_path || selected.node_id)}
+              </p>
+            </SheetSection>
+            <SheetSection>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild variant="primary" size="sm">
+                  <a href={traceLink(selected)}>{t("conversation.openStep")}</a>
+                </Button>
+                <Button asChild variant="ghost" size="sm">
+                  <a href={`/traces/${encodeURIComponent(selected.trace_id)}?tab=protocol`}>{t("audit.protocol")}</a>
+                </Button>
+              </div>
+            </SheetSection>
+            </>
+          ) : null}
+        </SheetContent>
+      </Sheet>
     </>
   );
 }
