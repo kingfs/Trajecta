@@ -1,4 +1,5 @@
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { Sheet, SheetSection, SheetSectionTitle } from "../components/ui/sheet";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Card } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -88,6 +89,9 @@ export function TraceDetailPage() {
   // Steps to expand beyond the one the locator scrolls to: a value that occurs
   // in several messages should be visible in all of them, not only the first.
   const [highlightAnchors, setHighlightAnchors] = useState([]);
+  // The evidence drawer: the routing / masking / request facts that used to
+  // live only in the 请求信息 tab, reachable without leaving the conversation.
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
 
   const failureSummaryRef = useRef(null);
   const detail = useJSON(apiPaths.trace(traceID), [traceID]);
@@ -423,6 +427,9 @@ export function TraceDetailPage() {
             <Button variant="default" size="icon" type="button" onClick={downloadTrace} title={t("traceDetail.downloadHttp")} aria-label={t("requests.downloadTrace")}>
               <DownloadIcon />
             </Button>
+            <Button variant="default" size="sm" type="button" onClick={() => setEvidenceOpen(true)}>
+              {t("traceDetail.evidence")}
+            </Button>
             {responsesAuditLink ? (
               <Button asChild variant="primary">
                 <Link to={responsesAuditLink}>{t("traceDetail.responsesAudit")}</Link>
@@ -750,6 +757,48 @@ export function TraceDetailPage() {
           </TabsContent>
         </Tabs>
       ) : null}
+
+      <Sheet open={evidenceOpen} onOpenChange={setEvidenceOpen} title={t("traceDetail.evidence")}>
+        <SheetSection>
+          <SheetSectionTitle>{t("traceDetail.evidenceRouting")}</SheetSectionTitle>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+            <dt className="text-faint">{t("traceDetail.metaRouteTarget")}</dt>
+            <dd className="truncate">{selectedUpstreamID || routePlan?.routeTargetID || "—"}</dd>
+            <dt className="text-faint">{t("traceDetail.metaStrategy")}</dt>
+            <dd>{routePlan ? formatRoutePlanValue(routePlan.strategy || routingPolicy) : routingPolicy || "—"}</dd>
+            <dt className="text-faint">{t("traceDetail.metaScore")}</dt>
+            <dd className="tabular-nums">{routePlan ? "—" : formatRoutingScore(routingScore)}</dd>
+            <dt className="text-faint">{t("traceDetail.metaCandidates")}</dt>
+            <dd className="tabular-nums">{routePlan ? routePlan.candidateSummary.length : routingCandidateCount || 0}</dd>
+            {routePlan?.failureReason || routingFailureReason ? (
+              <>
+                <dt className="text-faint">{t("traceDetail.metaFailure")}</dt>
+                <dd className="text-danger">{formatFailureReason(routePlan?.failureReason || routingFailureReason)}</dd>
+              </>
+            ) : null}
+          </dl>
+        </SheetSection>
+        <SheetSection>
+          <SheetSectionTitle>{t("traceDetail.evidenceMasking")}</SheetSectionTitle>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+            <dt className="text-faint">{t("traceDetail.metaFindings")}</dt>
+            <dd className="tabular-nums">{findingsCount}</dd>
+            <dt className="text-faint">{t("traceDetail.metaMasks")}</dt>
+            <dd className="tabular-nums">{auditCount}</dd>
+          </dl>
+        </SheetSection>
+        <SheetSection>
+          <SheetSectionTitle>{t("traceDetail.evidenceRequest")}</SheetSectionTitle>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+            <dt className="text-faint">{t("traceDetail.metaRequestID")}</dt>
+            <dd className="truncate font-mono text-xs">{header?.request_id || "—"}</dd>
+            <dt className="text-faint">{t("traceDetail.metaEndpoint")}</dt>
+            <dd className="truncate">{header?.endpoint || header?.url || "—"}</dd>
+            <dt className="text-faint">{t("traceDetail.metaMode")}</dt>
+            <dd>{routePlan ? formatRoutePlanValue(routePlan.executionMode) : header?.exchange_kind || "proxy_pass"}</dd>
+          </dl>
+        </SheetSection>
+      </Sheet>
     </div>
   );
 }
