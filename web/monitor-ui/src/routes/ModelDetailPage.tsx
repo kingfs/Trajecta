@@ -146,7 +146,7 @@ export function ModelDetailPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 pt-2 pb-12 shell shell-detail">
+    <div className="flex w-full flex-col gap-4 px-6 pt-2 pb-12 shell shell-detail">
       <header className="topbar detail-topbar flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border-subtle bg-card px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
         <div className="detail-title-block flex min-w-0 flex-col gap-3.5">
           <div className="detail-heading-row flex flex-wrap items-end gap-4">

@@ -67,7 +67,7 @@ export function AboutPage() {
   const version = data?.version || "";
 
   return (
-    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 pb-12 pt-2 shell shell-list">
+    <div className="flex w-full flex-col gap-4 px-6 pb-12 pt-2 shell shell-list">
       <PageHeader
         title={t("about.title")}
         actions={

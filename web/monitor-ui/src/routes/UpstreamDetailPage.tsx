@@ -145,7 +145,7 @@ export function UpstreamDetailPage() {
   }, [modelValue]);
 
   return (
-    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 pb-12 pt-2 shell shell-detail">
+    <div className="flex w-full flex-col gap-4 px-6 pb-12 pt-2 shell shell-detail">
       <header className="sticky top-[var(--sticky-top,0px)] z-20 -mx-6 mb-0 flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle bg-background px-6 py-4 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] topbar detail-topbar">
         <div className="flex min-w-0 flex-col gap-3.5 detail-title-block">
           <div className="flex flex-wrap items-end gap-4 detail-heading-row">
