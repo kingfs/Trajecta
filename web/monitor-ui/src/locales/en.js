@@ -62,6 +62,8 @@ export default {
   "auth.eyebrow": "Access control",
   "auth.checking": "Checking monitor access",
   "auth.signInTitle": "Sign in to monitor",
+  "auth.signInHint": "Sign in with an operator account to read the monitor data.",
+  "auth.sessionNote": "The session lives in an HttpOnly cookie and expires after 24 hours.",
   "auth.username": "Username",
   "auth.password": "Password",
   "auth.signIn": "Sign in",

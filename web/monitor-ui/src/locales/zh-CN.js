@@ -62,6 +62,8 @@ export default {
   "auth.eyebrow": "访问控制",
   "auth.checking": "正在检查 Monitor 访问权限",
   "auth.signInTitle": "登录 Monitor",
+  "auth.signInHint": "使用管理端账号登录，登录后才能读取监控数据。",
+  "auth.sessionNote": "会话保存在 HttpOnly Cookie 中，默认 24 小时后失效。",
   "auth.username": "用户名",
   "auth.password": "密码",
   "auth.signIn": "登录",

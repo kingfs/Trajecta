@@ -28,6 +28,44 @@ import { UpstreamDetailPage } from "@/routes/UpstreamDetailPage";
 const AboutPage = lazy(() => import("@/routes/AboutPage").then((module) => ({ default: module.AboutPage })));
 const PluginsPage = lazy(() => import("@/routes/PluginsPage").then((module) => ({ default: module.PluginsPage })));
 
+/**
+ * The signed-out frame: a quiet canvas with two soft brand glows behind a single
+ * card. It is deliberately outside AppShell - there is no rail, no socket and no
+ * page chrome until the operator is authenticated.
+ */
+function AuthScreen({ children }: { children: ReactNode }) {
+  return (
+    <div className="auth-screen relative grid min-h-screen place-items-center overflow-hidden bg-background px-4 py-10">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-40 left-1/2 size-[34rem] -translate-x-1/2 rounded-full bg-brand-soft blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-40 -bottom-40 size-[28rem] rounded-full bg-success-soft blur-3xl"
+      />
+      <div className="relative z-10 w-full max-w-[400px]">{children}</div>
+    </div>
+  );
+}
+
+function BrandHeader() {
+  return (
+    <div className="mb-6 flex items-center gap-3">
+      <span
+        aria-hidden="true"
+        className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-sm font-semibold text-primary-foreground shadow-sm"
+      >
+        T
+      </span>
+      <div className="min-w-0">
+        <strong className="block text-sm font-semibold tracking-[-0.01em] text-foreground">Trajecta</strong>
+        <span className="block text-[11px] text-faint">LLM API record · replay · monitor</span>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const { t } = useI18n();
   const location = useLocation();
@@ -45,44 +83,75 @@ export default function App() {
 
   if (auth.loading) {
     return (
-      <div className="auth-screen">
-        <div className="auth-panel">
-          <p className="eyebrow">{t("auth.eyebrow")}</p>
-          <h1>{t("auth.checking")}</h1>
+      <AuthScreen>
+        <div className="auth-panel relative w-full max-w-[400px] rounded-2xl border border-border-subtle bg-card p-7 shadow-[var(--shadow-lg)]">
+          <BrandHeader />
+          <p className="eyebrow text-[11px] font-semibold tracking-[0.12em] text-faint uppercase">{t("auth.eyebrow")}</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-foreground">{t("auth.checking")}</h1>
+          <div className="mt-6 flex items-center gap-2 text-xs text-muted-foreground" role="status" aria-live="polite">
+            <span className="size-3 animate-spin rounded-full border-2 border-border border-t-brand" aria-hidden="true" />
+            {t("common.loading")}
+          </div>
         </div>
-      </div>
+      </AuthScreen>
     );
   }
 
   if (auth.required && !auth.authorized) {
     return (
-      <div className="auth-screen">
-        <form className="auth-panel" onSubmit={submit}>
-          <p className="eyebrow">{t("auth.eyebrow")}</p>
-          <h1>{t("auth.signInTitle")}</h1>
-          <label htmlFor="monitor-username">{t("auth.username")}</label>
-          <Input
-            id="monitor-username"
-            type="text"
-            autoComplete="username"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            autoFocus
-          />
-          <label htmlFor="monitor-password">{t("auth.password")}</label>
-          <Input
-            id="monitor-password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          {auth.error ? <p className="auth-error">{auth.error}</p> : null}
-          <Button variant="primary" type="submit">
+      <AuthScreen>
+        <form
+          className="auth-panel relative w-full max-w-[400px] rounded-2xl border border-border-subtle bg-card p-7 shadow-[var(--shadow-lg)]"
+          onSubmit={submit}
+        >
+          <BrandHeader />
+          <p className="eyebrow text-[11px] font-semibold tracking-[0.12em] text-faint uppercase">{t("auth.eyebrow")}</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-foreground">{t("auth.signInTitle")}</h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("auth.signInHint")}</p>
+
+          <div className="mt-6 flex flex-col gap-2">
+            <label className="text-[11px] font-semibold tracking-[0.08em] text-faint uppercase" htmlFor="monitor-username">
+              {t("auth.username")}
+            </label>
+            <Input
+              id="monitor-username"
+              type="text"
+              autoComplete="username"
+              className="h-10 w-full"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              autoFocus
+            />
+          </div>
+          <div className="mt-4 flex flex-col gap-2">
+            <label className="text-[11px] font-semibold tracking-[0.08em] text-faint uppercase" htmlFor="monitor-password">
+              {t("auth.password")}
+            </label>
+            <Input
+              id="monitor-password"
+              type="password"
+              autoComplete="current-password"
+              className="h-10 w-full"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </div>
+          {auth.error ? (
+            <p
+              className="auth-error mt-4 rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-xs leading-relaxed text-danger"
+              role="alert"
+            >
+              {auth.error}
+            </p>
+          ) : null}
+          <Button variant="primary" type="submit" className="mt-6 h-10 w-full">
             {t("auth.signIn")}
           </Button>
+          <p className="mt-5 border-t border-border-subtle pt-4 text-center text-[11px] leading-relaxed text-faint">
+            {t("auth.sessionNote")}
+          </p>
         </form>
-      </div>
+      </AuthScreen>
     );
   }
 
