@@ -12,6 +12,8 @@ import { SessionStepsPanel } from "../components/monitor/SessionStepsPanel";
 import { TraceResources } from "../components/monitor/TraceResources";
 import { ProtocolTree } from "../components/monitor/ProtocolTree";
 import { ToolSchemaForm } from "../components/monitor/ToolSchemaForm";
+import { TraceWaterfall } from "../components/monitor/TraceWaterfall";
+import { TraceTransformDiff } from "../components/monitor/TraceTransformDiff";
 import { countSchemaParameters, parseSchemaDocument } from "../lib/jsonSchema";
 import { CredentialMaskSection } from "../components/monitor/CredentialMasks";
 import { describeConversationNode, formatEvidenceTarget } from "../lib/conversation";
@@ -616,6 +618,13 @@ export function TraceDetailPage() {
 
           <TabsContent value="request">
             <div className="detail-grid">
+              {/*
+                The 延迟 waterfall reads the same recorded events as the list
+                at the bottom of this tab, but places them on the request's own
+                timeline. It is additive: the event list below is still the
+                record of what happened, this is the view of when.
+              */}
+              <TraceWaterfall events={detail.data.events || []} header={header} routePlan={routePlan} t={t} />
               <PerformancePanel performance={performance} t={t} />
               {selectedUpstreamID || routingFailureReason || routingDecision.events.length ? (
                 <Card as="section">
@@ -752,6 +761,14 @@ export function TraceDetailPage() {
 
           <TabsContent value="raw">
             <div className="detail-grid">
+              {/*
+                The 转换 diff compares what the client sent with what reached
+                the upstream. It reads the same raw payload as the two columns
+                below and falls back to the client body when no separate wire
+                body was recorded, which is exactly the "nothing was
+                rewritten" case.
+              */}
+              <TraceTransformDiff raw={raw.data} t={t} />
               <RawProtocolPanel raw={raw} focusTarget={focusTarget} t={t} />
             </div>
           </TabsContent>

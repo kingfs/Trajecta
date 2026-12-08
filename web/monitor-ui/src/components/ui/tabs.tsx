@@ -57,7 +57,7 @@ export function TabsTrigger({
         // the indicator sits on the list's rule. The 2px bottom border stays as
         // a transparent placeholder so the box is the same height whether or
         // not the indicator is present.
-        "relative -mb-px inline-flex cursor-pointer items-center gap-2 border-0 border-b-2 border-b-transparent bg-transparent px-3 py-2 font-sans text-base font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:text-foreground",
+        "relative -mb-px inline-flex cursor-pointer items-center gap-2 border-0 border-b-2 border-b-transparent bg-transparent px-3 py-2 font-sans text-base font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[state=active]:text-foreground",
         className,
       )}
       {...props}
@@ -77,5 +77,9 @@ export function TabsTrigger({
 }
 
 export function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Content>) {
-  return <TabsPrimitive.Content className={cn("outline-none", className)} {...props} />;
+  // Radix stamps `tabIndex={0}` on the panel, so it is in the tab order and
+  // needs a visible focus state of its own: `outline-none` alone would leave
+  // the global `:focus-visible` ring suppressed on a focusable element. Inset
+  // so the ring cannot be clipped by a scrolling ancestor.
+  return <TabsPrimitive.Content className={cn("outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", className)} {...props} />;
 }

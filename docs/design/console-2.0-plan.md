@@ -94,7 +94,7 @@ P4 ███░░░░░░░  50%   收尾（文档/测试、入口体积�
 | P3-2 | 渠道 `/channels` | 卡片网格：健康点 + 模型 chips + 协议徽章；详情页含连接测试与 Explain 漏斗 | 卡片左缘 2px 健康条（绿/琥珀/发丝线）+ 标题行与操作行分离 + plan/plugin/source/secret-storage 统一为 `Badge`；Explain 漏斗待做 | ✅（卡片） |
 | P3-3 | 模型 `/models` | bento 模型广场：能力矩阵 + 可用渠道 + 成功率 | 顶部改为 bento：模型总数占两列并带「可调用率」进度条，其余三项各一列 `MetricTile`；卡片内可用性/渠道数为 `Badge` | ✅（bento） |
 | P3-4 | 质量 `/quality` | 收件箱式 findings：severity 分组、批量分诊、定位预览 | `Panel` + `DataTable`（severity/category/title/trace/detector/操作）+ 行点击 `Sheet` 预览（级别、描述、trace/node/detector、证据路径、打开步骤/协议）；URL 保留 `category`/`severity`/`page` | ✅ |
-| P3-5 | 插件 `/plugins` | 市场式网格：图标、厂商、区域、开关、冲突提示 | 现有 `plugin-card`（head / name / desc / foot + 开关 + 冲突列表）已是目标形态，本阶段沿用；`Sheet` 冲突详情待做 | ⏭ 沿用 |
+| P3-5 | 插件 `/plugins` | 市场式网格：图标、厂商、区域、开关、冲突提示 | `plugin-card`（head/name/desc/foot + 开关）已是目标形态；禁用冲突已是 Radix `Dialog`（409 `plugin_in_use` 列出受影响渠道/模型 + 强制禁用） | ✅ |
 | P3-6 | 系统 `/system` | 健康仪表盘（状态 + 迷你趋势 + 一个主操作），替代 8 个表单 tab | `TabbedPage` 新增 `banner` 槽；`SystemHealthStrip`：CPU/内存/磁盘/运行时长/两条队列 6 个 `MetricTile`（CPU/内存带 sparkline），按阈值定 tone，顶部一个总体 `Badge`；8 个 tab 保留为细节 | ✅（健康条） |
 | P3-7 | 接入 `/connect`、事件 `/events`、关于 `/about` | 接入向导（选 harness → base_url → 片段 → 验证）；事件收件箱保留 | 接入页改为「先选协议形态 → 单条配方 + base URL/请求两个复制按钮」的渐进披露；事件页与关于页沿用（结构已达标） | ✅ |
 
@@ -152,9 +152,9 @@ P4 ███░░░░░░░  50%   收尾（文档/测试、入口体积�
 | P0 | 5 | 0 | 0 |
 | P1 | 6 | 0 | 0 |
 | P2 | 1 | 0 | 3 |
-| P3 | 6 | 0 | 1 |
+| P3 | 7 | 0 | 0 |
 | P4 | 2 | 0 | 2 |
-| **合计** | **20** | **0** | **6** |
+| **合计** | **21** | **0** | **5** |
 
 ---
 

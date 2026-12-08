@@ -82,6 +82,8 @@ export function Topbar({ className }) {
       <div className="flex shrink-0 items-center gap-1">
         <span
           title={t(state.key)}
+          role="status"
+          aria-label={t(state.key)}
           className={cn("mr-1 inline-flex items-center gap-1.5 rounded-pill border border-border-subtle px-2 py-1 text-label", state.tone)}
         >
           <StatusIcon size={12} aria-hidden="true" />
