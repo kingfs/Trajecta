@@ -53,11 +53,15 @@ for (const [path, heading] of ROUTES) {
 }
 
 test("no destination scrolls horizontally at 1440, 1024 or 720", async ({ page }) => {
+  // 36 page loads in one test: the sweep is the assertion, so it gets a budget
+  // of its own instead of riding the suite default (which it exceeded on CI).
+  test.setTimeout(240_000);
   for (const width of [1440, 1024, 720]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [path] of ROUTES) {
       await page.goto(path);
-      await settle(page);
+      await page.waitForSelector("h1", { timeout: 30_000 });
+      await page.waitForTimeout(150);
       const overflow = await page.evaluate(() => ({
         scroll: document.documentElement.scrollWidth,
         client: document.documentElement.clientWidth,
