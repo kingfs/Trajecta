@@ -82,6 +82,17 @@ var sqliteSchemaStatements = []string{
 			updated_at datetime NOT NULL
 		);`,
 	`CREATE INDEX IF NOT EXISTS idx_project_aliases_canonical ON project_aliases(canonical_key);`,
+	// Operator triage of the findings inbox, keyed by the read path's group
+	// fingerprint. No foreign key: trace_findings is derived, and a decision
+	// must survive a reparse that rewrites those rows.
+	`CREATE TABLE IF NOT EXISTS finding_triage (
+			fingerprint TEXT PRIMARY KEY,
+			status TEXT NOT NULL DEFAULT 'read',
+			note TEXT NOT NULL DEFAULT '',
+			actor TEXT NOT NULL DEFAULT '',
+			created_at datetime NOT NULL,
+			updated_at datetime NOT NULL
+		);`,
 	// The Overview's hourly bucket aggregate is not created. It was written on
 	// every recording and read by nothing - Overview() queries the log rows
 	// directly - so an existing database keeps its two tables untouched and a new

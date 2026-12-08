@@ -326,23 +326,28 @@ func (s *Store) GetObservationSummary(traceID string) (ObservationSummary, error
 // is never stored. A store opened without a local key is already plaintext, and
 // the domain-separated unkeyed digest is the best available there.
 func (s *Store) MatchFingerprint(matched []byte) string {
-	const domain = "findings/match/v1"
 	if len(matched) == 0 {
 		return ""
 	}
-	var sum []byte
+	return hex.EncodeToString(s.keyedDigest("findings/match/v1", matched))[:16]
+}
+
+// keyedDigest is the one way this store turns bytes into an opaque, stable id:
+// HMAC under the local index key, domain-separated so one use cannot be
+// confused with another. A store without a keyring is already plaintext (the
+// local secret file is what protects it), so the domain-separated digest is the
+// best available there rather than a failure.
+func (s *Store) keyedDigest(domain string, value []byte) []byte {
 	if s != nil && s.secrets != nil && len(s.secrets.indexKey) > 0 {
 		mac := hmac.New(sha256.New, s.secrets.indexKey)
 		mac.Write([]byte(domain))
-		mac.Write(matched)
-		sum = mac.Sum(nil)
-	} else {
-		digest := sha256.New()
-		digest.Write([]byte(domain + "/plain"))
-		digest.Write(matched)
-		sum = digest.Sum(nil)
+		mac.Write(value)
+		return mac.Sum(nil)
 	}
-	return hex.EncodeToString(sum[:])[:16]
+	digest := sha256.New()
+	digest.Write([]byte(domain + "/plain"))
+	digest.Write(value)
+	return digest.Sum(nil)
 }
 
 func (s *Store) SaveFindings(traceID string, findings []observe.Finding) error {

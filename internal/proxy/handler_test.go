@@ -250,7 +250,6 @@ func TestEnsureStreamOptionsOnlyAppliesToChatCompletions(t *testing.T) {
 	if _, err := readAndNormalizeRequestBody(req); err != nil {
 		t.Fatalf("readAndNormalizeRequestBody() error = %v", err)
 	}
-
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
 		t.Fatalf("io.ReadAll() error = %v", err)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	"github.com/kingfs/Trajecta/pkg/recordfile"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
 
@@ -127,5 +128,64 @@ func TestRequestTransformNoMaskEventsLeavesBody(t *testing.T) {
 	}
 	if result.Masked || string(result.WireBody) != string(client) {
 		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestRequestResultLedgerRecordsPassthroughLengthsOnly(t *testing.T) {
+	client := []byte(`{"model":"m","messages":[]}`)
+	result, err := (RequestTransform{RequestedModel: "m"}).Apply(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := result.Ledger(len(client), false)
+	if ledger.Alias != nil || ledger.Protocol != nil || ledger.Mask != nil {
+		t.Fatalf("passthrough ledger = %+v, want no transform entries", ledger)
+	}
+	if ledger.StreamOptionsInjected {
+		t.Fatal("stream_options_injected = true, want false")
+	}
+	if ledger.ClientBytes != len(client) || ledger.WireBytes != len(client) {
+		t.Fatalf("lengths = %d/%d, want %d/%d", ledger.ClientBytes, ledger.WireBytes, len(client), len(client))
+	}
+	if ledger.WireSHA256 != recordfile.SHA256Hex(client) {
+		t.Fatalf("wire_sha256 = %q, want %q", ledger.WireSHA256, recordfile.SHA256Hex(client))
+	}
+}
+
+func TestRequestResultLedgerRecordsAliasConversionAndMask(t *testing.T) {
+	converter := &fakeConverter{out: []byte(`CONVERTED`)}
+	masker := &fakeMasker{events: []secretmask.MaskEvent{
+		{Rule: secretmask.RuleOpenAIProject},
+		{Rule: secretmask.RuleOpenAIProject},
+	}}
+	client := []byte(`{"model":"alias","x":1}`)
+	result, err := (RequestTransform{
+		RequestedModel: "alias",
+		UpstreamModel:  "wire",
+		ClientPath:     "/v1/messages",
+		ConverterFor:   func([]byte) (Converter, error) { return converter, nil },
+		Masker:         masker,
+	}).Apply(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := result.Ledger(len(client), true)
+	if ledger.Alias == nil || ledger.Alias.From != "alias" || ledger.Alias.To != "wire" {
+		t.Fatalf("alias = %+v", ledger.Alias)
+	}
+	if ledger.Protocol == nil || ledger.Protocol.From != "/v1/messages" {
+		t.Fatalf("protocol = %+v", ledger.Protocol)
+	}
+	if ledger.Mask == nil || ledger.Mask.Count != 2 {
+		t.Fatalf("mask = %+v", ledger.Mask)
+	}
+	if len(ledger.Mask.Rules) != 1 || ledger.Mask.Rules[0] != "openai.project_key" {
+		t.Fatalf("mask rules = %v, want the distinct rule names", ledger.Mask.Rules)
+	}
+	if !ledger.StreamOptionsInjected {
+		t.Fatal("stream_options_injected = false, want true")
+	}
+	if ledger.ClientBytes != len(client) || ledger.WireBytes != len(result.WireBody) {
+		t.Fatalf("lengths = %d/%d", ledger.ClientBytes, ledger.WireBytes)
 	}
 }

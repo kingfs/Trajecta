@@ -224,6 +224,7 @@ func TestSQLiteAndPostgresSchemasAgree(t *testing.T) {
 		"trace_projects",
 		"session_projects",
 		"project_aliases",
+		"finding_triage",
 		"credential_mask_event_states",
 	}
 

@@ -60,6 +60,7 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 | 渠道配置 | `channel_configs`、`channel_models`、`model_aliases`、`model_catalog`、`channel_probe_runs` | 导出；API key 与 `headers_json` 中的密钥在导出时解密 |
 | 项目合并 | `project_aliases` | 导出；操作员维护的路径等价关系（把容器路径/挂载路径并到同一项目），属于配置而非派生数据 |
 | 应用设置（白名单） | `app_settings` 的 `routing.settings`、`rates.alerts`、`responses.function_executors.config_snapshot`、`plugins.channels`、`plugins.detectors` | 导出；导入时只在目标缺失该键时写入 |
+| 发现项分诊 | `finding_triage` | 导出；操作员对发现项分组做的已读/忽略/抑制决定，按分组的指纹存储，不是派生数据，无法由 cassette 重建；导入按指纹合并，目标独有的决定保留 |
 | 原始录制索引 | `logs` | 导出，保留原 `trace_id`、`mod_time_ns`、`file_size` |
 | 上游 exchange 索引 | `upstream_exchanges` | 导出；`cassette_path` 在导入时重写 |
 | 遮蔽审计 | `credential_mask_audits`、`credential_mask_event_states` | 导出；真值/假值在导出时解密、导入时用目标密钥重加密 |
@@ -87,7 +88,7 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 manifest.json                       # format=trajecta-export/v1、时间窗、各表行数、cassette 统计
 db/channel_configs.jsonl            # 按导出顺序，每行一条记录
 db/channel_models.jsonl
-...                                 # 共 22 张表
+...                                 # 共 23 张表
 db/logs.jsonl
 db/credential_mask_event_states.jsonl
 cassettes/<相对路径>.http           # 位于最后，流式复制

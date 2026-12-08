@@ -1,5 +1,6 @@
 import React from "react";
 import { CircleAlert, Inbox } from "lucide-react";
+import { EmptyRegion } from "../ui/states";
 
 /*
  * The one "there is nothing here" surface.
@@ -18,26 +19,22 @@ import { CircleAlert, Inbox } from "lucide-react";
  * `action` is the way out: an empty state that says "no results" should be able
  * to offer the filter reset that would produce some. It is a slot rather than a
  * callback because the caller owns the handler and the label's translation.
+ *
+ * It is the kit's `EmptyRegion` underneath. The public shape here is the one the
+ * pages already pass, so a page did not have to change while the primitive
+ * beneath it did.
  */
 export function EmptyState({ title, detail = "", tone = "default", compact = false, icon, action = null }) {
-  const className = [
-    "empty-state",
-    compact ? "empty-state-inline" : "",
-    tone === "danger" ? "empty-state-danger" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  const glyph = icon === undefined ? (tone === "danger" ? <CircleAlert size={18} aria-hidden="true" /> : <Inbox size={18} aria-hidden="true" />) : icon;
+  const danger = tone === "danger";
+  const glyph = icon === undefined ? (danger ? <CircleAlert size={18} aria-hidden="true" /> : <Inbox size={18} aria-hidden="true" />) : icon;
 
   return (
-    <div className={className}>
-      {compact || !glyph ? null : <span className="empty-state-icon">{glyph}</span>}
-      <div className="empty-state-body">
-        <strong className="empty-state-title">{title}</strong>
-        {detail ? <div className="empty-state-detail">{detail}</div> : null}
-        {action ? <div className="empty-state-action">{action}</div> : null}
-      </div>
-    </div>
+    <EmptyRegion
+      title={<span className={danger ? "text-danger" : undefined}>{title}</span>}
+      detail={detail ? <span className="break-words">{detail}</span> : undefined}
+      action={action || undefined}
+      icon={compact || !glyph ? undefined : danger ? <span className="text-danger">{glyph}</span> : glyph}
+      compact={compact}
+    />
   );
 }

@@ -744,3 +744,39 @@ func (s *importState) handleProjectAliases(body io.Reader, size int64) error {
 			src.AliasKey, src.CanonicalKey, src.CanonicalRoot, src.Note, src.CreatedAt, src.UpdatedAt)
 	})
 }
+
+// ---------------------------------------------------------------------------
+// finding_triage — operator decisions on finding groups. A target rebuilds the
+// derived trace_findings, so these rows cannot be re-derived; they merge like
+// configuration (source wins on a conflict, nothing is deleted) and the target's
+// created_at is kept, because the decision was first made there.
+// ---------------------------------------------------------------------------
+
+func (s *importState) handleFindingTriage(body io.Reader, size int64) error {
+	rep := s.report("finding_triage")
+	return s.processJSONL("finding_triage", size, body, func(line []byte) error {
+		rep.Processed++
+		src, err := decodeRow[findingTriageRow](line)
+		if err != nil {
+			return err
+		}
+		var existingStatus, existingNote, existingActor any
+		err = s.view.TransferQueryRow(s.ctx,
+			`SELECT status, note, actor FROM finding_triage WHERE fingerprint = ?`, src.Fingerprint).
+			Scan(&existingStatus, &existingNote, &existingActor)
+		if err == nil {
+			if anyString(existingStatus) == src.Status &&
+				anyString(existingNote) == src.Note &&
+				anyString(existingActor) == src.Actor {
+				rep.SkippedUnchanged++
+				return nil
+			}
+			rep.Updated++
+			return s.exec(`UPDATE finding_triage SET status = ?, note = ?, actor = ?, updated_at = ? WHERE fingerprint = ?`,
+				src.Status, src.Note, src.Actor, src.UpdatedAt, src.Fingerprint)
+		}
+		rep.Inserted++
+		return s.exec(`INSERT INTO finding_triage (fingerprint, status, note, actor, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			src.Fingerprint, src.Status, src.Note, src.Actor, src.CreatedAt, src.UpdatedAt)
+	})
+}

@@ -42,6 +42,14 @@ type modelSquareItem struct {
 	Available             bool   `json:"available"`
 	ChannelCount          int    `json:"channel_count"`
 	AvailableChannelCount int    `json:"available_channel_count"`
+	// SuccessRate7d, RequestCount7d and AvgDurationMs7d describe the model's own
+	// client traffic over the last seven days. A model that only appears in
+	// channel_models keeps the zero values - request_count_7d is what tells the
+	// card "no traffic", so the ratio never has to stand in for a missing
+	// denominator.
+	SuccessRate7d   float64 `json:"success_rate_7d"`
+	RequestCount7d  int     `json:"request_count_7d"`
+	AvgDurationMs7d int64   `json:"avg_duration_ms_7d"`
 	// Protocols is the union of the wire surfaces offered by the channels
 	// that can serve this model now (or, when none can, by every declared
 	// channel). The per-channel Interfaces remain the source facts.
@@ -110,6 +118,10 @@ func modelSquareProtocols(channels []modelSquareChannel) []string {
 const (
 	modelSquareScopeEnabled = "enabled"
 	modelSquareScopeAll     = "all"
+	// modelSquareTrafficWindow is the window the success/latency aggregate
+	// reports. The model square answers "how is this model doing lately", so it
+	// is a fixed week rather than the list's selectable window.
+	modelSquareTrafficWindow = 7 * 24 * time.Hour
 )
 
 func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
@@ -142,6 +154,13 @@ func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
 			byChannelID[config.ID] = config
 		}
 		channelModels, err := st.ListChannelModels("", false)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		// One grouped query for the whole square: a per-model aggregate would run
+		// once per card and scale with the catalog instead of with the traffic.
+		traffic, err := st.ListModelTrafficSummaries(time.Now().UTC().Add(-modelSquareTrafficWindow))
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
@@ -217,6 +236,13 @@ func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
 			})
 			if facts, ok := modelinfo.Lookup(item.Model); ok {
 				item.Facts = &facts
+			}
+			if summary, ok := traffic[item.Model]; ok {
+				item.RequestCount7d = summary.RequestCount
+				if summary.RequestCount > 0 {
+					item.SuccessRate7d = float64(summary.SuccessRequest) / float64(summary.RequestCount)
+				}
+				item.AvgDurationMs7d = summary.AvgDurationMs
 			}
 			if scope == modelSquareScopeEnabled && !item.Available {
 				continue

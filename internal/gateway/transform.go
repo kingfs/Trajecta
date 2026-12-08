@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	"github.com/kingfs/Trajecta/pkg/recordfile"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 	"github.com/kingfs/Trajecta/pkg/xir"
 )
@@ -55,8 +56,11 @@ type ConverterFactory func(recordBody []byte) (Converter, error)
 type RequestTransform struct {
 	RequestedModel string
 	UpstreamModel  string
-	ConverterFor   ConverterFactory
-	Masker         Masker
+	// ClientPath is the entrypoint path the client called, before any path
+	// rewrite. It is the "from" side of the protocol ledger.
+	ClientPath   string
+	ConverterFor ConverterFactory
+	Masker       Masker
 	// Protocol is the wire protocol used for detection-plugin masking
 	// (chat_completions/responses/messages/gemini). When set and the Masker
 	// implements ProtocolMasker, masking is scoped to the XIR fields the
@@ -82,6 +86,13 @@ type RequestResult struct {
 	// MaskEvents are the stand-ins rendered on the wire body.
 	MaskEvents []secretmask.MaskEvent
 
+	// RequestedModel, UpstreamModel and ClientPath are the identity the ledger
+	// reports; they are copied from the transform so the result can render its
+	// own evidence without the caller re-deriving it.
+	RequestedModel string
+	UpstreamModel  string
+	ClientPath     string
+
 	AliasApplied      bool
 	ConversionApplied bool
 	Masked            bool
@@ -93,7 +104,14 @@ type RequestResult struct {
 // for the proxy's 4xx/failover classification. Masking never fails.
 func (t RequestTransform) Apply(client []byte) (RequestResult, error) {
 	body := NewBody(client)
-	result := RequestResult{Body: body, RecordBody: client, WireBody: client}
+	result := RequestResult{
+		Body:           body,
+		RecordBody:     client,
+		WireBody:       client,
+		RequestedModel: t.RequestedModel,
+		UpstreamModel:  t.UpstreamModel,
+		ClientPath:     t.ClientPath,
+	}
 	record := client
 	if upstream := strings.TrimSpace(t.UpstreamModel); upstream != "" &&
 		!strings.EqualFold(upstream, strings.TrimSpace(t.RequestedModel)) {
@@ -156,4 +174,58 @@ func (t RequestTransform) Apply(client []byte) (RequestResult, error) {
 		}
 	}
 	return result, nil
+}
+
+// Ledger renders what this transform changed as the cassette's transform
+// ledger. clientBytes is the length of the body the client actually sent,
+// before the proxy injected stream_options; streamOptionsInjected reports
+// whether it did.
+//
+// The wire body itself never appears here: the cassette records the client
+// exchange by design, so the ledger may only carry rule names, lengths and a
+// digest. A transform that did not happen is left nil and omitted from the JSON
+// rather than rendered as an empty object.
+func (r RequestResult) Ledger(clientBytes int, streamOptionsInjected bool) recordfile.TransformLedger {
+	ledger := recordfile.TransformLedger{
+		StreamOptionsInjected: streamOptionsInjected,
+		ClientBytes:           clientBytes,
+		WireBytes:             len(r.WireBody),
+		WireSHA256:            recordfile.SHA256Hex(r.WireBody),
+	}
+	if r.AliasApplied {
+		ledger.Alias = &recordfile.TransformAlias{From: r.RequestedModel, To: r.UpstreamModel}
+	}
+	if r.ConversionApplied {
+		to := ""
+		if converted, ok := r.Converter.(ProtocolConverter); ok {
+			to = converted.UpstreamProtocol()
+		}
+		ledger.Protocol = &recordfile.TransformProtocol{From: r.ClientPath, To: to}
+	}
+	if r.Masked {
+		ledger.Mask = MaskLedger(r.MaskEvents)
+	}
+	return ledger
+}
+
+// MaskLedger renders a mask-event list as the ledger's mask entry: the count
+// and the distinct rule names, never the matched values.
+func MaskLedger(events []secretmask.MaskEvent) *recordfile.TransformMask {
+	if len(events) == 0 {
+		return nil
+	}
+	rules := make([]string, 0, len(events))
+	seen := make(map[string]struct{}, len(events))
+	for _, event := range events {
+		name := event.RuleName()
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		rules = append(rules, name)
+	}
+	return &recordfile.TransformMask{Count: len(events), Rules: rules}
 }

@@ -416,6 +416,14 @@ type findingView struct {
 	// is the grouping key across nodes and across the analyzer/XIR planes; the
 	// value itself is never part of this view.
 	MatchHash string `json:"match_hash,omitempty"`
+	// Fingerprint is the opaque id of the server-side group this finding
+	// belongs to. The triage write is keyed by it, and it is derived from the
+	// same grouping key the read uses, so an operator decision follows the
+	// group across a reparse. It never carries the matched value.
+	Fingerprint string `json:"fingerprint"`
+	// Triage is the operator state stored for Fingerprint, absent (null) when
+	// nobody has touched the group.
+	Triage *findingTriageStateView `json:"triage"`
 	// OccurrenceCount and Locations present one issue with every place it was
 	// proven. Locations always carries the full list, with one entry for a
 	// single-occurrence finding.
@@ -913,6 +921,9 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	mux.HandleFunc("/api/sessions", monitorAuthRequired(sessionListAPIHandler(st), monitorVerifier))
 	mux.HandleFunc("/api/sessions/", monitorAuthRequired(sessionDetailAPIHandler(st), monitorVerifier))
 	mux.HandleFunc("/api/findings", monitorAuthRequired(findingListAPIHandler(st), monitorVerifier))
+	// The findings inbox's operator decisions. Reading the list is open to every
+	// signed-in role; changing what the deployment has triaged is not.
+	mux.HandleFunc("/api/findings/triage", monitorAdminRequired(findingTriageAPIHandler(st), monitorVerifier))
 	mux.HandleFunc("/api/analysis/batch/reanalyze", monitorAdminRequired(analysisBatchReanalyzeAPIHandler(st), monitorVerifier))
 	mux.HandleFunc("/api/analysis/jobs", monitorAuthRequired(analysisJobListAPIHandler(st), monitorVerifier))
 	mux.HandleFunc("/api/analysis/jobs/", monitorAuthRequired(analysisJobDetailAPIHandler(st), monitorVerifier))
@@ -1898,6 +1909,10 @@ func findingListAPIHandler(st *store.Store) http.HandlerFunc {
 		for _, finding := range findings {
 			items = append(items, findingViewFromObservation(finding))
 		}
+		if err := attachFindingTriage(st, items); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "load finding triage: " + err.Error()})
+			return
+		}
 		writeJSON(w, http.StatusOK, findingListResponse{
 			Items:    items,
 			Total:    total,
@@ -1946,6 +1961,13 @@ func overviewAPIHandler(st *store.Store) http.HandlerFunc {
 			}
 			attachTracePreviews(resp.Attention.RecentFailures)
 			attachTracePreviews(resp.Attention.SlowTraces)
+			// The attention card is a findings read like any other, so it
+			// carries the same group identity and triage state instead of an
+			// empty fingerprint that would read as "no group".
+			if err := attachFindingTriage(st, resp.Attention.HighRiskFindings); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "load finding triage: " + err.Error()})
+				return
+			}
 			// Rate quota alerts are opportunistic: the Overview already polls
 			// roughly once a minute per open tab, so the check runs here
 			// (throttled) without a background ticker.
@@ -2257,6 +2279,10 @@ func handleTraceFindings(w http.ResponseWriter, r *http.Request, st *store.Store
 	}
 	items = append(items, xirFindings(st, entry, items, det, suppressed)...)
 	items = filterFindingViews(groupFindingViews(items), filter)
+	if err := attachFindingTriage(st, items); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "load finding triage: " + err.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, findingListResponse{
 		ID:       entry.ID,
 		Items:    items,

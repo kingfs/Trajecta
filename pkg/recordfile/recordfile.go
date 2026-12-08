@@ -65,6 +65,73 @@ type LayoutInfo struct {
 	IsStream     bool  `json:"is_stream"`
 }
 
+// PhaseTimings is the measured latency breakdown of one exchange, in
+// milliseconds. Every field is a pointer so a phase the proxy did not measure is
+// omitted instead of being reported as zero: 0 is a real value (a non-streamed
+// response has no stream phase), so the zero value of the field cannot mean
+// "unknown". A cassette recorded before this object existed has no
+// `phase_timings` at all, and a consumer must degrade rather than invent
+// numbers.
+type PhaseTimings struct {
+	// QueueMs is the wait for the pre-selection rate-limit lease. Omitted when
+	// no limiter is configured, because then there was no queue.
+	QueueMs *int64 `json:"queue_ms,omitempty"`
+	// RouteMs is the target-selection decision of the attempt that produced the
+	// recorded response.
+	RouteMs *int64 `json:"route_ms,omitempty"`
+	// UpstreamMs is the dispatch write to the first response byte.
+	UpstreamMs *int64 `json:"upstream_ms,omitempty"`
+	// FirstByteMs is the request start to the first client byte; it equals the
+	// existing ttft_ms.
+	FirstByteMs *int64 `json:"first_byte_ms,omitempty"`
+	// StreamMs is the first byte to the last byte, 0 for a non-streamed
+	// response.
+	StreamMs *int64 `json:"stream_ms,omitempty"`
+}
+
+// TransformAlias names the model alias rewrite the forwarding path applied.
+type TransformAlias struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// TransformProtocol names the protocol conversion the forwarding path applied.
+type TransformProtocol struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// TransformMask counts the credential replacements and names their rules. It
+// carries rule names only: the matched values stay in the body beside it and in
+// the credential mask audit table, never in the prelude.
+type TransformMask struct {
+	Count int      `json:"count"`
+	Rules []string `json:"rules,omitempty"`
+}
+
+// TransformLedger is the evidence of what the forwarding path changed on the way
+// to the upstream. It is deliberately not the wire bytes: the cassette records
+// the client exchange verbatim, so only names, lengths and a digest may travel.
+// A transform that did not happen is omitted; the byte counts and the digest are
+// always present because they are always measured.
+type TransformLedger struct {
+	Alias                 *TransformAlias    `json:"alias,omitempty"`
+	Protocol              *TransformProtocol `json:"protocol,omitempty"`
+	Mask                  *TransformMask     `json:"mask,omitempty"`
+	StreamOptionsInjected bool               `json:"stream_options_injected,omitempty"`
+	ClientBytes           int                `json:"client_bytes"`
+	WireBytes             int                `json:"wire_bytes"`
+	WireSHA256            string             `json:"wire_sha256,omitempty"`
+}
+
+// SHA256Hex is the hex digest the transform ledger records for the wire body.
+// It is exported because both the forwarding path and the local Responses
+// adapter build a ledger, and the digest must be the same one.
+func SHA256Hex(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
+}
+
 type MetaData struct {
 	RequestID                      string    `json:"request_id"`
 	RequestAuditID                 string    `json:"request_audit_id,omitempty"`
@@ -134,6 +201,12 @@ type MetaData struct {
 	ClientHarnessKind       string   `json:"client_harness_kind,omitempty"`
 	ClientHarnessConfidence string   `json:"client_harness_confidence,omitempty"`
 	ClientHarnessTags       []string `json:"client_harness_tags,omitempty"`
+	// PhaseTimings and Transform are additive evidence about the exchange: the
+	// measured latency breakdown and the ledger of what the forwarding path
+	// changed. A cassette recorded before they existed simply has neither, and a
+	// consumer must say "no phase timings recorded" instead of showing zeros.
+	PhaseTimings *PhaseTimings    `json:"phase_timings,omitempty"`
+	Transform    *TransformLedger `json:"transform,omitempty"`
 }
 
 type RecordHeader struct {

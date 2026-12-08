@@ -7,6 +7,7 @@
  * happens to look at. Run with `bun run test:unit`.
  */
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import i18next from "i18next";
 
@@ -54,6 +55,68 @@ describe("locale tables", () => {
     }
   });
 
+});
+
+/*
+ * The messages are split one file per namespace and the language module only
+ * merges them, so a key duplicated across files would be shadowed by whichever
+ * Object.assign argument comes later. Rebuild the merge from the index's own
+ * import order and check the split itself, not any one page.
+ */
+const LOCALES = new URL("../src/locales/", import.meta.url);
+const NAMESPACE_IMPORT = /^import\s+\w+\s+from\s+"\.\/([^"/]+)\/([^"/]+)\.js";$/gm;
+const KEY_LINE = /^\s*"[^"]+":\s*["']/;
+
+async function namespaceTables(language) {
+  const index = await readFile(new URL(`${language}.js`, LOCALES), "utf8");
+  const tables = [];
+  for (const match of index.matchAll(NAMESPACE_IMPORT)) {
+    const [, directory, namespace] = match;
+    assert.equal(directory, language, `${language}.js imports ${directory}/${namespace}.js`);
+    const module = await import(new URL(`${language}/${namespace}.js`, LOCALES).href);
+    tables.push({ namespace, table: module.default });
+  }
+  return tables;
+}
+
+describe("namespace files", () => {
+  it("splits both languages into the same namespaces", async () => {
+    const zh = await namespaceTables("zh-CN");
+    assert.ok(zh.length > 0, "zh-CN.js imports no namespace");
+    const other = await namespaceTables("en");
+    assert.deepEqual(
+      other.map(({ namespace }) => namespace),
+      zh.map(({ namespace }) => namespace),
+      "en.js imports a different namespace list than zh-CN.js",
+    );
+  });
+
+  it("puts every key in exactly one namespace file", async () => {
+    for (const language of Object.keys(messages)) {
+      const owner = new Map();
+      for (const { namespace, table } of await namespaceTables(language)) {
+        for (const key of Object.keys(table)) {
+          assert.ok(!owner.has(key), `${language}: "${key}" is in both ${owner.get(key)} and ${namespace}`);
+          owner.set(key, namespace);
+        }
+      }
+      assert.equal(owner.size, Object.keys(messages[language]).length, `${language}: a namespace is not merged`);
+    }
+  });
+
+  it("merges every key line the namespace files declare", async () => {
+    // A key repeated inside one object literal is shadowed silently, so the
+    // merged map is compared with the number of key lines in the sources; this
+    // also catches a namespace the index forgot to import.
+    for (const language of Object.keys(messages)) {
+      let declared = 0;
+      for (const { namespace } of await namespaceTables(language)) {
+        const source = await readFile(new URL(`${language}/${namespace}.js`, LOCALES), "utf8");
+        declared += source.split("\n").filter((line) => KEY_LINE.test(line)).length;
+      }
+      assert.equal(Object.keys(messages[language]).length, declared, `${language}: Object.assign dropped a key`);
+    }
+  });
 });
 
 describe("lookup behaviour", () => {

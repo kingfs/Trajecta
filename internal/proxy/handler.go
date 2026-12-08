@@ -40,6 +40,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/llm"
+	"github.com/kingfs/Trajecta/pkg/recordfile"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 	"github.com/kingfs/Trajecta/pkg/session"
 )
@@ -178,23 +179,37 @@ func writeRequestBodyError(w http.ResponseWriter, r *http.Request, err error) {
 	writeProxyError(w, r, http.StatusBadRequest, "invalid_request_body", "Failed to read request body")
 }
 
-func readAndNormalizeRequestBody(req *http.Request) ([]byte, error) {
+// normalizedRequestBody is what the proxy read from the client and the two facts
+// the transform ledger needs about the read: how many bytes the client actually
+// sent (before stream_options was injected) and whether it was injected at all.
+type normalizedRequestBody struct {
+	Body                  []byte
+	ClientBytes           int
+	StreamOptionsInjected bool
+}
+
+func readAndNormalizeRequestBody(req *http.Request) (normalizedRequestBody, error) {
 	if req.Body == nil {
-		return nil, nil
+		return normalizedRequestBody{}, nil
 	}
 
 	bodyBytes, err := io.ReadAll(req.Body)
 	if err != nil {
-		return nil, err
+		return normalizedRequestBody{}, err
 	}
 
+	clientBytes := len(bodyBytes)
 	bodyBytes = gateway.InjectStreamOptions(req, bodyBytes)
 	req.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 	req.ContentLength = int64(len(bodyBytes))
 	if len(bodyBytes) > 0 {
 		req.Header.Set("Content-Length", fmt.Sprint(len(bodyBytes)))
 	}
-	return bodyBytes, nil
+	return normalizedRequestBody{
+		Body:                  bodyBytes,
+		ClientBytes:           clientBytes,
+		StreamOptionsInjected: len(bodyBytes) != clientBytes,
+	}, nil
 }
 
 // InstrumentedResponseWriter 保持不变
@@ -205,13 +220,24 @@ type InstrumentedResponseWriter struct {
 	startTime    time.Time
 	ttft         int64
 	firstByte    bool
+	// firstByteAt is the wall clock of the first client byte; dispatchedAt is
+	// when the request was handed to the transport. Together with startTime they
+	// are the phase-timing evidence: first_byte_ms is firstByteAt-startTime and
+	// upstream_ms is firstByteAt-dispatchedAt.
+	firstByteAt  time.Time
+	dispatchedAt time.Time
 }
 
-func NewInstrumentedResponseWriter(w http.ResponseWriter) *InstrumentedResponseWriter {
+// NewInstrumentedResponseWriter starts the clock at the request start, not at
+// construction: the pre-selection limit lease and the body read happen before
+// the writer exists, and ttft_ms is defined as the request start to the first
+// client byte. Starting it later silently excluded the queue wait from the
+// recorded time to first byte.
+func NewInstrumentedResponseWriter(w http.ResponseWriter, start time.Time) *InstrumentedResponseWriter {
 	return &InstrumentedResponseWriter{
 		w:          w,
 		statusCode: 200,
-		startTime:  time.Now(),
+		startTime:  start,
 		firstByte:  true,
 		ttft:       -1,
 	}
@@ -223,6 +249,7 @@ func (rw *InstrumentedResponseWriter) WriteHeader(code int) {
 }
 func (rw *InstrumentedResponseWriter) Write(b []byte) (int, error) {
 	if rw.firstByte {
+		rw.firstByteAt = time.Now()
 		rw.ttft = time.Since(rw.startTime).Milliseconds()
 		rw.firstByte = false
 	}
@@ -234,6 +261,12 @@ func (rw *InstrumentedResponseWriter) Flush() {
 	if f, ok := rw.w.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+// MarkDispatched records the moment the request is handed to the transport, so
+// the upstream phase can be separated from the routing and transform phases.
+func (rw *InstrumentedResponseWriter) MarkDispatched() {
+	rw.dispatchedAt = time.Now()
 }
 
 // flushAfterWrite flushes the response after every write it forwards.
@@ -259,6 +292,44 @@ func (f flushAfterWrite) Write(p []byte) (int, error) {
 }
 func (rw *InstrumentedResponseWriter) GetMetrics() (int, int64, int64) {
 	return rw.statusCode, rw.bytesWritten, rw.ttft
+}
+
+// millisPtr renders a measured duration for the phase-timing object. The
+// pointer is what lets an unmeasured phase be omitted instead of reported as
+// 0 ms.
+func millisPtr(d time.Duration) *int64 {
+	ms := d.Milliseconds()
+	return &ms
+}
+
+// fillPhaseTimings completes the phase breakdown from the response writer once
+// the exchange is finished. A negative ttft means no client byte was ever
+// written, so the first-byte and stream phases are unmeasured and stay omitted.
+func fillPhaseTimings(phase *recordfile.PhaseTimings, irw *InstrumentedResponseWriter, duration time.Duration, isStream bool) {
+	if phase == nil || irw == nil {
+		return
+	}
+	_, _, ttft := irw.GetMetrics()
+	if ttft < 0 {
+		return
+	}
+	firstByte := ttft
+	phase.FirstByteMs = &firstByte
+	if !irw.dispatchedAt.IsZero() {
+		upstream := ttft - irw.dispatchedAt.Sub(irw.startTime).Milliseconds()
+		if upstream < 0 {
+			upstream = 0
+		}
+		phase.UpstreamMs = &upstream
+	}
+	stream := int64(0)
+	if isStream {
+		stream = duration.Milliseconds() - firstByte
+		if stream < 0 {
+			stream = 0
+		}
+	}
+	phase.StreamMs = &stream
 }
 
 type Handler struct {
@@ -803,25 +874,40 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// [Step 1] 读取请求体并自动注入 stream_options，后续 router/recorder 复用同一份 bytes。
-	bodyBytes, err := readAndNormalizeRequestBody(r)
+	normalized, err := readAndNormalizeRequestBody(r)
 	if err != nil {
 		slog.Error("Failed to read request body", "error", err)
 		writeRequestBodyError(w, r, err)
 		return
 	}
+	bodyBytes := normalized.Body
 	if h.responsesBuilder != nil && h.localResponsesPath(r.URL.Path) {
 		var finished bool
 		if r, finished = h.serveLocalResponsesWhenChosen(w, r, bodyBytes, start); finished {
 			return
 		}
 	}
-	if release, rejected := h.acquirePreSelectionLimit(w, r, bodyBytes, start); rejected {
+	// The phase timings describe this client request. The pre-selection lease is
+	// taken once, before the retry loop, so a retried request cannot accumulate
+	// queue time twice.
+	phaseTimings := &recordfile.PhaseTimings{}
+	if h.limiter != nil {
+		queueStart := time.Now()
+		release, rejected := h.acquirePreSelectionLimit(w, r, bodyBytes, start)
+		if rejected {
+			return
+		}
+		if release != nil {
+			defer release()
+		}
+		phaseTimings.QueueMs = millisPtr(time.Since(queueStart))
+	} else if release, rejected := h.acquirePreSelectionLimit(w, r, bodyBytes, start); rejected {
 		return
 	} else if release != nil {
 		defer release()
 	}
 
-	irw := NewInstrumentedResponseWriter(w)
+	irw := NewInstrumentedResponseWriter(w, start)
 
 	var (
 		lastErr   error
@@ -864,6 +950,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		releaseAttemptLease()
 		releaseAttemptLease = func() {}
 		var selErr error
+		selectStart := time.Now()
 		if len(triedIDs) == 0 {
 			selection, selErr = h.router.SelectWithBody(r, bodyBytes)
 			if selErr == nil {
@@ -872,6 +959,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			selection, selErr = h.router.SelectWithExclusion(r, bodyBytes, triedIDs)
 		}
+		// The route phase describes the attempt that produced the recorded
+		// response: a retry overwrites it, so the last selection wins.
+		phaseTimings.RouteMs = millisPtr(time.Since(selectStart))
 		if selErr != nil {
 			if router.SelectionFailureReason(selErr) == router.SelectionFailureAllTargetsOpen && time.Now().Before(retryDeadline) {
 				if !waitSlotHeld {
@@ -956,6 +1046,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		transform := gateway.RequestTransform{
 			RequestedModel: selection.Request.ModelName,
 			UpstreamModel:  upstreamModel,
+			ClientPath:     clientPath,
 			ConverterFor: func(record []byte) (gateway.Converter, error) {
 				conv, err := h.conversionForSelection(r, selection, record)
 				if err != nil || conv == nil {
@@ -971,6 +1062,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sendBodyBytes := transformResult.Body.WireBytes()
 		sendPathOverride := transformResult.PathOverride
 		maskedEvents := transformResult.MaskEvents
+		// The ledger is the evidence of what changed, not the wire body: the
+		// cassette keeps the client exchange verbatim, so only names, lengths and
+		// a digest may travel.
+		transformLedger := transformResult.Ledger(normalized.ClientBytes, normalized.StreamOptionsInjected)
 		var conversion *protocolConversion
 		if transformResult.Converter != nil {
 			conversion, _ = transformResult.Converter.(*protocolConversion)
@@ -1024,6 +1119,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			lastErr = err
 			break
 		}
+		logInfo.Header.Meta.PhaseTimings = phaseTimings
+		logInfo.Header.Meta.Transform = &transformLedger
 		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
 			Type: "routing.selection",
 			Time: start,
@@ -1067,6 +1164,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// 发送请求到上游
+		irw.MarkDispatched()
 		resp, reqErr := h.sendUpstreamRequestWithPath(r, selection.Target, sendBodyBytes, sendPathOverride, conversion)
 		if reqErr != nil {
 			// 网络层面错误（TCP 连接失败、TLS 握手失败、超时等）→ 可重试
@@ -2359,6 +2457,7 @@ func (h *Handler) writeUpstreamResponse(
 	logInfo.Header.Meta.StatusCode = code
 	logInfo.Header.Meta.ContentLength = written
 	logInfo.Header.Meta.TTFTMs = ttft
+	fillPhaseTimings(logInfo.Header.Meta.PhaseTimings, irw, duration, logInfo.Header.Layout.IsStream)
 
 	if uErr := h.recorder.SubmitLogFile(logInfo); uErr != nil {
 		slog.Error("Failed to update log file", "path", logInfo.Path, "err", uErr)

@@ -394,6 +394,38 @@ func scanProjectAlias(rows *sql.Rows) (projectAliasRow, error) {
 }
 
 // ---------------------------------------------------------------------------
+// finding_triage
+// ---------------------------------------------------------------------------
+
+// The operator decisions on finding groups. They are carried because a target
+// rebuilds trace_findings from the cassettes: without the rows, a merge would
+// silently drop everything the source operator already triaged, and the group
+// fingerprint is stable across deployments (it is derived from the finding
+// identity, not from a row id).
+type findingTriageRow struct {
+	Fingerprint string `json:"fingerprint"`
+	Status      string `json:"status"`
+	Note        string `json:"note"`
+	Actor       string `json:"actor"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+const findingTriageScan = `fingerprint, status, note, actor, created_at, updated_at`
+
+func scanFindingTriage(rows *sql.Rows) (findingTriageRow, error) {
+	var r findingTriageRow
+	var createdAt, updatedAt any
+	err := rows.Scan(&r.Fingerprint, &r.Status, &r.Note, &r.Actor, &createdAt, &updatedAt)
+	if err != nil {
+		return r, err
+	}
+	r.CreatedAt = anyTimeString(createdAt)
+	r.UpdatedAt = anyTimeString(updatedAt)
+	return r, nil
+}
+
+// ---------------------------------------------------------------------------
 // app_settings (whitelist enforced at import; export keeps every row and lets
 // the import filter)
 // ---------------------------------------------------------------------------

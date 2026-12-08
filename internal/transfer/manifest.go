@@ -59,6 +59,7 @@ var tableExportOrder = []string{
 	"model_aliases",
 	"model_catalog",
 	"project_aliases",
+	"finding_triage",
 	"app_settings",
 	"channel_probe_runs",
 	"responses",

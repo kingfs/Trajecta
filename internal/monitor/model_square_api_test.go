@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
 func TestModelSquareListsEnabledModelsWithEveryChannel(t *testing.T) {
@@ -202,6 +205,111 @@ func TestModelDetailCarriesCatalogueFactsAndChannelNames(t *testing.T) {
 	if off.ChannelName != "Beta Off" || off.ChannelEnabled || off.Available {
 		t.Fatalf("disabled channel = %+v", off)
 	}
+}
+
+// TestModelSquareCarriesSevenDayTrafficAggregates pins the numbers the model
+// card shows next to a model's availability: a request count, a success ratio and
+// the average duration over the model's own client traffic for the last seven
+// days, with a traffic-less model reporting zeros rather than a missing row.
+func TestModelSquareCarriesSevenDayTrafficAggregates(t *testing.T) {
+	t.Parallel()
+
+	st, err := newTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	if _, err := st.UpsertChannelConfig(store.ChannelConfigRecord{
+		ID: "alpha", Name: "Alpha", BaseURL: "https://alpha.invalid/v1", ProviderPreset: "openai",
+		APIType: "chat_completions", ProtocolFamily: "openai_compatible", HeadersJSON: "{}", Enabled: true,
+	}); err != nil {
+		t.Fatalf("UpsertChannelConfig() error = %v", err)
+	}
+	if err := st.ReplaceChannelModels("alpha", []store.ChannelModelRecord{
+		{Model: "gpt-4o", DisplayName: "GPT-4o", Source: "manual", Enabled: true},
+		// Declared, enabled, routable - and never used: the square must still list
+		// it with zeroed counts instead of dropping it from the aggregate.
+		{Model: "quiet-model", DisplayName: "Quiet", Source: "manual", Enabled: true},
+	}); err != nil {
+		t.Fatalf("ReplaceChannelModels() error = %v", err)
+	}
+
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	insertTrace := func(name, model string, recordedAt time.Time, statusCode int, durationMs int64, exchangeKind string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("# model-square\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile(%s) error = %v", name, err)
+		}
+		header := recordfile.RecordHeader{Version: "LLM_PROXY_V3"}
+		header.Meta.RequestID = name
+		header.Meta.Time = recordedAt
+		header.Meta.URL = "https://example.invalid/v1/chat/completions"
+		header.Meta.Method = http.MethodPost
+		header.Meta.StatusCode = statusCode
+		header.Meta.Model = model
+		header.Meta.ExchangeKind = exchangeKind
+		header.Meta.DurationMs = durationMs
+		if err := st.UpsertLogWithGrouping(path, header, store.GroupingInfo{}); err != nil {
+			t.Fatalf("UpsertLogWithGrouping(%s) error = %v", name, err)
+		}
+	}
+	// Two successes and one failure inside the window: 3 requests, 2/3 success,
+	// (100+300+50)/3 = 150 ms average.
+	insertTrace("a-ok-recent.http", "gpt-4o", now.Add(-time.Hour), http.StatusOK, 100, "entry")
+	// Recorded under a different spelling: the aggregate groups on LOWER(model).
+	insertTrace("b-ok-uppercase.http", "GPT-4o", now.Add(-2*time.Hour), http.StatusOK, 300, "entry")
+	insertTrace("c-failed.http", "gpt-4o", now.Add(-3*time.Hour), http.StatusServiceUnavailable, 50, "entry")
+	// Outside the seven-day window.
+	insertTrace("d-too-old.http", "gpt-4o", now.Add(-8*24*time.Hour), http.StatusOK, 10000, "entry")
+	// The local Responses runtime's internal child exchange: one client request,
+	// not two, so it is excluded from the client-visible aggregate.
+	insertTrace("e-model-child.http", "gpt-4o", now.Add(-time.Hour), http.StatusOK, 1000, "model")
+
+	square := getModelSquare(t, st, "/api/model-square")
+	byModel := map[string]modelSquareItem{}
+	for _, item := range square.Items {
+		byModel[item.Model] = item
+	}
+	gpt := byModel["gpt-4o"]
+	if gpt.RequestCount7d != 3 {
+		t.Fatalf("gpt-4o request_count_7d = %d, want 3 (two successes and one failure; the old and internal rows excluded)", gpt.RequestCount7d)
+	}
+	if diff := gpt.SuccessRate7d - 2.0/3.0; diff > 1e-9 || diff < -1e-9 {
+		t.Fatalf("gpt-4o success_rate_7d = %v, want %v", gpt.SuccessRate7d, 2.0/3.0)
+	}
+	if gpt.AvgDurationMs7d != 150 {
+		t.Fatalf("gpt-4o avg_duration_ms_7d = %d, want 150", gpt.AvgDurationMs7d)
+	}
+	quiet := byModel["quiet-model"]
+	if quiet.RequestCount7d != 0 || quiet.SuccessRate7d != 0 || quiet.AvgDurationMs7d != 0 {
+		t.Fatalf("quiet-model aggregates = %d/%v/%d, want zeroed", quiet.RequestCount7d, quiet.SuccessRate7d, quiet.AvgDurationMs7d)
+	}
+	// The keys must be in the JSON even when the value is zero, so the card can
+	// distinguish "no traffic" from an older server that does not report it.
+	rr := httptest.NewRecorder()
+	modelSquareAPIHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/model-square", nil))
+	var raw struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("json.Unmarshal(raw square) error = %v", err)
+	}
+	for _, item := range raw.Items {
+		var model string
+		if err := json.Unmarshal(item["model"], &model); err != nil || model != "quiet-model" {
+			continue
+		}
+		for _, key := range []string{"success_rate_7d", "request_count_7d", "avg_duration_ms_7d"} {
+			if _, ok := item[key]; !ok {
+				t.Fatalf("traffic-less item is missing %q: %s", key, rr.Body.String())
+			}
+		}
+		return
+	}
+	t.Fatalf("quiet-model missing from the square: %s", rr.Body.String())
 }
 
 func getModelSquare(t *testing.T, st *store.Store, target string) modelSquareResponse {

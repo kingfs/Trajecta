@@ -22,6 +22,13 @@ import (
 // Facts is the subset of a catalog record the model square and the model detail
 // page show. It is a plain struct with JSON tags because it is sent to the
 // browser as-is; the Argus interface is never exposed across the API boundary.
+//
+// Facts carries no price on purpose. The Argus Model interface exposes the
+// context/output limits, capability bits, tags, aliases and card links, but no
+// structured pricing field - per-token prices exist only inside the prose
+// descriptions - so a price here would have to be scraped from text and would be
+// wrong for the plans and regional sites this installation can route. The model
+// square reports availability, capabilities and its own measured traffic instead.
 type Facts struct {
 	Query         string   `json:"query"`
 	Matched       bool     `json:"matched"`

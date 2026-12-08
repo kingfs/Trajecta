@@ -65,6 +65,60 @@ func TestPluginsAPIDefaultAllDisabled(t *testing.T) {
 	}
 }
 
+// TestPluginsAPICarriesVendorIdentity decodes the wire JSON rather than the Go
+// item: the marketplace needs the vendor line and the monogram slug, and a field
+// that only exists in the struct never reaches the page.
+func TestPluginsAPICarriesVendorIdentity(t *testing.T) {
+	st := newPluginTestStore(t)
+	rr := httptest.NewRecorder()
+	pluginsAPIHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/plugins", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
+	}
+	var payload struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	wanted := map[string]struct{ icon, vendor, vendorZh, vendorEn string }{
+		"alibaba":      {"alibaba", "alibaba", "阿里云", "Alibaba Cloud"},
+		"alibaba_intl": {"alibaba", "alibaba", "阿里云", "Alibaba Cloud"},
+		"zai":          {"zhipu", "zhipu", "智谱 AI", "Zhipu AI"},
+	}
+	seen := map[string]bool{}
+	for _, item := range payload.Items {
+		var id string
+		if err := json.Unmarshal(item["id"], &id); err != nil {
+			t.Fatalf("decode plugin id: %v", err)
+		}
+		want, ok := wanted[id]
+		if !ok {
+			continue
+		}
+		for _, key := range []string{"icon", "vendor", "vendor_zh", "vendor_en"} {
+			if _, ok := item[key]; !ok {
+				t.Fatalf("plugin %q is missing %q: %s", id, key, rr.Body.String())
+			}
+		}
+		var icon, vendor, vendorZh, vendorEn string
+		_ = json.Unmarshal(item["icon"], &icon)
+		_ = json.Unmarshal(item["vendor"], &vendor)
+		_ = json.Unmarshal(item["vendor_zh"], &vendorZh)
+		_ = json.Unmarshal(item["vendor_en"], &vendorEn)
+		if icon != want.icon || vendor != want.vendor || vendorZh != want.vendorZh || vendorEn != want.vendorEn {
+			t.Errorf("plugin %q identity = %q/%q/%q/%q, want %q/%q/%q/%q",
+				id, icon, vendor, vendorZh, vendorEn, want.icon, want.vendor, want.vendorZh, want.vendorEn)
+		}
+		seen[id] = true
+	}
+	for id := range wanted {
+		if !seen[id] {
+			t.Fatalf("plugin %q missing from /api/plugins", id)
+		}
+	}
+}
+
 func TestPluginEnableDisableRoundTrip(t *testing.T) {
 	st := newPluginTestStore(t)
 	patch := func(body string) *httptest.ResponseRecorder {

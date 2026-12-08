@@ -270,6 +270,8 @@ func dispatchTable(s *importState, table string, body io.Reader, size int64, tar
 		return s.handleModelAliases(body, size)
 	case "project_aliases":
 		return s.handleProjectAliases(body, size)
+	case "finding_triage":
+		return s.handleFindingTriage(body, size)
 	case "model_catalog":
 		return s.handleModelCatalog(body, size)
 	case "app_settings":

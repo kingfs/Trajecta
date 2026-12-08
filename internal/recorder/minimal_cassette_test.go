@@ -132,3 +132,35 @@ func TestUpdateLogFileMinimalCassetteDropsDerivedPrelude(t *testing.T) {
 		t.Fatalf("usage kept: %+v", parsed.Header.Usage)
 	}
 }
+
+// TestMinimalCassetteHeaderKeepsPhaseTimingsAndTransform pins the shape switch:
+// the two evidence objects are meta, not events, so a minimal cassette keeps
+// them even though it drops the derived timing duplication.
+func TestMinimalCassetteHeaderKeepsPhaseTimingsAndTransform(t *testing.T) {
+	firstByte := int64(212)
+	header := RecordHeader{
+		Version: "LLM_PROXY_V3",
+		Meta: MetaData{
+			RequestID: "req-evidence",
+			Time:      time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC),
+			Model:     "gpt-5",
+			URL:       "/v1/chat/completions",
+			Method:    "POST",
+			PhaseTimings: &recordfile.PhaseTimings{
+				FirstByteMs: &firstByte,
+			},
+			Transform: &recordfile.TransformLedger{
+				ClientBytes: 10,
+				WireBytes:   10,
+				WireSHA256:  "deadbeef",
+			},
+		},
+	}
+	got := minimalCassetteHeader(header)
+	if got.Meta.PhaseTimings == nil || got.Meta.PhaseTimings.FirstByteMs == nil || *got.Meta.PhaseTimings.FirstByteMs != firstByte {
+		t.Fatalf("phase_timings stripped from the minimal prelude: %+v", got.Meta.PhaseTimings)
+	}
+	if got.Meta.Transform == nil || got.Meta.Transform.WireSHA256 != "deadbeef" {
+		t.Fatalf("transform stripped from the minimal prelude: %+v", got.Meta.Transform)
+	}
+}

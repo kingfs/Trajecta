@@ -43,3 +43,6 @@ caddy-certs/
 .tla/
 formal/out/
 formal/tla/*_TTrace_*
+
+# Bun cache dir when the sandbox redirects the default one.
+web/monitor-ui/.bun-cache/

@@ -274,8 +274,8 @@ func (r *Router) explainResultForSelection(entrypoint routeplan.ClientEntrypoint
 	} else if selErr != nil {
 		decision = SelectionDecision(selErr)
 	}
-	ranks := r.candidateRanks(selection)
-	candidates := r.planCandidates(decision, mode, endpoint, model, ranks)
+	standings := r.candidateStandings(selection)
+	candidates := r.planCandidates(decision, mode, endpoint, model, standings)
 
 	plan := routeplan.RoutePlan{
 		ClientEntrypoint:        entrypoint,
@@ -365,14 +365,22 @@ func (r *Router) explainResolvedModelCandidates(model string) []routeplan.Resolv
 	return out
 }
 
-// candidateRanks returns the 1-based position of every available candidate in
-// the order the selection core would consider it for this request: lowest
+// candidateStanding is one selectable candidate's position in the selection
+// order and the expected cost that position came from. The inspector reports
+// both: the rank says who would win, the score says by how much.
+type candidateStanding struct {
+	Rank  int
+	Score float64
+}
+
+// candidateStandings returns the 1-based position of every available candidate
+// in the order the selection core would consider it for this request: lowest
 // expected cost first, then the compareScore tie-break (priority, then candidate
 // id). It is the same cost function the forwarding path uses when it picks a
 // target, so under the deterministic first_available policy the chosen target is
-// rank 1. Only candidates that survived filtering get a rank; a filtered
-// candidate keeps 0 because it never entered the selection order.
-func (r *Router) candidateRanks(selection *Selection) map[string]int {
+// rank 1. Only candidates that survived filtering get a standing; a filtered
+// candidate never entered the selection order and keeps the zero value.
+func (r *Router) candidateStandings(selection *Selection) map[string]candidateStanding {
 	if selection == nil || len(selection.Candidates) == 0 {
 		return nil
 	}
@@ -405,11 +413,11 @@ func (r *Router) candidateRanks(selection *Selection) map[string]int {
 	slices.SortFunc(ranked, func(a, b rankedCandidate) int {
 		return compareScore(a.target, a.score, b.target, b.score)
 	})
-	ranks := make(map[string]int, len(ranked))
+	standings := make(map[string]candidateStanding, len(ranked))
 	for index, candidate := range ranked {
-		ranks[candidate.target.ID] = index + 1
+		standings[candidate.target.ID] = candidateStanding{Rank: index + 1, Score: candidate.score}
 	}
-	return ranks
+	return standings
 }
 
 // explainFailureReason maps a selection failure to the inspect reason vocabulary.
@@ -471,16 +479,24 @@ func anyHealthReason(candidates []routeplan.PlanCandidate) bool {
 // planCandidates maps the router's live candidate decisions onto the inspector's
 // candidate DTO. The shapes are different on purpose - the router carries
 // protocol/credential internals, the inspector carries an operator-facing reason -
-// but both are computed from the same decision trace. ranks is the candidate-id
-// to selection-position map from candidateRanks; a candidate missing from it was
-// filtered out before selection and keeps rank 0.
-func (r *Router) planCandidates(decision *DecisionTrace, mode routeplan.ExecutionMode, endpoint routeplan.UpstreamEndpoint, model string, ranks map[string]int) []routeplan.PlanCandidate {
+// but both are computed from the same decision trace. standings is the
+// candidate-id to selection-position map from candidateStandings; a candidate
+// missing from it was filtered out before selection and keeps the zero standing.
+func (r *Router) planCandidates(decision *DecisionTrace, mode routeplan.ExecutionMode, endpoint routeplan.UpstreamEndpoint, model string, standings map[string]candidateStanding) []routeplan.PlanCandidate {
 	if decision == nil {
 		return nil
 	}
 	now := time.Now()
 	out := make([]routeplan.PlanCandidate, 0, len(decision.Candidates))
 	for _, candidate := range decision.Candidates {
+		standing := standings[candidate.ID]
+		// A target without a per-model breaker is healthy for that model. The
+		// decision trace leaves the field empty to mean "no breaker state", but the
+		// funnel reads that as missing data, so the inspector reports the state.
+		modelHealthState := candidate.ModelHealthState
+		if strings.TrimSpace(modelHealthState) == "" {
+			modelHealthState = HealthHealthy
+		}
 		out = append(out, routeplan.PlanCandidate{
 			CandidateID:      candidate.ID,
 			RouteTargetID:    candidate.RouteTargetID,
@@ -489,12 +505,15 @@ func (r *Router) planCandidates(decision *DecisionTrace, mode routeplan.Executio
 			UpstreamEndpoint: endpoint,
 			UpstreamModel:    model,
 			Selectable:       candidate.Selectable,
+			Selected:         candidate.ID == decision.SelectedID,
 			Reason:           candidatePlanReason(candidate, endpoint, model, r),
-			Rank:             ranks[candidate.ID],
+			Rank:             standing.Rank,
 			HealthState:      candidate.HealthState,
-			ModelHealthState: candidate.ModelHealthState,
+			ModelHealthState: modelHealthState,
 			CircuitOpen:      candidate.FilterReason == "target_open" || candidate.FilterReason == "model_open",
 			AvailableAt:      nearestAvailableAt(candidate, now),
+			FilterReason:     candidate.FilterReason,
+			RoutingScore:     standing.Score,
 		})
 	}
 	return out

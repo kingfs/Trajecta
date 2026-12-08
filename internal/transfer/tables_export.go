@@ -114,6 +114,10 @@ func exportTable(ctx context.Context, view *store.Store, table string, window ex
 		return runTableExport(ctx, view, table, entry,
 			`SELECT `+projectAliasScan+` FROM project_aliases`, nil, tw, log,
 			scanProjectAlias, nil)
+	case "finding_triage":
+		return runTableExport(ctx, view, table, entry,
+			`SELECT `+findingTriageScan+` FROM finding_triage`, nil, tw, log,
+			scanFindingTriage, nil)
 	case "app_settings":
 		return runTableExport(ctx, view, table, entry,
 			`SELECT `+appSettingScan+` FROM app_settings`, nil, tw, log,

@@ -68,3 +68,37 @@ func TestLookupKeepsLocalizedDescription(t *testing.T) {
 		t.Fatalf("facts.Capabilities is empty: %+v", facts)
 	}
 }
+
+// TestLookupSurfacesStructuredFacts pins the structured catalogue facts the model
+// card stays information-dense with. The registry has no structured price, so the
+// contract's price slot is deliberately absent; these are the facts that replace
+// it and the test keeps a future registry change from silently dropping them.
+func TestLookupSurfacesStructuredFacts(t *testing.T) {
+	t.Parallel()
+
+	facts, ok := Lookup("gpt-4o")
+	if !ok {
+		t.Fatal("Lookup(gpt-4o) did not match")
+	}
+	if facts.ContextLength <= 0 {
+		t.Errorf("facts.ContextLength = %d, want the registry limit", facts.ContextLength)
+	}
+	if facts.MaxOutput <= 0 {
+		t.Errorf("facts.MaxOutput = %d, want the registry limit", facts.MaxOutput)
+	}
+	hasCapability := map[string]bool{}
+	for _, capability := range facts.Capabilities {
+		hasCapability[capability] = true
+	}
+	// The capability list spans both call surfaces and input/output modalities;
+	// the card renders one chip per entry, so a modality lost here is a modality
+	// the operator can no longer see.
+	for _, want := range []string{"TextIn", "TextOut", "FunctionCall"} {
+		if !hasCapability[want] {
+			t.Errorf("facts.Capabilities = %v, want %q", facts.Capabilities, want)
+		}
+	}
+	if len(facts.Aliases) == 0 {
+		t.Errorf("facts.Aliases is empty: %+v", facts)
+	}
+}

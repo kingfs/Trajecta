@@ -62,7 +62,10 @@ export function normalizeLanguage(value: unknown): string {
  * string in the entry chunk: 130.6 kB minified, a third of the application code
  * in the bundle, half of which no single reader can ever see.
  *
- * Vite turns the template literal into one chunk per matching module.
+ * Vite turns the template literal into one chunk per matching module. The
+ * `<language>.js` module is a merge index over `src/locales/<language>/*.js`;
+ * those per-namespace imports are static, so splitting the messages further
+ * still yields exactly one chunk per language.
  */
 export function loadMessages(language: string): Promise<Messages> {
   // Vite needs a statically analysable pattern here; it emits one chunk per

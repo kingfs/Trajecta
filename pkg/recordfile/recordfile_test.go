@@ -380,3 +380,111 @@ func TestReadPreludeFileMarksUnusablePreludes(t *testing.T) {
 		})
 	}
 }
+
+// TestMarshalAndParsePreludeV3RoundTripsPhaseTimingsAndTransform pins the
+// additive evidence objects: the latency breakdown and the transform ledger
+// must survive the prelude round trip byte for byte, and their field names are
+// the frontend contract.
+func TestMarshalAndParsePreludeV3RoundTripsPhaseTimingsAndTransform(t *testing.T) {
+	queue, route, upstream, firstByte, stream := int64(3), int64(1), int64(208), int64(212), int64(1480)
+	header := RecordHeader{
+		Version: "LLM_PROXY_V3",
+		Meta: MetaData{
+			RequestID: "req-evidence",
+			Time:      time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC),
+			Model:     "gpt-5-2026-01-01",
+			URL:       "/v1/messages",
+			Method:    "POST",
+			PhaseTimings: &PhaseTimings{
+				QueueMs:     &queue,
+				RouteMs:     &route,
+				UpstreamMs:  &upstream,
+				FirstByteMs: &firstByte,
+				StreamMs:    &stream,
+			},
+			Transform: &TransformLedger{
+				Alias:                 &TransformAlias{From: "gpt-5", To: "gpt-5-2026-01-01"},
+				Protocol:              &TransformProtocol{From: "/v1/messages", To: "chat_completions"},
+				Mask:                  &TransformMask{Count: 2, Rules: []string{"openai.project_key", "dsn.password"}},
+				StreamOptionsInjected: true,
+				ClientBytes:           1024,
+				WireBytes:             1089,
+				WireSHA256:            "deadbeef",
+			},
+		},
+	}
+
+	prelude, err := MarshalPrelude(header, BuildEvents(header))
+	require.NoError(t, err)
+
+	parsed, err := ParsePrelude(prelude)
+	require.NoError(t, err)
+	require.NotNil(t, parsed.Header.Meta.PhaseTimings)
+	assert.Equal(t, int64(3), *parsed.Header.Meta.PhaseTimings.QueueMs)
+	assert.Equal(t, int64(1), *parsed.Header.Meta.PhaseTimings.RouteMs)
+	assert.Equal(t, int64(208), *parsed.Header.Meta.PhaseTimings.UpstreamMs)
+	assert.Equal(t, int64(212), *parsed.Header.Meta.PhaseTimings.FirstByteMs)
+	assert.Equal(t, int64(1480), *parsed.Header.Meta.PhaseTimings.StreamMs)
+	require.NotNil(t, parsed.Header.Meta.Transform)
+	assert.Equal(t, "gpt-5", parsed.Header.Meta.Transform.Alias.From)
+	assert.Equal(t, "gpt-5-2026-01-01", parsed.Header.Meta.Transform.Alias.To)
+	assert.Equal(t, "/v1/messages", parsed.Header.Meta.Transform.Protocol.From)
+	assert.Equal(t, "chat_completions", parsed.Header.Meta.Transform.Protocol.To)
+	assert.Equal(t, 2, parsed.Header.Meta.Transform.Mask.Count)
+	assert.Equal(t, []string{"openai.project_key", "dsn.password"}, parsed.Header.Meta.Transform.Mask.Rules)
+	assert.True(t, parsed.Header.Meta.Transform.StreamOptionsInjected)
+	assert.Equal(t, 1024, parsed.Header.Meta.Transform.ClientBytes)
+	assert.Equal(t, 1089, parsed.Header.Meta.Transform.WireBytes)
+	assert.Equal(t, "deadbeef", parsed.Header.Meta.Transform.WireSHA256)
+
+	// The field names are the frontend contract.
+	metaLine := strings.SplitN(string(prelude), "\n", 3)[1]
+	for _, field := range []string{
+		`"phase_timings"`, `"queue_ms"`, `"route_ms"`, `"upstream_ms"`,
+		`"first_byte_ms"`, `"stream_ms"`, `"transform"`, `"alias"`, `"from"`,
+		`"to"`, `"protocol"`, `"mask"`, `"count"`, `"rules"`,
+		`"stream_options_injected"`, `"client_bytes"`, `"wire_bytes"`, `"wire_sha256"`,
+	} {
+		assert.Contains(t, metaLine, field)
+	}
+}
+
+// TestParsePreludeV3WithoutEvidenceObjectsKeepsOldCassettesReadable pins the
+// compatibility rule: a cassette recorded before the evidence objects existed
+// parses unchanged, and the fields are nil rather than zero-filled.
+func TestParsePreludeV3WithoutEvidenceObjectsKeepsOldCassettesReadable(t *testing.T) {
+	content := []byte(FileMagic + "\n" +
+		metaPrefix + `{"version":"LLM_PROXY_V3","meta":{"request_id":"old","time":"2026-01-01T00:00:00Z","model":"gpt-5","url":"/v1/chat/completions","method":"POST","status_code":200,"duration_ms":100,"ttft_ms":10},"layout":{"req_header_len":1,"req_body_len":2,"res_header_len":3,"res_body_len":4,"is_stream":false},"usage":{}}` + "\n\n")
+
+	parsed, err := ParsePrelude(content)
+	require.NoError(t, err)
+	assert.Nil(t, parsed.Header.Meta.PhaseTimings)
+	assert.Nil(t, parsed.Header.Meta.Transform)
+	assert.Equal(t, int64(100), parsed.Header.Meta.DurationMs)
+	assert.Equal(t, int64(10), parsed.Header.Meta.TTFTMs)
+}
+
+// TestPhaseTimingsOmitUnmeasuredPhases pins that a zero value is not reported
+// as a measured 0 ms: only the phases the proxy actually measured appear.
+func TestPhaseTimingsOmitUnmeasuredPhases(t *testing.T) {
+	firstByte := int64(0)
+	header := RecordHeader{
+		Version: "LLM_PROXY_V3",
+		Meta: MetaData{
+			RequestID:    "req-partial",
+			Time:         time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC),
+			Model:        "gpt-5",
+			URL:          "/v1/chat/completions",
+			Method:       "POST",
+			PhaseTimings: &PhaseTimings{FirstByteMs: &firstByte},
+		},
+	}
+	prelude, err := MarshalPrelude(header, nil)
+	require.NoError(t, err)
+	metaLine := strings.SplitN(string(prelude), "\n", 3)[1]
+	assert.Contains(t, metaLine, `"first_byte_ms":0`)
+	assert.NotContains(t, metaLine, "queue_ms")
+	assert.NotContains(t, metaLine, "route_ms")
+	assert.NotContains(t, metaLine, "upstream_ms")
+	assert.NotContains(t, metaLine, "stream_ms")
+}

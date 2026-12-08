@@ -4,6 +4,7 @@ import { Button } from "./ui/button";
 import { NavLink } from "react-router-dom";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { FormField } from "./ui/form-field";
 import { SegmentedControl, SegmentedControlItem } from "./ui/segmented-control";
 import { Separator } from "./ui/separator";
 import {
@@ -12,7 +13,6 @@ import {
   Monitor,
   Moon,
   Radio,
-  Search,
   WifiOff,
   Sun,
   X,
@@ -29,16 +29,51 @@ import { useWriteMutation } from "../lib/mutations";
 import { applyTheme, currentTheme, THEME_KEY, themeOptions } from "../lib/theme";
 import { cn } from "../lib/utils";
 
-const PALETTE_SHORTCUT = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
-
-/**
+/*
  * The rail.
  *
  * The destinations themselves are declared in lib/nav.js, because the page
  * header names the group a page belongs to and that label has to come from the
  * same list this renders.
+ *
+ * The rail is a grid column, not a fixed overlay: it is `w-[248px]` at desktop
+ * width, steps down to the 72px icon rail under 1180px and to 64px under 720px,
+ * and the page column takes whatever is left. The 72px step leaves 56px of
+ * content between its 8px gutters, which is what the destination boxes are
+ * measured against; that is why the horizontal padding is part of the rail's
+ * own markup rather than a rule in a stylesheet.
+ *
+ * When the rail is icon-only the destination labels are `sr-only` rather than
+ * `display: none`: the link still has a name for a screen reader and for the
+ * browser's own tooltip, which is the difference between a clipped label and a
+ * destination that announces as "link".
  */
-export function PrimaryNav({ user, onLogout, collapsed = false, onToggleCollapsed, onOpenPalette }) {
+const RAIL_WIDTH = "max-[1180px]:w-[72px] max-[720px]:w-[64px]";
+
+// The box of one destination. The icon is sized and tinted here because a
+// `NavIcon` renders an svg with no class of its own.
+const NAV_ITEM =
+  "group relative flex min-h-[34px] items-center gap-3 rounded-md px-2 text-base font-medium text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+const NAV_ITEM_ACTIVE = "bg-brand-soft text-brand ring-1 ring-brand-border ring-inset";
+// Icon-only: the label leaves the flow and the box centres its glyph.
+const NAV_ITEM_ICON_ONLY = "min-h-10 justify-center px-0";
+const NAV_ITEM_NARROW = "max-[1180px]:min-h-10 max-[1180px]:justify-center max-[1180px]:px-0";
+
+const NAV_LABEL = "min-w-0 truncate";
+const NAV_LABEL_ICON_ONLY = "sr-only";
+const NAV_LABEL_NARROW = "max-[1180px]:sr-only";
+
+const NAV_SECTION_LABEL =
+  "px-2 pt-1 pb-2 text-label font-semibold tracking-[0.08em] text-faint uppercase";
+const NAV_SECTION_LABEL_ICON_ONLY = "sr-only";
+const NAV_SECTION_LABEL_NARROW = "max-[1180px]:sr-only";
+
+const NAV_BADGE = "ml-auto min-w-[18px] rounded-pill bg-danger-solid px-[5px] text-center text-label leading-4 font-semibold text-[var(--on-danger)]";
+const NAV_BADGE_ICON_ONLY = "absolute top-0.5 right-0.5 ml-0 px-[3px] text-[9px] leading-[13px]";
+const NAV_BADGE_NARROW =
+  "max-[1180px]:absolute max-[1180px]:top-0.5 max-[1180px]:right-0.5 max-[1180px]:ml-0 max-[1180px]:px-[3px] max-[1180px]:text-[9px] max-[1180px]:leading-[13px]";
+
+export function PrimaryNav({ user, onLogout, collapsed = false, onToggleCollapsed }) {
   const { t } = useI18n();
   const [accountOpen, setAccountOpen] = useState(false);
   // The account button, as the place focus returns to after a form opened from
@@ -61,59 +96,98 @@ export function PrimaryNav({ user, onLogout, collapsed = false, onToggleCollapse
   // chrome every page renders, which is where the other tools of this kind put
   // it, and because it makes the About page one click from anywhere.
   const { data: about } = useJSON(apiPaths.about);
+
+  const iconOnly = collapsed;
+
   return (
-    <nav className="primary-nav" aria-label={t("nav.primary")}>
-      <div className="nav-brand">
-        <div className="nav-brand-copy">
-          <span className="nav-brand-mark" aria-hidden="true">T</span>
-          <strong>Trajecta</strong>
+    <nav
+      className={cn(
+        "sticky top-0 z-30 row-span-2 flex h-dvh flex-col gap-2 overflow-hidden border-r border-border-subtle bg-[var(--rail-bg)] px-2 py-3",
+        iconOnly ? "w-[72px]" : "w-[248px]",
+        RAIL_WIDTH,
+      )}
+      aria-label={t("nav.primary")}
+    >
+      <div
+        className={cn(
+          "mb-2 flex items-center justify-between gap-2 border-b border-border-subtle px-2 pt-1 pb-3",
+          iconOnly ? "justify-center px-0" : "max-[1180px]:justify-center max-[1180px]:px-0",
+        )}
+      >
+        <div className={cn("flex min-w-0 items-center gap-2", iconOnly ? "hidden" : "max-[1180px]:hidden")}>
+          <span
+            className="grid size-7 flex-none place-items-center rounded-[9px] bg-brand-solid font-sans text-xs font-semibold tracking-[0.02em] text-primary-foreground"
+            aria-hidden="true"
+          >
+            T
+          </span>
+          <strong className="truncate font-sans text-md font-semibold tracking-[-0.01em] text-foreground">Trajecta</strong>
         </div>
         <button
-          className="sidebar-toggle"
+          className={cn(
+            "grid size-[26px] flex-none cursor-pointer place-items-center rounded-sm border border-transparent bg-transparent p-0 text-faint transition-colors hover:bg-accent hover:text-foreground",
+            iconOnly
+              ? "size-[30px] border-border-subtle bg-secondary hover:border-brand-border hover:bg-brand-soft hover:text-brand"
+              : "max-[1180px]:hidden",
+          )}
           type="button"
           onClick={onToggleCollapsed}
           aria-label={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+          aria-expanded={!collapsed}
           title={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
         >
           <NavIcon name={collapsed ? "sidebar" : "sidebar-collapse"} />
         </button>
       </div>
 
-      {/* The quick-jump control sits above the destinations rather than in the
-          page header: it is rail chrome, it has to survive every route, and the
-          header is already the one place a page spends on its own controls. */}
-      <button
-        className="nav-search"
-        type="button"
-        onClick={onOpenPalette}
-        aria-label={t("palette.open")}
-        title={t("palette.open")}
-      >
-        <Search size={15} aria-hidden="true" />
-        <span className="nav-search-label">{t("palette.title")}</span>
-        <kbd className="nav-search-kbd">{PALETTE_SHORTCUT}</kbd>
-      </button>
-
-      <div className="nav-scroll">
+      <div className="flex min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-2">
         {navGroups(user).map((group) => (
-          <div className="nav-section" key={group.id}>
-            <div className="nav-section-label">{t(group.labelKey)}</div>
+          <div className="flex flex-col gap-0.5" key={group.id}>
+            <div
+              className={cn(
+                NAV_SECTION_LABEL,
+                iconOnly && NAV_SECTION_LABEL_ICON_ONLY,
+                iconOnly ? "" : NAV_SECTION_LABEL_NARROW,
+              )}
+            >
+              {t(group.labelKey)}
+            </div>
             {group.items.map((item) => {
               const label = t(item.labelKey);
               return (
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  // The rail is icons only below 1000px, where the label is in the
-                  // accessibility tree but clipped out of sight (see styles/layout.css).
+                  // The rail is icons only below 1180px, where the label is in the
+                  // accessibility tree but clipped out of sight. `title` keeps it
+                  // one gesture away on the desktop icon rail.
                   title={label}
-                  className={({ isActive }) => (isActive || isLegacyActive(item.to) ? "nav-item nav-item-active" : "nav-item")}
+                  className={({ isActive }) =>
+                    cn(NAV_ITEM, NAV_ITEM_NARROW, iconOnly && NAV_ITEM_ICON_ONLY, (isActive || isLegacyActive(item.to)) && NAV_ITEM_ACTIVE)
+                  }
                 >
-                  <NavIcon name={item.icon} />
-                  <span className="nav-item-label">{label}</span>
-                  {item.badge === "events" && Number(eventSummary?.unread || 0) > 0 ? (
-                    <span className="nav-item-badge">{formatBadgeCount(eventSummary.unread)}</span>
-                  ) : null}
+                  {({ isActive }) => {
+                    const active = isActive || isLegacyActive(item.to);
+                    return (
+                      <>
+                        {/* The glyph's colour follows the row: tertiary at rest,
+                            foreground on hover, brand when the entry is the one
+                            being read. It is set on the svg because a variant on
+                            the parent would have to fight the row's own colour. */}
+                        <NavIcon
+                          name={item.icon}
+                          size={16}
+                          className={cn("flex-none transition-colors", active ? "text-brand" : "text-faint group-hover:text-muted-foreground")}
+                        />
+                        <span className={cn(NAV_LABEL, iconOnly && NAV_LABEL_ICON_ONLY, iconOnly ? "" : NAV_LABEL_NARROW)}>{label}</span>
+                        {item.badge === "events" && Number(eventSummary?.unread || 0) > 0 ? (
+                          <span className={cn(NAV_BADGE, iconOnly && NAV_BADGE_ICON_ONLY, iconOnly ? "" : NAV_BADGE_NARROW)}>
+                            {formatBadgeCount(eventSummary.unread)}
+                          </span>
+                        ) : null}
+                      </>
+                    );
+                  }}
                 </NavLink>
               );
             })}
@@ -127,23 +201,28 @@ export function PrimaryNav({ user, onLogout, collapsed = false, onToggleCollapse
           width, and it hands focus back to the button on close, which only
           works when the two share a root. */}
       <Popover open={accountOpen} onOpenChange={setAccountOpen}>
-        <div className="nav-account">
+        <div className="relative border-t border-border-subtle pt-2">
           {/* One row, not two: the build, the socket state and the repository
               link are three glyphs of the same kind and each is one line tall,
               so stacking them spent a whole extra row of the rail on an icon. */}
-          <NavFooter about={about} status={realtime} />
+          <NavFooter about={about} status={realtime} iconOnly={iconOnly} />
           <PopoverTrigger asChild>
             <button
               ref={accountButtonRef}
-              className="account-trigger"
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-2 rounded-md border border-transparent bg-transparent p-2 text-left transition-colors hover:bg-accent",
+                iconOnly ? "justify-center p-0" : "max-[1180px]:justify-center max-[1180px]:p-0",
+              )}
               type="button"
               aria-label={t("account.openAccount")}
               title={collapsed ? displayName(user) : undefined}
             >
-              <span className="account-avatar">{initials(user)}</span>
-              <span className="account-copy">
-                <strong>{displayName(user)}</strong>
-                <small>{user?.role || t("account.roleFallback")}</small>
+              <span className="grid size-[26px] flex-none place-items-center rounded-pill bg-[var(--surface-3)] text-label font-semibold text-muted-foreground">
+                {initials(user)}
+              </span>
+              <span className={cn("flex min-w-0 flex-col leading-tight", iconOnly ? "hidden" : "max-[1180px]:hidden")}>
+                <strong className="truncate text-sm font-medium text-foreground">{displayName(user)}</strong>
+                <small className="truncate text-label text-faint">{user?.role || t("account.roleFallback")}</small>
               </span>
             </button>
           </PopoverTrigger>
@@ -181,25 +260,33 @@ export function PrimaryNav({ user, onLogout, collapsed = false, onToggleCollapse
  * console, and each is one glyph wide, so a second row bought nothing but spent
  * height the rail could give the destinations.
  */
-function NavFooter({ about, status }) {
+function NavFooter({ about, status, iconOnly = false }) {
   const { t } = useI18n();
   const version = String(about?.version || "").trim();
+  const narrow = iconOnly ? "justify-center gap-0 px-0" : "max-[1180px]:justify-center max-[1180px]:gap-0 max-[1180px]:px-0";
+  const glyph = iconOnly ? "w-[18px] justify-center px-0" : "max-[1180px]:w-[18px] max-[1180px]:justify-center max-[1180px]:px-0";
   return (
-    <div className="nav-footer">
+    <div className={cn("flex items-center justify-between gap-1 px-2 pb-1", narrow)}>
       <NavLink
         to="/about"
-        className="nav-version"
+        className={cn(
+          "flex min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-[3px] text-label text-faint transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          glyph,
+        )}
         title={version ? `${t("about.title")} · ${version}` : t("about.title")}
         aria-label={t("about.openAbout")}
       >
-        <Info size={14} aria-hidden="true" />
-        <span className="nav-version-label">{version || t("about.versionUnknown")}</span>
+        <Info size={14} aria-hidden="true" className="flex-none" />
+        <span className={cn("truncate", iconOnly ? "hidden" : "max-[1180px]:hidden")}>{version || t("about.versionUnknown")}</span>
       </NavLink>
-      <div className="nav-footer-meta">
-        <RealtimeIndicator status={status} />
+      <div className={cn("flex flex-none items-center gap-0.5", iconOnly && "gap-0")}>
+        <RealtimeIndicator status={status} iconOnly={iconOnly} />
         {about?.repository ? (
           <a
-            className="nav-github"
+            className={cn(
+              "grid size-[26px] flex-none place-items-center rounded-sm text-faint transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+              glyph,
+            )}
             href={about.repository}
             target="_blank"
             rel="noreferrer"
@@ -241,22 +328,23 @@ function NavFooter({ about, status }) {
 // The three states as one glyph each, plus the sentence the tooltip and the
 // accessible name both use.
 const REALTIME_GLYPHS = {
-  [RealtimeStatus.CONNECTED]: { Icon: Radio, key: "realtime.connected" },
-  [RealtimeStatus.CONNECTING]: { Icon: LoaderCircle, key: "realtime.connecting" },
-  [RealtimeStatus.RETRYING]: { Icon: WifiOff, key: "realtime.retrying" },
+  [RealtimeStatus.CONNECTED]: { Icon: Radio, key: "realtime.connected", tone: "text-success" },
+  [RealtimeStatus.CONNECTING]: { Icon: LoaderCircle, key: "realtime.connecting", tone: "text-faint" },
+  [RealtimeStatus.RETRYING]: { Icon: WifiOff, key: "realtime.retrying", tone: "text-warning" },
 };
 
 // A status, not a control: the glyph is the state, the tooltip is the sentence,
 // and `aria-live` announces a reconnect to a reader who is not looking at it.
 // Rail space is the scarce thing here, so the indicator is one icon wide at
 // every width and the word lives in the tooltip rather than beside it.
-function RealtimeIndicator({ status }) {
+function RealtimeIndicator({ status, iconOnly = false }) {
   const { t } = useI18n();
-  const { Icon, key } = REALTIME_GLYPHS[status] || REALTIME_GLYPHS[RealtimeStatus.CONNECTING];
+  const { Icon, key, tone } = REALTIME_GLYPHS[status] || REALTIME_GLYPHS[RealtimeStatus.CONNECTING];
   const label = t(key);
+  const glyph = iconOnly ? "w-[18px] justify-center px-0" : "max-[1180px]:w-[18px] max-[1180px]:justify-center max-[1180px]:px-0";
   return (
     <span
-      className="realtime-indicator"
+      className={cn("grid size-[26px] flex-none cursor-default place-items-center rounded-sm", tone, glyph)}
       role="status"
       aria-live="polite"
       data-status={status}
@@ -273,12 +361,17 @@ function RealtimeIndicator({ status }) {
 const PANEL_ACTION =
   "flex w-full cursor-pointer appearance-none items-center gap-3 rounded-md border-0 bg-transparent px-2 py-2 font-sans text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
+// The label above a small choice inside the panel.
+const PANEL_LABEL = "px-2 pt-1 pb-1 font-sans text-label font-medium text-faint";
+
 export function AccountPanel({ user, onLogout, onPassword }) {
   const { t } = useI18n();
   return (
     <PopoverContent side="top" align="start" sideOffset={10} aria-label={t("account.openAccount")} className="w-[272px]">
       <div className="flex min-w-0 items-center gap-3 px-2 py-1.5">
-        <span className="account-avatar size-[34px] text-sm">{initials(user)}</span>
+        <span className="grid size-[34px] flex-none place-items-center rounded-pill bg-[var(--surface-3)] text-sm font-semibold text-muted-foreground">
+          {initials(user)}
+        </span>
         <div className="min-w-0 flex-1">
           <strong className="block truncate font-sans text-sm font-medium text-foreground">{displayName(user)}</strong>
           <span className="block truncate text-label text-faint">
@@ -287,10 +380,10 @@ export function AccountPanel({ user, onLogout, onPassword }) {
         </div>
       </div>
       <Separator className="my-1.5" />
-      <p className="px-2 pt-1 pb-1 font-sans text-label font-medium text-faint">{t("preferences.theme")}</p>
+      <p className={PANEL_LABEL}>{t("preferences.theme")}</p>
       <ThemePicker />
       <Separator className="my-1.5" />
-      <p className="px-2 pt-1 pb-1 font-sans text-label font-medium text-faint">{t("preferences.language")}</p>
+      <p className={PANEL_LABEL}>{t("preferences.language")}</p>
       <LanguagePicker />
       <Separator className="my-1.5" />
       <button className={PANEL_ACTION} type="button" onClick={onPassword}>
@@ -375,6 +468,8 @@ function LanguagePicker() {
   );
 }
 
+const DIALOG_EYEBROW = "m-0 mb-1 font-sans text-label font-semibold tracking-[0.08em] text-faint uppercase";
+
 function PasswordDialog({ onClose, returnFocusTo }) {
   const { t } = useI18n();
   const [currentPassword, setCurrentPassword] = useState("");
@@ -413,7 +508,7 @@ function PasswordDialog({ onClose, returnFocusTo }) {
         <form onSubmit={submit}>
           <DialogHeader>
             <div>
-              <p className="eyebrow">{t("password.eyebrow")}</p>
+              <p className={DIALOG_EYEBROW}>{t("password.eyebrow")}</p>
               <DialogTitle id="password-title">{t("password.title")}</DialogTitle>
             </div>
             <DialogClose asChild>
@@ -422,14 +517,12 @@ function PasswordDialog({ onClose, returnFocusTo }) {
               </Button>
             </DialogClose>
           </DialogHeader>
-          <label className="nav-field">
-            {t("password.current")}
+          <FormField label={t("password.current")} className="mb-3">
             <Input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
-          </label>
-          <label className="nav-field">
-            {t("password.next")}
+          </FormField>
+          <FormField label={t("password.next")} className="mb-3">
             <Input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
-          </label>
+          </FormField>
           <DialogFooter>
             <Button variant="ghost" type="button" onClick={onClose}>
               {t("password.cancel")}

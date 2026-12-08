@@ -5,10 +5,23 @@ import { Topbar } from "./Topbar";
 import { PageLoadingMask } from "./common/LoadingOverlay";
 import { CommandPalette } from "./CommandPalette";
 import { useI18n } from "../lib/i18n";
-import { cn } from "../lib/utils";
 
 const SIDEBAR_COLLAPSED_KEY = "trajecta.monitor.sidebar.collapsed";
 
+/*
+ * The application frame: one row for the 56px topbar and one for the page, with
+ * the rail in a column that sizes itself from the rail's own width.
+ *
+ * `auto` rather than a fixed track is what makes the rail's three widths
+ * (248 / 72 / 64) a property of the rail instead of a number the shell and the
+ * rail both have to know: the column follows the element, so the two cannot
+ * disagree at a breakpoint.
+ *
+ * The rail is the only navigation landmark; the topbar is the banner and its
+ * breadcrumb is a labelled navigation region of its own. The rail is rendered
+ * directly, without an `<aside>` wrapper, so it stays one landmark rather than a
+ * navigation landmark inside a complementary one.
+ */
 export function AppShell({ children, user, onLogout }) {
   const { t } = useI18n();
   const location = useLocation();
@@ -58,6 +71,9 @@ export function AppShell({ children, user, onLogout }) {
   // text wraps. The content column is what gets observed, not the header, so a
   // page that renders its chrome after its first response is measured too.
   //
+  // The topbar is part of the reservation: it is sticky as well, so a focused
+  // control must clear both bars, and the page header parks directly under it.
+  //
   // A page may pin more than its header: the trace detail page pins its tab strip
   // under the title block, because landing on the newest turn of a long
   // conversation scrolls the tabs out of reach. Every element marked
@@ -74,8 +90,12 @@ export function AppShell({ children, user, onLogout }) {
     let pinned = [];
     const apply = () => {
       frame = 0;
-      const head = main.querySelector(".page-header, .topbar");
-      let offset = head ? Math.ceil(head.getBoundingClientRect().height) : 0;
+      const bar = document.querySelector("[data-app-topbar]");
+      let offset = bar ? Math.ceil(bar.getBoundingClientRect().height) : 0;
+      const head = main.querySelector("[data-page-header], .topbar");
+      if (head) {
+        offset += Math.ceil(head.getBoundingClientRect().height);
+      }
       const extras = Array.from(main.querySelectorAll("[data-sticky-chrome]"));
       for (const element of extras) {
         element.style.setProperty("--sticky-offset", `${offset}px`);
@@ -106,28 +126,20 @@ export function AppShell({ children, user, onLogout }) {
   }, [location.pathname]);
 
   return (
-    <div
-      className={cn(
-        "app-shell grid-rows-[auto_minmax(0,1fr)]",
-        collapsed ? "app-shell-collapsed" : "",
-      )}
-    >
+    <div className="grid min-h-screen grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] bg-background">
       {/* First in the document on purpose: nine destinations and an account menu
           sit above the content on every page. */}
       <a className="skip-link" href="#main-content">
         {t("nav.skipToContent")}
       </a>
-      <aside className="app-sidebar row-span-2">
-        <PrimaryNav
-          user={user}
-          onLogout={onLogout}
-          collapsed={collapsed}
-          onToggleCollapsed={() => setCollapsed((value) => !value)}
-          onOpenPalette={() => setPaletteOpen(true)}
-        />
-      </aside>
-      <Topbar />
-      <main className="app-main col-start-2 row-start-2" id="main-content" ref={mainRef} tabIndex={-1}>
+      <PrimaryNav
+        user={user}
+        onLogout={onLogout}
+        collapsed={collapsed}
+        onToggleCollapsed={() => setCollapsed((value) => !value)}
+      />
+      <Topbar onOpenPalette={() => setPaletteOpen(true)} />
+      <main className="relative col-start-2 row-start-2 min-w-0 outline-none" id="main-content" ref={mainRef} tabIndex={-1}>
         {children}
         <PageLoadingMask />
       </main>

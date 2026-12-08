@@ -15,12 +15,35 @@ import {
 import { formatCount, formatTimelineBucketLabel } from "../../lib/monitor";
 import { useI18n } from "../../lib/i18n";
 
-// Series palette. It has to stay legible on both themes, so the hues are the
-// desaturated cousins of the semantic colours rather than the raw tokens. The
-// signal copper leads so a one-series chart belongs to the same console as the
-// buttons and the active rail entry; the rest are chosen for separation, not
-// for matching a state - a chart series is a category, not a status.
-const COLORS = ["#d9653b", "#5b8cff", "#3ecf8e", "#a78bfa", "#e3a008", "#22a7c4", "#f2555a", "#8f9b93"];
+// The series palette is the design token set rather than a list of hexes. A
+// chart series is a category, so it must not borrow the hues that mean success,
+// warning or failure: those carry a verdict, and a category has none. Four
+// tokens cover every chart in the console; a fifth series reuses the cycle at a
+// lighter opacity instead of inventing a hue, which keeps the palette bounded.
+const SERIES_TOKENS = ["var(--data-1)", "var(--data-2)", "var(--data-3)", "var(--data-4)"];
+const SERIES_DIM = 0.55;
+
+function seriesPaint(index) {
+  return {
+    stroke: SERIES_TOKENS[index % SERIES_TOKENS.length],
+    strokeOpacity: index < SERIES_TOKENS.length ? 1 : SERIES_DIM,
+  };
+}
+
+// The legend has to sit under the plot rather than be absolutely positioned over
+// it, or a three-series chart draws its labels on top of the lines. Recharts
+// hands the wrapper an inline style, so this is where that has to be said now
+// that no stylesheet owns the chart box.
+const LEGEND_STYLE = { position: "static", marginTop: 8, color: "var(--text-secondary)", fontSize: 12 };
+
+const EMPTY_BOX = "grid min-h-[120px] place-items-center text-sm text-faint";
+const TOOLTIP_BOX = "flex flex-col gap-1 rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground";
+const TOOLTIP_TITLE = "text-xs font-semibold text-foreground";
+const TOOLTIP_SERIES = "flex items-center";
+const TOOLTIP_SWATCH = "mr-1.5 inline-block size-2 rounded-[2px]";
+const CHART_PANEL = "min-w-0 rounded-lg border border-border-subtle bg-card p-4";
+const CHART_GRID = "grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]";
+const PANEL_TITLE = "mb-3 text-label font-semibold tracking-[0.08em] text-faint uppercase";
 
 export function MultiLineChart({
   items = [],
@@ -37,24 +60,24 @@ export function MultiLineChart({
   const { t } = useI18n();
   const data = buildChartData(items, series, metric, labelFormatter);
   if (!data.length || !series.length) {
-    return <div className="chart-empty">{t("common.noTrend")}</div>;
+    return <div className={EMPTY_BOX}>{t("common.noTrend")}</div>;
   }
   return (
-    <div className="line-chart-card" style={{ height }}>
+    <div className="w-full min-w-0" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 10, right: 18, bottom: 0, left: 0 }}>
           <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="label" tick={{ fill: "var(--text-tertiary)", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
           <YAxis tick={{ fill: "var(--text-tertiary)", fontSize: 11 }} tickLine={false} axisLine={false} tickFormatter={yTickFormatter} width={48} />
           <Tooltip content={<ChartTooltip format={valueFormatter} />} />
-          <Legend wrapperStyle={{ color: "var(--text-secondary)", fontSize: 12, paddingTop: 8 }} />
+          <Legend wrapperStyle={LEGEND_STYLE} />
           {series.map((item, index) => (
             <Line
               key={item.key}
               type="monotone"
               dataKey={item.key}
               name={item.name || item.key}
-              stroke={COLORS[index % COLORS.length]}
+              {...seriesPaint(index)}
               strokeWidth={2}
               dot={false}
               activeDot={{ r: 4 }}
@@ -75,9 +98,9 @@ export function SingleUsageCharts({ items = [], height = 240 }) {
   ];
   const tokenSeries = [{ key: "value", name: "tokens" }];
   return (
-    <div className="usage-chart-grid">
-      <section className="usage-chart-panel">
-        <div className="breakdown-title">{t("common.requests")}</div>
+    <div className={CHART_GRID}>
+      <section className={CHART_PANEL}>
+        <div className={PANEL_TITLE}>{t("common.requests")}</div>
         <MultiLineChart
           items={items.map((item) => ({
             time: item.time,
@@ -91,8 +114,8 @@ export function SingleUsageCharts({ items = [], height = 240 }) {
           height={height}
         />
       </section>
-      <section className="usage-chart-panel">
-        <div className="breakdown-title">{t("common.tokens")}</div>
+      <section className={CHART_PANEL}>
+        <div className={PANEL_TITLE}>{t("common.tokens")}</div>
         <MultiLineChart items={items.map((item) => ({ time: item.time, value: item.total_tokens }))} series={tokenSeries} metric="value" height={height} />
       </section>
     </div>
@@ -112,10 +135,10 @@ export function UsageDonut({
   formatValue = formatCount,
 }) {
   if (!slices.length) {
-    return <div className="chart-empty">{centerDetail}</div>;
+    return <div className={EMPTY_BOX}>{centerDetail}</div>;
   }
   return (
-    <div className="usage-donut" style={{ height }}>
+    <div className="relative w-full" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <PieChart>
           <Pie data={slices} dataKey="value" nameKey="label" innerRadius="64%" outerRadius="90%" stroke="none" isAnimationActive={false}>
@@ -126,9 +149,9 @@ export function UsageDonut({
           <Tooltip content={<DonutTooltip formatValue={formatValue} detail={centerDetail} />} />
         </PieChart>
       </ResponsiveContainer>
-      <div className="usage-donut-center">
-        <strong>{centerValue}</strong>
-        <span>{centerDetail}</span>
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5">
+        <strong className="text-xl leading-none font-semibold text-foreground">{centerValue}</strong>
+        <span className="text-label text-faint">{centerDetail}</span>
       </div>
     </div>
   );
@@ -140,8 +163,8 @@ function DonutTooltip({ active, payload, formatValue, detail }) {
   }
   const slice = payload[0];
   return (
-    <div className="chart-tooltip">
-      <strong>{slice.name}</strong>
+    <div className={TOOLTIP_BOX}>
+      <strong className={TOOLTIP_TITLE}>{slice.name}</strong>
       <span>{formatValue(Number(slice.value) || 0)}</span>
       {detail ? <span>{detail}</span> : null}
     </div>
@@ -170,11 +193,11 @@ function ChartTooltip({ active, payload, label, format = formatCount }) {
     return null;
   }
   return (
-    <div className="chart-tooltip">
-      <strong>{label}</strong>
+    <div className={TOOLTIP_BOX}>
+      <strong className={TOOLTIP_TITLE}>{label}</strong>
       {payload.map((item) => (
-        <span key={item.dataKey}>
-          <i style={{ background: item.color }} />
+        <span key={item.dataKey} className={TOOLTIP_SERIES}>
+          <i className={TOOLTIP_SWATCH} style={{ background: item.color }} />
           {item.name}: {format(item.value)}
         </span>
       ))}

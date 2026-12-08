@@ -114,16 +114,30 @@ type PlanCandidate struct {
 	UpstreamEndpoint UpstreamEndpoint `json:"upstream_endpoint,omitempty"`
 	UpstreamModel    string           `json:"upstream_model,omitempty"`
 	Selectable       bool             `json:"selectable"`
-	Reason           string           `json:"reason,omitempty"`
-	Rank             int              `json:"rank"`
+	// Selected marks the candidate the plan actually picked. It is not the same
+	// question as Selectable: every candidate that passed the filters is
+	// selectable, exactly one of them was chosen. Reason cannot carry this
+	// distinction because it reports "selected" for all of them.
+	Selected bool   `json:"selected"`
+	Reason   string `json:"reason,omitempty"`
+	Rank     int    `json:"rank"`
 	// HealthState mirrors the runtime health used to decide Selectable so a caller
 	// can explain why a structurally capable candidate was filtered out.
 	HealthState string     `json:"health_state,omitempty"`
-	CircuitOpen bool       `json:"circuit_open,omitempty"`
-	AvailableAt *time.Time `json:"available_at,omitempty"`
+	CircuitOpen bool       `json:"circuit_open"`
+	AvailableAt *time.Time `json:"available_at"`
 	// ModelHealthState is the per-model breaker that filtered this candidate
 	// when the channel-level HealthState still reads healthy.
 	ModelHealthState string `json:"model_health_state,omitempty"`
+	// FilterReason is the router's own rule that dropped this candidate
+	// ("unsupported_model", "target_probation_full", ...). Reason is the
+	// operator-facing vocabulary; the funnel shows the raw rule, and a selectable
+	// candidate carries an empty one.
+	FilterReason string `json:"filter_reason"`
+	// RoutingScore is the expected cost the selection order compares, on the same
+	// scale as a trace's routing_score (lower is better). Only a candidate that
+	// survived filtering has one; a filtered candidate reports 0.
+	RoutingScore float64 `json:"routing_score"`
 }
 
 type Result struct {

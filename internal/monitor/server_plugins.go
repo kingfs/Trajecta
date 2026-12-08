@@ -89,9 +89,16 @@ type pluginChannelRef struct {
 // what the vendor offers, and only the disable check queries which channels
 // use the plugin.
 type pluginItem struct {
-	ID            string              `json:"id"`
-	Name          string              `json:"name"`
-	NameZh        string              `json:"name_zh,omitempty"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	NameZh string `json:"name_zh,omitempty"`
+	// Icon is the slug the UI renders as a monogram tile; Vendor/VendorZh/VendorEn
+	// are the vendor behind the site, which an operator needs to tell Alibaba's two
+	// regional plugins (or Zhipu's two) apart at a glance.
+	Icon          string              `json:"icon"`
+	Vendor        string              `json:"vendor"`
+	VendorZh      string              `json:"vendor_zh"`
+	VendorEn      string              `json:"vendor_en"`
 	Region        string              `json:"region,omitempty"`
 	Description   string              `json:"description,omitempty"`
 	DescriptionZh string              `json:"description_zh,omitempty"`
@@ -159,6 +166,10 @@ func pluginItemFrom(plugin pkgupstream.Plugin, enabled bool) pluginItem {
 		ID:            plugin.ID,
 		Name:          plugin.Name,
 		NameZh:        plugin.NameZh,
+		Icon:          plugin.Icon,
+		Vendor:        plugin.Vendor,
+		VendorZh:      plugin.VendorZh,
+		VendorEn:      plugin.VendorEn,
 		Region:        plugin.Region,
 		Description:   plugin.Description,
 		DescriptionZh: plugin.DescriptionZh,

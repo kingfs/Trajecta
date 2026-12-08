@@ -24,13 +24,49 @@ import {
   Trash2,
   Zap,
 } from "lucide-react";
+import { Badge } from "../ui/badge";
+import { cn } from "../../lib/utils";
 import { formatDuration, formatRawDuration, formatRawNumber, formatTokenCount } from "../../lib/monitor";
+
+/*
+ * The chip vocabulary, written as utilities so it is the same box everywhere.
+ *
+ * A chip is one line of muted surface with a hairline: an icon plus a number, a
+ * label plus a value, or a single word. Nothing here is allowed to wrap, because
+ * a metric that breaks across two lines stops being scannable as a column.
+ */
+const CHIP =
+  "inline-flex min-w-0 items-center gap-1.5 rounded-pill border border-border-subtle bg-secondary font-sans text-xs leading-none font-medium text-muted-foreground whitespace-nowrap";
+const CHIP_SIZE = "min-h-[26px] px-3";
+
+// The icon tint is what separates an input count from an output count at a
+// glance, so the tone paints the glyph and never the number.
+const ICON_TONE = {
+  accent: "text-brand",
+  green: "text-success",
+  gold: "text-warning",
+  danger: "text-danger",
+  default: "text-faint",
+};
+
+// The tag tones are the semantic tokens: a tag states a fact about a row, and
+// the fact is a verdict or a category, never a raw hue. `gold`/`green`/`blue`
+// are the historical spellings the pages pass; they map onto the kit's tone
+// names so the two vocabularies cannot drift.
+const TAG_TONES = {
+  default: "default",
+  accent: "accent",
+  green: "success",
+  gold: "warning",
+  danger: "danger",
+  blue: "info",
+};
 
 export function InlineTag({ children, tone = "default", title, className = "" }) {
   return (
-    <span className={`inline-tag inline-tag-${tone}${className ? ` ${className}` : ""}`} title={title}>
+    <Badge tone={TAG_TONES[tone] || "default"} title={title} className={cn("min-h-5 px-2 tracking-[0.02em]", className)}>
       {children}
-    </span>
+    </Badge>
   );
 }
 
@@ -45,11 +81,11 @@ export function InlineTag({ children, tone = "default", title, className = "" })
 export function Metric({ icon = "total", label = "", value, raw = "", tone = "default", className = "" }) {
   const tooltip = [label, raw].filter((part) => part !== "" && part !== undefined && part !== null).join(" · ");
   return (
-    <span className={`metric metric-${tone} ${className}`.trim()} title={tooltip}>
-      <span className="metric-icon-wrap">
+    <span className={cn(CHIP, CHIP_SIZE, className)} title={tooltip}>
+      <span className={cn("inline-grid flex-none place-items-center", ICON_TONE[tone])} aria-hidden="true">
         <MetricIcon type={icon} />
       </span>
-      <strong>{value}</strong>
+      <strong className="text-sm text-foreground tabular-nums">{value}</strong>
     </span>
   );
 }
@@ -57,8 +93,16 @@ export function Metric({ icon = "total", label = "", value, raw = "", tone = "de
 export function MiniToken({ metric, value, raw = "", tone = "default", icon = "total" }) {
   const displayValue = typeof value === "number" ? formatTokenCount(value) : value || 0;
   const rawValue = raw || (typeof value === "number" ? formatRawNumber(value) : "");
-  return <Metric icon={icon} label={metric} raw={rawValue} value={displayValue} tone={tone} className="mini-token" />;
+  // A mini token sits inside a table cell rather than in a toolbar, so it gives
+  // up the pill radius and the full-height padding for a tighter rectangle.
+  return <Metric icon={icon} label={metric} raw={rawValue} value={displayValue} tone={tone} className="min-h-6 gap-1.5 rounded-md px-2" />;
 }
+
+// The one token badge that has to stand out: the total, which is the number the
+// reader came for, takes the brand tint. Every other token badge is a plain chip.
+const TOKEN_ACCENTS = {
+  "token-badge-strong": "border-brand-border bg-brand-soft",
+};
 
 export function TokenBadge({ label, value, raw = "", accent = "", icon = "total", format = "count" }) {
   // The caller states what kind of number this is: `count` and `duration` are
@@ -70,18 +114,18 @@ export function TokenBadge({ label, value, raw = "", accent = "", icon = "total"
   const isText = format === "text";
   const displayValue = isText ? value || "-" : isDuration ? formatDuration(value) : formatTokenCount(value);
   const rawValue = raw || (isText ? "" : isDuration ? formatRawDuration(value) : formatRawNumber(value));
-  return <Metric icon={icon} label={label} raw={rawValue} value={displayValue} className={`token-badge ${accent}`} />;
+  return <Metric icon={icon} label={label} raw={rawValue} value={displayValue} className={TOKEN_ACCENTS[accent] || ""} />;
 }
 
 export function LatencyMetric({ label, value, icon = "duration", raw = "", title = "" }) {
-  return <Metric icon={icon} label={label} raw={raw || title} value={value} className="latency-metric" />;
+  return <Metric icon={icon} label={label} raw={raw || title} value={value} className="text-foreground" />;
 }
 
 export function DetailMetaPill({ label, value, mono = false, title = "" }) {
   return (
-    <span className={`detail-meta-pill ${mono ? "mono" : ""}`.trim()} title={title || undefined}>
-      <span className="detail-meta-label">{label}</span>
-      <strong>{value}</strong>
+    <span className={cn(CHIP, CHIP_SIZE, "max-w-full")} title={title || undefined}>
+      <span className="text-label tracking-[0.06em] text-faint uppercase">{label}</span>
+      <strong className={cn("truncate text-sm text-foreground tabular-nums", mono && "font-mono")}>{value}</strong>
     </span>
   );
 }
@@ -128,8 +172,11 @@ function MetricIcon({ type = "total" }) {
   return <Icon size={13} aria-hidden="true" />;
 }
 
+// The icon wrappers below exist so a caller can drop a glyph into a button
+// without repeating the box. `[&_svg]` keeps the drawn size at 18px whatever
+// `size` the caller asks for, which is what the toolbars were measured against.
 function IconFrame({ children }) {
-  return <span className="icon-frame">{children}</span>;
+  return <span className="inline-grid size-[18px] place-items-center [&_svg]:size-[18px]">{children}</span>;
 }
 
 export function PlusIcon({ size = 16 } = {}) {

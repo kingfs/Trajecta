@@ -18,6 +18,19 @@ type Plugin struct {
 	Name string
 	// NameZh is the short Simplified Chinese display name ("" = use Name).
 	NameZh string
+	// Vendor is the stable vendor identity the plugin belongs to. A vendor can
+	// operate several sites (Alibaba's China and international platforms, Zhipu's
+	// BigModel and Z.ai), and every one of them reports the same vendor, so the
+	// marketplace can group the catalog and a monogram tile stays stable across
+	// the sites.
+	Vendor string
+	// VendorEn is the English vendor name.
+	VendorEn string
+	// VendorZh is the Simplified Chinese vendor name ("" = use VendorEn).
+	VendorZh string
+	// Icon is the slug the UI turns into a monogram tile. It is the vendor id by
+	// design: two sites of one vendor must not render different letters.
+	Icon string
 	// Region distinguishes independent sites of one vendor ("cn", "intl", "").
 	Region string
 	// Description is the English description (the preset Notes).
@@ -32,12 +45,62 @@ type Plugin struct {
 	PresetID string
 }
 
+// pluginVendor is the vendor behind one or more presets. The catalog stores the
+// site (vendor + region) in the preset's own name; the company behind it is one
+// level up and deliberately is not a Preset field, because adding one would
+// restructure a catalog the channel and probe paths already compile against.
+type pluginVendor struct {
+	ID     string
+	Name   string
+	NameZh string
+}
+
+// pluginVendors maps a visible preset to its vendor identity. A preset missing
+// from the table falls back to its own id and name, so a catalog addition shows
+// a usable vendor line instead of an empty one; the test asserts every visible
+// plugin has an explicit entry so the fallback never silently degrades the UI.
+var pluginVendors = map[string]pluginVendor{
+	"alibaba":      {ID: "alibaba", Name: "Alibaba Cloud", NameZh: "阿里云"},
+	"alibaba_intl": {ID: "alibaba", Name: "Alibaba Cloud", NameZh: "阿里云"},
+	"anthropic":    {ID: "anthropic", Name: "Anthropic", NameZh: "Anthropic"},
+	"azure":        {ID: "microsoft", Name: "Microsoft", NameZh: "微软"},
+	"cerebras":     {ID: "cerebras", Name: "Cerebras", NameZh: "Cerebras"},
+	"deepseek":     {ID: "deepseek", Name: "DeepSeek", NameZh: "深度求索"},
+	"fireworks":    {ID: "fireworks", Name: "Fireworks AI", NameZh: "Fireworks AI"},
+	"google":       {ID: "google", Name: "Google", NameZh: "谷歌"},
+	"groq":         {ID: "groq", Name: "Groq", NameZh: "Groq"},
+	"minimax":      {ID: "minimax", Name: "MiniMax", NameZh: "MiniMax"},
+	"mistral":      {ID: "mistral", Name: "Mistral AI", NameZh: "Mistral AI"},
+	"moonshot":     {ID: "moonshot", Name: "Moonshot AI", NameZh: "月之暗面"},
+	"ollama":       {ID: "ollama", Name: "Ollama", NameZh: "Ollama"},
+	"openai":       {ID: "openai", Name: "OpenAI", NameZh: "OpenAI"},
+	"openrouter":   {ID: "openrouter", Name: "OpenRouter", NameZh: "OpenRouter"},
+	"together":     {ID: "together", Name: "Together AI", NameZh: "Together AI"},
+	"vertex":       {ID: "google", Name: "Google", NameZh: "谷歌"},
+	"vllm":         {ID: "vllm", Name: "vLLM", NameZh: "vLLM"},
+	"xai":          {ID: "xai", Name: "xAI", NameZh: "xAI"},
+	"zai":          {ID: "zhipu", Name: "Zhipu AI", NameZh: "智谱 AI"},
+	"zhipu":        {ID: "zhipu", Name: "Zhipu AI", NameZh: "智谱 AI"},
+}
+
+func pluginVendorFor(preset Preset) pluginVendor {
+	if vendor, ok := pluginVendors[preset.ID]; ok {
+		return vendor
+	}
+	return pluginVendor{ID: preset.ID, Name: preset.Name, NameZh: preset.NameZh}
+}
+
 // pluginFromPreset projects a visible preset onto its plugin view.
 func pluginFromPreset(preset Preset) Plugin {
+	vendor := pluginVendorFor(preset)
 	return Plugin{
 		ID:            preset.ID,
 		Name:          preset.Name,
 		NameZh:        preset.NameZh,
+		Vendor:        vendor.ID,
+		VendorEn:      vendor.Name,
+		VendorZh:      vendor.NameZh,
+		Icon:          vendor.ID,
 		Region:        preset.Region,
 		Description:   preset.Notes,
 		DescriptionZh: preset.NotesZh,

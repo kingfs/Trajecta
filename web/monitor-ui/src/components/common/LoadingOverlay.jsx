@@ -1,7 +1,9 @@
 import React from "react";
 import { useIsFetching } from "@tanstack/react-query";
+import { LoaderCircle } from "lucide-react";
 import { useDelayedFlag } from "../../hooks/useDelayedFlag";
 import { useI18n } from "../../lib/i18n";
+import { cn } from "../../lib/utils";
 
 // A 30-day list, a cold session trajectory or a database-backed audit table can
 // take seconds, and a window or filter change keeps the previous response on
@@ -19,15 +21,29 @@ import { useI18n } from "../../lib/i18n";
 // content the reader is already using - that is what made a trace detail page
 // flash "loading" as unrelated traffic was recorded. The delay in
 // useDelayedFlag keeps it out of the way of the quick filter changes.
+//
+// The mask is positioned against the content column rather than the viewport,
+// because the rail is the one region a page-level wait must never cover: the
+// rail is still usable while a panel is being read.
 export function PageLoadingMask() {
   const { t } = useI18n();
   const fetching = useIsFetching({ type: "active", predicate: (query) => query.state.data === undefined }) > 0;
   const visible = useDelayedFlag(fetching, 200);
 
   return (
-    <div className={`page-loading-mask${visible ? " page-loading-mask-visible" : ""}`} aria-hidden={visible ? "false" : "true"}>
-      <div className="page-loading-pill" role="status" aria-live="polite">
-        <span className="page-loading-spinner" aria-hidden="true" />
+    <div
+      className={cn(
+        "pointer-events-none absolute inset-0 z-[25] grid place-items-center bg-[color-mix(in_oklab,var(--bg-canvas)_62%,transparent)] p-6 backdrop-blur-[2px] transition-opacity duration-150",
+        visible ? "visible opacity-100" : "invisible opacity-0",
+      )}
+      aria-hidden={visible ? "false" : "true"}
+    >
+      <div
+        className="flex items-center gap-3 rounded-pill border border-border bg-card px-5 py-3 text-sm font-medium text-muted-foreground"
+        role="status"
+        aria-live="polite"
+      >
+        <LoaderCircle size={18} className="flex-none animate-spin text-brand" aria-hidden="true" />
         <span>{t("common.loading")}</span>
       </div>
     </div>

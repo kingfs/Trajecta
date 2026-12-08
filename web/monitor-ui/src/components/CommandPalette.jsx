@@ -10,6 +10,20 @@ import { applyTheme, currentTheme, THEME_KEY } from "../lib/theme";
 import { useJSON } from "../hooks/useJSON";
 import { apiPaths, apiURL } from "../lib/api";
 import { buildTraceLink } from "../lib/monitor";
+import { cn } from "../lib/utils";
+
+/*
+ * The palette's three fixed pieces of chrome, as utilities.
+ *
+ * A row is a 34px line whose selected state follows `aria-selected` rather than
+ * a second class: the attribute is what the listbox pattern is built on, so the
+ * paint cannot drift from what a screen reader is told.
+ */
+const KBD =
+  "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] border border-border-subtle bg-secondary px-1.5 font-mono text-[10px] leading-none text-faint";
+const GROUP_LABEL = "px-2 pt-2 pb-1 text-[10px] font-semibold tracking-[0.1em] text-faint uppercase";
+const COMMAND_ITEM =
+  "flex w-full min-h-[34px] cursor-pointer items-center gap-3 rounded-md border border-transparent bg-transparent px-2 text-left font-sans text-base text-muted-foreground outline-none hover:bg-accent aria-selected:border-brand-border aria-selected:bg-brand-soft aria-selected:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 /*
  * ⌘K / Ctrl K quick navigation.
@@ -178,7 +192,6 @@ export function CommandPalette({ open, onOpenChange, user }) {
         icon: "language",
         run: () => setLanguage(language === "zh-CN" ? "en" : "zh-CN"),
       },
-      ...objectItems,
     ];
   }, [language, objectItems, queryClient, setLanguage, t, user]);
 
@@ -274,17 +287,18 @@ export function CommandPalette({ open, onOpenChange, user }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="command-dialog"
+        className="overflow-hidden"
         aria-label={t("palette.title")}
         style={{ top: "12vh", translate: "-50% 0", width: "min(640px, calc(100vw - 32px))", maxWidth: "none", padding: 0 }}
       >
         <DialogTitle className="sr-only">{t("palette.title")}</DialogTitle>
         <DialogDescription className="sr-only">{t("palette.placeholder")}</DialogDescription>
-        <div className="command-search">
-          <span className="command-search-icon" aria-hidden="true">
+        <div className="flex items-center gap-3 border-b border-border-subtle p-4">
+          <span className="grid place-items-center text-faint" aria-hidden="true">
             <Search size={16} />
           </span>
           <input
+            className="min-w-0 flex-1 border-0 bg-transparent font-sans text-md leading-snug text-foreground outline-none placeholder:text-faint"
             autoFocus
             type="text"
             role="combobox"
@@ -300,48 +314,54 @@ export function CommandPalette({ open, onOpenChange, user }) {
             autoComplete="off"
             spellCheck="false"
           />
-          <kbd className="command-key">esc</kbd>
+          <kbd className={KBD}>esc</kbd>
         </div>
 
-        <div className="command-list" id="command-list" role="listbox" aria-label={t("palette.title")} ref={listRef}>
+        <div
+          className="max-h-[min(420px,56vh)] overflow-y-auto p-2"
+          id="command-list"
+          role="listbox"
+          aria-label={t("palette.title")}
+          ref={listRef}
+        >
           {filtered.length ? (
             filtered.map((item, index) => {
               const heading = item.group !== previousGroup ? item.group : null;
               previousGroup = item.group;
               return (
                 <React.Fragment key={item.id}>
-                  {heading ? <div className="command-group-label">{heading}</div> : null}
+                  {heading ? <div className={GROUP_LABEL}>{heading}</div> : null}
                   <button
                     id={`command-${item.id}`}
                     type="button"
                     role="option"
                     aria-selected={index === activeIndex}
                     data-selected={index === activeIndex ? "true" : "false"}
-                    className="command-item"
+                    className={COMMAND_ITEM}
                     tabIndex={-1}
                     onMouseEnter={() => setActive(index)}
                     onClick={() => choose(item)}
                   >
-                    <span className="command-item-icon" aria-hidden="true">
-                      <NavIcon name={item.icon} size={16} />
+                    <span className="grid flex-none place-items-center" aria-hidden="true">
+                      <NavIcon name={item.icon} size={16} className={index === activeIndex ? "text-brand" : "text-faint"} />
                     </span>
-                    <span className="command-item-label">{item.label}</span>
-                    {item.detail ? <span className="command-item-path">{item.detail}</span> : null}
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {item.detail ? <span className="flex-none font-mono text-[10px] text-faint max-[720px]:hidden">{item.detail}</span> : null}
                   </button>
                 </React.Fragment>
               );
             })
           ) : (
-            <p className="command-empty">{t("palette.empty")}</p>
+            <p className="m-0 px-4 py-8 text-center text-sm text-faint">{t("palette.empty")}</p>
           )}
         </div>
 
-        <div className="command-foot" aria-hidden="true">
-          <kbd className="command-key">↑</kbd>
-          <kbd className="command-key">↓</kbd>
-          <span>{t("palette.move")}</span>
-          <kbd className="command-key">↵</kbd>
-          <span>{t("palette.openHint")}</span>
+        <div className="flex items-center gap-2 border-t border-border-subtle px-4 py-2 text-xs text-faint" aria-hidden="true">
+          <kbd className={KBD}>↑</kbd>
+          <kbd className={KBD}>↓</kbd>
+          <span className="ml-1">{t("palette.move")}</span>
+          <kbd className={cn(KBD, "ml-2")}>↵</kbd>
+          <span className="ml-1">{t("palette.openHint")}</span>
         </div>
       </DialogContent>
     </Dialog>

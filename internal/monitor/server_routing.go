@@ -57,10 +57,15 @@ type routingInspectRequest struct {
 }
 
 type routingInspectResponse struct {
-	Request     routingInspectRequest `json:"request"`
-	Result      *routeplan.Result     `json:"result,omitempty"`
-	Error       string                `json:"error,omitempty"`
-	RefreshedAt time.Time             `json:"refreshed_at"`
+	Request routingInspectRequest `json:"request"`
+	Result  *routeplan.Result     `json:"result,omitempty"`
+	Error   string                `json:"error,omitempty"`
+	// StickyDryRun is always true: Router.Explain never reads or writes the
+	// session+model binding, so this payload cannot report the "sticky HIT" a real
+	// trace with the same request records. Saying it explicitly keeps a reader from
+	// concluding from the silence that no binding exists.
+	StickyDryRun bool      `json:"sticky_dry_run"`
+	RefreshedAt  time.Time `json:"refreshed_at"`
 }
 
 const routingSettingsKey = "routing.settings"
@@ -166,10 +171,11 @@ func routingInspectAPIHandler(st *store.Store, rtr *router.Router) http.HandlerF
 			LocalAvailable: true,
 		})
 		resp := routingInspectResponse{
-			Request:     req,
-			Result:      &explained.Result,
-			Error:       explained.Error,
-			RefreshedAt: time.Now().UTC(),
+			Request:      req,
+			Result:       &explained.Result,
+			Error:        explained.Error,
+			StickyDryRun: true,
+			RefreshedAt:  time.Now().UTC(),
 		}
 		writeJSON(w, http.StatusOK, resp)
 	}

@@ -36,6 +36,9 @@ func (s *Store) initSchema() error {
 		if err := s.ensureProjectSchema(); err != nil {
 			return err
 		}
+		if err := s.ensureFindingTriageSchema(); err != nil {
+			return err
+		}
 		if err := s.ensureCredentialMaskEventStatesSchema(); err != nil {
 			return err
 		}

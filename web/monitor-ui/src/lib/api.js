@@ -27,6 +27,10 @@ export const apiPaths = {
   eventIgnore: (eventID) => `/api/events/${encodeURIComponent(eventID)}/ignore`,
   traces: "/api/traces",
   findings: "/api/findings",
+  // Operator triage for the findings inbox. It is keyed by the server's group
+  // fingerprint rather than by a `trace_findings` row, because those rows are
+  // rebuilt from cassettes and a decision stored on one would not survive.
+  findingsTriage: "/api/findings/triage",
   // The credential-masking audit table. It is the only read that returns the
   // masked value next to the stand-in that replaced it; the event feed
   // deliberately carries neither.

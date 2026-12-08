@@ -131,6 +131,8 @@ Timeline 事件（如 `llm.output_text.delta`、`llm.reasoning.delta`、`llm.too
 
 `trace.minimal_cassette` 是最小 prelude 模式；仓库跟踪的 `config/config.yaml` 默认开启，未写该键的旧配置保持完整 prelude：meta 只保留 `version`/`layout`/identity/endpoint/model/time/status 等解析所需字段，不写 event；routing/harness/usage 仍由 recorder 的完整 `LogInfo.Header` 写入 DB。默认 false，保留现有完整 prelude。
 
+prelude 的 meta 另有两个附加证据对象，未测量时整体省略而不是补零：`phase_timings`（`queue_ms`/`route_ms`/`upstream_ms`/`first_byte_ms`/`stream_ms`，`first_byte_ms` 即 `ttft_ms`，`stream_ms` 对非流式响应为 0，`queue_ms` 只在配置了预选限流器时记录，重试请求只计一次初始排队）和 `transform`（`alias` 的 `from`/`to`、`protocol` 的 `from`/`to`、`mask` 的 `count` 与去重后的 `rules`、`stream_options_injected`、`client_bytes`/`wire_bytes`/`wire_sha256`）。`transform` 只记录“改动了什么”，不写上游 wire body：cassette 仍逐字节记录客户端交换，`mask.rules` 只带规则名，不带被替换的值。两者都是 meta 而非 event，`trace.minimal_cassette` 同样保留；旧 cassette 没有这两个键，读取端按未记录降级。
+
 ## 存储边界
 
 raw `.http` cassette 是事实源：

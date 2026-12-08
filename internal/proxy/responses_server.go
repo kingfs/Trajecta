@@ -21,6 +21,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/responses/runtime"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/pkg/llm"
+	"github.com/kingfs/Trajecta/pkg/recordfile"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
 
@@ -148,9 +149,14 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	}
 	attempt.targetID = selection.Target.ID
 	attempt.candidateCount = selection.CandidateCount
+	// The internal sub-call is the client of the upstream chat endpoint: its
+	// "client bytes" are the marshalled chat request before the alias rewrite.
+	clientBytes := len(body)
 	wireModel := selection.Target.ResolveModelAliasForProtocol(selection.Request.ModelName, string(selection.Request.Protocol))
+	aliasApplied := false
 	if rewrittenBody, rewritten := gateway.RewriteModelAlias(body, selection.Request.ModelName, wireModel); rewritten {
 		body = rewrittenBody
+		aliasApplied = true
 	}
 
 	// Same split as the pass-through path: the cassette records the original
@@ -174,6 +180,17 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 			sendBody = masked
 			maskedEvents = events
 		}
+	}
+	transformLedger := recordfile.TransformLedger{
+		ClientBytes: clientBytes,
+		WireBytes:   len(sendBody),
+		WireSHA256:  recordfile.SHA256Hex(sendBody),
+	}
+	if aliasApplied {
+		transformLedger.Alias = &recordfile.TransformAlias{From: selection.Request.ModelName, To: wireModel}
+	}
+	if mask := gateway.MaskLedger(maskedEvents); mask != nil {
+		transformLedger.Mask = mask
 	}
 
 	start := time.Now()
@@ -228,6 +245,10 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 		completed = true
 		return runtime.ChatCompletionResponse{}, fmt.Errorf("prepare chat completion recording: %w", err)
 	}
+	// The internal sub-call records its own phase breakdown from its own
+	// dispatch; it never copies the parent entry exchange's timings.
+	logInfo.Header.Meta.PhaseTimings = &recordfile.PhaseTimings{}
+	logInfo.Header.Meta.Transform = &transformLedger
 	logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
 		Type: "routing.selection",
 		Time: start,
@@ -261,6 +282,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	httpResp, err := httpClient.Do(httpReq)
 	if err != nil {
 		logInfo.Header.Meta.Error = "send chat completion request: " + err.Error()
+		fillResponsesChatPhaseTimings(logInfo, time.Since(start))
 		modelCallStatus := responsesModelCallFailureStatus(err)
 		if uErr := a.recorder.SubmitLogFile(logInfo); uErr != nil {
 			slog.Error("Failed to update responses chat completion log file", "path", logInfo.Path, "err", uErr)
@@ -299,6 +321,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 		logInfo.Header.Meta.StatusCode = httpResp.StatusCode
 		logInfo.Header.Meta.ContentLength = logInfo.Header.Layout.ResBodyLen
 		logInfo.Header.Layout.IsStream = llm.DetectStreamingResponse(httpResp.Header)
+		fillResponsesChatPhaseTimings(logInfo, time.Since(start))
 		modelCallStatus := responsesModelCallFailureStatus(err)
 		if uErr := a.recorder.SubmitLogFile(logInfo); uErr != nil {
 			slog.Error("Failed to update responses chat completion log file", "path", logInfo.Path, "err", uErr)
@@ -342,6 +365,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	logInfo.Header.Meta.StatusCode = statusCode
 	logInfo.Header.Meta.ContentLength = logInfo.Header.Layout.ResBodyLen
 	logInfo.Header.Layout.IsStream = isStream
+	fillResponsesChatPhaseTimings(logInfo, duration)
 	logInfo.Events = append(logInfo.Events, routingOutcomeEvent(selection, statusCode, duration, logInfo.Header.Meta.Error))
 	if uErr := a.recorder.SubmitLogFile(logInfo); uErr != nil {
 		slog.Error("Failed to update responses chat completion log file", "path", logInfo.Path, "err", uErr)
@@ -377,6 +401,33 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 		return runtime.ChatCompletionResponse{}, responseErr
 	}
 	return chatResp, nil
+}
+
+// fillResponsesChatPhaseTimings completes the internal model sub-call's phase
+// breakdown. Its "request start" is the dispatch (the adapter's own start), so
+// there is no queue or route phase to report; TTFTMs is the usage sniffer's
+// first-read latency. A zero TTFTMs is indistinguishable from "no byte was
+// read", so the first-byte and stream phases stay omitted rather than claiming
+// 0 ms.
+func fillResponsesChatPhaseTimings(logInfo *recorder.LogInfo, duration time.Duration) {
+	if logInfo == nil {
+		return
+	}
+	phase := logInfo.Header.Meta.PhaseTimings
+	if phase == nil || logInfo.Header.Meta.TTFTMs <= 0 {
+		return
+	}
+	firstByte := logInfo.Header.Meta.TTFTMs
+	phase.FirstByteMs = &firstByte
+	phase.UpstreamMs = &firstByte
+	stream := int64(0)
+	if logInfo.Header.Layout.IsStream {
+		stream = duration.Milliseconds() - firstByte
+		if stream < 0 {
+			stream = 0
+		}
+	}
+	phase.StreamMs = &stream
 }
 
 func (a *responsesChatCompletionsAdapter) recordModelCallEvent(ctx context.Context, logInfo *recorder.LogInfo, event responsesaudit.ExecutionEvent) {
@@ -537,6 +588,7 @@ type responsesEntryRecorder struct {
 	recorder   *recorder.Recorder
 	logInfo    *recorder.LogInfo
 	startedAt  time.Time
+	firstByte  time.Time
 	targetPath string
 	pipeline   *llm.ResponsePipeline
 	bodySample bytes.Buffer
@@ -575,6 +627,18 @@ func (h *Handler) prepareLocalResponsesEntryRecording(r *http.Request, body []by
 	if event, ok := routePlanEventFromContext(r.Context()); ok {
 		logInfo.Events = append(logInfo.Events, event)
 	}
+	// The entry exchange is the client-visible `/v1/responses` request. Its
+	// phase breakdown starts at the entry recording (the local runtime's
+	// dispatch) and has no pre-selection queue or routing decision of its own;
+	// the internal model sub-call records its own timings separately.
+	logInfo.Header.Meta.PhaseTimings = &recordfile.PhaseTimings{}
+	// The local runtime answers the same bytes it received, so the ledger says
+	// "nothing changed" rather than inventing a transform.
+	logInfo.Header.Meta.Transform = &recordfile.TransformLedger{
+		ClientBytes: len(body),
+		WireBytes:   len(body),
+		WireSHA256:  recordfile.SHA256Hex(body),
+	}
 	return &responsesEntryRecorder{
 		recorder:   h.recorder,
 		logInfo:    logInfo,
@@ -610,6 +674,9 @@ func (r *responsesEntryRecorder) writeHeader(statusCode int, header http.Header)
 func (r *responsesEntryRecorder) writeBody(data []byte) {
 	if r == nil || r.logInfo == nil || r.logInfo.File == nil || len(data) == 0 {
 		return
+	}
+	if r.firstByte.IsZero() {
+		r.firstByte = time.Now()
 	}
 	if r.logInfo.Header.Meta.TTFTMs <= 0 && !r.startedAt.IsZero() {
 		r.logInfo.Header.Meta.TTFTMs = time.Since(r.startedAt).Milliseconds()
@@ -650,6 +717,22 @@ func (r *responsesEntryRecorder) finalize(statusCode int) {
 	duration := time.Since(r.startedAt)
 	r.logInfo.Header.Meta.DurationMs = duration.Milliseconds()
 	r.logInfo.Header.Meta.ContentLength = r.logInfo.Header.Layout.ResBodyLen
+	if phase := r.logInfo.Header.Meta.PhaseTimings; phase != nil && !r.firstByte.IsZero() {
+		// The local runtime is the entry exchange's upstream, so its dispatch
+		// (the recording start) to the first client byte is both the upstream
+		// and the first-byte phase; there is no separate queue or route here.
+		firstByte := r.firstByte.Sub(r.startedAt).Milliseconds()
+		phase.FirstByteMs = &firstByte
+		phase.UpstreamMs = &firstByte
+		stream := int64(0)
+		if r.logInfo.Header.Layout.IsStream {
+			stream = duration.Milliseconds() - firstByte
+			if stream < 0 {
+				stream = 0
+			}
+		}
+		phase.StreamMs = &stream
+	}
 	if r.logInfo.Header.Meta.StatusCode == 0 {
 		r.logInfo.Header.Meta.StatusCode = statusCode
 	}

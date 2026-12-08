@@ -157,9 +157,3 @@ samp,
 .skip-link:focus-visible {
   transform: none;
 }
-
-/* The content column is focused programmatically after a route change, so it is
-   a tab stop for a screen reader and not a ring drawn around the whole page. */
-.app-main:focus {
-  outline: none;
-}

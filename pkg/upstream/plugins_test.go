@@ -50,6 +50,65 @@ func TestPluginsAreVisiblePresets(t *testing.T) {
 	}
 }
 
+// TestPluginsCarryVendorIdentity pins the derived vendor facts the plugin
+// marketplace renders next to a plugin's own name and region. The vendor is not a
+// Preset field (the catalog stores the site), so the mapping is the only place
+// that decides two regional plugins of one company share a vendor and an icon.
+func TestPluginsCarryVendorIdentity(t *testing.T) {
+	cases := []struct {
+		id       string
+		vendor   string
+		vendorEn string
+		vendorZh string
+	}{
+		{"alibaba", "alibaba", "Alibaba Cloud", "阿里云"},
+		// The international site is a separate plugin of the same vendor: the
+		// marketplace groups it under one monogram and one vendor name.
+		{"alibaba_intl", "alibaba", "Alibaba Cloud", "阿里云"},
+		// Zhipu's China BigModel and international Z.ai are the same company.
+		{"zai", "zhipu", "Zhipu AI", "智谱 AI"},
+		{"zhipu", "zhipu", "Zhipu AI", "智谱 AI"},
+		// Azure OpenAI is a Microsoft service; Vertex AI is a Google service.
+		{"azure", "microsoft", "Microsoft", "微软"},
+		{"vertex", "google", "Google", "谷歌"},
+		{"openai", "openai", "OpenAI", "OpenAI"},
+	}
+	for _, tc := range cases {
+		plugin, ok := LookupPlugin(tc.id)
+		if !ok {
+			t.Fatalf("LookupPlugin(%q) failed", tc.id)
+		}
+		if plugin.Vendor != tc.vendor || plugin.VendorEn != tc.vendorEn || plugin.VendorZh != tc.vendorZh {
+			t.Errorf("plugin %q vendor = %q/%q/%q, want %q/%q/%q",
+				tc.id, plugin.Vendor, plugin.VendorEn, plugin.VendorZh, tc.vendor, tc.vendorEn, tc.vendorZh)
+		}
+		if plugin.Icon != plugin.Vendor {
+			t.Errorf("plugin %q icon = %q, want the vendor id %q so one vendor renders one tile", tc.id, plugin.Icon, plugin.Vendor)
+		}
+	}
+	// Every visible plugin must be mapped explicitly; the fallback (preset id and
+	// name) exists so a catalog addition still renders, not so the marketplace
+	// silently loses the vendor line for a shipped plugin.
+	for _, plugin := range Plugins() {
+		if _, ok := pluginVendors[plugin.ID]; !ok {
+			t.Errorf("plugin %q has no vendor identity in pluginVendors", plugin.ID)
+		}
+		if plugin.Vendor == "" || plugin.VendorEn == "" || plugin.VendorZh == "" || plugin.Icon == "" {
+			t.Errorf("plugin %q has incomplete vendor identity: %+v", plugin.ID, plugin)
+		}
+	}
+	// The hidden legacy presets map through their canonical plugin, so they must
+	// report the same vendor as the preset they are superseded by.
+	legacy, ok := PluginForPreset("qwen_coding")
+	if !ok {
+		t.Fatal("PluginForPreset(qwen_coding) failed")
+	}
+	canonical, _ := LookupPlugin("alibaba")
+	if legacy.Vendor != canonical.Vendor || legacy.Icon != canonical.Icon {
+		t.Errorf("legacy preset vendor/icon = %q/%q, want %q/%q", legacy.Vendor, legacy.Icon, canonical.Vendor, canonical.Icon)
+	}
+}
+
 func TestHiddenLegacyPresetsResolveToReplacements(t *testing.T) {
 	legacy := map[string]PresetReplacement{
 		"qwen_coding":                {PresetID: "alibaba", Plan: "coding"},

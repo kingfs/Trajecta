@@ -27,7 +27,7 @@ import { Switch as SwitchPrimitive } from "../ui/switch";
 export function Switch({ checked, onChange, disabled = false, label = "", title = "" }) {
   return (
     <span
-      style={{ display: "contents" }}
+      className="contents"
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
