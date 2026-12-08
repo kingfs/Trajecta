@@ -4,9 +4,9 @@ import { toast } from "sonner";
 import { InlineTag } from "@/components/patterns/badges";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { FilterBar, FilterField } from "@/components/patterns/filter-bar";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import {
   FILTER_STATE_OPTIONS,
   parseAsInteger,
@@ -34,6 +34,26 @@ import { DEFAULT_WINDOW, formatDateTime, formatRawNumber, formatTokenCount, MONI
 import { canOpenSystemPage } from "@/lib/nav";
 
 const PAGE_SIZE = 50;
+
+/*
+ * The new visual system, written as utilities so both panels keep their shape
+ * once the legacy sheet is gone. Every legacy class token stays on its element:
+ * the smoke suite queries `panel-head` and the `project-*` rows, and the sibling
+ * panels share these same strings.
+ */
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_BODY = "flex flex-col gap-4 p-5";
+const SECTION_TITLE = "text-base font-semibold tracking-[-0.01em] text-foreground";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+const ROW = "grid items-center gap-3 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-accent/40";
+const MUTED = "text-xs leading-relaxed text-muted-foreground";
+const LABEL = "text-[11px] font-semibold tracking-[0.08em] uppercase text-faint";
+const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
+const FILTER_INPUT =
+  "filter-input h-8 min-w-[180px] rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus:border-[color:var(--accent-solid)] focus:shadow-[0_0_0_3px_var(--accent-soft)]";
+const PROJECT_COLUMNS = "sm:grid-cols-[minmax(0,2.2fr)_minmax(0,0.55fr)_minmax(0,0.55fr)_minmax(0,0.7fr)_minmax(0,0.9fr)]";
+const PROJECT_HEAD = "hidden items-center gap-3 border-b border-border-subtle bg-secondary px-4 py-2.5 sm:grid";
 
 type ProjectAlias = { alias_key: string; canonical_key: string; canonical_root?: string };
 
@@ -214,25 +234,25 @@ export function ProjectsPanel() {
 
   return (
     <>
-      <section className="hero-grid">
-        <StatCard label={t("projects.title")} value={data?.total ?? 0} />
-        <StatCard label={t("projects.identifiedSessions")} value={identified} />
-        <StatCard
+      <StatStrip className="mb-0">
+        <Stat label={t("projects.title")} value={data?.total ?? 0} />
+        <Stat label={t("projects.identifiedSessions")} value={identified} />
+        <Stat
           label={t("projects.coverage")}
           value={`${coverage.toFixed(1)}%`}
           title={`${formatRawNumber(identified)} / ${formatRawNumber(totalSessions)}`}
-          accent={coverage >= 80 ? "accent-green" : undefined}
+          tone={coverage >= 80 ? "success" : "default"}
         />
-        <StatCard label={t("projects.totalSessions")} value={totalSessions} />
-        <p className="system-note">{t("projects.coverageNote")}</p>
-      </section>
+        <Stat label={t("projects.totalSessions")} value={totalSessions} />
+      </StatStrip>
+      <p className={`${MUTED} system-note m-0`}>{t("projects.coverageNote")}</p>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("projects.recentTitle")}</h2>
+      <Card as="section" className={PANEL}>
+        <div className={`${PANEL_HEAD} panel-head`}>
+          <div className="min-w-0">
+            <h2 className={SECTION_TITLE}>{t("projects.recentTitle")}</h2>
           </div>
-          <div className="panel-head-actions">
+          <div className={`${TAG_ROW} panel-head-actions`}>
             {canAdmin ? (
               <Button variant="ghost" type="button" onClick={backfill} disabled={busy}>
                 {t("projects.backfill")}
@@ -241,157 +261,186 @@ export function ProjectsPanel() {
             <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />
           </div>
         </div>
-        <form onSubmit={applyFilters}>
-          <FilterBar className="filter-bar">
-            <FilterField label={t("projects.search")}>
-              {({ id }) => (
-                <Input
-                  id={id}
-                  className="min-w-[260px]"
-                  type="search"
-                  placeholder={t("projects.search")}
-                  value={queryDraft}
-                  onChange={(event) => setQueryDraft(event.target.value)}
-                />
-              )}
-            </FilterField>
-            <Button variant="ghost" type="submit">
-              {t("common.apply")}
-            </Button>
-            <Button variant="ghost" type="button" onClick={resetFilters}>
-              {t("common.reset")}
-            </Button>
-          </FilterBar>
-        </form>
+        <div className={PANEL_BODY}>
+          <form onSubmit={applyFilters}>
+            <FilterBar className={FILTER_BAR}>
+              <FilterField label={t("projects.search")}>
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    className="min-w-[260px]"
+                    type="search"
+                    placeholder={t("projects.search")}
+                    value={queryDraft}
+                    onChange={(event) => setQueryDraft(event.target.value)}
+                  />
+                )}
+              </FilterField>
+              <Button variant="ghost" type="submit">
+                {t("common.apply")}
+              </Button>
+              <Button variant="ghost" type="button" onClick={resetFilters}>
+                {t("common.reset")}
+              </Button>
+            </FilterBar>
+          </form>
 
-        {error ? <EmptyState title={t("projects.loadError")} detail={error} tone="danger" /> : null}
-        {loading && !data ? <EmptyState title={t("projects.loading")} detail={t("projects.loadingDetail")} /> : null}
-
-        {items.length ? (
-          <div className="project-table">
-            <div className="project-table-head">
-              <span>{t("projects.directory")}</span>
-              <span>{t("projects.sessions")}</span>
-              <span>{t("common.requests")}</span>
-              <span>{t("common.tokens")}</span>
-              <span>{t("projects.actions")}</span>
-            </div>
-            {items.map((item) => (
-              <div key={item.root_key} className="project-row">
-                <button
-                  type="button"
-                  className="project-open"
-                  onClick={() => openProject(item.root_key)}
-                  title={t("projects.openSessions")}
-                >
-                  <span className="project-path-cell">
-                    <strong className="mono project-path">{item.root}</strong>
-                    <span className="trace-tag-group">
-                      {item.path_count > 1 ? (
-                        <InlineTag tone="accent" title={t("projects.mergedPaths")}>
-                          {item.path_count} {t("projects.paths")}
-                        </InlineTag>
-                      ) : null}
-                      {(item.sources || []).map((source) => (
-                        <InlineTag key={source}>{source}</InlineTag>
-                      ))}
-                    </span>
-                  </span>
-                </button>
-                <span className="trace-metric-stack">
-                  <strong>{item.session_count}</strong>
-                  <span>{formatDateTime(item.last_seen)}</span>
-                </span>
-                <span className="trace-metric-stack">
-                  <strong>{item.request_count}</strong>
-                </span>
-                <span className="trace-metric-stack">
-                  <strong title={String(item.total_tokens ?? 0)}>{formatTokenCount(item.total_tokens ?? 0)}</strong>
-                </span>
-                <span className="action-group">
-                  {canAdmin ? (
-                    <Button variant="ghost" size="sm" type="button" onClick={() => openMerge(item)}>
-                      {t("projects.merge")}
-                    </Button>
-                  ) : null}
-                </span>
+          {error ? <EmptyState title={t("projects.loadError")} detail={error} tone="danger" /> : null}
+          {loading && !data ? <EmptyState title={t("projects.loading")} detail={t("projects.loadingDetail")} /> : null}
+          {!loading && !error && !items.length ? <EmptyState title={t("projects.noFound")} detail={t("projects.noFoundDetail")} /> : null}
+          {items.length ? (
+            <div className="project-table grid border-0 bg-transparent">
+              <div className={`${PROJECT_HEAD} ${PROJECT_COLUMNS} ${LABEL} project-table-head`}>
+                <span>{t("projects.directory")}</span>
+                <span>{t("projects.sessions")}</span>
+                <span>{t("common.requests")}</span>
+                <span>{t("common.tokens")}</span>
+                <span>{t("projects.actions")}</span>
               </div>
-            ))}
-          </div>
-        ) : null}
-        {!loading && !error && !items.length ? <EmptyState title={t("projects.noFound")} detail={t("projects.noFoundDetail")} /> : null}
+              {items.map((item) => (
+                <div key={item.root_key} className={`${ROW} ${PROJECT_COLUMNS} project-row`}>
+                  <button
+                    type="button"
+                    className="project-open w-full min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left"
+                    onClick={() => openProject(item.root_key)}
+                    title={t("projects.openSessions")}
+                  >
+                    <span className="project-path-cell flex min-w-0 flex-col gap-1.5">
+                      <strong className="min-w-0 font-mono text-sm font-semibold wrap-anywhere text-foreground mono project-path">
+                        {item.root}
+                      </strong>
+                      <span className={`${TAG_ROW} trace-tag-group`}>
+                        {item.path_count > 1 ? (
+                          <InlineTag tone="accent" title={t("projects.mergedPaths")}>
+                            {item.path_count} {t("projects.paths")}
+                          </InlineTag>
+                        ) : null}
+                        {(item.sources || []).map((source) => (
+                          <InlineTag key={source}>{source}</InlineTag>
+                        ))}
+                      </span>
+                    </span>
+                  </button>
+                  <span className="flex min-w-0 flex-col gap-0.5 trace-metric-stack">
+                    <strong className="font-sans text-sm font-semibold tabular-nums text-foreground">{item.session_count}</strong>
+                    <span className="truncate text-xs text-faint">{formatDateTime(item.last_seen)}</span>
+                  </span>
+                  <span className="flex min-w-0 flex-col gap-0.5 trace-metric-stack">
+                    <strong className="font-sans text-sm font-semibold tabular-nums text-foreground">{item.request_count}</strong>
+                  </span>
+                  <span className="flex min-w-0 flex-col gap-0.5 trace-metric-stack">
+                    <strong className="font-sans text-sm font-semibold tabular-nums text-foreground" title={String(item.total_tokens ?? 0)}>
+                      {formatTokenCount(item.total_tokens ?? 0)}
+                    </strong>
+                  </span>
+                  <span className="flex flex-wrap items-center gap-2 action-group">
+                    {canAdmin ? (
+                      <Button variant="ghost" size="sm" type="button" onClick={() => openMerge(item)}>
+                        {t("projects.merge")}
+                      </Button>
+                    ) : null}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </Card>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("projects.detectionTitle")}</h2>
-            <p className="system-note">{t("projects.detectionNote")}</p>
+      <Card as="section" className={PANEL}>
+        <div className={`${PANEL_HEAD} panel-head`}>
+          <div className="min-w-0">
+            <h2 className={SECTION_TITLE}>{t("projects.detectionTitle")}</h2>
+            <p className={`${MUTED} system-note m-0 mt-1`}>{t("projects.detectionNote")}</p>
           </div>
-          <div className="panel-head-actions">
-            <span className="project-detection-count">
-              {t("projects.detectionDeclared")} <strong>{detectionData?.declared ?? 0}</strong>
+          <div className={`${TAG_ROW} panel-head-actions`}>
+            <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground project-detection-count">
+              {t("projects.detectionDeclared")}
+              <strong className="font-semibold tabular-nums text-foreground">{detectionData?.declared ?? 0}</strong>
             </span>
-            <span className={`project-detection-count${rejected > 0 ? " is-warn" : ""}`}>
-              {t("projects.detectionRejected")} <strong>{rejected}</strong>
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground project-detection-count${rejected > 0 ? " is-warn" : ""}`}
+            >
+              {t("projects.detectionRejected")}
+              <strong className={`font-semibold tabular-nums ${rejected > 0 ? "text-danger-strong" : "text-foreground"}`}>
+                {rejected}
+              </strong>
             </span>
           </div>
         </div>
-        {(detectionData?.by_reason ?? []).length ? (
-          <div className="project-detection-reasons">
-            {(detectionData?.by_reason ?? []).map((reason) => (
-              <InlineTag key={reason.label} tone="default" title={t("projects.detectionReasonHint")}>
-                {reason.label} · {reason.count}
-              </InlineTag>
-            ))}
-          </div>
-        ) : null}
-        {(detectionData?.recent ?? []).length ? (
-          <ul className="project-rejection-list">
-            {(detectionData?.recent ?? []).map((item) => (
-              <li key={item.trace_id} className="project-rejection">
-                <span className="mono">{item.reason}</span>
-                <span className="project-rejection-evidence mono" title={item.evidence}>
-                  {item.evidence || "—"}
-                </span>
-                <span className="trace-subline">
-                  {item.harness || t("projects.unknownHarness")} · {formatDateTime(item.recorded_at)}
-                </span>
-                <a className="project-rejection-link" href={`/traces/${encodeURIComponent(item.trace_id)}`}>
-                  {t("projects.detectionOpenTrace")}
-                </a>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="system-note">{t("projects.detectionEmpty")}</p>
-        )}
-        {aliasItems.length ? (
-          <div className="project-alias-list">
-            <h3>{t("projects.aliasesTitle")}</h3>
-            {aliasItems.map((alias) => (
-              <div key={alias.alias_key} className="project-alias-row">
-                <span className="mono">{alias.alias_key}</span>
-                <span className="trace-subline">→ {alias.canonical_root || alias.canonical_key}</span>
-                {canAdmin ? (
-                  <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => deleteAlias(alias.alias_key)}>
-                    {t("projects.aliasDelete")}
-                  </Button>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        ) : null}
+        <div className={PANEL_BODY}>
+          {(detectionData?.by_reason ?? []).length ? (
+            <div className={`${TAG_ROW} project-detection-reasons p-0`}>
+              {(detectionData?.by_reason ?? []).map((reason) => (
+                <InlineTag key={reason.label} tone="default" title={t("projects.detectionReasonHint")}>
+                  {reason.label} · {reason.count}
+                </InlineTag>
+              ))}
+            </div>
+          ) : null}
+          {(detectionData?.recent ?? []).length ? (
+            <ul className="project-rejection-list m-0 flex list-none flex-col p-0">
+              {(detectionData?.recent ?? []).map((item) => (
+                <li
+                  key={item.trace_id}
+                  className="grid items-center gap-x-3 gap-y-1 border-b border-border-subtle py-3 text-xs last:border-0 project-rejection sm:grid-cols-[minmax(0,0.6fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_auto]"
+                >
+                  <span className="mono min-w-0 truncate font-mono text-xs text-foreground">{item.reason}</span>
+                  <span
+                    className="mono project-rejection-evidence min-w-0 truncate font-mono text-xs text-muted-foreground"
+                    title={item.evidence}
+                  >
+                    {item.evidence || "—"}
+                  </span>
+                  <span className="min-w-0 truncate text-xs text-muted-foreground trace-subline">
+                    {item.harness || t("projects.unknownHarness")} · {formatDateTime(item.recorded_at)}
+                  </span>
+                  <a
+                    className="text-xs font-medium text-brand hover:underline project-rejection-link"
+                    href={`/traces/${encodeURIComponent(item.trace_id)}`}
+                  >
+                    {t("projects.detectionOpenTrace")}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={`${MUTED} system-note m-0`}>{t("projects.detectionEmpty")}</p>
+          )}
+          {aliasItems.length ? (
+            <div className="flex flex-col gap-2 border-t border-border-subtle px-0 pt-4 project-alias-list">
+              <h3 className="m-0 text-sm font-semibold text-foreground">{t("projects.aliasesTitle")}</h3>
+              {aliasItems.map((alias) => (
+                <div
+                  key={alias.alias_key}
+                  className="flex flex-wrap items-center gap-3 border-b border-border-subtle py-2 text-xs last:border-0 project-alias-row"
+                >
+                  <span className="mono min-w-0 truncate font-mono text-xs text-foreground">{alias.alias_key}</span>
+                  <span className="min-w-0 truncate text-xs text-muted-foreground trace-subline">
+                    → {alias.canonical_root || alias.canonical_key}
+                  </span>
+                  {canAdmin ? (
+                    <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => deleteAlias(alias.alias_key)}>
+                      {t("projects.aliasDelete")}
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </Card>
 
       <Dialog open={Boolean(mergeSource)} onOpenChange={(open) => (open ? null : closeMerge())}>
         {mergeSource ? (
           <DialogContent className="project-merge-modal">
-            <form onSubmit={submitMerge}>
-              <DialogHeader>
-                <div>
-                  <p className="eyebrow">{t("projects.mergeTitle")}</p>
-                  <DialogTitle className="mono">{mergeSource.root}</DialogTitle>
+            <form className="flex flex-col gap-4" onSubmit={submitMerge}>
+              <DialogHeader className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className={`${LABEL} eyebrow m-0`}>{t("projects.mergeTitle")}</p>
+                  <DialogTitle className="mono min-w-0 font-mono text-base font-semibold wrap-anywhere text-foreground">
+                    {mergeSource.root}
+                  </DialogTitle>
                 </div>
                 <DialogClose asChild>
                   <Button variant="default" size="icon" type="button" aria-label={t("common.close")}>
@@ -399,12 +448,15 @@ export function ProjectsPanel() {
                   </Button>
                 </DialogClose>
               </DialogHeader>
-              <p className="system-note">{t("projects.mergeNote")}</p>
-              <label className="project-merge-label" htmlFor="project-merge-target">
+              <p className={`${MUTED} system-note m-0`}>{t("projects.mergeNote")}</p>
+              <label
+                className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground project-merge-label"
+                htmlFor="project-merge-target"
+              >
                 {t("projects.mergeTarget")}
                 <select
                   id="project-merge-target"
-                  className="filter-input filter-select"
+                  className={`${FILTER_INPUT} filter-select font-normal`}
                   value={mergeTarget}
                   onChange={(event) => setMergeTarget(event.target.value)}
                   required
@@ -417,7 +469,7 @@ export function ProjectsPanel() {
                   ))}
                 </select>
               </label>
-              <DialogFooter>
+              <DialogFooter className="flex flex-wrap items-center justify-end gap-2">
                 <Button variant="ghost" type="button" onClick={closeMerge} disabled={busy}>
                   {t("common.cancel")}
                 </Button>

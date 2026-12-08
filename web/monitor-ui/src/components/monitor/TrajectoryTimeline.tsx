@@ -15,7 +15,52 @@ import {
   traceIDsInSelection,
   zoomViewport,
 } from "../../lib/timeline";
+import { cn } from "../../lib/utils";
 import type { SessionStepsTurn } from "./SessionStepsPanel";
+
+/*
+ * The new visual system, written as utilities so the timeline keeps its shape
+ * once the legacy sheet is gone. Every legacy class token stays on its element:
+ * the Playwright suite queries `timeline-track`, `timeline-lane`,
+ * `timeline-span-model`/`-input`, `timeline-span-match`/`-dimmed` and the
+ * tooltip, and the ledger below it shares these strings.
+ */
+const TIMELINE = "sticky top-[var(--sticky-chrome-h,0px)] z-[3] flex flex-col gap-2 border-b border-border-subtle bg-card py-2 timeline";
+const HEAD = "flex flex-wrap items-center justify-between gap-2 timeline-head";
+const HINT = "m-0 text-xs text-faint timeline-hint";
+const ACTIONS = "flex gap-1 timeline-actions";
+const TOGGLE =
+  "cursor-pointer rounded-md border border-border-subtle bg-transparent px-2 py-1 text-xs text-muted-foreground hover:border-border-strong hover:bg-accent/40 timeline-toggle";
+const TOGGLE_ON = "border-brand-border bg-brand-soft text-foreground timeline-toggle-on";
+const BODY = "flex min-w-0 flex-col gap-1 timeline-body";
+const MORE =
+  "self-start cursor-pointer rounded-md border border-border-subtle bg-transparent px-2 py-0.5 text-xs leading-none text-faint hover:border-border-strong hover:text-foreground timeline-more";
+const TRACK =
+  "relative flex cursor-crosshair touch-none flex-col gap-[3px] rounded-md border border-border-subtle bg-input py-1 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand timeline-track";
+const LANE = "relative h-[22px] timeline-lane";
+const LANE_TRACK = "absolute inset-0 timeline-lane-track";
+const TURN = "pointer-events-none absolute top-0 bottom-0 w-px bg-border-subtle timeline-turn";
+const SPAN = "pointer-events-auto absolute top-1/2 min-w-0.5 -translate-y-1/2 rounded-[2px] timeline-span";
+const SPAN_LANE: Record<TimelineLane, string> = {
+  input: "h-2.5 rounded-[1px] bg-faint timeline-span-input",
+  model: "h-3.5 bg-brand-soft shadow-[inset_0_0_0_1px_var(--accent-border)] timeline-span-model",
+  tools: "h-[9px] bg-warning opacity-85 timeline-span-tools",
+};
+const SPAN_FAILED = "bg-danger timeline-span-failed";
+const SPAN_ACTIVE = "outline-2 outline-offset-1 outline-brand timeline-span-active";
+const SPAN_DIMMED = "opacity-[0.22] timeline-span-dimmed";
+const SPAN_MATCH = "shadow-[0_0_0_2px_var(--warning)] timeline-span-match";
+const TTFT = "pointer-events-none absolute top-0 bottom-0 w-px bg-[var(--accent-deep)] timeline-ttft";
+const SELECTION = "pointer-events-none absolute top-0 bottom-0 z-[2] border-x border-brand bg-brand/15 timeline-selection";
+const TOOLTIP =
+  "pointer-events-none absolute z-[5] flex max-w-[22rem] -translate-y-[105%] translate-x-2.5 flex-col gap-0.5 rounded-sm border border-border bg-card px-2 py-1 text-xs whitespace-nowrap text-muted-foreground shadow-md timeline-tooltip";
+const LEGEND = "flex flex-wrap items-center gap-3 text-xs text-faint timeline-legend";
+const LEGEND_ITEM = "inline-flex items-center gap-1 timeline-legend-item";
+const SWATCH = "inline-block h-2 w-3.5 rounded-[2px] timeline-swatch";
+const SWATCH_INPUT = "bg-faint timeline-swatch-input";
+const SWATCH_MODEL = "bg-brand-soft shadow-[inset_0_0_0_1px_var(--accent-border)] timeline-swatch-model";
+const SWATCH_TOOLS = "bg-warning timeline-swatch-tools";
+const MODE = "ml-auto tabular-nums timeline-mode";
 
 /*
  * The 轨迹 timeline: three lanes over the same window the ledger renders.
@@ -317,13 +362,13 @@ export function TrajectoryTimeline({
     .filter((marker): marker is TurnMarker => marker !== null);
 
   return (
-    <div className="timeline">
-      <div className="timeline-head">
-        <p className="timeline-hint">{t("steps.timelineHint")}</p>
-        <div className="timeline-actions">
+    <div className={TIMELINE}>
+      <div className={HEAD}>
+        <p className={HINT}>{t("steps.timelineHint")}</p>
+        <div className={ACTIONS}>
           <button
             type="button"
-            className={actualDuration ? "timeline-toggle timeline-toggle-on" : "timeline-toggle"}
+            className={actualDuration ? `${TOGGLE} ${TOGGLE_ON}` : TOGGLE}
             aria-pressed={actualDuration}
             onClick={() => setActualDuration((value) => !value)}
           >
@@ -331,26 +376,26 @@ export function TrajectoryTimeline({
           </button>
           <button
             type="button"
-            className={actualTime ? "timeline-toggle timeline-toggle-on" : "timeline-toggle"}
+            className={actualTime ? `${TOGGLE} ${TOGGLE_ON}` : TOGGLE}
             aria-pressed={actualTime}
             onClick={() => setActualTime((value) => !value)}
           >
             {t("steps.timelineActualTime")}
           </button>
-          <button type="button" className="timeline-toggle" onClick={reset}>
+          <button type="button" className={TOGGLE} onClick={reset}>
             {t("steps.timelineReset")}
           </button>
         </div>
       </div>
-      <div className="timeline-body">
+      <div className={BODY}>
         {hasBefore ? (
-          <button type="button" className="timeline-more" onClick={onLoadOlder} disabled={loadingOlder} title={t("steps.loadOlder")}>
+          <button type="button" className={MORE} onClick={onLoadOlder} disabled={loadingOlder} title={t("steps.loadOlder")}>
             …
           </button>
         ) : null}
         {/* biome-ignore lint/a11y/useSemanticElements: the track is a class-styled pointer surface; a <fieldset> would change the box every stylesheet rule is written against. */}
         <div
-          className="timeline-track"
+          className={TRACK}
           ref={trackRef}
           role="group"
           aria-label={t("steps.timelineLabel")}
@@ -364,37 +409,30 @@ export function TrajectoryTimeline({
           onContextMenu={(event) => event.preventDefault()}
         >
           {TIMELINE_LANES.map((lane) => (
-            <div className="timeline-lane" key={lane} data-lane={lane}>
-              <div className="timeline-lane-track">
+            <div className={LANE} key={lane} data-lane={lane}>
+              <div className={LANE_TRACK}>
                 {laneTurns.map((marker) => (
-                  <span
-                    key={`${lane}-turn-${marker.key}`}
-                    className="timeline-turn"
-                    style={{ left: `${marker.left * 100}%` }}
-                    aria-hidden="true"
-                  />
+                  <span key={`${lane}-turn-${marker.key}`} className={TURN} style={{ left: `${marker.left * 100}%` }} aria-hidden="true" />
                 ))}
                 {layout.spans
                   .filter((span) => span.lane === lane && span.visible && span.width > 0)
                   .map((span) => (
                     <span
                       key={span.key}
-                      className={[
-                        "timeline-span",
-                        `timeline-span-${span.lane}`,
-                        span.failed ? "timeline-span-failed" : "",
-                        span.traceID === activeTraceID ? "timeline-span-active" : "",
-                        searchMatches && !searchMatches.has(span.traceID) ? "timeline-span-dimmed" : "",
-                        searchMatches?.has(span.traceID) ? "timeline-span-match" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
+                      className={cn(
+                        SPAN,
+                        SPAN_LANE[span.lane],
+                        span.failed && SPAN_FAILED,
+                        span.traceID === activeTraceID && SPAN_ACTIVE,
+                        searchMatches && !searchMatches.has(span.traceID) && SPAN_DIMMED,
+                        searchMatches?.has(span.traceID) && SPAN_MATCH,
+                      )}
                       style={{ left: `${span.left * 100}%`, width: `${Math.max(span.width, 0.0015) * 100}%` }}
                       data-span-key={span.key}
                       data-trace-id={span.traceID}
                     >
                       {span.lane === "model" && span.ttft !== null ? (
-                        <span className="timeline-ttft" style={{ left: `${(span.ttft as number) * 100}%` }} aria-hidden="true" />
+                        <span className={TTFT} style={{ left: `${(span.ttft as number) * 100}%` }} aria-hidden="true" />
                       ) : null}
                     </span>
                   ))}
@@ -403,14 +441,14 @@ export function TrajectoryTimeline({
           ))}
           {projected && projected.width > 0 ? (
             <span
-              className="timeline-selection"
+              className={SELECTION}
               style={{ left: `${projected.left * 100}%`, width: `${projected.width * 100}%` }}
               aria-hidden="true"
             />
           ) : null}
           {hover ? (
-            <span className="timeline-tooltip" style={{ left: `${hover.x}px`, top: `${hover.y}px` }} role="tooltip">
-              <strong>{t(LANE_LABELS[hover.span.lane])}</strong>
+            <span className={TOOLTIP} style={{ left: `${hover.x}px`, top: `${hover.y}px` }} role="tooltip">
+              <strong className="text-foreground">{t(LANE_LABELS[hover.span.lane])}</strong>
               <span>
                 {formatClock(hover.span.start)} → {formatClock(hover.span.end)}
               </span>
@@ -422,20 +460,20 @@ export function TrajectoryTimeline({
           ) : null}
         </div>
       </div>
-      <div className="timeline-legend">
-        <span className="timeline-legend-item">
-          <span className="timeline-swatch timeline-swatch-input" />
+      <div className={LEGEND}>
+        <span className={LEGEND_ITEM}>
+          <span className={cn(SWATCH, SWATCH_INPUT)} />
           {t("steps.laneInput")}
         </span>
-        <span className="timeline-legend-item">
-          <span className="timeline-swatch timeline-swatch-model" />
+        <span className={LEGEND_ITEM}>
+          <span className={cn(SWATCH, SWATCH_MODEL)} />
           {t("steps.laneModel")}
         </span>
-        <span className="timeline-legend-item">
-          <span className="timeline-swatch timeline-swatch-tools" />
+        <span className={LEGEND_ITEM}>
+          <span className={cn(SWATCH, SWATCH_TOOLS)} />
           {t("steps.laneTools")}
         </span>
-        <span className="timeline-mode">{t(`steps.timelineMode.${mode}`)}</span>
+        <span className={MODE}>{t(`steps.timelineMode.${mode}`)}</span>
       </div>
     </div>
   );

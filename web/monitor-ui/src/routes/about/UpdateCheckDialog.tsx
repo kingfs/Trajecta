@@ -6,6 +6,7 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogT
 import { apiPaths, requestJSON } from "@/lib/api";
 import type { About } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import { SystemFact } from "../system/format";
 
 /*
@@ -40,6 +41,23 @@ type CheckState = {
   error: string;
 };
 
+/*
+ * The release-check dialog and its three result shapes, in utilities. The
+ * legacy class tokens stay: `about-update-headline` is the hook the smoke suite
+ * uses to tell "up to date" from "newer", and the width used to come from the
+ * page sheet. The entity grid keeps its `auto-fit` behaviour because two facts
+ * side by side is the whole point of the card.
+ */
+const UPPER_LABEL = "m-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const MUTED = "m-0 text-xs leading-relaxed text-muted-foreground";
+const DIALOG =
+  "flex max-h-[86vh] w-[480px] max-w-[92vw] flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 text-foreground shadow-lg";
+const DIALOG_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3";
+const DIALOG_FOOT = "mt-0 flex flex-wrap items-center justify-end gap-2";
+const BODY = "about-update-body flex flex-col gap-3";
+const HEADLINE = "about-update-headline m-0 flex items-center gap-2 text-base font-medium text-foreground";
+const FACTS = "system-kv about-update-facts grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-x-4 gap-y-2";
+
 export function UpdateCheckDialog({ about, onClose }: { about?: About; onClose: () => void }) {
   const { t } = useI18n();
   const [state, setState] = useState<CheckState>({ status: "loading", result: null, error: "" });
@@ -63,10 +81,10 @@ export function UpdateCheckDialog({ about, onClose }: { about?: About; onClose: 
 
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="about-update-modal" aria-describedby={undefined}>
-        <DialogHeader>
+      <DialogContent className={cn(DIALOG, "about-update-modal")} aria-describedby={undefined}>
+        <DialogHeader className={DIALOG_HEAD}>
           <div>
-            <p className="eyebrow">{about?.name || "Trajecta"}</p>
+            <p className={`${UPPER_LABEL} eyebrow`}>{about?.name || "Trajecta"}</p>
             <DialogTitle>{t("about.update.title")}</DialogTitle>
           </div>
           <DialogClose asChild>
@@ -76,13 +94,13 @@ export function UpdateCheckDialog({ about, onClose }: { about?: About; onClose: 
           </DialogClose>
         </DialogHeader>
 
-        <div className="about-update-body" aria-live="polite">
+        <div className={BODY} aria-live="polite">
           {state.status === "failed" ? <EmptyState tone="danger" title={t("about.update.monitorFailed")} detail={state.error} /> : null}
 
           {state.status === "done" && result ? <UpdateStatus result={result} about={about} /> : null}
 
           {state.status === "loading" || (state.status === "done" && result) ? (
-            <div className="system-kv about-update-facts">
+            <div className={FACTS}>
               <SystemFact
                 label={t("about.update.current")}
                 value={result?.current_version || about?.version || t("about.versionUnknown")}
@@ -92,7 +110,7 @@ export function UpdateCheckDialog({ about, onClose }: { about?: About; onClose: 
           ) : null}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className={DIALOG_FOOT}>
           {retryable ? (
             <Button variant="default" type="button" onClick={check}>
               {t("about.update.retry")}
@@ -112,15 +130,15 @@ function UpdateStatus({ result, about }: { result: UpdateCheckResult; about?: Ab
 
   if (result.status === "update_available") {
     return (
-      <p className="about-update-headline">
-        <Sparkles size={16} aria-hidden="true" />
+      <p className={HEADLINE}>
+        <Sparkles size={16} aria-hidden="true" className="shrink-0 text-brand" />
         {t("about.update.available", { version: result.latest_version || "" })}
       </p>
     );
   }
 
   if (result.status === "up_to_date") {
-    return <p className="about-update-headline about-update-headline-ok">{t("about.update.upToDate")}</p>;
+    return <p className={`${HEADLINE} about-update-headline-ok text-success`}>{t("about.update.upToDate")}</p>;
   }
 
   if (result.status === "no_release") {
@@ -142,8 +160,8 @@ function UpdateStatus({ result, about }: { result: UpdateCheckResult; about?: Ab
   if (result.status === "unknown") {
     return (
       <>
-        <p className="about-update-headline">{t("about.update.unknown")}</p>
-        {result.error ? <p className="system-note">{result.error}</p> : null}
+        <p className={HEADLINE}>{t("about.update.unknown")}</p>
+        {result.error ? <p className={`${MUTED} system-note`}>{result.error}</p> : null}
       </>
     );
   }

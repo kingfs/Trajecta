@@ -3,8 +3,9 @@ import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { InlineTag } from "@/components/patterns/badges";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
-import { CollapsibleCard, StatCard } from "@/components/patterns/display";
+import { CollapsibleCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,6 +26,57 @@ import { buildModelLink, formatCount, formatTokenCount, normalizeAnalyticsWindow
 import { ModelAliasesPanel } from "../RoutingPage";
 
 const PAGE_SIZE = 24;
+
+/*
+ * The new visual system for the catalogue, written as utilities so the panel
+ * keeps its shape once the legacy sheet is gone. Every legacy class token stays
+ * on its element - `panel-head`, `filter-bar`, `model-square-grid`,
+ * `model-square-card`, `trace-tag-group` - because the smoke suite queries them
+ * and the sibling model panels share the same strings.
+ *
+ * The card is a flex column so the footers line up when descriptions differ,
+ * and the grid sizes by a readable card width rather than a fixed column count,
+ * which is what keeps two cards on a laptop and one on a phone.
+ */
+const PANEL = "overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
+const MUTED = "text-xs leading-relaxed text-muted-foreground";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3 p-5";
+const SQUARE_GRID = "model-square-grid grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] items-stretch gap-4";
+const SQUARE_CARD =
+  "model-square-card flex min-w-0 flex-col overflow-hidden rounded-xl border border-border-subtle bg-card transition-[border-color,transform] hover:-translate-y-px hover:border-border-strong";
+const SQUARE_CARD_DIM = "opacity-[0.84]";
+const SQUARE_MAIN =
+  "model-square-main flex min-w-0 flex-1 flex-col gap-3 p-5 text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand";
+const SQUARE_HEAD = "model-square-head flex min-w-0 flex-wrap items-start justify-between gap-3";
+const SQUARE_IDENTITY = "model-square-identity grid min-w-0 gap-1";
+const SQUARE_PROVIDER = "model-square-provider text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const SQUARE_TITLE = "m-0 text-lg font-semibold leading-[1.2] [overflow-wrap:anywhere] text-foreground";
+const SQUARE_TAGS = "trace-tag-group flex flex-wrap items-center gap-1.5";
+const SQUARE_DESCRIPTION = "model-square-description m-0 line-clamp-3 text-sm leading-relaxed text-muted-foreground";
+const SQUARE_DESCRIPTION_EMPTY =
+  "model-square-description model-square-description-empty m-0 line-clamp-3 text-sm leading-relaxed text-faint italic";
+const SQUARE_RELATIONS = "model-square-relations flex flex-wrap gap-2 text-xs text-faint";
+const SQUARE_METRICS = "model-square-metrics grid grid-cols-3 gap-2";
+const SQUARE_METRIC = "model-square-metric grid min-w-0 gap-0.5 rounded-md border border-border-subtle bg-secondary px-2.5 py-2";
+const SQUARE_CHIPS = "m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0";
+const SQUARE_CHANNELS =
+  "m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-x-0 border-b-0 border-t border-dashed border-border-subtle p-0 pt-2";
+const SQUARE_CHANNEL_BASE =
+  "model-square-channel inline-flex max-w-full items-center gap-1.5 overflow-hidden rounded-pill border bg-secondary px-2 py-0.5 text-[11px] text-ellipsis whitespace-nowrap";
+const SQUARE_CHANNEL = `${SQUARE_CHANNEL_BASE} border-border-subtle text-muted-foreground`;
+const SQUARE_CHANNEL_ON = `${SQUARE_CHANNEL_BASE} model-square-channel-on border-success-border text-foreground`;
+const SQUARE_CHANNEL_DOT = "model-square-channel-dot size-1.5 shrink-0 rounded-full";
+const SQUARE_FOOTER =
+  "model-square-footer flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-secondary px-5 py-2.5";
+const SQUARE_LINKS = "model-square-links flex min-w-0 flex-wrap items-center gap-3";
+const SQUARE_LINK =
+  "model-square-link inline-flex items-center gap-1 text-xs text-muted-foreground no-underline hover:text-foreground hover:underline";
+const SQUARE_DETAIL_LINK =
+  "model-square-detail-link inline-flex items-center gap-1 whitespace-nowrap text-xs text-brand no-underline hover:text-brand-hover hover:underline";
+const SQUARE_UNMATCHED = "model-square-unmatched text-xs text-faint";
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -102,32 +154,32 @@ export function ModelSquarePanel() {
 
   return (
     <>
-      <section className="hero-grid" aria-label={t("models.squareStatsLabel")}>
-        <StatCard label={t("models.squareStatsModels")} value={formatCount(summary?.models ?? 0)} />
-        <StatCard
+      <StatStrip className="mb-0" aria-label={t("models.squareStatsLabel")}>
+        <Stat label={t("models.squareStatsModels")} value={formatCount(summary?.models ?? 0)} />
+        <Stat
           label={t("models.squareStatsAvailable")}
           value={formatCount(summary?.available ?? 0)}
-          accent={summary?.available ? "accent-green" : ""}
+          tone={summary?.available ? "success" : "default"}
         />
-        <StatCard label={t("models.squareStatsChannels")} value={formatCount(summary?.channels ?? 0)} />
-        <StatCard
+        <Stat label={t("models.squareStatsChannels")} value={formatCount(summary?.channels ?? 0)} />
+        <Stat
           label={t("models.squareStatsMatched")}
           value={formatCount(summary?.matched ?? 0)}
           detail={t("models.squareStatsMatchedDetail")}
         />
-      </section>
+      </StatStrip>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("models.squareCatalogTitle")}</h2>
-            <p className="trace-subline">{t("models.squareSubtitle")}</p>
+      <Card as="section" className={PANEL}>
+        <div className={`panel-head ${PANEL_HEAD}`}>
+          <div className="min-w-0">
+            <h2 className={PANEL_TITLE}>{t("models.squareCatalogTitle")}</h2>
+            <p className={`trace-subline mt-1 ${MUTED}`}>{t("models.squareSubtitle")}</p>
           </div>
-          <div className="panel-head-actions">
+          <div className={`panel-head-actions ${TAG_ROW}`}>
             <Pager page={currentPage} totalPages={totalPages} onChange={(nextPage) => setPage(searchParams, setSearchParams, nextPage)} />
           </div>
         </div>
-        <form className="filter-bar" onSubmit={applySearch}>
+        <form className={FILTER_BAR} onSubmit={applySearch}>
           <Input
             className="min-w-[260px]"
             type="search"
@@ -167,7 +219,7 @@ export function ModelSquarePanel() {
 
       {square.data ? (
         pageItems.length ? (
-          <section className="model-square-grid" aria-label={t("models.squareCatalogTitle")}>
+          <section className={SQUARE_GRID} aria-label={t("models.squareCatalogTitle")}>
             {pageItems.map((item) => (
               <ModelSquareCard key={item.model} item={item} windowValue={windowValue} />
             ))}
@@ -228,15 +280,19 @@ function ModelSquareCard({ item, windowValue }: { item: ModelSquareItem; windowV
   }
   const detailLink = buildModelLink(item.model, windowValue);
   return (
-    <article className={item.available ? "model-square-card" : "model-square-card model-square-card-unavailable"}>
-      <Link className="model-square-main" to={detailLink} aria-labelledby={titleID}>
-        <header className="model-square-head">
-          <div className="model-square-identity">
-            <span className="model-square-provider">{facts?.provider || channelProviderLabel(channels, t)}</span>
-            <h2 id={titleID}>{title}</h2>
-            <code title={item.model}>{item.model}</code>
+    <article className={item.available ? SQUARE_CARD : `${SQUARE_CARD} model-square-card-unavailable ${SQUARE_CARD_DIM}`}>
+      <Link className={SQUARE_MAIN} to={detailLink} aria-labelledby={titleID}>
+        <header className={SQUARE_HEAD}>
+          <div className={SQUARE_IDENTITY}>
+            <span className={SQUARE_PROVIDER}>{facts?.provider || channelProviderLabel(channels, t)}</span>
+            <h2 className={SQUARE_TITLE} id={titleID}>
+              {title}
+            </h2>
+            <code className="font-mono text-xs [overflow-wrap:anywhere] text-faint" title={item.model}>
+              {item.model}
+            </code>
           </div>
-          <div className="trace-tag-group">
+          <div className={SQUARE_TAGS}>
             <InlineTag tone={item.available ? "green" : "default"}>
               {item.available ? t("models.squareAvailable") : t("models.squareUnavailable")}
             </InlineTag>
@@ -244,19 +300,17 @@ function ModelSquareCard({ item, windowValue }: { item: ModelSquareItem; windowV
           </div>
         </header>
 
-        <p className={description ? "model-square-description" : "model-square-description model-square-description-empty"}>
-          {description || t("models.squareNoDescription")}
-        </p>
+        <p className={description ? SQUARE_DESCRIPTION : SQUARE_DESCRIPTION_EMPTY}>{description || t("models.squareNoDescription")}</p>
 
         {relations.length ? (
-          <div className="model-square-relations">
+          <div className={SQUARE_RELATIONS}>
             {relations.map((relation) => (
               <span key={relation}>{relation}</span>
             ))}
           </div>
         ) : null}
 
-        <div className="model-square-metrics">
+        <div className={SQUARE_METRICS}>
           <SquareMetric
             label={t("models.squareContext")}
             value={contextWindow ? formatTokenCount(contextWindow) : t("models.squareUnknown")}
@@ -266,7 +320,7 @@ function ModelSquareCard({ item, windowValue }: { item: ModelSquareItem; windowV
         </div>
 
         {protocols.length ? (
-          <fieldset className="model-square-capabilities m-0 min-w-0 border-0 p-0" aria-label={t("models.squareProtocols")}>
+          <fieldset className={`model-square-capabilities ${SQUARE_CHIPS}`} aria-label={t("models.squareProtocols")}>
             {protocols.map((protocol) => (
               <InlineTag key={protocol} tone="accent">
                 {protocol}
@@ -276,7 +330,7 @@ function ModelSquareCard({ item, windowValue }: { item: ModelSquareItem; windowV
         ) : null}
 
         {capabilities.length ? (
-          <fieldset className="model-square-capabilities m-0 min-w-0 border-0 p-0" aria-label={t("models.squareCapabilities")}>
+          <fieldset className={`model-square-capabilities ${SQUARE_CHIPS}`} aria-label={t("models.squareCapabilities")}>
             {capabilities.map((chip: string) => (
               <InlineTag key={chip} tone="default">
                 {chip}
@@ -285,37 +339,37 @@ function ModelSquareCard({ item, windowValue }: { item: ModelSquareItem; windowV
           </fieldset>
         ) : null}
 
-        <fieldset className="model-square-channels m-0 min-w-0 border-0 p-0" aria-label={t("models.squareChannelSupport")}>
+        <fieldset className={`model-square-channels ${SQUARE_CHANNELS}`} aria-label={t("models.squareChannelSupport")}>
           {channels.map((channel) => (
             <span
               key={channel.channel_id}
-              className={channel.available ? "model-square-channel model-square-channel-on" : "model-square-channel"}
+              className={channel.available ? `${SQUARE_CHANNEL} ${SQUARE_CHANNEL_ON}` : SQUARE_CHANNEL}
               title={channelTitle(channel, item.model, t)}
             >
-              <span className="model-square-channel-dot" aria-hidden="true" />
+              <span className={`${SQUARE_CHANNEL_DOT} ${channel.available ? "bg-success-solid" : "bg-faint"}`} aria-hidden="true" />
               {channel.channel_name || channel.channel_id}
             </span>
           ))}
         </fieldset>
       </Link>
 
-      <footer className="model-square-footer">
-        <div className="model-square-links">
+      <footer className={SQUARE_FOOTER}>
+        <div className={SQUARE_LINKS}>
           {officialURL ? (
-            <a className="model-square-link" href={officialURL} target="_blank" rel="noreferrer">
+            <a className={SQUARE_LINK} href={officialURL} target="_blank" rel="noreferrer">
               <ExternalLink size={13} aria-hidden="true" />
               {t("models.squareOfficial")}
             </a>
           ) : null}
           {modelCardURL ? (
-            <a className="model-square-link" href={modelCardURL} target="_blank" rel="noreferrer">
+            <a className={SQUARE_LINK} href={modelCardURL} target="_blank" rel="noreferrer">
               <ExternalLink size={13} aria-hidden="true" />
               {t("models.squareModelCard")}
             </a>
           ) : null}
-          {!facts ? <span className="model-square-unmatched">{t("models.squareUnmatched")}</span> : null}
+          {!facts ? <span className={SQUARE_UNMATCHED}>{t("models.squareUnmatched")}</span> : null}
         </div>
-        <Link className="model-square-detail-link" to={detailLink}>
+        <Link className={SQUARE_DETAIL_LINK} to={detailLink}>
           {t("models.squareDetail")}
           <ArrowUpRight size={13} aria-hidden="true" />
         </Link>
@@ -326,9 +380,9 @@ function ModelSquareCard({ item, windowValue }: { item: ModelSquareItem; windowV
 
 function SquareMetric({ label, value }: { label: string; value: string }) {
   return (
-    <span className="model-square-metric">
-      <span>{label}</span>
-      <strong>{value}</strong>
+    <span className={SQUARE_METRIC}>
+      <span className="text-[11px] leading-[1.4] text-faint">{label}</span>
+      <strong className="text-sm font-semibold tabular-nums text-foreground">{value}</strong>
     </span>
   );
 }

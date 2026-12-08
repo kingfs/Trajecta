@@ -5,9 +5,9 @@ import { toast } from "sonner";
 import { InlineTag } from "@/components/patterns/badges";
 import { MultiLineChart } from "@/components/patterns/charts";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Switch } from "@/components/patterns/switch-control";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { ChannelRoutingPanels } from "../components/monitor/ChannelRoutingPanels";
@@ -25,6 +25,7 @@ import { useI18n } from "../lib/i18n";
 import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow, setOrDeleteParam } from "../lib/monitor";
 import { useWriteMutation } from "../lib/mutations";
 import { localizedName, planDisplayName, planKeyPlaceholder, pluginDrawerFacts, projectPlan } from "../lib/plugins";
+import { cn } from "../lib/utils";
 
 /* ------------------------------------------------------------------ types */
 
@@ -335,6 +336,28 @@ const DEFAULT_FORM: ChannelForm = {
   endpoints: {},
 };
 
+/*
+ * The utility strings this page repeats. The legacy class tokens stay on every
+ * element that already carried them - they are what the Playwright suite
+ * queries - and the utilities are what actually draw the page once the legacy
+ * sheet is gone.
+ */
+const PANEL = "rounded-xl border border-border-subtle bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
+const UPPER_LABEL = "m-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const MUTED_COPY = "m-0 text-xs leading-relaxed text-muted-foreground";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+const FORM_GRID = "grid grid-cols-1 gap-3 sm:grid-cols-2";
+const FIELD_LABEL = "flex min-w-0 flex-col gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const FIELD_WIDE = "sm:col-span-2";
+const FIELD_WIDE_LABEL = `${FIELD_LABEL} ${FIELD_WIDE}`;
+const SWITCH_LABEL =
+  "flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border-subtle bg-secondary px-3 py-2 text-sm font-medium text-foreground sm:col-span-2";
+const TEXTAREA =
+  "min-h-[112px] w-full resize-y rounded-md border border-border bg-secondary px-3 py-2 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-faint focus:border-brand focus:ring-2 focus:ring-ring";
+const PROBE_CARD = "flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4";
+
 export function ProvidersPage() {
   const refresh = useRefresh();
   const navigate = useNavigate();
@@ -360,32 +383,32 @@ export function ProvidersPage() {
   };
 
   return (
-    <div className="shell shell-list">
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 pb-12 pt-2 shell shell-list">
       <PageHeader
         title={t("providers.title")}
         actions={<WindowToggle value={windowValue} onChange={setWindow} label={t("providers.analyticsWindow")} />}
       />
 
-      <section className="hero-grid" aria-label={t("providers.managed")}>
-        <StatCard label={t("providers.title")} value={formatCount(items.length)} />
-        <StatCard label={t("providers.enabled")} value={formatCount(totals.enabled)} />
-        <StatCard label={t("overview.requests")} value={formatCount(totals.requests)} />
-        <StatCard label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
-      </section>
+      <StatStrip columns={4} className="mb-0" aria-label={t("providers.managed")}>
+        <Stat label={t("providers.title")} value={formatCount(items.length)} />
+        <Stat label={t("providers.enabled")} value={formatCount(totals.enabled)} />
+        <Stat label={t("overview.requests")} value={formatCount(totals.requests)} />
+        <Stat label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
+      </StatStrip>
 
-      <Card as="section">
-        <div className="panel-head">
+      <Card as="section" className={cn(PANEL, "overflow-hidden p-0")}>
+        <div className={cn(PANEL_HEAD, "panel-head")}>
           <div>
-            <h2>{t("providers.managed")}</h2>
+            <h2 className={PANEL_TITLE}>{t("providers.managed")}</h2>
           </div>
         </div>
-        <div className="usage-chart-grid chart-grid-two">
-          <section className="usage-chart-panel">
-            <div className="breakdown-title">{t("providers.requestsByProvider")}</div>
+        <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 usage-chart-grid chart-grid-two">
+          <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
+            <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.requestsByProvider")}</div>
             <MultiLineChart items={chartItems} series={chartSeries} metric="request_count" />
           </section>
-          <section className="usage-chart-panel">
-            <div className="breakdown-title">{t("providers.tokensByProvider")}</div>
+          <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
+            <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.tokensByProvider")}</div>
             <MultiLineChart items={chartItems} series={chartSeries} metric="total_tokens" />
           </section>
         </div>
@@ -394,23 +417,23 @@ export function ProvidersPage() {
       {providers.error ? <EmptyState title={t("providers.loadError")} detail={providers.error} tone="danger" /> : null}
       {providers.loading && !providers.data ? <EmptyState title={t("providers.loading")} detail={t("providers.loadingDetail")} /> : null}
       {providers.data ? (
-        <Card as="section">
-          <div className="panel-head">
+        <Card as="section" className={cn(PANEL, "overflow-hidden p-0")}>
+          <div className={cn(PANEL_HEAD, "panel-head")}>
             <div>
-              <h2>{t("providers.cards")}</h2>
+              <h2 className={PANEL_TITLE}>{t("providers.cards")}</h2>
             </div>
-            <div className="panel-head-actions">
+            <div className={cn(TAG_ROW, "panel-head-actions")}>
               <Button variant="primary" className="icon-text-button" type="button" onClick={() => setFormOpen(true)}>
                 <Plus size={16} aria-hidden="true" />
                 <span>{t("providers.new")}</span>
               </Button>
             </div>
           </div>
-          <div className="provider-grid">
+          <div className="flex flex-col provider-grid">
             {items.length ? (
               items.map((item) => <ProviderCard key={item.id} item={item} windowValue={windowValue} onRefresh={refresh} />)
             ) : (
-              <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} />
+              <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} className="m-5" />
             )}
           </div>
         </Card>
@@ -437,20 +460,29 @@ export function ProvidersPage() {
 function ProviderProbeBatchRow({ row }: { row: ProbeBatchRow }) {
   const { t } = useI18n();
   return (
-    <div className={row.status === "error" ? "provider-probe-card provider-probe-card-failed" : "provider-probe-card"}>
-      <div className="provider-probe-card-head">
+    <div
+      className={cn(
+        PROBE_CARD,
+        row.status === "error" && "border-danger-border bg-danger-soft",
+        "provider-probe-card",
+        row.status === "error" && "provider-probe-card-failed",
+      )}
+    >
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 provider-probe-card-head">
         <div>
-          <p className="eyebrow">{row.providerID || t("providers.providerFallback")}</p>
-          <h3>{row.providerName || row.providerID || row.baseURL || t("providers.unnamed")}</h3>
+          <p className={cn(UPPER_LABEL, "eyebrow")}>{row.providerID || t("providers.providerFallback")}</p>
+          <h3 className="m-0 text-sm font-semibold break-words text-foreground">
+            {row.providerName || row.providerID || row.baseURL || t("providers.unnamed")}
+          </h3>
         </div>
-        <div className="trace-tag-group">
+        <div className={cn(TAG_ROW, "trace-tag-group")}>
           <InlineTag tone={row.status === "detected" ? "green" : row.status === "error" ? "danger" : "gold"}>
             {row.status || "unknown"}
           </InlineTag>
           {row.fillableCount ? <InlineTag tone="accent">{t("providers.fillable", { count: row.fillableCount })}</InlineTag> : null}
         </div>
       </div>
-      <div className="detail-meta-strip">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 detail-meta-strip">
         <Metric
           label={t("providers.apiType")}
           value={row.suggestedAPIType || "-"}
@@ -467,8 +499,10 @@ function ProviderProbeBatchRow({ row }: { row: ProbeBatchRow }) {
           detail={row.fillableCapabilities.length ? t("providers.unset", { count: row.fillableCapabilities.length }) : ""}
         />
       </div>
-      {row.warnings.length ? <p className="trace-subline">{row.warnings.join(" · ")}</p> : null}
-      {!row.fillableCount && row.status === "detected" ? <p className="trace-subline">{t("providers.suggestionsExplicit")}</p> : null}
+      {row.warnings.length ? <p className={cn(MUTED_COPY, "trace-subline")}>{row.warnings.join(" · ")}</p> : null}
+      {!row.fillableCount && row.status === "detected" ? (
+        <p className={cn(MUTED_COPY, "trace-subline")}>{t("providers.suggestionsExplicit")}</p>
+      ) : null}
     </div>
   );
 }
@@ -809,11 +843,16 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
           onClose();
         }}
       >
-        <DialogContent className="provider-create-modal">
-          <form onSubmit={submit}>
-            <DialogHeader>
+        <DialogContent
+          className={cn(
+            "flex max-h-[86vh] w-[620px] max-w-[92vw] flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 text-foreground shadow-lg",
+            "provider-create-modal",
+          )}
+        >
+          <form className="flex flex-col gap-4" onSubmit={submit}>
+            <DialogHeader className="mb-0">
               <div>
-                <p className="eyebrow">{t("providers.configuration")}</p>
+                <p className={cn(UPPER_LABEL, "eyebrow")}>{t("providers.configuration")}</p>
                 <DialogTitle>{t("providers.create")}</DialogTitle>
               </div>
               <DialogClose asChild>
@@ -822,12 +861,21 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                 </Button>
               </DialogClose>
             </DialogHeader>
-            <div className="provider-mode-tabs" role="tablist" aria-label={t("providers.create")}>
+            <div
+              className="flex gap-1 rounded-lg border border-border-subtle bg-secondary p-1 provider-mode-tabs"
+              role="tablist"
+              aria-label={t("providers.create")}
+            >
               <button
                 type="button"
                 role="tab"
                 aria-selected={mode === "official"}
-                className={mode === "official" ? "provider-mode-tab is-active" : "provider-mode-tab"}
+                className={cn(
+                  "min-h-8 flex-1 cursor-pointer rounded-md border border-transparent bg-transparent px-3 text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                  mode === "official" && "border-border-subtle bg-card font-semibold text-foreground",
+                  "provider-mode-tab",
+                  mode === "official" && "is-active",
+                )}
                 onClick={() => changeMode("official")}
               >
                 {t("providers.modeOfficial")}
@@ -836,15 +884,20 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                 type="button"
                 role="tab"
                 aria-selected={mode === "custom"}
-                className={mode === "custom" ? "provider-mode-tab is-active" : "provider-mode-tab"}
+                className={cn(
+                  "min-h-8 flex-1 cursor-pointer rounded-md border border-transparent bg-transparent px-3 text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                  mode === "custom" && "border-border-subtle bg-card font-semibold text-foreground",
+                  "provider-mode-tab",
+                  mode === "custom" && "is-active",
+                )}
                 onClick={() => changeMode("custom")}
               >
                 {t("providers.modeCustom")}
               </button>
             </div>
             {mode === "official" ? (
-              <div className="provider-form provider-form-modal">
-                <label htmlFor="provider-name">
+              <div className={cn(FORM_GRID, "provider-form provider-form-modal")}>
+                <label className={FIELD_LABEL} htmlFor="provider-name">
                   {t("providers.name")}
                   <Input
                     id="provider-name"
@@ -854,7 +907,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                     placeholder="OpenAI Primary"
                   />
                 </label>
-                <label htmlFor="provider-api-key">
+                <label className={FIELD_LABEL} htmlFor="provider-api-key">
                   {t("providers.apiKey")}
                   <Input
                     id="provider-api-key"
@@ -864,10 +917,16 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                     placeholder={planKeyPlaceholder(selectedPlan)}
                   />
                 </label>
-                <div className="provider-form-wide provider-catalog-panel">
-                  <div className="provider-catalog-head">
+                <div
+                  className={cn(
+                    "flex min-w-0 flex-col gap-2.5 rounded-lg border border-border-subtle bg-secondary p-3",
+                    FIELD_WIDE,
+                    "provider-form-wide provider-catalog-panel",
+                  )}
+                >
+                  <div className="flex flex-wrap items-end justify-between gap-3 provider-catalog-head">
                     <div>
-                      <strong>{t("providers.selectProvider")}</strong>
+                      <strong className="text-sm font-semibold text-foreground">{t("providers.selectProvider")}</strong>
                     </div>
                     {catalogItems.length >= 9 ? (
                       <Input
@@ -876,44 +935,60 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                         onChange={(event) => setCatalogQuery(event.target.value)}
                         placeholder={t("providers.searchProviders")}
                         aria-label={t("providers.searchProviders")}
+                        className="w-full max-w-[280px]"
                       />
                     ) : null}
                   </div>
-                  <div className="provider-catalog-scroll">
-                    <div className="provider-catalog-grid">
+                  <div className="max-h-[320px] overflow-y-auto pr-0.5 provider-catalog-scroll">
+                    <div className="grid grid-cols-2 items-start gap-2 p-0.5 max-[420px]:grid-cols-1 provider-catalog-grid">
                       {filteredCatalog.map((item) => (
                         <button
                           key={item.id}
                           type="button"
                           aria-pressed={selectedCatalogID === item.id}
-                          className={selectedCatalogID === item.id ? "provider-catalog-card is-selected" : "provider-catalog-card"}
+                          className={cn(
+                            "grid min-h-[66px] w-full min-w-0 content-start gap-1 rounded-md border border-border bg-card px-2.5 py-2 text-left text-xs text-foreground transition-colors outline-none hover:border-brand focus-visible:ring-2 focus-visible:ring-ring",
+                            selectedCatalogID === item.id && "border-brand ring-1 ring-brand",
+                            "provider-catalog-card",
+                            selectedCatalogID === item.id && "is-selected",
+                          )}
                           onClick={() => applyCatalogPreset(item)}
                         >
-                          <strong>{localizedName(item, language)}</strong>
-                          <span>{protocolLabels(item.protocols, t).join(" · ") || "—"}</span>
+                          <strong className="text-sm font-semibold text-foreground">{localizedName(item, language)}</strong>
+                          <span className="break-words text-muted-foreground">{protocolLabels(item.protocols, t).join(" · ") || "—"}</span>
                           {item.plans?.length ? (
-                            <span className="trace-subline">{item.plans.map((plan) => planDisplayName(plan, language)).join(" / ")}</span>
+                            <span className={cn("break-words text-xs text-muted-foreground", "trace-subline")}>
+                              {item.plans.map((plan) => planDisplayName(plan, language)).join(" / ")}
+                            </span>
                           ) : null}
                         </button>
                       ))}
                       {!filteredCatalog.length ? (
                         catalogItems.length === 0 ? (
-                          <p className="trace-subline provider-form-wide">
+                          <p className={cn(MUTED_COPY, "provider-form-wide trace-subline col-span-full")}>
                             {t("providers.catalogNoPlugins")}{" "}
-                            <Link to="/plugins" onClick={onClose}>
+                            <Link className="text-brand underline-offset-2 hover:underline" to="/plugins" onClick={onClose}>
                               {t("providers.catalogNoPluginsLink")}
                             </Link>
                           </p>
                         ) : (
-                          <p className="trace-subline provider-form-wide">{t("providers.catalogEmpty")}</p>
+                          <p className={cn(MUTED_COPY, "provider-form-wide trace-subline col-span-full")}>{t("providers.catalogEmpty")}</p>
                         )
                       ) : null}
                     </div>
                   </div>
                 </div>
                 {selectedCatalogItem ? (
-                  <div className="provider-form-wide provider-selected-row">
-                    <strong>{localizedName(selectedCatalogItem, language)}</strong>
+                  <div
+                    className={cn(
+                      "flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-card px-3 py-2 text-sm",
+                      FIELD_WIDE,
+                      "provider-form-wide provider-selected-row",
+                    )}
+                  >
+                    <strong className="min-w-0 font-semibold break-words text-foreground">
+                      {localizedName(selectedCatalogItem, language)}
+                    </strong>
                     <Button
                       variant="ghost"
                       size="icon"
@@ -928,7 +1003,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                   </div>
                 ) : null}
                 {selectedCatalogItem?.plans?.length ? (
-                  <label className="provider-form-wide" htmlFor="provider-plan">
+                  <label className={cn(FIELD_WIDE_LABEL, "provider-form-wide")} htmlFor="provider-plan">
                     {t("providers.plan")}
                     <Select
                       value={form.plan || "__default"}
@@ -948,9 +1023,10 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                     </Select>
                   </label>
                 ) : null}
-                <label className="provider-form-wide">
+                <label className={cn(FIELD_WIDE_LABEL, "provider-form-wide")}>
                   {t("providers.models")}
                   <textarea
+                    className={TEXTAREA}
                     value={form.models}
                     onChange={(event) => updateForm("models", event.target.value)}
                     placeholder={t("providers.modelsHint")}
@@ -958,7 +1034,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                   />
                 </label>
                 {/* biome-ignore lint/a11y/noLabelWithoutControl: the Switch renders its own labelled Radix button (the `label` prop is its aria-label); this wrapper only carries the form-check class */}
-                <label className="provider-form-check provider-form-wide">
+                <label className={cn(SWITCH_LABEL, "provider-form-check provider-form-wide")}>
                   {t("providers.enabled")}
                   <Switch
                     checked={Boolean(form.enabled)}
@@ -968,8 +1044,8 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                 </label>
               </div>
             ) : (
-              <div className="provider-form provider-form-modal">
-                <label htmlFor="provider-custom-name">
+              <div className={cn(FORM_GRID, "provider-form provider-form-modal")}>
+                <label className={FIELD_LABEL} htmlFor="provider-custom-name">
                   {t("providers.name")}
                   <Input
                     id="provider-custom-name"
@@ -979,7 +1055,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                     placeholder="My provider"
                   />
                 </label>
-                <label htmlFor="provider-custom-base-url">
+                <label className={FIELD_LABEL} htmlFor="provider-custom-base-url">
                   {t("providers.baseURL")}
                   <Input
                     id="provider-custom-base-url"
@@ -990,7 +1066,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                     spellCheck={false}
                   />
                 </label>
-                <label htmlFor="provider-custom-api-key">
+                <label className={FIELD_LABEL} htmlFor="provider-custom-api-key">
                   {t("providers.apiKey")}
                   <Input
                     id="provider-custom-api-key"
@@ -1000,12 +1076,21 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                     placeholder={t("providers.optional")}
                   />
                 </label>
-                <fieldset className="provider-interface-fieldset provider-form-wide">
-                  <legend>{t("providers.supportedInterfaces")}</legend>
-                  <div className="provider-interface-grid">
+                <fieldset
+                  className={cn(
+                    "min-w-0 rounded-lg border border-border-subtle bg-secondary p-3",
+                    FIELD_WIDE,
+                    "provider-interface-fieldset provider-form-wide",
+                  )}
+                >
+                  <legend className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+                    {t("providers.supportedInterfaces")}
+                  </legend>
+                  <div className="flex flex-wrap gap-x-4 gap-y-2 provider-interface-grid">
                     {INTERFACE_OPTIONS.map(([key, labelKey]) => (
-                      <label className="checkbox-row" key={key}>
+                      <label className="flex items-center gap-2 text-sm text-foreground checkbox-row" key={key}>
                         <input
+                          className="size-4 accent-brand"
                           type="checkbox"
                           checked={Boolean(form.interfaces?.[key])}
                           onChange={(event) => toggleInterface(key, event.target.checked)}
@@ -1015,9 +1100,10 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                     ))}
                   </div>
                 </fieldset>
-                <label className="provider-form-wide">
+                <label className={cn(FIELD_WIDE_LABEL, "provider-form-wide")}>
                   {t("providers.models")}
                   <textarea
+                    className={TEXTAREA}
                     value={form.models}
                     onChange={(event) => updateForm("models", event.target.value)}
                     placeholder={t("providers.modelsHint")}
@@ -1025,7 +1111,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                   />
                 </label>
                 {/* biome-ignore lint/a11y/noLabelWithoutControl: the Switch renders its own labelled Radix button (the `label` prop is its aria-label); this wrapper only carries the form-check class */}
-                <label className="provider-form-check provider-form-wide">
+                <label className={cn(SWITCH_LABEL, "provider-form-check provider-form-wide")}>
                   {t("providers.enabled")}
                   <Switch
                     checked={Boolean(form.enabled)}
@@ -1035,7 +1121,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                 </label>
               </div>
             )}
-            <div className="provider-form-actions">
+            <div className="flex flex-wrap items-center gap-2.5 provider-form-actions">
               <Button
                 variant="ghost"
                 type="button"
@@ -1050,9 +1136,9 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
             </div>
             {probeReport ? <ProviderProbeSuggestionPanel report={probeReport} onApply={applyProbeSuggestions} /> : null}
             {advancedOpen ? (
-              <div className="provider-form provider-form-modal">
+              <div className={cn(FORM_GRID, "provider-form provider-form-modal")}>
                 {mode === "official" ? (
-                  <label className="provider-form-wide" htmlFor="provider-advanced-base-url">
+                  <label className={cn(FIELD_WIDE_LABEL, "provider-form-wide")} htmlFor="provider-advanced-base-url">
                     {t("providers.baseURL")}
                     <Input
                       id="provider-advanced-base-url"
@@ -1072,7 +1158,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                 />
               </div>
             ) : null}
-            <DialogFooter>
+            <DialogFooter className="mt-0 flex flex-wrap justify-end gap-2">
               <Button variant="ghost" type="button" onClick={onClose}>
                 {t("providers.cancel")}
               </Button>
@@ -1153,13 +1239,19 @@ function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
 
   const saving = setEnabled.isPending || removeProvider.isPending;
   return (
-    <Link className="upstream-card" to={buildProviderLink(item.id, windowValue)}>
-      <div className="upstream-card-head">
-        <div>
-          <p className="eyebrow">{item.provider_preset || "custom"}</p>
-          <h2>{item.name || item.id}</h2>
+    <Link
+      className={cn(
+        "grid min-w-0 gap-3 border-t-0 border-b border-border-subtle px-4 py-3 transition-colors last:border-b-0 hover:bg-accent/40",
+        "upstream-card",
+      )}
+      to={buildProviderLink(item.id, windowValue)}
+    >
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 upstream-card-head">
+        <div className="min-w-0">
+          <p className={cn(UPPER_LABEL, "eyebrow")}>{item.provider_preset || "custom"}</p>
+          <h2 className="m-0 text-base font-semibold break-words text-foreground">{item.name || item.id}</h2>
         </div>
-        <div className="trace-tag-group">
+        <div className={cn(TAG_ROW, "trace-tag-group")}>
           {item.plan_name ? (
             <InlineTag tone="accent">{language === "en" ? item.plan_name : item.plan_name_zh || item.plan_name}</InlineTag>
           ) : null}
@@ -1206,7 +1298,7 @@ function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
           ) : null}
         </div>
       </div>
-      <div className="upstream-meta-grid">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 upstream-meta-grid">
         <Metric label={t("overview.models")} value={`${formatCount(item.enabled_model_count)} / ${formatCount(item.model_count)}`} />
         <Metric label={t("overview.requests")} value={formatCount(summary.request_count)} />
         <Metric
@@ -1225,15 +1317,15 @@ function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
           detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })}
         />
       </div>
-      <p className="trace-subline">
+      <p className={cn(MUTED_COPY, "trace-subline")}>
         {!item.enabled
           ? t("providers.routingDisabled")
           : !item.enabled_model_count
             ? t("providers.chooseModels")
             : t("providers.routingEnabled")}
       </p>
-      <div className="upstream-card-footer">
-        <span className="mono">{item.base_url}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground upstream-card-footer">
+        <span className="mono min-w-0 font-mono text-xs break-all">{item.base_url}</span>
         <span>{formatDateTime(item.last_probe_at || item.updated_at)}</span>
       </div>
       {probeOpen ? <ProviderProbeDialog provider={item} onClose={() => setProbeOpen(false)} onApplied={onRefresh} /> : null}
@@ -1282,10 +1374,16 @@ function ProviderProbeDialog({ provider, onClose, onApplied }: ProviderProbeDial
 
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="provider-probe-modal" aria-labelledby="provider-probe-title">
-        <DialogHeader>
+      <DialogContent
+        className={cn(
+          "flex max-h-[86vh] w-[720px] max-w-[92vw] flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 text-foreground shadow-lg",
+          "provider-probe-modal",
+        )}
+        aria-labelledby="provider-probe-title"
+      >
+        <DialogHeader className="mb-0">
           <div>
-            <p className="eyebrow">{provider.provider_preset || "channel"}</p>
+            <p className={cn(UPPER_LABEL, "eyebrow")}>{provider.provider_preset || "channel"}</p>
             <DialogTitle id="provider-probe-title">{t("providers.probeTitle")}</DialogTitle>
           </div>
           <DialogClose asChild>
@@ -1294,7 +1392,7 @@ function ProviderProbeDialog({ provider, onClose, onApplied }: ProviderProbeDial
             </Button>
           </DialogClose>
         </DialogHeader>
-        <div className="provider-probe-dialog-summary">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 provider-probe-dialog-summary">
           <Metric label={t("providers.providerFallback")} value={provider.name || provider.id} />
           <Metric label={t("providers.detected")} value={formatCount(summary.detected)} />
           <Metric label={t("providers.applyable")} value={formatCount(summary.applyable.length)} />
@@ -1305,9 +1403,11 @@ function ProviderProbeDialog({ provider, onClose, onApplied }: ProviderProbeDial
         {row ? <ProviderProbeBatchRow row={row} /> : null}
         {report && !row ? <EmptyState title={t("providers.noProbe")} detail={t("providers.noProbeDetail")} compact /> : null}
         {applyResult ? (
-          <p className="trace-subline">{t("providers.applyAccepted", { result: formatProviderProbeApplyResult(applyResult, t) })}</p>
+          <p className={cn(MUTED_COPY, "trace-subline")}>
+            {t("providers.applyAccepted", { result: formatProviderProbeApplyResult(applyResult, t) })}
+          </p>
         ) : null}
-        <DialogFooter>
+        <DialogFooter className="mt-0 flex flex-wrap justify-end gap-2">
           <Button variant="ghost" type="button" onClick={() => previewReport.mutate()} disabled={busy === "preview"}>
             {busy === "preview" ? t("providers.probing") : t("providers.runAgain")}
           </Button>
@@ -1368,10 +1468,10 @@ type MetricProps = {
 
 function Metric({ label, value, detail = "" }: MetricProps) {
   return (
-    <span className="detail-meta-pill">
-      <span className="detail-meta-label">{label}</span>
-      <strong>{value}</strong>
-      {detail ? <small>{detail}</small> : null}
+    <span className="detail-meta-pill flex min-w-0 flex-col items-start gap-0.5 rounded-lg border border-border-subtle bg-card px-3 py-2 whitespace-normal">
+      <span className="detail-meta-label text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">{label}</span>
+      <strong className="text-sm font-semibold break-words tabular-nums text-foreground">{value}</strong>
+      {detail ? <small className="text-xs leading-relaxed text-muted-foreground">{detail}</small> : null}
     </span>
   );
 }
@@ -1398,7 +1498,7 @@ export function ProviderAdvancedFields({
     <>
       {showProtocolSelectors ? (
         <>
-          <label htmlFor="provider-api-type">
+          <label className={FIELD_LABEL} htmlFor="provider-api-type">
             {t("providers.apiType")}
             <Select value={form.api_type || "chat_completions"} onValueChange={(next) => onChange("api_type", next)}>
               <SelectTrigger id="provider-api-type" aria-label={t("providers.apiType")} className="w-full">
@@ -1413,7 +1513,7 @@ export function ProviderAdvancedFields({
               </SelectContent>
             </Select>
           </label>
-          <label htmlFor="provider-protocol-family">
+          <label className={FIELD_LABEL} htmlFor="provider-protocol-family">
             {t("providers.protocol")}
             <Select value={form.protocol_family || ""} onValueChange={(next) => onChange("protocol_family", next)}>
               <SelectTrigger id="provider-protocol-family" aria-label={t("providers.protocol")} className="w-full">
@@ -1430,7 +1530,7 @@ export function ProviderAdvancedFields({
           </label>
         </>
       ) : null}
-      <label htmlFor="provider-routing-profile">
+      <label className={FIELD_LABEL} htmlFor="provider-routing-profile">
         {t("providers.routingProfile")}
         <Select value={form.routing_profile || ""} onValueChange={(next) => onChange("routing_profile", next)}>
           <SelectTrigger id="provider-routing-profile" aria-label={t("providers.routingProfile")} className="w-full">
@@ -1446,7 +1546,7 @@ export function ProviderAdvancedFields({
         </Select>
       </label>
       {presetState.needsAPIVersion ? (
-        <label htmlFor="provider-api-version">
+        <label className={FIELD_LABEL} htmlFor="provider-api-version">
           {t("providers.apiVersion")}
           <Input
             id="provider-api-version"
@@ -1457,7 +1557,7 @@ export function ProviderAdvancedFields({
         </label>
       ) : null}
       {presetState.needsDeployment ? (
-        <label htmlFor="provider-deployment">
+        <label className={FIELD_LABEL} htmlFor="provider-deployment">
           {t("providers.deployment")}
           <Input
             id="provider-deployment"
@@ -1468,7 +1568,7 @@ export function ProviderAdvancedFields({
         </label>
       ) : null}
       {presetState.needsProject ? (
-        <label htmlFor="provider-project">
+        <label className={FIELD_LABEL} htmlFor="provider-project">
           {t("providers.project")}
           <Input
             id="provider-project"
@@ -1479,7 +1579,7 @@ export function ProviderAdvancedFields({
         </label>
       ) : null}
       {presetState.needsLocation ? (
-        <label htmlFor="provider-location">
+        <label className={FIELD_LABEL} htmlFor="provider-location">
           {t("providers.location")}
           <Input
             id="provider-location"
@@ -1490,7 +1590,7 @@ export function ProviderAdvancedFields({
         </label>
       ) : null}
       {presetState.needsModelResource ? (
-        <label className="provider-form-wide" htmlFor="provider-model-resource">
+        <label className={cn(FIELD_WIDE_LABEL, "provider-form-wide")} htmlFor="provider-model-resource">
           {t("providers.modelResource")}
           <Input
             id="provider-model-resource"
@@ -1500,9 +1600,9 @@ export function ProviderAdvancedFields({
           />
         </label>
       ) : null}
-      <p className="trace-subline provider-form-wide">{t("providers.endpointsHint")}</p>
+      <p className={cn(MUTED_COPY, FIELD_WIDE, "provider-form-wide trace-subline")}>{t("providers.endpointsHint")}</p>
       {ENDPOINT_PROTOCOLS.map((protocol) => (
-        <label key={protocol} htmlFor={`provider-endpoint-${protocol}`}>
+        <label className={FIELD_LABEL} key={protocol} htmlFor={`provider-endpoint-${protocol}`}>
           {t(`providers.endpoint.${protocol}`)}
           <Input
             id={`provider-endpoint-${protocol}`}
@@ -1513,11 +1613,11 @@ export function ProviderAdvancedFields({
           />
         </label>
       ))}
-      <label htmlFor="provider-priority">
+      <label className={FIELD_LABEL} htmlFor="provider-priority">
         {t("providers.priority")}
         <Input id="provider-priority" type="number" value={form.priority} onChange={(event) => onChange("priority", event.target.value)} />
       </label>
-      <label htmlFor="provider-weight">
+      <label className={FIELD_LABEL} htmlFor="provider-weight">
         {t("providers.weight")}
         <Input
           id="provider-weight"
@@ -1527,7 +1627,7 @@ export function ProviderAdvancedFields({
           onChange={(event) => onChange("weight", event.target.value)}
         />
       </label>
-      <label htmlFor="provider-capacity">
+      <label className={FIELD_LABEL} htmlFor="provider-capacity">
         {t("providers.capacity")}
         <Input
           id="provider-capacity"
@@ -1538,7 +1638,7 @@ export function ProviderAdvancedFields({
         />
       </label>
       {/* biome-ignore lint/a11y/noLabelWithoutControl: the Switch renders its own labelled Radix button (the `label` prop is its aria-label); this wrapper only carries the form-check class */}
-      <label className="provider-form-check provider-form-wide">
+      <label className={cn(SWITCH_LABEL, "provider-form-check provider-form-wide")}>
         {t("providers.networkProxy")}
         <Switch
           checked={Boolean(form.proxy_enabled)}
@@ -1546,10 +1646,10 @@ export function ProviderAdvancedFields({
           label={t("providers.networkProxy")}
         />
       </label>
-      <p className="trace-subline provider-form-wide">{t("providers.networkProxyHint")}</p>
+      <p className={cn(MUTED_COPY, FIELD_WIDE, "provider-form-wide trace-subline")}>{t("providers.networkProxyHint")}</p>
       {form.proxy_enabled ? (
         <>
-          <label htmlFor="provider-proxy-http">
+          <label className={FIELD_LABEL} htmlFor="provider-proxy-http">
             {t("providers.proxyHTTP")}
             <Input
               id="provider-proxy-http"
@@ -1559,7 +1659,7 @@ export function ProviderAdvancedFields({
               spellCheck={false}
             />
           </label>
-          <label htmlFor="provider-proxy-https">
+          <label className={FIELD_LABEL} htmlFor="provider-proxy-https">
             {t("providers.proxyHTTPS")}
             <Input
               id="provider-proxy-https"
@@ -1569,7 +1669,7 @@ export function ProviderAdvancedFields({
               spellCheck={false}
             />
           </label>
-          <label className="provider-form-wide" htmlFor="provider-proxy-no-proxy">
+          <label className={cn(FIELD_WIDE_LABEL, "provider-form-wide")} htmlFor="provider-proxy-no-proxy">
             {t("providers.proxyNoProxy")}
             <Input
               id="provider-proxy-no-proxy"
@@ -1582,9 +1682,14 @@ export function ProviderAdvancedFields({
         </>
       ) : null}
       {includeHeaders ? (
-        <label className="provider-form-wide">
+        <label className={cn(FIELD_WIDE_LABEL, "provider-form-wide")}>
           {t("providers.headers")}
-          <textarea value={form.headers_text} onChange={(event) => onChange("headers_text", event.target.value)} spellCheck={false} />
+          <textarea
+            className={TEXTAREA}
+            value={form.headers_text}
+            onChange={(event) => onChange("headers_text", event.target.value)}
+            spellCheck={false}
+          />
         </label>
       ) : null}
     </>
@@ -1601,26 +1706,26 @@ function ProviderProbeSuggestionPanel({ report, onApply }: ProviderProbeSuggesti
   const capabilities = Array.isArray(report.capabilities) ? report.capabilities : [];
   const warnings = Array.isArray(report.warnings) ? report.warnings : [];
   return (
-    <div className="provider-probe-card">
-      <div className="provider-probe-card-head">
+    <div className={cn(PROBE_CARD, "provider-probe-card")}>
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 provider-probe-card-head">
         <div>
-          <p className="eyebrow">{t("providers.detection")}</p>
-          <h3>{t("providers.probeSuggestions")}</h3>
+          <p className={cn(UPPER_LABEL, "eyebrow")}>{t("providers.detection")}</p>
+          <h3 className="m-0 text-sm font-semibold text-foreground">{t("providers.probeSuggestions")}</h3>
         </div>
-        <div className="trace-tag-group">
+        <div className={cn(TAG_ROW, "trace-tag-group")}>
           <InlineTag tone={report.status === "detected" ? "green" : report.status === "error" ? "danger" : "gold"}>
             {report.status || "unknown"}
           </InlineTag>
           {report.confidence ? <InlineTag tone="accent">{Math.round(Number(report.confidence) * 100)}%</InlineTag> : null}
         </div>
       </div>
-      <div className="detail-meta-strip">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 detail-meta-strip">
         <Metric label={t("providers.apiType")} value={report.suggested_api_type || "-"} />
         <Metric label={t("providers.protocol")} value={report.suggested_protocol_family || "-"} />
         <Metric label={t("providers.capabilities")} value={capabilities.length ? capabilities.join(", ") : "-"} />
       </div>
-      {warnings.length ? <p className="trace-subline">{warnings.join(" · ")}</p> : null}
-      <div className="provider-form-actions">
+      {warnings.length ? <p className={cn(MUTED_COPY, "trace-subline")}>{warnings.join(" · ")}</p> : null}
+      <div className="flex flex-wrap items-center gap-2.5 provider-form-actions">
         <Button variant="primary" type="button" onClick={onApply} disabled={report.status !== "detected"}>
           {t("providers.applySuggestions")}
         </Button>

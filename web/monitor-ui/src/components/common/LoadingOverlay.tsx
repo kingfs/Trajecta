@@ -31,9 +31,16 @@ export function PageLoadingMask() {
     return null;
   }
   return (
-    <div className={`page-loading-mask${visible ? " page-loading-mask-visible" : ""}`} aria-hidden={visible ? "false" : "true"}>
-      <div className="page-loading-pill" role="status" aria-live="polite">
-        <span className="page-loading-spinner" aria-hidden="true" />
+    <div
+      className={`page-loading-mask pointer-events-none fixed inset-0 z-[90] flex items-start justify-center bg-background/40 pt-24 backdrop-blur-[2px] transition-opacity duration-200 ${visible ? "page-loading-mask-visible opacity-100" : "opacity-0"}`}
+      aria-hidden={visible ? "false" : "true"}
+    >
+      <div
+        className="page-loading-pill flex items-center gap-2 rounded-full border border-border-subtle bg-card px-4 py-2 text-xs text-muted-foreground shadow-md"
+        role="status"
+        aria-live="polite"
+      >
+        <span className="page-loading-spinner size-4 animate-spin rounded-full border-2 border-border border-t-brand" aria-hidden="true" />
         <span>{t("common.loading")}</span>
       </div>
     </div>

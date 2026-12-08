@@ -15,6 +15,24 @@ import { buildTraceLink, setOrDeleteParam } from "@/lib/monitor";
 
 const PAGE_SIZE = 25;
 
+/*
+ * The new visual system, written as utilities so the panel keeps its shape once
+ * the legacy sheet is gone. Every legacy class token stays on its element: the
+ * smoke suite queries `.finding-list .finding-card` and the trace audit tab
+ * shares the row styling.
+ */
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_BODY = "flex flex-col gap-4 p-5";
+const SECTION_TITLE = "text-base font-semibold text-foreground";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+const ROW = "grid items-center gap-3 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-accent/40";
+const FINDING_HEAD = "flex flex-wrap items-start justify-between gap-3";
+const MUTED = "text-xs leading-relaxed text-muted-foreground";
+const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
+const FILTER_INPUT =
+  "filter-input h-8 min-w-[180px] rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus:border-[color:var(--accent-solid)] focus:shadow-[0_0_0_3px_var(--accent-soft)]";
+
 export function FindingsPanel() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -70,92 +88,96 @@ export function FindingsPanel() {
   }, [findings.data, page, totalPages, searchParams, setSearchParams]);
 
   return (
-    <Card as="section">
-      <div className="panel-head">
-        <div>
-          <h2>{t("audit.crossTraceFindings")}</h2>
+    <Card as="section" className={PANEL}>
+      <div className={`${PANEL_HEAD} panel-head`}>
+        <div className="min-w-0">
+          <h2 className={SECTION_TITLE}>{t("audit.crossTraceFindings")}</h2>
         </div>
-        <div className="panel-head-actions">
+        <div className={`${TAG_ROW} panel-head-actions`}>
           <InlineTag tone={items.length ? "danger" : "green"}>{t("audit.totalFindings", { count: total })}</InlineTag>
           <Pager page={currentPage} totalPages={totalPages} onChange={setPage} />
         </div>
       </div>
-      <form className="filter-bar" onSubmit={(event) => event.preventDefault()}>
-        <Input
-          className="min-w-[180px]"
-          type="search"
-          placeholder={t("audit.category")}
-          value={category}
-          onChange={(event) => setFilter("category", event.target.value)}
-        />
-        <select
-          className="filter-input"
-          aria-label={t("common.severity")}
-          value={severity}
-          onChange={(event) => setFilter("severity", event.target.value)}
-        >
-          <option value="">{t("audit.anySeverity")}</option>
-          <option value="critical">{t("audit.severityCritical")}</option>
-          <option value="high">{t("audit.severityHigh")}</option>
-          <option value="medium">{t("audit.severityMedium")}</option>
-          <option value="low">{t("audit.severityLow")}</option>
-        </select>
-        <Button variant="ghost" type="button" onClick={resetFilters}>
-          {t("common.reset")}
-        </Button>
-      </form>
-      {findings.error ? <EmptyState title={t("audit.loadFindingsError")} detail={findings.error} tone="danger" /> : null}
-      {findings.loading && !findings.data ? (
-        <EmptyState title={t("audit.loadingFindings")} detail={t("audit.loadingFindingsDetail")} />
-      ) : null}
-      {items.length ? (
-        <div className="finding-list">
-          {items.map((finding) => (
-            <article key={`${finding.trace_id}-${finding.id}`} className="finding-card">
-              <div className="finding-card-head">
-                <div>
-                  <strong>{finding.title || finding.category}</strong>
-                  <span>{finding.description || finding.evidence_path}</span>
+      <div className={PANEL_BODY}>
+        <form className={FILTER_BAR} onSubmit={(event) => event.preventDefault()}>
+          <Input
+            className="min-w-[180px]"
+            type="search"
+            placeholder={t("audit.category")}
+            value={category}
+            onChange={(event) => setFilter("category", event.target.value)}
+          />
+          <select
+            className={FILTER_INPUT}
+            aria-label={t("common.severity")}
+            value={severity}
+            onChange={(event) => setFilter("severity", event.target.value)}
+          >
+            <option value="">{t("audit.anySeverity")}</option>
+            <option value="critical">{t("audit.severityCritical")}</option>
+            <option value="high">{t("audit.severityHigh")}</option>
+            <option value="medium">{t("audit.severityMedium")}</option>
+            <option value="low">{t("audit.severityLow")}</option>
+          </select>
+          <Button variant="ghost" type="button" onClick={resetFilters}>
+            {t("common.reset")}
+          </Button>
+        </form>
+        {findings.error ? <EmptyState title={t("audit.loadFindingsError")} detail={findings.error} tone="danger" /> : null}
+        {findings.loading && !findings.data ? (
+          <EmptyState title={t("audit.loadingFindings")} detail={t("audit.loadingFindingsDetail")} />
+        ) : null}
+        {items.length ? (
+          <div className="finding-list grid">
+            {items.map((finding) => (
+              <article key={`${finding.trace_id}-${finding.id}`} className={`${ROW} finding-card`}>
+                <div className={`${FINDING_HEAD} finding-card-head`}>
+                  <div className="min-w-0">
+                    <strong className="block text-sm font-semibold text-foreground">{finding.title || finding.category}</strong>
+                    <span className={`block ${MUTED}`}>{finding.description || finding.evidence_path}</span>
+                  </div>
+                  <div className={`${TAG_ROW} trace-tag-group`}>
+                    <InlineTag tone={finding.severity === "high" || finding.severity === "critical" ? "danger" : "gold"}>
+                      {finding.severity}
+                    </InlineTag>
+                    <InlineTag>{finding.category}</InlineTag>
+                  </div>
                 </div>
-                <div className="trace-tag-group">
-                  <InlineTag tone={finding.severity === "high" || finding.severity === "critical" ? "danger" : "gold"}>
-                    {finding.severity}
-                  </InlineTag>
-                  <InlineTag>{finding.category}</InlineTag>
+                <div className={`${TAG_ROW} detail-meta-strip`}>
+                  <DetailMetaPill label={t("common.trace")} value={finding.trace_id} mono />
+                  <DetailMetaPill label={t("common.node")} value={finding.node_id || "-"} mono />
+                  <DetailMetaPill
+                    label={t("common.detector")}
+                    value={`${finding.detector || "-"} ${finding.detector_version || ""}`.trim()}
+                  />
                 </div>
-              </div>
-              <div className="detail-meta-strip">
-                <DetailMetaPill label={t("common.trace")} value={finding.trace_id} mono />
-                <DetailMetaPill label={t("common.node")} value={finding.node_id || "-"} mono />
-                <DetailMetaPill
-                  label={t("common.detector")}
-                  value={`${finding.detector || "-"} ${finding.detector_version || ""}`.trim()}
-                />
-              </div>
-              <div className="finding-card-where">
-                <Link
-                  className="mono"
-                  to={buildTraceLink(finding.trace_id, "quality", "", "conversation", "", finding.node_id || finding.evidence_path || "")}
-                  title={finding.evidence_path || finding.node_id}
-                >
-                  {t("conversation.openStep")}
-                  <span className="finding-card-where-label mono">{formatEvidenceTarget(finding.evidence_path || finding.node_id)}</span>
-                </Link>
-              </div>
-              <div className="action-group action-group-start">
-                <Button asChild variant="ghost">
-                  <Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}>{t("audit.openFinding")}</Link>
-                </Button>
-                <Button asChild variant="ghost">
-                  <Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=protocol`}>{t("audit.protocol")}</Link>
-                </Button>
-              </div>
-            </article>
-          ))}
-        </div>
-      ) : findings.data ? (
-        <EmptyState title={t("audit.noFindings")} detail={t("audit.noFindingsDetail")} />
-      ) : null}
+                <div className="finding-card-where flex flex-wrap items-center gap-2">
+                  <Link
+                    className="mono inline-flex min-w-0 flex-wrap items-center gap-2 font-mono text-xs text-brand hover:underline"
+                    to={buildTraceLink(finding.trace_id, "quality", "", "conversation", "", finding.node_id || finding.evidence_path || "")}
+                    title={finding.evidence_path || finding.node_id}
+                  >
+                    {t("conversation.openStep")}
+                    <span className={`finding-card-where-label mono ${MUTED}`}>
+                      {formatEvidenceTarget(finding.evidence_path || finding.node_id)}
+                    </span>
+                  </Link>
+                </div>
+                <div className={`${TAG_ROW} action-group action-group-start`}>
+                  <Button asChild variant="ghost">
+                    <Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}>{t("audit.openFinding")}</Link>
+                  </Button>
+                  <Button asChild variant="ghost">
+                    <Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=protocol`}>{t("audit.protocol")}</Link>
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : findings.data ? (
+          <EmptyState title={t("audit.noFindings")} detail={t("audit.noFindingsDetail")} />
+        ) : null}
+      </div>
     </Card>
   );
 }

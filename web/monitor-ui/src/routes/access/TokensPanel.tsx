@@ -3,8 +3,8 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { InlineTag, type InlineTagTone } from "@/components/patterns/badges";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,11 +16,59 @@ import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
+import { cn } from "@/lib/utils";
 
 // The only scope a Monitor-issued token can carry. It is still stored with the
 // token, but it is not a choice and not worth a column: every row would read the
 // same word.
 const TOKEN_SCOPE = "api";
+
+/*
+ * The utilities this panel repeats, kept together because the table, the summary
+ * strip and the create dialog all draw the same surface language. Every legacy
+ * class token stays on its element: the smoke suite queries `.token-table-head`,
+ * `.token-row` and `.token-secret-value`, and those hooks are not utilities.
+ */
+const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_BODY = "flex flex-col gap-4 p-5";
+const SECTION_TITLE = "m-0 text-base font-semibold text-foreground";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+const MUTED = "m-0 text-xs leading-relaxed text-muted-foreground";
+const BADGE =
+  "badge inline-flex min-h-[26px] items-center rounded-pill border border-border-subtle bg-secondary px-3 font-sans text-xs leading-none font-medium whitespace-nowrap text-muted-foreground";
+const DIALOG =
+  "flex max-h-[86vh] w-[520px] max-w-[92vw] flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 text-foreground shadow-lg";
+const DIALOG_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3";
+const DIALOG_FOOT = "mt-0 flex flex-wrap items-center justify-end gap-2";
+const UPPER_LABEL = "m-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const FORM_GRID = "grid grid-cols-1 gap-3.5";
+const FIELD = "grid min-w-0 gap-1.5 font-sans text-xs font-medium text-muted-foreground";
+const FIELD_HINT = "m-0 text-xs leading-relaxed text-muted-foreground";
+const TOKEN_RESULT = "token-result grid gap-2 rounded-lg border border-border-subtle bg-secondary p-3.5";
+const TOKEN_SECRET = "token-secret flex items-stretch gap-2.5";
+const TOKEN_SECRET_VALUE =
+  "token-secret-value min-w-0 flex-1 rounded-md border border-border bg-input px-3 py-2.5 font-mono text-sm break-words text-foreground select-all";
+/*
+ * The token list keeps its seven columns on a wide screen and collapses to one
+ * card-like row per token below 900px, which is the breakpoint the legacy sheet
+ * used. The columns are all `minmax(0, …)` so a long date or prefix wraps
+ * instead of widening the panel.
+ */
+const TOKEN_COLUMNS =
+  "min-[901px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]";
+const TOKEN_TABLE =
+  "token-table grid overflow-hidden rounded-xl border border-border-subtle bg-card max-[900px]:gap-2.5 max-[900px]:rounded-none max-[900px]:border-0 max-[900px]:bg-transparent";
+const TOKEN_HEAD = cn(
+  "token-table-head hidden items-center gap-3 border-b border-border-subtle bg-secondary px-4 py-3 font-sans text-[11px] leading-none font-semibold tracking-[0.08em] uppercase text-faint min-[901px]:grid",
+  TOKEN_COLUMNS,
+);
+const TOKEN_ROW = cn(
+  "token-row grid min-w-0 items-center gap-3 border-b border-border-subtle px-4 py-3 transition-colors hover:bg-accent/40 min-[901px]:last:border-b-0",
+  "max-[900px]:rounded-xl max-[900px]:border max-[900px]:border-border-subtle max-[900px]:bg-card",
+  TOKEN_COLUMNS,
+);
+const TOKEN_CELL = "min-w-0 text-xs leading-relaxed break-words text-muted-foreground";
 
 type AuthToken = {
   id: string;
@@ -71,21 +119,21 @@ export function TokensPanel() {
 
   return (
     <>
-      <section className="hero-grid hero-grid-compact token-summary-grid">
-        <StatCard label={t("common.total")} value={summary.total} />
-        <StatCard label={t("common.active")} value={summary.active} accent="accent-green" />
-        <StatCard label={t("common.expired")} value={summary.expired} accent={summary.expired ? "accent-gold" : ""} />
-        <StatCard label={t("common.revoked")} value={summary.revoked} accent={summary.revoked ? "accent-red" : ""} />
-      </section>
+      <StatStrip columns={4} className="hero-grid-compact token-summary-grid mb-0">
+        <Stat label={t("common.total")} value={summary.total} />
+        <Stat label={t("common.active")} value={summary.active} tone="success" />
+        <Stat label={t("common.expired")} value={summary.expired} tone={summary.expired ? "warning" : "default"} />
+        <Stat label={t("common.revoked")} value={summary.revoked} tone={summary.revoked ? "danger" : "default"} />
+      </StatStrip>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{showAll ? t("tokens.allTokens") : t("tokens.activeTokens")}</h2>
+      <Card as="section" className={PANEL}>
+        <div className={`${PANEL_HEAD} panel-head`}>
+          <div className="min-w-0">
+            <h2 className={SECTION_TITLE}>{showAll ? t("tokens.allTokens") : t("tokens.activeTokens")}</h2>
           </div>
-          <div className="panel-head-actions">
-            <span className="badge">{t("tokens.activeBadge", { count: summary.active })}</span>
-            <span className="badge">{t("tokens.totalBadge", { count: summary.total })}</span>
+          <div className={`${TAG_ROW} panel-head-actions`}>
+            <span className={BADGE}>{t("tokens.activeBadge", { count: summary.active })}</span>
+            <span className={BADGE}>{t("tokens.totalBadge", { count: summary.total })}</span>
             <Button variant={showAll ? "primary" : "ghost"} type="button" onClick={() => setShowAll((value) => !value)}>
               {showAll ? t("tokens.showActive") : t("tokens.showAll")}
             </Button>
@@ -95,19 +143,21 @@ export function TokensPanel() {
             </Button>
           </div>
         </div>
-        <p className="system-note">{t("tokens.lifecycleHint")}</p>
-        {tokens.error ? <EmptyState title={t("tokens.loadError")} detail={tokens.error} tone="danger" /> : null}
-        {tokens.loading && !tokens.data ? <EmptyState title={t("tokens.loading")} detail={t("tokens.loadingDetail")} /> : null}
-        {tokens.data ? (
-          <TokenTable
-            items={visibleItems}
-            busyToken={busyToken ?? ""}
-            onRevoke={(tokenID) => revokeToken.mutate({ tokenID })}
-            onDelete={(item) => {
-              void confirmDelete(item);
-            }}
-          />
-        ) : null}
+        <div className={PANEL_BODY}>
+          <p className={`${MUTED} system-note`}>{t("tokens.lifecycleHint")}</p>
+          {tokens.error ? <EmptyState title={t("tokens.loadError")} detail={tokens.error} tone="danger" /> : null}
+          {tokens.loading && !tokens.data ? <EmptyState title={t("tokens.loading")} detail={t("tokens.loadingDetail")} /> : null}
+          {tokens.data ? (
+            <TokenTable
+              items={visibleItems}
+              busyToken={busyToken ?? ""}
+              onRevoke={(tokenID) => revokeToken.mutate({ tokenID })}
+              onDelete={(item) => {
+                void confirmDelete(item);
+              }}
+            />
+          ) : null}
+        </div>
       </Card>
 
       {createOpen ? <CreateTokenDialog onClose={() => setCreateOpen(false)} onCreated={refresh} /> : null}
@@ -155,12 +205,12 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
 
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="token-create-modal">
+      <DialogContent className={cn(DIALOG, "token-create-modal")}>
         {created?.token ? (
           <>
-            <DialogHeader>
+            <DialogHeader className={DIALOG_HEAD}>
               <div>
-                <p className="eyebrow">{t("tokens.title")}</p>
+                <p className={`${UPPER_LABEL} eyebrow`}>{t("tokens.title")}</p>
                 <DialogTitle>{t("tokens.createdTitle")}</DialogTitle>
               </div>
               <DialogClose asChild>
@@ -170,17 +220,17 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
               </DialogClose>
             </DialogHeader>
             <TokenSecret token={created.token} prefix={created.prefix} />
-            <DialogFooter>
+            <DialogFooter className={DIALOG_FOOT}>
               <Button variant="primary" type="button" onClick={onClose}>
                 {t("tokens.done")}
               </Button>
             </DialogFooter>
           </>
         ) : (
-          <form onSubmit={submit}>
-            <DialogHeader>
+          <form className="flex flex-col gap-4" onSubmit={submit}>
+            <DialogHeader className={DIALOG_HEAD}>
               <div>
-                <p className="eyebrow">{t("tokens.title")}</p>
+                <p className={`${UPPER_LABEL} eyebrow`}>{t("tokens.title")}</p>
                 <DialogTitle>{t("tokens.create")}</DialogTitle>
               </div>
               <DialogClose asChild>
@@ -189,8 +239,8 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
                 </Button>
               </DialogClose>
             </DialogHeader>
-            <div className="token-create-form">
-              <label className="token-field" htmlFor="token-name">
+            <div className={`${FORM_GRID} token-create-form`}>
+              <label className={`${FIELD} token-field`} htmlFor="token-name">
                 <span>{t("tokens.name")}</span>
                 <Input
                   id="token-name"
@@ -201,7 +251,7 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
                   autoComplete="off"
                 />
               </label>
-              <label className="token-field" htmlFor="token-expiry">
+              <label className={`${FIELD} token-field`} htmlFor="token-expiry">
                 <span>{t("tokens.expires")}</span>
                 <Input
                   id="token-expiry"
@@ -211,9 +261,9 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
                   onChange={(event) => setExpiresAt(event.target.value)}
                 />
               </label>
-              <p className="token-field-hint">{t("tokens.expiresHint")}</p>
+              <p className={`${FIELD_HINT} token-field-hint`}>{t("tokens.expiresHint")}</p>
             </div>
-            <DialogFooter>
+            <DialogFooter className={DIALOG_FOOT}>
               <Button variant="ghost" type="button" onClick={onClose}>
                 {t("providers.cancel")}
               </Button>
@@ -256,18 +306,18 @@ function TokenSecret({ token, prefix }: { token: string; prefix?: string }) {
   };
 
   return (
-    <div className="token-result">
-      <span>{t("tokens.shownOnce")}</span>
-      <div className="token-secret">
-        <code ref={codeRef} className="token-secret-value">
+    <div className={TOKEN_RESULT}>
+      <span className="text-sm text-muted-foreground">{t("tokens.shownOnce")}</span>
+      <div className={TOKEN_SECRET}>
+        <code ref={codeRef} className={TOKEN_SECRET_VALUE}>
           {token}
         </code>
-        <Button variant="primary" className="token-copy-button" type="button" onClick={copy}>
+        <Button variant="primary" className="token-copy-button h-auto shrink-0" type="button" onClick={copy}>
           {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
           <span>{copied ? t("common.copied") : t("common.copy")}</span>
         </Button>
       </div>
-      <small>{t("tokens.prefixStored", { prefix: prefix || "-" })}</small>
+      <small className="text-xs leading-relaxed text-muted-foreground">{t("tokens.prefixStored", { prefix: prefix || "-" })}</small>
     </div>
   );
 }
@@ -288,8 +338,8 @@ function TokenTable({
     return <EmptyState title={t("tokens.noTokens")} detail={t("tokens.noTokensDetail")} />;
   }
   return (
-    <div className="token-table">
-      <div className="token-table-head">
+    <div className={TOKEN_TABLE}>
+      <div className={TOKEN_HEAD}>
         <span>{t("tokens.name")}</span>
         <span>{t("tokens.prefix")}</span>
         <span>{t("common.status")}</span>
@@ -299,14 +349,14 @@ function TokenTable({
         <span>{t("common.actions")}</span>
       </div>
       {items.map((item) => (
-        <article className="token-row" key={item.id}>
-          <strong>{item.name || "api-token"}</strong>
-          <code>{item.prefix || "-"}</code>
+        <article className={TOKEN_ROW} key={item.id}>
+          <strong className="min-w-0 text-sm font-semibold break-words text-foreground">{item.name || "api-token"}</strong>
+          <code className="mono min-w-0 font-mono text-xs break-words text-muted-foreground">{item.prefix || "-"}</code>
           <InlineTag tone={statusTone(item.status)}>{item.status || "unknown"}</InlineTag>
-          <span>{formatDateTime(item.created_at)}</span>
-          <span>{item.expires_at ? formatDateTime(item.expires_at) : t("common.never")}</span>
-          <span>{item.last_used_at ? formatDateTime(item.last_used_at) : t("common.never")}</span>
-          <div className="action-group">
+          <span className={TOKEN_CELL}>{formatDateTime(item.created_at)}</span>
+          <span className={TOKEN_CELL}>{item.expires_at ? formatDateTime(item.expires_at) : t("common.never")}</span>
+          <span className={TOKEN_CELL}>{item.last_used_at ? formatDateTime(item.last_used_at) : t("common.never")}</span>
+          <div className="action-group flex flex-wrap items-center gap-2 max-[900px]:justify-start min-[901px]:justify-end">
             <Button
               variant="ghost"
               type="button"

@@ -42,20 +42,19 @@
  * utility.
  */
 
-@layer legacy, theme, base, components, utilities;
+@layer theme, base, components, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 
-@import "../styles.css" layer(legacy);
-@import "./base.css" layer(legacy);
-@import "./layout.css" layer(legacy);
-@import "./components.css" layer(legacy);
-@import "./pages.css" layer(legacy);
-@import "./console.css" layer(legacy);
-@import "./xir.css" layer(legacy);
+/*
+ * The console is Tailwind-only now. `base.css` is the small document reset the
+ * application needs (fonts, focus, checkbox accent, scrollbars); the old page
+ * sheets are gone.
+ */
+@import "./base.css" layer(base);
 
-@source "../**/*.{js,jsx,ts,tsx}";
+@source "../**/*.{ts,tsx}";
 @source "../index.html";
 
 /*

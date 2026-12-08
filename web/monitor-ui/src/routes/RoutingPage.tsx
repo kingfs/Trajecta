@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { InlineTag } from "@/components/patterns/badges";
+import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Switch } from "@/components/patterns/switch-control";
 import { Button } from "@/components/ui/button";
@@ -157,13 +157,13 @@ export function RoutingSettingsPanel() {
     <>
       {loadError ? <EmptyState title={t("routing.settingsUnavailable")} detail={loadError} compact /> : null}
       <form
-        className="filter-bar routing-filter-bar"
+        className="m-0 flex flex-wrap items-end gap-3 border-0 bg-transparent p-0 filter-bar routing-filter-bar"
         onSubmit={(event) => {
           event.preventDefault();
           save.mutate();
         }}
       >
-        <div className="filter-label">
+        <div className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label">
           {t("routing.responsesStrategy")}
           <Select value={settings.responses_strategy || "auto"} onValueChange={(next) => update("responses_strategy", next)}>
             <SelectTrigger aria-label={t("routing.responsesStrategy")} className="min-w-[180px]">
@@ -178,7 +178,7 @@ export function RoutingSettingsPanel() {
             </SelectContent>
           </Select>
         </div>
-        <div className="filter-label">
+        <div className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label">
           {t("routing.selectionPolicy")}
           <Select value={settings.selection_policy || "p2c"} onValueChange={(next) => update("selection_policy", next)}>
             <SelectTrigger aria-label={t("routing.selectionPolicy")} className="min-w-[180px]">
@@ -190,7 +190,7 @@ export function RoutingSettingsPanel() {
             </SelectContent>
           </Select>
         </div>
-        <div className="filter-label">
+        <div className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label">
           {t("routing.priorityMode")}
           <Select value={settings.priority_mode || "compat"} onValueChange={(next) => update("priority_mode", next)}>
             <SelectTrigger aria-label={t("routing.priorityMode")} className="min-w-[180px]">
@@ -202,7 +202,7 @@ export function RoutingSettingsPanel() {
             </SelectContent>
           </Select>
         </div>
-        <div className="filter-label">
+        <div className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label">
           {t("routing.planEngine")}
           <Select value={settings.plan_engine || "legacy"} onValueChange={(next) => update("plan_engine", next)}>
             <SelectTrigger aria-label={t("routing.planEngine")} className="min-w-[180px]">
@@ -270,14 +270,17 @@ export function RatesAlertsPanel() {
     <>
       {loadError ? <EmptyState title={t("routing.ratesUnavailable")} detail={loadError} compact /> : null}
       <form
-        className="filter-bar routing-filter-bar"
+        className="m-0 flex flex-wrap items-end gap-3 border-0 bg-transparent p-0 filter-bar routing-filter-bar"
         onSubmit={(event) => {
           event.preventDefault();
           save.mutate();
         }}
       >
         <Switch checked={Boolean(settings.enabled)} onChange={(enabled) => update("enabled", enabled)} label={t("routing.ratesEnabled")} />
-        <label className="filter-label" htmlFor="rates-max-rpm">
+        <label
+          className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label"
+          htmlFor="rates-max-rpm"
+        >
           {t("routing.ratesMaxRpm")}
           <Input
             id="rates-max-rpm"
@@ -289,7 +292,10 @@ export function RatesAlertsPanel() {
             onChange={(event) => update("max_rpm", event.target.value)}
           />
         </label>
-        <label className="filter-label" htmlFor="rates-max-tpm">
+        <label
+          className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label"
+          htmlFor="rates-max-tpm"
+        >
           {t("routing.ratesMaxTpm")}
           <Input
             id="rates-max-tpm"
@@ -301,7 +307,7 @@ export function RatesAlertsPanel() {
             onChange={(event) => update("max_tpm", event.target.value)}
           />
         </label>
-        <div className="filter-label">
+        <div className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label">
           {t("routing.ratesSeverity")}
           <Select value={settings.severity || "warning"} onValueChange={(next) => update("severity", next)} disabled={!settings.enabled}>
             <SelectTrigger aria-label={t("routing.ratesSeverity")} className="min-w-[120px]">
@@ -465,11 +471,11 @@ export function ModelAliasesPanel() {
 
   return (
     <>
-      <div className="trace-tag-group">
+      <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
         <InlineTag>{t("routing.aliasCount", { count: formatCount(items.length) })}</InlineTag>
       </div>
       {aliases.error ? <EmptyState title={t("routing.aliasesUnavailable")} detail={aliases.error} compact /> : null}
-      <form className="filter-bar routing-filter-bar" onSubmit={create}>
+      <form className="m-0 flex flex-wrap items-end gap-3 border-0 bg-transparent p-0 filter-bar routing-filter-bar" onSubmit={create}>
         <Input
           className="min-w-[180px]"
           placeholder={t("routing.aliasPlaceholder")}
@@ -494,12 +500,17 @@ export function ModelAliasesPanel() {
       </form>
       <AliasValidationMessages state={validation} />
       {items.length ? (
-        <div className="session-breakdown-grid">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 session-breakdown-grid">
           {items.map((item) => (
-            <section className="breakdown-card" key={item.id || `${item.alias}:${item.channel_id}:${item.target_model}`}>
+            <section
+              className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card"
+              key={item.id || `${item.alias}:${item.channel_id}:${item.target_model}`}
+            >
               {editID === item.id && editForm ? (
-                <form className="routing-summary-stack" onSubmit={saveEdit}>
-                  <div className="breakdown-title">{t("routing.editAlias")}</div>
+                <form className="grid min-w-0 gap-2 routing-summary-stack" onSubmit={saveEdit}>
+                  <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+                    {t("routing.editAlias")}
+                  </div>
                   <Input
                     className="min-w-[180px]"
                     placeholder={t("routing.alias")}
@@ -518,16 +529,17 @@ export function ModelAliasesPanel() {
                     value={editForm.channel_id}
                     onChange={(event) => updateEdit("channel_id", event.target.value)}
                   />
-                  <label className="checkbox-row">
+                  <label className="flex items-center gap-2 text-xs text-foreground checkbox-row">
                     <input
                       type="checkbox"
+                      className="size-4 accent-brand"
                       checked={editForm.enabled !== false}
                       onChange={(event) => updateEdit("enabled", event.target.checked)}
                     />{" "}
                     {t("routing.enabled")}
                   </label>
                   <AliasValidationMessages state={editValidation} />
-                  <div className="trace-tag-group">
+                  <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
                     <Button variant="ghost" type="submit" disabled={editDisabled}>
                       {t("common.save")}
                     </Button>
@@ -537,16 +549,22 @@ export function ModelAliasesPanel() {
                   </div>
                 </form>
               ) : (
-                <div className="routing-summary-stack">
-                  <div className="breakdown-title">{item.channel_id || t("routing.global")}</div>
-                  <strong className="trace-model-name">{t("routing.aliasTo", { alias: item.alias, target: item.target_model })}</strong>
-                  <div className="trace-tag-group">
+                <div className="grid min-w-0 gap-2 routing-summary-stack">
+                  <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+                    {item.channel_id || t("routing.global")}
+                  </div>
+                  <strong className="text-sm font-semibold break-words text-foreground trace-model-name">
+                    {t("routing.aliasTo", { alias: item.alias, target: item.target_model })}
+                  </strong>
+                  <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
                     <InlineTag tone={item.enabled === false ? "gold" : "green"}>
                       {item.enabled === false ? t("routing.disabled") : t("routing.enabled")}
                     </InlineTag>
                     {item.source ? <InlineTag>{item.source}</InlineTag> : null}
                   </div>
-                  {item.description ? <span className="trace-subline">{item.description}</span> : null}
+                  {item.description ? (
+                    <span className="text-xs leading-relaxed break-words text-muted-foreground trace-subline">{item.description}</span>
+                  ) : null}
                   <Button variant="ghost" type="button" onClick={() => startEdit(item)}>
                     {t("routing.edit")}
                   </Button>
@@ -580,7 +598,7 @@ export function RouteInspectorPanel() {
 
   return (
     <>
-      <form className="filter-bar routing-filter-bar" onSubmit={runInspect}>
+      <form className="m-0 flex flex-wrap items-end gap-3 border-0 bg-transparent p-0 filter-bar routing-filter-bar" onSubmit={runInspect}>
         <Select value={form.endpoint} onValueChange={(next) => update("endpoint", next)}>
           <SelectTrigger aria-label={t("routing.endpoint")} className="min-w-[180px]">
             <SelectValue />
@@ -597,11 +615,23 @@ export function RouteInspectorPanel() {
           value={form.model}
           onChange={(event) => update("model", event.target.value)}
         />
-        <label className="checkbox-row">
-          <input type="checkbox" checked={form.stream} onChange={(event) => update("stream", event.target.checked)} /> {t("routing.stream")}
+        <label className="flex items-center gap-2 text-xs text-foreground checkbox-row">
+          <input
+            type="checkbox"
+            className="size-4 accent-brand"
+            checked={form.stream}
+            onChange={(event) => update("stream", event.target.checked)}
+          />{" "}
+          {t("routing.stream")}
         </label>
-        <label className="checkbox-row">
-          <input type="checkbox" checked={form.tools} onChange={(event) => update("tools", event.target.checked)} /> {t("routing.tools")}
+        <label className="flex items-center gap-2 text-xs text-foreground checkbox-row">
+          <input
+            type="checkbox"
+            className="size-4 accent-brand"
+            checked={form.tools}
+            onChange={(event) => update("tools", event.target.checked)}
+          />{" "}
+          {t("routing.tools")}
         </label>
         <Button variant="ghost" type="submit" disabled={inspect.isPending}>
           {t("routing.inspect")}
@@ -623,52 +653,78 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
   const candidates = Array.isArray(result?.result?.candidates) ? result.result.candidates : [];
   const hasPlan = Boolean(plan.execution_mode || plan.selected_candidate_id || plan.upstream_endpoint || plan.upstream_model);
   return (
-    <div className="routing-summary-stack">
+    <div className="grid min-w-0 gap-4 routing-summary-stack">
       {result.error ? <EmptyState title={t("routing.noExecutableRoute")} detail={result.error} tone="danger" compact /> : null}
       {hasPlan ? (
-        <div className="session-breakdown-grid">
-          <section className="breakdown-card">
-            <div className="breakdown-title">{t("routing.execution")}</div>
-            <strong className="trace-model-name">{formatInspectValue(plan.execution_mode)}</strong>
-            <span className="trace-subline">{formatInspectValue(plan.reason || t("routing.selected"))}</span>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 session-breakdown-grid">
+          <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
+            <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+              {t("routing.execution")}
+            </div>
+            <strong className="text-sm font-semibold break-words text-foreground trace-model-name">
+              {formatInspectValue(plan.execution_mode)}
+            </strong>
+            <span className="text-xs leading-relaxed break-words text-muted-foreground trace-subline">
+              {formatInspectValue(plan.reason || t("routing.selected"))}
+            </span>
           </section>
-          <section className="breakdown-card">
-            <div className="breakdown-title">{t("routing.upstream")}</div>
-            <strong className="trace-model-name">{formatInspectValue(plan.upstream_endpoint)}</strong>
-            <span className="trace-subline mono">{formatInspectValue(plan.upstream_model)}</span>
+          <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
+            <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+              {t("routing.upstream")}
+            </div>
+            <strong className="text-sm font-semibold break-words text-foreground trace-model-name">
+              {formatInspectValue(plan.upstream_endpoint)}
+            </strong>
+            <span className="font-mono text-xs leading-relaxed break-words text-muted-foreground trace-subline mono">
+              {formatInspectValue(plan.upstream_model)}
+            </span>
           </section>
-          <section className="breakdown-card">
-            <div className="breakdown-title">{t("routing.selectedTarget")}</div>
-            <strong className="trace-model-name">{formatInspectValue(plan.selected_route_target_id || plan.selected_candidate_id)}</strong>
-            <span className="trace-subline mono">{t("routing.channelLabel", { value: formatInspectValue(plan.selected_channel_id) })}</span>
+          <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
+            <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+              {t("routing.selectedTarget")}
+            </div>
+            <strong className="text-sm font-semibold break-words text-foreground trace-model-name">
+              {formatInspectValue(plan.selected_route_target_id || plan.selected_candidate_id)}
+            </strong>
+            <span className="font-mono text-xs leading-relaxed break-words text-muted-foreground trace-subline mono">
+              {t("routing.channelLabel", { value: formatInspectValue(plan.selected_channel_id) })}
+            </span>
           </section>
-          <section className="breakdown-card">
-            <div className="breakdown-title">{t("routing.requestModel")}</div>
-            <strong className="trace-model-name">{formatInspectValue(plan.requested_model || result?.request?.model)}</strong>
-            <span className="trace-subline">
+          <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
+            <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+              {t("routing.requestModel")}
+            </div>
+            <strong className="text-sm font-semibold break-words text-foreground trace-model-name">
+              {formatInspectValue(plan.requested_model || result?.request?.model)}
+            </strong>
+            <span className="text-xs leading-relaxed break-words text-muted-foreground trace-subline">
               {t("routing.resolvedCandidates", { count: formatCount(plan.resolved_model_candidates?.length || 0) })}
             </span>
           </section>
         </div>
       ) : null}
       {plan.resolved_model_candidates?.length ? (
-        <section className="breakdown-card">
-          <div className="breakdown-title">{t("routing.resolvedModels")}</div>
-          <div className="routing-candidate-list">
+        <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
+          <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+            {t("routing.resolvedModels")}
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 routing-candidate-list">
             {plan.resolved_model_candidates.map((candidate: InspectCandidate, index: number) => (
               <article
-                className="routing-candidate-card routing-candidate-card-active"
+                className="grid min-w-0 gap-3 rounded-xl border border-success-border bg-success-soft p-4 routing-candidate-card routing-candidate-card-active"
                 // biome-ignore lint/suspicious/noArrayIndexKey: two resolved candidates can repeat model and channel
                 key={`${candidate.channel_id || "global"}-${candidate.model}-${index}`}
               >
-                <div className="routing-candidate-head">
-                  <div>
-                    <strong>{candidate.model || t("routing.unknownModel")}</strong>
-                    <span className="trace-subline mono">
+                <div className="flex min-w-0 flex-wrap items-start justify-between gap-3.5 routing-candidate-head">
+                  <div className="min-w-0">
+                    <strong className="block text-sm font-semibold break-words text-foreground">
+                      {candidate.model || t("routing.unknownModel")}
+                    </strong>
+                    <span className="font-mono block text-xs leading-relaxed break-words text-muted-foreground trace-subline mono">
                       {candidate.alias ? t("routing.aliasPrefix", { alias: candidate.alias }) : candidate.source || "request"}
                     </span>
                   </div>
-                  <div className="trace-tag-group">
+                  <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
                     {candidate.channel_id ? (
                       <InlineTag tone="accent">{candidate.channel_id}</InlineTag>
                     ) : (
@@ -683,9 +739,13 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
         </section>
       ) : null}
       {candidates.length ? <RouteInspectorCandidates candidates={candidates} selectedID={plan.selected_candidate_id} /> : null}
-      <details className="breakdown-card">
-        <summary className="breakdown-title">{t("routing.rawInspectorResponse")}</summary>
-        <pre className="trace-json-block">{JSON.stringify(result, null, 2)}</pre>
+      <details className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
+        <summary className="cursor-pointer text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+          {t("routing.rawInspectorResponse")}
+        </summary>
+        <pre className="trace-json-block m-0 max-h-80 overflow-auto rounded-md border border-border-subtle bg-input p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
+          {JSON.stringify(result, null, 2)}
+        </pre>
       </details>
     </div>
   );
@@ -694,28 +754,36 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
 function RouteInspectorCandidates({ candidates, selectedID }: { candidates: InspectCandidate[]; selectedID?: string }) {
   const { t } = useI18n();
   return (
-    <section className="breakdown-card">
-      <div className="breakdown-title">{t("routing.candidateReasons")}</div>
-      <div className="routing-candidate-list">
+    <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
+      <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+        {t("routing.candidateReasons")}
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 routing-candidate-list">
         {candidates.map((candidate, index) => {
           const selected = candidate.selectable && candidate.candidate_id === selectedID;
           return (
             <article
-              className={candidate.selectable ? "routing-candidate-card routing-candidate-card-active" : "routing-candidate-card"}
+              className={
+                candidate.selectable
+                  ? "grid min-w-0 gap-3 rounded-xl border border-success-border bg-success-soft p-4 routing-candidate-card routing-candidate-card-active"
+                  : "grid min-w-0 gap-3 rounded-xl border border-border-subtle bg-card p-4 routing-candidate-card"
+              }
               // biome-ignore lint/suspicious/noArrayIndexKey: two candidates can share the same target, endpoint and mode
               key={`${candidate.candidate_id || "candidate"}-${candidate.execution_mode}-${candidate.upstream_endpoint}-${index}`}
             >
-              <div className="routing-candidate-head">
-                <div>
-                  <strong>{candidate.route_target_id || candidate.candidate_id || t("routing.unknownTarget")}</strong>
-                  <span className="trace-subline mono">
+              <div className="flex min-w-0 flex-wrap items-start justify-between gap-3.5 routing-candidate-head">
+                <div className="min-w-0">
+                  <strong className="block text-sm font-semibold break-words text-foreground">
+                    {candidate.route_target_id || candidate.candidate_id || t("routing.unknownTarget")}
+                  </strong>
+                  <span className="font-mono block text-xs leading-relaxed break-words text-muted-foreground trace-subline mono">
                     {t("routing.viaEndpoint", {
                       mode: formatInspectValue(candidate.execution_mode),
                       endpoint: formatInspectValue(candidate.upstream_endpoint),
                     })}
                   </span>
                 </div>
-                <div className="trace-tag-group">
+                <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
                   <InlineTag tone={candidate.selectable ? "green" : "gold"}>
                     {selected ? t("routing.selected") : candidate.selectable ? t("routing.selectable") : t("routing.filtered")}
                   </InlineTag>
@@ -723,25 +791,16 @@ function RouteInspectorCandidates({ candidates, selectedID }: { candidates: Insp
                   {candidate.channel_id ? <InlineTag tone="accent">{candidate.channel_id}</InlineTag> : null}
                 </div>
               </div>
-              <div className="detail-meta-strip">
-                <DetailMeta label={t("routing.model")} value={candidate.upstream_model || "-"} mono />
-                <DetailMeta label={t("routing.rank")} value={candidate.rank ?? "-"} />
-                <DetailMeta label={t("routing.candidate")} value={candidate.candidate_id || "-"} mono />
+              <div className="flex flex-wrap items-center gap-1.5 detail-meta-strip">
+                <DetailMetaPill label={t("routing.model")} value={candidate.upstream_model || "-"} mono />
+                <DetailMetaPill label={t("routing.rank")} value={candidate.rank ?? "-"} />
+                <DetailMetaPill label={t("routing.candidate")} value={candidate.candidate_id || "-"} mono />
               </div>
             </article>
           );
         })}
       </div>
     </section>
-  );
-}
-
-function DetailMeta({ label, value, mono = false }: { label: string; value: string | number; mono?: boolean }) {
-  return (
-    <span className={mono ? "mono" : ""}>
-      <small>{label}</small>
-      <strong>{value}</strong>
-    </span>
   );
 }
 
@@ -754,16 +813,20 @@ function AliasValidationMessages({ state }: { state: AliasValidation }) {
     return null;
   }
   return (
-    <div className="routing-summary-stack">
-      {state.loading ? <p className="trace-subline">{t("routing.validatingAlias")}</p> : null}
-      {state.error ? <p className="event-message">{t("routing.validationUnavailable", { error: state.error })}</p> : null}
+    <div className="grid min-w-0 gap-2 routing-summary-stack">
+      {state.loading ? <p className="text-xs leading-relaxed text-muted-foreground trace-subline">{t("routing.validatingAlias")}</p> : null}
+      {state.error ? (
+        <p className="text-xs leading-relaxed break-words text-danger event-message">
+          {t("routing.validationUnavailable", { error: state.error })}
+        </p>
+      ) : null}
       {errors.map((error) => (
-        <p className="event-message" key={error}>
+        <p className="text-xs leading-relaxed break-words text-danger event-message" key={error}>
           {error}
         </p>
       ))}
       {warnings.map((warning) => (
-        <p className="trace-subline" key={`${warning.code}:${warning.message}`}>
+        <p className="text-xs leading-relaxed break-words text-muted-foreground trace-subline" key={`${warning.code}:${warning.message}`}>
           {t("routing.validationWarning", { code: warning.code, message: warning.message })}
         </p>
       ))}

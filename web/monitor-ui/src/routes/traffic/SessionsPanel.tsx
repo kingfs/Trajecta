@@ -15,6 +15,24 @@ import { formatRawNumber, formatTokenCount, normalizeListWindow, setOrDeletePara
 
 const PAGE_SIZE = 50;
 
+/*
+ * The new visual system, written as utilities so the panel keeps its shape once
+ * the legacy sheet is gone. Every legacy class token stays on its element: the
+ * smoke suite queries `panel-head`, `filter-bar` and `filter-chip`, and the
+ * sibling panels share these same strings.
+ *
+ * The frame does not clip: the session list inside keeps a sticky column head,
+ * and an `overflow-hidden` ancestor would turn that into a scroll container the
+ * head sticks to instead of the viewport.
+ */
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_BODY = "flex flex-col gap-4 p-5";
+const SECTION_TITLE = "text-base font-semibold tracking-[-0.01em] text-foreground";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+const MUTED = "text-xs leading-relaxed text-muted-foreground";
+const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
+
 type FilterState = {
   query: string;
   provider: string;
@@ -95,7 +113,7 @@ export function SessionsPanel() {
 
   return (
     <>
-      <StatStrip>
+      <StatStrip className="mb-0">
         <Stat label={t("sessions.title")} value={sessionStats.totalSessions} />
         <Stat label={`${t("sessions.recentTitle")} · ${t("common.requests")}`} value={sessionStats.totalRequests} />
         <Stat
@@ -109,62 +127,72 @@ export function SessionsPanel() {
           value={`${sessionStats.avgSuccessRate.toFixed(1)}%`}
           tone="success"
         />
-        <p className="system-note">{t("sessions.pageScope")}</p>
       </StatStrip>
+      <p className={`${MUTED} system-note m-0`}>{t("sessions.pageScope")}</p>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("sessions.recentTitle")}</h2>
+      <Card as="section" className={PANEL}>
+        <div className={`${PANEL_HEAD} panel-head`}>
+          <div className="min-w-0">
+            <h2 className={SECTION_TITLE}>{t("sessions.recentTitle")}</h2>
             {project ? (
-              <div className="filter-chip-row">
-                <span className="filter-chip" title={t("projects.filteredBy")}>
-                  <span className="mono">{project}</span>
-                  <button type="button" className="filter-chip-clear" onClick={clearProject} aria-label={t("projects.clearFilter")}>
+              <div className="filter-chip-row mt-2 flex flex-wrap items-center gap-2">
+                <span
+                  className="filter-chip inline-flex max-w-full min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-secondary py-1 pr-1 pl-2.5 text-xs text-foreground"
+                  title={t("projects.filteredBy")}
+                >
+                  <span className="mono min-w-0 truncate font-mono text-xs">{project}</span>
+                  <button
+                    type="button"
+                    className="filter-chip-clear grid size-4 shrink-0 cursor-pointer place-items-center rounded-sm border-0 bg-transparent p-0 text-sm leading-none text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={clearProject}
+                    aria-label={t("projects.clearFilter")}
+                  >
                     ×
                   </button>
                 </span>
               </div>
             ) : null}
           </div>
-          <div className="panel-head-actions">
+          <div className={`${TAG_ROW} panel-head-actions`}>
             <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />
           </div>
         </div>
-        <form className="filter-bar" onSubmit={applyFilters}>
-          <Input
-            className="min-w-[260px]"
-            type="search"
-            placeholder={t("sessions.search")}
-            value={filters.query}
-            onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
-          />
-          <Input
-            className="min-w-[180px]"
-            type="text"
-            placeholder={t("sessions.provider")}
-            value={filters.provider}
-            onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
-          />
-          <Input
-            className="min-w-[180px]"
-            type="text"
-            placeholder={t("sessions.model")}
-            value={filters.model}
-            onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
-          />
-          <Button variant="ghost" type="submit">
-            {t("common.apply")}
-          </Button>
-          <Button variant="ghost" type="button" onClick={resetFilters}>
-            {t("common.reset")}
-          </Button>
-        </form>
+        <div className={PANEL_BODY}>
+          <form className={FILTER_BAR} onSubmit={applyFilters}>
+            <Input
+              className="min-w-[260px]"
+              type="search"
+              placeholder={t("sessions.search")}
+              value={filters.query}
+              onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+            />
+            <Input
+              className="min-w-[180px]"
+              type="text"
+              placeholder={t("sessions.provider")}
+              value={filters.provider}
+              onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
+            />
+            <Input
+              className="min-w-[180px]"
+              type="text"
+              placeholder={t("sessions.model")}
+              value={filters.model}
+              onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
+            />
+            <Button variant="ghost" type="submit">
+              {t("common.apply")}
+            </Button>
+            <Button variant="ghost" type="button" onClick={resetFilters}>
+              {t("common.reset")}
+            </Button>
+          </form>
 
-        {error ? <EmptyState title={t("sessions.loadError")} detail={error} tone="danger" /> : null}
-        {loading && !data ? <EmptyState title={t("sessions.loading")} detail={t("sessions.loadingDetail")} /> : null}
+          {error ? <EmptyState title={t("sessions.loadError")} detail={error} tone="danger" /> : null}
+          {loading && !data ? <EmptyState title={t("sessions.loading")} detail={t("sessions.loadingDetail")} /> : null}
 
-        <SessionList items={items} />
+          <SessionList items={items} />
+        </div>
       </Card>
     </>
   );

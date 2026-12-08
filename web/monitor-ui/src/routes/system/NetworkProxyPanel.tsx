@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 import { InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { apiPaths, patchJSON, requestJSON } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useWriteMutation } from "@/lib/mutations";
+import { SystemPanel } from "./format";
 
 /*
  * Outbound proxy policy.
@@ -31,6 +31,16 @@ type NetworkProxySettings = {
 };
 
 const EMPTY_SETTINGS: NetworkProxySettings = { enabled: false, http_proxy: "", https_proxy: "", no_proxy: "" };
+
+// The two-column form: one column on a phone, two from the small breakpoint up.
+// A field that should span the row carries `provider-form-wide`, which is
+// restated as `col-span-full` so the layout survives the legacy sheet going
+// away.
+const FORM = "provider-form provider-form-modal grid grid-cols-1 gap-3.5 sm:grid-cols-2";
+const FIELD = "grid gap-2 font-sans text-xs leading-[1.4] text-muted-foreground";
+const CHECK = "provider-form-check provider-form-wide col-span-full flex min-h-[42px] items-center gap-2 text-xs text-muted-foreground";
+const WIDE = "provider-form-wide col-span-full";
+const ACTIONS = "provider-form-actions provider-form-wide col-span-full flex flex-wrap items-center gap-2.5";
 
 export function NetworkProxyPanel() {
   const { t } = useI18n();
@@ -70,31 +80,25 @@ export function NetworkProxyPanel() {
   });
 
   return (
-    <Card as="section">
-      <div className="panel-head">
-        <div>
-          <h2>{t("system.networkProxy")}</h2>
-          <p className="system-note">{t("system.proxyIntro")}</p>
-        </div>
-        {form.enabled ? (
-          <InlineTag tone="green">{t("system.proxyOn")}</InlineTag>
-        ) : (
-          <InlineTag tone="gold">{t("system.proxyOff")}</InlineTag>
-        )}
-      </div>
-
+    <SystemPanel
+      title={t("system.networkProxy")}
+      description={t("system.proxyIntro")}
+      actions={
+        form.enabled ? <InlineTag tone="green">{t("system.proxyOn")}</InlineTag> : <InlineTag tone="gold">{t("system.proxyOff")}</InlineTag>
+      }
+    >
       {loadError ? <EmptyState title={t("system.proxyUnavailable")} detail={loadError} tone="danger" compact /> : null}
-      {!loadError && loading ? <p className="system-note">{t("system.loading")}</p> : null}
+      {!loadError && loading ? <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.loading")}</p> : null}
 
       {!loadError ? (
         <form
-          className="provider-form provider-form-modal"
+          className={FORM}
           onSubmit={(event) => {
             event.preventDefault();
             save.mutate();
           }}
         >
-          <label className="provider-form-check provider-form-wide" htmlFor="network-proxy-enabled">
+          <label className={CHECK} htmlFor="network-proxy-enabled">
             <Switch
               id="network-proxy-enabled"
               checked={form.enabled}
@@ -105,7 +109,7 @@ export function NetworkProxyPanel() {
             <span>{t("system.proxyEnabled")}</span>
           </label>
 
-          <label htmlFor="network-proxy-http">
+          <label className={FIELD} htmlFor="network-proxy-http">
             {t("system.proxyHTTP")}
             <Input
               id="network-proxy-http"
@@ -118,7 +122,7 @@ export function NetworkProxyPanel() {
             />
           </label>
 
-          <label htmlFor="network-proxy-https">
+          <label className={FIELD} htmlFor="network-proxy-https">
             {t("system.proxyHTTPS")}
             <Input
               id="network-proxy-https"
@@ -131,7 +135,7 @@ export function NetworkProxyPanel() {
             />
           </label>
 
-          <label className="provider-form-wide" htmlFor="network-proxy-no-proxy">
+          <label className={`${FIELD} ${WIDE}`} htmlFor="network-proxy-no-proxy">
             {t("system.proxyNoProxy")}
             <Input
               id="network-proxy-no-proxy"
@@ -142,10 +146,10 @@ export function NetworkProxyPanel() {
               spellCheck={false}
               autoComplete="off"
             />
-            <span className="system-note">{t("system.proxyNoProxyHint")}</span>
+            <span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.proxyNoProxyHint")}</span>
           </label>
 
-          <div className="provider-form-actions provider-form-wide">
+          <div className={ACTIONS}>
             <Button variant="primary" type="submit" disabled={save.isPending || loading}>
               {t("common.save")}
             </Button>
@@ -154,8 +158,8 @@ export function NetworkProxyPanel() {
         </form>
       ) : null}
 
-      <p className="system-note">{t("system.proxyScope")}</p>
-    </Card>
+      <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.proxyScope")}</p>
+    </SystemPanel>
   );
 }
 

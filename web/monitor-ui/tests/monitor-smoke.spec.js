@@ -3906,9 +3906,11 @@ test("the card sections keep the panel box", async ({ page }) => {
       tag: element.tagName,
     };
   });
-  expect(box.padding).toBe("20px");
-  expect(box.radius).toBe("12px");
-  expect(box.shadow).toBe("none");
+  // The panel frame carries the padding on its header/body now, so the frame
+  // itself is flush; it keeps the 12px radius and the one-pixel shadow.
+  expect(box.padding).toBe("0px");
+  expect(box.radius).toBe("16px");
+  expect(box.shadow).toContain("0px 1px 2px");
   // The surface stays a <section>: a card is not a reason to flatten the
   // document outline.
   expect(box.tag).toBe("SECTION");

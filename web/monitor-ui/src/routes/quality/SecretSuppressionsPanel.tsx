@@ -20,6 +20,17 @@ import { useWriteMutation } from "@/lib/mutations";
 
 const PAGE_SIZE = 25;
 
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_BODY = "flex flex-col gap-4 p-5";
+const SECTION_TITLE = "text-base font-semibold text-foreground";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+const MUTED = "text-xs leading-relaxed text-muted-foreground";
+const LABEL = "text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const SUPPRESSION_FORM =
+  "suppression-form-grid grid grid-cols-1 items-end gap-3 min-[900px]:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_minmax(0,1fr)_auto]";
+const SUPPRESSION_FIELD = "suppression-field grid min-w-0 gap-1";
+
 type Suppression = {
   id: number;
   rule?: string;
@@ -168,7 +179,11 @@ export function SecretSuppressionsPanel() {
         id: "rule",
         header: t("quality.suppressions.rule"),
         sortValue: (item) => item.rule,
-        cell: (item) => <strong className="mono">{item.rule || t("quality.suppressions.allRules")}</strong>,
+        cell: (item) => (
+          <strong className="mono font-mono text-sm font-semibold text-foreground">
+            {item.rule || t("quality.suppressions.allRules")}
+          </strong>
+        ),
       },
       {
         id: "value",
@@ -180,7 +195,7 @@ export function SecretSuppressionsPanel() {
           item.decode_error ? (
             <span className="text-muted-foreground">{t("quality.suppressions.decodeError")}</span>
           ) : (
-            <code className="mono">{item.real}</code>
+            <code className="mono font-mono text-xs">{item.real}</code>
           ),
       },
       {
@@ -219,75 +234,79 @@ export function SecretSuppressionsPanel() {
 
   if (data && !available) {
     return (
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("quality.suppressions.title")}</h2>
-            <span className="trace-subline">{t("quality.suppressions.subtitle")}</span>
+      <Card as="section" className={PANEL}>
+        <div className={`${PANEL_HEAD} panel-head`}>
+          <div className="min-w-0">
+            <h2 className={SECTION_TITLE}>{t("quality.suppressions.title")}</h2>
+            <span className={`block ${MUTED} trace-subline`}>{t("quality.suppressions.subtitle")}</span>
           </div>
         </div>
-        <EmptyState title={t("quality.suppressions.unavailable")} detail={t("quality.suppressions.unavailableDetail")} />
+        <div className={PANEL_BODY}>
+          <EmptyState title={t("quality.suppressions.unavailable")} detail={t("quality.suppressions.unavailableDetail")} />
+        </div>
       </Card>
     );
   }
 
   return (
     <>
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("quality.suppressions.addTitle")}</h2>
-            <span className="trace-subline">{t("quality.suppressions.addHint")}</span>
+      <Card as="section" className={PANEL}>
+        <div className={`${PANEL_HEAD} panel-head`}>
+          <div className="min-w-0">
+            <h2 className={SECTION_TITLE}>{t("quality.suppressions.addTitle")}</h2>
+            <span className={`block ${MUTED} trace-subline`}>{t("quality.suppressions.addHint")}</span>
           </div>
         </div>
-        <form className="suppression-form-grid" onSubmit={submit}>
-          <label className="suppression-field" htmlFor="suppression-rule">
-            <span className="credential-mask-label">{t("quality.suppressions.rule")}</span>
-            <Input
-              id="suppression-rule"
-              list="secret-suppression-rules"
-              placeholder={t("quality.suppressions.rulePlaceholder")}
-              value={rule}
-              onChange={(event) => setRule(event.target.value)}
-            />
-          </label>
-          <datalist id="secret-suppression-rules">
-            {rules.map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
-          <label className="suppression-field" htmlFor="suppression-value">
-            <span className="credential-mask-label">{t("quality.suppressions.value")}</span>
-            <Input
-              id="suppression-value"
-              className="mono"
-              placeholder={t("quality.suppressions.valuePlaceholder")}
-              value={real}
-              onChange={(event) => setReal(event.target.value)}
-            />
-          </label>
-          <label className="suppression-field" htmlFor="suppression-reason">
-            <span className="credential-mask-label">{t("quality.suppressions.reason")}</span>
-            <Input
-              id="suppression-reason"
-              placeholder={t("quality.suppressions.reasonPlaceholder")}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </label>
-          <Button variant="primary" type="submit" disabled={add.isPending || !real}>
-            {add.isPending ? t("quality.suppressions.adding") : t("quality.suppressions.add")}
-          </Button>
-        </form>
+        <div className={PANEL_BODY}>
+          <form className={SUPPRESSION_FORM} onSubmit={submit}>
+            <label className={SUPPRESSION_FIELD} htmlFor="suppression-rule">
+              <span className={`${LABEL} credential-mask-label`}>{t("quality.suppressions.rule")}</span>
+              <Input
+                id="suppression-rule"
+                list="secret-suppression-rules"
+                placeholder={t("quality.suppressions.rulePlaceholder")}
+                value={rule}
+                onChange={(event) => setRule(event.target.value)}
+              />
+            </label>
+            <datalist id="secret-suppression-rules">
+              {rules.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+            <label className={SUPPRESSION_FIELD} htmlFor="suppression-value">
+              <span className={`${LABEL} credential-mask-label`}>{t("quality.suppressions.value")}</span>
+              <Input
+                id="suppression-value"
+                className="mono"
+                placeholder={t("quality.suppressions.valuePlaceholder")}
+                value={real}
+                onChange={(event) => setReal(event.target.value)}
+              />
+            </label>
+            <label className={SUPPRESSION_FIELD} htmlFor="suppression-reason">
+              <span className={`${LABEL} credential-mask-label`}>{t("quality.suppressions.reason")}</span>
+              <Input
+                id="suppression-reason"
+                placeholder={t("quality.suppressions.reasonPlaceholder")}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </label>
+            <Button variant="primary" type="submit" disabled={add.isPending || !real}>
+              {add.isPending ? t("quality.suppressions.adding") : t("quality.suppressions.add")}
+            </Button>
+          </form>
+        </div>
       </Card>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("quality.suppressions.title")}</h2>
-            <span className="trace-subline">{t("quality.suppressions.subtitle")}</span>
+      <Card as="section" className={PANEL}>
+        <div className={`${PANEL_HEAD} panel-head`}>
+          <div className="min-w-0">
+            <h2 className={SECTION_TITLE}>{t("quality.suppressions.title")}</h2>
+            <span className={`block ${MUTED} trace-subline`}>{t("quality.suppressions.subtitle")}</span>
           </div>
-          <div className="panel-head-actions">
+          <div className={`${TAG_ROW} panel-head-actions`}>
             <InlineTag tone={total ? "gold" : "default"}>
               {q ? t("quality.suppressions.matchCount", { count: total }) : t("quality.suppressions.count", { count: total })}
             </InlineTag>
@@ -297,56 +316,58 @@ export function SecretSuppressionsPanel() {
             <Pager page={page} totalPages={totalPages} onChange={setPage} />
           </div>
         </div>
-        <p className="system-note">{t("quality.suppressions.hint")}</p>
+        <div className={PANEL_BODY}>
+          <p className={`${MUTED} system-note`}>{t("quality.suppressions.hint")}</p>
 
-        <form onSubmit={applySearch}>
-          <FilterBar
-            actions={
-              <>
-                <Button variant="ghost" type="submit">
-                  {t("quality.suppressions.search")}
-                </Button>
-                <Button variant="ghost" type="button" onClick={resetSearch}>
-                  {t("common.reset")}
-                </Button>
-              </>
-            }
+          <form onSubmit={applySearch}>
+            <FilterBar
+              actions={
+                <>
+                  <Button variant="ghost" type="submit">
+                    {t("quality.suppressions.search")}
+                  </Button>
+                  <Button variant="ghost" type="button" onClick={resetSearch}>
+                    {t("common.reset")}
+                  </Button>
+                </>
+              }
+            >
+              <FilterField label={t("quality.suppressions.search")}>
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    className="min-w-[220px]"
+                    type="search"
+                    placeholder={t("quality.suppressions.searchPlaceholder")}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                )}
+              </FilterField>
+            </FilterBar>
+          </form>
+
+          {/* AsyncBoundary owns loading and error; DataTable's own props stay unset
+              so the skeleton is not drawn twice, and it owns the empty state. */}
+          <AsyncBoundary
+            loading={suppressions.loading}
+            error={suppressions.error}
+            data={data}
+            onRetry={() => refresh()}
+            errorTitle={t("quality.suppressions.loadError")}
           >
-            <FilterField label={t("quality.suppressions.search")}>
-              {({ id }) => (
-                <Input
-                  id={id}
-                  className="min-w-[220px]"
-                  type="search"
-                  placeholder={t("quality.suppressions.searchPlaceholder")}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                />
-              )}
-            </FilterField>
-          </FilterBar>
-        </form>
-
-        {/* AsyncBoundary owns loading and error; DataTable's own props stay unset
-            so the skeleton is not drawn twice, and it owns the empty state. */}
-        <AsyncBoundary
-          loading={suppressions.loading}
-          error={suppressions.error}
-          data={data}
-          onRetry={() => refresh()}
-          errorTitle={t("quality.suppressions.loadError")}
-        >
-          {() => (
-            <DataTable
-              name="quality-suppressions"
-              rows={rows}
-              columns={columns}
-              getRowId={getRowId}
-              label={t("quality.suppressions.title")}
-              empty={emptyState}
-            />
-          )}
-        </AsyncBoundary>
+            {() => (
+              <DataTable
+                name="quality-suppressions"
+                rows={rows}
+                columns={columns}
+                getRowId={getRowId}
+                label={t("quality.suppressions.title")}
+                empty={emptyState}
+              />
+            )}
+          </AsyncBoundary>
+        </div>
       </Card>
     </>
   );

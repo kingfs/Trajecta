@@ -1,10 +1,19 @@
-import { CollapsibleCard, StatCard } from "@/components/patterns/display";
+import { CollapsibleCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths } from "@/lib/api";
 import { detectorRuleRows, hotCounterEntries } from "@/lib/detectorStats";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime, formatRawNumber } from "@/lib/monitor";
+
+/*
+ * The tally table is the compact chrome the rule sandbox reuses: one hairline
+ * under each row, a quiet header, and the numbers right-aligned so a column of
+ * counts can be compared without reading every digit.
+ */
+const TH = "border-b border-border-subtle px-2.5 py-1.5 text-left font-medium whitespace-nowrap text-muted-foreground";
+const TD = "border-b border-border-subtle px-2.5 py-1.5 align-top";
 
 /*
  * GET /api/detector-plugins/stats. There is no zod contract for this endpoint
@@ -41,7 +50,7 @@ export type DetectorStatsPayload = {
 export function DetectorStatsSection() {
   const { t } = useI18n();
   return (
-    <div className="detector-stats-section">
+    <div className="detector-stats-section mb-4">
       <CollapsibleCard title={t("plugins.detectionStats")} subtitle={t("plugins.detectionStatsHint")} defaultOpen={false}>
         <DetectorStatsBody />
       </CollapsibleCard>
@@ -68,40 +77,41 @@ function DetectorStatsBody() {
 
   return (
     <>
-      {/* biome-ignore lint/a11y/useSemanticElements: the grid is a class-styled layout container, and switching it to <fieldset> would change the box every stylesheet rule is written against. */}
-      <div className="detector-stats-grid" role="group" aria-label={t("plugins.detectionStatsHot")}>
+      {/* The counters are one readout strip: `StatStrip` renders the `<section>`
+          that names the group, so the numbers line up with every other metric
+          row in the console instead of being eight cards of their own. */}
+      <StatStrip className="hero-grid-compact detector-stats-grid mb-4" role="group" aria-label={t("plugins.detectionStatsHot")}>
         {counters.map((entry) => (
-          <StatCard
+          <Stat
             key={entry.key}
             label={t(`plugins.detectionStats.hot.${entry.key}`, { defaultValue: entry.key })}
             value={formatRawNumber(entry.value)}
-            accent={entry.key === "scanner_errors" && entry.value > 0 ? "accent-red" : ""}
-            mono
+            tone={entry.key === "scanner_errors" && entry.value > 0 ? "danger" : "default"}
           />
         ))}
-        <StatCard label={t("plugins.detectionStatsSuppressions")} value={formatRawNumber(stats.data.suppressions)} mono />
-        <StatCard label={t("plugins.detectionStatsMappings")} value={formatRawNumber(stats.data.mappings)} mono />
-      </div>
+        <Stat label={t("plugins.detectionStatsSuppressions")} value={formatRawNumber(stats.data.suppressions)} />
+        <Stat label={t("plugins.detectionStatsMappings")} value={formatRawNumber(stats.data.mappings)} />
+      </StatStrip>
 
-      <h3 className="detector-stats-rules-title">{t("plugins.detectionStatsRules")}</h3>
+      <h3 className="detector-stats-rules-title m-0 mb-2 text-sm font-semibold text-foreground">{t("plugins.detectionStatsRules")}</h3>
       {rules.length ? (
-        <div className="detector-stats-table-wrap">
-          <table className="detector-stats-table">
+        <div className="detector-stats-table-wrap overflow-x-auto">
+          <table className="detector-stats-table w-full border-collapse font-sans text-xs">
             <thead>
               <tr>
-                <th>{t("plugins.detectionStatsRule")}</th>
-                <th>{t("plugins.detectionStatsKind")}</th>
-                <th className="detector-stats-num">{t("plugins.detectionStatsHits")}</th>
-                <th>{t("plugins.detectionStatsLastSeen")}</th>
+                <th className={TH}>{t("plugins.detectionStatsRule")}</th>
+                <th className={TH}>{t("plugins.detectionStatsKind")}</th>
+                <th className={`${TH} detector-stats-num text-right`}>{t("plugins.detectionStatsHits")}</th>
+                <th className={TH}>{t("plugins.detectionStatsLastSeen")}</th>
               </tr>
             </thead>
             <tbody>
               {rules.map((row) => (
                 <tr key={row.rule}>
-                  <td className="mono">{row.rule}</td>
-                  <td className="mono">{row.kind || "—"}</td>
-                  <td className="detector-stats-num mono">{formatRawNumber(row.hits)}</td>
-                  <td>{formatDateTime(row.lastSeen)}</td>
+                  <td className={`${TD} mono font-mono`}>{row.rule}</td>
+                  <td className={`${TD} mono font-mono`}>{row.kind || "—"}</td>
+                  <td className={`${TD} mono detector-stats-num text-right font-mono`}>{formatRawNumber(row.hits)}</td>
+                  <td className={TD}>{formatDateTime(row.lastSeen)}</td>
                 </tr>
               ))}
             </tbody>

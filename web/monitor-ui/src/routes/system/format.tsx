@@ -1,8 +1,102 @@
 import type { ReactNode } from "react";
+import { Card } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 
-// Shared formatting for the system page. These helpers used to be private to the
-// single SystemPage module; every panel on the page needs them, and three copies
-// of formatBytes would drift.
+// Shared formatting and layout for the system page. These helpers used to be
+// private to the single SystemPage module; every panel on the page needs them,
+// and three copies of formatBytes would drift.
+
+/*
+ * One panel on the system page.
+ *
+ * Every tab is the same surface: a card with a hairline under its header and a
+ * body that stacks its sections four units apart. The header is the only place
+ * the panel title lives, so the body never restates it. The legacy `panel-head`
+ * and `panel-head-actions` tokens stay on the two header elements because the
+ * smoke suite and the pages that are still `.jsx` address them by class; the
+ * utilities beside them are what actually draws the box once the legacy sheet
+ * is gone.
+ *
+ * The card is padded zero and the header/body own their own padding, because
+ * the header's hairline has to run the full width of the surface.
+ */
+export type SystemPanelProps = {
+  title: ReactNode;
+  /** A muted second line under the title; omit for a title-only header. */
+  description?: ReactNode;
+  /** Controls on the right of the header, aligned to its first line. */
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
+};
+
+export function SystemPanel({ title, description, actions, children, className }: SystemPanelProps) {
+  return (
+    <Card as="section" className={cn("rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]", className)}>
+      <div className="panel-head mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-foreground">{title}</h2>
+          {description ? <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p> : null}
+        </div>
+        {actions ? <div className="panel-head-actions flex flex-wrap items-center gap-2">{actions}</div> : null}
+      </div>
+      <div className="flex flex-col gap-4 p-5">{children}</div>
+    </Card>
+  );
+}
+
+/*
+ * A section heading inside a panel body.
+ *
+ * The note is the right-hand side of the same baseline, so a count or a unit
+ * sits beside the heading rather than under it. The body's `gap-4` is what
+ * separates the section from the block above it, which is why the legacy
+ * top/bottom margins are zeroed here instead of being reproduced.
+ */
+export type SystemSubheadProps = {
+  title: ReactNode;
+  note?: ReactNode;
+  className?: string;
+};
+
+export function SystemSubhead({ title, note, className }: SystemSubheadProps) {
+  return (
+    <div className={cn("system-subhead my-0 flex flex-wrap items-baseline justify-between gap-3", className)}>
+      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+      {note ? <span className="system-note text-xs leading-relaxed text-muted-foreground">{note}</span> : null}
+    </div>
+  );
+}
+
+/*
+ * The definition grid the system facts live in.
+ *
+ * `auto-fit` with a 13rem floor is what keeps the grid responsive: a wide
+ * panel gets four or five columns, a phone gets one, and the floor is clamped to
+ * the container so it can never push the page wider than the viewport.
+ * `tight` is the single-column variant used inside a gauge, where the facts are
+ * a footnote to the ring rather than a grid of their own.
+ */
+export type SystemFactsProps = {
+  children: ReactNode;
+  tight?: boolean;
+  className?: string;
+};
+
+export function SystemFacts({ children, tight = false, className }: SystemFactsProps) {
+  return (
+    <div
+      className={cn(
+        "system-kv grid gap-x-4 gap-y-2",
+        tight ? "grid-cols-1" : "grid-cols-[repeat(auto-fit,minmax(13rem,1fr))]",
+        tight && "system-kv-tight",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
 
 export type SystemFactProps = {
   label: ReactNode;
@@ -13,9 +107,11 @@ export type SystemFactProps = {
 
 export function SystemFact({ label, value, accent = "" }: SystemFactProps) {
   return (
-    <div className={`system-fact ${accent}`.trim()}>
-      <span>{label}</span>
-      <strong className="mono">{value === undefined || value === null || value === "" ? "—" : value}</strong>
+    <div className={cn("system-fact flex min-w-0 items-baseline justify-between gap-3 border-b border-border-subtle py-[7px]", accent)}>
+      <span className="text-sm text-faint">{label}</span>
+      <strong className={cn("mono text-right text-sm font-semibold break-words", accent ? "text-warning" : "text-foreground")}>
+        {value === undefined || value === null || value === "" ? "—" : value}
+      </strong>
     </div>
   );
 }

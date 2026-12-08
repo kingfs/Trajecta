@@ -1,11 +1,13 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { CredentialMaskEventSection } from "@/components/monitor/CredentialMasks";
-import { InlineTag, type InlineTagTone } from "@/components/patterns/badges";
-import { StatCard } from "@/components/patterns/display";
+import { DetailMetaPill, InlineTag, type InlineTagTone } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { FilterBar } from "@/components/patterns/filter-bar";
 import { PageHeader } from "@/components/patterns/page-header";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { WindowToggle } from "@/components/patterns/window-toggle";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -17,6 +19,7 @@ import { isCredentialMaskedEvent, scopedEventActionPath } from "@/lib/credential
 import { useI18n } from "@/lib/i18n";
 import { buildTraceLink, formatDateTime, setOrDeleteParam } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
+import { cn } from "@/lib/utils";
 
 const DEFAULT_EVENT_WINDOW = "all";
 // The inbox opens on unread, which is the one status that is also a real filter
@@ -44,6 +47,31 @@ const SOURCE_OPTIONS = [
 
 type EventAction = "read" | "resolve" | "ignore";
 type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+/*
+ * The page's surfaces and rows, written once because the inbox uses each of
+ * them in two places.
+ *
+ * `Card` supplies the frame, so `p-0` turns its uniform padding into the
+ * header/body split below, `mb-0` drops the legacy sheet's stacked-card margin
+ * (the page root owns the rhythm with `gap-4`), and the header and body carry
+ * their own insets. The legacy tokens stay on their elements: they are the
+ * Playwright hooks, and the smoke suite queries them.
+ */
+const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_BODY = "flex flex-col gap-4 p-5";
+const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
+const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
+
+/*
+ * A native select carries the same box as the `Input` primitive beside it. The
+ * element rule that used to style it lives in the legacy sheet, and the picker
+ * itself is the platform's - replacing it with the Radix `Select` would change
+ * the DOM the page has always rendered - so the box is restated here.
+ */
+const SELECT =
+  "filter-input h-8 min-w-[180px] cursor-pointer rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus:border-[color:var(--accent-solid)] focus:shadow-[0_0_0_3px_var(--accent-soft)]";
 
 export function EventsPage() {
   const refresh = useRefresh();
@@ -115,7 +143,7 @@ export function EventsPage() {
   const busyID = mutateEvent.isPending ? mutateEvent.variables?.key || "" : markAllRead.isPending ? "read-all" : "";
 
   return (
-    <div className="shell shell-list">
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 pb-12 pt-2 shell shell-list">
       <PageHeader
         title={t("events.title")}
         actions={
@@ -135,121 +163,138 @@ export function EventsPage() {
       {error ? <EmptyState title={t("events.loadError")} detail={error} tone="danger" /> : null}
       {loading && !data ? <EmptyState title={t("events.loading")} detail={t("events.loadingDetail")} /> : null}
 
-      <section className="hero-grid">
-        <StatCard
+      <StatStrip aria-label={t("events.title")} className="mb-0">
+        <Stat
           label={t("events.unread")}
           value={summary?.unread ?? 0}
           detail={t("events.totalEvents", { count: summary?.total ?? 0 })}
-          accent={(summary?.unread ?? 0) ? "accent-red" : "accent-green"}
+          tone={summary?.unread ? "danger" : "success"}
         />
-        <StatCard
+        <Stat
           label={t("events.critical")}
           value={summary?.critical ?? 0}
           detail={t("events.criticalDetail")}
-          accent={(summary?.critical ?? 0) ? "accent-red" : ""}
+          tone={summary?.critical ? "danger" : "default"}
         />
-        <StatCard
+        <Stat
           label={t("events.error")}
           value={summary?.error ?? 0}
           detail={t("events.errorDetail")}
-          accent={(summary?.error ?? 0) ? "accent-red" : ""}
+          tone={summary?.error ? "danger" : "default"}
         />
-        <StatCard
+        <Stat
           label={t("events.warning")}
           value={summary?.warning ?? 0}
           detail={t("events.warningDetail")}
-          accent={(summary?.warning ?? 0) ? "accent-gold" : ""}
+          tone={summary?.warning ? "warning" : "default"}
         />
-      </section>
+      </StatStrip>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("events.runtimeExceptions")}</h2>
+      <Card as="section" className={PANEL}>
+        <div className={PANEL_HEAD}>
+          <div className="min-w-0">
+            <h2 className={PANEL_TITLE}>{t("events.runtimeExceptions")}</h2>
           </div>
-          <span className="badge">{t("events.matching", { count: data?.total ?? 0 })}</span>
+          <Badge className="badge h-[26px] rounded-pill px-2.5">{t("events.matching", { count: data?.total ?? 0 })}</Badge>
         </div>
-        <div className="filter-bar event-filter-bar">
-          <select
-            className="filter-input"
-            value={currentFilter(searchParams, "status", DEFAULT_EVENT_STATUS)}
-            onChange={(event) => setFilter("status", event.target.value)}
-            aria-label={t("events.status")}
-          >
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {formatEventOption(option, t, language)}
-              </option>
-            ))}
-          </select>
-          <select
-            className="filter-input"
-            value={currentFilter(searchParams, "severity", "all")}
-            onChange={(event) => setFilter("severity", event.target.value)}
-            aria-label={t("events.severity")}
-          >
-            {SEVERITY_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {formatEventOption(option, t, language)}
-              </option>
-            ))}
-          </select>
-          <select
-            className="filter-input"
-            value={currentFilter(searchParams, "source", "all")}
-            onChange={(event) => setFilter("source", event.target.value)}
-            aria-label={t("events.source")}
-          >
-            {SOURCE_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {formatEventOption(option, t, language)}
-              </option>
-            ))}
-          </select>
-          <Input
-            className="min-w-[260px]"
-            type="search"
-            value={searchParams.get("q") || ""}
-            onChange={(event) => setFilter("q", event.target.value)}
-            placeholder={t("events.search")}
-          />
+        <div className={PANEL_BODY}>
+          <FilterBar className="filter-bar event-filter-bar">
+            <select
+              className={SELECT}
+              value={currentFilter(searchParams, "status", DEFAULT_EVENT_STATUS)}
+              onChange={(event) => setFilter("status", event.target.value)}
+              aria-label={t("events.status")}
+            >
+              {STATUS_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {formatEventOption(option, t, language)}
+                </option>
+              ))}
+            </select>
+            <select
+              className={SELECT}
+              value={currentFilter(searchParams, "severity", "all")}
+              onChange={(event) => setFilter("severity", event.target.value)}
+              aria-label={t("events.severity")}
+            >
+              {SEVERITY_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {formatEventOption(option, t, language)}
+                </option>
+              ))}
+            </select>
+            <select
+              className={SELECT}
+              value={currentFilter(searchParams, "source", "all")}
+              onChange={(event) => setFilter("source", event.target.value)}
+              aria-label={t("events.source")}
+            >
+              {SOURCE_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {formatEventOption(option, t, language)}
+                </option>
+              ))}
+            </select>
+            <Input
+              className="min-w-[260px]"
+              type="search"
+              value={searchParams.get("q") || ""}
+              onChange={(event) => setFilter("q", event.target.value)}
+              placeholder={t("events.search")}
+            />
+          </FilterBar>
         </div>
       </Card>
 
-      <div className="event-workspace">
-        <Card as="section" className="event-list-panel">
-          <div className="event-list">
+      <div className="event-workspace grid items-start gap-4 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+        <Card as="section" className={cn(PANEL, "event-list-panel overflow-hidden lg:min-h-[32rem]")}>
+          <div className="event-list flex flex-col gap-0">
             {items.length ? (
               items.map((item) => (
                 <button
                   key={item.id}
-                  className={selected?.id === item.id ? "event-row event-row-active" : "event-row"}
+                  className={cn(
+                    "event-row grid w-full min-w-0 cursor-pointer grid-cols-[8px_minmax(0,1fr)] items-center gap-3 border-0 border-b border-border-subtle bg-transparent px-4 py-3 text-left text-foreground transition-colors last:border-0 hover:bg-accent/40 md:grid-cols-[8px_minmax(0,1fr)_auto]",
+                    selected?.id === item.id && "event-row-active bg-accent hover:bg-accent",
+                  )}
                   type="button"
                   onClick={() => setSelectedID(item.id)}
                 >
-                  <span className={`event-severity event-severity-${item.severity || "info"}`} />
-                  <span className="event-row-main">
-                    <strong>{item.title || item.fingerprint}</strong>
-                    <span>{item.message || item.fingerprint}</span>
+                  <span
+                    className={cn(
+                      `event-severity event-severity-${item.severity || "info"}`,
+                      "h-12 w-2 flex-none rounded-pill",
+                      severityFill(item.severity),
+                    )}
+                  />
+                  <span className="event-row-main grid min-w-0 gap-1.5">
+                    <strong className="truncate text-sm font-semibold text-foreground">{item.title || item.fingerprint}</strong>
+                    <span className="truncate text-xs leading-relaxed text-muted-foreground">{item.message || item.fingerprint}</span>
                   </span>
-                  <span className="event-row-meta">
+                  <span className="event-row-meta col-span-2 flex flex-wrap items-center gap-1.5 md:col-span-1 md:justify-end">
                     <InlineTag tone={severityTone(item.severity)}>{item.severity}</InlineTag>
                     <InlineTag>{item.status}</InlineTag>
-                    <small>{formatDateTime(item.last_seen_at)}</small>
+                    <small className="text-[11px] whitespace-nowrap text-faint">{formatDateTime(item.last_seen_at)}</small>
                   </span>
                 </button>
               ))
             ) : (
-              <EmptyState title={t("events.noMatch")} detail={t("events.noMatchDetail")} compact />
+              <div className="p-5">
+                <EmptyState title={t("events.noMatch")} detail={t("events.noMatchDetail")} compact />
+              </div>
             )}
           </div>
         </Card>
 
-        <Card as="section" className="event-detail-panel">
+        <Card as="section" className={cn(PANEL, "event-detail-panel lg:min-h-[32rem]")}>
           {selected ? (
-            <EventDetail event={selected} busyID={busyID} onAction={mutateEventAction} />
+            <div className={PANEL_BODY}>
+              <EventDetail event={selected} busyID={busyID} onAction={mutateEventAction} />
+            </div>
           ) : (
-            <EmptyState title={t("events.noSelected")} detail={t("events.noSelectedDetail")} />
+            <div className={PANEL_BODY}>
+              <EmptyState title={t("events.noSelected")} detail={t("events.noSelectedDetail")} />
+            </div>
           )}
         </Card>
       </div>
@@ -278,25 +323,25 @@ function EventDetail({
   const traceID = event.matched_trace_id || event.trace_id;
   const traceLink = traceID ? buildTraceLink(traceID, "events", event.session_id || "", traceTab, "observation") : "";
   return (
-    <div className="event-detail">
-      <div className="panel-head event-detail-head">
-        <div>
-          <h2>{event.title || event.fingerprint}</h2>
+    <div className="event-detail grid gap-4">
+      <div className="panel-head event-detail-head mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle pb-3">
+        <div className="min-w-0">
+          <h2 className="m-0 text-base font-semibold text-foreground">{event.title || event.fingerprint}</h2>
         </div>
-        <div className="trace-tag-group">
+        <div className={TAG_ROW}>
           <InlineTag tone={severityTone(event.severity)}>{event.severity}</InlineTag>
           <InlineTag>{event.status}</InlineTag>
         </div>
       </div>
-      <p className="event-message">{event.message || event.fingerprint}</p>
-      <div className="detail-meta-strip event-meta-strip">
-        <Meta label="occurrences" value={event.occurrence_count ?? 1} />
-        <Meta label="first seen" value={formatDateTime(event.first_seen_at)} />
-        <Meta label="last seen" value={formatDateTime(event.last_seen_at)} />
-        {event.matched_trace_id ? <Meta label={t("events.matchedTrace")} value={event.matched_trace_id} mono /> : null}
-        <Meta label="fingerprint" value={event.fingerprint} mono />
+      <p className="event-message m-0 text-sm leading-relaxed wrap-anywhere text-muted-foreground">{event.message || event.fingerprint}</p>
+      <div className="detail-meta-strip event-meta-strip flex flex-wrap items-center gap-1.5">
+        <DetailMetaPill label="occurrences" value={event.occurrence_count ?? 1} />
+        <DetailMetaPill label="first seen" value={formatDateTime(event.first_seen_at) || "-"} />
+        <DetailMetaPill label="last seen" value={formatDateTime(event.last_seen_at) || "-"} />
+        {event.matched_trace_id ? <DetailMetaPill label={t("events.matchedTrace")} value={event.matched_trace_id} mono /> : null}
+        <DetailMetaPill label="fingerprint" value={event.fingerprint || "-"} mono />
       </div>
-      <div className="trace-tag-group event-links">
+      <div className={cn(TAG_ROW, "event-links")}>
         {traceLink ? (
           <Button asChild variant="ghost">
             <Link to={traceLink}>{t("events.trace")}</Link>
@@ -313,7 +358,7 @@ function EventDetail({
           </Button>
         ) : null}
       </div>
-      <div className="event-actions">
+      <div className="event-actions flex flex-wrap items-center gap-1.5">
         <Button
           variant="ghost"
           type="button"
@@ -340,17 +385,10 @@ function EventDetail({
         </Button>
       </div>
       {isCredentialMaskedEvent(event) ? <CredentialMaskEventSection event={event} t={t} InlineTag={InlineTag} /> : null}
-      <pre className="code-block event-details-json">{formatJSON(event.details_json)}</pre>
+      <pre className="code-block event-details-json m-0 max-h-[340px] overflow-auto rounded-md border border-border-subtle bg-input p-3 font-mono text-xs leading-[1.6] whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+        {formatJSON(event.details_json)}
+      </pre>
     </div>
-  );
-}
-
-function Meta({ label, value, mono = false }: { label: string; value: ReactNode; mono?: boolean }) {
-  return (
-    <span className="detail-meta-pill">
-      <span className="detail-meta-label">{label}</span>
-      <strong className={mono ? "mono" : ""}>{value || "-"}</strong>
-    </span>
   );
 }
 
@@ -400,6 +438,23 @@ function severityTone(severity = ""): InlineTagTone {
       return "gold";
     default:
       return "default";
+  }
+}
+
+/*
+ * The fill of the severity bar. `event-severity-*` stays on the element as a
+ * hook, but a legacy class cannot be the only thing that paints it, so the hue
+ * is repeated as a utility the way the tone chips already carry their own.
+ */
+function severityFill(severity = ""): string {
+  switch (severity) {
+    case "critical":
+    case "error":
+      return "bg-danger";
+    case "warning":
+      return "bg-warning";
+    default:
+      return "bg-secondary";
   }
 }
 

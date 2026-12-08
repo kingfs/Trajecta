@@ -37,9 +37,13 @@ export function DialogContent({ className, children, showClose = false, closeLab
   const { t } = useI18n();
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="nav-modal-backdrop" />
+      <DialogPrimitive.Overlay className="nav-modal-backdrop fixed inset-0 z-[200] bg-[var(--scrim)] backdrop-blur-sm data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none" />
       <DialogPrimitive.Content
-        className={cn("nav-modal fixed top-1/2 left-1/2 z-[201] -translate-x-1/2 -translate-y-1/2 outline-none", className)}
+        className={cn(
+          "nav-modal fixed top-1/2 left-1/2 z-[201] flex max-h-[85vh] w-[min(560px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 shadow-[var(--shadow-lg)] outline-none",
+          "data-[state=closed]:animate-trajecta-content-out data-[state=open]:animate-trajecta-content-in motion-reduce:animate-none",
+          className,
+        )}
         {...props}
       >
         {children}

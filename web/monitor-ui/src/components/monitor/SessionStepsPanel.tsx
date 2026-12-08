@@ -11,6 +11,19 @@ import { TrajectoryLedger } from "./TrajectoryLedger";
 import { TrajectoryTimeline } from "./TrajectoryTimeline";
 
 /*
+ * The new visual system, written as utilities so the panel keeps its shape once
+ * the legacy sheet is gone. Every legacy class token stays on its element: the
+ * Playwright suite queries `steps-panel`, `panel-head`, `trace-tag-group` and
+ * the pager, and the sibling panels share these same strings.
+ */
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_BODY = "flex flex-col gap-4 p-5";
+const SECTION_TITLE = "m-0 text-base font-semibold text-foreground";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+const MUTED = "text-xs leading-relaxed text-muted-foreground";
+
+/*
  * The shell both step views share: fetch one window, explain how it was
  * derived, and hand the turns to the table or the ledger.
  *
@@ -212,11 +225,11 @@ export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activ
   const estimated = hasEstimates(view);
 
   return (
-    <Card as="section" className="steps-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{mode === "trajectory" ? t("traceDetail.tabTrajectory") : t("traceDetail.tabStats")}</h2>
-          <p className="panel-subtitle">
+    <Card as="section" className={`${PANEL} steps-panel`}>
+      <div className={`${PANEL_HEAD} panel-head`}>
+        <div className="min-w-0">
+          <h2 className={SECTION_TITLE}>{mode === "trajectory" ? t("traceDetail.tabTrajectory") : t("traceDetail.tabStats")}</h2>
+          <p className={`mt-1 mb-0 ${MUTED} panel-subtitle`}>
             {t("steps.windowSummary", {
               first: window.first_step ?? 0,
               last: window.last_step ?? 0,
@@ -224,7 +237,7 @@ export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activ
             })}
           </p>
         </div>
-        <div className="trace-tag-group">
+        <div className={`${TAG_ROW} trace-tag-group`}>
           {estimated ? (
             <InlineTag tone="gold" title={undefined}>
               {t("steps.inferred")}
@@ -242,46 +255,48 @@ export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activ
           ) : null}
         </div>
       </div>
-      {error ? <p className="steps-page-error">{error}</p> : null}
-      {window.has_before || window.has_after ? (
-        <div className="steps-pager">
-          {window.has_before ? (
-            <Button variant="ghost" size="sm" onClick={loadOlder} disabled={!canLoadOlder}>
-              {loadingOlder ? t("steps.loadingOlder") : t("steps.loadOlder")}
-            </Button>
-          ) : null}
-          {window.has_after ? (
-            <Button variant="ghost" size="sm" onClick={loadNewer} disabled={!canLoadNewer}>
-              {loadingNewer ? t("steps.loadingNewer") : t("steps.loadNewer")}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {mode === "trajectory" ? (
-        <>
-          <TrajectoryTimeline
-            turns={view.turns}
-            activeTraceID={activeTraceID}
-            searchMatches={searchMatches}
-            onSelectionChange={handleSelection}
-            hasBefore={Boolean(window.has_before)}
-            onLoadOlder={loadOlder}
-            loadingOlder={loadingOlder}
-          />
-          <TrajectoryLedger
-            view={view}
-            onOpenTrace={onOpenTrace}
-            activeTraceID={activeTraceID}
-            focusTraceIDs={focusTraceIDs}
-            onClearFocus={() => setFocusTraceIDs(null)}
-            query={query}
-            onQueryChange={setQuery}
-          />
-        </>
-      ) : (
-        <StepsStatsTable view={view} onOpenTrace={onOpenTrace} activeTraceID={activeTraceID} />
-      )}
-      <p className="steps-footnote">{t("steps.footnote")}</p>
+      <div className={PANEL_BODY}>
+        {error ? <p className="m-0 text-xs text-danger steps-page-error">{error}</p> : null}
+        {window.has_before || window.has_after ? (
+          <div className="flex justify-center gap-2 steps-pager">
+            {window.has_before ? (
+              <Button variant="ghost" size="sm" onClick={loadOlder} disabled={!canLoadOlder}>
+                {loadingOlder ? t("steps.loadingOlder") : t("steps.loadOlder")}
+              </Button>
+            ) : null}
+            {window.has_after ? (
+              <Button variant="ghost" size="sm" onClick={loadNewer} disabled={!canLoadNewer}>
+                {loadingNewer ? t("steps.loadingNewer") : t("steps.loadNewer")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {mode === "trajectory" ? (
+          <>
+            <TrajectoryTimeline
+              turns={view.turns}
+              activeTraceID={activeTraceID}
+              searchMatches={searchMatches}
+              onSelectionChange={handleSelection}
+              hasBefore={Boolean(window.has_before)}
+              onLoadOlder={loadOlder}
+              loadingOlder={loadingOlder}
+            />
+            <TrajectoryLedger
+              view={view}
+              onOpenTrace={onOpenTrace}
+              activeTraceID={activeTraceID}
+              focusTraceIDs={focusTraceIDs}
+              onClearFocus={() => setFocusTraceIDs(null)}
+              query={query}
+              onQueryChange={setQuery}
+            />
+          </>
+        ) : (
+          <StepsStatsTable view={view} onOpenTrace={onOpenTrace} activeTraceID={activeTraceID} />
+        )}
+        <p className={`m-0 ${MUTED} steps-footnote`}>{t("steps.footnote")}</p>
+      </div>
     </Card>
   );
 }

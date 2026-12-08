@@ -19,12 +19,57 @@ import {
   generationTokensPerSecond,
   prefillTokensPerSecond,
 } from "../../lib/monitor";
+import { cn } from "../../lib/utils";
 import { InlineTag, LatencyMetric, MiniToken } from "../patterns/badges";
 import { EmptyState } from "../patterns/empty-state";
 import { Button } from "../ui/button";
 
 /** i18next's translate function, as the i18n provider hands it out. */
 type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+/*
+ * The list's visual system, written as utilities so the rows keep their shape
+ * once the legacy sheet is gone. The legacy tokens (`trace-table`, `trace-row`,
+ * `latency-metric-stack`, ...) stay on their elements: the smoke suite queries
+ * them and the overview's attention panels address the rows through them.
+ *
+ * The five-column template is a container query rather than a viewport
+ * breakpoint because this same list is rendered both full-width and inside the
+ * overview's half-width attention column. Below the threshold a row keeps its
+ * own two-column reading: identity and status on top, the measuring chips
+ * underneath, the actions in the bottom-right corner.
+ */
+const LIST = "trace-table @container grid min-w-0 gap-0 overflow-hidden rounded-xl border border-border-subtle bg-card";
+const LIST_HEAD =
+  "trace-table-head hidden grid-cols-[minmax(0,1.5fr)_72px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(110px,0.6fr)] items-center gap-2.5 border-b border-border-subtle bg-secondary px-4 py-3 text-[11px] font-semibold tracking-[0.08em] uppercase text-faint @min-[760px]:grid";
+const ROW =
+  "trace-row grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-t-0 border-b border-border-subtle px-4 py-3 last:border-b-0 hover:bg-accent/40 [grid-template-areas:'main_status'_'metrics_metrics'_'tokens_actions'] @min-[760px]:grid-cols-[minmax(0,1.5fr)_72px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(110px,0.6fr)] @min-[760px]:items-center @min-[760px]:gap-2.5 @min-[760px]:[grid-template-areas:none]";
+const ROW_FAILED = "trace-row-failed bg-danger-soft/30";
+/*
+ * A grouped child is indented behind its parent and marked with a rail, the
+ * same sign the `trace-child-rail` gives an upstream call inside a row.
+ */
+const ROW_GROUPED =
+  "trace-row-grouped-child relative pl-10 before:absolute before:inset-y-0 before:left-4 before:w-0.5 before:bg-warning-border before:content-['']";
+const MAIN = "trace-main min-w-0 [grid-area:main] @min-[760px]:[grid-area:auto]";
+const TITLE_ROW = "trace-title-row flex min-w-0 flex-wrap items-center gap-2";
+const MODEL_NAME = "trace-model-name block max-w-full min-w-0 truncate text-sm font-semibold text-foreground";
+const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
+const SUBLINE_GROUP = "trace-subline-group flex flex-wrap items-center gap-2.5";
+const SUBLINE = "trace-subline inline-block text-xs leading-relaxed text-muted-foreground";
+const SUBLINE_MONO = `${SUBLINE} mono font-mono`;
+const PREVIEW = "trace-preview line-clamp-2 max-w-full overflow-hidden text-xs leading-relaxed text-faint @min-[760px]:line-clamp-1";
+const METRIC_STACK =
+  "trace-metric-stack flex flex-col items-end gap-0.5 text-right [grid-area:status] @min-[760px]:items-start @min-[760px]:text-left @min-[760px]:[grid-area:auto]";
+const METRIC_VALUE = "text-sm font-semibold tabular-nums";
+const METRIC_CAPTION = "text-xs text-faint";
+const LATENCY_STACK =
+  "latency-metric-stack flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1.5 [grid-area:metrics] @min-[760px]:[grid-area:auto]";
+const TOKEN_STACK = "trace-token-stack min-w-0 [grid-area:tokens] @min-[760px]:[grid-area:auto]";
+const TOKEN_ROW = "token-inline-row flex min-w-0 flex-wrap items-center gap-1.5";
+const ACTIONS =
+  "action-group trace-row-actions flex flex-wrap items-center justify-end gap-2 [grid-area:actions] @min-[760px]:[grid-area:auto]";
+const CHILD_RAIL = "trace-child-rail h-3.5 w-3.5 shrink-0 rounded-bl-[5px] border-b-2 border-l-2 border-warning-border";
 
 /**
  * One row of `GET /api/traces`, a session's `traces` and the `upstream_calls`
@@ -107,8 +152,8 @@ export function RequestList({
   };
 
   return (
-    <div className="trace-table">
-      <div className="trace-table-head">
+    <div className={LIST}>
+      <div className={LIST_HEAD}>
         <span>{t("requests.model")}</span>
         <span>{t("common.status")}</span>
         <span>{t("requests.speed")}</span>
@@ -203,12 +248,12 @@ function RequestRow({
   const generationRate = generationTokensPerSecond(item.completion_tokens, item.duration_ms, item.ttft_ms, item.is_stream);
 
   return (
-    <article className={`${failed ? "trace-row trace-row-failed" : "trace-row"}${groupedChild ? " trace-row-grouped-child" : ""}`}>
-      <div className="trace-main">
-        <div className="trace-title-row">
-          {childRole === "upstream" ? <span className="trace-child-rail" aria-hidden="true" /> : null}
-          <strong className="trace-model-name">{item.model || "unknown-model"}</strong>
-          <div className="trace-tag-group">
+    <article className={cn(ROW, failed && ROW_FAILED, groupedChild && ROW_GROUPED)}>
+      <div className={MAIN}>
+        <div className={TITLE_ROW}>
+          {childRole === "upstream" ? <span className={CHILD_RAIL} aria-hidden="true" /> : null}
+          <strong className={MODEL_NAME}>{item.model || "unknown-model"}</strong>
+          <div className={TAG_ROW}>
             {/* Five tags per row was the old count and the row said the same
                 thing three times: the provider and the upstream target it was
                 routed to, the session that the subline already names and the
@@ -248,25 +293,25 @@ function RequestRow({
             ) : null}
           </div>
         </div>
-        <div className="trace-subline-group">
-          <span className="trace-subline">{formatDateTime(item.recorded_at)}</span>
+        <div className={SUBLINE_GROUP}>
+          <span className={SUBLINE}>{formatDateTime(item.recorded_at)}</span>
           {item.session_id ? (
-            <span className="trace-subline mono">
+            <span className={SUBLINE_MONO}>
               {t("sessions.title")} {item.session_id}
             </span>
           ) : null}
         </div>
         {item.request_preview ? (
-          <p className="trace-preview" title={item.request_preview}>
+          <p className={PREVIEW} title={item.request_preview}>
             {item.request_preview}
           </p>
         ) : null}
       </div>
-      <div className="trace-metric-stack">
-        <strong className={failed ? "status-err" : "status-ok"}>{item.status_code}</strong>
-        <span>{item.method || "POST"}</span>
+      <div className={METRIC_STACK}>
+        <strong className={cn(METRIC_VALUE, failed ? "status-err text-danger" : "status-ok text-success")}>{item.status_code}</strong>
+        <span className={METRIC_CAPTION}>{item.method || "POST"}</span>
       </div>
-      <div className="latency-metric-stack">
+      <div className={LATENCY_STACK}>
         <LatencyMetric
           label={t("metric.totalDuration")}
           value={formatDuration(item.duration_ms)}
@@ -303,7 +348,7 @@ function HarnessTag({ item }: { item: RequestRowItem }) {
   }
   return (
     <Link
-      className="harness-tag-link"
+      className="harness-tag-link inline-flex max-w-full min-w-0"
       to={harnessFilterHref("/traces", location.search, item.client_harness)}
       title={harnessTooltip(item, t)}
       aria-label={`${label} · ${t("requests.harnessFilter")}`}
@@ -335,7 +380,7 @@ function AuditTag({ audit }: { audit?: TraceAudit }) {
     Number(audit.findings || 0) ? t("requests.auditFindings", { count: audit.findings }) : "",
   ].filter(Boolean);
   return (
-    <span title={parts.join(" · ")}>
+    <span className="inline-flex min-w-0" title={parts.join(" · ")}>
       <InlineTag title={undefined} tone={sensitive ? "danger" : "gold"}>
         {t("requests.auditTag", { count: total })}
       </InlineTag>
@@ -392,7 +437,7 @@ function UpstreamTag({ item }: { item: RequestRowItem }) {
   const title = [item.provider, id].filter(Boolean).join(" · ");
   const redundant = upstream.toLowerCase().startsWith(provider.toLowerCase());
   return (
-    <span title={title}>
+    <span className="inline-flex min-w-0" title={title}>
       <InlineTag title={undefined} tone="green">
         {redundant ? upstream : `${provider} · ${upstream}`}
       </InlineTag>
@@ -458,11 +503,11 @@ function FailureGroupRow({ group, isOpen, onToggle }: { group: FailureGroup; isO
   // so the first one exists; it stays optional here rather than asserted.
   const first = group.items[0];
   return (
-    <article className="trace-row trace-row-failed trace-row-group">
-      <div className="trace-main">
-        <div className="trace-title-row">
-          <strong className="trace-model-name">{first?.model || "unknown-model"}</strong>
-          <div className="trace-tag-group">
+    <article className={cn(ROW, ROW_FAILED, "trace-row-group")}>
+      <div className={MAIN}>
+        <div className={TITLE_ROW}>
+          <strong className={MODEL_NAME}>{first?.model || "unknown-model"}</strong>
+          <div className={TAG_ROW}>
             <InlineTag title={undefined} tone="danger">
               {t("requests.failures", { count: group.count })}
             </InlineTag>
@@ -477,22 +522,22 @@ function FailureGroupRow({ group, isOpen, onToggle }: { group: FailureGroup; isO
             ) : null}
           </div>
         </div>
-        <div className="trace-subline-group">
-          <span className="trace-subline">
+        <div className={SUBLINE_GROUP}>
+          <span className={SUBLINE}>
             {formatDateTime(group.firstSeen)} - {formatDateTime(group.lastSeen)}
           </span>
           {group.sessionID ? (
-            <span className="trace-subline mono">
+            <span className={SUBLINE_MONO}>
               {t("sessions.title")} {group.sessionID}
             </span>
           ) : null}
         </div>
       </div>
-      <div className="trace-metric-stack">
-        <strong className="status-err">{group.statusCode}</strong>
-        <span>HTTP</span>
+      <div className={METRIC_STACK}>
+        <strong className={cn(METRIC_VALUE, "status-err text-danger")}>{group.statusCode}</strong>
+        <span className={METRIC_CAPTION}>HTTP</span>
       </div>
-      <div className="latency-metric-stack">
+      <div className={LATENCY_STACK}>
         <LatencyMetric
           label={t("metric.combinedDuration")}
           value={formatDuration(group.totalDuration)}
@@ -507,7 +552,7 @@ function FailureGroupRow({ group, isOpen, onToggle }: { group: FailureGroup; isO
         />
       </div>
       <TokenMetrics item={group} />
-      <div className="action-group trace-row-actions">
+      <div className={ACTIONS}>
         <Button variant="ghost" type="button" onClick={onToggle}>
           {isOpen ? t("requests.collapse") : t("requests.expand")}
         </Button>
@@ -519,8 +564,8 @@ function FailureGroupRow({ group, isOpen, onToggle }: { group: FailureGroup; isO
 function TokenMetrics({ item }: { item: TokenCounts }) {
   const { t } = useI18n();
   return (
-    <div className="trace-token-stack">
-      <div className="token-inline-row">
+    <div className={TOKEN_STACK}>
+      <div className={TOKEN_ROW}>
         <MiniToken metric={t("metric.inputTokens")} value={item.prompt_tokens ?? ""} tone="accent" icon="input" />
         <MiniToken metric={t("metric.outputTokens")} value={item.completion_tokens ?? ""} tone="green" icon="output" />
         <MiniToken metric={t("metric.totalTokens")} value={item.total_tokens ?? ""} tone="default" icon="total" />
@@ -551,7 +596,7 @@ function RowActions({
   const { t } = useI18n();
   const itemID = item.id || item.trace_id;
   return (
-    <div className="action-group trace-row-actions">
+    <div className={ACTIONS}>
       {item.session_id ? (
         <Button asChild variant="default" size="icon">
           <Link

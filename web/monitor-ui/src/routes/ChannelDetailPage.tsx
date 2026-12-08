@@ -4,8 +4,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { DetailMetaPill, InlineTag, type InlineTagTone } from "@/components/patterns/badges";
 import { SingleUsageCharts } from "@/components/patterns/charts";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Switch } from "@/components/patterns/switch-control";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Button } from "../components/ui/button";
@@ -54,6 +54,7 @@ import {
   setOrDeleteParam,
 } from "../lib/monitor";
 import { useWriteMutation } from "../lib/mutations";
+import { cn } from "../lib/utils";
 import {
   buildPresetState,
   capabilitiesFromInterfaces,
@@ -359,6 +360,38 @@ type EditProviderDialogProps = {
   onSave: () => void;
 };
 
+/*
+ * The panel surface every section of this page shares: one frame, one header
+ * rule, one body gutter.
+ *
+ * `Card` already supplies the frame, so the three strings below are overrides -
+ * `p-0` turns its uniform 20px padding into a header/body split, and the header
+ * and body carry the padding themselves. The legacy tokens (`panel-head`,
+ * `provider-model-card`, ...) stay on their elements: they are the Playwright
+ * hooks, and the smoke suite queries them.
+ */
+const PANEL = "overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_BODY = "flex flex-col gap-4 p-5";
+const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
+
+/*
+ * The per-protocol connectivity chip. The tone fill is additive only: the
+ * ✓/✗/– marker and the status words inside carry the outcome, so the chip is
+ * still readable without colour or in a monochrome screenshot.
+ */
+const TEST_CHIP_TONE: Record<string, string> = {
+  green: "border-success-border bg-success-soft",
+  danger: "border-danger-border bg-danger-soft",
+  gold: "border-warning-border bg-warning-soft",
+};
+
+const TEST_MARK_TONE: Record<string, string> = {
+  green: "text-success",
+  danger: "text-danger",
+  gold: "text-warning",
+};
+
 export function ProviderDetailPage() {
   const refresh = useRefresh();
   const { providerID = "", channelID = "" } = useParams();
@@ -650,12 +683,14 @@ export function ProviderDetailPage() {
 
   return (
     <Dialog open={editOpen} onOpenChange={setEditOpen}>
-      <div className="shell shell-detail">
-        <header className="topbar detail-topbar">
-          <div className="detail-title-block">
-            <div className="detail-heading-row">
-              <h1>{provider.name || effectiveProviderID}</h1>
-              <div className="trace-tag-group detail-tag-group">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 pb-12 pt-2 shell shell-detail">
+        <header className="topbar detail-topbar flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border-subtle bg-card px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <div className="detail-title-block flex min-w-0 flex-col gap-3.5">
+            <div className="detail-heading-row flex flex-wrap items-end gap-4">
+              <h1 className="m-0 text-xl font-semibold leading-tight tracking-[-0.02em] text-foreground">
+                {provider.name || effectiveProviderID}
+              </h1>
+              <div className="trace-tag-group detail-tag-group flex flex-wrap items-center gap-1.5 pb-2">
                 <InlineTag tone={provider.enabled ? "green" : "default"}>
                   {provider.enabled ? t("audit.enabled") : t("audit.disabled")}
                 </InlineTag>
@@ -671,7 +706,7 @@ export function ProviderDetailPage() {
                 ) : null}
               </div>
             </div>
-            <div className="detail-meta-strip">
+            <div className="detail-meta-strip flex flex-wrap items-center gap-2">
               <DetailMetaPill label={t("channelDetail.configSource")} value={providerSourceLabel(provider.source)} />
               <DetailMetaPill label={t("providers.apiType")} value={provider.api_type || "-"} />
               <DetailMetaPill label={t("channelDetail.baseUrl")} value={provider.base_url || "-"} mono />
@@ -687,8 +722,8 @@ export function ProviderDetailPage() {
             </div>
             <InterfaceChipRow label={t("channels.interfaceSummary")} chips={channelInterfaceUnion(modelsUsage)} />
           </div>
-          <div className="topbar-meta detail-toolbar">
-            <div className="detail-toolbar-actions">
+          <div className="topbar-meta detail-toolbar flex flex-wrap items-center justify-end gap-2">
+            <div className="detail-toolbar-actions flex flex-wrap items-center justify-end gap-2">
               <Button asChild variant="default" size="icon">
                 <Link to="/channels" title={t("channelDetail.backToProviders")} aria-label={t("channelDetail.backToProviders")}>
                   <Home size={16} aria-hidden="true" />
@@ -704,7 +739,10 @@ export function ProviderDetailPage() {
                 aria-label={t("channels.detectAll")}
               >
                 {detectAll.isPending ? (
-                  <span className="provider-model-test-spinner" aria-hidden="true" />
+                  <span
+                    className="provider-model-test-spinner size-3.5 shrink-0 animate-[page-loading-spin_700ms_linear_infinite] rounded-full border-2 border-border border-t-brand motion-reduce:animate-[page-loading-spin_2.4s_linear_infinite]"
+                    aria-hidden="true"
+                  />
                 ) : (
                   <ScanSearch size={16} aria-hidden="true" />
                 )}
@@ -755,36 +793,36 @@ export function ProviderDetailPage() {
           </div>
         </header>
 
-        <Card as="section">
-          <div className="panel-head">
+        <Card as="section" className={PANEL}>
+          <div className={PANEL_HEAD}>
             <div>
-              <h2>{t("channelDetail.providerUsage")}</h2>
+              <h2 className={PANEL_TITLE}>{t("channelDetail.providerUsage")}</h2>
             </div>
           </div>
-          <div className="hero-grid hero-grid-compact">
-            <StatCard label={t("common.requests")} value={formatCount(summary.request_count)} />
-            <StatCard
+          <StatStrip columns={6} className="hero-grid-compact mb-0 px-5">
+            <Stat label={t("common.requests")} value={formatCount(summary.request_count)} />
+            <Stat
               label={t("common.errors")}
               value={formatCount(summary.failed_request)}
-              accent={summary.failed_request ? "accent-red" : ""}
+              tone={summary.failed_request ? "danger" : "default"}
             />
-            <StatCard
+            <Stat
               label={t("common.tokens")}
               value={formatCount(summary.total_tokens)}
               detail={usageCoverageDetail(summary.missing_usage_request, t)}
             />
-            <StatCard label={t("common.success")} value={`${Number(summary.success_rate || 0).toFixed(1)}%`} />
-            <StatCard
+            <Stat label={t("common.success")} value={`${Number(summary.success_rate || 0).toFixed(1)}%`} />
+            <Stat
               label={t("overview.rpm")}
               value={formatCount(summary.current_rpm ?? 0)}
               detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0) })}
             />
-            <StatCard
+            <Stat
               label={t("overview.tpm")}
               value={formatCount(summary.current_tpm ?? 0)}
               detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })}
             />
-          </div>
+          </StatStrip>
         </Card>
 
         {detail.error ? <EmptyState title={t("channelDetail.loadError")} detail={detail.error} tone="danger" /> : null}
@@ -813,133 +851,154 @@ export function ProviderDetailPage() {
 
         {detail.data ? (
           <>
-            <Card as="section">
-              <div className="panel-head">
+            <Card as="section" className={PANEL}>
+              <div className={PANEL_HEAD}>
                 <div>
-                  <h2>{t("channelDetail.tokenRequestBuckets")}</h2>
+                  <h2 className={PANEL_TITLE}>{t("channelDetail.tokenRequestBuckets")}</h2>
                 </div>
               </div>
-              <SingleUsageCharts items={trends} />
+              <div className={PANEL_BODY}>
+                <SingleUsageCharts items={trends} />
+              </div>
             </Card>
 
-            <Card as="section">
-              <div className="panel-head">
+            <Card as="section" className={PANEL}>
+              <div className={PANEL_HEAD}>
                 <div>
-                  <h2>{t("channelDetail.modelRoutingUsage")}</h2>
-                  <p className="trace-subline">{t("channelDetail.enableHint")}</p>
-                  <p className="trace-subline">{t("channelDetail.autoDetectOnEnable")}</p>
-                  {!provider.enabled ? <p className="trace-subline">{t("channelDetail.providerDisabledHint")}</p> : null}
+                  <h2 className={PANEL_TITLE}>{t("channelDetail.modelRoutingUsage")}</h2>
+                  <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">{t("channelDetail.enableHint")}</p>
+                  <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {t("channelDetail.autoDetectOnEnable")}
+                  </p>
+                  {!provider.enabled ? (
+                    <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">
+                      {t("channelDetail.providerDisabledHint")}
+                    </p>
+                  ) : null}
                 </div>
               </div>
-              <form className="filter-bar" onSubmit={submitAddModel}>
-                <Input
-                  className="min-w-[260px]"
-                  type="search"
-                  value={modelDraft}
-                  onChange={(event) => setModelDraft(event.target.value)}
-                  placeholder={t("channelDetail.addModelPlaceholder")}
-                />
-                <Button variant="primary" type="submit" disabled={busy === "add-model"}>
-                  {busy === "add-model" ? t("channelDetail.adding") : t("channelDetail.addModel")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  onClick={() => toggleModels(discoveredDisabledModels, true)}
-                  disabled={!discoveredDisabledModels.length || busy === "models-enable"}
+              <div className={PANEL_BODY}>
+                <form
+                  className="filter-bar flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-secondary p-3"
+                  onSubmit={submitAddModel}
                 >
-                  {busy === "models-enable"
-                    ? t("channelDetail.enabling")
-                    : t("channelDetail.enableDiscovered", { count: formatCount(discoveredDisabledModels.length) })}
-                </Button>
-                <Button variant="ghost" type="button" onClick={() => probe.mutate()} disabled={busy === "probe"}>
-                  {busy === "probe" ? t("channelDetail.syncing") : t("channelDetail.syncModels")}
-                </Button>
-              </form>
-              {lastProbe?.status === "success" ? (
-                <p className="trace-subline">
-                  {t("channelDetail.syncSummary", {
-                    added: formatCount(lastProbe.added_count || 0),
-                    removed: formatCount(lastProbe.removed_count || 0),
-                    total: formatCount(lastProbe.discovered_count || 0),
-                  })}
-                </p>
-              ) : null}
-              <div className="provider-model-card-grid">
-                {modelsUsage.length ? (
-                  modelsUsage.map((model) => (
-                    <ProviderModelRow
-                      key={model.model}
-                      item={model}
-                      providerEnabled={Boolean(provider.enabled)}
-                      busy={busy === model.model}
-                      deleting={busy === `delete:${model.model}`}
-                      testing={Boolean(testingModels[model.model])}
-                      testResult={testResults[model.model] || null}
-                      disablingResponses={Boolean(disableResponses.isPending && disableResponses.variables?.model === model.model)}
-                      detecting={Boolean(detectingModels[model.model])}
-                      detectResult={detectResults[model.model] || null}
-                      onToggle={() => setModelEnabled.mutate({ model: model.model, enabled: !model.enabled })}
-                      onTest={() => runModelTest(model.model)}
-                      onDetect={() => runModelDetect(model.model)}
-                      onDisableResponses={() => runDisableResponses(model.model)}
-                      onDelete={() => {
-                        void confirmDeleteModel(model.model);
-                      }}
-                      onSaveProtocols={(protocols) => saveModelProtocols.mutate({ model: model.model, protocols })}
-                      savingProtocols={saveModelProtocols.isPending}
-                    />
-                  ))
+                  <Input
+                    className="min-w-[220px] flex-1"
+                    type="search"
+                    value={modelDraft}
+                    onChange={(event) => setModelDraft(event.target.value)}
+                    placeholder={t("channelDetail.addModelPlaceholder")}
+                  />
+                  <Button variant="primary" type="submit" disabled={busy === "add-model"}>
+                    {busy === "add-model" ? t("channelDetail.adding") : t("channelDetail.addModel")}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    onClick={() => toggleModels(discoveredDisabledModels, true)}
+                    disabled={!discoveredDisabledModels.length || busy === "models-enable"}
+                  >
+                    {busy === "models-enable"
+                      ? t("channelDetail.enabling")
+                      : t("channelDetail.enableDiscovered", { count: formatCount(discoveredDisabledModels.length) })}
+                  </Button>
+                  <Button variant="ghost" type="button" onClick={() => probe.mutate()} disabled={busy === "probe"}>
+                    {busy === "probe" ? t("channelDetail.syncing") : t("channelDetail.syncModels")}
+                  </Button>
+                </form>
+                {lastProbe?.status === "success" ? (
+                  <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {t("channelDetail.syncSummary", {
+                      added: formatCount(lastProbe.added_count || 0),
+                      removed: formatCount(lastProbe.removed_count || 0),
+                      total: formatCount(lastProbe.discovered_count || 0),
+                    })}
+                  </p>
+                ) : null}
+                <div className="provider-model-card-grid grid grid-cols-1 gap-3 min-[1100px]:grid-cols-2">
+                  {modelsUsage.length ? (
+                    modelsUsage.map((model) => (
+                      <ProviderModelRow
+                        key={model.model}
+                        item={model}
+                        providerEnabled={Boolean(provider.enabled)}
+                        busy={busy === model.model}
+                        deleting={busy === `delete:${model.model}`}
+                        testing={Boolean(testingModels[model.model])}
+                        testResult={testResults[model.model] || null}
+                        disablingResponses={Boolean(disableResponses.isPending && disableResponses.variables?.model === model.model)}
+                        detecting={Boolean(detectingModels[model.model])}
+                        detectResult={detectResults[model.model] || null}
+                        onToggle={() => setModelEnabled.mutate({ model: model.model, enabled: !model.enabled })}
+                        onTest={() => runModelTest(model.model)}
+                        onDetect={() => runModelDetect(model.model)}
+                        onDisableResponses={() => runDisableResponses(model.model)}
+                        onDelete={() => {
+                          void confirmDeleteModel(model.model);
+                        }}
+                        onSaveProtocols={(protocols) => saveModelProtocols.mutate({ model: model.model, protocols })}
+                        savingProtocols={saveModelProtocols.isPending}
+                      />
+                    ))
+                  ) : (
+                    <EmptyState title={t("channelDetail.noModels")} detail={t("channelDetail.noModelsDetail")} compact />
+                  )}
+                </div>
+              </div>
+            </Card>
+
+            <Card as="section" className={PANEL}>
+              <div className={PANEL_HEAD}>
+                <div>
+                  <h2 className={PANEL_TITLE}>{t("channelDetail.recentProbes")}</h2>
+                </div>
+              </div>
+              <div className={PANEL_BODY}>
+                {probeRuns.length ? (
+                  <div className="provider-probe-list grid gap-2.5">
+                    {probeRuns.map((run) => (
+                      <ProbeRunCard key={run.id} item={run} />
+                    ))}
+                  </div>
                 ) : (
-                  <EmptyState title={t("channelDetail.noModels")} detail={t("channelDetail.noModelsDetail")} compact />
+                  <EmptyState title={t("channelDetail.noProbeRuns")} detail={t("channelDetail.noProbeRunsDetail")} />
                 )}
               </div>
             </Card>
 
-            <Card as="section">
-              <div className="panel-head">
+            <Card as="section" className={PANEL}>
+              <div className={PANEL_HEAD}>
                 <div>
-                  <h2>{t("channelDetail.recentProbes")}</h2>
+                  <h2 className={PANEL_TITLE}>{t("channelDetail.recentFailedTraces")}</h2>
                 </div>
               </div>
-              {probeRuns.length ? (
-                <div className="provider-probe-list">
-                  {probeRuns.map((run) => (
-                    <ProbeRunCard key={run.id} item={run} />
-                  ))}
-                </div>
-              ) : (
-                <EmptyState title={t("channelDetail.noProbeRuns")} detail={t("channelDetail.noProbeRunsDetail")} />
-              )}
-            </Card>
-
-            <Card as="section">
-              <div className="panel-head">
-                <div>
-                  <h2>{t("channelDetail.recentFailedTraces")}</h2>
-                </div>
+              <div className={PANEL_BODY}>
+                {failures.length ? (
+                  <div className="upstream-failure-list upstream-failure-list-detail grid grid-cols-1 gap-2.5 min-[1100px]:grid-cols-2">
+                    {failures.map((failure) => (
+                      <Link
+                        key={failure.trace_id}
+                        className="upstream-failure-card grid gap-2 rounded-lg border border-border-subtle bg-secondary p-3 transition-colors hover:border-border-strong hover:bg-accent/40"
+                        to={buildTraceLink(failure.trace_id, "providers", "", "", "failure")}
+                      >
+                        <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
+                          <InlineTag tone="danger">{failure.status_code}</InlineTag>
+                          {failure.reason ? <InlineTag>{failure.reason}</InlineTag> : null}
+                        </div>
+                        <strong className="text-xs font-semibold leading-tight text-foreground">
+                          {failure.model || t("channelDetail.unknownModel")}
+                        </strong>
+                        <span className="text-xs leading-relaxed text-muted-foreground">{formatDateTime(failure.recorded_at)}</span>
+                        {failure.error_text ? (
+                          <div className="upstream-failure-detail text-xs leading-relaxed text-danger">{failure.error_text}</div>
+                        ) : null}
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState title={t("channelDetail.noRecentFailures")} detail={t("channelDetail.noRecentFailuresDetail")} />
+                )}
               </div>
-              {failures.length ? (
-                <div className="upstream-failure-list upstream-failure-list-detail">
-                  {failures.map((failure) => (
-                    <Link
-                      key={failure.trace_id}
-                      className="upstream-failure-card"
-                      to={buildTraceLink(failure.trace_id, "providers", "", "", "failure")}
-                    >
-                      <div className="trace-tag-group">
-                        <InlineTag tone="danger">{failure.status_code}</InlineTag>
-                        {failure.reason ? <InlineTag>{failure.reason}</InlineTag> : null}
-                      </div>
-                      <strong>{failure.model || t("channelDetail.unknownModel")}</strong>
-                      <span>{formatDateTime(failure.recorded_at)}</span>
-                      {failure.error_text ? <div className="upstream-failure-detail">{failure.error_text}</div> : null}
-                    </Link>
-                  ))}
-                </div>
-              ) : (
-                <EmptyState title={t("channelDetail.noRecentFailures")} detail={t("channelDetail.noRecentFailuresDetail")} />
-              )}
             </Card>
           </>
         ) : null}
@@ -968,11 +1027,13 @@ function EditProviderDialog({ provider, form, presetData, saving, onChange, onRe
   };
 
   return (
-    <DialogContent className="provider-edit-modal">
-      <form onSubmit={submit}>
-        <DialogHeader>
+    <DialogContent className="provider-edit-modal w-[min(720px,100%)]">
+      <form className="grid gap-4" onSubmit={submit}>
+        <DialogHeader className="mb-0 flex items-start justify-between gap-3">
           <div>
-            <p className="eyebrow">{t("providers.configuration")}</p>
+            <p className="eyebrow m-0 mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+              {t("providers.configuration")}
+            </p>
             <DialogTitle>{t("channelDetail.editProvider")}</DialogTitle>
           </div>
           <DialogClose asChild>
@@ -981,12 +1042,12 @@ function EditProviderDialog({ provider, form, presetData, saving, onChange, onRe
             </Button>
           </DialogClose>
         </DialogHeader>
-        <div className="provider-form provider-form-modal">
-          <label htmlFor="provider-name">
+        <div className="provider-form provider-form-modal grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <label className="grid gap-2 text-xs leading-relaxed text-muted-foreground" htmlFor="provider-name">
             {t("providers.name")}
             <Input id="provider-name" required value={form.name} onChange={(event) => updateForm("name", event.target.value)} />
           </label>
-          <label htmlFor="provider-preset">
+          <label className="grid gap-2 text-xs leading-relaxed text-muted-foreground" htmlFor="provider-preset">
             {t("providers.preset")}
             <Select value={form.provider_preset} onValueChange={(next) => updateForm("provider_preset", next)}>
               <SelectTrigger id="provider-preset" aria-label={t("providers.preset")} className="w-full">
@@ -1001,11 +1062,17 @@ function EditProviderDialog({ provider, form, presetData, saving, onChange, onRe
               </SelectContent>
             </Select>
           </label>
-          <label className="provider-form-wide" htmlFor="provider-base-url">
+          <label
+            className="provider-form-wide col-span-full grid gap-2 text-xs leading-relaxed text-muted-foreground"
+            htmlFor="provider-base-url"
+          >
             {t("providers.baseURL")}
             <Input id="provider-base-url" required value={form.base_url} onChange={(event) => updateForm("base_url", event.target.value)} />
           </label>
-          <label className="provider-form-wide" htmlFor="provider-api-key">
+          <label
+            className="provider-form-wide col-span-full grid gap-2 text-xs leading-relaxed text-muted-foreground"
+            htmlFor="provider-api-key"
+          >
             {t("providers.apiKey")}
             <Input
               id="provider-api-key"
@@ -1018,14 +1085,14 @@ function EditProviderDialog({ provider, form, presetData, saving, onChange, onRe
             />
           </label>
           {isCustom ? (
-            <fieldset className="provider-interface-fieldset provider-form-wide">
-              <legend>{t("providers.supportedInterfaces")}</legend>
-              <div className="provider-interface-grid">
+            <fieldset className="provider-interface-fieldset provider-form-wide col-span-full m-0 rounded-lg border border-border-subtle px-3 py-2.5">
+              <legend className="px-1.5 text-xs text-muted-foreground">{t("providers.supportedInterfaces")}</legend>
+              <div className="provider-interface-grid flex flex-wrap gap-x-[18px] gap-y-2">
                 {INTERFACE_OPTIONS.map((option) => {
                   const key = option[0] ?? "";
                   const labelKey = option[1] ?? "";
                   return (
-                    <label className="checkbox-row" key={key}>
+                    <label className="checkbox-row flex items-center gap-2 text-xs text-foreground" key={key}>
                       <input
                         type="checkbox"
                         checked={Boolean(form.interfaces?.[key])}
@@ -1039,14 +1106,14 @@ function EditProviderDialog({ provider, form, presetData, saving, onChange, onRe
             </fieldset>
           ) : null}
         </div>
-        <p className="trace-subline">
+        <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">
           <strong>{t("channels.autoDetect")}</strong> · {t("channels.autoDetectHint")}
         </p>
-        <Button variant="ghost" type="button" onClick={() => setAdvancedOpen((open) => !open)}>
+        <Button variant="ghost" type="button" className="justify-self-start" onClick={() => setAdvancedOpen((open) => !open)}>
           {advancedOpen ? t("providers.hideAdvanced") : t("providers.advanced")}
         </Button>
         {advancedOpen ? (
-          <div className="provider-form provider-form-modal">
+          <div className="provider-form provider-form-modal grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <ProviderAdvancedFields
               form={form}
               presetState={presetState}
@@ -1056,7 +1123,7 @@ function EditProviderDialog({ provider, form, presetData, saving, onChange, onRe
             />
           </div>
         ) : null}
-        <DialogFooter>
+        <DialogFooter className="mt-0 flex flex-wrap justify-end gap-2">
           <Button variant="ghost" type="button" onClick={onReset}>
             {t("common.reset")}
           </Button>
@@ -1076,23 +1143,32 @@ function ProbeRunCard({ item }: ProbeRunCardProps) {
   const { t } = useI18n();
   const failed = item.status !== "success";
   return (
-    <div className={failed ? "provider-probe-card provider-probe-card-failed" : "provider-probe-card"}>
-      <div className="provider-probe-card-head">
-        <div className="trace-tag-group">
+    <div
+      className={cn(
+        "provider-probe-card grid gap-2 rounded-lg border border-border-subtle bg-secondary px-3.5 py-3",
+        failed && "provider-probe-card-failed border-danger-border bg-danger-soft",
+      )}
+    >
+      <div className="provider-probe-card-head flex min-w-0 items-center justify-between gap-2.5">
+        <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
           <InlineTag tone={failed ? "danger" : "green"}>{item.status || "unknown"}</InlineTag>
           {item.failure_reason ? <InlineTag tone="accent">{item.failure_reason}</InlineTag> : null}
           {item.status_code ? <InlineTag>{item.status_code}</InlineTag> : null}
         </div>
-        <span>{formatDateTime(item.completed_at || item.started_at)}</span>
+        <span className="text-xs text-muted-foreground">{formatDateTime(item.completed_at || item.started_at)}</span>
       </div>
-      <div className="provider-probe-meta">
-        <span>{t("channelDetail.discoveredCount", { count: formatCount(item.discovered_count) })}</span>
-        <span>{t("channelDetail.enabledCount", { count: formatCount(item.enabled_count) })}</span>
-        <span>{formatDuration(item.duration_ms)}</span>
+      <div className="provider-probe-meta flex min-w-0 flex-wrap items-center gap-2.5">
+        <span className="text-xs text-muted-foreground">
+          {t("channelDetail.discoveredCount", { count: formatCount(item.discovered_count) })}
+        </span>
+        <span className="text-xs text-muted-foreground">{t("channelDetail.enabledCount", { count: formatCount(item.enabled_count) })}</span>
+        <span className="text-xs text-muted-foreground">{formatDuration(item.duration_ms)}</span>
       </div>
-      {item.endpoint ? <div className="provider-probe-endpoint">{item.endpoint}</div> : null}
-      {item.error_text ? <div className="upstream-failure-detail">{item.error_text}</div> : null}
-      {item.retry_hint ? <div className="provider-probe-hint">{item.retry_hint}</div> : null}
+      {item.endpoint ? (
+        <div className="provider-probe-endpoint min-w-0 break-words text-xs text-muted-foreground">{item.endpoint}</div>
+      ) : null}
+      {item.error_text ? <div className="upstream-failure-detail text-xs leading-relaxed text-danger">{item.error_text}</div> : null}
+      {item.retry_hint ? <div className="provider-probe-hint min-w-0 break-words text-xs text-foreground">{item.retry_hint}</div> : null}
     </div>
   );
 }
@@ -1102,28 +1178,32 @@ function ProviderProbeSuggestionPanel({ report, busy, onApply }: ProviderProbeSu
   const capabilities = Array.isArray(report.capabilities) ? report.capabilities : [];
   const warnings = Array.isArray(report.warnings) ? report.warnings : [];
   return (
-    <Card as="section">
-      <div className="panel-head">
+    <Card as="section" className={PANEL}>
+      <div className={PANEL_HEAD}>
         <div>
-          <h2>{t("providers.probeSuggestions")}</h2>
+          <h2 className={PANEL_TITLE}>{t("providers.probeSuggestions")}</h2>
         </div>
-        <div className="trace-tag-group">
+        <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
           <InlineTag tone={report.status === "detected" ? "green" : report.status === "error" ? "danger" : "gold"}>
             {report.status || "unknown"}
           </InlineTag>
           {report.confidence ? <InlineTag tone="accent">{Math.round(Number(report.confidence) * 100)}%</InlineTag> : null}
         </div>
       </div>
-      <div className="detail-meta-strip">
-        <Metric label={t("providers.apiType")} value={report.suggested_api_type || "-"} />
-        <Metric label={t("providers.protocol")} value={report.suggested_protocol_family || "-"} />
-        <Metric label={t("providers.capabilities")} value={capabilities.length ? capabilities.join(", ") : "-"} />
-      </div>
-      {warnings.length ? <p className="trace-subline">{warnings.join(" · ")}</p> : null}
-      <div className="provider-form-actions">
-        <Button variant="primary" type="button" onClick={onApply} disabled={busy || report.status !== "detected"}>
-          {busy ? t("providers.applying") : t("providers.applySuggestions")}
-        </Button>
+      <div className={PANEL_BODY}>
+        <div className="detail-meta-strip flex flex-wrap items-center gap-2">
+          <Metric label={t("providers.apiType")} value={report.suggested_api_type || "-"} />
+          <Metric label={t("providers.protocol")} value={report.suggested_protocol_family || "-"} />
+          <Metric label={t("providers.capabilities")} value={capabilities.length ? capabilities.join(", ") : "-"} />
+        </div>
+        {warnings.length ? (
+          <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">{warnings.join(" · ")}</p>
+        ) : null}
+        <div className="provider-form-actions flex flex-wrap items-center gap-2">
+          <Button variant="primary" type="button" onClick={onApply} disabled={busy || report.status !== "detected"}>
+            {busy ? t("providers.applying") : t("providers.applySuggestions")}
+          </Button>
+        </div>
       </div>
     </Card>
   );
@@ -1164,13 +1244,13 @@ function ProviderModelRow({
   const stateLabel = stateLabels[state] || state;
   const stateTone = state === "removed" ? "danger" : state === "unverified" ? "gold" : item.enabled ? "green" : "default";
   return (
-    <div className="provider-model-card">
-      <div className="provider-model-card-head">
-        <div>
-          <strong>{item.model}</strong>
-          <span>{modelSourceLabel(item.source)}</span>
+    <div className="provider-model-card grid min-w-0 gap-3 rounded-lg border border-border-subtle bg-secondary p-3.5">
+      <div className="provider-model-card-head flex min-w-0 items-start justify-between gap-3">
+        <div className="grid min-w-0 gap-1">
+          <strong className="min-w-0 truncate text-sm font-semibold text-foreground">{item.model}</strong>
+          <span className="text-xs text-muted-foreground">{modelSourceLabel(item.source)}</span>
         </div>
-        <div className="action-group">
+        <div className="action-group flex flex-wrap items-center justify-end gap-2">
           {item.source !== "trace" ? (
             <Switch
               checked={Boolean(item.enabled)}
@@ -1179,7 +1259,7 @@ function ProviderModelRow({
               label={t("channelDetail.modelEnabled", { model: item.model })}
             />
           ) : (
-            <span>{t("channelDetail.historyOnly")}</span>
+            <span className="text-xs text-muted-foreground">{t("channelDetail.historyOnly")}</span>
           )}
           {testable ? (
             <Button
@@ -1192,7 +1272,10 @@ function ProviderModelRow({
               aria-label={t("channelDetail.detectInterfaceAria", { model: item.model })}
             >
               {detecting ? (
-                <span className="provider-model-test-spinner" aria-hidden="true" />
+                <span
+                  className="provider-model-test-spinner size-3.5 shrink-0 animate-[page-loading-spin_700ms_linear_infinite] rounded-full border-2 border-border border-t-brand motion-reduce:animate-[page-loading-spin_2.4s_linear_infinite]"
+                  aria-hidden="true"
+                />
               ) : (
                 <ScanSearch size={16} aria-hidden="true" />
               )}
@@ -1209,7 +1292,10 @@ function ProviderModelRow({
               aria-label={t("channelDetail.testModelAria", { model: item.model })}
             >
               {testing ? (
-                <span className="provider-model-test-spinner" aria-hidden="true" />
+                <span
+                  className="provider-model-test-spinner size-3.5 shrink-0 animate-[page-loading-spin_700ms_linear_infinite] rounded-full border-2 border-border border-t-brand motion-reduce:animate-[page-loading-spin_2.4s_linear_infinite]"
+                  aria-hidden="true"
+                />
               ) : (
                 <FlaskConical size={16} aria-hidden="true" />
               )}
@@ -1230,7 +1316,7 @@ function ProviderModelRow({
           ) : null}
         </div>
       </div>
-      <div className="trace-tag-group">
+      <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
         <InlineTag tone={item.source === "trace" ? "default" : stateTone}>
           {item.source === "trace" ? t("channelDetail.historyOnlyTag") : stateLabel}
         </InlineTag>
@@ -1251,7 +1337,7 @@ function ProviderModelRow({
       ) : testResult ? (
         <ModelTestResult result={testResult} disabling={disablingResponses} onDisableResponses={onDisableResponses} />
       ) : null}
-      <div className="model-market-metrics model-market-metrics-compact">
+      <div className="model-market-metrics model-market-metrics-compact grid grid-cols-3 gap-2.5 max-[720px]:grid-cols-1">
         <Metric label="req" value={formatCount(summary.request_count)} />
         <Metric label="err" value={formatCount(summary.failed_request)} danger={Number(summary.failed_request || 0) > 0} />
         <Metric label="tok" value={formatCount(summary.total_tokens)} detail={usageCoverageDetail(summary.missing_usage_request, t)} />
@@ -1297,22 +1383,20 @@ function ModelProtocolEditor({ item, onSave, saving }: ModelProtocolEditorProps)
     });
   };
   return (
-    <div className="provider-model-protocols">
+    <div className="provider-model-protocols grid gap-2">
       <Button variant="ghost" size="sm" type="button" onClick={() => setOpen((value) => !value)}>
         {open ? t("common.hide") : t("channelDetail.protocols")}
       </Button>
       {open ? (
-        <div className="provider-form">
-          <p className="trace-subline provider-form-wide">{t("channelDetail.protocolsHint")}</p>
+        <div className="provider-form grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <p className="trace-subline provider-form-wide col-span-full mt-1 text-xs leading-relaxed text-muted-foreground">
+            {t("channelDetail.protocolsHint")}
+          </p>
           {MODEL_PROTOCOLS.map(([protocol, labelKey]) => {
             const entry = draft[protocol] || { enabled: false, wire_model: "" };
             return (
-              <div
-                className="provider-form-wide"
-                key={protocol}
-                style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr auto", gap: 8, alignItems: "center" }}
-              >
-                <span>{t(labelKey)}</span>
+              <div className="provider-form-wide col-span-full grid grid-cols-[1fr_1.4fr_auto] items-center gap-2" key={protocol}>
+                <span className="text-xs text-muted-foreground">{t(labelKey)}</span>
                 <Input
                   value={entry.wire_model || ""}
                   onChange={(event) => update(protocol, "wire_model", event.target.value)}
@@ -1326,7 +1410,7 @@ function ModelProtocolEditor({ item, onSave, saving }: ModelProtocolEditorProps)
               </div>
             );
           })}
-          <div className="provider-form-actions provider-form-wide">
+          <div className="provider-form-actions provider-form-wide col-span-full flex flex-wrap items-center gap-2">
             <Button variant="primary" type="button" disabled={saving} onClick={() => onSave(draft)}>
               {saving ? t("common.saving") : t("common.save")}
             </Button>
@@ -1340,8 +1424,15 @@ function ModelProtocolEditor({ item, onSave, saving }: ModelProtocolEditorProps)
 function ModelTestPending({ labelKey = "channelDetail.testing" }: { labelKey?: string }) {
   const { t } = useI18n();
   return (
-    <div className="provider-model-test-result provider-model-test-result-pending" role="status" aria-live="polite">
-      <span className="provider-model-test-spinner" aria-hidden="true" />
+    <div
+      className="provider-model-test-result provider-model-test-result-pending grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-lg border border-border-subtle bg-input p-3 text-xs text-muted-foreground"
+      role="status"
+      aria-live="polite"
+    >
+      <span
+        className="provider-model-test-spinner size-3.5 shrink-0 animate-[page-loading-spin_700ms_linear_infinite] rounded-full border-2 border-border border-t-brand motion-reduce:animate-[page-loading-spin_2.4s_linear_infinite]"
+        aria-hidden="true"
+      />
       <span>{t(labelKey)}</span>
     </div>
   );
@@ -1365,16 +1456,24 @@ function ModelTestResult({ result, disabling, onDisableResponses }: ModelTestRes
   );
   const summaryLabel = summary.summaryLabelKey ? t(summary.summaryLabelKey) : summary.status;
   return (
-    <div className="provider-model-test-result" role="status" aria-live="polite">
-      <div className="provider-model-test-head">
-        <span className="provider-model-test-title">{t("channelDetail.testResultTitle")}</span>
+    <div
+      className="provider-model-test-result grid gap-2 rounded-lg border border-border-subtle bg-input p-3"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="provider-model-test-head flex min-w-0 flex-wrap items-center gap-2">
+        <span className="provider-model-test-title text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+          {t("channelDetail.testResultTitle")}
+        </span>
         {summaryLabel ? <InlineTag tone={summary.tone as InlineTagTone}>{summaryLabel}</InlineTag> : null}
         {testLatencyText(t, summary.durationMs) ? (
-          <span className="provider-model-test-duration">{testLatencyText(t, summary.durationMs)}</span>
+          <span className="provider-model-test-duration font-mono text-xs text-muted-foreground">
+            {testLatencyText(t, summary.durationMs)}
+          </span>
         ) : null}
       </div>
       {summary.chips.length ? (
-        <div className="provider-model-test-chips">
+        <div className="provider-model-test-chips flex min-w-0 flex-wrap gap-1.5">
           {summary.chips.map((chip: ModelTestChip) => {
             const parts = [chip.label || chip.protocol];
             const latencyText = testLatencyText(t, chip.latencyMs);
@@ -1391,13 +1490,19 @@ function ModelTestResult({ result, disabling, onDisableResponses }: ModelTestRes
             return (
               <span
                 key={chip.protocol}
-                className={`provider-model-test-chip provider-model-test-chip-${chip.tone}`}
+                className={cn(
+                  "provider-model-test-chip inline-flex min-h-[24px] items-center gap-1.5 rounded-pill border border-border bg-secondary px-2 py-0.5 text-xs leading-tight break-words text-foreground",
+                  `provider-model-test-chip-${chip.tone}`,
+                  TEST_CHIP_TONE[chip.tone],
+                )}
                 title={chip.title || undefined}
               >
                 {/* The marker is decorative here because the text beside it
                     already states the outcome; the trailing space keeps the
                     chip's text content readable as one string. */}
-                <span className="provider-model-test-mark" aria-hidden="true">{`${TEST_MARKERS[chip.marker] || "–"} `}</span>
+                <span className={cn("provider-model-test-mark font-bold", TEST_MARK_TONE[chip.tone])} aria-hidden="true">
+                  {`${TEST_MARKERS[chip.marker] || "–"} `}
+                </span>
                 <span>{parts.join(" · ")}</span>
               </span>
             );
@@ -1405,10 +1510,16 @@ function ModelTestResult({ result, disabling, onDisableResponses }: ModelTestRes
         </div>
       ) : null}
       {suggestion && !result.responses_disabled ? (
-        <div className="provider-model-test-suggestion">
-          <p className="provider-model-test-suggest">{t("channelDetail.testResponsesSuggest")}</p>
-          {suggestion.message ? <p className="provider-model-test-suggest-detail">{suggestion.message}</p> : null}
-          <div className="provider-model-test-actions">
+        <div className="provider-model-test-suggestion grid gap-1.5">
+          <p className="provider-model-test-suggest m-0 text-xs leading-relaxed text-foreground">
+            {t("channelDetail.testResponsesSuggest")}
+          </p>
+          {suggestion.message ? (
+            <p className="provider-model-test-suggest-detail m-0 break-words text-xs leading-relaxed text-muted-foreground">
+              {suggestion.message}
+            </p>
+          ) : null}
+          <div className="provider-model-test-actions flex flex-wrap gap-2">
             <Button variant="primary" size="sm" type="button" onClick={onDisableResponses} disabled={disabling}>
               {disabling ? t("common.saving") : t("channelDetail.testDisableResponses")}
             </Button>
@@ -1416,12 +1527,12 @@ function ModelTestResult({ result, disabling, onDisableResponses }: ModelTestRes
         </div>
       ) : null}
       {result.responses_disabled ? (
-        <div className="provider-model-test-applied">
+        <div className="provider-model-test-applied flex">
           <InlineTag tone="green">{t("channelDetail.testResponsesDisabled")}</InlineTag>
         </div>
       ) : null}
       {warnings.length ? (
-        <ul className="provider-model-test-warnings">
+        <ul className="provider-model-test-warnings m-0 grid gap-1 pl-4 text-xs leading-relaxed text-muted-foreground">
           {warnings.map((warning) => (
             <li key={warning}>{warning}</li>
           ))}
@@ -1441,7 +1552,7 @@ function InterfaceChipRow({ chips, label = "" }: InterfaceChipRowProps) {
   }
   return (
     // biome-ignore lint/a11y/useSemanticElements: the chip row is a div/span pair the legacy sheet styles; a list element would change the box every rule is written against.
-    <div className="channel-interface-chips" role="list" aria-label={label || undefined}>
+    <div className="channel-interface-chips flex min-w-0 flex-wrap items-center gap-1.5" role="list" aria-label={label || undefined}>
       {chips.map((chip) => {
         return (
           // biome-ignore lint/a11y/useSemanticElements: one chip is a span the legacy sheet styles; an <li> would change the box.
@@ -1466,9 +1577,15 @@ function ModelDetectResult({ result }: ModelDetectResultProps) {
   const skipped = typeof item.skipped_reason === "string" ? item.skipped_reason.trim() : "";
   const duration = testLatencyText(t, summary.durationMs);
   return (
-    <div className="provider-model-detect-result" role="status" aria-live="polite">
-      <div className="provider-model-test-head">
-        <span className="provider-model-test-title">{t("channels.detectResultTitle")}</span>
+    <div
+      className="provider-model-detect-result grid gap-2 rounded-lg border border-border-subtle bg-input p-3"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="provider-model-test-head flex min-w-0 flex-wrap items-center gap-2">
+        <span className="provider-model-test-title text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+          {t("channels.detectResultTitle")}
+        </span>
         <InlineTag tone={appliedLabels.length ? "green" : skipped ? "gold" : "default"}>
           {appliedLabels.length
             ? t("channels.detectApplied", { count: formatCount(appliedLabels.length) })
@@ -1476,11 +1593,13 @@ function ModelDetectResult({ result }: ModelDetectResultProps) {
               ? t("channels.interfaceUnknown")
               : t("channels.detectFailed")}
         </InlineTag>
-        <span className="channel-detect-mode">{summary.overwrite ? t("channels.detectOverwrite") : t("channels.detectFillOnly")}</span>
-        {duration ? <span className="provider-model-test-duration">{duration}</span> : null}
+        <span className="channel-detect-mode text-xs text-muted-foreground">
+          {summary.overwrite ? t("channels.detectOverwrite") : t("channels.detectFillOnly")}
+        </span>
+        {duration ? <span className="provider-model-test-duration font-mono text-xs text-muted-foreground">{duration}</span> : null}
       </div>
       {appliedLabels.length ? (
-        <div className="channel-interface-chips">
+        <div className="channel-interface-chips flex min-w-0 flex-wrap items-center gap-1.5">
           {appliedLabels.map((labelKey: string) => (
             <InlineTag key={labelKey} tone="green">
               {t(labelKey)}
@@ -1489,7 +1608,7 @@ function ModelDetectResult({ result }: ModelDetectResultProps) {
         </div>
       ) : null}
       {protocols.length ? (
-        <div className="provider-model-test-chips">
+        <div className="provider-model-test-chips flex min-w-0 flex-wrap gap-1.5">
           {protocols.map((chip: ModelTestChip) => {
             const parts = [chip.label || chip.protocol];
             const latencyText = testLatencyText(t, chip.latencyMs);
@@ -1501,17 +1620,30 @@ function ModelDetectResult({ result }: ModelDetectResultProps) {
               parts.push(chip.httpStatus ? `${chip.httpStatus} ${statusText}` : statusText);
             }
             return (
-              <span key={chip.protocol} className={`provider-model-test-chip provider-model-test-chip-${chip.tone}`}>
-                <span className="provider-model-test-mark" aria-hidden="true">{`${TEST_MARKERS[chip.marker] || "–"} `}</span>
+              <span
+                key={chip.protocol}
+                className={cn(
+                  "provider-model-test-chip inline-flex min-h-[24px] items-center gap-1.5 rounded-pill border border-border bg-secondary px-2 py-0.5 text-xs leading-tight break-words text-foreground",
+                  `provider-model-test-chip-${chip.tone}`,
+                  TEST_CHIP_TONE[chip.tone],
+                )}
+              >
+                <span className={cn("provider-model-test-mark font-bold", TEST_MARK_TONE[chip.tone])} aria-hidden="true">
+                  {`${TEST_MARKERS[chip.marker] || "–"} `}
+                </span>
                 <span>{parts.join(" · ")}</span>
               </span>
             );
           })}
         </div>
       ) : null}
-      {skipped ? <p className="channel-detect-skipped">{t("channels.detectSkipped", { reason: skipped })}</p> : null}
+      {skipped ? (
+        <p className="channel-detect-skipped m-0 break-words text-xs leading-relaxed text-muted-foreground">
+          {t("channels.detectSkipped", { reason: skipped })}
+        </p>
+      ) : null}
       {summary.warnings.length ? (
-        <ul className="provider-model-test-warnings">
+        <ul className="provider-model-test-warnings m-0 grid gap-1 pl-4 text-xs leading-relaxed text-muted-foreground">
           {summary.warnings.map((warning: string) => (
             <li key={warning}>{warning}</li>
           ))}
@@ -1573,10 +1705,15 @@ function modelSourceLabel(source?: string): string {
 
 function Metric({ label, value, detail = "", danger = false }: MetricProps) {
   return (
-    <span className={danger ? "model-market-metric model-market-metric-danger" : "model-market-metric"}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-      {detail ? <small>{detail}</small> : null}
+    <span
+      className={cn(
+        "model-market-metric grid min-w-0 gap-1.5 rounded-md border border-border-subtle bg-secondary px-3 py-2.5",
+        danger && "model-market-metric-danger",
+      )}
+    >
+      <span className="text-xs leading-relaxed text-muted-foreground">{label}</span>
+      <strong className={cn("text-md font-semibold leading-tight", danger ? "text-danger" : "text-foreground")}>{value}</strong>
+      {detail ? <small className="text-xs leading-relaxed text-faint">{detail}</small> : null}
     </span>
   );
 }

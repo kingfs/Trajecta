@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { WindowToggle } from "@/components/patterns/window-toggle";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
@@ -40,6 +41,7 @@ import {
   normalizeUpstreamWindow,
   setOrDeleteParam,
 } from "@/lib/monitor";
+import { cn } from "@/lib/utils";
 
 /*
  * The overview answers three questions in order: how much traffic and how did it
@@ -58,6 +60,57 @@ type BreakdownOption = {
   items: CountItem[];
   formatter: (item: CountItem) => string;
 };
+
+/*
+ * The panel surface every section of this page shares.
+ *
+ * `Card` already supplies the frame and the fill, so the strings below are
+ * overrides: `p-0` turns its uniform padding into a header/body split, `mb-0`
+ * drops the legacy sheet's stacked-card margin because the page root owns the
+ * rhythm with `gap-4`, and the header and body then carry their own insets.
+ *
+ * The legacy tokens (`panel-head`, `breakdown-title`, `overview-queue-row`, ...)
+ * stay on their elements: they are the Playwright hooks, and the smoke suite
+ * queries them.
+ */
+const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_BODY = "flex flex-col gap-4 p-5";
+const PANEL_ACTIONS = "panel-head-actions flex flex-wrap items-center gap-2";
+const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
+const LABEL = "text-[11px] font-semibold tracking-[0.08em] uppercase text-faint";
+const MUTED = "text-xs leading-relaxed text-muted-foreground";
+const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
+const CHART_PANEL = "usage-chart-panel min-w-0 rounded-lg border border-border-subtle p-4";
+const QUEUE_ROW =
+  "overview-queue-row grid min-w-0 items-center gap-3 border-b border-border-subtle py-3 last:border-0 hover:bg-accent/40 sm:grid-cols-[minmax(0,1fr)_auto]";
+/*
+ * `BreakdownList` still renders the bordered `.breakdown-card` surface from the
+ * legacy sheet. Inside a panel that would be a card in a card - the console
+ * flattened it with `.overview-breakdown .breakdown-card` - so the same rule is
+ * restated here as parent variants, which is what keeps the list flat once the
+ * sheet is gone.
+ */
+const BREAKDOWN_PANEL = cn(
+  PANEL,
+  "overview-breakdown",
+  "[&_.breakdown-card]:rounded-none [&_.breakdown-card]:border-0 [&_.breakdown-card]:bg-transparent [&_.breakdown-card]:p-0",
+);
+/*
+ * The panels are columns of the grid, not cards: the legacy sheet drew a rule
+ * and an asymmetric inset on each one, so those two properties are cleared here
+ * and the grid's gap does the separating.
+ *
+ * The two rules the sheet scoped to this panel are restated as parent variants,
+ * because they are page rules rather than component rules: the request list
+ * inside is a bordered table with a header, and inside an attention column only
+ * its rows belong - the surface is flattened and the header is dropped.
+ */
+const ATTENTION_PANEL = cn(
+  "overview-attention-panel min-w-0 border-0 p-0",
+  "[&_.trace-table]:gap-0 [&_.trace-table]:rounded-none [&_.trace-table]:border-0 [&_.trace-table]:bg-transparent",
+  "[&_.trace-table-head]:hidden",
+);
 
 export function OverviewPage() {
   const { t } = useI18n();
@@ -86,6 +139,8 @@ export function OverviewPage() {
   const rateBreachCount = (eventSummary?.by_category ?? [])
     .filter((item) => item.label === "rate_breach")
     .reduce((sum, item) => sum + Number(item.count || 0), 0);
+  // The same count feeds the link's tone and its chip, so it is read once.
+  const unreadEvents = Number(eventSummary?.unread ?? 0);
 
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
@@ -127,7 +182,7 @@ export function OverviewPage() {
   }
 
   return (
-    <div className="shell shell-list">
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 pb-12 pt-2 shell shell-list">
       <PageHeader
         title={t("overview.title")}
         actions={<WindowToggle value={windowValue} onChange={setWindow} label={t("overview.window")} />}
@@ -136,7 +191,7 @@ export function OverviewPage() {
       {error ? <EmptyState title={t("overview.loadError")} detail={error} tone="danger" /> : null}
       {loading && !data ? <EmptyState title={t("overview.loading")} detail={t("overview.loadingDetail")} /> : null}
 
-      <StatStrip aria-label={t("overview.title")}>
+      <StatStrip aria-label={t("overview.title")} className="mb-0">
         <Stat
           label={t("overview.requests")}
           value={formatCount(summary?.request_count ?? 0)}
@@ -183,28 +238,28 @@ export function OverviewPage() {
       </StatStrip>
 
       {rateBreachCount > 0 ? (
-        <Button asChild variant="ghost" className="icon-text-button">
+        <Button asChild variant="ghost" className="icon-text-button w-fit self-start">
           <Link to="/events?category=rate_breach">
             <span>{t("overview.rateBreach")}</span>
-            <span className="nav-item-badge nav-item-badge-alert">
+            <Badge variant="danger" className="nav-item-badge nav-item-badge-alert">
               {t("overview.rateBreachDetail", { count: formatCount(rateBreachCount) })}
-            </span>
+            </Badge>
           </Link>
         </Button>
       ) : null}
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("overview.workspaceActivity")}</h2>
+      <Card as="section" className={PANEL}>
+        <div className={PANEL_HEAD}>
+          <div className="min-w-0">
+            <h2 className={PANEL_TITLE}>{t("overview.workspaceActivity")}</h2>
           </div>
-          <div className="panel-head-actions">
-            <span className="system-note">{t("overview.trend")}</span>
+          <div className={PANEL_ACTIONS}>
+            <span className={cn("system-note", MUTED)}>{t("overview.trend")}</span>
           </div>
         </div>
-        <div className="overview-chart-grid">
-          <section className="usage-chart-panel">
-            <div className="breakdown-title">{t("overview.requestsFailures")}</div>
+        <div className="overview-chart-grid grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-4">
+          <section className={CHART_PANEL}>
+            <div className={cn("breakdown-title mb-3", LABEL)}>{t("overview.requestsFailures")}</div>
             <MultiLineChart
               items={(data?.timeline ?? []).map((item) => ({
                 time: item.time,
@@ -221,8 +276,8 @@ export function OverviewPage() {
               height={220}
             />
           </section>
-          <section className="usage-chart-panel">
-            <div className="breakdown-title">{t("overview.tokens")}</div>
+          <section className={CHART_PANEL}>
+            <div className={cn("breakdown-title mb-3", LABEL)}>{t("overview.tokens")}</div>
             <MultiLineChart
               items={(data?.timeline ?? []).map((item) => ({ time: item.time, value: item.total_tokens }))}
               series={[{ key: "value", name: t("overview.tokens") }]}
@@ -230,8 +285,8 @@ export function OverviewPage() {
               height={220}
             />
           </section>
-          <section className="usage-chart-panel">
-            <div className="breakdown-title">{t("overview.rate")}</div>
+          <section className={CHART_PANEL}>
+            <div className={cn("breakdown-title mb-3", LABEL)}>{t("overview.rate")}</div>
             <MultiLineChart
               items={(data?.timeline ?? []).map((item) => ({
                 time: item.time,
@@ -248,8 +303,8 @@ export function OverviewPage() {
               height={220}
             />
           </section>
-          <section className="usage-chart-panel">
-            <div className="breakdown-title">{t("overview.ttftLatency")}</div>
+          <section className={CHART_PANEL}>
+            <div className={cn("breakdown-title mb-3", LABEL)}>{t("overview.ttftLatency")}</div>
             <MultiLineChart
               items={(data?.timeline ?? []).map((item) => ({
                 time: item.time,
@@ -272,12 +327,12 @@ export function OverviewPage() {
       {/* Six separate breakdown lists used to be six full-height columns of the
           same shape; one list plus a dimension switch shows the same data
           without making the page scroll sideways. */}
-      <Card as="section" className="overview-breakdown">
-        <div className="panel-head">
-          <div>
-            <h2>{t("overview.topBreakdowns")}</h2>
+      <Card as="section" className={BREAKDOWN_PANEL}>
+        <div className={PANEL_HEAD}>
+          <div className="min-w-0">
+            <h2 className={PANEL_TITLE}>{t("overview.topBreakdowns")}</h2>
           </div>
-          <div className="panel-head-actions">
+          <div className={PANEL_ACTIONS}>
             <SegmentedControl value={breakdownKind} onValueChange={setBreakdownKind} aria-label={t("overview.distribution")}>
               {breakdownOptions.map((option) => (
                 <SegmentedControlItem key={option.id} value={option.id} active={breakdownKind === option.id}>
@@ -287,32 +342,37 @@ export function OverviewPage() {
             </SegmentedControl>
           </div>
         </div>
-        <BreakdownList
-          title={activeBreakdown.label}
-          items={activeBreakdown.items}
-          formatter={activeBreakdown.formatter}
-          linkFor={(item: CountItem) => buildOverviewBreakdownLink(activeBreakdown.id, item.label, windowValue)}
-        />
+        <div className={PANEL_BODY}>
+          <BreakdownList
+            title={activeBreakdown.label}
+            items={activeBreakdown.items}
+            formatter={activeBreakdown.formatter}
+            linkFor={(item: CountItem) => buildOverviewBreakdownLink(activeBreakdown.id, item.label, windowValue)}
+          />
+        </div>
       </Card>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("overview.needsReview")}</h2>
+      <Card as="section" className={PANEL}>
+        <div className={PANEL_HEAD}>
+          <div className="min-w-0">
+            <h2 className={PANEL_TITLE}>{t("overview.needsReview")}</h2>
           </div>
-          <div className="panel-head-actions">
+          <div className={PANEL_ACTIONS}>
             <Button asChild variant="ghost" className="icon-text-button">
               <Link to="/audit">
                 <span>{t("overview.audit")}</span>
-                <span className="nav-item-badge">{formatCount(findingCount)}</span>
+                <Badge className="nav-item-badge">{formatCount(findingCount)}</Badge>
               </Link>
             </Button>
             <Button asChild variant="ghost" className="icon-text-button">
               <Link to="/events">
                 <span>{t("overview.systemEvents")}</span>
-                <span className={`nav-item-badge${Number(eventSummary?.unread || 0) > 0 ? " nav-item-badge-alert" : ""}`}>
-                  {formatCount(eventSummary?.unread ?? 0)}
-                </span>
+                <Badge
+                  variant={unreadEvents > 0 ? "danger" : "default"}
+                  className={`nav-item-badge${unreadEvents > 0 ? " nav-item-badge-alert" : ""}`}
+                >
+                  {formatCount(unreadEvents)}
+                </Badge>
               </Link>
             </Button>
             <Button asChild variant="ghost">
@@ -320,7 +380,7 @@ export function OverviewPage() {
             </Button>
           </div>
         </div>
-        <div className="overview-attention-grid">
+        <div className="overview-attention-grid grid gap-x-8 gap-y-5 p-5 lg:grid-cols-2">
           <AttentionPanel title={t("overview.recentFailuresTitle")} emptyTitle={t("overview.noRecentFailures")}>
             {attention?.recent_failures?.length ? (
               <RequestList items={attention.recent_failures} fromView="overview" focusFailures />
@@ -344,8 +404,8 @@ export function OverviewPage() {
 function AttentionPanel({ title, emptyTitle, children }: { title: ReactNode; emptyTitle: ReactNode; children?: ReactNode }) {
   const { t } = useI18n();
   return (
-    <section className="overview-attention-panel">
-      <div className="breakdown-title">{title}</div>
+    <section className={ATTENTION_PANEL}>
+      <div className={cn("breakdown-title mb-3", LABEL)}>{title}</div>
       {children || <EmptyState title={emptyTitle} detail={t("overview.noAttentionDetail")} compact />}
     </section>
   );
@@ -354,18 +414,20 @@ function AttentionPanel({ title, emptyTitle, children }: { title: ReactNode; emp
 function FindingQueue({ items }: { items: Finding[] }) {
   const { t } = useI18n();
   return (
-    <div className="overview-queue">
+    <div className="overview-queue grid gap-0">
       {items.map((item) => (
         <Link
-          className="overview-queue-row"
+          className={QUEUE_ROW}
           key={item.id}
           to={buildTraceLink(item.trace_id, "overview", "", "conversation", "", item.node_id || item.evidence_path || "")}
         >
-          <div>
-            <strong>{item.title || item.category || t("overview.finding")}</strong>
-            <span>{formatEvidenceTarget(item.evidence_path || item.node_id) || item.trace_id}</span>
+          <div className="min-w-0">
+            <strong className="mb-1 block text-sm font-semibold wrap-anywhere text-foreground">
+              {item.title || item.category || t("overview.finding")}
+            </strong>
+            <span className={cn("block truncate", MUTED)}>{formatEvidenceTarget(item.evidence_path || item.node_id) || item.trace_id}</span>
           </div>
-          <div className="trace-tag-group">
+          <div className={TAG_ROW}>
             <InlineTag tone={item.severity === "critical" ? "danger" : "gold"}>{item.severity}</InlineTag>
             <InlineTag>{formatFailureReason(item.category)}</InlineTag>
           </div>
@@ -377,18 +439,18 @@ function FindingQueue({ items }: { items: Finding[] }) {
 
 function RoutingFailureQueue({ items }: { items: RoutingFailure[] }) {
   return (
-    <div className="overview-queue">
+    <div className="overview-queue grid gap-0">
       {items.map((item) => (
         <Link
-          className="overview-queue-row"
+          className={QUEUE_ROW}
           key={`${item.trace_id}-${item.recorded_at}`}
           to={buildTraceLink(item.trace_id, "overview", "", "", "failure")}
         >
-          <div>
-            <strong>{item.model || "unknown-model"}</strong>
-            <span>{formatDateTime(item.recorded_at)}</span>
+          <div className="min-w-0">
+            <strong className="mb-1 block text-sm font-semibold wrap-anywhere text-foreground">{item.model || "unknown-model"}</strong>
+            <span className={cn("block truncate", MUTED)}>{formatDateTime(item.recorded_at)}</span>
           </div>
-          <div className="trace-tag-group">
+          <div className={TAG_ROW}>
             <InlineTag tone="danger">{item.status_code}</InlineTag>
             <InlineTag tone="accent">{formatEndpointTag(item.endpoint)}</InlineTag>
             <InlineTag>{formatFailureReason(item.reason)}</InlineTag>

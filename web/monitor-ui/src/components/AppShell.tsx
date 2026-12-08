@@ -149,16 +149,26 @@ export function AppShell({ children }: { children: ReactNode }) {
             never reaches it. The bar's height is zero on a desktop, which is
             what makes the same `top-[var(--sticky-top,0px)]` correct there. */}
         <div
-          className={cn("app-shell", !isPhone && collapsed && "app-shell-collapsed", isPhone && "app-shell-phone")}
+          className={cn(
+            "app-shell grid min-h-screen bg-background text-foreground",
+            isPhone
+              ? "app-shell-phone grid-cols-1"
+              : collapsed
+                ? "app-shell-collapsed grid-cols-[var(--sidebar-width-collapsed)_minmax(0,1fr)]"
+                : "grid-cols-[var(--sidebar-width)_minmax(0,1fr)]",
+          )}
           style={{ ["--sticky-top" as string]: isPhone ? `${PHONE_BAR_HEIGHT}px` : "0px" }}
         >
           {/* First in the document on purpose: nine destinations and an account menu
               sit above the content on every page. */}
-          <a className="skip-link" href="#main-content">
+          <a
+            className="skip-link absolute top-2 left-2 z-[100] rounded-md border border-brand-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-md"
+            href="#main-content"
+          >
             {t("nav.skipToContent")}
           </a>
           {isPhone ? null : (
-            <aside className="app-sidebar">
+            <aside className="app-sidebar sticky top-0 h-[100dvh] overflow-hidden border-r border-border-subtle bg-[var(--rail-bg)] p-2.5">
               <PrimaryNav
                 user={user}
                 onLogout={() => void logout()}
@@ -168,7 +178,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               />
             </aside>
           )}
-          <main className="app-main" id="main-content" ref={mainRef} tabIndex={-1}>
+          <main className="app-main w-full min-w-0 outline-none" id="main-content" ref={mainRef} tabIndex={-1}>
             {isPhone ? <PhoneBar onOpenDrawer={() => setDrawerOpen(true)} onOpenPalette={openPalette} /> : null}
             {children}
             <PageLoadingMask />

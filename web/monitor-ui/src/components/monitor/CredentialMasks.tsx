@@ -100,6 +100,40 @@ function ruleMeta(mask: CredentialMaskItem | null | undefined) {
   return [mask?.vendor, mask?.kind].filter(Boolean).join(" · ");
 }
 
+/*
+ * The replacement row, written against the primitives instead of the legacy
+ * sheet: one row per replaced value, ruled like every other list in the audit
+ * tab, with the pair of values printed in full because confirming them is what
+ * this row is for. The card is the panel around the list, so the rows carry the
+ * dividers and the panel carries the frame and the padding.
+ */
+const PANEL =
+  "audit-panel credential-mask-panel mb-0 block overflow-hidden rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "panel-head mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_TITLE = "m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground";
+const SECTION_HINT = "trace-subline text-xs leading-relaxed text-muted-foreground";
+const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
+const ROW =
+  "finding-card credential-mask-card grid gap-3 rounded-none border-x-0 border-t-0 border-b border-border-subtle bg-transparent px-4 py-3 last:border-0 hover:bg-accent/40";
+const ROW_HEAD = "finding-card-head flex flex-wrap items-start justify-between gap-3.5";
+const RULE_NAME = "mono block font-sans text-base font-semibold text-foreground";
+const RULE_META = "block text-xs text-muted-foreground";
+const PAIR = "credential-mask-pair grid gap-2.5";
+const PAIR_VALUE = "credential-mask-value grid min-w-0 gap-1";
+const PAIR_LABEL = "credential-mask-label text-xs text-muted-foreground";
+const CODE_ROW = "credential-mask-code-row flex min-w-0 items-start gap-1.5";
+const CODE =
+  "credential-mask-code mono block min-w-0 flex-1 rounded-sm border border-border-subtle bg-input px-2.5 py-2 font-mono text-xs break-all";
+const MISSING = "credential-mask-missing text-xs text-muted-foreground";
+const LOCATE =
+  "credential-mask-locate mt-1 inline-flex size-7 flex-none cursor-pointer items-center justify-center rounded-sm border border-border bg-card text-faint hover:border-brand hover:bg-secondary hover:text-brand disabled:cursor-progress disabled:opacity-60";
+const FOOT = "finding-card-where-meta credential-mask-foot flex flex-wrap items-center gap-2 text-[11px] text-faint";
+const OCCURRENCES = "credential-mask-occurrences mt-1 flex flex-1 basis-full flex-wrap items-center gap-1";
+const LIST = "credential-mask-list flex flex-col";
+const EVENT = "credential-mask-event grid gap-2.5 border-t border-border-subtle pt-1";
+const EVENT_HEAD = "credential-mask-event-head flex flex-wrap items-baseline gap-2";
+const EVENT_TITLE = "m-0 font-sans text-base font-semibold text-foreground";
+
 /**
  * One replacement: what the client sent, and what the upstream received.
  *
@@ -124,31 +158,27 @@ function CredentialMaskRow({ mask, occurrences = [], t, InlineTag, onLocate, loc
   const standIn = String(mask?.stand_in || "");
   const length = Number(mask?.value_length || original.length || standIn.length || 0);
   return (
-    <article className="finding-card credential-mask-card">
-      <div className="finding-card-head">
-        <div>
-          <strong className="mono">{mask?.rule || "-"}</strong>
-          <span>{ruleMeta(mask) || "-"}</span>
+    <article className={ROW}>
+      <div className={ROW_HEAD}>
+        <div className="min-w-0">
+          <strong className={RULE_NAME}>{mask?.rule || "-"}</strong>
+          <span className={RULE_META}>{ruleMeta(mask) || "-"}</span>
         </div>
-        <div className="trace-tag-group">
+        <div className={TAG_ROW}>
           {mask?.confidence ? <InlineTag tone={mask.confidence === "high" ? "danger" : "gold"}>{mask.confidence}</InlineTag> : null}
           <InlineTag>{t("masks.offset", { start: mask?.start ?? 0, end: mask?.end ?? 0 })}</InlineTag>
           {length ? <InlineTag>{t("masks.length", { length })}</InlineTag> : null}
         </div>
       </div>
-      <div className="credential-mask-pair">
-        <div className="credential-mask-value">
-          <span className="credential-mask-label">{t("masks.original")}</span>
-          <div className="credential-mask-code-row">
-            {original ? (
-              <code className="credential-mask-code">{original}</code>
-            ) : (
-              <span className="credential-mask-missing">{t("masks.originalUnavailable")}</span>
-            )}
+      <div className={PAIR}>
+        <div className={PAIR_VALUE}>
+          <span className={PAIR_LABEL}>{t("masks.original")}</span>
+          <div className={CODE_ROW}>
+            {original ? <code className={CODE}>{original}</code> : <span className={MISSING}>{t("masks.originalUnavailable")}</span>}
             {original && onLocate ? (
               <button
                 type="button"
-                className="credential-mask-locate"
+                className={LOCATE}
                 title={t("masks.locateHint")}
                 aria-label={t("masks.locateHint")}
                 aria-busy={locating ? "true" : "false"}
@@ -160,22 +190,18 @@ function CredentialMaskRow({ mask, occurrences = [], t, InlineTag, onLocate, loc
             ) : null}
           </div>
         </div>
-        <div className="credential-mask-value">
-          <span className="credential-mask-label">{t("masks.standIn")}</span>
-          {standIn ? (
-            <code className="credential-mask-code">{standIn}</code>
-          ) : (
-            <span className="credential-mask-missing">{t("masks.standInUnavailable")}</span>
-          )}
+        <div className={PAIR_VALUE}>
+          <span className={PAIR_LABEL}>{t("masks.standIn")}</span>
+          {standIn ? <code className={CODE}>{standIn}</code> : <span className={MISSING}>{t("masks.standInUnavailable")}</span>}
         </div>
       </div>
-      <div className="finding-card-where-meta credential-mask-foot">
+      <div className={FOOT}>
         {[mask?.storage_mode ? t("masks.storageMode", { mode: mask.storage_mode }) : "", mask?.detected_at ? String(mask.detected_at) : ""]
           .filter(Boolean)
           .join(" · ")}
         {occurrences.length > 1 ? (
-          <div className="credential-mask-occurrences">
-            <span className="credential-mask-label">{t("masks.occurrences", { count: occurrences.length })}</span>
+          <div className={OCCURRENCES}>
+            <span className={PAIR_LABEL}>{t("masks.occurrences", { count: occurrences.length })}</span>
             {occurrences.map((item) => (
               <InlineTag key={`${item.rule || ""}-${item.start ?? 0}-${item.end ?? 0}`}>
                 {t("masks.offset", { start: item.start ?? 0, end: item.end ?? 0 })}
@@ -229,18 +255,26 @@ export function CredentialMaskList({
     }
   };
   if (error) {
-    return <EmptyState title={t("masks.loadError")} detail={error} tone="danger" compact icon={undefined} />;
+    return <EmptyState title={t("masks.loadError")} detail={error} tone="danger" compact icon={undefined} className="m-4" />;
   }
   if (loading && !masks) {
-    return <EmptyState title={t("masks.loading")} detail={t("masks.loadingDetail")} compact icon={undefined} />;
+    return <EmptyState title={t("masks.loading")} detail={t("masks.loadingDetail")} compact icon={undefined} className="m-4" />;
   }
   const items: CredentialMaskItem[] = sortCredentialMasks(credentialMaskItems(masks));
   const groups = groupCredentialMasks(items) as CredentialMaskGroup[];
   if (!items.length) {
-    return <EmptyState title={emptyTitle || t("masks.empty")} detail={emptyDetail || t("masks.emptyDetail")} compact icon={undefined} />;
+    return (
+      <EmptyState
+        title={emptyTitle || t("masks.empty")}
+        detail={emptyDetail || t("masks.emptyDetail")}
+        compact
+        icon={undefined}
+        className="m-4"
+      />
+    );
   }
   return (
-    <div className="credential-mask-list">
+    <div className={LIST}>
       {groups.map((group) => (
         <CredentialMaskRow
           key={group.key}
@@ -275,11 +309,11 @@ export function CredentialMaskSection({ traceID, t, InlineTag, onLocate }: Crede
   const groups = groupCredentialMasks(credentialMaskItems(masks.data)) as CredentialMaskGroup[];
   const count = groups.reduce((total, group) => total + group.count, 0);
   return (
-    <Card as="section" className="audit-panel credential-mask-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{t("masks.title")}</h2>
-          <span className="trace-subline">{t("masks.sectionDetail")}</span>
+    <Card as="section" className={PANEL}>
+      <div className={PANEL_HEAD}>
+        <div className="min-w-0">
+          <h2 className={PANEL_TITLE}>{t("masks.title")}</h2>
+          <span className={SECTION_HINT}>{t("masks.sectionDetail")}</span>
         </div>
         <InlineTag tone={count ? "gold" : "default"}>{t(count === 1 ? "masks.countOne" : "masks.count", { count })}</InlineTag>
       </div>
@@ -305,10 +339,10 @@ export function CredentialMaskEventSection({ event, t, InlineTag }: CredentialMa
   const url = credentialMaskURLForEvent(event);
   const masks = useJSON<CredentialMaskPayload>(url, [event?.id]);
   return (
-    <section className="credential-mask-event">
-      <div className="credential-mask-event-head">
-        <h3>{t("masks.eventTitle")}</h3>
-        <span className="trace-subline">{t("masks.eventDetail")}</span>
+    <section className={EVENT}>
+      <div className={EVENT_HEAD}>
+        <h3 className={EVENT_TITLE}>{t("masks.eventTitle")}</h3>
+        <span className={SECTION_HINT}>{t("masks.eventDetail")}</span>
       </div>
       <CredentialMaskList
         masks={masks.data}

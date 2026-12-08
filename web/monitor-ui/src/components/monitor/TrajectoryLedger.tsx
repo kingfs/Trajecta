@@ -11,6 +11,7 @@ import {
   turnKey,
   turnRange,
 } from "../../lib/sessionSteps";
+import { cn } from "../../lib/utils";
 import { InlineTag } from "../patterns/badges";
 import { Input } from "../ui/input";
 import type {
@@ -21,6 +22,53 @@ import type {
   SessionStepToolResult,
   SessionTurnTrigger,
 } from "./SessionStepsPanel";
+
+/*
+ * The new visual system, written as utilities so the ledger keeps its shape once
+ * the legacy sheet is gone. Every legacy class token stays on its element: the
+ * Playwright suite queries `ledger-row`, `ledger-row-tool`, `ledger-list`,
+ * `ledger-turn` and the caret, and the timeline above it shares these strings.
+ */
+const TOOLBAR = "flex flex-wrap items-center gap-2 ledger-toolbar";
+const SEARCH = "max-w-[22rem]";
+const TOGGLE =
+  "cursor-pointer rounded-md border border-border-subtle bg-transparent px-2 py-1 text-xs text-muted-foreground hover:border-border-strong hover:bg-accent/40 ledger-toggle";
+const COUNT = "text-xs text-faint ledger-count";
+const LIST = "flex flex-col overflow-hidden rounded-md border border-border-subtle ledger-list";
+const TURN =
+  "flex w-full cursor-pointer items-center gap-2 border-x-0 border-t-0 border-b border-solid border-border-subtle bg-secondary px-3 py-2 text-left text-foreground hover:bg-accent/40 max-[720px]:flex-wrap ledger-turn";
+const CARET = "inline-block text-faint transition-transform ledger-caret";
+const CARET_OPEN = "rotate-90 ledger-caret-open";
+const TURN_TRIGGER =
+  "min-w-0 flex-1 truncate text-muted-foreground max-[720px]:order-3 max-[720px]:basis-full max-[720px]:whitespace-normal ledger-turn-trigger";
+const TURN_META = "inline-flex items-center gap-2 text-xs text-faint tabular-nums ledger-turn-meta";
+const TURN_RANGE = "text-xs text-faint tabular-nums ledger-turn-range";
+const ROW =
+  "flex items-start gap-2 border-b border-border-subtle bg-background px-3 py-2 text-sm last:border-0 max-[720px]:flex-wrap ledger-row";
+const ROW_CLICKABLE =
+  "w-full cursor-pointer border-x-0 border-t-0 border-b border-solid border-border-subtle text-left text-inherit hover:bg-accent/40 ledger-row-clickable";
+const ROW_ACTIVE = "bg-brand-soft shadow-[inset_2px_0_0_var(--accent)] ledger-row-active";
+const ROW_STEP = "pl-6 max-[720px]:pl-4 ledger-row-step";
+const ROW_INDENTED = "pl-8 max-[720px]:pl-6";
+const KIND = "min-w-12 flex-none text-xs text-faint ledger-kind";
+const KIND_STEP = "text-brand ledger-kind-step";
+const KIND_ANSWER = "text-muted-foreground ledger-kind-answer";
+const KIND_TOOL = "text-warning ledger-kind-tool";
+const STEP_INDEX = "text-faint tabular-nums ledger-step-index";
+const STEP_MODEL = "min-w-0 flex-1 truncate ledger-step-model";
+const STEP_TAGS = "inline-flex gap-1 ledger-step-tags";
+const STEP_USAGE =
+  "inline-flex gap-3 text-xs text-muted-foreground tabular-nums max-[720px]:basis-full max-[720px]:pl-14 ledger-step-usage";
+const TEXT = "min-w-0 flex-1 whitespace-pre-wrap break-words text-muted-foreground ledger-text";
+const TOOL_BODY = "min-w-0 flex-1 ledger-tool-body";
+const TOOL_HEAD = "flex min-w-0 items-baseline gap-2 ledger-tool-head";
+const TOOL_ARGS = "truncate font-mono text-xs text-faint ledger-tool-args";
+const TOOL_RESULT = "mt-1 flex items-baseline gap-2 whitespace-pre-wrap break-words text-xs text-faint ledger-tool-result";
+const TOOL_PENDING = "italic ledger-tool-pending";
+const FOCUS =
+  "inline-flex items-center gap-1 rounded-pill border border-brand-border bg-brand-soft px-2 py-0.5 text-xs text-foreground ledger-focus";
+const FOCUS_CLEAR = "cursor-pointer border-0 bg-transparent p-0 text-xs text-muted-foreground hover:text-foreground ledger-focus-clear";
+const EMPTY = "m-0 p-3 text-center text-xs text-faint ledger-empty";
 
 /*
  * The 轨迹 tab: a session read as an event ledger.
@@ -186,33 +234,34 @@ export function TrajectoryLedger({
 
   return (
     <>
-      <div className="ledger-toolbar">
+      <div className={TOOLBAR}>
         {focusTraceIDs ? (
-          <span className="ledger-focus">
+          <span className={FOCUS}>
             {t("steps.timelineSelection", { count: focusTraceIDs.size })}
-            <button type="button" className="ledger-focus-clear" onClick={onClearFocus} title={t("steps.timelineClear")}>
+            <button type="button" className={FOCUS_CLEAR} onClick={onClearFocus} title={t("steps.timelineClear")}>
               ✕
             </button>
           </span>
         ) : null}
         <Input
+          className={SEARCH}
           type="search"
           value={query}
           placeholder={t("steps.ledgerSearchPlaceholder")}
           aria-label={t("steps.ledgerSearch")}
           onChange={(event) => onQueryChange(event.target.value)}
         />
-        <button type="button" className="ledger-toggle" onClick={toggleAll}>
+        <button type="button" className={TOGGLE} onClick={toggleAll}>
           {collapsed.size === turnKeys.length ? t("steps.expandAll") : t("steps.collapseAll")}
         </button>
         {searchActive ? (
-          <span className="ledger-count">{t("steps.ledgerMatches", { count: visibleRows.length - countTurns(visibleRows) })}</span>
+          <span className={COUNT}>{t("steps.ledgerMatches", { count: visibleRows.length - countTurns(visibleRows) })}</span>
         ) : null}
       </div>
       {focusTraceIDs && rendered.length === 0 ? (
-        <p className="ledger-empty">{t("steps.timelineSelectionEmpty")}</p>
+        <p className={EMPTY}>{t("steps.timelineSelectionEmpty")}</p>
       ) : (
-        <div className="ledger-list">{rendered}</div>
+        <div className={LIST}>{rendered}</div>
       )}
     </>
   );
@@ -227,16 +276,16 @@ function TurnRow({ row, collapsed, onToggle }: TurnRowProps) {
   const trigger = row.trigger || {};
   const range = turnRange(row.turn);
   return (
-    <button type="button" className="ledger-turn" onClick={onToggle} aria-expanded={!collapsed}>
-      <span className={collapsed ? "ledger-caret" : "ledger-caret ledger-caret-open"} aria-hidden="true">
+    <button type="button" className={TURN} onClick={onToggle} aria-expanded={!collapsed}>
+      <span className={collapsed ? CARET : `${CARET} ${CARET_OPEN}`} aria-hidden="true">
         ▸
       </span>
       <strong>{t("steps.turnLabel", { turn: row.index })}</strong>
-      <span className="ledger-turn-trigger">{trigger.text || t(`steps.trigger.${trigger.kind || "unknown"}`)}</span>
-      <span className="ledger-turn-meta">
+      <span className={TURN_TRIGGER}>{trigger.text || t(`steps.trigger.${trigger.kind || "unknown"}`)}</span>
+      <span className={TURN_META}>
         {t("steps.stepsCount", { count: row.aggregate?.steps ?? 0 })}
         {range ? (
-          <span className="ledger-turn-range">
+          <span className={TURN_RANGE}>
             #{range.first}–#{range.last}
           </span>
         ) : null}
@@ -253,7 +302,13 @@ function TurnRow({ row, collapsed, onToggle }: TurnRowProps) {
 
 function Row({ row, active, activeRef, onOpen }: RowProps) {
   const { t } = useI18n();
-  const className = ["ledger-row", `ledger-row-${row.kind}`, active ? "ledger-row-active" : ""].filter(Boolean).join(" ");
+  const className = cn(
+    ROW,
+    `ledger-row-${row.kind}`,
+    row.kind === "step" && ROW_STEP,
+    row.kind !== "step" && ROW_INDENTED,
+    active && ROW_ACTIVE,
+  );
   if (row.kind === "step") {
     const step = row.step || {};
     return (
@@ -261,14 +316,14 @@ function Row({ row, active, activeRef, onOpen }: RowProps) {
         type="button"
         ref={activeRef}
         data-trace-id={step.trace_id}
-        className={`${className} ledger-row-clickable`}
+        className={cn(className, ROW_CLICKABLE)}
         onClick={() => onOpen?.(step.trace_id)}
         title={t("steps.openTrace")}
       >
-        <span className="ledger-kind ledger-kind-step">{t("steps.kindStep")}</span>
-        <span className="ledger-step-index">#{step.global_index}</span>
-        <span className="ledger-step-model">{step.model || t("steps.unknownModel")}</span>
-        <span className="ledger-step-tags">
+        <span className={cn(KIND, KIND_STEP)}>{t("steps.kindStep")}</span>
+        <span className={STEP_INDEX}>#{step.global_index}</span>
+        <span className={STEP_MODEL}>{step.model || t("steps.unknownModel")}</span>
+        <span className={STEP_TAGS}>
           {step.is_stream ? (
             <InlineTag tone="accent" title={undefined}>
               stream
@@ -285,7 +340,7 @@ function Row({ row, active, activeRef, onOpen }: RowProps) {
             </InlineTag>
           ) : null}
         </span>
-        <span className="ledger-step-usage">
+        <span className={STEP_USAGE}>
           <span>{t("steps.contextShort", { value: formatTokens(step.usage?.context) })}</span>
           <span>{t("steps.outputShort", { value: formatTokens(step.usage?.output) })}</span>
           <span>{formatRatioPercent(step.usage?.cache_hit)}</span>
@@ -297,8 +352,8 @@ function Row({ row, active, activeRef, onOpen }: RowProps) {
   if (row.kind === "answer") {
     return (
       <div className={className}>
-        <span className="ledger-kind ledger-kind-answer">{t("steps.kindAnswer")}</span>
-        <span className="ledger-text">{row.text}</span>
+        <span className={cn(KIND, KIND_ANSWER)}>{t("steps.kindAnswer")}</span>
+        <span className={TEXT}>{row.text}</span>
       </div>
     );
   }
@@ -307,14 +362,14 @@ function Row({ row, active, activeRef, onOpen }: RowProps) {
     const result = row.result;
     return (
       <div className={className}>
-        <span className="ledger-kind ledger-kind-tool">{t("steps.kindTool")}</span>
-        <div className="ledger-tool-body">
-          <div className="ledger-tool-head">
+        <span className={cn(KIND, KIND_TOOL)}>{t("steps.kindTool")}</span>
+        <div className={TOOL_BODY}>
+          <div className={TOOL_HEAD}>
             <strong>{call.name || t("steps.unknownTool")}</strong>
-            {call.args ? <span className="ledger-tool-args">{call.args}</span> : null}
+            {call.args ? <span className={TOOL_ARGS}>{call.args}</span> : null}
           </div>
           {result ? (
-            <div className="ledger-tool-result">
+            <div className={TOOL_RESULT}>
               <span aria-hidden="true">→</span>
               <span>{result.text || t("steps.emptyResult")}</span>
               {result.is_error ? (
@@ -324,7 +379,7 @@ function Row({ row, active, activeRef, onOpen }: RowProps) {
               ) : null}
             </div>
           ) : (
-            <div className="ledger-tool-result ledger-tool-pending">{t("steps.resultPending")}</div>
+            <div className={cn(TOOL_RESULT, TOOL_PENDING)}>{t("steps.resultPending")}</div>
           )}
         </div>
       </div>

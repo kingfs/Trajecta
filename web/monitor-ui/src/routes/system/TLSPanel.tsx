@@ -2,12 +2,11 @@ import { type ChangeEvent, useState } from "react";
 import { InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, putJSON } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useWriteMutation } from "@/lib/mutations";
-import { SystemFact } from "./format";
+import { SystemFact, SystemFacts, SystemPanel, SystemSubhead } from "./format";
 
 /*
  * The certificate the Monitor is served with.
@@ -42,6 +41,17 @@ type TLSStatus = {
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
+// The import form: one column on a phone, two from the small breakpoint up. The
+// label and the file picker share a row and the paste area spans the form,
+// because a PEM blob is unreadable in a half-width box. The legacy
+// `provider-form` tokens stay for the smoke suite; the utilities are what draws
+// the boxes.
+const FORM = "provider-form provider-form-modal grid grid-cols-1 gap-3.5 sm:grid-cols-2";
+const LABEL = "font-sans text-xs leading-[1.4] text-muted-foreground";
+const FILE_INPUT = "w-full rounded-md border border-border bg-input px-3 py-2 text-xs text-muted-foreground";
+const TEXTAREA =
+  "col-span-full min-h-[112px] w-full rounded-md border border-border bg-input px-3 py-2.5 font-mono text-xs leading-[1.5] text-foreground";
+
 function formatTime(value: string | undefined): string {
   if (!value) {
     return "-";
@@ -58,13 +68,13 @@ function formatTime(value: string | undefined): string {
 function CertificateFacts({ info, t }: { info: CertificateInfo; t: Translate }) {
   const sans = [...(info.dns_names || []), ...(info.ip_addresses || [])];
   return (
-    <div className="system-kv">
+    <SystemFacts>
       <SystemFact label={t("tls.subject")} value={info.subject} />
       <SystemFact label={t("tls.issuer")} value={info.issuer} />
       <SystemFact label={t("tls.sans")} value={sans.length ? sans.join(", ") : t("tls.none")} />
       <SystemFact label={t("tls.validity")} value={`${formatTime(info.not_before)} → ${formatTime(info.not_after)}`} />
       <SystemFact label={t("tls.fingerprint")} value={info.fingerprint} />
-    </div>
+    </SystemFacts>
   );
 }
 
@@ -101,37 +111,43 @@ export function TLSPanel() {
   const canSubmit = certPEM.trim() !== "" && keyPEM.trim() !== "" && !upload.isPending;
 
   return (
-    <Card as="section">
-      <div className="panel-head">
-        <div>
-          <h2>{t("tls.title")}</h2>
-          <p className="system-note">{t("tls.intro")}</p>
-        </div>
-        <div className="trace-tag-group">
+    <SystemPanel
+      title={t("tls.title")}
+      description={t("tls.intro")}
+      actions={
+        <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
           <InlineTag tone={sourceTone}>{t(sourceKey)}</InlineTag>
           {info?.self_signed ? <InlineTag tone="gold">{t("tls.selfSigned")}</InlineTag> : null}
         </div>
-      </div>
-
+      }
+    >
       {status.error ? <EmptyState title={t("tls.loadFailed")} detail={status.error} tone="danger" compact /> : null}
-      {!status.error && status.loading ? <p className="system-note">{t("system.loading")}</p> : null}
+      {!status.error && status.loading ? (
+        <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.loading")}</p>
+      ) : null}
 
       {!status.error && !status.loading ? (
         <>
-          {info ? <CertificateFacts info={info} t={t} /> : <p className="system-note">{t("tls.missingDetail")}</p>}
+          {info ? (
+            <CertificateFacts info={info} t={t} />
+          ) : (
+            <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("tls.missingDetail")}</p>
+          )}
 
-          <p className="system-note">{t("tls.reloadNote")}</p>
+          <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("tls.reloadNote")}</p>
           {data?.caddy_admin_url && data?.last_reload_error ? (
-            <p className="system-note danger">{t("tls.reloadFailed", { error: data.last_reload_error })}</p>
+            <p className="system-note text-xs leading-relaxed text-danger">{t("tls.reloadFailed", { error: data.last_reload_error })}</p>
           ) : null}
-          {data?.last_reload_at ? <p className="system-note">{t("tls.reloadedAt", { time: formatTime(data.last_reload_at) })}</p> : null}
+          {data?.last_reload_at ? (
+            <p className="system-note text-xs leading-relaxed text-muted-foreground">
+              {t("tls.reloadedAt", { time: formatTime(data.last_reload_at) })}
+            </p>
+          ) : null}
 
-          <div className="system-subhead">
-            <h3>{t("tls.replaceTitle")}</h3>
-          </div>
-          <p className="system-note">{t("tls.replaceNote")}</p>
+          <SystemSubhead title={t("tls.replaceTitle")} />
+          <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("tls.replaceNote")}</p>
           <form
-            className="provider-form provider-form-modal"
+            className={FORM}
             onSubmit={(event) => {
               event.preventDefault();
               if (canSubmit) {
@@ -139,29 +155,33 @@ export function TLSPanel() {
               }
             }}
           >
-            <label htmlFor="tls-cert">{t("tls.certLabel")}</label>
-            <input id="tls-cert-file" type="file" accept=".pem,.crt,.cer,.cert" onChange={readFile(setCertPEM)} />
+            <label className={LABEL} htmlFor="tls-cert">
+              {t("tls.certLabel")}
+            </label>
+            <input id="tls-cert-file" type="file" accept=".pem,.crt,.cer,.cert" className={FILE_INPUT} onChange={readFile(setCertPEM)} />
             <textarea
               id="tls-cert"
-              className="mono"
+              className={TEXTAREA}
               rows={5}
               value={certPEM}
               onChange={(event) => setCertPEM(event.target.value)}
               placeholder={t("tls.certPlaceholder")}
             />
 
-            <label htmlFor="tls-key">{t("tls.keyLabel")}</label>
-            <input id="tls-key-file" type="file" accept=".pem,.key" onChange={readFile(setKeyPEM)} />
+            <label className={LABEL} htmlFor="tls-key">
+              {t("tls.keyLabel")}
+            </label>
+            <input id="tls-key-file" type="file" accept=".pem,.key" className={FILE_INPUT} onChange={readFile(setKeyPEM)} />
             <textarea
               id="tls-key"
-              className="mono"
+              className={TEXTAREA}
               rows={5}
               value={keyPEM}
               onChange={(event) => setKeyPEM(event.target.value)}
               placeholder={t("tls.keyPlaceholder")}
             />
 
-            <div className="panel-head-actions">
+            <div className="panel-head-actions col-span-full flex flex-wrap items-center gap-2">
               <Button type="submit" variant="primary" disabled={!canSubmit}>
                 {upload.isPending ? t("tls.uploading") : t("tls.upload")}
               </Button>
@@ -169,6 +189,6 @@ export function TLSPanel() {
           </form>
         </>
       ) : null}
-    </Card>
+    </SystemPanel>
   );
 }

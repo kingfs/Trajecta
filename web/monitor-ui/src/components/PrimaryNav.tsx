@@ -351,7 +351,7 @@ function NavFooter({ about, status, iconOnly }: { about: About | null; status: s
   // up rather than three heights that happen to agree.
   const glyph = iconOnly ? "h-[26px] w-[18px] justify-center p-0" : "";
   return (
-    <div className={cn("nav-footer flex items-center justify-between gap-1 px-2 pb-1", iconOnly && "justify-center gap-0 px-0")}>
+    <div className={cn("nav-footer flex h-[30px] items-center justify-between gap-1 px-2 pb-0", iconOnly && "justify-center gap-0 px-0")}>
       <NavLink
         to="/about"
         className={cn(

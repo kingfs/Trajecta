@@ -2,8 +2,8 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, type SetURLSearchParams, useSearchParams } from "react-router-dom";
 import { InlineTag } from "@/components/patterns/badges";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,32 @@ import { useI18n } from "@/lib/i18n";
 import { buildModelLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
 
 const PAGE_SIZE = 18;
+
+/*
+ * The new visual system for the usage half of the page, written as utilities so
+ * it keeps its shape once the legacy sheet is gone. Every legacy class token
+ * stays on its element - `panel-head`, `filter-bar`, `model-market-grid`,
+ * `model-market-card`, `trace-tag-group` - because the sibling catalogue panel
+ * shares the same strings and the smoke suite queries them.
+ *
+ * A usage card is a narrow two-column box, so its six metrics wrap to two rows
+ * of three on a laptop and to two columns on a phone instead of shrinking each
+ * label below a readable width.
+ */
+const PANEL = "overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3 p-5";
+const MARKET_GRID = "model-market-grid grid grid-cols-1 items-start gap-4 md:grid-cols-2";
+const MARKET_CARD =
+  "model-market-card grid min-w-0 gap-4 overflow-hidden rounded-xl border border-border-subtle bg-card p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[border-color,transform] hover:-translate-y-px hover:border-border-strong";
+const MARKET_HEAD = "model-market-card-head flex min-w-0 flex-wrap items-start justify-between gap-3";
+const MARKET_TITLE = "m-0 text-lg font-semibold leading-[1.2] [overflow-wrap:anywhere] text-foreground";
+const MARKET_METRICS = "model-market-metrics grid grid-cols-2 gap-2.5 sm:grid-cols-3";
+const MARKET_METRIC = "model-market-metric grid min-w-0 gap-1 rounded-lg border border-border-subtle bg-secondary px-3 py-2.5";
+const MARKET_FOOTER =
+  "model-market-footer flex min-w-0 flex-wrap items-center justify-between gap-3 text-xs leading-relaxed text-muted-foreground";
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -74,23 +100,23 @@ export function ModelsUsagePanel() {
 
   return (
     <>
-      <section className="hero-grid" aria-label={t("models.catalogTitle")}>
-        <StatCard label={t("models.title")} value={formatCount(items.length)} />
-        <StatCard label={t("common.requests")} value={formatCount(totals.requests)} />
-        <StatCard label={t("common.failed")} value={formatCount(totals.failed)} accent={totals.failed ? "accent-red" : ""} />
-        <StatCard label={t("common.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
-      </section>
+      <StatStrip className="mb-0" aria-label={t("models.catalogTitle")}>
+        <Stat label={t("models.title")} value={formatCount(items.length)} />
+        <Stat label={t("common.requests")} value={formatCount(totals.requests)} />
+        <Stat label={t("common.failed")} value={formatCount(totals.failed)} tone={totals.failed ? "danger" : "default"} />
+        <Stat label={t("common.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
+      </StatStrip>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("models.catalogTitle")}</h2>
+      <Card as="section" className={PANEL}>
+        <div className={`panel-head ${PANEL_HEAD}`}>
+          <div className="min-w-0">
+            <h2 className={PANEL_TITLE}>{t("models.catalogTitle")}</h2>
           </div>
-          <div className="panel-head-actions">
+          <div className={`panel-head-actions ${TAG_ROW}`}>
             <Pager page={currentPage} totalPages={totalPages} onChange={(nextPage) => setPage(searchParams, setSearchParams, nextPage)} />
           </div>
         </div>
-        <form className="filter-bar" onSubmit={applySearch}>
+        <form className={FILTER_BAR} onSubmit={applySearch}>
           <Input
             className="min-w-[260px]"
             type="search"
@@ -121,11 +147,11 @@ export function ModelsUsagePanel() {
       {models.loading && !models.data ? <EmptyState title={t("models.loading")} detail={t("models.loadingDetail")} /> : null}
 
       {models.data ? (
-        <section className="model-market-grid" aria-label={t("models.catalogTitle")}>
+        <section className={MARKET_GRID} aria-label={t("models.catalogTitle")}>
           {pageItems.length ? (
             pageItems.map((item) => <ModelCard key={item.model} item={item} windowValue={windowValue} />)
           ) : (
-            <EmptyState title={t("models.noModels")} detail={t("models.noModelsDetail")} />
+            <EmptyState className="md:col-span-2" title={t("models.noModels")} detail={t("models.noModelsDetail")} />
           )}
         </section>
       ) : null}
@@ -149,18 +175,18 @@ function ModelCard({ item, windowValue }: { item: ModelListItem; windowValue: st
   const today = item.today;
   const failed = Number(summary.failed_request || 0);
   return (
-    <Link className="model-market-card" to={buildModelLink(item.model, windowValue, "usage")}>
-      <div className="model-market-card-head">
-        <div>
-          <p className="eyebrow">{t("nav.models")}</p>
-          <h2>{item.display_name || item.model}</h2>
+    <Link className={MARKET_CARD} to={buildModelLink(item.model, windowValue, "usage")}>
+      <div className={MARKET_HEAD}>
+        <div className="min-w-0">
+          <p className="eyebrow m-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">{t("nav.models")}</p>
+          <h2 className={MARKET_TITLE}>{item.display_name || item.model}</h2>
         </div>
-        <div className="trace-tag-group">
+        <div className={`trace-tag-group ${TAG_ROW}`}>
           <InlineTag tone="accent">{t("models.enabled", { count: formatCount(item.enabled_channel_count || 0) })}</InlineTag>
           <InlineTag>{t("models.channels", { count: formatCount(item.channel_count || 0) })}</InlineTag>
         </div>
       </div>
-      <div className="model-market-metrics">
+      <div className={MARKET_METRICS}>
         <Metric label={t("common.requests")} value={formatCount(summary.request_count)} />
         <Metric label={t("common.errors")} value={formatCount(failed)} danger={failed > 0} />
         <Metric
@@ -184,9 +210,11 @@ function ModelCard({ item, windowValue }: { item: ModelListItem; windowValue: st
           detail={usageCoverageDetail(today.missing_usage_request, t)}
         />
       </div>
-      <div className="model-market-footer">
-        <span title={(item.channels ?? []).join(" · ")}>{(item.channels ?? []).slice(0, 4).join(" · ") || t("models.noChannel")}</span>
-        <span>{formatDateTime(summary.last_seen)}</span>
+      <div className={MARKET_FOOTER}>
+        <span className="min-w-0 truncate" title={(item.channels ?? []).join(" · ")}>
+          {(item.channels ?? []).slice(0, 4).join(" · ") || t("models.noChannel")}
+        </span>
+        <span className="whitespace-nowrap text-faint">{formatDateTime(summary.last_seen)}</span>
       </div>
     </Link>
   );
@@ -194,10 +222,10 @@ function ModelCard({ item, windowValue }: { item: ModelListItem; windowValue: st
 
 function Metric({ label, value, detail = "", danger = false }: { label: string; value: string; detail?: string; danger?: boolean }) {
   return (
-    <span className={danger ? "model-market-metric model-market-metric-danger" : "model-market-metric"}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-      {detail ? <small>{detail}</small> : null}
+    <span className={danger ? `${MARKET_METRIC} model-market-metric-danger` : MARKET_METRIC}>
+      <span className="text-[11px] leading-[1.4] text-faint">{label}</span>
+      <strong className={`text-lg leading-[1.15] font-semibold tabular-nums ${danger ? "text-danger" : "text-foreground"}`}>{value}</strong>
+      {detail ? <small className="text-[11px] leading-[1.4] text-faint">{detail}</small> : null}
     </span>
   );
 }

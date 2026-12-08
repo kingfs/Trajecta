@@ -15,6 +15,7 @@ import {
   toolOutputOf,
 } from "../../lib/conversation";
 import { useI18n } from "../../lib/i18n";
+import { cn } from "../../lib/utils";
 import { InlineTag } from "../patterns/badges";
 import { MessageContent } from "../patterns/display";
 import { EmptyState } from "../patterns/empty-state";
@@ -146,6 +147,27 @@ const WORK_KINDS = new Set([...CALL_KINDS, ...RESULT_KINDS, "reasoning"]);
 // 100-step runs that make a real agent transcript unreadable.
 const WORKLOG_MIN_STEPS = 12;
 
+/*
+ * The new visual system, written as utilities so the conversation keeps its
+ * shape once the legacy sheet is gone. Every legacy class token stays on its
+ * element after the utilities: the smoke suite queries `.conversation-rail`,
+ * `.conversation-index`, `.conversation-result` and the finder count, and the
+ * trace page still addresses the panel by class.
+ *
+ * The reused strings are the surfaces that appear in several places - a
+ * metadata row, a nested call/result card, the preformatted body - so the same
+ * box is not written twice with two different paddings.
+ */
+const PANEL_UTIL = "flex flex-col gap-4 rounded-xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const META_ROW = "flex min-w-0 flex-wrap items-center gap-2";
+const SUB_CARD = "flex flex-col gap-1 rounded-md border bg-secondary p-2 scroll-mt-[5.5rem]";
+const PRE_UTIL =
+  "m-0 max-h-[42vh] overflow-auto rounded-md bg-secondary p-2 font-mono text-xs leading-[1.55] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]";
+const EMPTY_UTIL = "m-0 text-xs italic text-faint";
+const ANCHOR_UTIL = "block h-0 scroll-mt-[5.5rem]";
+const MUTED_LABEL = "text-xs text-faint";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+
 function isWorkStep(step: ConversationStepData) {
   return WORK_KINDS.has(step.kind);
 }
@@ -275,21 +297,25 @@ type TextBlockProps = {
 function TextBlock({ bodyID, text, format, renderMarkdown, open, onToggle, highlight = "", find = "", t }: TextBlockProps) {
   const long = text.length > 900 || text.split(/\r\n|\r|\n/).length > 12;
   return (
-    <div className="conversation-block" id={bodyID}>
+    <div className="min-w-0 conversation-block" id={bodyID}>
       <MessageContent
         value={text}
         format={format}
         renderMarkdown={renderMarkdown}
-        className="conversation-text"
+        className="text-sm leading-relaxed text-foreground conversation-text"
         collapsedLines={12}
         forceExpanded={open}
         highlight={highlight}
         find={find}
       />
       {long ? (
-        <button type="button" className="conversation-more" onClick={onToggle}>
+        <button
+          type="button"
+          className="mt-1 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-brand hover:text-brand-hover conversation-more"
+          onClick={onToggle}
+        >
           {open ? t("common.hide") : t("common.show")}
-          <span className="conversation-dim"> · {t("conversation.chars", { count: text.length })}</span>
+          <span className={`${MUTED_LABEL} conversation-dim`}> · {t("conversation.chars", { count: text.length })}</span>
         </button>
       ) : null}
     </div>
@@ -317,12 +343,15 @@ function ConversationResult({ result, open, onToggle, highlight = "", find = "",
   const raw = rawRecord(result.raw);
   const exit = raw.exit_code;
   return (
-    <div className="conversation-result" data-failed={failed ? "true" : "false"}>
+    <div
+      className={cn(SUB_CARD, failed ? "border-danger" : "border-border-subtle", "conversation-result")}
+      data-failed={failed ? "true" : "false"}
+    >
       {/* The result is its own node, so it keeps its own anchor inside the card
           it was merged into. */}
-      <span className="conversation-anchor" id={result.id} aria-hidden="true" />
-      <div className="conversation-result-head">
-        <span className="conversation-dim mono">{t("conversation.result")}</span>
+      <span className={`${ANCHOR_UTIL} conversation-anchor`} id={result.id} aria-hidden="true" />
+      <div className={`${META_ROW} conversation-result-head`}>
+        <span className={`${MUTED_LABEL} font-mono conversation-dim mono`}>{t("conversation.result")}</span>
         {raw.status ? (
           <InlineTag title={undefined} tone={failed ? "danger" : "default"}>
             {String(raw.status)}
@@ -338,11 +367,11 @@ function ConversationResult({ result, open, onToggle, highlight = "", find = "",
             {t("conversation.failed")}
           </InlineTag>
         ) : null}
-        <span className="conversation-dim mono">{result.path}</span>
+        <span className={`${MUTED_LABEL} font-mono conversation-dim mono`}>{result.path}</span>
       </div>
       {text ? (
         structured ? (
-          <pre className="conversation-pre">{text}</pre>
+          <pre className={`${PRE_UTIL} conversation-pre`}>{text}</pre>
         ) : (
           <TextBlock
             text={text}
@@ -356,7 +385,7 @@ function ConversationResult({ result, open, onToggle, highlight = "", find = "",
           />
         )
       ) : (
-        <p className="conversation-empty">{t("conversation.noContent")}</p>
+        <p className={`${EMPTY_UTIL} conversation-empty`}>{t("conversation.noContent")}</p>
       )}
     </div>
   );
@@ -380,23 +409,30 @@ function ConversationCall({ call, open, onToggle, renderMarkdown, highlight = ""
   const args = toolArgumentsOf(call);
   const raw = rawRecord(call.raw);
   return (
-    <div className="conversation-call" data-conversation-call="" data-kind={call.kind} data-failed={failed ? "true" : "false"}>
-      <span className="conversation-anchor" id={call.id} aria-hidden="true" />
-      <div className="conversation-call-head">
+    <div
+      className={cn(SUB_CARD, failed ? "border-danger" : "border-brand-border", "conversation-call")}
+      data-conversation-call=""
+      data-kind={call.kind}
+      data-failed={failed ? "true" : "false"}
+    >
+      <span className={`${ANCHOR_UTIL} conversation-anchor`} id={call.id} aria-hidden="true" />
+      <div className={`${META_ROW} conversation-call-head`}>
         <InlineTag title={undefined} tone={kindTone(call.kind)}>
           {kindLabel(call.kind, t)}
         </InlineTag>
-        {toolNameOf(call) ? <span className="conversation-name mono">{toolNameOf(call)}</span> : null}
+        {toolNameOf(call) ? (
+          <span className="font-mono text-sm font-semibold text-foreground conversation-name mono">{toolNameOf(call)}</span>
+        ) : null}
         {failed ? (
           <InlineTag title={undefined} tone="danger">
             {t("conversation.failed")}
           </InlineTag>
         ) : null}
-        <span className="conversation-dim mono">{call.path}</span>
+        <span className={`${MUTED_LABEL} font-mono conversation-dim mono`}>{call.path}</span>
       </div>
-      <div className="conversation-call-meta">
-        <span className="conversation-dim mono">{t("conversation.callID")}</span>
-        <span className="mono">{String(raw.call_id || raw.id || "" || "-")}</span>
+      <div className={`${META_ROW} conversation-call-meta`}>
+        <span className={`${MUTED_LABEL} font-mono conversation-dim mono`}>{t("conversation.callID")}</span>
+        <span className="font-mono text-xs text-foreground mono">{String(raw.call_id || raw.id || "" || "-")}</span>
       </div>
       {args ? (
         <TextBlock
@@ -410,12 +446,15 @@ function ConversationCall({ call, open, onToggle, renderMarkdown, highlight = ""
           t={t}
         />
       ) : (
-        <p className="conversation-empty">{t("conversation.noArguments")}</p>
+        <p className={`${EMPTY_UTIL} conversation-empty`}>{t("conversation.noArguments")}</p>
       )}
       {(call.parts || []).map((part) =>
         part.text ? (
-          <div className="conversation-part" key={part.id}>
-            <span className="conversation-anchor" id={part.id} aria-hidden="true" />
+          <div
+            className="flex flex-col gap-1 rounded-md border border-border-subtle bg-secondary p-2 scroll-mt-[5.5rem] conversation-part"
+            key={part.id}
+          >
+            <span className={`${ANCHOR_UTIL} conversation-anchor`} id={part.id} aria-hidden="true" />
             <TextBlock
               text={part.text}
               format="text"
@@ -491,10 +530,27 @@ function ConversationStep({
   const format: "text" | "markdown" = renderMarkdown && PLAIN_KINDS.has(kind) ? "markdown" : "text";
   const anchorValue = step.id || step.path;
   const raw = rawRecord(step.raw);
+  // The left edge is the failure marker a reader can find while scrolling: it
+  // reddens on failure and takes the kind's hue otherwise, so the transcript
+  // stays readable without reading every header.
+  const stepTone = failed
+    ? "border-l-danger bg-danger-soft/40"
+    : kind === "reasoning"
+      ? "border-l-brand"
+      : isCall
+        ? "border-l-warning"
+        : isResult
+          ? "border-l-success"
+          : "border-l-border-strong";
 
   return (
     <article
-      className="conversation-step"
+      className={cn(
+        "relative flex min-w-0 flex-col gap-2.5 rounded-lg border border-y-border-subtle border-r-border-subtle border-l-2 bg-card py-3 pr-3 pl-4 scroll-mt-[5.5rem]",
+        stepTone,
+        focused && "ring-2 ring-brand-border ring-inset",
+        "conversation-step",
+      )}
       id={step.id}
       ref={registerRef}
       data-conversation-step=""
@@ -508,16 +564,16 @@ function ConversationStep({
       {step.parts
         .filter((part) => !extraParts.includes(part))
         .map((part) => (
-          <span key={part.id} className="conversation-anchor" id={part.id} aria-hidden="true" data-part-path={part.path} />
+          <span key={part.id} className={`${ANCHOR_UTIL} conversation-anchor`} id={part.id} aria-hidden="true" data-part-path={part.path} />
         ))}
       {(step.calls || [])
         .filter((call) => !call.id)
         .map((call) => (
-          <span key={call.path} className="conversation-anchor" aria-hidden="true" data-part-path={call.path} />
+          <span key={call.path} className={`${ANCHOR_UTIL} conversation-anchor`} aria-hidden="true" data-part-path={call.path} />
         ))}
 
-      <header className="conversation-step-head">
-        <span className="conversation-index mono">#{ordinal}</span>
+      <header className="flex min-w-0 flex-wrap items-center gap-2 conversation-step-head">
+        <span className="font-mono text-xs tabular-nums text-faint conversation-index mono">#{ordinal}</span>
         <InlineTag title={undefined} tone={kindTone(kind)}>
           {kindLabel(kind, t)}
         </InlineTag>
@@ -526,17 +582,19 @@ function ConversationStep({
             {step.role}
           </InlineTag>
         ) : null}
-        {isCall && title ? <span className="conversation-name mono">{title}</span> : null}
+        {isCall && title ? (
+          <span className="min-w-0 font-mono text-sm font-semibold break-words text-foreground conversation-name mono">{title}</span>
+        ) : null}
         {failed ? (
           <InlineTag title={undefined} tone="danger">
             {t("conversation.failed")}
           </InlineTag>
         ) : null}
-        <span className="conversation-head-spacer" />
+        <span className="flex-1 conversation-head-spacer" />
         {step.path ? (
           <button
             type="button"
-            className="conversation-anchor-chip mono"
+            className="max-w-[16rem] cursor-pointer truncate rounded-sm border border-border-subtle bg-secondary px-1.5 py-px font-mono text-xs text-faint hover:border-border-strong hover:text-foreground conversation-anchor-chip mono"
             title={t("conversation.locate", { anchor: step.path })}
             onClick={() => onSelectAnchor(step.path)}
           >
@@ -546,7 +604,7 @@ function ConversationStep({
         {step.id ? (
           <button
             type="button"
-            className="conversation-anchor-chip mono"
+            className="max-w-[16rem] cursor-pointer truncate rounded-sm border border-border-subtle bg-secondary px-1.5 py-px font-mono text-xs text-faint hover:border-border-strong hover:text-foreground conversation-anchor-chip mono"
             title={t("conversation.locate", { anchor: step.id })}
             onClick={() => onSelectAnchor(step.id)}
           >
@@ -560,12 +618,12 @@ function ConversationStep({
         ) : null}
       </header>
 
-      <div className="conversation-step-body">
+      <div className="flex min-w-0 flex-col gap-2 conversation-step-body">
         {isCall ? (
           <>
-            <div className="conversation-call-head">
-              <span className="conversation-dim mono">{t("conversation.callID")}</span>
-              <span className="mono">{String(raw.call_id || raw.id || "-")}</span>
+            <div className={`${META_ROW} conversation-call-head`}>
+              <span className={`${MUTED_LABEL} font-mono conversation-dim mono`}>{t("conversation.callID")}</span>
+              <span className="font-mono text-xs text-foreground mono">{String(raw.call_id || raw.id || "-")}</span>
             </div>
             {bodyText ? (
               <TextBlock
@@ -579,7 +637,7 @@ function ConversationStep({
                 t={t}
               />
             ) : (
-              <p className="conversation-empty">{t("conversation.noArguments")}</p>
+              <p className={`${EMPTY_UTIL} conversation-empty`}>{t("conversation.noArguments")}</p>
             )}
           </>
         ) : isResult ? null : bodyText ? (
@@ -594,7 +652,7 @@ function ConversationStep({
             t={t}
           />
         ) : step.calls.length ? null : (
-          <pre className="conversation-pre conversation-pre-raw">
+          <pre className={`${PRE_UTIL} max-h-[24vh] conversation-pre conversation-pre-raw`}>
             {step.raw ? JSON.stringify(step.raw, null, 2) : t("conversation.noContent")}
           </pre>
         )}
@@ -613,13 +671,16 @@ function ConversationStep({
         ))}
 
         {extraParts.map((part) => (
-          <div className="conversation-part" key={part.id}>
-            <span className="conversation-anchor" id={part.id} aria-hidden="true" />
-            <div className="conversation-part-head">
+          <div
+            className="flex flex-col gap-1 rounded-md border border-border-subtle bg-secondary p-2 scroll-mt-[5.5rem] conversation-part"
+            key={part.id}
+          >
+            <span className={`${ANCHOR_UTIL} conversation-anchor`} id={part.id} aria-hidden="true" />
+            <div className={`${META_ROW} conversation-part-head`}>
               <InlineTag title={undefined} tone={kindTone(part.kind)}>
                 {kindLabel(part.kind, t)}
               </InlineTag>
-              <span className="conversation-dim mono">{part.path}</span>
+              <span className={`${MUTED_LABEL} font-mono conversation-dim mono`}>{part.path}</span>
             </div>
             {part.text ? (
               <TextBlock
@@ -633,7 +694,7 @@ function ConversationStep({
                 t={t}
               />
             ) : part.raw ? (
-              <pre className="conversation-pre conversation-pre-raw">{JSON.stringify(part.raw, null, 2)}</pre>
+              <pre className={`${PRE_UTIL} max-h-[24vh] conversation-pre conversation-pre-raw`}>{JSON.stringify(part.raw, null, 2)}</pre>
             ) : null}
           </div>
         ))}
@@ -670,12 +731,20 @@ function ConversationWorklog({ steps, open, onToggle, renderStep, t }: Conversat
   const results = steps.filter((step) => RESULT_KINDS.has(step.kind)).length;
   const failed = steps.filter((step) => step.failed || step.results.some(resultFailed)).length;
   return (
-    <section className="conversation-worklog">
-      <button type="button" className="conversation-worklog-head" aria-expanded={open} aria-controls={bodyID} onClick={onToggle}>
+    <section className="border-t border-border-subtle conversation-worklog">
+      <button
+        type="button"
+        className="flex w-full cursor-pointer flex-wrap items-center gap-2 border-0 bg-transparent px-0 py-2.5 text-left font-sans text-sm leading-[1.4] text-muted-foreground hover:text-foreground conversation-worklog-head"
+        aria-expanded={open}
+        aria-controls={bodyID}
+        onClick={onToggle}
+      >
         {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-        <span className="conversation-worklog-title">{t("conversation.worklog")}</span>
-        <span className="conversation-worklog-count mono">{t("conversation.worklogCount", { count: steps.length })}</span>
-        <span className="trace-tag-group">
+        <span className="font-semibold text-foreground conversation-worklog-title">{t("conversation.worklog")}</span>
+        <span className="font-mono text-xs text-faint conversation-worklog-count mono">
+          {t("conversation.worklogCount", { count: steps.length })}
+        </span>
+        <span className={`${TAG_ROW} ml-auto trace-tag-group`}>
           {reasoning ? (
             <InlineTag title={undefined} tone="accent">
               {t("conversation.statReasoning", { count: reasoning })}
@@ -699,7 +768,7 @@ function ConversationWorklog({ steps, open, onToggle, renderStep, t }: Conversat
         </span>
       </button>
       {open ? (
-        <div className="conversation-worklog-body" id={bodyID}>
+        <div className="mt-0.5 mb-2 ml-2.5 border-l border-border-subtle pl-3 conversation-worklog-body" id={bodyID}>
           {steps.map(renderStep)}
         </div>
       ) : null}
@@ -1146,13 +1215,18 @@ export function TraceConversation({
     // the panel: it reserves the width it needs, so it can never cover the text
     // it navigates, and `position: sticky` keeps it on screen while the page
     // scrolls past a long transcript.
-    <div className={railVisible ? "conversation-layout conversation-layout-railed" : "conversation-layout"}>
-      <Card as="section" className="conversation-panel">
-        <div className="conversation-toolbar">
+    <div
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)] items-start gap-3 conversation-layout",
+        railVisible && "min-[721px]:grid-cols-[minmax(0,1fr)_30px] conversation-layout-railed",
+      )}
+    >
+      <Card as="section" className={`${PANEL_UTIL} conversation-panel`}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 conversation-toolbar">
           <Input
             ref={findInputRef}
             type="search"
-            className="conversation-search"
+            className="min-w-[12rem] max-w-[24rem] flex-[1_1_16rem] conversation-search"
             value={query}
             placeholder={t("conversation.search")}
             aria-label={t("conversation.search")}
@@ -1161,8 +1235,11 @@ export function TraceConversation({
             onKeyDown={onFindKeyDown}
           />
           {findQuery ? (
-            <div className="conversation-find-nav">
-              <span className="conversation-find-count mono" aria-live="polite">
+            <div className="flex items-center gap-0.5 conversation-find-nav">
+              <span
+                className="min-w-[5.5ch] text-center font-mono text-xs tabular-nums whitespace-nowrap text-muted-foreground conversation-find-count mono"
+                aria-live="polite"
+              >
                 {matchCount ? t("conversation.findCount", { index: activeMatch + 1, total: matchCount }) : t("conversation.findNone")}
               </span>
               <Button
@@ -1194,12 +1271,22 @@ export function TraceConversation({
               </Button>
             </div>
           ) : null}
-          <label className="wrap-toggle">
-            <input type="checkbox" checked={failuresOnly} onChange={(event) => setFailuresOnly(event.target.checked)} />
+          <label className="inline-flex min-h-8 cursor-pointer items-center justify-center gap-2 rounded-md border border-border bg-secondary px-3 font-sans text-sm font-medium leading-none whitespace-nowrap text-foreground hover:border-border-strong hover:bg-accent wrap-toggle">
+            <input
+              type="checkbox"
+              className="size-4 cursor-pointer accent-brand"
+              checked={failuresOnly}
+              onChange={(event) => setFailuresOnly(event.target.checked)}
+            />
             {t("conversation.failuresOnly")}
           </label>
-          <label className="wrap-toggle">
-            <input type="checkbox" checked={renderMarkdown} onChange={(event) => onRenderMarkdownChange(event.target.checked)} />
+          <label className="inline-flex min-h-8 cursor-pointer items-center justify-center gap-2 rounded-md border border-border bg-secondary px-3 font-sans text-sm font-medium leading-none whitespace-nowrap text-foreground hover:border-border-strong hover:bg-accent wrap-toggle">
+            <input
+              type="checkbox"
+              className="size-4 cursor-pointer accent-brand"
+              checked={renderMarkdown}
+              onChange={(event) => onRenderMarkdownChange(event.target.checked)}
+            />
             {t("traceDetail.renderMarkdown")}
           </label>
           <Button
@@ -1225,7 +1312,7 @@ export function TraceConversation({
               <Button
                 variant="ghost"
                 size="sm"
-                className="conversation-jump"
+                className="inline-flex min-[721px]:hidden conversation-jump"
                 title={t("conversation.jumpTop")}
                 aria-label={t("conversation.jumpTop")}
                 onClick={jumpTop}
@@ -1236,7 +1323,7 @@ export function TraceConversation({
               <Button
                 variant="ghost"
                 size="sm"
-                className="conversation-jump"
+                className="inline-flex min-[721px]:hidden conversation-jump"
                 title={t("conversation.jumpBottom")}
                 aria-label={t("conversation.jumpBottom")}
                 onClick={jumpBottom}
@@ -1246,10 +1333,12 @@ export function TraceConversation({
               </Button>
             </>
           ) : null}
-          <span className="conversation-count mono">{t("conversation.count", { shown: renderedSteps, total: steps.length })}</span>
+          <span className="ml-auto font-mono text-xs whitespace-nowrap text-faint conversation-count mono">
+            {t("conversation.count", { shown: renderedSteps, total: steps.length })}
+          </span>
         </div>
 
-        <div className="conversation-summary">
+        <div className="flex flex-wrap items-center gap-1.5 conversation-summary">
           <InlineTag title={undefined}>{t("conversation.statSteps", { count: stats.steps })}</InlineTag>
           {stats.toolCalls ? (
             <InlineTag title={undefined} tone="gold">
@@ -1277,7 +1366,7 @@ export function TraceConversation({
           // The ordinal each card shows is the step's place in the whole
           // conversation, not in the filtered view: a search must not renumber the
           // trace a reader is looking at.
-          <div className="conversation-list" ref={listRef}>
+          <div className="flex flex-col gap-2 conversation-list" ref={listRef}>
             {failuresOnly
               ? visible.map(renderStep)
               : segments.map((segment) =>
@@ -1300,22 +1389,25 @@ export function TraceConversation({
         )}
       </Card>
       {railVisible ? (
-        <nav className="conversation-rail" aria-label={t("conversation.railLabel")}>
+        <nav
+          className="sticky top-[calc(var(--sticky-chrome-h,0px)_+_1rem)] hidden h-[min(60vh,460px)] flex-col items-center gap-1 self-start rounded-full border border-border-subtle bg-card px-1 py-1 shadow-sm min-[721px]:flex conversation-rail"
+          aria-label={t("conversation.railLabel")}
+        >
           <button
             type="button"
-            className="conversation-rail-arrow"
+            className="grid size-5 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-faint hover:bg-accent hover:text-foreground conversation-rail-arrow"
             onClick={jumpTop}
             title={t("conversation.jumpTop")}
             aria-label={t("conversation.jumpTop")}
           >
             <ChevronUp size={14} aria-hidden="true" />
           </button>
-          <div className="conversation-rail-track">
+          <div className="relative min-h-0 w-3.5 flex-1 conversation-rail-track">
             {railTicks.map((tick) => (
               <button
                 key={tick.key}
                 type="button"
-                className="conversation-rail-tick"
+                className="absolute inset-x-0 -mt-px h-[3px] cursor-pointer rounded-full border-0 bg-border-strong p-0 transition hover:scale-x-150 hover:bg-brand focus-visible:scale-x-150 focus-visible:bg-brand conversation-rail-tick"
                 style={{ top: `${tick.percent}%` }}
                 title={`#${tick.ordinal} · ${tick.preview}`}
                 aria-label={t("conversation.railTickLabel", { index: tick.ordinal, preview: tick.preview })}
@@ -1326,7 +1418,13 @@ export function TraceConversation({
               <button
                 key={`find-${tick.index}`}
                 type="button"
-                className={`conversation-rail-hit${tick.index === activeMatch ? " conversation-rail-hit-active" : ""}`}
+                className={cn(
+                  "absolute right-0 z-[1] -mt-[3px] size-1.5 cursor-pointer rounded-full border-0 p-0 shadow-[0_0_0_2px_var(--color-card)] transition",
+                  tick.index === activeMatch
+                    ? "scale-150 bg-brand conversation-rail-hit-active"
+                    : "bg-warning hover:scale-150 hover:bg-brand",
+                  "conversation-rail-hit",
+                )}
                 style={{ top: `${tick.percent}%` }}
                 title={t("conversation.findTick", { index: tick.index + 1 })}
                 aria-label={t("conversation.findTick", { index: tick.index + 1 })}
@@ -1336,7 +1434,7 @@ export function TraceConversation({
           </div>
           <button
             type="button"
-            className="conversation-rail-arrow"
+            className="grid size-5 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-faint hover:bg-accent hover:text-foreground conversation-rail-arrow"
             onClick={jumpBottom}
             title={t("conversation.jumpBottom")}
             aria-label={t("conversation.jumpBottom")}

@@ -182,7 +182,7 @@ export type LatencyMetricProps = {
 };
 
 export function LatencyMetric({ label, value, icon = "duration", raw = "", title = "" }: LatencyMetricProps) {
-  return <Metric icon={icon} label={label} raw={raw || title} value={value} className="latency-metric" />;
+  return <Metric icon={icon} label={label} raw={raw || title} value={value} className="latency-metric gap-1.5 px-2" />;
 }
 
 export type DetailMetaPillProps = {

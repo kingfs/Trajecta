@@ -1,11 +1,21 @@
+import { InlineTag } from "@/components/patterns/badges";
 import { MultiLineChart, UsageDonut } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
-import { Card } from "@/components/ui/card";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { formatTime } from "@/lib/monitor";
-import { formatBytes, formatCount, formatPercentPoints, formatRate, formatUptime, SystemFact } from "./format";
+import {
+  formatBytes,
+  formatCount,
+  formatPercentPoints,
+  formatRate,
+  formatUptime,
+  SystemFact,
+  SystemFacts,
+  SystemPanel,
+  SystemSubhead,
+} from "./format";
 
 /**
  * Host resources: what the machine is doing.
@@ -84,6 +94,12 @@ type HostPayload = {
   history?: HostHistoryPoint[];
 };
 
+// The network table's three columns. Written once and used by both the header
+// and every row, because a div table only lines up when the two share a
+// template; `min-w` is what makes the container scroll on a phone instead of
+// squeezing the rate columns into two characters.
+const NET_GRID = "grid min-w-[22rem] grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,0.8fr))] items-center gap-3";
+
 export function HostPanel() {
   const { t } = useI18n();
   const host = useJSON<HostPayload>(apiPaths.systemHost, []);
@@ -148,24 +164,20 @@ export function HostPanel() {
   const memoryFree = Math.max(0, memoryAvailable - memoryCached);
 
   return (
-    <Card as="section">
-      <div className="panel-head">
-        <div>
-          <h2>{t("system.hostSection")}</h2>
-        </div>
-        <div className="panel-head-actions">{live?.host?.hostname ? <span className="badge">{live.host.hostname}</span> : null}</div>
-      </div>
-
+    <SystemPanel
+      title={t("system.hostSection")}
+      actions={live?.host?.hostname ? <InlineTag className="badge">{live.host.hostname}</InlineTag> : null}
+    >
       {host.error ? <EmptyState tone="danger" title={t("system.runtimeUnavailable")} detail={host.error} /> : null}
-      {!host.error && !live ? <p className="system-note">{t("system.loading")}</p> : null}
+      {!host.error && !live ? <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.loading")}</p> : null}
       {!host.error && live?.unsupported ? <EmptyState title={t("system.hostUnsupported")} detail={live.reason || ""} /> : null}
 
       {!host.error && live && !live.unsupported ? (
         <>
           {(live.warnings || []).length ? (
-            <div className="system-warnings">
+            <div className="system-warnings my-0 flex flex-col gap-1.5 rounded-lg border border-warning-border bg-warning-soft px-4 py-3 text-sm text-foreground">
               <strong>{t("system.hostSection")}</strong>
-              <ul>
+              <ul className="list-disc pl-4">
                 {(live.warnings || []).map((warning, index) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a warning may repeat word for word
                   <li key={index}>{warning}</li>
@@ -174,10 +186,10 @@ export function HostPanel() {
             </div>
           ) : null}
 
-          <div className="system-subhead">
-            <h3>{t("system.trendTitle")}</h3>
-            <span className="system-note">{t("system.trendNote")}</span>
-          </div>
+          <SystemSubhead
+            title={t("system.trendTitle")}
+            note={<span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.trendNote")}</span>}
+          />
           {history.length > 1 ? (
             <MultiLineChart
               items={trendItems}
@@ -189,20 +201,22 @@ export function HostPanel() {
               labelFormatter={formatTime}
             />
           ) : (
-            <p className="system-note">{t("system.trendWaiting")}</p>
+            <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.trendWaiting")}</p>
           )}
 
           {/* The CPU breakdown and the host facts are one grid: they are all
               single numbers about the same machine, and splitting them cost a
               subheading each for two rows of values. */}
-          <div className="system-subhead">
-            <h3>{t("system.hostFacts")}</h3>
-            <span className="system-note">
-              {t("system.loadAverage")}: {formatNumber3(live.cpu?.load1)} / {formatNumber3(live.cpu?.load5)} /{" "}
-              {formatNumber3(live.cpu?.load15)}
-            </span>
-          </div>
-          <div className="system-kv">
+          <SystemSubhead
+            title={t("system.hostFacts")}
+            note={
+              <span className="system-note text-xs leading-relaxed text-muted-foreground">
+                {t("system.loadAverage")}: {formatNumber3(live.cpu?.load1)} / {formatNumber3(live.cpu?.load5)} /{" "}
+                {formatNumber3(live.cpu?.load15)}
+              </span>
+            }
+          />
+          <SystemFacts>
             <SystemFact label={t("system.cpuUser")} value={formatPercentPoints(live.cpu?.user_percent)} />
             <SystemFact label={t("system.cpuSystem")} value={formatPercentPoints(live.cpu?.system_percent)} />
             <SystemFact label={t("system.cpuIowait")} value={formatPercentPoints(live.cpu?.iowait_percent)} />
@@ -211,17 +225,18 @@ export function HostPanel() {
             <SystemFact label={t("system.hostKernel")} value={live.host?.kernel} />
             <SystemFact label={t("system.hostHostname")} value={live.host?.hostname} />
             <SystemFact label={t("system.hostUptime")} value={formatUptime(live.host?.uptime_seconds)} />
-          </div>
+          </SystemFacts>
 
           {/* Memory and disk answer the same question - how full is this - so
               they are drawn with the same widget on the same row. Each ring's
               own facts below it name its slices: a tooltip is not a legend, and
               without one the three arcs of the memory ring are unlabelled. */}
-          <div className="system-split">
-            <section className="system-gauge system-gauge--memory" aria-label={t("system.memory")}>
-              <div className="system-subhead">
-                <h3>{t("system.memory")}</h3>
-              </div>
+          <div className="system-split mt-0 grid grid-cols-[repeat(auto-fit,minmax(min(20rem,100%),1fr))] items-start gap-4">
+            <section
+              className="system-gauge system-gauge--memory grid min-w-0 gap-2 rounded-lg border border-border-subtle bg-input p-4"
+              aria-label={t("system.memory")}
+            >
+              <SystemSubhead className="mt-0" title={t("system.memory")} />
               {memoryTotal > 0 ? (
                 <UsageDonut
                   height={220}
@@ -237,7 +252,7 @@ export function HostPanel() {
               ) : (
                 <EmptyState title={t("system.memory")} compact />
               )}
-              <div className="system-kv system-kv-tight">
+              <SystemFacts tight>
                 <SystemFact label={t("system.memUsed")} value={formatBytes(memoryUsed)} />
                 <SystemFact label={t("system.memCached")} value={formatBytes(memoryCached)} />
                 <SystemFact label={t("system.memFree")} value={formatBytes(memoryFree)} />
@@ -253,16 +268,17 @@ export function HostPanel() {
                       : "—"
                   }
                 />
-              </div>
+              </SystemFacts>
             </section>
 
-            <section className="system-gauge system-gauge--disk" aria-label={t("system.disk")}>
+            <section
+              className="system-gauge system-gauge--disk grid min-w-0 gap-2 rounded-lg border border-border-subtle bg-input p-4"
+              aria-label={t("system.disk")}
+            >
               {/* Both gauges keep the same subhead structure - a heading and
                   nothing else - because a note in one and not the other makes
                   the two rings sit at different heights on the same row. */}
-              <div className="system-subhead">
-                <h3>{t("system.disk")}</h3>
-              </div>
+              <SystemSubhead className="mt-0" title={t("system.disk")} />
               {diskTotal > 0 ? (
                 <UsageDonut
                   height={220}
@@ -277,18 +293,20 @@ export function HostPanel() {
               ) : (
                 <EmptyState title={t("system.disk")} compact />
               )}
-              <div className="system-kv system-kv-tight">
+              <SystemFacts tight>
                 <SystemFact label={t("system.diskUsed")} value={formatBytes(diskUsed)} />
                 <SystemFact label={t("system.diskAvailable")} value={formatBytes(Math.max(0, diskTotal - diskUsed))} />
                 <SystemFact label={t("system.diskMount")} value={disks.length ? disks.map((item) => item.mount).join("、") : "—"} />
-              </div>
+              </SystemFacts>
             </section>
           </div>
 
-          <div className="system-subhead">
-            <h3>{t("system.network")}</h3>
-            <span className="system-note">{`${t("system.netRx")} ${formatRate(live.network?.rx_bytes_per_sec)} · ${t("system.netTx")} ${formatRate(live.network?.tx_bytes_per_sec)}`}</span>
-          </div>
+          <SystemSubhead
+            title={t("system.network")}
+            note={
+              <span className="system-note text-xs leading-relaxed text-muted-foreground">{`${t("system.netRx")} ${formatRate(live.network?.rx_bytes_per_sec)} · ${t("system.netTx")} ${formatRate(live.network?.tx_bytes_per_sec)}`}</span>
+            }
+          />
           {networkItems.length > 1 ? (
             <MultiLineChart
               items={networkItems}
@@ -300,11 +318,13 @@ export function HostPanel() {
               labelFormatter={formatTime}
             />
           ) : (
-            <p className="system-note">{t("system.trendWaiting")}</p>
+            <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.trendWaiting")}</p>
           )}
           {interfaces.length ? (
-            <div className="trace-table system-table system-table--net">
-              <div className="trace-table-head system-table-head system-table-head--net">
+            <div className="trace-table system-table system-table--net overflow-x-auto rounded-xl border border-border-subtle bg-card">
+              <div
+                className={`trace-table-head system-table-head system-table-head--net ${NET_GRID} border-b border-border-subtle bg-secondary px-4 py-2.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase`}
+              >
                 <span>{t("system.netIface")}</span>
                 <span>{t("system.netRxRate")}</span>
                 <span>{t("system.netTxRate")}</span>
@@ -314,25 +334,29 @@ export function HostPanel() {
                 // columns: they are totals since boot, so they only grow and said
                 // nothing the rates beside them did not already answer.
                 <div
-                  className="trace-row system-row system-table-row--net"
+                  className={`trace-row system-row system-table-row--net ${NET_GRID} border-t-0 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-accent/40`}
                   key={item.name}
                   title={`${t("system.netRx")} ${formatBytes(item.rx_bytes)} · ${t("system.netTx")} ${formatBytes(item.tx_bytes)}`}
                 >
-                  <span className="mono">
+                  <span className="mono font-mono text-sm">
                     {item.name}
-                    {item.loopback ? <span className="system-tag">{t("system.netLoopback")}</span> : null}
+                    {item.loopback ? (
+                      <span className="system-tag ml-1.5 rounded-pill border border-border-subtle px-1.5 py-px text-[11px] text-faint">
+                        {t("system.netLoopback")}
+                      </span>
+                    ) : null}
                   </span>
-                  <span className="mono">{formatRate(item.rx_bytes_per_sec)}</span>
-                  <span className="mono">{formatRate(item.tx_bytes_per_sec)}</span>
+                  <span className="mono font-mono text-sm">{formatRate(item.rx_bytes_per_sec)}</span>
+                  <span className="mono font-mono text-sm">{formatRate(item.tx_bytes_per_sec)}</span>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="system-note">{t("system.none")}</p>
+            <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.none")}</p>
           )}
         </>
       ) : null}
-    </Card>
+    </SystemPanel>
   );
 }
 

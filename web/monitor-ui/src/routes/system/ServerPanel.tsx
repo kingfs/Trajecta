@@ -1,11 +1,20 @@
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
-import { Card } from "@/components/ui/card";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/monitor";
-import { formatBytes, formatCount, formatMs, formatPercentPoints, formatUptime, SystemFact } from "./format";
+import {
+  formatBytes,
+  formatCount,
+  formatMs,
+  formatPercentPoints,
+  formatUptime,
+  SystemFact,
+  SystemFacts,
+  SystemPanel,
+  SystemSubhead,
+} from "./format";
 
 /**
  * The server: what this process is doing, as opposed to what the machine is
@@ -81,62 +90,50 @@ export function ServerPanel() {
 
   return (
     <>
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("system.process")}</h2>
-          </div>
-        </div>
-
+      <SystemPanel title={t("system.process")}>
         {host.error ? <EmptyState tone="danger" title={t("system.runtimeUnavailable")} detail={host.error} /> : null}
-        {!host.error && !live ? <p className="system-note">{t("system.loading")}</p> : null}
+        {!host.error && !live ? <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.loading")}</p> : null}
         {!host.error && live?.unsupported ? <EmptyState title={t("system.hostUnsupported")} detail={live.reason || ""} /> : null}
 
         {!host.error && live && !live.unsupported ? (
-          <div className="system-kv">
+          <SystemFacts>
             <SystemFact label={t("system.procPid")} value={formatCount(live.process?.pid)} />
             <SystemFact label={t("system.procRss")} value={formatBytes(live.process?.rss_bytes)} />
             <SystemFact label={t("system.procCpu")} value={formatPercentPoints(live.process?.cpu_percent)} />
             <SystemFact label={t("system.procStarted")} value={live.process?.started_at ? formatDateTime(live.process.started_at) : "—"} />
-          </div>
+          </SystemFacts>
         ) : null}
-      </Card>
+      </SystemPanel>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("system.goProcess")}</h2>
-          </div>
-        </div>
-
+      <SystemPanel title={t("system.goProcess")}>
         {runtime.error ? <EmptyState tone="danger" title={t("system.runtimeUnavailable")} detail={runtime.error} /> : null}
-        {!runtime.error && !facts ? <p className="system-note">{t("system.loading")}</p> : null}
+        {!runtime.error && !facts ? (
+          <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.loading")}</p>
+        ) : null}
 
         {!runtime.error && facts ? (
           <>
-            <div className="hero-grid hero-grid-compact">
-              <StatCard label={t("system.goroutines")} value={formatCount(facts.goroutines)} />
-              <StatCard
+            <StatStrip columns={4}>
+              <Stat label={t("system.goroutines")} value={formatCount(facts.goroutines)} />
+              <Stat
                 label={t("system.uptime")}
                 value={formatUptime(facts.uptime_seconds)}
                 detail={`${formatCount(Math.round(facts.uptime_seconds))}s`}
               />
-              <StatCard
+              <Stat
                 label={t("system.heapInUse")}
                 value={formatBytes(facts.heap?.in_use_bytes)}
                 detail={formatBytes(facts.heap?.total_sys_bytes)}
               />
-              <StatCard
+              <Stat
                 label={t("system.gcCycles")}
                 value={formatCount(facts.gc?.cycles)}
-                accent={Number(facts.gc?.pause_total_ms || 0) > 1000 ? "accent-gold" : ""}
+                tone={Number(facts.gc?.pause_total_ms || 0) > 1000 ? "warning" : "default"}
               />
-            </div>
+            </StatStrip>
 
-            <div className="system-subhead">
-              <h3>{t("system.runtime")}</h3>
-            </div>
-            <div className="system-kv">
+            <SystemSubhead title={t("system.runtime")} />
+            <SystemFacts>
               <SystemFact label={t("system.goVersion")} value={facts.go_version} />
               <SystemFact label={t("system.platform")} value={`${facts.goos}/${facts.goarch}`} />
               <SystemFact label={t("system.numCPU")} value={facts.num_cpu} />
@@ -145,12 +142,10 @@ export function ServerPanel() {
               <SystemFact label={t("system.heapObjects")} value={formatCount(facts.heap?.objects)} />
               <SystemFact label={t("system.totalSys")} value={formatBytes(facts.heap?.total_sys_bytes)} />
               <SystemFact label={t("system.stackBytes")} value={formatBytes(facts.heap?.stack_bytes)} />
-            </div>
+            </SystemFacts>
 
-            <div className="system-subhead">
-              <h3>{t("system.gcPauses")}</h3>
-            </div>
-            <div className="system-kv">
+            <SystemSubhead title={t("system.gcPauses")} />
+            <SystemFacts>
               <SystemFact label={t("system.gcPauseTotal")} value={formatMs(facts.gc?.pause_total_ms)} />
               <SystemFact label={t("system.gcLast")} value={facts.gc?.last_gc ? formatDateTime(facts.gc.last_gc) : t("system.noGCYet")} />
               <SystemFact
@@ -168,12 +163,10 @@ export function ServerPanel() {
                     : t("system.none")
                 }
               />
-            </div>
+            </SystemFacts>
 
-            <div className="system-subhead">
-              <h3>{t("system.pool")}</h3>
-            </div>
-            <div className="system-kv">
+            <SystemSubhead title={t("system.pool")} />
+            <SystemFacts>
               <SystemFact label={t("system.poolDriver")} value={pool?.driver || "—"} />
               <SystemFact label={t("system.poolMaxOpen")} value={formatCount(pool?.max_open)} />
               <SystemFact label={t("system.poolOpen")} value={formatCount(pool?.open)} />
@@ -193,10 +186,10 @@ export function ServerPanel() {
               <SystemFact label={t("system.poolWaitTime")} value={formatMs(pool?.wait_duration_ms)} />
               <SystemFact label={t("system.poolMaxIdleClosed")} value={formatCount(pool?.max_idle_closed)} />
               <SystemFact label={t("system.poolMaxLifetimeClosed")} value={formatCount(pool?.max_lifetime_closed)} />
-            </div>
+            </SystemFacts>
           </>
         ) : null}
-      </Card>
+      </SystemPanel>
     </>
   );
 }

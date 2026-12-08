@@ -62,20 +62,24 @@ function typeTone(label: string): InlineTagTone {
 export function ToolSchemaForm({ schema, t }: ToolSchemaFormProps) {
   const rows: SchemaPropertyRow[] = schemaPropertyRows(schema);
   if (!schema || (!rows.length && schemaItems(schema) === null)) {
-    return <p className="tool-schema-empty">{t("traceDetail.schemaEmpty")}</p>;
+    return <p className="tool-schema-empty m-0 font-sans text-sm text-faint">{t("traceDetail.schemaEmpty")}</p>;
   }
   // The object's own keywords belong to the form, not to a parameter: a closed
   // object and an element type describe what the caller may send as a whole.
   const annotations = schemaAnnotations(schema);
   return (
-    <div className="tool-schema">
+    <div className="tool-schema grid gap-3">
       {rows.map((row) => (
         <SchemaRow key={row.name} name={row.name} schema={row.schema} required={row.required} t={t} />
       ))}
       {/* An array at the top of a schema - a tool that takes one list - has no
           property to hang its element on. */}
       {!rows.length ? <SchemaRow name={t("traceDetail.schemaItems")} schema={schemaItems(schema) || {}} required={false} t={t} /> : null}
-      {annotations.additionalProperties === false ? <p className="tool-schema-constraint">{t("traceDetail.schemaClosed")}</p> : null}
+      {annotations.additionalProperties === false ? (
+        <p className="tool-schema-constraint m-0 flex flex-wrap items-center gap-1.5 font-sans text-xs text-faint">
+          {t("traceDetail.schemaClosed")}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -106,10 +110,10 @@ function SchemaRow({ name, schema, required, t }: SchemaRowProps) {
   }
 
   return (
-    <div className="tool-schema-row">
-      <div className="tool-schema-head">
-        <span className="tool-schema-name mono">{name}</span>
-        <span className="trace-tag-group">
+    <div className="tool-schema-row grid gap-1">
+      <div className="tool-schema-head flex flex-wrap items-center justify-between gap-3">
+        <span className="tool-schema-name mono font-mono text-sm text-foreground">{name}</span>
+        <span className="trace-tag-group flex flex-wrap items-center gap-1.5">
           {title ? <InlineTag>{title}</InlineTag> : null}
           <InlineTag tone={typeTone(type)}>{type}</InlineTag>
           <InlineTag tone={required ? "danger" : "default"}>
@@ -117,11 +121,13 @@ function SchemaRow({ name, schema, required, t }: SchemaRowProps) {
           </InlineTag>
         </span>
       </div>
-      {description ? <p className="tool-schema-description">{description}</p> : null}
+      {description ? (
+        <p className="tool-schema-description m-0 font-sans text-xs leading-relaxed text-muted-foreground">{description}</p>
+      ) : null}
       {values.length ? (
-        <p className="tool-schema-constraint">
+        <p className="tool-schema-constraint m-0 flex flex-wrap items-center gap-1.5 font-sans text-xs text-faint">
           {t("traceDetail.schemaValues")}
-          <span className="trace-tag-group">
+          <span className="trace-tag-group flex flex-wrap items-center gap-1.5">
             {values.slice(0, 24).map((value, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: an enum can repeat a value, so the position is what keeps the keys unique
               <InlineTag key={`${formatScalar(value)}-${index}`}>{formatScalar(value)}</InlineTag>
@@ -129,17 +135,23 @@ function SchemaRow({ name, schema, required, t }: SchemaRowProps) {
           </span>
         </p>
       ) : null}
-      {constraints.length ? <p className="tool-schema-constraint">{constraints.join(" · ")}</p> : null}
+      {constraints.length ? (
+        <p className="tool-schema-constraint m-0 flex flex-wrap items-center gap-1.5 font-sans text-xs text-faint">
+          {constraints.join(" · ")}
+        </p>
+      ) : null}
       {/* An object parameter is a form of its own, indented under the row that
           declares it; the same goes for the object inside an array. */}
       {nested.length || itemRows.length ? (
-        <div className="tool-schema-nested">
+        <div className="tool-schema-nested ml-1.5 grid gap-3 border-l border-border-subtle pl-3.5">
           {nested.map((row) => (
             <SchemaRow key={row.name} name={row.name} schema={row.schema} required={row.required} t={t} />
           ))}
           {itemRows.length ? (
             <>
-              <p className="tool-schema-constraint">{t("traceDetail.schemaItems")}</p>
+              <p className="tool-schema-constraint m-0 flex flex-wrap items-center gap-1.5 font-sans text-xs text-faint">
+                {t("traceDetail.schemaItems")}
+              </p>
               {itemRows.map((row) => (
                 <SchemaRow key={row.name} name={row.name} schema={row.schema} required={row.required} t={t} />
               ))}
@@ -148,11 +160,17 @@ function SchemaRow({ name, schema, required, t }: SchemaRowProps) {
         </div>
       ) : null}
       {!nested.length && items && !itemRows.length ? (
-        <p className="tool-schema-constraint">{t("traceDetail.schemaItemsOf", { type: schemaTypeLabel(items) })}</p>
+        <p className="tool-schema-constraint m-0 flex flex-wrap items-center gap-1.5 font-sans text-xs text-faint">
+          {t("traceDetail.schemaItemsOf", { type: schemaTypeLabel(items) })}
+        </p>
       ) : null}
       {/* `additionalProperties: false` is a real constraint on the caller and a
           form that omitted it would be lying by omission. */}
-      {annotations.additionalProperties === false ? <p className="tool-schema-constraint">{t("traceDetail.schemaClosed")}</p> : null}
+      {annotations.additionalProperties === false ? (
+        <p className="tool-schema-constraint m-0 flex flex-wrap items-center gap-1.5 font-sans text-xs text-faint">
+          {t("traceDetail.schemaClosed")}
+        </p>
+      ) : null}
     </div>
   );
 }

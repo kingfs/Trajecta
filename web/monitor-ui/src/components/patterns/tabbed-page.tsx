@@ -111,7 +111,7 @@ export function TabbedPage({ title, tabs, defaultTab, label }: TabbedPageProps) 
   }
 
   return (
-    <div className="shell shell-list">
+    <div className="shell shell-list mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 pt-2 pb-12">
       <PageHeader title={title} actions={active.actions} />
       {/* Radix owns the tab semantics end to end now, so the trigger and the
           panel it controls are generated from one value and the aria-controls

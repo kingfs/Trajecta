@@ -21,7 +21,11 @@ import { RatesAlertsPanel, RouteInspectorPanel, RoutingSettingsPanel } from "@/r
 export function ChannelRoutingPanels() {
   const { t } = useI18n();
   return (
-    <div className="grid gap-4">
+    /*
+     * `min-w-0` keeps a wide dry-run table inside its disclosure from widening
+     * the channel page; the disclosure body owns its own scroll container.
+     */
+    <div className="grid min-w-0 gap-4">
       <CollapsibleCard title={t("routing.settings")} subtitle={t("routing.systemPolicy")} defaultOpen={false}>
         <RoutingSettingsPanel />
       </CollapsibleCard>

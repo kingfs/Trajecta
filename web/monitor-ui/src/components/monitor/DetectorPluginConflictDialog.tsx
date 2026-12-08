@@ -32,16 +32,18 @@ export function DetectorPluginConflictDialog({ conflict, busy = false, onCancel,
   if (!conflict) return null;
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onCancel?.())}>
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent className="w-[min(560px,calc(100vw_-_32px))] max-h-[86vh] overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-lg)]">
+        <DialogHeader className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="eyebrow">{t("plugins.disableCheck")}</p>
+            <p className="eyebrow m-0 mb-1 text-[11px] font-semibold tracking-[0.08em] uppercase text-faint">{t("plugins.disableCheck")}</p>
             <DialogTitle>{t("plugins.disableConfirmTitle", { name: localizedName(conflict.plugin, language) })}</DialogTitle>
           </div>
         </DialogHeader>
-        <p className="trace-subline">{t("plugins.detectionDisableWarning")}</p>
-        <p className="trace-subline">{t("plugins.detectionMappingCount", { count: conflict.mappingCount })}</p>
-        <DialogFooter>
+        <p className="trace-subline m-0 mt-2 text-xs leading-relaxed text-muted-foreground">{t("plugins.detectionDisableWarning")}</p>
+        <p className="trace-subline m-0 mt-2 text-xs leading-relaxed text-muted-foreground">
+          {t("plugins.detectionMappingCount", { count: conflict.mappingCount })}
+        </p>
+        <DialogFooter className="mt-4 flex flex-wrap justify-end gap-2">
           <Button variant="ghost" type="button" onClick={onCancel}>
             {t("common.cancel")}
           </Button>

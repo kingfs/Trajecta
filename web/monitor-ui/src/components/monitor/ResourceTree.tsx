@@ -94,6 +94,37 @@ const CATEGORY_LABELS: Record<string, string> = {
  * (`TraceResource`, `Resource`) to the tree gets the same rows back from
  * `leafHref` and `onLocate`, instead of a widened catalogue row.
  */
+
+/*
+ * The rows, written against the primitives instead of the legacy sheet. A name
+ * can wrap anywhere - a path has no spaces to break on - so the row never
+ * widens the column, and the locate action is a sibling of the row button,
+ * revealed by the row's hover or focus rather than shown on every leaf.
+ */
+const TREE = "resource-tree grid gap-5";
+const TOOLBAR = "resource-tree-toolbar flex flex-wrap items-start justify-between gap-3";
+const LEGEND = "resource-tree-legend m-0 max-w-[90ch] font-sans text-xs leading-relaxed text-muted-foreground";
+const TOOLBAR_ACTIONS = "resource-tree-toolbar-actions flex gap-1";
+const SECTION = "resource-tree-section grid gap-1.5";
+const SECTION_HEAD = "resource-tree-section-head flex flex-wrap items-center gap-2.5";
+const SECTION_TITLE = "m-0 font-sans text-sm font-semibold text-foreground";
+const LIST = "resource-tree-list m-0 grid list-none gap-px p-0";
+const NESTED_LIST =
+  "resource-tree-list m-0 ml-4.5 grid list-none gap-px border-l border-border-subtle p-0 pl-2 max-[720px]:ml-2.5 max-[720px]:pl-1.5";
+const ROW = "resource-tree-row group flex min-w-0 items-center rounded-sm pr-1 hover:bg-secondary";
+const ROW_BUTTON =
+  "resource-tree-row-button flex min-w-0 items-center gap-1.5 rounded-sm border-0 bg-transparent px-1.5 py-1 text-left font-sans text-sm text-inherit";
+const SPACER = "resource-tree-spacer w-3.5 flex-none";
+const ROW_SPACER = "resource-tree-row-spacer min-w-2 flex-1";
+const NAME = "resource-tree-name min-w-0 break-words text-sm";
+const COUNT =
+  "resource-tree-count ml-auto min-w-[3ch] flex-none rounded-pill bg-secondary px-1.5 text-center font-mono text-[11px] leading-6 text-muted-foreground";
+const OPEN_LABEL =
+  "resource-tree-open flex-none font-sans text-[11px] whitespace-nowrap text-brand opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-[720px]:hidden";
+const LOCATE =
+  "resource-tree-locate inline-flex size-6 flex-none cursor-pointer items-center justify-center rounded-sm border border-transparent bg-transparent text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 hover:border-border hover:bg-secondary hover:text-brand focus-visible:opacity-100 disabled:cursor-progress disabled:opacity-100 max-[720px]:opacity-100";
+const LOCATE_BUSY = "resource-tree-locate-busy [&_svg]:animate-spin";
+
 export function ResourceTree<T extends ResourceTreeItem = ResourceTreeItem>({
   items = [],
   countKey = "access_count",
@@ -162,10 +193,10 @@ export function ResourceTree<T extends ResourceTreeItem = ResourceTreeItem>({
   }
 
   return (
-    <div className="resource-tree">
-      <div className="resource-tree-toolbar">
-        <p className="resource-tree-legend">{t("resources.treeLegend", { metric })}</p>
-        <div className="resource-tree-toolbar-actions">
+    <div className={TREE}>
+      <div className={TOOLBAR}>
+        <p className={LEGEND}>{t("resources.treeLegend", { metric })}</p>
+        <div className={TOOLBAR_ACTIONS}>
           <Button variant="ghost" type="button" onClick={() => setAll(true)}>
             {t("resources.expandAll")}
           </Button>
@@ -175,14 +206,14 @@ export function ResourceTree<T extends ResourceTreeItem = ResourceTreeItem>({
         </div>
       </div>
       {sections.map((section) => (
-        <section className="resource-tree-section" key={section.key}>
-          <div className="resource-tree-section-head">
-            <h3>{section.title}</h3>
+        <section className={SECTION} key={section.key}>
+          <div className={SECTION_HEAD}>
+            <h3 className={SECTION_TITLE}>{section.title}</h3>
             <InlineTag tone={section.key === "urls" ? "accent" : "green"} title={undefined}>
               {t("resources.count", { count: section.total })}
             </InlineTag>
           </div>
-          <ul className="resource-tree-list">
+          <ul className={LIST}>
             {section.roots.map((root) => (
               <ResourceNode
                 key={root.id}
@@ -252,35 +283,35 @@ function ResourceNode<T extends ResourceTreeItem>({
           <ChevronRight size={14} aria-hidden="true" />
         )
       ) : (
-        <span className="resource-tree-spacer" aria-hidden="true" />
+        <span className={SPACER} aria-hidden="true" />
       )}
       {nodeIcon(node, open)}
-      <span className={`resource-tree-name ${node.kind === "category" ? "" : "mono"}`.trim()}>{label}</span>
+      <span className={`${NAME} ${node.kind === "category" ? "font-sans font-semibold" : "mono font-mono"}`.trim()}>{label}</span>
     </>
   );
 
   const rowButton = hasChildren ? (
-    <button type="button" className="resource-tree-row-button" aria-expanded={open} onClick={() => onToggle(node)} title={title}>
+    <button type="button" className={`${ROW_BUTTON} cursor-pointer`} aria-expanded={open} onClick={() => onToggle(node)} title={title}>
       {rowMain}
     </button>
   ) : href ? (
-    <Link className="resource-tree-row-button" to={href} title={title}>
+    <Link className={`${ROW_BUTTON} cursor-pointer`} to={href} title={title}>
       {rowMain}
     </Link>
   ) : (
-    <span className="resource-tree-row-button" title={title}>
+    <span className={ROW_BUTTON} title={title}>
       {rowMain}
     </span>
   );
 
   return (
-    <li className={`resource-tree-node resource-tree-${node.kind}`}>
-      <div className="resource-tree-row">
+    <li className={`resource-tree-node resource-tree-${node.kind} min-w-0`}>
+      <div className={ROW}>
         {rowButton}
         {canLocate ? (
           <button
             type="button"
-            className={`resource-tree-locate${locating ? " resource-tree-locate-busy" : ""}`.trim()}
+            className={`${LOCATE}${locating ? ` ${LOCATE_BUSY}` : ""}`}
             title={locateLabel}
             aria-label={locateLabel}
             aria-busy={locating ? "true" : "false"}
@@ -294,14 +325,14 @@ function ResourceNode<T extends ResourceTreeItem>({
             <Crosshair size={13} aria-hidden="true" />
           </button>
         ) : null}
-        <span className="resource-tree-row-spacer" aria-hidden="true" />
-        {item && !hasChildren && href ? <span className="resource-tree-open">{t("resources.openLatestTrace")}</span> : null}
-        <span className="resource-tree-count" title={t("resources.treeCountHint", { metric })}>
+        <span className={ROW_SPACER} aria-hidden="true" />
+        {item && !hasChildren && href ? <span className={OPEN_LABEL}>{t("resources.openLatestTrace")}</span> : null}
+        <span className={COUNT} title={t("resources.treeCountHint", { metric })}>
           {node.count}
         </span>
       </div>
       {open ? (
-        <ul className="resource-tree-list">
+        <ul className={NESTED_LIST}>
           {node.children.map((child) => (
             <ResourceNode
               key={child.id}

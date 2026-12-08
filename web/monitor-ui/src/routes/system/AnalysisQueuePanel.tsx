@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { InlineTag } from "@/components/patterns/badges";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { apiPaths, patchJSON, postJSON, requestJSON } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime, formatRawNumber } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
+import { SystemPanel } from "./format";
 
 /**
  * The parse queue: two lanes, one policy.
@@ -72,6 +73,17 @@ type QueueForm = {
   analysis_interval_ms: number | string;
 };
 
+// The policy form is two columns from the small breakpoint up; a section
+// heading and the save row span the full width. The legacy `provider-form`
+// tokens stay for the smoke suite, and the utilities beside them are what draws
+// the fields once the legacy sheet is gone.
+const FORM = "provider-form provider-form-modal grid grid-cols-1 gap-3.5 sm:grid-cols-2";
+const FIELD = "grid gap-2 font-sans text-xs leading-[1.4] text-muted-foreground";
+const CHECK = "provider-form-check provider-form-wide col-span-full flex min-h-[42px] items-center gap-2 text-xs text-muted-foreground";
+const ACTIONS = "provider-form-actions provider-form-wide col-span-full flex flex-wrap items-center gap-2.5";
+const SECTION = "provider-form-wide col-span-full text-sm font-semibold text-foreground";
+const SELECT = "input h-8 w-full rounded-md border border-border bg-secondary px-3 text-sm text-foreground";
+
 export function AnalysisQueuePanel() {
   const { t } = useI18n();
   const confirm = useConfirm();
@@ -127,15 +139,15 @@ export function AnalysisQueuePanel() {
 
   if (loadError) {
     return (
-      <Card as="section">
+      <Card as="section" className="rounded-xl shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
         <EmptyState title={t("system.queueUnavailable")} detail={loadError} tone="danger" compact />
       </Card>
     );
   }
   if (loading || !form || !view) {
     return (
-      <Card as="section">
-        <p className="system-note">{t("system.loading")}</p>
+      <Card as="section" className="rounded-xl shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+        <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.loading")}</p>
       </Card>
     );
   }
@@ -146,13 +158,11 @@ export function AnalysisQueuePanel() {
   const cursorAt = backfill.project_through || backfill.completed_at;
 
   return (
-    <Card as="section">
-      <div className="panel-head">
-        <div>
-          <h2>{t("system.queueTitle")}</h2>
-          <p className="system-note">{t("system.queueIntro")}</p>
-        </div>
-        <div className="trace-tag-group">
+    <SystemPanel
+      title={t("system.queueTitle")}
+      description={t("system.queueIntro")}
+      actions={
+        <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
           {view.runtime_attached ? (
             <InlineTag tone="green">{t("system.queueAttached")}</InlineTag>
           ) : (
@@ -160,37 +170,37 @@ export function AnalysisQueuePanel() {
           )}
           {completed ? <InlineTag tone="accent">{t("system.queueBackfillComplete")}</InlineTag> : null}
         </div>
-      </div>
-
-      <div className="hero-grid hero-grid-compact">
-        <StatCard
+      }
+    >
+      <StatStrip columns={5}>
+        <Stat
           label={t("system.queueFreshQueued")}
           value={formatRawNumber(depth.fresh_queued || 0)}
           detail={t("system.queueRunningDetail", { count: formatRawNumber(depth.fresh_running || 0) })}
         />
-        <StatCard
+        <Stat
           label={t("system.queueBackfillQueued")}
           value={formatRawNumber(depth.backfill_queued || 0)}
           detail={t("system.queueRunningDetail", { count: formatRawNumber(depth.backfill_running || 0) })}
         />
-        <StatCard label={t("system.queueRunning")} value={formatRawNumber(depth.running || 0)} />
-        <StatCard
+        <Stat label={t("system.queueRunning")} value={formatRawNumber(depth.running || 0)} />
+        <Stat
           label={t("system.queueFailed")}
           value={formatRawNumber(depth.failed || 0)}
-          accent={(depth.failed || 0) > 0 ? "accent-red" : ""}
+          tone={(depth.failed || 0) > 0 ? "danger" : "default"}
         />
-        <StatCard label={t("system.queueAttributed")} value={formatRawNumber(depth.attributed || 0)} />
-      </div>
+        <Stat label={t("system.queueAttributed")} value={formatRawNumber(depth.attributed || 0)} />
+      </StatStrip>
 
       <form
-        className="provider-form provider-form-modal"
+        className={FORM}
         onSubmit={(event) => {
           event.preventDefault();
           save.mutate();
         }}
       >
-        <h3 className="provider-form-wide">{t("system.queueFreshSection")}</h3>
-        <label htmlFor="queue-parse-batch">
+        <h3 className={SECTION}>{t("system.queueFreshSection")}</h3>
+        <label className={FIELD} htmlFor="queue-parse-batch">
           {t("system.queueBatchSize")}
           <Input
             id="queue-parse-batch"
@@ -201,9 +211,9 @@ export function AnalysisQueuePanel() {
             onChange={(event) => update("parse_batch_size", event.target.value)}
             disabled={save.isPending}
           />
-          <span className="system-note">{t("system.queueBatchSizeHint")}</span>
+          <span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.queueBatchSizeHint")}</span>
         </label>
-        <label htmlFor="queue-parse-interval">
+        <label className={FIELD} htmlFor="queue-parse-interval">
           {t("system.queueInterval")}
           <Input
             id="queue-parse-interval"
@@ -214,9 +224,9 @@ export function AnalysisQueuePanel() {
             onChange={(event) => update("parse_interval_ms", event.target.value)}
             disabled={save.isPending}
           />
-          <span className="system-note">{t("system.queueIntervalHint")}</span>
+          <span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.queueIntervalHint")}</span>
         </label>
-        <label htmlFor="queue-parse-max-attempts">
+        <label className={FIELD} htmlFor="queue-parse-max-attempts">
           {t("system.queueMaxAttempts")}
           <Input
             id="queue-parse-max-attempts"
@@ -227,11 +237,11 @@ export function AnalysisQueuePanel() {
             onChange={(event) => update("parse_max_attempts", event.target.value)}
             disabled={save.isPending}
           />
-          <span className="system-note">{t("system.queueMaxAttemptsHint")}</span>
+          <span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.queueMaxAttemptsHint")}</span>
         </label>
 
-        <h3 className="provider-form-wide">{t("system.queueBackfillSection")}</h3>
-        <label className="provider-form-check provider-form-wide" htmlFor="queue-backfill-enabled">
+        <h3 className={SECTION}>{t("system.queueBackfillSection")}</h3>
+        <label className={CHECK} htmlFor="queue-backfill-enabled">
           <Switch
             id="queue-backfill-enabled"
             checked={form.backfill_enabled}
@@ -241,7 +251,7 @@ export function AnalysisQueuePanel() {
           />
           <span>{t("system.queueBackfillEnabled")}</span>
         </label>
-        <label htmlFor="queue-backfill-batch">
+        <label className={FIELD} htmlFor="queue-backfill-batch">
           {t("system.queueBackfillBatchSize")}
           <Input
             id="queue-backfill-batch"
@@ -253,7 +263,7 @@ export function AnalysisQueuePanel() {
             disabled={save.isPending}
           />
         </label>
-        <label htmlFor="queue-backfill-interval">
+        <label className={FIELD} htmlFor="queue-backfill-interval">
           {t("system.queueBackfillInterval")}
           <Input
             id="queue-backfill-interval"
@@ -265,7 +275,7 @@ export function AnalysisQueuePanel() {
             disabled={save.isPending}
           />
         </label>
-        <label htmlFor="queue-backfill-chunk">
+        <label className={FIELD} htmlFor="queue-backfill-chunk">
           {t("system.queueBackfillChunk")}
           <Input
             id="queue-backfill-chunk"
@@ -276,9 +286,9 @@ export function AnalysisQueuePanel() {
             onChange={(event) => update("backfill_chunk_size", event.target.value)}
             disabled={save.isPending}
           />
-          <span className="system-note">{t("system.queueBackfillChunkHint")}</span>
+          <span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.queueBackfillChunkHint")}</span>
         </label>
-        <label htmlFor="queue-backfill-watermark">
+        <label className={FIELD} htmlFor="queue-backfill-watermark">
           {t("system.queueBackfillWatermark")}
           <Input
             id="queue-backfill-watermark"
@@ -289,14 +299,14 @@ export function AnalysisQueuePanel() {
             onChange={(event) => update("backfill_low_watermark", event.target.value)}
             disabled={save.isPending}
           />
-          <span className="system-note">{t("system.queueBackfillWatermarkHint")}</span>
+          <span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.queueBackfillWatermarkHint")}</span>
         </label>
 
-        <label htmlFor="queue-backfill-scope">
+        <label className={FIELD} htmlFor="queue-backfill-scope">
           {t("system.queueBackfillScope")}
           <select
             id="queue-backfill-scope"
-            className="input"
+            className={SELECT}
             value={form.backfill_scope}
             onChange={(event) => update("backfill_scope", event.target.value as QueueForm["backfill_scope"])}
             disabled={save.isPending}
@@ -304,11 +314,11 @@ export function AnalysisQueuePanel() {
             <option value="declarers">{t("system.queueScopeDeclarers")}</option>
             <option value="all">{t("system.queueScopeAll")}</option>
           </select>
-          <span className="system-note">{t("system.queueBackfillScopeHint")}</span>
+          <span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.queueBackfillScopeHint")}</span>
         </label>
 
-        <h3 className="provider-form-wide">{t("system.queueAnalysisSection")}</h3>
-        <label htmlFor="queue-analysis-batch">
+        <h3 className={SECTION}>{t("system.queueAnalysisSection")}</h3>
+        <label className={FIELD} htmlFor="queue-analysis-batch">
           {t("system.queueAnalysisBatchSize")}
           <Input
             id="queue-analysis-batch"
@@ -320,7 +330,7 @@ export function AnalysisQueuePanel() {
             disabled={save.isPending}
           />
         </label>
-        <label htmlFor="queue-analysis-interval">
+        <label className={FIELD} htmlFor="queue-analysis-interval">
           {t("system.queueAnalysisInterval")}
           <Input
             id="queue-analysis-interval"
@@ -333,7 +343,7 @@ export function AnalysisQueuePanel() {
           />
         </label>
 
-        <div className="provider-form-actions provider-form-wide">
+        <div className={ACTIONS}>
           <Button variant="primary" type="submit" disabled={save.isPending}>
             {t("common.save")}
           </Button>
@@ -351,13 +361,13 @@ export function AnalysisQueuePanel() {
         </div>
       </form>
 
-      <p className="system-note">
+      <p className="system-note text-xs leading-relaxed text-muted-foreground">
         {cursorAt
           ? t(completed ? "system.queueCursorComplete" : "system.queueCursor", { time: formatDateTime(cursorAt) })
           : t("system.queueCursorIdle")}
       </p>
-      <p className="system-note">{t("system.queueScope")}</p>
-    </Card>
+      <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.queueScope")}</p>
+    </SystemPanel>
   );
 }
 

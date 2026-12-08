@@ -7,8 +7,8 @@ import { RequestList } from "@/components/monitor/RequestList";
 import { SessionStepsPanel } from "@/components/monitor/SessionStepsPanel";
 import { SessionTrajectory } from "@/components/monitor/SessionTrajectory";
 import { DetailMetaPill, InlineTag, TokenBadge } from "@/components/patterns/badges";
-import { StatCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
@@ -151,12 +151,14 @@ export function SessionDetailPage() {
   });
 
   return (
-    <div className="shell shell-detail">
-      <header className="topbar detail-topbar">
-        <div className="detail-title-block">
-          <div className="detail-heading-row">
-            <h1>{summary?.last_model || t("sessionDetail.sessionFallback")}</h1>
-            <div className="trace-tag-group detail-tag-group">
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 pb-12 pt-2 shell shell-detail">
+      <header className="sticky top-[var(--sticky-top,0px)] z-20 -mx-6 mb-0 flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle bg-background px-6 py-4 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] topbar detail-topbar">
+        <div className="flex min-w-0 flex-col gap-3.5 detail-title-block">
+          <div className="flex flex-wrap items-end gap-4 detail-heading-row">
+            <h1 className="m-0 min-w-0 text-xl font-semibold leading-tight tracking-[-0.02em] break-words text-foreground">
+              {summary?.last_model || t("sessionDetail.sessionFallback")}
+            </h1>
+            <div className="flex flex-wrap items-center gap-1.5 pb-2 trace-tag-group detail-tag-group">
               <InlineTag tone="accent">{summary?.session_source || "session"}</InlineTag>
               {(summary?.providers || []).map((provider) => (
                 <InlineTag key={provider}>{formatProviderTag(provider)}</InlineTag>
@@ -168,7 +170,7 @@ export function SessionDetailPage() {
               ) : null}
             </div>
           </div>
-          <div className="detail-meta-strip">
+          <div className="flex flex-wrap items-center gap-2 detail-meta-strip">
             <DetailMetaPill label={t("sessionDetail.metaSession")} value={summary?.session_id || sessionID} mono />
             <DetailMetaPill label={t("sessionDetail.firstSeen")} value={formatDateTime(summary?.first_seen)} />
             <DetailMetaPill label={t("sessionDetail.lastSeen")} value={formatDateTime(summary?.last_seen)} />
@@ -176,8 +178,8 @@ export function SessionDetailPage() {
             <DetailMetaPill label={t("common.success")} value={`${Number(summary?.success_rate ?? 0).toFixed(1)}%`} />
           </div>
         </div>
-        <div className="topbar-meta detail-toolbar">
-          <div className="detail-toolbar-actions">
+        <div className="flex flex-wrap items-center justify-end gap-2 topbar-meta detail-toolbar">
+          <div className="flex flex-wrap items-center gap-2 detail-toolbar-actions">
             <Button asChild variant="default" size="icon">
               <Link to="/traces?tab=sessions" title={t("sessionDetail.backToSessions")} aria-label={t("sessionDetail.backToSessions")}>
                 <Home size={16} aria-hidden="true" />
@@ -203,7 +205,7 @@ export function SessionDetailPage() {
               {reanalyzeSession.isPending ? t("analysis.queueing") : t("sessionDetail.refreshAnalysis")}
             </Button>
           </div>
-          <div className="detail-toolbar-tokens">
+          <div className="flex flex-wrap items-center justify-end gap-2 detail-toolbar-tokens">
             <TokenBadge label={t("metric.ttft")} value={summary?.avg_ttft ?? 0} icon="duration" format="duration" />
             <TokenBadge label={t("metric.totalTokens")} value={summary?.total_tokens ?? 0} icon="total" accent="token-badge-strong" />
             <TokenBadge label={t("common.failed")} value={summary?.failed_request ?? 0} icon="failed" />
@@ -217,36 +219,38 @@ export function SessionDetailPage() {
       {detailData ? (
         <>
           <SessionTabs tab={tab} setTab={setTab} analysisCount={analysis.length} failedCount={breakdown?.failed_traces ?? 0} />
-          <div className="detail-grid detail-grid-compact">
-            <Card as="section">
-              <div className="panel-head">
-                <div>
-                  <h2>{t("sessionDetail.sessionHealth")}</h2>
+          <div className="mb-0 grid grid-cols-1 items-start gap-4.5 detail-grid detail-grid-compact">
+            <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+              <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
+                <div className="min-w-0">
+                  <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.sessionHealth")}</h2>
                 </div>
               </div>
-              <div className="hero-grid hero-grid-compact">
-                <StatCard
-                  label={t("common.failed")}
-                  value={breakdown?.failed_traces ?? 0}
-                  accent={(breakdown?.failed_traces ?? 0) > 0 ? "accent-red" : ""}
-                />
-                <StatCard label={t("common.success")} value={summary?.success_request ?? 0} />
-                <StatCard label={t("sessionDetail.streams")} value={summary?.stream_count ?? 0} />
-                <StatCard
-                  label={t("sessionDetail.duration")}
-                  value={formatDuration(summary?.total_duration_ms ?? 0)}
-                  detail={`${formatDuration(summary?.total_duration_ms ?? 0)} total`}
-                  title={`${summary?.total_duration_ms ?? 0} ms`}
-                />
+              <div className="flex flex-col gap-4 p-5">
+                <StatStrip>
+                  <Stat
+                    label={t("common.failed")}
+                    value={breakdown?.failed_traces ?? 0}
+                    tone={(breakdown?.failed_traces ?? 0) > 0 ? "danger" : "default"}
+                  />
+                  <Stat label={t("common.success")} value={summary?.success_request ?? 0} />
+                  <Stat label={t("sessionDetail.streams")} value={summary?.stream_count ?? 0} />
+                  <Stat
+                    label={t("sessionDetail.duration")}
+                    value={formatDuration(summary?.total_duration_ms ?? 0)}
+                    detail={`${formatDuration(summary?.total_duration_ms ?? 0)} total`}
+                    title={`${summary?.total_duration_ms ?? 0} ms`}
+                  />
+                </StatStrip>
               </div>
             </Card>
-            <Card as="section">
-              <div className="panel-head">
-                <div>
-                  <h2>{t("sessionDetail.modelsAndEndpoints")}</h2>
+            <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+              <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
+                <div className="min-w-0">
+                  <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.modelsAndEndpoints")}</h2>
                 </div>
               </div>
-              <div className="session-breakdown-grid">
+              <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 session-breakdown-grid">
                 <BreakdownList
                   title={t("sessionDetail.models")}
                   items={breakdown?.models ?? []}
@@ -283,12 +287,16 @@ export function SessionDetailPage() {
           {/* An error is why the preview exists: if the export read failed, the
               block opens itself instead of hiding the reason behind a summary. */}
           <details
-            className="session-atf-block"
+            className="overflow-hidden rounded-xl border border-border-subtle bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04)] session-atf-block"
             open={atfOpen || Boolean(trajectory.error)}
             onToggle={(event) => setAtfOpen(event.currentTarget.open)}
           >
-            <summary>{t("sessionDetail.atfPreview")}</summary>
-            <SessionTrajectory trajectory={trajectory.data} loading={trajectory.loading} error={trajectory.error} />
+            <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-foreground hover:bg-accent/40">
+              {t("sessionDetail.atfPreview")}
+            </summary>
+            <div className="border-t border-border-subtle p-5">
+              <SessionTrajectory trajectory={trajectory.data} loading={trajectory.loading} error={trajectory.error} />
+            </div>
           </details>
         </>
       ) : null}
@@ -304,41 +312,56 @@ export function SessionDetailPage() {
       ) : null}
 
       {detailData && tab === "timeline" && timeline.length ? (
-        <Card as="section" className="timeline-panel">
-          <div className="panel-head">
-            <div>
-              <h2>{t("sessionDetail.requestSequence")}</h2>
+        <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] timeline-panel">
+          <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
+            <div className="min-w-0">
+              <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.requestSequence")}</h2>
             </div>
           </div>
-          <div className="timeline-list">
+          <div className="flex flex-col timeline-list">
             {timeline.map((item) => (
-              <article key={item.trace_id} className="timeline-item">
-                <div className="timeline-rail">
+              <article
+                key={item.trace_id}
+                className="grid grid-cols-[26px_minmax(0,1fr)] items-start gap-3.5 border-b border-border-subtle px-5 py-3 last:border-b-0 hover:bg-accent/40 timeline-item"
+              >
+                <div className="flex justify-center pt-2.5 timeline-rail">
                   <span
-                    className={item.status_code >= 200 && item.status_code < 300 ? "timeline-dot" : "timeline-dot timeline-dot-danger"}
+                    className={
+                      item.status_code >= 200 && item.status_code < 300
+                        ? "size-[11px] rounded-pill bg-border-strong shadow-[0_0_0_6px_var(--border-subtle)] timeline-dot"
+                        : "size-[11px] rounded-pill bg-danger-solid shadow-[0_0_0_6px_var(--danger-soft)] timeline-dot timeline-dot-danger"
+                    }
                   />
                 </div>
-                <div className="timeline-card">
-                  <div className="timeline-head">
-                    <div>
-                      <strong>{item.model || t("sessionDetail.unknownModel")}</strong>
-                      <span>{formatDateTime(item.time)}</span>
+                <div className="flex min-w-0 flex-col border-0 p-0 shadow-none timeline-card">
+                  <div className="mb-2.5 flex flex-wrap items-start justify-between gap-3.5 timeline-head">
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <strong className="text-sm leading-snug font-semibold break-words text-foreground">
+                        {item.model || t("sessionDetail.unknownModel")}
+                      </strong>
+                      <span className="text-xs text-muted-foreground">{formatDateTime(item.time)}</span>
                     </div>
-                    <span className="timeline-badge">{item.is_stream ? "stream" : "request"}</span>
+                    <span className="text-[11px] font-semibold tracking-[0.08em] text-faint uppercase timeline-badge">
+                      {item.is_stream ? "stream" : "request"}
+                    </span>
                   </div>
-                  <div className="trace-tag-group">
+                  <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
                     <InlineTag tone="accent">{formatEndpointTag(item.endpoint)}</InlineTag>
                     <InlineTag>{formatProviderTag(item.provider)}</InlineTag>
                     <InlineTag tone={item.status_code >= 200 && item.status_code < 300 ? "green" : "danger"}>{item.status_code}</InlineTag>
                   </div>
-                  <div className="session-timeline-meta">
+                  <div className="mt-2.5 mb-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground session-timeline-meta">
                     <span>duration {formatDuration(item.duration_ms)}</span>
                     <span>ttft {formatDuration(item.ttft_ms)}</span>
                     <span>tokens {formatTokenCount(item.total_tokens)}</span>
                     <span>rate {formatTokenRate(item.total_tokens, item.duration_ms)}</span>
                   </div>
-                  {item.error ? <div className="timeline-message">{item.error}</div> : null}
-                  <div className="action-group action-group-start">
+                  {item.error ? (
+                    <div className="mb-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-danger timeline-message">
+                      {item.error}
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2 action-group action-group-start">
                     <Button asChild variant="ghost">
                       <Link
                         to={buildTraceLink(
@@ -391,21 +414,28 @@ export function SessionDetailPage() {
       ) : null}
 
       {detailData && tab === "timeline" && failureContexts.length ? (
-        <Card as="section">
-          <div className="panel-head">
-            <div>
-              <h2>{t("sessionDetail.requestsAroundFailure")}</h2>
+        <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
+            <div className="min-w-0">
+              <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.requestsAroundFailure")}</h2>
             </div>
           </div>
-          <div className="failure-context-list">
+          <div className="grid gap-4 p-5 failure-context-list">
             {failureContexts.map((context) => (
-              <article key={context.current.trace_id} className="failure-context-card">
-                <div className="failure-context-head">
-                  <strong>{context.current.model || t("sessionDetail.unknownModel")}</strong>
-                  <span>{formatDateTime(context.current.time)}</span>
+              <article
+                key={context.current.trace_id}
+                className="rounded-xl border border-border-subtle bg-secondary p-4 failure-context-card"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3 failure-context-head">
+                  <strong className="text-sm font-semibold break-words text-foreground">
+                    {context.current.model || t("sessionDetail.unknownModel")}
+                  </strong>
+                  <span className="text-xs text-muted-foreground">{formatDateTime(context.current.time)}</span>
                 </div>
-                <p className="failure-context-summary">{buildFailureSummary(context)}</p>
-                <div className="failure-context-strip">
+                <p className="mb-3.5 text-sm leading-relaxed break-words text-foreground failure-context-summary">
+                  {buildFailureSummary(context)}
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 failure-context-strip">
                   {context.previous ? (
                     <FailureContextNode
                       label={t("sessionDetail.before")}
@@ -440,12 +470,14 @@ export function SessionDetailPage() {
       ) : null}
 
       {detailData && tab === "traces" ? (
-        <Card as="section">
-          <div className="panel-head">
-            <div>
-              <h2>{traceFilter === "failed" ? t("sessionDetail.failedRequestList") : t("sessionDetail.groupedRequestList")}</h2>
+        <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
+            <div className="min-w-0">
+              <h2 className="m-0 text-base font-semibold text-foreground">
+                {traceFilter === "failed" ? t("sessionDetail.failedRequestList") : t("sessionDetail.groupedRequestList")}
+              </h2>
             </div>
-            <div className="panel-head-actions">
+            <div className="flex flex-wrap items-center gap-2 panel-head-actions">
               <SegmentedControl value={traceFilter} onValueChange={setTraceFilter} aria-label={t("sessionDetail.traceFilterLabel")}>
                 <SegmentedControlItem value="all" active={traceFilter === "all"}>
                   {t("sessionDetail.all")}
@@ -454,16 +486,18 @@ export function SessionDetailPage() {
                   {t("sessionDetail.failedOnly")}
                 </SegmentedControlItem>
               </SegmentedControl>
-              <span className="session-filter-count">
+              <span className="text-xs text-muted-foreground session-filter-count">
                 {t("sessionDetail.traceCount", { visible: visibleTraces.length, total: traces.length })}
               </span>
             </div>
           </div>
-          {traceFilter === "failed" && visibleTraces.length === 0 ? (
-            <EmptyState title={t("sessionDetail.noFailedTraces")} detail={t("sessionDetail.noFailedTracesDetail")} />
-          ) : (
-            <RequestList items={visibleTraces} fromSessionID={summary?.session_id || sessionID} focusFailures groupSessionFailures />
-          )}
+          <div className="p-5">
+            {traceFilter === "failed" && visibleTraces.length === 0 ? (
+              <EmptyState title={t("sessionDetail.noFailedTraces")} detail={t("sessionDetail.noFailedTracesDetail")} />
+            ) : (
+              <RequestList items={visibleTraces} fromSessionID={summary?.session_id || sessionID} focusFailures groupSessionFailures />
+            )}
+          </div>
         </Card>
       ) : null}
 
@@ -502,16 +536,31 @@ function SessionTabs({
     },
   ];
   return (
-    <section className="session-tab-strip" aria-label={t("sessionDetail.sessionViews")}>
+    <section
+      className="mb-0 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 session-tab-strip"
+      aria-label={t("sessionDetail.sessionViews")}
+    >
       {tabs.map((item) => (
         <button
           key={item.id}
           type="button"
-          className={tab === item.id ? "trace-reading-card trace-reading-card-active" : "trace-reading-card"}
+          className={
+            tab === item.id
+              ? "flex min-h-0 min-w-0 flex-col gap-2 rounded-xl border border-brand-border bg-brand-soft p-3 text-left text-foreground transition-colors trace-reading-card trace-reading-card-active"
+              : "flex min-h-0 min-w-0 flex-col gap-2 rounded-xl border border-border-subtle bg-card p-3 text-left text-muted-foreground transition-colors hover:bg-accent/40 trace-reading-card"
+          }
           onClick={() => setTab(item.id)}
         >
-          <strong>{item.label}</strong>
-          <span>{item.detail}</span>
+          <strong className="text-sm leading-snug font-semibold">{item.label}</strong>
+          <span
+            className={
+              tab === item.id
+                ? "mt-0 text-[11px] font-semibold tracking-[0.08em] text-brand-strong uppercase"
+                : "mt-0 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase"
+            }
+          >
+            {item.detail}
+          </span>
         </button>
       ))}
     </section>
@@ -522,28 +571,33 @@ function SessionAuditPanel({ failedCount, traces, sessionID }: { failedCount: nu
   const { t } = useI18n();
   const failed = traces.filter((trace) => trace.status_code < 200 || trace.status_code >= 300);
   return (
-    <Card as="section" className="audit-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{t("sessionDetail.riskEntryPoints")}</h2>
+    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] audit-panel">
+      <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
+        <div className="min-w-0">
+          <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.riskEntryPoints")}</h2>
         </div>
         <InlineTag tone={failedCount ? "danger" : "green"}>{t("sessionDetail.failedCount", { count: failedCount })}</InlineTag>
       </div>
       {failed.length ? (
-        <div className="finding-list">
+        <div className="flex flex-col finding-list">
           {failed.map((trace) => (
-            <article key={trace.id} className="finding-card">
-              <div className="finding-card-head">
-                <div>
-                  <strong>{trace.model || t("sessionDetail.unknownModel")}</strong>
-                  <span>{formatDateTime(trace.recorded_at)}</span>
+            <article
+              key={trace.id}
+              className="grid gap-3 border-t-0 border-b border-border-subtle px-5 py-3 last:border-b-0 hover:bg-accent/40 finding-card"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3.5 finding-card-head">
+                <div className="min-w-0">
+                  <strong className="block text-sm leading-snug font-semibold break-words text-foreground">
+                    {trace.model || t("sessionDetail.unknownModel")}
+                  </strong>
+                  <span className="block text-xs text-muted-foreground">{formatDateTime(trace.recorded_at)}</span>
                 </div>
-                <div className="trace-tag-group">
+                <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
                   <InlineTag tone="danger">{trace.status_code}</InlineTag>
                   <InlineTag>{formatEndpointTag(trace.endpoint)}</InlineTag>
                 </div>
               </div>
-              <div className="action-group action-group-start">
+              <div className="flex flex-wrap items-center gap-2 action-group action-group-start">
                 <Button asChild variant="ghost">
                   <Link to={buildTraceLink(trace.id, "", sessionID, "audit", "failure")}>{t("nav.audit")}</Link>
                 </Button>
@@ -555,7 +609,9 @@ function SessionAuditPanel({ failedCount, traces, sessionID }: { failedCount: nu
           ))}
         </div>
       ) : (
-        <EmptyState title={t("sessionDetail.noFailedTraces")} detail={t("sessionDetail.noAuditFailuresDetail")} compact />
+        <div className="p-5">
+          <EmptyState title={t("sessionDetail.noFailedTraces")} detail={t("sessionDetail.noAuditFailuresDetail")} compact />
+        </div>
       )}
     </Card>
   );
@@ -567,25 +623,27 @@ function SessionPerformancePanel({ performance }: { performance?: Performance })
     return <EmptyState title={t("sessionDetail.noPerformanceData")} detail={t("sessionDetail.noPerformanceDataDetail")} />;
   }
   return (
-    <Card as="section" className="performance-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{t("sessionDetail.latencyAndTokens")}</h2>
+    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] performance-panel">
+      <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
+        <div className="min-w-0">
+          <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.latencyAndTokens")}</h2>
         </div>
       </div>
-      <section className="hero-grid">
-        <StatCard label={t("common.requests")} value={performance.request_count || 0} />
-        <StatCard label={t("common.success")} value={`${Number(performance.success_rate || 0).toFixed(1)}%`} accent="accent-green" />
-        <StatCard label={t("sessionDetail.duration")} value={formatDuration(performance.duration_ms || 0, { precise: true })} />
-        <StatCard label="TTFT" value={formatDuration(performance.ttft_ms || 0, { precise: true })} />
-        <StatCard label={t("sessionDetail.tokensPerSec")} value={Number(performance.tokens_per_sec || 0).toFixed(2)} accent="accent-gold" />
-        <StatCard label={t("sessionDetail.cache")} value={`${Number(performance.cache_ratio || 0).toFixed(1)}%`} />
-      </section>
-      <div className="detail-meta-strip">
-        <DetailMetaPill label={t("sessionDetail.totalTokens")} value={formatTokenCount(performance.total_tokens || 0)} />
-        <DetailMetaPill label={t("sessionDetail.input")} value={formatTokenCount(performance.prompt_tokens || 0)} />
-        <DetailMetaPill label={t("sessionDetail.output")} value={formatTokenCount(performance.completion_tokens || 0)} />
-        <DetailMetaPill label={t("sessionDetail.cached")} value={formatTokenCount(performance.cached_tokens || 0)} />
+      <div className="flex flex-col gap-4 p-5">
+        <StatStrip>
+          <Stat label={t("common.requests")} value={performance.request_count || 0} />
+          <Stat label={t("common.success")} value={`${Number(performance.success_rate || 0).toFixed(1)}%`} tone="success" />
+          <Stat label={t("sessionDetail.duration")} value={formatDuration(performance.duration_ms || 0, { precise: true })} />
+          <Stat label="TTFT" value={formatDuration(performance.ttft_ms || 0, { precise: true })} />
+          <Stat label={t("sessionDetail.tokensPerSec")} value={Number(performance.tokens_per_sec || 0).toFixed(2)} tone="warning" />
+          <Stat label={t("sessionDetail.cache")} value={`${Number(performance.cache_ratio || 0).toFixed(1)}%`} />
+        </StatStrip>
+        <div className="flex flex-wrap items-center gap-2 detail-meta-strip">
+          <DetailMetaPill label={t("sessionDetail.totalTokens")} value={formatTokenCount(performance.total_tokens || 0)} />
+          <DetailMetaPill label={t("sessionDetail.input")} value={formatTokenCount(performance.prompt_tokens || 0)} />
+          <DetailMetaPill label={t("sessionDetail.output")} value={formatTokenCount(performance.completion_tokens || 0)} />
+          <DetailMetaPill label={t("sessionDetail.cached")} value={formatTokenCount(performance.cached_tokens || 0)} />
+        </div>
       </div>
     </Card>
   );
@@ -594,37 +652,44 @@ function SessionPerformancePanel({ performance }: { performance?: Performance })
 function SessionAnalysisPanel({ analysis }: { analysis: AnalysisRun[] }) {
   const { t } = useI18n();
   return (
-    <Card as="section" className="analysis-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{t("sessionDetail.analysisRuns")}</h2>
+    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] analysis-panel">
+      <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
+        <div className="min-w-0">
+          <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.analysisRuns")}</h2>
         </div>
       </div>
       {analysis.length ? (
-        <div className="finding-list">
+        <div className="flex flex-col finding-list">
           {analysis.map((run) => (
-            <article key={run.id} className="finding-card">
-              <div className="finding-card-head">
-                <div>
-                  <strong>{run.kind}</strong>
-                  <span>
+            <article
+              key={run.id}
+              className="grid gap-3 border-t-0 border-b border-border-subtle px-5 py-3 last:border-b-0 hover:bg-accent/40 finding-card"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3.5 finding-card-head">
+                <div className="min-w-0">
+                  <strong className="block text-sm leading-snug font-semibold break-words text-foreground">{run.kind}</strong>
+                  <span className="block text-xs text-muted-foreground">
                     {run.analyzer} {run.analyzer_version}
                   </span>
                 </div>
-                <div className="trace-tag-group">
+                <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
                   <InlineTag tone={run.status === "completed" ? "green" : "gold"}>{run.status}</InlineTag>
                 </div>
               </div>
-              <div className="detail-meta-strip">
+              <div className="flex flex-wrap items-center gap-2 detail-meta-strip">
                 <DetailMetaPill label={t("sessionDetail.input")} value={run.input_ref || "-"} mono />
                 <DetailMetaPill label={t("common.created")} value={formatDateTime(run.created_at)} />
               </div>
-              <pre className="code-block">{JSON.stringify(run.output || {}, null, 2)}</pre>
+              <pre className="m-0 max-h-96 overflow-auto rounded-md border border-border-subtle bg-input p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground code-block">
+                {JSON.stringify(run.output || {}, null, 2)}
+              </pre>
             </article>
           ))}
         </div>
       ) : (
-        <EmptyState title={t("analysis.noRuns")} detail={t("sessionDetail.noAnalysisRunsDetail")} compact />
+        <div className="p-5">
+          <EmptyState title={t("analysis.noRuns")} detail={t("sessionDetail.noAnalysisRunsDetail")} compact />
+        </div>
       )}
     </Card>
   );
@@ -652,27 +717,37 @@ function FailureContextNode({
   const rawLink = buildTraceLink(item.trace_id, "", sessionID, "raw", focus === "failure" ? "response" : focus);
 
   return (
-    <div className={`failure-node failure-node-${tone}`}>
-      <div className="failure-node-label">{label}</div>
-      <div className="trace-tag-group">
+    <div
+      className={`grid min-w-0 gap-2 rounded-xl border p-3.5 ${
+        tone === "danger"
+          ? "border-danger-border bg-danger-soft"
+          : tone === "accent"
+            ? "border-brand-border bg-brand-soft"
+            : "border-border-subtle bg-secondary"
+      } failure-node failure-node-${tone}`}
+    >
+      <div className="text-[11px] font-semibold tracking-[0.08em] text-faint uppercase failure-node-label">{label}</div>
+      <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
         <InlineTag tone={tone === "danger" ? "danger" : tone === "accent" ? "accent" : "default"}>
           {formatEndpointTag(item.endpoint)}
         </InlineTag>
         <InlineTag>{item.status_code}</InlineTag>
       </div>
-      <strong>{item.model || t("sessionDetail.unknownModel")}</strong>
-      <span>{formatDateTime(item.time)}</span>
-      <span>duration {formatDuration(item.duration_ms)}</span>
-      <span>tokens {formatTokenCount(item.total_tokens)}</span>
-      <span>rate {formatTokenRate(item.total_tokens, item.duration_ms)}</span>
+      <strong className="text-sm font-semibold break-words text-foreground">{item.model || t("sessionDetail.unknownModel")}</strong>
+      <span className="text-xs text-muted-foreground">{formatDateTime(item.time)}</span>
+      <span className="text-xs text-muted-foreground">duration {formatDuration(item.duration_ms)}</span>
+      <span className="text-xs text-muted-foreground">tokens {formatTokenCount(item.total_tokens)}</span>
+      <span className="text-xs text-muted-foreground">rate {formatTokenRate(item.total_tokens, item.duration_ms)}</span>
       {delta ? (
-        <div className="failure-delta-row">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground failure-delta-row">
           <span>vs prev duration {formatSignedMetric(delta.duration_ms / 1000)}s</span>
           <span>tokens {formatSignedMetric(delta.total_tokens)}</span>
         </div>
       ) : null}
-      {detail ? <div className="failure-node-detail">{detail}</div> : null}
-      <div className="action-group action-group-start">
+      {detail ? (
+        <div className="text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground failure-node-detail">{detail}</div>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2 action-group action-group-start">
         <Button asChild variant="ghost">
           <Link to={timelineLink}>{t("requests.timeline")}</Link>
         </Button>
