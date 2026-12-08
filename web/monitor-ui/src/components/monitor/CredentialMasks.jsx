@@ -1,9 +1,17 @@
 import React, { useState } from "react";
 import { Crosshair } from "lucide-react";
-import { Card } from "../ui/card";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Surface } from "../ui/surface";
 import { EmptyState } from "../common/EmptyState";
 import { useJSON } from "../../hooks/useJSON";
-import { credentialMaskItems, credentialMaskURLForEvent, credentialMaskURLForTrace, groupCredentialMasks, sortCredentialMasks } from "../../lib/credentialMasks";
+import {
+  credentialMaskItems,
+  credentialMaskURLForEvent,
+  credentialMaskURLForTrace,
+  groupCredentialMasks,
+  sortCredentialMasks,
+} from "../../lib/credentialMasks";
 
 /*
  * What stood in for a credential, on the two screens that ask.
@@ -19,6 +27,10 @@ import { credentialMaskItems, credentialMaskURLForEvent, credentialMaskURLForTra
  * Both screens show the same row shape on purpose: the reader arrives either
  * from the notification ("which key was this?") or from the request ("what left
  * this machine?"), and the answer should not depend on the door they came in by.
+ *
+ * The public props are unchanged: the events page renders the event block, and
+ * the trace page renders the section, so neither had to move while the layout
+ * around them did.
  */
 
 function ruleMeta(mask) {
@@ -39,27 +51,35 @@ function CredentialMaskRow({ mask, occurrences = [], t, InlineTag, onLocate, loc
   const standIn = String(mask?.stand_in || "");
   const length = Number(mask?.value_length || original.length || standIn.length || 0);
   return (
-    <article className="finding-card credential-mask-card">
-      <div className="finding-card-head">
-        <div>
-          <strong className="mono">{mask?.rule || "-"}</strong>
-          <span>{ruleMeta(mask) || "-"}</span>
+    <article className="flex min-w-0 flex-col gap-2 rounded-md border border-border-subtle bg-card p-3">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <strong className="truncate font-mono text-xs font-semibold text-foreground">{mask?.rule || "-"}</strong>
+          <span className="truncate text-label text-muted-foreground">{ruleMeta(mask) || "-"}</span>
         </div>
-        <div className="trace-tag-group">
-          {mask?.confidence ? <InlineTag tone={mask.confidence === "high" ? "danger" : "gold"}>{mask.confidence}</InlineTag> : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {mask?.confidence ? (
+            <InlineTag tone={mask.confidence === "high" ? "danger" : "gold"}>{mask.confidence}</InlineTag>
+          ) : null}
           <InlineTag>{t("masks.offset", { start: mask?.start ?? 0, end: mask?.end ?? 0 })}</InlineTag>
           {length ? <InlineTag>{t("masks.length", { length })}</InlineTag> : null}
         </div>
       </div>
-      <div className="credential-mask-pair">
-        <div className="credential-mask-value">
-          <span className="credential-mask-label">{t("masks.original")}</span>
-          <div className="credential-mask-code-row">
-            {original ? <code className="credential-mask-code">{original}</code> : <span className="credential-mask-missing">{t("masks.originalUnavailable")}</span>}
+      <div className="grid min-w-0 gap-2 md:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("masks.original")}</span>
+          <div className="flex min-w-0 items-center gap-1.5">
+            {original ? (
+              <code className="min-w-0 overflow-x-auto rounded-sm bg-[var(--surface-inset)] px-1.5 py-0.5 font-mono text-xs text-foreground">
+                {original}
+              </code>
+            ) : (
+              <span className="text-xs text-faint">{t("masks.originalUnavailable")}</span>
+            )}
             {original && onLocate ? (
-              <button
-                type="button"
-                className="credential-mask-locate"
+              <Button
+                variant="ghost"
+                size="icon-sm"
                 title={t("masks.locateHint")}
                 aria-label={t("masks.locateHint")}
                 aria-busy={locating ? "true" : "false"}
@@ -67,24 +87,34 @@ function CredentialMaskRow({ mask, occurrences = [], t, InlineTag, onLocate, loc
                 onClick={() => onLocate(mask)}
               >
                 <Crosshair size={13} aria-hidden="true" />
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>
-        <div className="credential-mask-value">
-          <span className="credential-mask-label">{t("masks.standIn")}</span>
-          {standIn ? <code className="credential-mask-code">{standIn}</code> : <span className="credential-mask-missing">{t("masks.standInUnavailable")}</span>}
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("masks.standIn")}</span>
+          {standIn ? (
+            <code className="min-w-0 overflow-x-auto rounded-sm bg-[var(--surface-inset)] px-1.5 py-0.5 font-mono text-xs text-foreground">
+              {standIn}
+            </code>
+          ) : (
+            <span className="text-xs text-faint">{t("masks.standInUnavailable")}</span>
+          )}
         </div>
       </div>
-      <div className="finding-card-where-meta credential-mask-foot">
-        {[mask?.storage_mode ? t("masks.storageMode", { mode: mask.storage_mode }) : "", mask?.detected_at ? String(mask.detected_at) : ""].filter(Boolean).join(" · ")}
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-label text-faint">
+        {[mask?.storage_mode ? t("masks.storageMode", { mode: mask.storage_mode }) : "", mask?.detected_at ? String(mask.detected_at) : ""]
+          .filter(Boolean)
+          .join(" · ")}
         {occurrences.length > 1 ? (
-          <div className="credential-mask-occurrences">
-            <span className="credential-mask-label">{t("masks.occurrences", { count: occurrences.length })}</span>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="text-label font-semibold tracking-[0.08em] text-faint uppercase">
+              {t("masks.occurrences", { count: occurrences.length })}
+            </span>
             {occurrences.map((item) => (
-              <InlineTag key={`${item.rule || ""}-${item.start ?? 0}-${item.end ?? 0}`}>
+              <Badge key={`${item.rule || ""}-${item.start ?? 0}-${item.end ?? 0}`}>
                 {t("masks.offset", { start: item.start ?? 0, end: item.end ?? 0 })}
-              </InlineTag>
+              </Badge>
             ))}
           </div>
         ) : null}
@@ -123,7 +153,7 @@ export function CredentialMaskList({ masks, loading = false, error = "", t, Inli
     return <EmptyState title={emptyTitle || t("masks.empty")} detail={emptyDetail || t("masks.emptyDetail")} compact />;
   }
   return (
-    <div className="credential-mask-list">
+    <div className="flex min-w-0 flex-col gap-2">
       {groups.map((group) => (
         <CredentialMaskRow
           key={group.key}
@@ -150,16 +180,18 @@ export function CredentialMaskSection({ traceID, t, InlineTag, onLocate }) {
   const groups = groupCredentialMasks(credentialMaskItems(masks.data));
   const count = groups.reduce((total, group) => total + group.count, 0);
   return (
-    <Card as="section" className="audit-panel credential-mask-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{t("masks.title")}</h2>
-          <span className="trace-subline">{t("masks.sectionDetail")}</span>
+    <Surface as="section" className="flex min-w-0 flex-col">
+      <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-4 py-2.5">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-sm font-semibold text-foreground">{t("masks.title")}</h2>
+          <span className="text-label leading-relaxed text-faint">{t("masks.sectionDetail")}</span>
         </div>
         <InlineTag tone={count ? "gold" : "default"}>{t(count === 1 ? "masks.countOne" : "masks.count", { count })}</InlineTag>
+      </header>
+      <div className="flex min-w-0 flex-col gap-3 p-4">
+        <CredentialMaskList masks={masks.data} loading={masks.loading} error={masks.error} t={t} InlineTag={InlineTag} onLocate={onLocate} />
       </div>
-      <CredentialMaskList masks={masks.data} loading={masks.loading} error={masks.error} t={t} InlineTag={InlineTag} onLocate={onLocate} />
-    </Card>
+    </Surface>
   );
 }
 
@@ -173,10 +205,10 @@ export function CredentialMaskEventSection({ event, t, InlineTag }) {
   const url = credentialMaskURLForEvent(event);
   const masks = useJSON(url, [event?.id]);
   return (
-    <section className="credential-mask-event">
-      <div className="credential-mask-event-head">
-        <h3>{t("masks.eventTitle")}</h3>
-        <span className="trace-subline">{t("masks.eventDetail")}</span>
+    <section className="flex min-w-0 flex-col gap-2 border-t border-border-subtle pt-3">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <h3 className="text-xs font-semibold text-foreground">{t("masks.eventTitle")}</h3>
+        <span className="text-label leading-relaxed text-faint">{t("masks.eventDetail")}</span>
       </div>
       <CredentialMaskList
         masks={masks.data}

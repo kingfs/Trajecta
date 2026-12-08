@@ -119,4 +119,11 @@ export default {
   "plugins.sandbox.suppressedHint": "On the suppression list; value kept",
   "plugins.sandbox.masked": "Replaced",
   "plugins.sandbox.reportOnlyHint": "Report-only; not replaced",
+  "plugins.familyLabel": "Plugin family",
+  "plugins.count": "{count} plugins",
+  "plugins.enabledBadge": "Enabled",
+  "plugins.inUseHint": "Disabling lists the affected channels and asks for confirmation",
+  "plugins.affectedChannels": "Affected enabled channels",
+  "plugins.noAffectedChannels": "No enabled channel uses this plugin.",
+  "plugins.retry": "Retry",
 };

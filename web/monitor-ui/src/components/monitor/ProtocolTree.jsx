@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
-import { InlineTag } from "../common/Badges";
+import { Badge } from "../ui/badge";
 import { buildPathDocument, childJSONPath, describeJSONValue, joinJSONPath, parseNodePayload, previewJSONValue } from "../../lib/jsonTree";
 
 /*
@@ -17,21 +17,27 @@ import { buildPathDocument, childJSONPath, describeJSONValue, joinJSONPath, pars
  * Clicking a row opens the value in a dialog, which is how a long string - a
  * whole assistant message, the arguments of a call - is read without widening
  * the column it sits in.
+ *
+ * The tree is a list, not a table: a row is a chevron, a key and a preview, and
+ * the depth is a left padding rather than a nested box, so a deep payload stays
+ * one scannable column.
  */
 
 const TOOL_CALL_TYPES = new Set(["tool_call", "server_tool_call", "tool_call_delta"]);
 const TOOL_RESULT_TYPES = new Set(["tool_result", "server_tool_result"]);
 const FAILURE_TYPES = new Set(["error", "refusal", "safety"]);
 
+const INDENT = 14;
+
 function labelTone(label) {
   if (FAILURE_TYPES.has(label)) {
     return "danger";
   }
   if (TOOL_CALL_TYPES.has(label)) {
-    return "gold";
+    return "warning";
   }
   if (TOOL_RESULT_TYPES.has(label)) {
-    return "green";
+    return "success";
   }
   if (label === "reasoning") {
     return "accent";
@@ -50,7 +56,7 @@ export function ProtocolTree({ nodes = [], t }) {
 
   return (
     <>
-      <div className="json-tree">
+      <ul className="flex min-w-0 flex-col gap-px">
         {entries.map(([key, value]) => (
           <JSONNode
             key={key}
@@ -67,16 +73,32 @@ export function ProtocolTree({ nodes = [], t }) {
         {/* A node whose path is not a JSON path - an entry-payload root, or a
             shape a parser invented - still has to be readable. */}
         {unplaced.map(({ node, payload }) => (
-          <article className="json-node json-node-detached" key={node.id || node.path}>
-            <button type="button" className="json-node-main" onClick={() => setSelected({ node, path: node.path, name: node.path, value: payload.ok ? payload.value : payload.text, text: payload.ok ? "" : payload.text })}>
-              <span className="json-node-key mono">{node.path || node.id}</span>
-              <span className="json-node-value">{previewJSONValue(payload.ok ? payload.value : payload.text)}</span>
+          <li key={node.id || node.path} className="min-w-0">
+            <button
+              type="button"
+              className="flex w-full min-w-0 items-center gap-2 rounded-sm px-1.5 py-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              onClick={() =>
+                setSelected({
+                  node,
+                  path: node.path,
+                  name: node.path,
+                  value: payload.ok ? payload.value : payload.text,
+                  text: payload.ok ? "" : payload.text,
+                })
+              }
+            >
+              <span className="truncate font-mono text-label text-brand">{node.path || node.id}</span>
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                {previewJSONValue(payload.ok ? payload.value : payload.text)}
+              </span>
               <NodeLabel node={node} value={payload.ok ? payload.value : payload.text} t={t} />
             </button>
-          </article>
+          </li>
         ))}
-      </div>
-      {selected ? <ValueDialog selection={selected} onClose={() => setSelected(null)} onSelect={setSelected} nodesByPath={nodesByPath} rowPreviews={rowPreviews} t={t} /> : null}
+      </ul>
+      {selected ? (
+        <ValueDialog selection={selected} onClose={() => setSelected(null)} onSelect={setSelected} nodesByPath={nodesByPath} rowPreviews={rowPreviews} t={t} />
+      ) : null}
     </>
   );
 }
@@ -93,12 +115,12 @@ function JSONNode({ name, value, path, depth, nodesByPath, rowPreviews, onSelect
   const preview = text || shaped;
 
   return (
-    <div className="json-node" data-depth={depth}>
-      <div className="json-node-row">
+    <li className="min-w-0">
+      <div className="flex min-w-0 items-center gap-1" style={{ paddingLeft: depth * INDENT }}>
         {container ? (
           <button
             type="button"
-            className="json-node-toggle"
+            className="shrink-0 rounded-sm p-0.5 text-faint outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             aria-expanded={open}
             aria-label={t(open ? "traceDetail.collapseNode" : "traceDetail.expandNode", { name })}
             onClick={() => setOpen((current) => !current)}
@@ -106,23 +128,23 @@ function JSONNode({ name, value, path, depth, nodesByPath, rowPreviews, onSelect
             {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
           </button>
         ) : (
-          <span className="json-node-toggle json-node-toggle-leaf" aria-hidden="true" />
+          <span className="size-4 shrink-0" aria-hidden="true" />
         )}
         <button
           type="button"
-          className="json-node-main"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-1 py-0.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           // The parser's own name for the value is the thing a reader came for,
           // and the modal is where the text behind a preview is read in full.
           title={text ? `${path} · ${shaped}` : path}
           onClick={() => onSelect({ node, path, name, value })}
         >
-          <span className="json-node-key mono">{name}</span>
-          <span className="json-node-value">{preview}</span>
+          <span className="shrink-0 font-mono text-label text-brand">{name}</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{preview}</span>
           <NodeLabel node={node} value={value} t={t} />
         </button>
       </div>
       {container && open ? (
-        <div className="json-node-children">
+        <ul className="flex min-w-0 flex-col gap-px">
           {children.map(([key, child]) => (
             <JSONNode
               key={key}
@@ -136,9 +158,9 @@ function JSONNode({ name, value, path, depth, nodesByPath, rowPreviews, onSelect
               t={t}
             />
           ))}
-        </div>
+        </ul>
       ) : null}
-    </div>
+    </li>
   );
 }
 
@@ -149,8 +171,11 @@ function NodeLabel({ node, value, t }) {
   const { label } = describeJSONValue(node, value);
   const role = node.role ? ` · ${node.role}` : "";
   return (
-    <span className="json-node-tags">
-      <InlineTag tone={labelTone(label)}>{label}{role}</InlineTag>
+    <span className="shrink-0">
+      <Badge tone={labelTone(label)}>
+        {label}
+        {role}
+      </Badge>
     </span>
   );
 }
@@ -164,50 +189,56 @@ function ValueDialog({ selection, onClose, onSelect, nodesByPath, rowPreviews, t
 
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="tool-modal" aria-describedby={undefined}>
-        <DialogHeader className="tool-modal-head">
-          <div>
-            <p className="eyebrow">{t("traceDetail.jsonValue")}</p>
+      <DialogContent className="max-w-2xl" aria-describedby={undefined}>
+        <DialogHeader className="flex-row items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("traceDetail.jsonValue")}</p>
             {/* The path is the identity of the value: it is what the reader
                 clicked, what the parser named, and what a finding cites. */}
-            <DialogTitle className="mono">{path}</DialogTitle>
+            <DialogTitle className="truncate font-mono text-sm font-semibold text-foreground">{path}</DialogTitle>
           </div>
           <DialogClose asChild>
             <Button variant="default" size="icon" aria-label={t("traceDetail.closeJsonValue")}>
-              <span className="tool-modal-close">x</span>
+              <X size={14} aria-hidden="true" />
             </Button>
           </DialogClose>
         </DialogHeader>
-        {node ? (
-          <div className="trace-tag-group">
-            {node.normalized_type ? <InlineTag tone={labelTone(node.normalized_type)}>{node.normalized_type}</InlineTag> : null}
-            {node.provider_type && node.provider_type !== node.normalized_type ? <InlineTag>{node.provider_type}</InlineTag> : null}
-            {node.role ? <InlineTag>{node.role}</InlineTag> : null}
-          </div>
-        ) : null}
-        {text ? (
-          <pre className="json-value-text">{text}</pre>
-        ) : container ? (
-          <div className="json-tree json-tree-in-modal">
-            {Object.entries(value).map(([key, child]) => (
-              <JSONNode
-                key={key}
-                name={key}
-                value={child}
-                path={childJSONPath(path, value, key)}
-                depth={0}
-                nodesByPath={nodesByPath}
-                rowPreviews={rowPreviews}
-                // Drilling further stays in the dialog rather than closing it
-                // and looking for the same value in the page behind it.
-                onSelect={onSelect}
-                t={t}
-              />
-            ))}
-          </div>
-        ) : (
-          <pre className="json-value-text">{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
-        )}
+        <div className="flex min-w-0 flex-col gap-3">
+          {node ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {node.normalized_type ? <Badge tone={labelTone(node.normalized_type)}>{node.normalized_type}</Badge> : null}
+              {node.provider_type && node.provider_type !== node.normalized_type ? <Badge>{node.provider_type}</Badge> : null}
+              {node.role ? <Badge>{node.role}</Badge> : null}
+            </div>
+          ) : null}
+          {text ? (
+            <pre className="m-0 max-h-[60vh] overflow-auto rounded-md border border-border-subtle bg-[var(--surface-inset)] p-3 font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+              {text}
+            </pre>
+          ) : container ? (
+            <ul className="flex max-h-[60vh] min-w-0 flex-col gap-px overflow-auto">
+              {Object.entries(value).map(([key, child]) => (
+                <JSONNode
+                  key={key}
+                  name={key}
+                  value={child}
+                  path={childJSONPath(path, value, key)}
+                  depth={0}
+                  nodesByPath={nodesByPath}
+                  rowPreviews={rowPreviews}
+                  // Drilling further stays in the dialog rather than closing it
+                  // and looking for the same value in the page behind it.
+                  onSelect={onSelect}
+                  t={t}
+                />
+              ))}
+            </ul>
+          ) : (
+            <pre className="m-0 max-h-[60vh] overflow-auto rounded-md border border-border-subtle bg-[var(--surface-inset)] p-3 font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+              {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
+            </pre>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );

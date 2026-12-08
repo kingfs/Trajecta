@@ -1,9 +1,9 @@
 import React from "react";
-import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Copy, ExternalLink, KeyRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
-import { InlineTag } from "../common/Badges";
+import { Badge } from "../ui/badge";
+import { Sheet, SheetContent, SheetSection, SheetSectionTitle } from "../ui/sheet";
 import { Switch } from "../common/Controls";
 import { useI18n } from "../../lib/i18n";
 import { copyText } from "../../lib/clipboard";
@@ -22,6 +22,8 @@ const PROTOCOL_LABEL_KEYS = {
   gemini: "providers.interfaceGemini",
 };
 
+const CODE_BOX = "min-w-0 flex-1 truncate font-mono text-xs text-foreground";
+
 function EndpointRow({ protocol, url }) {
   const { t } = useI18n();
   const copy = async () => {
@@ -30,12 +32,12 @@ function EndpointRow({ protocol, url }) {
     }
   };
   return (
-    <div className="plugin-endpoint-row">
-      <span className="plugin-endpoint-protocol">{t(PROTOCOL_LABEL_KEYS[protocol] || protocol)}</span>
-      <code className="plugin-endpoint-url" title={url}>{url}</code>
-      <button type="button" className="plugin-copy" onClick={copy} aria-label={t("common.copy")} title={t("common.copy")}>
+    <div className="flex min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-[var(--surface-inset)] px-2 py-1.5">
+      <span className="w-24 shrink-0 text-xs text-muted-foreground">{t(PROTOCOL_LABEL_KEYS[protocol] || protocol)}</span>
+      <code className={CODE_BOX} title={url}>{url}</code>
+      <Button variant="default" size="icon-sm" type="button" onClick={copy} aria-label={t("common.copy")} title={t("common.copy")}>
         <Copy size={12} aria-hidden="true" />
-      </button>
+      </Button>
     </div>
   );
 }
@@ -45,91 +47,95 @@ function EndpointRow({ protocol, url }) {
 // offer": description, docs/key links, the per-protocol API bases and every
 // plan's endpoints. It is informational; the enable switch is optional so the
 // creation dialog can open it read-only without losing the form behind it.
+//
+// The props are the public contract two other lanes rely on - the channels page
+// opens it from the catalog with only `facts`/`open`/`onClose` - so the switch
+// stays optional and the sheet stays a controlled drawer.
 export function PluginDetailDrawer({ facts, open, onClose, enabled = false, onToggle, toggleDisabled = false }) {
   const { t, language } = useI18n();
   if (!facts) return null;
   const defaultEndpoints = orderedEndpoints(facts.endpoints);
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="nav-modal-backdrop plugin-drawer-backdrop" />
-        <DialogPrimitive.Content className="plugin-drawer" aria-describedby={undefined}>
-          <header className="plugin-drawer-head">
-            <div className="plugin-drawer-head-name">
-              <p className="eyebrow">{t("plugins.tabChannels")}</p>
-              <DialogPrimitive.Title className="plugin-drawer-title">
-                {localizedName(facts, language)}
-                {facts.region ? <InlineTag tone="default">{t(`plugins.region.${facts.region}`)}</InlineTag> : null}
-              </DialogPrimitive.Title>
+    <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+      <SheetContent title={localizedName(facts, language)} hideTitle closeLabel={t("common.close")}>
+        <header className="sticky top-0 z-10 flex shrink-0 items-start justify-between gap-3 border-b border-border-subtle bg-card px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("plugins.tabChannels")}</p>
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="min-w-0 truncate text-base font-semibold text-foreground">{localizedName(facts, language)}</h2>
+              {facts.region ? <Badge>{t(`plugins.region.${facts.region}`)}</Badge> : null}
             </div>
-            <div className="plugin-drawer-head-actions">
-              {onToggle ? (
-                <Switch checked={Boolean(enabled)} disabled={toggleDisabled} onChange={onToggle} label={t("plugins.enableSwitch")} />
-              ) : null}
-              <DialogPrimitive.Close asChild>
-                <Button variant="default" size="icon" type="button" aria-label={t("common.close")}>
-                  <X size={14} aria-hidden="true" />
-                </Button>
-              </DialogPrimitive.Close>
-            </div>
-          </header>
-          <div className="plugin-drawer-body">
-            {localizedDescription(facts, language) ? (
-              <p className="plugin-drawer-desc">{localizedDescription(facts, language)}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {onToggle ? (
+              <Switch checked={Boolean(enabled)} disabled={toggleDisabled} onChange={onToggle} label={t("plugins.enableSwitch")} />
             ) : null}
-            <div className="plugin-drawer-links">
-              {facts.docs_url ? (
-                <a className="plugin-link-btn" href={facts.docs_url} target="_blank" rel="noreferrer">
+            <Button variant="default" size="icon" type="button" aria-label={t("common.close")} onClick={onClose}>
+              <X size={14} aria-hidden="true" />
+            </Button>
+          </div>
+        </header>
+
+        <SheetSection>
+          {localizedDescription(facts, language) ? (
+            <p className="m-0 text-sm leading-relaxed text-muted-foreground">{localizedDescription(facts, language)}</p>
+          ) : null}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {facts.docs_url ? (
+              <Button asChild variant="ghost" size="sm">
+                <a href={facts.docs_url} target="_blank" rel="noreferrer">
                   <ExternalLink size={13} aria-hidden="true" />
                   <span>{t("plugins.docs")}</span>
                 </a>
-              ) : null}
-              {facts.keys_url ? (
-                <a className="plugin-link-btn" href={facts.keys_url} target="_blank" rel="noreferrer">
+              </Button>
+            ) : null}
+            {facts.keys_url ? (
+              <Button asChild variant="ghost" size="sm">
+                <a href={facts.keys_url} target="_blank" rel="noreferrer">
                   <KeyRound size={13} aria-hidden="true" />
                   <span>{t("plugins.keys")}</span>
                 </a>
-              ) : null}
-            </div>
-
-            <section className="plugin-drawer-section">
-              <h3>{t("plugins.interfaces")}</h3>
-              <p className="trace-subline plugin-drawer-section-hint">{t("plugins.defaultEndpoints")}</p>
-              <div className="plugin-endpoint-list">
-                {defaultEndpoints.map(([protocol, url]) => (
-                  <EndpointRow key={protocol} protocol={protocol} url={url} />
-                ))}
-              </div>
-              {facts.models?.no_list ? <p className="trace-subline plugin-drawer-note">{t("providers.noModelListHint")}</p> : null}
-            </section>
-
-            {facts.plans?.length ? (
-              <section className="plugin-drawer-section">
-                <h3>{t("plugins.plans")}</h3>
-                <div className="plugin-plan-list">
-                  {facts.plans.map((plan) => (
-                    <div className="plugin-plan-card" key={plan.id}>
-                      <div className="plugin-plan-head">
-                        <strong>{planDisplayName(plan, language)}</strong>
-                        {plan.coding ? <InlineTag tone="accent">{t("providers.codingPlan")}</InlineTag> : null}
-                        {plan.key_prefix ? <code className="plugin-key-prefix" title={plan.key_prefix}>{plan.key_prefix}…</code> : null}
-                      </div>
-                      {planDisplayDescription(plan, language) ? (
-                        <p className="trace-subline plugin-plan-desc">{planDisplayDescription(plan, language)}</p>
-                      ) : null}
-                      <div className="plugin-endpoint-list">
-                        {orderedEndpoints(plan.endpoints).map(([protocol, url]) => (
-                          <EndpointRow key={protocol} protocol={protocol} url={url} />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
+              </Button>
             ) : null}
           </div>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+        </SheetSection>
+
+        <SheetSection>
+          <SheetSectionTitle>{t("plugins.interfaces")}</SheetSectionTitle>
+          <p className="m-0 mb-2 text-xs text-muted-foreground">{t("plugins.defaultEndpoints")}</p>
+          <div className="flex flex-col gap-1.5">
+            {defaultEndpoints.map(([protocol, url]) => (
+              <EndpointRow key={protocol} protocol={protocol} url={url} />
+            ))}
+          </div>
+          {facts.models?.no_list ? <p className="m-0 mt-2 text-xs text-muted-foreground">{t("providers.noModelListHint")}</p> : null}
+        </SheetSection>
+
+        {facts.plans?.length ? (
+          <SheetSection>
+            <SheetSectionTitle>{t("plugins.plans")}</SheetSectionTitle>
+            <div className="flex flex-col gap-3">
+              {facts.plans.map((plan) => (
+                <div className="flex flex-col gap-2 rounded-md border border-border-subtle p-3" key={plan.id}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong className="text-sm font-semibold text-foreground">{planDisplayName(plan, language)}</strong>
+                    {plan.coding ? <Badge tone="accent">{t("providers.codingPlan")}</Badge> : null}
+                    {plan.key_prefix ? <code className="font-mono text-xs text-faint" title={plan.key_prefix}>{plan.key_prefix}…</code> : null}
+                  </div>
+                  {planDisplayDescription(plan, language) ? (
+                    <p className="m-0 text-xs leading-relaxed text-muted-foreground">{planDisplayDescription(plan, language)}</p>
+                  ) : null}
+                  <div className="flex flex-col gap-1.5">
+                    {orderedEndpoints(plan.endpoints).map(([protocol, url]) => (
+                      <EndpointRow key={protocol} protocol={protocol} url={url} />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </SheetSection>
+        ) : null}
+      </SheetContent>
+    </Sheet>
   );
 }

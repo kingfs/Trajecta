@@ -3,10 +3,70 @@
 // notes/notes_zh, plan descriptions); these helpers pick the active language
 // with a fallback so a missing translation never renders an empty card.
 
+const text = (value) => String(value ?? "").trim();
+
 export function localizedName(item, language) {
   if (!item) return "";
   if (language === "en") return item.name || item.id || "";
   return item.name_zh || item.name || item.id || "";
+}
+
+// The vendor behind a plugin site, which is not the same fact as the plugin's
+// own name: Alibaba ships two regional plugins (cn/intl) and Zhipu used to ship
+// a coding and a general one, and the vendor line is what tells them apart when
+// the names look alike. `vendor` is the shared brand spelling and is the
+// fallback for both languages.
+export function localizedVendor(item, language) {
+  if (!item) return "";
+  const zh = text(item.vendor_zh) || text(item.vendor);
+  const en = text(item.vendor_en) || text(item.vendor);
+  if (language === "en") return en || zh;
+  return zh || en;
+}
+
+// The plugin families are a view switch over one page, and `tab` is the same
+// query parameter the rest of the console uses for a page's sections. Keeping
+// the spelling means existing deep links (`/plugins?tab=detection` from the XIR
+// structure rail) keep landing on the detection catalog.
+export const PLUGIN_FAMILIES = ["channels", "detection"];
+
+export function pluginFamilyFromTab(value) {
+  return value === "detection" ? "detection" : "channels";
+}
+
+/*
+ * The monogram tile: the plugin's `icon` is a stable vendor slug, so the tile
+ * says the same thing in both languages even when the card's name is translated.
+ * A payload without an icon (an older server, a detection plugin, a browser
+ * mock) still gets a tile rather than an empty square, so the fallback walks the
+ * vendor and then the name.
+ */
+export function pluginMonogram(item) {
+  const source =
+    text(item?.icon) ||
+    text(item?.vendor) ||
+    text(item?.name) ||
+    text(item?.name_zh) ||
+    text(item?.id);
+  if (!source) return "?";
+  const latin = source.match(/[A-Za-z0-9]/);
+  return latin ? latin[0].toUpperCase() : source.slice(0, 1);
+}
+
+// The monogram tint is a category colour, so it comes from the chart series
+// tokens (`data-1..4`) and never from a status hue: a vendor is not a verdict,
+// and the same tile must not read as "bad" on one page and "good" on another.
+export const MONOGRAM_TONES = ["data-1", "data-2", "data-3", "data-4"];
+
+export function pluginTone(item) {
+  // A tiny deterministic hash over the identity: the same plugin keeps its tint
+  // across renders and languages without a stored colour.
+  const seed = text(item?.icon) || text(item?.id) || text(item?.vendor) || text(item?.name);
+  let hash = 0;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash = (hash * 31 + seed.charCodeAt(index)) % 1000003;
+  }
+  return MONOGRAM_TONES[hash % MONOGRAM_TONES.length];
 }
 
 export function localizedDescription(item, language) {
@@ -83,15 +143,23 @@ export function pluginDrawerFacts(item, { fromCatalog = false } = {}) {
 }
 
 // filterPlugins matches the plugins-page search box against both language
-// names and the canonical id, so a reader can type "百炼", "Bailian" or
-// "alibaba" regardless of the active language. An empty query keeps everything.
-// Detection-plugin items carry the same name/name_zh/id fields, so the
-// detection tab reuses it unchanged.
+// names, the vendor identity and the canonical id, so a reader can type
+// "百炼", "Bailian", "Alibaba" or "alibaba" regardless of the active language.
+// An empty query keeps everything. Detection-plugin items carry the same
+// name/name_zh/id fields, so the detection tab reuses it unchanged.
 export function filterPlugins(items, query) {
   const needle = String(query || "").trim().toLowerCase();
   if (!needle) return items || [];
   return (items || []).filter((item) => {
-    const haystack = [item?.name, item?.name_zh, item?.id].filter(Boolean).join(" ").toLowerCase();
+    const haystack = [
+      item?.name,
+      item?.name_zh,
+      item?.id,
+      item?.icon,
+      item?.vendor,
+      item?.vendor_zh,
+      item?.vendor_en,
+    ].filter(Boolean).join(" ").toLowerCase();
     return haystack.includes(needle);
   });
 }

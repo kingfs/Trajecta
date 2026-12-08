@@ -1,8 +1,8 @@
 import React from "react";
-import { Card } from "../ui/card";
 import { Button } from "../ui/button";
+import { Badge } from "../ui/badge";
+import { Surface } from "../ui/surface";
 import { EmptyState } from "../common/EmptyState";
-import { InlineTag } from "../common/Badges";
 import { ResourceTree } from "./ResourceTree";
 
 /*
@@ -19,36 +19,34 @@ import { ResourceTree } from "./ResourceTree";
 export function TraceResources({ data, loading, error, onRefresh, refreshing, onLocate, t }) {
   const items = Array.isArray(data?.items) ? data.items : [];
   const refreshAction = (
-    <Button variant="primary" type="button" disabled={refreshing} onClick={onRefresh}>
+    <Button variant="primary" size="sm" type="button" disabled={refreshing} onClick={onRefresh}>
       {refreshing ? t("resources.refreshing") : t("resources.refresh")}
     </Button>
   );
 
   return (
-    <Card as="section">
-      <div className="panel-head">
-        <div>
-          <h2>{t("resources.traceTitle")}</h2>
-          <p className="trace-subline">{t("resources.traceHint")}</p>
+    <Surface as="section" className="flex min-w-0 flex-col">
+      <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-4 py-2.5">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-sm font-semibold text-foreground">{t("resources.traceTitle")}</h2>
+          <p className="text-label leading-relaxed text-faint">{t("resources.traceHint")}</p>
         </div>
-        <div className="panel-head-actions">
-          <InlineTag>{t("resources.count", { count: items.length })}</InlineTag>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Badge>{t("resources.count", { count: items.length })}</Badge>
           {refreshAction}
         </div>
+      </header>
+
+      <div className="flex min-w-0 flex-col gap-3 p-4">
+        {error ? <EmptyState title={t("resources.loadError")} detail={error} tone="danger" /> : null}
+        {loading && !data ? <EmptyState title={t("resources.loading")} detail={t("resources.loadingDetail")} /> : null}
+
+        {items.length ? (
+          <ResourceTree items={items} countKey="access_count" t={t} onLocate={onLocate} />
+        ) : data && !error ? (
+          <EmptyState title={t("resources.emptyTitle")} detail={t("resources.emptyDetail")} action={refreshAction} />
+        ) : null}
       </div>
-
-      {error ? <EmptyState title={t("resources.loadError")} detail={error} tone="danger" /> : null}
-      {loading && !data ? <EmptyState title={t("resources.loading")} detail={t("resources.loadingDetail")} /> : null}
-
-      {items.length ? (
-        <ResourceTree items={items} countKey="access_count" t={t} onLocate={onLocate} />
-      ) : data && !error ? (
-        <EmptyState
-          title={t("resources.emptyTitle")}
-          detail={t("resources.emptyDetail")}
-          action={refreshAction}
-        />
-      ) : null}
-    </Card>
+    </Surface>
   );
 }

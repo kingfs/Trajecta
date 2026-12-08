@@ -1,15 +1,28 @@
-import React, { useEffect, useState } from "react";
-import { Card } from "../../components/ui/card";
-import { Input } from "../../components/ui/input";
-import { Button } from "../../components/ui/button";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { Search } from "lucide-react";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { Panel } from "../../components/ui/surface";
+import { ErrorRegion, LoadingRegion } from "../../components/ui/states";
 import { EmptyState } from "../../components/common/EmptyState";
-import { DetailMetaPill, InlineTag } from "../../components/common/Badges";
 import { CodeBlock } from "../../components/common/Display";
+import { DetailMetaPill } from "../../components/common/Badges";
 import { apiPaths, apiURL, requestJSON } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime, setOrDeleteParam } from "../../lib/monitor";
 
+/**
+ * 质量 → 请求链路.
+ *
+ * A Responses request is answered by several internal model exchanges; this tab
+ * answers "what happened inside that request" by looking the entry exchange up
+ * by its Responses request id (or a request-audit id) and showing the entry, the
+ * execution events and every model call. The lookup stays in the URL so a
+ * lineage a reader is investigating can be shared with the person who has to
+ * read it next.
+ */
 export function LineagePanel() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -22,38 +35,34 @@ export function LineagePanel() {
     setTraceForm({ responseID, requestAuditID });
   }, [responseID, requestAuditID]);
 
-  useEffect(() => {
-    if (!responseID && !requestAuditID) {
-      setTraceState({ loading: false, data: null, error: "" });
-      return undefined;
-    }
-    let cancelled = false;
-    const controller = new AbortController();
-    const traceParams = new URLSearchParams();
-    if (responseID) {
-      traceParams.set("response_id", responseID);
-    }
-    if (requestAuditID) {
-      traceParams.set("request_audit_id", requestAuditID);
-    }
-    setTraceState((current) => ({ ...current, loading: true, error: "" }));
-    requestJSON(apiURL(apiPaths.responsesAuditTrace, traceParams), { signal: controller.signal })
-      .then((data) => {
-        if (!cancelled) {
+  const loadTrace = useCallback(
+    (signal) => {
+      if (!responseID && !requestAuditID) {
+        setTraceState({ loading: false, data: null, error: "" });
+        return Promise.resolve();
+      }
+      const traceParams = new URLSearchParams();
+      if (responseID) traceParams.set("response_id", responseID);
+      if (requestAuditID) traceParams.set("request_audit_id", requestAuditID);
+      setTraceState((current) => ({ ...current, loading: true, error: "" }));
+      return requestJSON(apiURL(apiPaths.responsesAuditTrace, traceParams), { signal })
+        .then((data) => {
+          if (signal?.aborted) return;
           setTraceState({ loading: false, data, error: "" });
-        }
-      })
-      .catch((error) => {
-        if (cancelled || error.name === "AbortError") {
-          return;
-        }
-        setTraceState({ loading: false, data: null, error: error.message || t("audit.loadResponsesTraceError") });
-      });
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [responseID, requestAuditID, t]);
+        })
+        .catch((error) => {
+          if (signal?.aborted || error.name === "AbortError") return;
+          setTraceState({ loading: false, data: null, error: error.message || t("audit.loadResponsesTraceError") });
+        });
+    },
+    [responseID, requestAuditID, t],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadTrace(controller.signal);
+    return () => controller.abort();
+  }, [loadTrace]);
 
   const applyTraceQuery = (event) => {
     event.preventDefault();
@@ -69,42 +78,81 @@ export function LineagePanel() {
     setSearchParams(next);
     setTraceForm({ responseID: "", requestAuditID: "" });
   };
+  const retry = () => {
+    loadTrace();
+  };
 
   return (
-    <>
-      <Card as="section" className="responses-audit-panel">
-        <div className="panel-head">
-          <div>
-            <h2>{t("audit.responsesTraceTitle")}</h2>
-          </div>
-          {traceState.data ? (
-            <InlineTag tone={traceState.data.request_audit?.status === "completed" ? "green" : "gold"}>{traceState.data.request_audit?.status || t("lineage.loaded")}</InlineTag>
-          ) : null}
-        </div>
-        <form className="filter-bar responses-audit-query" onSubmit={applyTraceQuery}>
-          <Input
-            className="min-w-[180px]"
-            type="search"
-            placeholder={t("audit.responseId")}
-            value={traceForm.responseID}
-            onChange={(event) => setTraceForm((current) => ({ ...current, responseID: event.target.value }))}
+    <Panel
+      header={
+        <span className="flex min-w-0 flex-col">
+          <span>{t("lineage.traceTitle")}</span>
+          <span className="text-xs font-normal text-faint">{t("lineage.traceHint")}</span>
+        </span>
+      }
+      actions={
+        traceState.data ? (
+          <Badge tone={traceState.data.request_audit?.status === "completed" ? "success" : "warning"}>
+            {traceState.data.request_audit?.status || t("lineage.loaded")}
+          </Badge>
+        ) : null
+      }
+    >
+      <form className="flex flex-wrap items-center gap-2" onSubmit={applyTraceQuery}>
+        <Input
+          className="w-[240px] min-w-[200px]"
+          type="search"
+          placeholder={t("audit.responseId")}
+          aria-label={t("audit.responseId")}
+          value={traceForm.responseID}
+          onChange={(event) => setTraceForm((current) => ({ ...current, responseID: event.target.value }))}
+        />
+        <Input
+          className="w-[240px] min-w-[200px]"
+          type="search"
+          placeholder={t("audit.requestAuditId")}
+          aria-label={t("audit.requestAuditId")}
+          value={traceForm.requestAuditID}
+          onChange={(event) => setTraceForm((current) => ({ ...current, requestAuditID: event.target.value }))}
+        />
+        <Button
+          variant="primary"
+          type="submit"
+          disabled={!traceForm.responseID.trim() && !traceForm.requestAuditID.trim()}
+        >
+          <Search size={13} aria-hidden="true" />
+          {t("audit.loadTrace")}
+        </Button>
+        <Button variant="subtle" type="button" onClick={resetTraceQuery}>
+          {t("lineage.clear")}
+        </Button>
+      </form>
+
+      <div className="mt-4 flex min-w-0 flex-col gap-4">
+        {!responseID && !requestAuditID ? (
+          <EmptyState title={t("audit.noResponsesTrace")} detail={t("audit.noResponsesTraceDetail")} compact />
+        ) : null}
+        {traceState.loading ? <LoadingRegion label={t("audit.loadingResponsesTrace")} rows={5} columns={3} /> : null}
+        {traceState.error ? (
+          <ErrorRegion
+            title={t("audit.loadResponsesTraceError")}
+            detail={traceState.error}
+            onRetry={retry}
+            retryLabel={t("quality.retry")}
           />
-          <Input
-            className="min-w-[180px]"
-            type="search"
-            placeholder={t("audit.requestAuditId")}
-            value={traceForm.requestAuditID}
-            onChange={(event) => setTraceForm((current) => ({ ...current, requestAuditID: event.target.value }))}
-          />
-          <Button variant="primary" type="submit" disabled={!traceForm.responseID.trim() && !traceForm.requestAuditID.trim()}>{t("audit.loadTrace")}</Button>
-          <Button variant="ghost" type="button" onClick={resetTraceQuery}>{t("audit.clear")}</Button>
-        </form>
-        {!responseID && !requestAuditID ? <EmptyState title={t("audit.noResponsesTrace")} detail={t("audit.noResponsesTraceDetail")} compact /> : null}
-        {traceState.loading ? <EmptyState title={t("audit.loadingResponsesTrace")} detail={t("audit.loadingResponsesTraceDetail")} compact /> : null}
-        {traceState.error ? <EmptyState title={t("audit.loadResponsesTraceError")} detail={traceState.error} tone="danger" compact /> : null}
+        ) : null}
         {traceState.data ? <ResponsesAuditTrace trace={traceState.data} /> : null}
-      </Card>
-    </>
+      </div>
+    </Panel>
+  );
+}
+
+function SectionHeading({ title, count }) {
+  return (
+    <div className="flex items-center justify-between gap-2 border-b border-border-subtle pb-1.5">
+      <h3 className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{title}</h3>
+      {count === undefined || count === null ? null : <Badge>{count}</Badge>}
+    </div>
   );
 }
 
@@ -115,83 +163,84 @@ function ResponsesAuditTrace({ trace }) {
   const entryExchange = trace.entry_exchange || null;
   const exchanges = trace.model_exchanges?.length ? trace.model_exchanges : (trace.upstream_exchanges || []);
   return (
-    <div className="responses-audit-trace">
-      <div className="finding-card responses-audit-record">
-        <div className="finding-card-head">
-          <div>
-            <strong>{audit.method || t("lineage.requestFallback")} {audit.path || "/v1/responses"}</strong>
-            <span>{audit.id || trace.query?.request_audit_id || "-"}</span>
+    <div className="flex min-w-0 flex-col gap-4">
+      <section className="flex min-w-0 flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <strong className="truncate text-sm font-medium text-foreground">
+              {audit.method || t("lineage.requestFallback")} {audit.path || "/v1/responses"}
+            </strong>
+            <span className="truncate font-mono text-xs text-faint">{audit.id || trace.query?.request_audit_id || "-"}</span>
           </div>
-          <div className="trace-tag-group">
-            <InlineTag tone={audit.status === "completed" ? "green" : audit.error_text ? "danger" : "gold"}>{audit.status || t("lineage.unknown")}</InlineTag>
-            {audit.response_id ? <InlineTag tone="accent">{audit.response_id}</InlineTag> : null}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge tone={audit.status === "completed" ? "success" : audit.error_text ? "danger" : "warning"}>
+              {audit.status || t("lineage.unknown")}
+            </Badge>
+            {audit.response_id ? <Badge tone="accent">{audit.response_id}</Badge> : null}
           </div>
         </div>
-        <div className="detail-meta-strip">
+        <div className="flex flex-wrap gap-1.5">
           <DetailMetaPill label={t("lineage.created")} value={formatDateTime(audit.created_at)} />
           <DetailMetaPill label={t("lineage.conversation")} value={audit.conversation_id || "-"} mono />
           <DetailMetaPill label={t("lineage.clientRequest")} value={audit.client_request_id || "-"} mono />
           <DetailMetaPill label={t("lineage.bodySha256")} value={audit.body_sha256 || "-"} mono />
         </div>
-        {audit.error_text ? <pre className="timeline-message responses-audit-error">{audit.error_text}</pre> : null}
-        <div className="responses-audit-json-grid">
-          <div>
-            <div className="breakdown-title">{t("audit.bodyPreview")}</div>
+        {audit.error_text ? (
+          <pre className="m-0 overflow-auto rounded-md border border-danger-border bg-danger-soft p-2 font-mono text-xs break-words whitespace-pre-wrap text-danger-strong">
+            {audit.error_text}
+          </pre>
+        ) : null}
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("audit.bodyPreview")}</span>
             <CodeBlock value={audit.body_preview || t("lineage.empty")} />
           </div>
-          <div>
-            <div className="breakdown-title">{t("audit.headers")}</div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("audit.headers")}</span>
             <CodeBlock value={formatJSON(audit.header_json, t)} />
           </div>
         </div>
-      </div>
+      </section>
 
       {entryExchange ? <ResponsesEntryExchangeSummary exchange={entryExchange} /> : null}
 
-      <section className="responses-audit-section">
-        <div className="panel-head panel-head-compact">
-          <div>
-            <h2>{t("audit.executionEvents")}</h2>
-          </div>
-          <InlineTag>{events.length}</InlineTag>
-        </div>
+      <section className="flex min-w-0 flex-col gap-2">
+        <SectionHeading title={t("audit.executionEvents")} count={events.length} />
         {events.length ? (
-          <div className="timeline-list responses-audit-events">
-            {events.map((event) => (
-              <article key={event.id} className="timeline-item">
-                <div className="timeline-rail">
-                  <span className={event.status === "failed" || event.status === "rejected" ? "timeline-dot timeline-dot-danger" : "timeline-dot timeline-dot-live"} />
-                </div>
-                <div className="timeline-card">
-                  <div className="timeline-head">
-                    <strong>{event.event_type || t("lineage.event")}</strong>
-                    <span>{formatDateTime(event.occurred_at)}</span>
-                    <span className="timeline-badge">{event.status || event.phase || t("lineage.event")}</span>
+          <ul className="divide-y divide-border-subtle">
+            {events.map((event) => {
+              const failed = event.status === "failed" || event.status === "rejected";
+              return (
+                <li key={event.id} className="flex min-w-0 flex-col gap-1.5 py-2">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span aria-hidden="true" className={failed ? "size-1.5 rounded-pill bg-danger" : "size-1.5 rounded-pill bg-success"} />
+                    <strong className="truncate text-sm font-medium text-foreground">{event.event_type || t("lineage.event")}</strong>
+                    <span className="text-xs text-faint tabular-nums">{formatDateTime(event.occurred_at)}</span>
+                    <Badge tone={failed ? "danger" : "default"}>{event.status || event.phase || t("lineage.event")}</Badge>
                   </div>
-                  <div className="detail-meta-strip">
+                  <div className="flex flex-wrap gap-1.5">
                     <DetailMetaPill label={t("lineage.phase")} value={event.phase || "-"} />
                     <DetailMetaPill label={t("lineage.eventId")} value={event.id || "-"} mono />
                     <DetailMetaPill label={t("lineage.response")} value={event.response_id || "-"} mono />
                   </div>
-                  {event.message ? <div className="timeline-message">{event.message}</div> : null}
+                  {event.message ? <p className="text-xs text-muted-foreground">{event.message}</p> : null}
                   {hasObjectFields(event.details_json) ? <CodeBlock value={formatJSON(event.details_json, t)} /> : null}
-                </div>
-              </article>
-            ))}
-          </div>
+                </li>
+              );
+            })}
+          </ul>
         ) : (
           <EmptyState title={t("lineage.noExecutionEvents")} detail={t("lineage.noExecutionEventsDetail")} compact />
         )}
       </section>
 
-      <section className="responses-audit-section">
-        <div className="panel-head panel-head-compact">
-          <div>
-            <h2>{t("audit.modelExchanges")}</h2>
-          </div>
-          <InlineTag>{exchanges.length}</InlineTag>
-        </div>
-        {exchanges.length ? <ResponsesExchangeTable exchanges={exchanges} /> : <EmptyState title={t("lineage.noModelExchanges")} detail={t("lineage.noModelExchangesDetail")} compact />}
+      <section className="flex min-w-0 flex-col gap-2">
+        <SectionHeading title={t("audit.modelExchanges")} count={exchanges.length} />
+        {exchanges.length ? (
+          <ResponsesExchangeTable exchanges={exchanges} />
+        ) : (
+          <EmptyState title={t("lineage.noModelExchanges")} detail={t("lineage.noModelExchangesDetail")} compact />
+        )}
       </section>
     </div>
   );
@@ -199,15 +248,16 @@ function ResponsesAuditTrace({ trace }) {
 
 function ResponsesEntryExchangeSummary({ exchange }) {
   const { t } = useI18n();
+  const failed = Boolean(exchange.error_text) || Number(exchange.status_code || 0) >= 400;
   return (
-    <section className="responses-audit-section">
-      <div className="panel-head panel-head-compact">
-        <div>
-          <h2>{t("audit.entryExchange")}</h2>
-        </div>
-        <InlineTag tone={exchange.error_text || Number(exchange.status_code || 0) >= 400 ? "danger" : "green"}>{exchange.status_code || (exchange.error_text ? t("lineage.error") : t("lineage.entry"))}</InlineTag>
+    <section className="flex min-w-0 flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-1.5">
+        <h3 className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("audit.entryExchange")}</h3>
+        <Badge tone={failed ? "danger" : "success"}>
+          {exchange.status_code || (exchange.error_text ? t("lineage.error") : t("lineage.entry"))}
+        </Badge>
       </div>
-      <div className="detail-meta-strip responses-entry-exchange-summary">
+      <div className="flex flex-wrap gap-1.5">
         <DetailMetaPill label={t("lineage.kind")} value={exchangeLabel(exchange.exchange_kind || "entry", t)} />
         <DetailMetaPill label={t("lineage.role")} value={exchangeLabel(exchange.exchange_role || "-", t)} />
         <DetailMetaPill label={t("lineage.sequence")} value={formatSequence(exchange.sequence_index)} />
@@ -216,7 +266,11 @@ function ResponsesEntryExchangeSummary({ exchange }) {
         <DetailMetaPill label={t("common.endpoint")} value={exchange.endpoint || "-"} mono />
         <DetailMetaPill label={t("lineage.cassette")} value={exchange.cassette_path || "-"} mono />
       </div>
-      {exchange.error_text ? <pre className="timeline-message responses-audit-error">{exchange.error_text}</pre> : null}
+      {exchange.error_text ? (
+        <pre className="m-0 overflow-auto rounded-md border border-danger-border bg-danger-soft p-2 font-mono text-xs break-words whitespace-pre-wrap text-danger-strong">
+          {exchange.error_text}
+        </pre>
+      ) : null}
     </section>
   );
 }
@@ -224,36 +278,76 @@ function ResponsesEntryExchangeSummary({ exchange }) {
 function ResponsesExchangeTable({ exchanges }) {
   const { t } = useI18n();
   return (
-    <div className="responses-exchange-table">
-      <div className="responses-exchange-head">
-        <span>{t("lineage.exchange")}</span>
-        <span>{t("lineage.modelProvider")}</span>
-        <span>{t("common.endpoint")}</span>
-        <span>{t("lineage.status")}</span>
-        <span>{t("common.trace")}</span>
-        <span>{t("lineage.cassette")}</span>
-        <span>{t("lineage.started")}</span>
-      </div>
-      {exchanges.map((exchange) => (
-        <div className="responses-exchange-row" key={exchange.id || exchange.trace_id || `${exchange.exchange_role || "exchange"}-${exchange.sequence_index || 0}`}>
-          <span>
-            <span className="responses-exchange-primary">{exchangeLabel(exchange.exchange_role || exchange.exchange_kind || "model", t)}</span>
-            <span className="responses-exchange-subline">{exchangeLabel(exchange.exchange_kind || "model", t)} / {t("lineage.seq")} {formatSequence(exchange.sequence_index)}</span>
-          </span>
-          <span>
-            <span className="responses-exchange-primary">{exchange.model || "-"}</span>
-            <span className="responses-exchange-subline">{exchange.provider || exchange.upstream_id || exchange.route_target || "-"}</span>
-          </span>
-          <span className="mono">{exchange.endpoint || "-"}</span>
-          <span>
-            <InlineTag tone={exchange.error_text || Number(exchange.status_code || 0) >= 400 ? "danger" : "green"}>{exchange.status_code || (exchange.error_text ? t("lineage.error") : "-")}</InlineTag>
-          </span>
-          <span className="mono">{exchange.trace_id ? <Link to={`/traces/${encodeURIComponent(exchange.trace_id)}`}>{exchange.trace_id}</Link> : exchange.id || "-"}</span>
-          <span className="mono">{exchange.cassette_path || "-"}</span>
-          <span>{formatDateTime(exchange.started_at)}</span>
-          {exchange.error_text ? <span className="responses-exchange-error">{exchange.error_text}</span> : null}
-        </div>
-      ))}
+    <div className="min-w-0 overflow-auto rounded-md border border-border-subtle">
+      <table className="w-full border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-border-subtle bg-secondary text-label font-semibold tracking-[0.08em] text-faint uppercase">
+            <th scope="col" className="px-3 py-2 text-left">{t("lineage.exchange")}</th>
+            <th scope="col" className="px-3 py-2 text-left">{t("lineage.modelProvider")}</th>
+            <th scope="col" className="px-3 py-2 text-left">{t("common.endpoint")}</th>
+            <th scope="col" className="px-3 py-2 text-left">{t("lineage.status")}</th>
+            <th scope="col" className="px-3 py-2 text-left">{t("common.trace")}</th>
+            <th scope="col" className="px-3 py-2 text-left">{t("lineage.cassette")}</th>
+            <th scope="col" className="px-3 py-2 text-left">{t("lineage.started")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {exchanges.map((exchange) => {
+            const failed = Boolean(exchange.error_text) || Number(exchange.status_code || 0) >= 400;
+            return (
+              <tr
+                key={exchange.id || exchange.trace_id || `${exchange.exchange_role || "exchange"}-${exchange.sequence_index || 0}`}
+                className="border-b border-border-subtle last:border-b-0"
+              >
+                <td className="px-3 py-2 align-top">
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-foreground">{exchangeLabel(exchange.exchange_role || exchange.exchange_kind || "model", t)}</span>
+                    <span className="truncate text-xs text-faint">
+                      {exchangeLabel(exchange.exchange_kind || "model", t)} / {t("lineage.seq")} {formatSequence(exchange.sequence_index)}
+                    </span>
+                  </span>
+                </td>
+                <td className="px-3 py-2 align-top">
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-foreground">{exchange.model || "-"}</span>
+                    <span className="truncate text-xs text-faint">{exchange.provider || exchange.upstream_id || exchange.route_target || "-"}</span>
+                  </span>
+                </td>
+                <td className="px-3 py-2 align-top font-mono text-xs text-muted-foreground">{exchange.endpoint || "-"}</td>
+                <td className="px-3 py-2 align-top">
+                  <Badge tone={failed ? "danger" : "success"}>
+                    {exchange.status_code || (exchange.error_text ? t("lineage.error") : "-")}
+                  </Badge>
+                </td>
+                <td className="max-w-[16rem] truncate px-3 py-2 align-top font-mono text-xs text-muted-foreground">
+                  {exchange.trace_id ? (
+                    <Link className="text-brand hover:underline" to={`/traces/${encodeURIComponent(exchange.trace_id)}`}>
+                      {exchange.trace_id}
+                    </Link>
+                  ) : (
+                    exchange.id || "-"
+                  )}
+                </td>
+                <td className="max-w-[16rem] truncate px-3 py-2 align-top font-mono text-xs text-muted-foreground">
+                  {exchange.cassette_path || "-"}
+                </td>
+                <td className="px-3 py-2 align-top text-xs text-muted-foreground tabular-nums">{formatDateTime(exchange.started_at)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {exchanges.some((exchange) => exchange.error_text) ? (
+        <ul className="divide-y divide-border-subtle border-t border-border-subtle">
+          {exchanges
+            .filter((exchange) => exchange.error_text)
+            .map((exchange) => (
+              <li key={`error-${exchange.id || exchange.trace_id || exchange.sequence_index}`} className="px-3 py-2 text-xs break-words text-danger">
+                {exchange.error_text}
+              </li>
+            ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

@@ -54,6 +54,12 @@ func TestSessionFiltersAgreeAcrossReadPaths(t *testing.T) {
 		{name: "status success excludes a session with a failed request", filter: ListFilter{Status: "success"}, want: []string{"sess-a", "sess-b"}},
 		{name: "status error", filter: ListFilter{Status: "error"}, want: []string{"sess-c", "sess-d"}},
 		{name: "status failed alias", filter: ListFilter{Status: "failed"}, want: []string{"sess-c", "sess-d"}},
+		// The exact status and stream filters are per request, and the summary
+		// row only keeps the session's counters, so the summary read path must
+		// decline them instead of answering the unfiltered list.
+		{name: "exact status", filter: ListFilter{StatusCode: 500}, want: []string{"sess-c", "sess-d"}},
+		{name: "streamed", filter: ListFilter{IsStream: boolPtr(true)}, want: []string{}},
+		{name: "not streamed", filter: ListFilter{IsStream: boolPtr(false)}, want: all},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st.useSessionSummaryRead = false
@@ -68,6 +74,10 @@ func TestSessionFiltersAgreeAcrossReadPaths(t *testing.T) {
 			}
 		})
 	}
+}
+
+func boolPtr(value bool) *bool {
+	return &value
 }
 
 func sessionIDsOf(t *testing.T, st *Store, filter ListFilter) []string {

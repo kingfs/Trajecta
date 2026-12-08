@@ -185,7 +185,10 @@ export function projectName(root) {
 
 export function buildTraceLink(traceID, fromView = "", fromSessionID = "", tab = "", focus = "", anchor = "") {
   const params = new URLSearchParams();
-  const normalizedTab = normalizeTraceTab(tab);
+  // The trace page owns the tab vocabulary (`routes/trace/tabs.js`) and
+  // normalises on read, so a link carries the name it was written with and a
+  // retired name is translated exactly once, at the page that understands it.
+  const normalizedTab = String(tab || "").trim();
   if (fromView) {
     params.set("view", fromView);
   }
@@ -287,31 +290,6 @@ export function normalizeAnalyticsWindow(value = "") {
   }
 }
 
-export function normalizeTraceTab(value = "") {
-  switch (value) {
-    case "conversation":
-    case "protocol":
-    case "trajectory":
-    case "stats":
-    case "tools":
-    case "audit":
-    case "resources":
-    case "request":
-    case "raw":
-      return value;
-    // `timeline` was the event list's own tab before it became the conversation
-    // tab, and `performance` is what the request-info tab was called when it
-    // held nothing but timings. Both keep working, because both are in links
-    // people have already shared.
-    case "timeline":
-      return "conversation";
-    case "performance":
-      return "request";
-    default:
-      return "conversation";
-  }
-}
-
 export function setOrDeleteParam(params, key, value) {
   if (value && String(value).trim()) {
     params.set(key, String(value).trim());
@@ -330,22 +308,6 @@ export function normalizeUpstreamWindow(value = "") {
     default:
       return "today";
   }
-}
-
-export function buildFailureContexts(timeline = []) {
-  const failures = [];
-  for (let index = 0; index < timeline.length; index += 1) {
-    const current = timeline[index];
-    if (current.status_code >= 200 && current.status_code < 300) {
-      continue;
-    }
-    failures.push({
-      previous: index > 0 ? timeline[index - 1] : null,
-      current,
-      next: index < timeline.length - 1 ? timeline[index + 1] : null,
-    });
-  }
-  return failures;
 }
 
 // Durations scale up on their own so a slow trace stays readable in a narrow
@@ -551,41 +513,6 @@ function formatSeconds(value = 0) {
   return number.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
 }
 
-export function buildFailureSummary(context) {
-  const endpoint = formatEndpointTag(context.current.endpoint);
-  const provider = formatProviderTag(context.current.provider);
-  const status = context.current.status_code || 0;
-  if (context.previous) {
-    const durationDelta = formatSignedMetric(context.current.duration_ms - context.previous.duration_ms);
-    return `${provider} ${endpoint} failed with HTTP ${status}; duration ${durationDelta} ms vs previous request.`;
-  }
-  return `${provider} ${endpoint} failed with HTTP ${status}.`;
-}
-
-export function buildFailureDelta(previous, current) {
-  if (!previous || !current) {
-    return null;
-  }
-  return {
-    duration_ms: current.duration_ms - previous.duration_ms,
-    total_tokens: current.total_tokens - previous.total_tokens,
-  };
-}
-
-export function buildFailureDetail(item) {
-  const parts = [];
-  if (item.endpoint) {
-    parts.push(item.endpoint);
-  }
-  if (item.provider) {
-    parts.push(formatProviderTag(item.provider));
-  }
-  if (item.ttft_ms) {
-    parts.push(`ttft ${formatDuration(item.ttft_ms)}`);
-  }
-  return parts.join(" · ");
-}
-
 export function buildUpstreamHealthSummary(target, failureReasons = [], thresholds = null) {
   const health = formatHealthLabel(target?.health_state || "unknown");
   const errorRate = formatRatio(target?.error_rate);
@@ -655,14 +582,6 @@ export function metricThresholdTone(value = "") {
     default:
       return "default";
   }
-}
-
-export function formatSignedMetric(value = 0) {
-  const number = Number(value || 0);
-  if (number > 0) {
-    return `+${number}`;
-  }
-  return String(number);
 }
 
 export function formatDateTime(value) {

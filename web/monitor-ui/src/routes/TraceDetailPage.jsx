@@ -1,85 +1,153 @@
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
-import { Sheet, SheetSection, SheetSectionTitle } from "../components/ui/sheet";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Card } from "../components/ui/card";
-import { Button } from "../components/ui/button";
-import { toast } from "sonner";
+import { ArrowLeft, Download, ListTree, PanelRight, RotateCcw, Wrench } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { CollapsibleCard, CodeBlock, MessageContent, StatCard } from "../components/common/Display";
+import { toast } from "sonner";
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Sheet, SheetContent } from "../components/ui/sheet";
+import { Surface } from "../components/ui/surface";
 import { TabStrip, Tabs, TabsContent } from "../components/common/Tabs";
-import { TraceConversation } from "../components/monitor/TraceConversation";
-import { SessionStepsPanel } from "../components/monitor/SessionStepsPanel";
-import { TraceResources } from "../components/monitor/TraceResources";
-import { ProtocolTree } from "../components/monitor/ProtocolTree";
-import { ToolSchemaForm } from "../components/monitor/ToolSchemaForm";
-import { TraceWaterfall } from "../components/monitor/TraceWaterfall";
-import { TraceTransformDiff } from "../components/monitor/TraceTransformDiff";
-import { countSchemaParameters, parseSchemaDocument } from "../lib/jsonSchema";
-import { CredentialMaskSection } from "../components/monitor/CredentialMasks";
-import { describeConversationNode, formatEvidenceTarget } from "../lib/conversation";
-import {
-  formatMillis as formatStepMillis,
-  formatRatioPercent,
-  formatThroughput,
-  formatTokens,
-  isAnthropicExchange,
-  observedUsage,
-  throughput as stepThroughput,
-} from "../lib/sessionSteps";
-import { locateFindingInConversation } from "../lib/findingLocate";
-import { groupFindings } from "../lib/findingGroups";
-import { locateMaskInConversation } from "../lib/maskLocate";
-import { locateResourceConversation } from "../lib/resourceLocate";
-import { harnessBadgeLabel, harnessTagLabel, harnessTooltip, visibleHarnessTags } from "../lib/harness";
-import { DetailMetaPill, DownloadIcon, HomeIcon, InlineTag, StackIcon, TokenBadge } from "../components/common/Badges";
 import { EmptyState } from "../components/common/EmptyState";
-import { Input } from "../components/ui/input";
+import { TraceLedger } from "./trace/TraceLedger";
+import { TraceInspector } from "./trace/TraceInspector";
+import { TraceConversationPane } from "./trace/TraceConversationPane";
+import { TraceTrajectoryPane } from "./trace/TraceTrajectoryPane";
+import { TraceStatsPane } from "./trace/TraceStatsPane";
+import { TraceToolsPane } from "./trace/TraceToolsPane";
+import { TraceAuditPane } from "./trace/TraceAuditPane";
+import { TraceResourcesPane } from "./trace/TraceResourcesPane";
+import { TraceRawPane } from "./trace/TraceRawPane";
+import { readTraceURLState, resolveTraceHighlight, resolveTraceLocator, writeTraceURLState } from "./trace/tabs";
+import { buildResponsesAuditLink, buildRoutePlan, buildRoutingDecision } from "./trace/routing";
+import { useSessionSteps } from "../hooks/useSessionSteps";
 import { useJSON } from "../hooks/useJSON";
 import { apiPaths, downloadBlob, postJSON } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useWriteMutation } from "../lib/mutations";
+import { credentialMaskItems, credentialMaskURLForTrace } from "../lib/credentialMasks";
+import { locateFindingInConversation } from "../lib/findingLocate";
+import { locateMaskInConversation } from "../lib/maskLocate";
+import { locateResourceConversation } from "../lib/resourceLocate";
 import {
-  buildRoutingDecisionSummary,
-  buildProviderLink,
   buildTraceLink,
-  buildTraceUpstreamHealthSummary,
-  buildUpstreamLink,
   formatDateTime,
   formatDuration,
-  formatCacheRate,
-  formatRawCacheRate,
   formatEndpointTag,
-  formatFailureReason,
-  formatHealthLabel,
   formatProviderTag,
-  formatRatio,
   formatTokenCount,
-  formatRoutingScore,
   formatTokenRate,
-  healthTone,
-  metricThresholdTone,
-  normalizeTraceTab,
   projectName,
-  resolveThresholdState,
-  setOrDeleteParam,
   summarizeTraceFailure,
 } from "../lib/monitor";
-import {
-  buildToolMessageSummary,
-  collectToolOutputs,
-  collectTraceToolCalls,
-  findDeclaredToolForCall,
-  formatJSONValue,
-  normalizeDeclaredTool,
-  isSameToolName,
-} from "../lib/traceTools";
+import { harnessBadgeLabel, harnessTagLabel, harnessTooltip, visibleHarnessTags } from "../lib/harness";
+import { collectToolOutputs, collectTraceToolCalls, normalizeDeclaredTool } from "../lib/traceTools";
+
+/*
+ * The trace page: a three-column IDE over one recorded exchange.
+ *
+ * The page is the evidence chain. A finding, a masked credential or a resource
+ * is found somewhere else in the console and opened here, on the step it was
+ * proven in, with the value marked - so the two things this layout must not
+ * lose are the address (`node`) and the highlight. Everything else is a view:
+ *
+ *   left     the session's steps, as a ledger (260px, collapsible, absent for a
+ *            single-step trace)
+ *   middle   the active tab - the exchange itself
+ *   right    the evidence inspector (320px, always visible on a desktop, a
+ *            sheet below 1280px), whose sections follow the active tab
+ *
+ * The evidence Sheet that used to hold the routing, usage and identity facts is
+ * gone: a modal over the conversation is exactly what a reader checking those
+ * facts while reading does not want. The facts are a column now.
+ *
+ * The seven tabs are `routes/trace/tabs.js`; the URL vocabulary (including the
+ * four retired tab names) is there too, so a shared link keeps working.
+ */
+
+function labelTraceAction(action, t) {
+  switch (action) {
+    case "repair":
+      return t("traceDetail.statsRepair");
+    case "reanalyze":
+      return t("traceDetail.analysisRefresh");
+    case "reparse":
+      return t("resources.reparse");
+    default:
+      return t("nav.analysis");
+  }
+}
+
+function compactUpstreamID(value = "") {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value))) {
+    return "upstream";
+  }
+  return String(value || "upstream").length > 18 ? `${String(value).slice(0, 10)}...` : String(value || "upstream");
+}
+
+function MetaItem({ label, value, mono = false }) {
+  return (
+    <div className="flex min-w-0 items-baseline gap-1.5">
+      <dt className="shrink-0 text-label text-faint">{label}</dt>
+      <dd className={`min-w-0 truncate text-label text-muted-foreground ${mono ? "font-mono" : ""}`}>{value}</dd>
+    </div>
+  );
+}
+
+function FailurePanel({ summary, header, usage, tab, onOpenTab, onOpenRaw, sessionID, innerRef }) {
+  const { t } = useI18n();
+  return (
+    <Surface
+      as="section"
+      ref={innerRef}
+      className="flex shrink-0 flex-col gap-2 border-danger-border px-4 py-3"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("traceDetail.failureSummary")}</span>
+          <h2 className="truncate text-sm font-semibold text-foreground">{summary.title}</h2>
+        </div>
+        <Badge tone="danger">{header?.status_code || 0}</Badge>
+      </div>
+      <p className="text-xs leading-relaxed text-muted-foreground">{summary.summary}</p>
+      <dl className="flex flex-wrap gap-x-4 gap-y-1 text-label">
+        <MetaItem label={t("traceDetail.metaEndpoint")} value={header?.endpoint || header?.url || "-"} />
+        <MetaItem label={t("sessions.duration")} value={formatDuration(header?.duration_ms || 0, { precise: true })} />
+        <MetaItem label="ttft" value={formatDuration(header?.ttft_ms || 0, { precise: true })} />
+        <MetaItem label={t("traceDetail.tokensLabel")} value={formatTokenCount(usage?.total_tokens || 0)} />
+        <MetaItem label={t("traceDetail.metaRate")} value={formatTokenRate(usage?.total_tokens || 0, header?.duration_ms || 0)} />
+      </dl>
+      <div className="flex flex-wrap gap-1.5">
+        <Button variant={tab === "conversation" ? "primary" : "ghost"} size="sm" onClick={() => onOpenTab("conversation")}>
+          {t("traceDetail.openConversation")}
+        </Button>
+        <Button variant={tab === "stats" ? "primary" : "ghost"} size="sm" onClick={() => onOpenTab("stats")}>
+          {t("requests.timeline")}
+        </Button>
+        <Button variant={tab === "raw" ? "primary" : "ghost"} size="sm" onClick={onOpenRaw}>
+          {t("traceDetail.openRawProtocol")}
+        </Button>
+        {sessionID ? (
+          <Button asChild variant="ghost" size="sm">
+            <Link to={`/sessions/${encodeURIComponent(sessionID)}`}>{t("traceDetail.backToSession")}</Link>
+          </Button>
+        ) : null}
+      </div>
+      {summary.detail ? (
+        <pre className="m-0 max-h-40 overflow-auto rounded-md border border-border-subtle bg-[var(--surface-inset)] p-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+          {summary.detail}
+        </pre>
+      ) : null}
+    </Surface>
+  );
+}
 
 export function TraceDetailPage() {
   const { traceID = "" } = useParams();
   const { t } = useI18n();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = normalizeTraceTab(searchParams.get("tab"));
+  const urlState = readTraceURLState(searchParams);
+  const tab = urlState.tab;
   const [renderMarkdown, setRenderMarkdown] = useState(true);
   // A finding's matched value must not travel in the URL: it may be a personal
   // number or a credential. The locate action keeps it in component state for
@@ -91,15 +159,19 @@ export function TraceDetailPage() {
   // Steps to expand beyond the one the locator scrolls to: a value that occurs
   // in several messages should be visible in all of them, not only the first.
   const [highlightAnchors, setHighlightAnchors] = useState([]);
-  // The evidence drawer: the routing / masking / request facts that used to
-  // live only in the 请求信息 tab, reachable without leaving the conversation.
-  const [evidenceOpen, setEvidenceOpen] = useState(false);
+  // Below 1280px the two side columns become sheets; on a desktop they are
+  // columns and these flags are never read.
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
 
   const failureSummaryRef = useRef(null);
+  // The middle column's scroll container: selecting a step in the ledger moves
+  // it, which is what makes the ledger an index of the exchange beside it.
+  const middleRef = useRef(null);
   const detail = useJSON(apiPaths.trace(traceID), [traceID]);
   // The sub-resources all live under the same trace: when the main lookup fails
   // (an unknown id returns 404) there is nothing to load, so they stay parked
-  // instead of firing four more doomed requests at the backend.
+  // instead of firing five more doomed requests at the backend.
   //
   // None of them is keyed by the active tab. The URL is the request's identity,
   // and a tab switch asks for a view of a response that is already in cache, not
@@ -113,6 +185,15 @@ export function TraceDetailPage() {
   const findings = useJSON(traceExists ? apiPaths.traceFindings(traceID) : null, [traceID]);
   const resources = useJSON(traceExists ? apiPaths.traceResources(traceID) : null, [traceID]);
   const performance = useJSON(traceExists ? apiPaths.tracePerformance(traceID) : null, [traceID]);
+  // The transform diff shows what the proxy rewrote between the client body and
+  // the wire body, so it needs the per-trace replacement pairs. The audit tab's
+  // section reads the same endpoint through its own hook; TanStack serves the
+  // second read from the first request's cache entry.
+  const credentialMasks = useJSON(traceExists ? credentialMaskURLForTrace(traceID) : null, [traceID]);
+  // The ledger reads the same trace, so an unknown id parks it too instead of
+  // firing a second request the 404 has already answered.
+  const sessionSteps = useSessionSteps({ traceID: traceExists ? traceID : "" });
+
   const header = detail.data?.header?.meta;
   const usage = detail.data?.header?.usage;
   // The harness badge and the capability chips that accompany it. The backend
@@ -120,39 +201,18 @@ export function TraceDetailPage() {
   const harnessLabel = harnessBadgeLabel(header);
   const harnessTags = visibleHarnessTags(header?.client_harness_tags);
   const session = detail.data?.session;
+  const sessionID = session?.session_id || "";
   const failureSummary = summarizeTraceFailure(detail.data);
   const selectedUpstreamID = header?.selected_upstream_id || "";
-  const selectedUpstreamBaseURL = header?.selected_upstream_base_url || "";
-  const selectedUpstreamProviderPreset = header?.selected_upstream_provider_preset || "";
-  const routingPolicy = header?.routing_policy || "";
-  const routingScore = Number(header?.routing_score || 0);
-  const routingCandidateCount = Number(header?.routing_candidate_count || 0);
-  const routingFailureReason = header?.routing_failure_reason || "";
   const selectedUpstreamHealth = detail.data?.selected_upstream_health;
-  const declaredTools = (detail.data?.tools || []).map((tool, index) => normalizeDeclaredTool(tool, index)).filter((tool) => tool.name || tool.description || tool.parameters);
+  const declaredTools = (detail.data?.tools || [])
+    .map((tool, index) => normalizeDeclaredTool(tool, index))
+    .filter((tool) => tool.name || tool.description || tool.parameters);
   const traceToolCalls = collectTraceToolCalls(detail.data);
   const toolOutputsByCallID = collectToolOutputs(detail.data);
-  const focusTarget = searchParams.get("focus") || "";
-  const anchor = searchParams.get("node") || "";
-  // The value a locate action asked the conversation to mark; `hl` is set only
-  // by that action, never by a finding link.
-  const resourceHighlight = searchParams.get("hl") || "";
-  const conversationHighlight = maskHighlight || findingHighlight || resourceHighlight;
-  const fromSessionID = searchParams.get("from_session") || "";
-  const fromView = searchParams.get("view") === "sessions" ? "sessions" : "requests";
-  // The request list and the session list are two tabs of /traces now, so a
-  // trace opened from either one comes back to the right tab.
-  const backLink = fromSessionID
-    ? `/sessions/${encodeURIComponent(fromSessionID)}`
-    : fromView === "sessions"
-      ? "/traces?tab=sessions"
-      : "/traces";
   const toolCount = declaredTools.length;
-  const routingDecision = buildRoutingDecision(detail.data?.events || []);
-  const routePlan = buildRoutePlan(detail.data?.events || []);
-  const activeRouting = routePlan || routingDecision;
-  const selectedRouteIdentity = activeRouting.selectedRouteTargetID || activeRouting.selectedUpstreamID || selectedUpstreamID;
-  const selectedChannelID = activeRouting.selectedChannelID || selectedUpstreamID;
+  const routingDecision = useMemo(() => buildRoutingDecision(detail.data?.events || []), [detail.data]);
+  const routePlan = useMemo(() => buildRoutePlan(detail.data?.events || []), [detail.data]);
   const responsesAuditLink = buildResponsesAuditLink(detail.data);
   const upstreamCalls = Array.isArray(detail.data?.upstream_calls) ? detail.data.upstream_calls : [];
   const findingsCount = Array.isArray(findings.data?.items) ? findings.data.items.length : Number(findings.data?.total || 0);
@@ -169,48 +229,43 @@ export function TraceDetailPage() {
   // the detail payload is only re-read on navigation. It falls back to the
   // detail field for a server that predates the list.
   const resourceCount = Number(resources.data?.total ?? detail.data?.resources ?? 0);
+  const maskCount = credentialMaskItems(credentialMasks.data).length;
+  const sessionStepCount = (sessionSteps.view?.turns || []).reduce((total, turn) => total + (turn.steps?.length || 0), 0);
+  // A trace with one step has nothing to index: the ledger is not rendered at
+  // all, and the middle column takes the whole width.
+  const showLedger = sessionStepCount > 1;
+  const conversationHighlight = resolveTraceHighlight({
+    mask: maskHighlight,
+    finding: findingHighlight,
+    resource: urlState.highlight,
+  });
 
-  // 会话, 协议, 工具调用, 审计, 请求信息, 原始数据. The first tab used to be
-  // "Routing & Conversation", which is exactly the problem it had: half of it
-  // was the routing decision, and a reader who wanted to read the conversation
-  // had to scroll past a card about channel selection to find it. The routing
-  // facts live with the rest of the request's own facts now.
-  const traceTabs = [
-    { id: "conversation", label: t("traceDetail.tabConversation") },
-    { id: "protocol", label: t("audit.protocol") },
-    { id: "trajectory", label: t("traceDetail.tabTrajectory") },
-    { id: "stats", label: t("traceDetail.tabStats") },
-    { id: "tools", label: t("traceDetail.tabTools"), count: toolCount || undefined },
-    { id: "audit", label: t("nav.audit"), count: auditCount || undefined },
-    { id: "resources", label: t("resources.tab"), count: resourceCount || undefined },
-    { id: "request", label: t("traceDetail.tabRequest") },
-    { id: "raw", label: t("traceDetail.tabRaw") },
-  ];
+  const traceTabs = useMemo(
+    () =>
+      [
+        { id: "conversation", label: t("traceDetail.tabConversation") },
+        { id: "trajectory", label: t("traceDetail.tabTrajectory") },
+        { id: "stats", label: t("traceDetail.tabStats") },
+        { id: "tools", label: t("traceDetail.tabTools"), count: toolCount || undefined },
+        { id: "audit", label: t("nav.audit"), count: auditCount || undefined },
+        { id: "resources", label: t("resources.tab"), count: resourceCount || undefined },
+        { id: "raw", label: t("traceDetail.tabRaw") },
+      ],
+    [t, toolCount, auditCount, resourceCount],
+  );
 
-  // While the observation is in flight the recorded messages would flash and
-  // then be replaced by the parsed steps, which reads as a jump on a long
-  // conversation.
-  const conversationFallback =
-    observation.loading && !observation.data ? (
-      <EmptyState title={t("traceDetail.loading")} detail={t("conversation.loadingObservation")} />
-    ) : (
-      <TraceMessagesFallback
-        detail={detail.data}
-        raw={raw}
-        renderMarkdown={renderMarkdown}
-        onRenderMarkdownChange={setRenderMarkdown}
-        declaredTools={declaredTools}
-        t={t}
-      />
-    );
+  // The URL is rewritten from a ref rather than from the render's own
+  // `searchParams`: the `?finding=` effect below runs after a locate read and
+  // must not clobber a parameter the reader changed while that read was in
+  // flight.
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
+  const applyURL = (patch) => {
+    setSearchParams(writeTraceURLState(searchParamsRef.current, patch), { replace: true });
+  };
 
-  const applyTraceFocus = (nextTab, nextFocus = "", nextAnchor = anchor, nextHighlight = "") => {
-    const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "tab", nextTab === "conversation" ? "" : nextTab);
-    setOrDeleteParam(next, "focus", nextFocus);
-    setOrDeleteParam(next, "node", nextAnchor);
-    setOrDeleteParam(next, "hl", nextHighlight);
-    setSearchParams(next, { replace: true });
+  const applyTraceFocus = (nextTab, nextFocus = "", nextAnchor = urlState.anchor, nextHighlight = "") => {
+    applyURL({ tab: nextTab, focus: nextFocus, anchor: nextAnchor, highlight: nextHighlight });
   };
 
   const setTraceTab = (nextTab) => {
@@ -219,30 +274,43 @@ export function TraceDetailPage() {
       setFindingHighlight("");
       setHighlightAnchors([]);
     }
-    applyTraceFocus(nextTab, focusTarget);
-  };
-
-  // Opening another step from the 轨迹 or 统计 tab is a navigation, not a panel
-  // switch: a different trace is a different request with its own readings. The
-  // link keeps the current tab so the ledger stays an index of the session
-  // rather than a detour through the conversation tab.
-  const openTraceStep = (nextTraceID) => {
-    if (!nextTraceID || nextTraceID === traceID) return;
-    navigate(buildTraceLink(nextTraceID, "", detail.data?.session?.session_id || "", tab));
+    // The focus sentinel is a one-shot landing: it names the pane that has to
+    // open for the link, and leaving it behind would make every later tab
+    // switch resolve back to that pane.
+    applyURL({
+      tab: nextTab,
+      focus: "",
+      anchor: urlState.anchor,
+      highlight: nextTab === "conversation" ? urlState.highlight : "",
+    });
   };
 
   // Selecting an anchor is a link, not just a scroll: the URL keeps the target
   // so the sentence a finding was about can be shared.
   const setTraceAnchor = (value) => {
-    const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "node", value);
-    // A finding link names its own location; a resource highlight left over
-    // from an earlier locate must not mark an unrelated sentence.
-    next.delete("hl");
     setMaskHighlight("");
     setFindingHighlight("");
     setHighlightAnchors([]);
-    setSearchParams(next, { replace: true });
+    applyURL({ anchor: value, highlight: "" });
+  };
+
+  // Opening another step from the ledger is a navigation when it belongs to a
+  // different trace, and a selection when it is the trace being read. The link
+  // keeps the current tab so the ledger stays an index of the session rather
+  // than a detour through the conversation tab.
+  const selectStep = (step) => {
+    if (!step?.traceID) {
+      return;
+    }
+    if (step.traceID === traceID) {
+      // The step being read is this trace, so the middle column is already
+      // showing it: the selection moves the reader to the top of the exchange
+      // rather than loading a page that is already open.
+      applyURL({ step: step.traceID });
+      middleRef.current?.scrollTo?.({ top: 0, behavior: "smooth" });
+      return;
+    }
+    navigate(buildTraceLink(step.traceID, urlState.fromView, sessionID || urlState.fromSessionID, tab, "", ""));
   };
 
   // The resource tab's locate action: the server finds the node the indexed
@@ -259,37 +327,45 @@ export function TraceDetailPage() {
       }
       setMaskHighlight("");
       setFindingHighlight("");
-      setHighlightAnchors(
-        [...new Set((located.payload?.items || []).map((item) => item.anchor).filter(Boolean))],
-      );
+      setHighlightAnchors([...new Set((located.payload?.items || []).map((entry) => entry.anchor).filter(Boolean))]);
       applyTraceFocus("conversation", "", located.anchor, located.highlight);
     } catch (error) {
-      toast.error(t("resources.locateFailed"), {
-        description: String(error?.message || error),
-      });
+      toast.error(t("resources.locateFailed"), { description: String(error?.message || error) });
     }
   };
 
   // The audit tab's locate action. The stored finding carries a redacted
   // excerpt, so the value is recomputed by the server for this read and kept in
   // component state; the URL carries only the step anchor.
-  const locateFinding = async (finding) => {
+  //
+  // The read is its own function because two entry points share it: a row click
+  // in the audit tab, and the `?finding=` parameter the quality inbox links
+  // with. The inbox cannot carry the matched bytes, so it hands over the id and
+  // the page recomputes them - which is only safe if both doors run the same
+  // code.
+  const locateFindingByID = async (findingID, { silent = false } = {}) => {
     try {
-      const located = await locateFindingInConversation(traceID, finding.id);
+      const located = await locateFindingInConversation(traceID, findingID);
       if (!located.anchor) {
-        toast.error(t("audit.locateMissing"));
-        return;
+        if (!silent) {
+          toast.error(t("audit.locateMissing"));
+        }
+        return null;
       }
       setMaskHighlight("");
       setFindingHighlight(located.value || "");
       setHighlightAnchors(located.anchor ? [located.anchor] : []);
       applyTraceFocus("conversation", "", located.anchor, "");
+      return located;
     } catch (error) {
-      toast.error(t("audit.locateFailed"), {
-        description: String(error?.message || error),
-      });
+      if (!silent) {
+        toast.error(t("audit.locateFailed"), { description: String(error?.message || error) });
+      }
+      return null;
     }
   };
+
+  const locateFinding = (finding) => locateFindingByID(finding?.id || "");
 
   // The audit tab's credential-mask locate. The row already carries the
   // original bytes; the read returns every conversation step that contains them
@@ -307,9 +383,7 @@ export function TraceDetailPage() {
       setHighlightAnchors(located.anchors);
       applyTraceFocus("conversation", "", located.anchor, "");
     } catch (error) {
-      toast.error(t("masks.locateFailed"), {
-        description: String(error?.message || error),
-      });
+      toast.error(t("masks.locateFailed"), { description: String(error?.message || error) });
     }
   };
 
@@ -335,10 +409,10 @@ export function TraceDetailPage() {
   const runTraceAction = useWriteMutation({
     mutationFn: ({ path, payload }) => postJSON(path, payload),
     // This page no longer subscribes to the traffic topic (a recorded trace is a
-    // snapshot), so the write is what refreshes the derived panels. A prefix
-    // key invalidates the detail and every `/api/traces/<id>/...` read; the
-    // cached response stays on screen while each refetches, so the action does
-    // not raise the loading mask.
+    // snapshot), so the write is what refreshes the derived panels. A prefix key
+    // invalidates the detail and every `/api/traces/<id>/...` read; the cached
+    // response stays on screen while each refetches, so the action does not
+    // raise the loading mask.
     invalidate: [["GET", apiPaths.trace(traceID)]],
     error: (err, variables) => `${labelTraceAction(variables.action, t)} failed: ${err?.message || t("common.actionFailed")}`,
     onSuccess: (response, variables) => {
@@ -355,1704 +429,435 @@ export function TraceDetailPage() {
   const jobBusy = runTraceAction.isPending ? runTraceAction.variables?.action || "" : "";
   const runTraceActionWith = (action, path, payload = {}) => runTraceAction.mutate({ action, path, payload });
 
+  const runInspectorAction = (action) => {
+    switch (action) {
+      case "reparse":
+        runTraceActionWith("reparse", apiPaths.traceReparse(traceID), { mode: "sync" });
+        return;
+      case "repair":
+        runTraceActionWith("repair", apiPaths.traceRepairUsage(traceID), { mode: "sync" });
+        return;
+      case "reanalyze":
+        runTraceActionWith("reanalyze", apiPaths.traceReanalyze(traceID), { mode: "sync" });
+        return;
+      default:
+        return;
+    }
+  };
+
   useEffect(() => {
-    if (focusTarget !== "failure" || !failureSummary || !failureSummaryRef.current) {
+    if (urlState.focus !== "failure" || !failureSummary || !failureSummaryRef.current) {
       return;
     }
     failureSummaryRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [failureSummary, focusTarget]);
+  }, [failureSummary, urlState.focus]);
+
+  /*
+   * `?finding=<id>`: the quality inbox's jump.
+   *
+   * The inbox stores a redacted excerpt, so it cannot put the matched bytes in
+   * the URL; it hands over the finding id and this page recomputes the value
+   * through the same locate read the audit tab's rows use. The value is kept in
+   * component state and never written back, which is what keeps a personal
+   * number out of the address bar and the browser history.
+   *
+   * `node` may arrive alongside it (the inbox keeps the anchor it already had as
+   * a fallback). `finding` wins because it is the more specific locator; a
+   * finding that no longer resolves - deleted, or repointed by a reparse -
+   * falls back to `node`, and with neither the conversation simply opens where
+   * it always does.
+   */
+  const locatedFindingRef = useRef("");
+  const locatingFindingRef = useRef("");
+  useEffect(() => {
+    const findingID = urlState.finding;
+    if (!findingID) {
+      // The parameter was removed: the highlight it produced must not outlive it.
+      if (locatedFindingRef.current) {
+        locatedFindingRef.current = "";
+        setFindingHighlight("");
+        setHighlightAnchors([]);
+      }
+      return undefined;
+    }
+    if (locatedFindingRef.current === findingID || locatingFindingRef.current === findingID) {
+      return undefined;
+    }
+    let cancelled = false;
+    locatingFindingRef.current = findingID;
+    (async () => {
+      // A link is not a click: a finding that no longer resolves falls back
+      // silently rather than raising a toast the reader did not ask for.
+      const located = await locateFindingByID(findingID, { silent: true });
+      if (cancelled) {
+        return;
+      }
+      locatingFindingRef.current = "";
+      // The id is marked handled whether or not it resolved: the fallback below
+      // rewrites the anchor, and a re-run of this effect must not repeat the
+      // read (or loop on the rewrite).
+      locatedFindingRef.current = findingID;
+      if (located?.anchor) {
+        return;
+      }
+      // The finding is gone. The anchor the link carried is the fallback; with
+      // none, the conversation stays at its default position rather than
+      // failing the page.
+      const fallback = resolveTraceLocator({ anchor: urlState.anchor });
+      if (fallback.kind === "anchor") {
+        applyURL({ anchor: fallback.value, highlight: "" });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // `locateFindingByID` is recreated every render; the finding id is the
+    // request's identity, so it is the only dependency that may re-run the read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlState.finding, urlState.anchor, traceID]);
+
+  // The list the reader came from, so the back control returns there: the
+  // quality inbox and the events feed both open a trace, and neither is the
+  // traffic table. `overview` was retired into `/live`.
+  const backLink = urlState.fromSessionID
+    ? `/sessions/${encodeURIComponent(urlState.fromSessionID)}`
+    : {
+        sessions: "/traces?tab=sessions",
+        quality: "/quality",
+        events: "/events",
+        live: "/live",
+        overview: "/live",
+      }[urlState.fromView] || "/traces";
+
+  const ledger = showLedger ? (
+    <TraceLedger
+      view={sessionSteps.view}
+      loading={sessionSteps.loading}
+      error={sessionSteps.error}
+      activeTraceID={traceID}
+      selectedTraceID={urlState.step}
+      onSelectStep={selectStep}
+      onLoadOlder={sessionSteps.loadOlder}
+      onLoadNewer={sessionSteps.loadNewer}
+      loadingOlder={sessionSteps.loadingOlder}
+      loadingNewer={sessionSteps.loadingNewer}
+      canLoadOlder={sessionSteps.canLoadOlder}
+      canLoadNewer={sessionSteps.canLoadNewer}
+      onRetry={sessionSteps.loadOlder}
+    />
+  ) : null;
+
+  const inspector = (
+    <TraceInspector
+      tab={tab}
+      tabLabel={traceTabs.find((entry) => entry.id === tab)?.label}
+      header={header}
+      usage={usage}
+      routingDecision={routingDecision}
+      routePlan={routePlan}
+      selectedUpstreamHealth={selectedUpstreamHealth}
+      findingsCount={findingsCount}
+      maskCount={maskCount}
+      resourceCount={resourceCount}
+      toolCount={toolCount}
+      stepCount={sessionStepCount}
+      jobBusy={jobBusy}
+      onAction={runInspectorAction}
+      onDownload={downloadTrace}
+    />
+  );
 
   return (
-    <div className="shell shell-detail">
-      <header className="topbar detail-topbar">
-        <div className="detail-title-block">
-          <div className="detail-heading-row">
-            <h1>{header?.model || t("traceDetail.traceFallback")}</h1>
-            <div className="trace-tag-group detail-tag-group">
-              <InlineTag tone="accent">{formatEndpointTag(header?.endpoint || header?.operation)}</InlineTag>
-              <InlineTag>{formatProviderTag(header?.provider)}</InlineTag>
-              {harnessLabel ? (
-                <span title={`${t("traceDetail.harness")} · ${harnessTooltip(header, t)}`}>
-                  <InlineTag tone="accent">{harnessLabel}</InlineTag>
-                </span>
-              ) : null}
-              {harnessTags.map((tag) => (
-                <InlineTag key={tag}>{harnessTagLabel(tag, t)}</InlineTag>
-              ))}
-              {detail.data?.project?.root ? (
-                <Link
-                  to={`/traces?tab=sessions&project=${encodeURIComponent(detail.data.project.root_key || "")}`}
-                  title={[
-                    detail.data.project.root,
-                    detail.data.project.multiple_roots ? t("traceDetail.projectMultiple") : "",
-                    detail.data.project.source || "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                >
-                  <InlineTag tone="green">{projectName(detail.data.project.root)}</InlineTag>
-                </Link>
-              ) : null}
-              {selectedUpstreamID ? (
-                <span title={selectedUpstreamID}>
-                  <InlineTag tone="green">{selectedUpstreamProviderPreset || compactUpstreamID(selectedUpstreamID)}</InlineTag>
-                </span>
-              ) : null}
-              {detail.data?.header?.layout?.is_stream ? <InlineTag tone="gold">{t("routing.stream")}</InlineTag> : null}
-              <InlineTag tone={header?.status_code >= 200 && header?.status_code < 300 ? "green" : "danger"}>{header?.status_code || 0}</InlineTag>
-            </div>
-          </div>
-          <div className="detail-meta-strip">
-            {session?.session_id ? <DetailMetaPill label={t("traceDetail.metaSession")} value={session.session_id} mono /> : null}
-            <DetailMetaPill label={t("traceDetail.metaTime")} value={formatDateTime(header?.time)} />
-            <DetailMetaPill label={t("traceDetail.metaEndpoint")} value={header?.endpoint || header?.url || "-"} />
-            <DetailMetaPill label={t("sessions.duration")} value={formatDuration(header?.duration_ms || 0, { precise: true })} />
-            <DetailMetaPill label="ttft" value={formatDuration(header?.ttft_ms || 0, { precise: true })} />
-            <DetailMetaPill label={t("traceDetail.metaRate")} value={formatTokenRate(usage?.total_tokens || 0, header?.duration_ms || 0)} />
-            <DetailMetaPill label={t("traceDetail.metaRequestID")} value={header?.request_id || "-"} mono />
-          </div>
-        </div>
-        <div className="topbar-meta detail-toolbar">
-          <div className="detail-toolbar-actions">
-            <Button asChild variant="default" size="icon">
-              <Link to={backLink} title={fromSessionID ? t("traceDetail.backToSession") : t("traceDetail.backToList")} aria-label={fromSessionID ? t("traceDetail.backToSession") : t("traceDetail.backToList")}>
-                <HomeIcon />
+    <div className="flex w-full min-w-0 flex-col px-6 pb-10">
+      <header
+        data-page-header=""
+        className="sticky top-14 z-20 -mx-6 mb-4 flex flex-col gap-2 border-b border-border-subtle bg-[var(--chrome-bg)] px-6 py-3 backdrop-blur-md"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-2">
+            <Button asChild variant="ghost" size="icon-sm">
+              <Link
+                to={backLink}
+                title={urlState.fromSessionID ? t("traceDetail.backToSession") : t("traceDetail.backToList")}
+                aria-label={urlState.fromSessionID ? t("traceDetail.backToSession") : t("traceDetail.backToList")}
+              >
+                <ArrowLeft size={15} aria-hidden="true" />
               </Link>
             </Button>
-            {session?.session_id ? (
-              <Button asChild variant="default" size="icon">
-                <Link to={`/sessions/${encodeURIComponent(session.session_id)}`} title={t("requests.viewSession")} aria-label={t("requests.viewSession")}>
-                  <StackIcon />
-                </Link>
-              </Button>
-            ) : null}
-            <Button variant="default" size="icon" type="button" onClick={downloadTrace} title={t("traceDetail.downloadHttp")} aria-label={t("requests.downloadTrace")}>
-              <DownloadIcon />
-            </Button>
-            <Button variant="default" size="sm" type="button" onClick={() => setEvidenceOpen(true)}>
-              {t("traceDetail.evidence")}
-            </Button>
-            {responsesAuditLink ? (
-              <Button asChild variant="primary">
-                <Link to={responsesAuditLink}>{t("traceDetail.responsesAudit")}</Link>
-              </Button>
-            ) : null}
-          </div>
-          <div className="detail-toolbar-actions trace-reanalysis-actions">
-            <Button variant="ghost" type="button" disabled={!traceExists || jobBusy === "repair"} onClick={() => runTraceActionWith("repair", apiPaths.traceRepairUsage(traceID), { mode: "sync" })}>
-              {jobBusy === "repair" ? t("traceDetail.repairing") : t("traceDetail.repairStats")}
-            </Button>
-            <Button variant="primary" type="button" disabled={!traceExists || jobBusy === "reanalyze"} onClick={() => runTraceActionWith("reanalyze", apiPaths.traceReanalyze(traceID), { mode: "sync" })}>
-              {jobBusy === "reanalyze" ? t("traceDetail.reanalyzing") : t("traceDetail.reanalyze")}
-            </Button>
-          </div>
-          <div className="detail-toolbar-tokens">
-            <TokenBadge label={t("metric.inputTokens")} value={usage?.prompt_tokens || 0} icon="input" />
-            <TokenBadge label={t("metric.outputTokens")} value={usage?.completion_tokens || 0} icon="output" />
-            <TokenBadge label={t("metric.totalTokens")} value={usage?.total_tokens || 0} icon="total" accent="token-badge-strong" />
-            <TokenBadge label={t("metric.cachedTokens")} value={usage?.prompt_tokens_details?.cached_tokens || 0} icon="cached" />
-            <TokenBadge label={t("metric.cacheRate")} value={formatCacheRate(usage?.prompt_tokens_details?.cached_tokens || 0, usage?.total_tokens || 0)} raw={formatRawCacheRate(usage?.prompt_tokens_details?.cached_tokens || 0, usage?.total_tokens || 0)} icon="percent" format="text" />
-          </div>
-        </div>
-      </header>
-
-      {failureSummary ? (
-        <Card as="section"
-          ref={failureSummaryRef}
-          className={focusTarget === "failure" ? "trace-failure-panel trace-failure-panel-focused" : "trace-failure-panel"}
-        >
-          <div className="trace-failure-head">
-            <div>
-              <p className="eyebrow">{t("traceDetail.failureSummary")}</p>
-              <h2>{failureSummary.title}</h2>
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="shrink-0 text-label text-faint">
+                  {t("nav.traffic")} / trace <span className="font-mono">{traceID.slice(0, 8) || "-"}</span>
+                </span>
+                <h1 className="min-w-0 truncate text-xl leading-tight font-semibold tracking-[-0.02em] text-foreground">
+                  {header?.model || t("traceDetail.traceFallback")}
+                </h1>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone="accent">{formatEndpointTag(header?.endpoint || header?.operation)}</Badge>
+                  <Badge>{formatProviderTag(header?.provider)}</Badge>
+                  {harnessLabel ? (
+                    <Badge tone="accent" title={`${t("traceDetail.harness")} · ${harnessTooltip(header, t)}`}>
+                      {harnessLabel}
+                    </Badge>
+                  ) : null}
+                  {harnessTags.map((tag) => (
+                    <Badge key={tag}>{harnessTagLabel(tag, t)}</Badge>
+                  ))}
+                  {detail.data?.project?.root ? (
+                    <Link
+                      to={`/traces?tab=sessions&project=${encodeURIComponent(detail.data.project.root_key || "")}`}
+                      title={[
+                        detail.data.project.root,
+                        detail.data.project.multiple_roots ? t("traceDetail.projectMultiple") : "",
+                        detail.data.project.source || "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    >
+                      <Badge tone="success">{projectName(detail.data.project.root)}</Badge>
+                    </Link>
+                  ) : null}
+                  {selectedUpstreamID ? (
+                    <Badge tone="success" title={selectedUpstreamID}>
+                      {header?.selected_upstream_provider_preset || compactUpstreamID(selectedUpstreamID)}
+                    </Badge>
+                  ) : null}
+                  {detail.data?.header?.layout?.is_stream ? <Badge tone="warning">{t("routing.stream")}</Badge> : null}
+                  <Badge tone={header?.status_code >= 200 && header?.status_code < 300 ? "success" : "danger"} dot>
+                    {header?.status_code || 0}
+                  </Badge>
+                  <span className="font-mono text-label text-muted-foreground tabular-nums">
+                    {formatDuration(header?.duration_ms || 0, { precise: true })}
+                  </span>
+                  <span className="font-mono text-label text-muted-foreground tabular-nums">
+                    {formatTokenCount(usage?.total_tokens || 0)} tok
+                  </span>
+                </div>
+              </div>
+              <dl className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-label">
+                {sessionID ? <MetaItem label={t("traceDetail.metaSession")} value={sessionID} mono /> : null}
+                <MetaItem label={t("traceDetail.metaTime")} value={formatDateTime(header?.time)} />
+                <MetaItem label={t("traceDetail.metaEndpoint")} value={header?.endpoint || header?.url || "-"} />
+                <MetaItem label="ttft" value={formatDuration(header?.ttft_ms || 0, { precise: true })} />
+                <MetaItem label={t("traceDetail.metaRate")} value={formatTokenRate(usage?.total_tokens || 0, header?.duration_ms || 0)} />
+                <MetaItem label={t("traceDetail.metaRequestID")} value={header?.request_id || "-"} mono />
+              </dl>
             </div>
-            <InlineTag tone="danger">{header?.status_code || 0}</InlineTag>
           </div>
-          <p className="trace-failure-summary">{failureSummary.summary}</p>
-          <div className="trace-failure-meta">
-            <span>{header?.endpoint || header?.url || "-"}</span>
-            <span>{t("sessions.duration")} {formatDuration(header?.duration_ms || 0, { precise: true })}</span>
-            <span>ttft {formatDuration(header?.ttft_ms || 0, { precise: true })}</span>
-            <span>{t("traceDetail.tokensLabel")} {formatTokenCount(usage?.total_tokens || 0)}</span>
-            <span>{t("traceDetail.metaRate")} {formatTokenRate(usage?.total_tokens || 0, header?.duration_ms || 0)}</span>
-          </div>
-          <div className="trace-failure-actions">
-            <Button variant={tab === "conversation" ? "primary" : "ghost"} onClick={() => applyTraceFocus("conversation", "")}>
-              {t("traceDetail.openConversation")}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {showLedger ? (
+              <Button variant="ghost" size="sm" className="xl:hidden" onClick={() => setLedgerOpen(true)}>
+                <ListTree size={13} aria-hidden="true" />
+                {t("traceDetail.ledgerTitle")}
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" className="xl:hidden" onClick={() => setInspectorOpen(true)}>
+              <PanelRight size={13} aria-hidden="true" />
+              {t("traceDetail.inspector")}
             </Button>
-            <Button variant={tab === "request" ? "primary" : "ghost"} onClick={() => applyTraceFocus("request", "timeline_error")}>
-              {t("requests.timeline")}
-            </Button>
-            <Button variant={tab === "raw" ? "primary" : "ghost"} onClick={() => applyTraceFocus("raw", "response")}>
-              {t("traceDetail.openRawProtocol")}
-            </Button>
-            {session?.session_id ? (
-              <Button asChild variant="ghost" to={`/sessions/${encodeURIComponent(session.session_id)}`}>
-                <Link to={`/sessions/${encodeURIComponent(session.session_id)}`}>
+            {sessionID ? (
+              <Button asChild variant="ghost" size="sm">
+                <Link to={`/sessions/${encodeURIComponent(sessionID)}`} title={t("requests.viewSession")}>
                   {t("traceDetail.backToSession")}
                 </Link>
               </Button>
             ) : null}
+            <Button variant="ghost" size="sm" onClick={downloadTrace} title={t("traceDetail.downloadHttp")}>
+              <Download size={13} aria-hidden="true" />
+              {t("traceDetail.downloadHttp")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!traceExists || jobBusy === "repair"}
+              onClick={() => runInspectorAction("repair")}
+            >
+              <Wrench size={13} aria-hidden="true" />
+              {jobBusy === "repair" ? t("traceDetail.repairing") : t("traceDetail.repairStats")}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!traceExists || jobBusy === "reanalyze"}
+              onClick={() => runInspectorAction("reanalyze")}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              {jobBusy === "reanalyze" ? t("traceDetail.reanalyzing") : t("traceDetail.reanalyze")}
+            </Button>
+            {responsesAuditLink ? (
+              <Button asChild variant="ghost" size="sm">
+                <Link to={responsesAuditLink}>{t("traceDetail.responsesAudit")}</Link>
+              </Button>
+            ) : null}
           </div>
-          {failureSummary.detail ? <pre className="trace-failure-detail">{failureSummary.detail}</pre> : null}
-        </Card>
-      ) : null}
+        </div>
+      </header>
 
       {detail.error ? <EmptyState title={t("traceDetail.loadError")} detail={detail.error} tone="danger" /> : null}
       {detail.loading && !detail.data ? <EmptyState title={t("traceDetail.loading")} detail={t("traceDetail.loadingDetail")} /> : null}
 
-      {/*
-        The readings of one trace are tabs, not a grid of cards: at most one of
-        them is being read at a time, and the cards made the reader walk past
-        every summary to reach the one they came for. The strip is rendered bare
-        - the same page-level tab row every other page uses - rather than inside
-        a titled card, which made this one page's tabs look like a panel of
-        their own.
-      */}
       {detail.data ? (
-        <Tabs value={tab} onValueChange={setTraceTab}>
-          {/*
-            The strip pins itself under the page's sticky header. The reader
-            arrives at the bottom of a long conversation - that is where the
-            default landing puts them - and a tab row that scrolled away would
-            send them back to the top to change panels. AppShell measures every
-            `data-sticky-chrome` row and hands it the offset to pin at.
-          */}
-          <div className="trace-tabs [&_[role=tablist]]:mb-0" data-sticky-chrome>
-            <TabStrip tabs={traceTabs} activeId={tab} onSelect={setTraceTab} label={t("common.pageSections")} />
+        <div className="flex min-h-0 flex-col gap-4 xl:h-[calc(100dvh-var(--sticky-chrome-h,0px)-3.5rem)]">
+          {failureSummary ? (
+            <FailurePanel
+              innerRef={failureSummaryRef}
+              summary={failureSummary}
+              header={header}
+              usage={usage}
+              tab={tab}
+              sessionID={sessionID}
+              onOpenTab={(nextTab) => applyTraceFocus(nextTab, "")}
+              onOpenRaw={() => applyTraceFocus("raw", "response")}
+            />
+          ) : null}
+
+          {/* A single-step trace has no ledger, so the middle column takes the
+              260px back instead of leaving an empty track beside it. */}
+          <div
+            className={
+              showLedger
+                ? "grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[260px_minmax(0,1fr)_320px]"
+                : "grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]"
+            }
+          >
+            {showLedger ? (
+              <aside
+                aria-label={t("traceDetail.ledgerTitle")}
+                className="hidden min-h-0 min-w-0 xl:flex xl:flex-col xl:overflow-y-auto xl:pr-1"
+              >
+                {ledger}
+              </aside>
+            ) : null}
+
+            <div className="flex min-h-0 min-w-0 flex-col">
+              <Tabs value={tab} onValueChange={setTraceTab} className="flex min-h-0 min-w-0 flex-1 flex-col">
+                {/*
+                  The strip pins itself under the page's sticky header while the
+                  page scrolls, and is a static row inside the fixed-height
+                  column on a desktop. AppShell measures the page header and
+                  hands it the offset to pin at.
+                */}
+                <div className="sticky top-[var(--sticky-chrome-h,0px)] z-10 shrink-0 bg-[var(--chrome-bg)] backdrop-blur-md [&_[role=tablist]]:mb-0 xl:static xl:top-auto">
+                  <TabStrip tabs={traceTabs} activeId={tab} onSelect={setTraceTab} label={t("common.pageSections")} />
+                </div>
+
+                <div ref={middleRef} className="min-h-0 min-w-0 xl:flex-1 xl:overflow-y-auto xl:pr-1">
+                  <TabsContent value="conversation">
+                    <TraceConversationPane
+                      observation={observation}
+                      anchor={urlState.anchor}
+                      highlight={conversationHighlight}
+                      highlightAnchors={highlightAnchors}
+                      renderMarkdown={renderMarkdown}
+                      onRenderMarkdownChange={setRenderMarkdown}
+                      onSelectAnchor={setTraceAnchor}
+                      detail={detail.data}
+                      raw={raw.data}
+                      declaredTools={declaredTools}
+                    />
+                  </TabsContent>
+
+                  {/*
+                    The 轨迹 and 统计 tabs are session-scoped: one HTTP exchange
+                    is a step, not a story, so both read the session the trace
+                    belongs to and end the window at this trace. A trace
+                    recorded without a session still renders its own single
+                    step.
+                  */}
+                  <TabsContent value="trajectory">
+                    <TraceTrajectoryPane
+                      traceID={traceID}
+                      sessionID={sessionID}
+                      activeTraceID={traceID}
+                      onOpenTrace={(nextTraceID) => {
+                        if (nextTraceID && nextTraceID !== traceID) {
+                          navigate(buildTraceLink(nextTraceID, urlState.fromView, sessionID || urlState.fromSessionID, tab));
+                        }
+                      }}
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="stats">
+                    <TraceStatsPane
+                      performance={performance}
+                      header={header}
+                      events={detail.data.events || []}
+                      upstreamCalls={upstreamCalls}
+                      currentTraceID={traceID}
+                      fromSessionID={urlState.fromSessionID || sessionID}
+                      focusTarget={urlState.focus}
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="tools">
+                    <TraceToolsPane tools={declaredTools} toolCalls={traceToolCalls} toolOutputs={toolOutputsByCallID} />
+                  </TabsContent>
+
+                  <TabsContent value="audit">
+                    <TraceAuditPane
+                      traceID={traceID}
+                      findings={findings}
+                      observation={observation.data}
+                      onLocateFinding={locateFinding}
+                      onLocateMask={locateMask}
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="resources">
+                    <TraceResourcesPane
+                      data={resources.data}
+                      loading={resources.loading}
+                      error={resources.error}
+                      refreshing={jobBusy === "reparse"}
+                      onRefresh={() => runTraceActionWith("reparse", apiPaths.traceReparse(traceID), { mode: "sync" })}
+                      onLocate={locateResource}
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="raw">
+                    <TraceRawPane
+                      header={header}
+                      raw={raw}
+                      maskPairs={credentialMaskItems(credentialMasks.data)}
+                      observation={observation}
+                      isStream={Boolean(detail.data?.header?.layout?.is_stream)}
+                      busy={jobBusy === "reanalyze"}
+                      focusTarget={urlState.focus}
+                      onRefresh={() => runTraceActionWith("reanalyze", apiPaths.traceReanalyze(traceID), { mode: "sync" })}
+                    />
+                  </TabsContent>
+                </div>
+              </Tabs>
+            </div>
+
+            <aside
+              aria-label={t("traceDetail.inspector")}
+              className="hidden min-h-0 min-w-0 xl:block xl:overflow-y-auto xl:pl-1"
+            >
+              {inspector}
+            </aside>
           </div>
-
-          <TabsContent value="conversation">
-            <div className="detail-grid">
-              <TraceConversation
-                observation={observation.data}
-                anchor={anchor}
-                highlight={conversationHighlight}
-                highlightAnchors={highlightAnchors}
-                renderMarkdown={renderMarkdown}
-                onRenderMarkdownChange={setRenderMarkdown}
-                onSelectAnchor={setTraceAnchor}
-                fallback={conversationFallback}
-              />
-            </div>
-          </TabsContent>
-
-          {/*
-            The 轨迹 and 统计 tabs are session-scoped: one HTTP exchange is a
-            step, not a story, so both read the session the trace belongs to and
-            end the window at this trace. A trace recorded without a session
-            still renders its own single step.
-          */}
-          <TabsContent value="trajectory">
-            <SessionStepsPanel
-              mode="trajectory"
-              traceID={traceID}
-              sessionID={detail.data?.session?.session_id || ""}
-              activeTraceID={traceID}
-              onOpenTrace={openTraceStep}
-            />
-          </TabsContent>
-
-          <TabsContent value="stats">
-            <SessionStepsPanel
-              mode="stats"
-              traceID={traceID}
-              sessionID={detail.data?.session?.session_id || ""}
-              activeTraceID={traceID}
-              onOpenTrace={openTraceStep}
-            />
-          </TabsContent>
-
-          <TabsContent value="protocol">
-            <ProtocolPanel
-              observation={observation}
-              isStream={Boolean(detail.data?.header?.layout?.is_stream)}
-              CodeBlock={CodeBlock}
-              InlineTag={InlineTag}
-              busy={jobBusy === "reanalyze"}
-              focusTarget={focusTarget}
-              onRefresh={() => runTraceActionWith("reanalyze", apiPaths.traceReanalyze(traceID), { mode: "sync" })}
-              t={t}
-            />
-          </TabsContent>
-
-          {/*
-            The declared tools were the last card of 请求信息. They are not a
-            fact about the request's transport the way the routing decision is:
-            they are a catalog with one row per tool, and the tab is where a
-            reader goes when the question is "what could this model call".
-          */}
-          <TabsContent value="tools">
-            <div className="detail-grid">
-              <ToolsPanel tools={declaredTools} toolCalls={traceToolCalls} toolOutputs={toolOutputsByCallID} CodeBlock={CodeBlock} InlineTag={InlineTag} t={t} />
-            </div>
-          </TabsContent>
-
-          <TabsContent value="audit">
-            <div className="audit-tab">
-              <CredentialMaskSection traceID={traceID} t={t} InlineTag={InlineTag} onLocate={locateMask} />
-              <AuditPanel
-                findings={findings}
-                observation={observation.data}
-                onLocateFinding={locateFinding}
-                InlineTag={InlineTag}
-                CodeBlock={CodeBlock}
-                t={t}
-              />
-            </div>
-          </TabsContent>
-
-          <TabsContent value="resources">
-            <div className="detail-grid">
-              <TraceResources
-                data={resources.data}
-                loading={resources.loading}
-                error={resources.error}
-                refreshing={jobBusy === "reparse"}
-                onRefresh={() => runTraceActionWith("reparse", apiPaths.traceReparse(traceID), { mode: "sync" })}
-                onLocate={locateResource}
-                t={t}
-              />
-            </div>
-          </TabsContent>
-
-          <TabsContent value="request">
-            <div className="detail-grid">
-              {/*
-                The 延迟 waterfall reads the same recorded events as the list
-                at the bottom of this tab, but places them on the request's own
-                timeline. It is additive: the event list below is still the
-                record of what happened, this is the view of when.
-              */}
-              <TraceWaterfall events={detail.data.events || []} header={header} routePlan={routePlan} t={t} />
-              <PerformancePanel performance={performance} t={t} />
-              {selectedUpstreamID || routingFailureReason || routingDecision.events.length ? (
-                <Card as="section">
-                  <div className="panel-head">
-                    <div>
-                      <h2>{selectedRouteIdentity ? t("traceDetail.selectedRouteTarget") : t("traceDetail.routingFailure")}</h2>
-                    </div>
-                    <div className="panel-head-actions">
-                      {selectedChannelID ? (
-                        <Button asChild variant="primary" to={buildProviderLink(selectedChannelID)}>
-                          <Link to={buildProviderLink(selectedChannelID)}>
-                            {t("traceDetail.openChannel")}
-                          </Link>
-                        </Button>
-                      ) : null}
-                      {selectedUpstreamID ? (
-                        <Button asChild variant="ghost" to={buildUpstreamLink(selectedUpstreamID)}>
-                          <Link to={buildUpstreamLink(selectedUpstreamID)}>
-                            {t("traceDetail.openUpstream")}
-                          </Link>
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="detail-meta-strip">
-                    <DetailMetaPill label={t("traceDetail.metaRouteTarget")} value={selectedRouteIdentity || "-"} mono />
-                    <DetailMetaPill label={t("traceDetail.metaChannel")} value={selectedChannelID || "-"} mono />
-                    {routePlan?.selectedUpstreamID ? <DetailMetaPill label={t("traceDetail.metaUpstream")} value={routePlan.selectedUpstreamID} mono /> : null}
-                    {routingDecision.selectedCredentialID && !routePlan ? <DetailMetaPill label={t("traceDetail.metaCredential")} value={routingDecision.selectedCredentialID} mono /> : null}
-                    {routingDecision.selectedCredentialHint && !routePlan ? <DetailMetaPill label={t("traceDetail.metaHint")} value={routingDecision.selectedCredentialHint} mono /> : null}
-                    <DetailMetaPill label={t("providers.providerFallback")} value={selectedUpstreamProviderPreset || "-"} />
-                    {routePlan ? <DetailMetaPill label={t("traceDetail.metaEntrypoint")} value={routePlan.clientEntrypoint || "-"} /> : null}
-                    {routePlan ? <DetailMetaPill label={t("traceDetail.metaMode")} value={formatRoutePlanValue(routePlan.executionMode)} /> : null}
-                    {routePlan ? <DetailMetaPill label={t("traceDetail.metaStrategy")} value={formatRoutePlanValue(routePlan.strategy || routingPolicy)} /> : <DetailMetaPill label={t("traceDetail.metaPolicy")} value={routingPolicy || "-"} />}
-                    {!routePlan ? <DetailMetaPill label={t("traceDetail.metaScore")} value={formatRoutingScore(routingScore)} /> : null}
-                    <DetailMetaPill label={t("traceDetail.metaCandidates")} value={routePlan ? routePlan.candidateSummary.length : routingCandidateCount || 0} />
-                    {(routePlan?.failureReason || routingFailureReason) ? <DetailMetaPill label={t("traceDetail.metaFailure")} value={formatFailureReason(routePlan?.failureReason || routingFailureReason)} /> : null}
-                  </div>
-                  {routePlan ? (
-                    <RoutePlanSummary plan={routePlan} selectedUpstreamBaseURL={selectedUpstreamBaseURL} selectedUpstreamProviderPreset={selectedUpstreamProviderPreset} InlineTag={InlineTag} t={t} />
-                  ) : (
-                    <div className="routing-summary-grid">
-                      <section className="breakdown-card">
-                        <div className="breakdown-title">{selectedRouteIdentity ? t("traceDetail.resolvedRouteTarget") : t("traceDetail.failureClass")}</div>
-                        <div className="routing-summary-stack">
-                          <strong className="trace-model-name">{selectedRouteIdentity || formatFailureReason(routingFailureReason) || t("traceDetail.routingFailure")}</strong>
-                          <span className="trace-subline mono">{selectedUpstreamBaseURL || "-"}</span>
-                          {selectedRouteIdentity || routingPolicy ? (
-                            <div className="trace-tag-group">
-                              {selectedUpstreamProviderPreset ? <InlineTag tone="accent">{selectedUpstreamProviderPreset}</InlineTag> : null}
-                              {routingDecision.selectedCredentialID ? <InlineTag tone="gold">{routingDecision.selectedCredentialID}</InlineTag> : null}
-                              {routingPolicy ? <InlineTag>{routingPolicy}</InlineTag> : null}
-                            </div>
-                          ) : null}
-                        </div>
-                      </section>
-                      <section className="breakdown-card">
-                        <div className="breakdown-title">{t("traceDetail.decisionExplanation")}</div>
-                        <div className="routing-summary-stack">
-                          <span className="trace-subline">
-                            {buildRoutingDecisionSummary({
-                              upstreamID: selectedRouteIdentity,
-                              policy: routingPolicy,
-                              score: routingScore,
-                              candidateCount: routingCandidateCount,
-                              failureReason: routingFailureReason,
-                            })}
-                          </span>
-                        </div>
-                      </section>
-                    </div>
-                  )}
-                  {routingDecision.stickyBreaks.length || selectedUpstreamHealth ? (
-                    <div className="routing-summary-grid">
-                      {routingDecision.stickyBreaks.length ? (
-                        <section className="breakdown-card">
-                          <div className="breakdown-title">{t("traceDetail.stickyCredentialBreak")}</div>
-                          <div className="routing-summary-stack">
-                            {routingDecision.stickyBreaks.map((event, index) => (
-                              <div className="credential-break-row" key={`sticky-break-${index}`}>
-                                <div className="trace-tag-group">
-                                  <InlineTag tone="danger">{t("traceDetail.breakTag")}</InlineTag>
-                                  {event.channelID ? <InlineTag>{event.channelID}</InlineTag> : null}
-                                  {event.credentialID ? <InlineTag tone="gold">{event.credentialID}</InlineTag> : null}
-                                </div>
-                                <span className="trace-subline mono">
-                                  {event.previousRouteTargetID || event.previousUpstreamID || "-"} {"->"} {event.routeTargetID || event.upstreamID || "-"}
-                                </span>
-                                {event.breakReason ? <span className="trace-subline">{formatFailureReason(event.breakReason)}</span> : null}
-                              </div>
-                            ))}
-                          </div>
-                        </section>
-                      ) : null}
-                      {selectedUpstreamHealth ? (
-                        <section className="breakdown-card">
-                          <div className="breakdown-title">{t("traceDetail.upstreamHealthAtReview")}</div>
-                          <div className="routing-summary-stack">
-                            <div className="trace-tag-group">
-                              <InlineTag tone={healthTone(selectedUpstreamHealth.health_state)}>{formatHealthLabel(selectedUpstreamHealth.health_state)}</InlineTag>
-                              <InlineTag tone={metricThresholdTone(resolveThresholdState(selectedUpstreamHealth.error_rate, selectedUpstreamHealth.health_thresholds?.error_rate_degraded, selectedUpstreamHealth.health_thresholds?.error_rate_open))}>
-                                {t("traceDetail.errorLabel")} {resolveThresholdState(selectedUpstreamHealth.error_rate, selectedUpstreamHealth.health_thresholds?.error_rate_degraded, selectedUpstreamHealth.health_thresholds?.error_rate_open)}
-                              </InlineTag>
-                              <InlineTag tone={metricThresholdTone(resolveThresholdState(selectedUpstreamHealth.timeout_rate, selectedUpstreamHealth.health_thresholds?.timeout_rate_degraded, selectedUpstreamHealth.health_thresholds?.timeout_rate_open))}>
-                                {t("traceDetail.timeoutLabel")} {resolveThresholdState(selectedUpstreamHealth.timeout_rate, selectedUpstreamHealth.health_thresholds?.timeout_rate_degraded, selectedUpstreamHealth.health_thresholds?.timeout_rate_open)}
-                              </InlineTag>
-                            </div>
-                            <span className="trace-subline">{buildTraceUpstreamHealthSummary(selectedUpstreamHealth)}</span>
-                            <div className="detail-meta-strip">
-                              <DetailMetaPill label={t("traceDetail.errorLabel")} value={formatRatio(selectedUpstreamHealth.error_rate)} />
-                              <DetailMetaPill label={t("traceDetail.timeoutLabel")} value={formatRatio(selectedUpstreamHealth.timeout_rate)} />
-                              <DetailMetaPill label="ttft" value={formatDuration(selectedUpstreamHealth.ttft_fast_ms || 0)} />
-                              <DetailMetaPill label={t("traceDetail.latencyLabel")} value={formatDuration(selectedUpstreamHealth.latency_fast_ms || 0)} />
-                            </div>
-                          </div>
-                        </section>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  <RoutingDecisionPanel decision={routingDecision} InlineTag={InlineTag} CodeBlock={CodeBlock} showCandidates={!routePlan} t={t} />
-                </Card>
-              ) : null}
-              {upstreamCalls.length ? <RelatedUpstreamCallsPanel calls={upstreamCalls} currentTraceID={traceID} fromSessionID={fromSessionID || session?.session_id || ""} t={t} /> : null}
-              {/*
-                The recorded event stream lives here now. It was the second card
-                of 原始数据, where it duplicated the conversation: every chat
-                message and every tool call was re-expanded into a tree. What is
-                left is the event itself - what was recorded, when, and how it
-                ended - which is a fact about this request.
-              */}
-              <EventStreamPanel events={detail.data.events || []} focusTarget={focusTarget} CodeBlock={CodeBlock} InlineTag={InlineTag} t={t} />
-            </div>
-          </TabsContent>
-
-          <TabsContent value="raw">
-            <div className="detail-grid">
-              {/*
-                The 转换 diff compares what the client sent with what reached
-                the upstream. It reads the same raw payload as the two columns
-                below and falls back to the client body when no separate wire
-                body was recorded, which is exactly the "nothing was
-                rewritten" case.
-              */}
-              <TraceTransformDiff raw={raw.data} t={t} />
-              <RawProtocolPanel raw={raw} focusTarget={focusTarget} t={t} />
-            </div>
-          </TabsContent>
-        </Tabs>
+        </div>
       ) : null}
 
-      <Sheet open={evidenceOpen} onOpenChange={setEvidenceOpen} title={t("traceDetail.evidence")}>
-        <SheetSection>
-          <SheetSectionTitle>{t("traceDetail.evidenceRouting")}</SheetSectionTitle>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-            <dt className="text-faint">{t("traceDetail.metaRouteTarget")}</dt>
-            <dd className="truncate">{selectedUpstreamID || routePlan?.routeTargetID || "—"}</dd>
-            <dt className="text-faint">{t("traceDetail.metaStrategy")}</dt>
-            <dd>{routePlan ? formatRoutePlanValue(routePlan.strategy || routingPolicy) : routingPolicy || "—"}</dd>
-            <dt className="text-faint">{t("traceDetail.metaScore")}</dt>
-            <dd className="tabular-nums">{routePlan ? "—" : formatRoutingScore(routingScore)}</dd>
-            <dt className="text-faint">{t("traceDetail.metaCandidates")}</dt>
-            <dd className="tabular-nums">{routePlan ? routePlan.candidateSummary.length : routingCandidateCount || 0}</dd>
-            {routePlan?.failureReason || routingFailureReason ? (
-              <>
-                <dt className="text-faint">{t("traceDetail.metaFailure")}</dt>
-                <dd className="text-danger">{formatFailureReason(routePlan?.failureReason || routingFailureReason)}</dd>
-              </>
-            ) : null}
-          </dl>
-        </SheetSection>
-        <SheetSection>
-          <SheetSectionTitle>{t("traceDetail.evidenceMasking")}</SheetSectionTitle>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-            <dt className="text-faint">{t("traceDetail.metaFindings")}</dt>
-            <dd className="tabular-nums">{findingsCount}</dd>
-            <dt className="text-faint">{t("traceDetail.metaMasks")}</dt>
-            <dd className="tabular-nums">{auditCount}</dd>
-          </dl>
-        </SheetSection>
-        <SheetSection>
-          <SheetSectionTitle>{t("traceDetail.evidenceRequest")}</SheetSectionTitle>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-            <dt className="text-faint">{t("traceDetail.metaRequestID")}</dt>
-            <dd className="truncate font-mono text-xs">{header?.request_id || "—"}</dd>
-            <dt className="text-faint">{t("traceDetail.metaEndpoint")}</dt>
-            <dd className="truncate">{header?.endpoint || header?.url || "—"}</dd>
-            <dt className="text-faint">{t("traceDetail.metaMode")}</dt>
-            <dd>{routePlan ? formatRoutePlanValue(routePlan.executionMode) : header?.exchange_kind || "proxy_pass"}</dd>
-          </dl>
-        </SheetSection>
+      {/*
+        Below 1280px the two side columns are sheets. They are the same content
+        the desktop renders as columns - a reader on a laptop gets the same
+        evidence, one layer up - and they are not rendered at all above that
+        breakpoint, where the columns are already on screen.
+      */}
+      {showLedger ? (
+        <Sheet open={ledgerOpen} onOpenChange={setLedgerOpen}>
+          <SheetContent title={t("traceDetail.ledgerTitle")} closeLabel={t("common.close")} className="w-[320px]">
+            <div className="p-3">{ledger}</div>
+          </SheetContent>
+        </Sheet>
+      ) : null}
+      <Sheet open={inspectorOpen} onOpenChange={setInspectorOpen}>
+        <SheetContent title={t("traceDetail.inspector")} closeLabel={t("common.close")} className="w-[360px]">
+          <div className="p-3">{inspector}</div>
+        </SheetContent>
       </Sheet>
     </div>
   );
-}
-
-function RelatedUpstreamCallsPanel({ calls = [], currentTraceID = "", fromSessionID = "", t }) {
-  return (
-    <Card as="section" className="related-upstream-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{t(calls.length === 1 ? "traceDetail.childCallsOne" : "traceDetail.childCalls", { count: calls.length })}</h2>
-        </div>
-        <InlineTag tone="gold">{t("traceDetail.lineage")}</InlineTag>
-      </div>
-      <div className="related-upstream-list">
-        {calls.map((call, index) => {
-          const traceID = call.trace_id || call.id || "";
-          const statusCode = Number(call.status_code || 0);
-          const failed = statusCode >= 400 || Boolean(call.error_text);
-          return (
-            <article key={traceID || `${call.exchange_kind || "call"}-${index}`} className="related-upstream-card">
-              <div className="related-upstream-main">
-                <div>
-                  <strong className="trace-model-name">{call.model || t("traceDetail.unknownModel")}</strong>
-                  <span className="trace-subline mono">{traceID || call.cassette_path || "-"}</span>
-                </div>
-                <div className="trace-tag-group">
-                  <InlineTag tone={failed ? "danger" : "green"}>{statusCode || (failed ? t("traceDetail.errorLabel") : t("traceDetail.statusOk"))}</InlineTag>
-                  <InlineTag tone={call.exchange_kind === "model" ? "gold" : "default"}>{exchangeLabel(call.exchange_role || call.exchange_kind || "model", t)}</InlineTag>
-                  <InlineTag tone="accent">{formatEndpointTag(call.endpoint || call.operation)}</InlineTag>
-                  <InlineTag>{formatProviderTag(call.provider)}</InlineTag>
-                  {call.selected_upstream_id || call.upstream_id || call.route_target ? <InlineTag tone="green">{call.selected_upstream_id || call.upstream_id || call.route_target}</InlineTag> : null}
-                </div>
-              </div>
-              <div className="detail-meta-strip related-upstream-meta">
-                <DetailMetaPill label={t("traceDetail.metaSequence")} value={formatSequence(call.sequence_index)} />
-                <DetailMetaPill label={t("sessions.duration")} value={formatDuration(call.duration_ms || 0, { precise: true })} />
-                <DetailMetaPill label="ttft" value={formatDuration(call.ttft_ms || 0, { precise: true })} />
-                {call.response_id ? <DetailMetaPill label={t("traceDetail.metaResponse")} value={call.response_id} mono /> : null}
-                {call.request_audit_id ? <DetailMetaPill label={t("traceDetail.metaAudit")} value={call.request_audit_id} mono /> : null}
-                {call.parent_exchange_id ? <DetailMetaPill label={t("traceDetail.metaParent")} value={call.parent_exchange_id} mono /> : null}
-              </div>
-              {call.error_text ? <pre className="timeline-message responses-audit-error">{call.error_text}</pre> : null}
-              <div className="related-upstream-actions">
-                {traceID && traceID !== currentTraceID ? (
-                  <Button asChild variant="primary" to={buildTraceLink(traceID, "requests", fromSessionID, "", failed ? "failure" : "")}>
-                    <Link to={buildTraceLink(traceID, "requests", fromSessionID, "", failed ? "failure" : "")}>
-                      {t("traceDetail.openChildTrace")}
-                    </Link>
-                  </Button>
-                ) : null}
-                {traceID ? (
-                  <Button asChild variant="ghost" to={buildTraceLink(traceID, "requests", fromSessionID, "raw", failed ? "response" : "")}>
-                    <Link to={buildTraceLink(traceID, "requests", fromSessionID, "raw", failed ? "response" : "")}>
-                      {t("requests.raw")}
-                    </Link>
-                  </Button>
-                ) : null}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </Card>
-  );
-}
-
-/*
- * ToolsPanel is the 工具调用 tab: one row per tool this request involved, and the
- * two things a reader can do with a row - read its definition, or read every
- * call it received.
- *
- * Both used to live in one card: the list on the left, the selected tool's
- * overview and its call arguments on the right. The right column was mostly
- * empty for the common case (a tool that was never called, or a definition that
- * is one schema), and a long transcript in it made the row tall instead of the
- * dialog tall. Each row carries its own summary now, the definition opens as a
- * modal, and the calls open as a second, wider modal with every input and the
- * output that answered it.
- */
-function ToolsPanel({ tools, toolCalls = [], toolOutputs = new Map(), CodeBlock, InlineTag, t }) {
-  const [definitionTool, setDefinitionTool] = useState(null);
-  const [callsTool, setCallsTool] = useState(null);
-  const callsOf = (name) => toolCalls.filter((call) => isSameToolName(call.function?.name, name));
-  // The declaration arrives wrapped, flat, as an Anthropic `input_schema`, or as
-  // the JSON text of any of those; the dialog reads it once and draws the form.
-  const definitionSchema = useMemo(() => parseSchemaDocument(definitionTool?.parameters), [definitionTool]);
-  // A chat request can declare forty tools. The rows are one per tool and the
-  // reader usually has a name in mind, so the list filters as they type - over
-  // the same words the description shows, plus the name of the tool that a call
-  // carries, because a call is how a reader arrives here knowing the name.
-  const [query, setQuery] = useState("");
-
-  /*
-   * The declared tools, plus any tool that was called without a recorded
-   * declaration. A chat request can call a tool whose declaration the recorder
-   * never captured, and the tab is named for the calls: a reader who followed a
-   * call out of the conversation must not land on an empty list.
-   */
-  const rows = useMemo(() => {
-    const byName = new Map();
-    tools.forEach((tool, index) => {
-      const name = tool.name || t("traceDetail.toolFallback", { index: index + 1 });
-      const key = name.trim().toLowerCase();
-      if (!byName.has(key)) {
-        byName.set(key, { tool: { ...tool, name }, declared: true });
-      }
-    });
-    for (const call of toolCalls) {
-      const name = call.function?.name;
-      if (!name) {
-        continue;
-      }
-      const key = String(name).trim().toLowerCase();
-      if (!byName.has(key)) {
-        byName.set(key, { tool: { name, type: call.type || "function", source: "", description: "", parameters: "" }, declared: false });
-      }
-    }
-    return [...byName.values()];
-  }, [tools, toolCalls, t]);
-
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) {
-      return rows;
-    }
-    return rows.filter(({ tool }) => [tool.name, tool.description, tool.source, tool.type].filter(Boolean).join(" ").toLowerCase().includes(needle));
-  }, [rows, query]);
-
-  return (
-    <>
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("traceDetail.requestTools")}</h2>
-          </div>
-          {rows.length ? (
-            <InlineTag>{t(rows.length === 1 ? "traceDetail.toolsCountOne" : "traceDetail.toolsCount", { count: rows.length })}</InlineTag>
-          ) : null}
-        </div>
-        {/* One name is enough to find a tool in a catalog of forty, so the field
-            only appears once the list is longer than a glance covers. */}
-        {rows.length > 3 ? (
-          <label className="tool-filter">
-            <span className="visually-hidden">{t("traceDetail.filterTools")}</span>
-            <Input
-              type="search"
-              value={query}
-              placeholder={t("traceDetail.filterToolsPlaceholder")}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-        ) : null}
-        {visible.length ? (
-          <div className="tool-rows">
-            {visible.map(({ tool, declared }) => {
-              const calls = callsOf(tool.name);
-              const name = tool.name || t("traceDetail.toolFallback", { index: 1 });
-              // A tool without a declaration has no definition to show, so its
-              // row opens the calls instead of an empty modal.
-              const openDefinition = () => (declared ? setDefinitionTool(tool) : setCallsTool(tool));
-              return (
-                <article className="tool-row" key={`${name}-${declared ? "declared" : "called"}`}>
-                  <button type="button" className="tool-row-main" onClick={openDefinition}>
-                    <span className="tool-row-head">
-                      <strong>{name}</strong>
-                      <span className="trace-tag-group">
-                        <InlineTag tone="accent">{tool.source || tool.type || t("traceDetail.toolLabel")}</InlineTag>
-                        {declared ? null : <InlineTag>{t("traceDetail.undeclaredTool")}</InlineTag>}
-                        <InlineTag tone={calls.length ? "green" : "default"}>
-                          {calls.length ? t(calls.length > 1 ? "traceDetail.toolCallCount" : "traceDetail.toolCallCountOne", { count: calls.length }) : t("traceDetail.notInvoked")}
-                        </InlineTag>
-                      </span>
-                    </span>
-                    <span className="tool-description">{declared ? tool.description || t("traceDetail.noDescription") : t("traceDetail.undeclaredToolHint")}</span>
-                  </button>
-                  {calls.length ? (
-                    <div className="tool-row-actions">
-                      <Button variant="ghost" size="sm" onClick={() => setCallsTool(tool)}>
-                        {t("traceDetail.viewCalls", { count: calls.length })}
-                      </Button>
-                    </div>
-                  ) : null}
-                </article>
-              );
-            })}
-          </div>
-        ) : rows.length ? (
-          <EmptyState title={t("traceDetail.noMatchingTools")} detail={t("traceDetail.noMatchingToolsDetail", { query: query.trim() })} compact />
-        ) : (
-          <EmptyState title={t("traceDetail.noDeclaredTools")} detail={t("traceDetail.noDeclaredToolsDetail")} />
-        )}
-      </Card>
-      {definitionTool ? (
-        <Dialog open onOpenChange={(next) => (next ? undefined : setDefinitionTool(null))}>
-          {/* Radix generates the aria-labelledby pair from DialogTitle, so the
-              hand-written aria-label and its interpolation key are gone. */}
-          <DialogContent className="tool-modal" aria-describedby={undefined}>
-            <DialogHeader className="tool-modal-head">
-              <div>
-                <p className="eyebrow">{t("traceDetail.toolDefinition")}</p>
-                <DialogTitle>{definitionTool.name}</DialogTitle>
-              </div>
-              <DialogClose asChild>
-                <Button variant="default" size="icon" aria-label={t("traceDetail.closeToolDefinition")}>
-                  <span className="tool-modal-close">x</span>
-                </Button>
-              </DialogClose>
-            </DialogHeader>
-            <div className="trace-tag-group">
-              <InlineTag tone="accent">{definitionTool.source || definitionTool.type || t("traceDetail.toolLabel")}</InlineTag>
-              <InlineTag>{t("traceDetail.schemaParamCount", { count: countSchemaParameters(definitionSchema) })}</InlineTag>
-            </div>
-            {definitionTool.description ? <p className="tool-description">{definitionTool.description}</p> : null}
-            {/*
-              The declaration as the form it describes. The raw JSON Schema is
-              what the recorder stored, so it stays - folded - for the keywords a
-              form cannot draw; the form is what answers "what can I pass".
-            */}
-            <ToolSchemaForm schema={definitionSchema} t={t} />
-            {definitionTool.parameters ? (
-              <CollapsibleCard title={t("traceDetail.schemaRaw")} subtitle={definitionTool.name} defaultOpen={false}>
-                <CodeBlock value={formatJSONValue(definitionTool.parameters)} />
-              </CollapsibleCard>
-            ) : null}
-          </DialogContent>
-        </Dialog>
-      ) : null}
-      {callsTool ? (
-        <Dialog open onOpenChange={(next) => (next ? undefined : setCallsTool(null))}>
-          <DialogContent className="tool-modal tool-modal-wide" aria-describedby={undefined}>
-            <DialogHeader className="tool-modal-head">
-              <div>
-                <p className="eyebrow">{t("traceDetail.toolCallsDialog")}</p>
-                <DialogTitle>{callsTool.name}</DialogTitle>
-              </div>
-              <DialogClose asChild>
-                <Button variant="default" size="icon" aria-label={t("traceDetail.closeToolCalls")}>
-                  <span className="tool-modal-close">x</span>
-                </Button>
-              </DialogClose>
-            </DialogHeader>
-            <div className="trace-tag-group">
-              <InlineTag tone="accent">{callsTool.source || callsTool.type || t("traceDetail.toolLabel")}</InlineTag>
-              <InlineTag tone="green">{t(callsOf(callsTool.name).length > 1 ? "traceDetail.toolCallCount" : "traceDetail.toolCallCountOne", { count: callsOf(callsTool.name).length })}</InlineTag>
-            </div>
-            <div className="tool-call-list">
-              {callsOf(callsTool.name).map((call, index) => {
-                const output = call.id ? toolOutputs.get(call.id) : null;
-                return (
-                  <article className="tool-call-box" key={`${call.id || call.function?.name}-${index}`}>
-                    <div className="tool-call-head">
-                      <div className="tool-call-title">{call.function?.name || t("traceDetail.toolLabel")}</div>
-                      {call.id ? <span className="tool-call-id mono">{t("traceDetail.callID", { id: call.id })}</span> : null}
-                    </div>
-                    <div className="tool-call-section">
-                      <div className="breakdown-title">{t("traceDetail.callInput")}</div>
-                      <CodeBlock value={formatJSONValue(call.function?.arguments)} />
-                    </div>
-                    <div className="tool-call-section">
-                      <div className="breakdown-title">{t("traceDetail.callOutput")}</div>
-                      {output?.content ? <CodeBlock value={output.content} /> : <p className="tool-call-missing">{t("traceDetail.noCallOutput")}</p>}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </DialogContent>
-        </Dialog>
-      ) : null}
-    </>
-  );
-}
-
-function ProtocolPanel({ observation, isStream = false, CodeBlock, InlineTag, busy = false, focusTarget = "", onRefresh, t }) {
-  const panelRef = useRef(null);
-
-  // A notification about a parse failure links here with `focus=observation`:
-  // the tab is already the answer, and scrolling the panel up is what puts the
-  // summary - status, parser, warnings - in front of the reader who followed it.
-  useEffect(() => {
-    if (focusTarget !== "observation" || !panelRef.current) {
-      return;
-    }
-    panelRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [focusTarget]);
-
-  if (observation.error) {
-    return (
-      <Card as="section" className="protocol-panel">
-        <div className="panel-head">
-          <div>
-            <h2>{t("audit.protocol")}</h2>
-          </div>
-          <Button variant="primary" type="button" disabled={busy} onClick={onRefresh}>
-            {busy ? t("traceDetail.refreshing") : t("traceDetail.refreshAnalysis")}
-          </Button>
-        </div>
-        <EmptyState title={t("traceDetail.protocolUnavailable")} detail={observation.error} tone="danger" compact />
-      </Card>
-    );
-  }
-  if (observation.loading && !observation.data) {
-    return <EmptyState title={t("traceDetail.loadingProtocol")} detail={t("traceDetail.loadingProtocolDetail")} />;
-  }
-  const summary = observation.data?.summary;
-  const requestTree = observation.data?.request_tree || [];
-  const responseTree = observation.data?.response_tree || [];
-  if (!observation.data) {
-    return (
-      <Card as="section" className="protocol-panel">
-        <div className="panel-head">
-          <div>
-            <h2>{t("audit.protocol")}</h2>
-          </div>
-          <Button variant="primary" type="button" disabled={busy} onClick={onRefresh}>
-            {busy ? t("traceDetail.refreshing") : t("traceDetail.refreshAnalysis")}
-          </Button>
-        </div>
-        <EmptyState title={t("traceDetail.noProtocolObservation")} detail={t("traceDetail.noProtocolObservationDetail")} compact />
-      </Card>
-    );
-  }
-  // The exchange's own cost, in the same vocabulary as the 统计 tab: the parsed
-  // body carries the provider's counters (including cache creation and
-  // reasoning tokens, which the index row does not), and the index row fills in
-  // the timing a minimal cassette dropped.
-  const usage = observation.data?.usage;
-  const timings = observation.data?.timings;
-  const normalized = usage ? observedUsage(usage, {
-      anthropic: isAnthropicExchange({ provider: summary?.provider, operation: summary?.operation }),
-    }) : null;
-  const ttft = timings?.ttft_ms > 0 && isStream ? timings.ttft_ms : null;
-  const decodeMs = ttft !== null && timings?.duration_ms > 0 ? Math.max(0, timings.duration_ms - ttft) : null;
-  const tps = normalized ? stepThroughput(normalized.output, decodeMs, timings?.duration_ms) : null;
-  const hasExchangeFacts = Boolean(normalized || timings);
-  return (
-    <Card as="section" ref={panelRef} className={focusTarget === "observation" ? "protocol-panel protocol-panel-focused" : "protocol-panel"}>
-      <div className="panel-head">
-        <div>
-          <h2>{t("audit.protocol")}</h2>
-        </div>
-        <div className="trace-tag-group">
-          <InlineTag tone={summary?.status === "parsed" ? "green" : "gold"}>{summary?.status || t("traceDetail.unknownStatus")}</InlineTag>
-          <InlineTag>{summary?.parser || t("traceDetail.parser")}</InlineTag>
-          <InlineTag>{summary?.provider || t("providers.providerFallback")}</InlineTag>
-        </div>
-        <Button variant="ghost" type="button" disabled={busy} onClick={onRefresh}>
-          {busy ? t("traceDetail.refreshing") : t("traceDetail.refreshAnalysis")}
-        </Button>
-      </div>
-      <div className="detail-meta-strip">
-        <DetailMetaPill label={t("traceDetail.metaModel")} value={summary?.model || "-"} />
-        <DetailMetaPill label={t("traceDetail.metaOperation")} value={summary?.operation || "-"} />
-        <DetailMetaPill label={t("traceDetail.parser")} value={`${summary?.parser || "-"} ${summary?.parser_version || ""}`.trim()} />
-      </div>
-      {hasExchangeFacts ? (
-        <div className="detail-meta-strip" data-exchange-facts>
-          {normalized ? (
-            <>
-              <DetailMetaPill
-                label={t("steps.columnContext")}
-                value={formatTokens(normalized.context)}
-                title={t("steps.cacheBreakdown", {
-                  read: formatTokens(normalized.cacheRead),
-                  write: formatTokens(normalized.cacheWrite),
-                })}
-              />
-              <DetailMetaPill label={t("steps.columnOutput")} value={formatTokens(normalized.output)} />
-              <DetailMetaPill label={t("steps.columnCache")} value={formatRatioPercent(normalized.cacheHit)} />
-              {normalized.reasoning > 0 ? (
-                <DetailMetaPill label={t("steps.reasoningTokens")} value={formatTokens(normalized.reasoning)} />
-              ) : null}
-            </>
-          ) : null}
-          {timings ? (
-            <>
-              <DetailMetaPill label={t("steps.columnTTFT")} value={formatStepMillis(ttft)} />
-              <DetailMetaPill label={t("steps.columnModel")} value={formatStepMillis(timings.duration_ms)} />
-              <DetailMetaPill label={t("steps.columnTPS")} value={formatThroughput(tps)} />
-            </>
-          ) : null}
-        </div>
-      ) : null}
-      {summary?.warnings ? (
-        <CollapsibleCard title={t("traceDetail.parserWarnings")} subtitle={t("traceDetail.tolerantParseNotes")} defaultOpen={false}>
-          <CodeBlock value={JSON.stringify(summary.warnings, null, 2)} />
-        </CollapsibleCard>
-      ) : null}
-      {/*
-        Both halves of the parsed exchange, each one a tree that stays collapsed
-        until a node is opened. This panel used to render the response tree alone,
-        which is why reading it looked like the parser had only seen the last
-        turn - and then rendered every node of both trees at once, which put the
-        response half of a long request past the end of the page.
-      */}
-      {requestTree.length || responseTree.length ? (
-        <div className="protocol-sections">
-          <ProtocolSection
-            title={t("traceDetail.parsedRequest")}
-            hint={t("traceDetail.parsedRequestHint")}
-            nodes={requestTree}
-            InlineTag={InlineTag}
-            t={t}
-          />
-          <ProtocolSection
-            title={t("traceDetail.parsedResponse")}
-            hint={t("traceDetail.parsedResponseHint")}
-            nodes={responseTree}
-            InlineTag={InlineTag}
-            t={t}
-          />
-        </div>
-      ) : (
-        <EmptyState title={t("traceDetail.noSemanticNodes")} detail={t("traceDetail.noSemanticNodesDetail")} compact />
-      )}
-    </Card>
-  );
-}
-
-function ProtocolSection({ title, hint, nodes = [], InlineTag, t }) {
-  return (
-    <section className="protocol-section">
-      <div className="protocol-section-head">
-        <div>
-          <h3>{title}</h3>
-          {hint ? <p className="protocol-section-hint">{hint}</p> : null}
-        </div>
-        <InlineTag>{t("traceDetail.nodeCount", { count: countSemanticNodes(nodes) })}</InlineTag>
-      </div>
-      {nodes.length ? (
-        <ProtocolTree nodes={nodes} t={t} />
-      ) : (
-        <EmptyState title={t("traceDetail.emptyProtocolSection")} detail={t("traceDetail.emptyProtocolSectionDetail")} compact />
-      )}
-    </section>
-  );
-}
-
-function countSemanticNodes(nodes = []) {
-  let total = 0;
-  for (const node of nodes) {
-    total += 1 + countSemanticNodes(node.children || []);
-  }
-  return total;
-}
-
-/*
- * The fallback conversation: the recorder's own reading of the exchange, used
- * when a trace has no parsed Observation IR to render (or nothing in it that is
- * a step). It is the view the 会话 tab used to be, kept because an unparsed
- * trace is still worth reading - it just has no node addresses to link to.
- */
-function TraceMessagesFallback({ detail, raw, renderMarkdown, onRenderMarkdownChange, declaredTools, t }) {
-  return (
-    <Card as="section">
-            <div className="panel-head">
-              <div>
-                <h2>{hasConversation(detail) ? t("traceDetail.requestAndResponse") : t("traceDetail.requestResponseBody")}</h2>
-              </div>
-              <label className="wrap-toggle">
-                <input type="checkbox" checked={renderMarkdown} onChange={(event) => onRenderMarkdownChange(event.target.checked)} />
-                {t("traceDetail.renderMarkdown")}
-              </label>
-            </div>
-            {hasConversation(detail) ? (
-              <div className="message-list">
-                {detail.messages.map((message, index) => (
-                  <MessageCard
-                    key={`${message.role}-${index}`}
-                    message={message}
-                    renderMarkdown={renderMarkdown}
-                    declaredTools={declaredTools}
-                    CollapsibleCard={CollapsibleCard}
-                    CodeBlock={CodeBlock}
-                    InlineTag={InlineTag}
-                    MessageContent={MessageContent}
-                    t={t}
-                  />
-                ))}
-                {detail.ai_reasoning ? (
-                  <CollapsibleCard title={t("traceDetail.reasoning")} subtitle={t("traceDetail.assistantReasoning")} defaultOpen={false}>
-                    <CodeBlock value={detail.ai_reasoning} />
-                  </CollapsibleCard>
-                ) : null}
-                {detail.ai_content ? (
-                  <article className="message-card message-assistant">
-                    <div className="message-meta">
-                      <span className="role-pill">assistant</span>
-                      <span className="message-kind">{t("traceDetail.finalOutput")}</span>
-                    </div>
-                    <MessageContent value={detail.ai_content} format="markdown" renderMarkdown={renderMarkdown} className="message-body" />
-                  </article>
-                ) : null}
-                {detail.tool_calls?.length ? (
-                  <CollapsibleCard title={t("traceDetail.toolCalls")} subtitle={t("traceDetail.callCount", { count: detail.tool_calls.length })} defaultOpen={false}>
-                    {detail.tool_calls.map((call) => (
-                      <ToolCallView key={call.id || call.function?.name} call={call} match={findDeclaredToolForCall(call, declaredTools)} CodeBlock={CodeBlock} InlineTag={InlineTag} t={t} />
-                    ))}
-                  </CollapsibleCard>
-                ) : null}
-                {detail.ai_blocks?.length ? (
-                  <CollapsibleCard title={t("traceDetail.outputBlocks")} subtitle={t("traceDetail.blockCount", { count: detail.ai_blocks.length })} defaultOpen={false}>
-                    {detail.ai_blocks.map((block, index) => (
-                      <BlockView key={`${block.kind}-${index}`} block={block} CodeBlock={CodeBlock} />
-                    ))}
-                  </CollapsibleCard>
-                ) : null}
-              </div>
-            ) : (
-              <PayloadSummary raw={raw} CodeBlock={CodeBlock} t={t} />
-            )}
-    </Card>
-  );
-}
-
-/*
- * AuditPanel lists the deterministic findings for one trace.
- *
- * A finding names a place with an evidence path like
- * `trace#ba27…#node#node_1bf9…#path#$.input[159]`, which is precise and
- * unreadable, and until now it was printed as-is with no way to go there. The
- * observation nodes are already loaded on this page, so the node the finding
- * names is resolved to the same words the conversation uses ("#160 · tool call ·
- * exec_command") and the row opens the conversation at that step.
- *
- * It is the second card of the audit tab now: the credential replacements sit
- * above it, because "these bytes left the machine" is a fact about the request
- * while a finding is a detector's reading of it.
- */
-function AuditPanel({ findings, observation, onLocateFinding, InlineTag, CodeBlock, t }) {
-  const [locatingID, setLocatingID] = useState("");
-  if (findings.error) {
-    return <EmptyState title={t("audit.loadFindingsError")} detail={findings.error} tone="danger" />;
-  }
-  if (findings.loading && !findings.data) {
-    return <EmptyState title={t("audit.loadingFindings")} detail={t("traceDetail.loadingFindingsDetail")} />;
-  }
-  const items = Array.isArray(findings.data?.items) ? findings.data.items : Array.isArray(findings.data) ? findings.data : [];
-  const groups = groupFindings(items);
-  const nodes = Array.isArray(observation?.nodes) ? observation.nodes : [];
-  const nodesById = new Map(nodes.map((node) => [node.id, node]));
-  const labelFor = (location) => {
-    const node = location?.node_id ? nodesById.get(location.node_id) : null;
-    return node ? describeConversationNode(node, t) : formatEvidenceTarget(location?.node_path || location?.node_id || "");
-  };
-  const locate = async (finding) => {
-    if (locatingID || !onLocateFinding) {
-      return;
-    }
-    setLocatingID(finding.id);
-    try {
-      await onLocateFinding(finding);
-    } finally {
-      setLocatingID("");
-    }
-  };
-  return (
-    <Card as="section" className="audit-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{t("overview.findings")}</h2>
-        </div>
-        {/* The count is the cards below, not the raw rows: one value found in
-            several places is one issue. */}
-        <InlineTag tone={groups.length ? "danger" : "green"}>{t(groups.length === 1 ? "traceDetail.findingCountOne" : "traceDetail.findingCount", { count: groups.length })}</InlineTag>
-      </div>
-      {groups.length ? (
-        <div className="finding-list">
-          {groups.map((group) => {
-            const locations = Array.isArray(group.locations) ? group.locations : [];
-            const single = locations.length <= 1;
-            const only = locations[0] || null;
-            return (
-              <article key={group.key || group.id} className="finding-card">
-                <div className="finding-card-head">
-                  <div>
-                    <strong>{group.title || group.category}</strong>
-                    <span>{group.description || group.category}</span>
-                  </div>
-                  <div className="trace-tag-group">
-                    <InlineTag tone={group.severity === "high" || group.severity === "critical" ? "danger" : "gold"}>{group.severity}</InlineTag>
-                    <InlineTag>{group.category}</InlineTag>
-                  </div>
-                </div>
-                <div className="finding-card-where">
-                  {single && only ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={locatingID === only.finding_id}
-                      aria-busy={locatingID === only.finding_id ? "true" : "false"}
-                      onClick={() => locate(only.finding)}
-                      title={`${t("audit.locateHint")} · ${only.node_path || only.node_id || ""}`}
-                    >
-                      {t("audit.locate")}
-                      <span className="finding-card-where-label mono">{labelFor(only) || group.node_id}</span>
-                    </Button>
-                  ) : locations.length > 1 ? (
-                    <div className="finding-location-list">
-                      <span className="finding-card-where-label">
-                        {t("audit.occurrences", { count: locations.length })}
-                      </span>
-                      {locations.map((location) => (
-                        <Button
-                          key={location.finding_id || location.node_path}
-                          variant="ghost"
-                          size="sm"
-                          disabled={locatingID === location.finding_id}
-                          aria-busy={locatingID === location.finding_id ? "true" : "false"}
-                          onClick={() => locate(location.finding)}
-                          title={`${t("audit.locateHint")} · ${location.node_path || location.node_id || ""}`}
-                        >
-                          {t("audit.locate")}
-                          <span className="finding-card-where-label mono">{labelFor(location)}</span>
-                        </Button>
-                      ))}
-                    </div>
-                  ) : (
-                    <span className="trace-subline">{t("traceDetail.findingNoAnchor")}</span>
-                  )}
-                  <span className="finding-card-where-meta">
-                    {`${group.detector || "-"} ${group.detector_version || ""}`.trim()} · {Number(group.confidence || 0).toFixed(2)}
-                  </span>
-                </div>
-                {group.evidence_excerpt ? <CodeBlock value={group.evidence_excerpt} /> : null}
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <EmptyState title={t("audit.noFindings")} detail={t("traceDetail.noFindingsDetail")} compact />
-      )}
-    </Card>
-  );
-}
-
-function buildResponsesAuditLink(trace) {
-  if (!trace) {
-    return "";
-  }
-  const responseID = firstAuditIdentifier(trace, "response_id");
-  const requestAuditID = firstAuditIdentifier(trace, "request_audit_id");
-  const params = new URLSearchParams();
-  if (responseID) {
-    params.set("response_id", responseID);
-  } else if (requestAuditID) {
-    params.set("request_audit_id", requestAuditID);
-  }
-  const query = params.toString();
-  return query ? `/audit?${query}` : "";
-}
-
-function firstAuditIdentifier(trace, key) {
-  const sources = [
-    trace,
-    trace.header?.meta,
-    trace.request_audit,
-    trace.responses_audit,
-    trace.audit,
-    ...(Array.isArray(trace.upstream_exchanges) ? trace.upstream_exchanges : []),
-    ...(Array.isArray(trace.events) ? trace.events : []),
-  ];
-  for (const source of sources) {
-    const value = typeof source?.[key] === "string" ? source[key].trim() : "";
-    if (value) {
-      return value;
-    }
-  }
-  return "";
-}
-
-function formatSequence(value) {
-  if (value === null || value === undefined || value === "") {
-    return "-";
-  }
-  return `#${value}`;
-}
-
-function exchangeLabel(value = "", t) {
-  switch (String(value || "").trim()) {
-    case "primary_model_call":
-      return t("traceDetail.exchangeModel");
-    case "client_request":
-      return t("traceDetail.exchangeRequest");
-    case "upstream_model_call":
-    case "model_call":
-      return t("traceDetail.exchangeModel");
-    case "model":
-      return t("traceDetail.exchangeModel");
-    case "entry":
-      return t("traceDetail.exchangeRequest");
-    default:
-      return value || t("traceDetail.exchangeModel");
-  }
-}
-
-function PerformancePanel({ performance, t }) {
-  if (performance.error) {
-    return <EmptyState title={t("traceDetail.loadPerformanceError")} detail={performance.error} tone="danger" />;
-  }
-  if (performance.loading && !performance.data) {
-    return <EmptyState title={t("traceDetail.loadingPerformance")} detail={t("traceDetail.loadingPerformanceDetail")} />;
-  }
-  const perf = performance.data?.performance;
-  if (!perf) {
-    return <EmptyState title={t("traceDetail.noPerformanceData")} detail={t("traceDetail.noPerformanceDataDetail")} />;
-  }
-  return (
-    <Card as="section" className="performance-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{t("traceDetail.requestMetrics")}</h2>
-        </div>
-      </div>
-      <section className="hero-grid">
-        <StatCard label={t("traceDetail.duration")} value={formatDuration(perf.duration_ms || 0, { precise: true })} />
-        <StatCard label="TTFT" value={formatDuration(perf.ttft_ms || 0, { precise: true })} />
-        <StatCard label={t("traceDetail.tokensPerSec")} value={Number(perf.tokens_per_sec || 0).toFixed(2)} accent="accent-green" />
-        <StatCard label={t("traceDetail.cache")} value={`${Number(perf.cache_ratio || 0).toFixed(1)}%`} accent="accent-gold" />
-      </section>
-      <div className="detail-meta-strip">
-        <DetailMetaPill label={t("traceDetail.metaStatus")} value={perf.status_code || 0} />
-        <DetailMetaPill label={t("traceDetail.totalTokens")} value={formatTokenCount(perf.total_tokens || 0)} />
-        <DetailMetaPill label={t("traceDetail.input")} value={formatTokenCount(perf.prompt_tokens || 0)} />
-        <DetailMetaPill label={t("traceDetail.output")} value={formatTokenCount(perf.completion_tokens || 0)} />
-        <DetailMetaPill label={t("traceDetail.cached")} value={formatTokenCount(perf.cached_tokens || 0)} />
-        <DetailMetaPill label={t("routing.stream")} value={perf.is_stream ? t("traceDetail.yes") : t("traceDetail.no")} />
-        <DetailMetaPill label={t("traceDetail.metaUpstream")} value={perf.selected_upstream_id || "-"} mono />
-        <DetailMetaPill label={t("traceDetail.metaPolicy")} value={perf.routing_policy || "-"} />
-      </div>
-      {perf.provider_error ? <pre className="trace-failure-detail">{perf.provider_error}</pre> : null}
-    </Card>
-  );
-}
-
-function RawProtocolPanel({ raw, focusTarget = "", t }) {
-  const [wrap, setWrap] = useState(false);
-  const requestRef = useRef(null);
-  const responseRef = useRef(null);
-
-  useEffect(() => {
-    if (focusTarget === "request" && requestRef.current) {
-      requestRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
-      return;
-    }
-    if (focusTarget === "response" && responseRef.current) {
-      responseRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
-    }
-  }, [focusTarget]);
-
-  if (raw.error) {
-    return <EmptyState title={t("traceDetail.loadRawError")} detail={raw.error} tone="danger" />;
-  }
-  if (raw.loading && !raw.data) {
-    return <EmptyState title={t("traceDetail.loadingRaw")} detail={t("traceDetail.loadingRawDetail")} />;
-  }
-
-  return (
-    <Card as="section" className="raw-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{t("traceDetail.requestResponse")}</h2>
-        </div>
-        <label className="wrap-toggle">
-          <input type="checkbox" checked={wrap} onChange={(event) => setWrap(event.target.checked)} />
-          {t("traceDetail.wrapLines")}
-        </label>
-      </div>
-      <div className="raw-grid">
-        <ProtocolColumn ref={requestRef} title={t("traceDetail.request")} value={raw.data?.request_protocol || ""} wrap={wrap} focused={focusTarget === "request"} />
-        <ProtocolColumn ref={responseRef} title={t("traceDetail.response")} value={raw.data?.response_protocol || ""} wrap={wrap} focused={focusTarget === "response"} />
-      </div>
-    </Card>
-  );
-}
-
-/*
- * EventStreamPanel is the recorder's own view of the exchange: one row per
- * recorded event - the request, the response, and whatever the pipeline
- * recorded around them (routing decisions, errors).
- *
- * It used to be the second card of 原始数据 and to expand every chat message and
- * every tool call into a nested tree. That tree was the conversation tab again
- * in a different typeface, and on a long agent trajectory it was the bulk of
- * the response. What remains is the part the conversation cannot show: when
- * each side of the exchange happened, over which URL, with which status, and
- * how many bytes each side carried.
- */
-function EventStreamPanel({ events, focusTarget = "", CodeBlock, InlineTag, t }) {
-  const panelRef = useRef(null);
-
-  useEffect(() => {
-    if ((focusTarget !== "timeline" && focusTarget !== "timeline_error") || !panelRef.current) {
-      return;
-    }
-    panelRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [focusTarget]);
-
-  if (!events.length) {
-    return <EmptyState title={t("traceDetail.noTimelineEvents")} detail={t("traceDetail.noTimelineEventsDetail")} />;
-  }
-
-  return (
-    <Card as="section" ref={panelRef} className={focusTarget === "timeline" || focusTarget === "timeline_error" ? "timeline-panel timeline-panel-focused" : "timeline-panel"}>
-      <div className="panel-head">
-        <div>
-          <h2>{t("traceDetail.recordedEvents")}</h2>
-        </div>
-        <InlineTag>{t("traceDetail.eventCount", { count: events.length })}</InlineTag>
-      </div>
-      <div className="timeline-list">
-        {events.map((event, index) => (
-          <article key={`${event.type}-${index}`} className="timeline-item">
-            <div className="timeline-rail">
-              <span className={event.type === "error" ? "timeline-dot timeline-dot-danger" : event.type?.startsWith("llm.") ? "timeline-dot timeline-dot-live" : "timeline-dot"} />
-            </div>
-            <div className="timeline-card">
-              <div className="timeline-head">
-                <div>
-                  <strong>{event.type || t("traceDetail.eventFallback")}</strong>
-                  <span>{formatDateTime(event.time)}</span>
-                </div>
-                <div className="trace-tag-group">
-                  {event.status_code ? <InlineTag tone={Number(event.status_code) >= 400 ? "danger" : "green"}>{event.status_code}</InlineTag> : null}
-                  {event.method ? <InlineTag>{event.method}</InlineTag> : null}
-                  <span className="timeline-badge">{event.is_stream ? t("routing.stream") : t("traceDetail.recordTag")}</span>
-                </div>
-              </div>
-              {event.url ? <div className="timeline-event-url mono">{event.url}</div> : null}
-              {event.header_bytes || event.body_bytes ? (
-                <div className="detail-meta-strip">
-                  {event.header_bytes ? <DetailMetaPill label={t("traceDetail.headerBytes")} value={formatTokenCount(event.header_bytes)} /> : null}
-                  {event.body_bytes ? <DetailMetaPill label={t("traceDetail.bodyBytes")} value={formatTokenCount(event.body_bytes)} /> : null}
-                </div>
-              ) : null}
-              {/* When the backend expanded this event into a tree, `message`
-                  holds that whole rendering, which is the duplication this
-                  panel no longer shows. A message of its own - an error - has
-                  no tree and is the one worth printing. */}
-              {event.message && !event.timeline_items?.length ? <div className="timeline-message">{event.message}</div> : null}
-              {event.attributes ? (
-                <CollapsibleCard title={t("traceDetail.eventAttributes")} subtitle={t("traceDetail.eventAttributesHint")} defaultOpen={false}>
-                  <CodeBlock value={JSON.stringify(event.attributes, null, 2)} />
-                </CollapsibleCard>
-              ) : null}
-            </div>
-          </article>
-        ))}
-      </div>
-    </Card>
-  );
-}
-
-function RoutePlanSummary({ plan, selectedUpstreamBaseURL = "", selectedUpstreamProviderPreset = "", InlineTag, t }) {
-  const selectedID = plan.selectedRouteTargetID || plan.selectedUpstreamID || "";
-  const modelAliased = Boolean(plan.requestedModel && plan.upstreamModel && plan.requestedModel !== plan.upstreamModel);
-  return (
-    <div className="routing-summary-grid">
-      <section className="breakdown-card">
-        <div className="breakdown-title">{selectedID ? t("traceDetail.resolvedRouteTarget") : t("traceDetail.failureClass")}</div>
-        <div className="routing-summary-stack">
-          <strong className="trace-model-name">{selectedID || formatFailureReason(plan.failureReason) || t("traceDetail.routingFailure")}</strong>
-          <span className="trace-subline mono">{plan.upstreamEndpoint || selectedUpstreamBaseURL || "-"}</span>
-          <div className="trace-tag-group">
-            {selectedUpstreamProviderPreset ? <InlineTag tone="accent">{selectedUpstreamProviderPreset}</InlineTag> : null}
-            {plan.selectedChannelID ? <InlineTag>{plan.selectedChannelID}</InlineTag> : null}
-            {plan.selectedUpstreamID ? <InlineTag tone="green">{compactUpstreamID(plan.selectedUpstreamID)}</InlineTag> : null}
-            {plan.strategy ? <InlineTag>{formatRoutePlanValue(plan.strategy)}</InlineTag> : null}
-          </div>
-        </div>
-      </section>
-      <section className="breakdown-card">
-        <div className="breakdown-title">{t("traceDetail.modelMapping")}</div>
-        <div className="routing-summary-stack">
-          <div className="detail-meta-strip">
-            <DetailMetaPill label={t("traceDetail.metaRequested")} value={plan.requestedModel || "-"} mono />
-            <DetailMetaPill label={t("traceDetail.metaUpstream")} value={plan.upstreamModel || "-"} mono />
-          </div>
-          {modelAliased ? (
-            <div className="trace-tag-group">
-              <InlineTag tone="gold">{t("traceDetail.aliasRewrite")}</InlineTag>
-              <span className="trace-subline mono">{plan.requestedModel} {"->"} {plan.upstreamModel}</span>
-            </div>
-          ) : (
-            <span className="trace-subline">{t("traceDetail.modelNamesMatch")}</span>
-          )}
-        </div>
-      </section>
-      <section className="breakdown-card">
-        <div className="breakdown-title">{t("routing.execution")}</div>
-        <div className="routing-summary-stack">
-          <div className="detail-meta-strip">
-            <DetailMetaPill label={t("traceDetail.metaEntrypoint")} value={plan.clientEntrypoint || "-"} />
-            <DetailMetaPill label={t("traceDetail.metaMode")} value={formatRoutePlanValue(plan.executionMode)} />
-            <DetailMetaPill label={t("traceDetail.metaEndpoint")} value={plan.upstreamEndpoint || "-"} />
-            <DetailMetaPill label={t("traceDetail.metaStrategy")} value={formatRoutePlanValue(plan.strategy)} />
-          </div>
-        </div>
-      </section>
-      {plan.failureReason ? (
-        <section className="breakdown-card">
-          <div className="breakdown-title">{t("traceDetail.failureReason")}</div>
-          <div className="routing-summary-stack">
-            <strong>{formatFailureReason(plan.failureReason)}</strong>
-            {plan.reason && plan.reason !== plan.failureReason ? <span className="trace-subline">{formatFailureReason(plan.reason)}</span> : null}
-          </div>
-        </section>
-      ) : null}
-      {plan.candidateSummary.length ? (
-        <section className="breakdown-card route-plan-candidates">
-          <div className="breakdown-title">{t("traceDetail.candidateSummary")}</div>
-          <div className="routing-candidate-list routing-candidate-list-compact">
-            {plan.candidateSummary.map((candidate, index) => (
-              <article key={`${candidate.route_target_id || candidate.id || "candidate"}-${index}`} className={candidate.selectable ? "routing-candidate-card routing-candidate-card-active" : "routing-candidate-card"}>
-                <div className="routing-candidate-head">
-                  <div>
-                    <strong>{candidate.route_target_id || candidate.id || t("routing.unknownTarget")}</strong>
-                    {candidate.channel_id ? <span className="trace-subline mono">{candidate.channel_id}</span> : null}
-                  </div>
-                  <div className="trace-tag-group">
-                    {candidate.api_type ? <InlineTag tone="accent">{candidate.api_type}</InlineTag> : null}
-                    {candidate.mode ? <InlineTag>{candidate.mode}</InlineTag> : null}
-                    <InlineTag tone={candidate.selectable ? "green" : "gold"}>{candidate.selectable ? t("routing.selectable") : candidate.filter_reason || t("routing.filtered")}</InlineTag>
-                  </div>
-                </div>
-                <div className="detail-meta-strip">
-                  <DetailMetaPill label={t("traceDetail.metaPath")} value={candidate.supports_path ? t("traceDetail.yes") : t("traceDetail.no")} />
-                  <DetailMetaPill label={t("traceDetail.metaModel")} value={candidate.supports_model ? t("traceDetail.yes") : t("traceDetail.no")} />
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-      ) : null}
-    </div>
-  );
-}
-
-function RoutingDecisionPanel({ decision, InlineTag, CodeBlock, showCandidates = true, t }) {
-  if (!decision || (!decision.candidates.length && !decision.events.length)) {
-    return null;
-  }
-  const selectedID = decision.selectedRouteTargetID || decision.selectedID || "";
-  return (
-    <section className="routing-decision-panel">
-      <div className="routing-decision-head">
-        <div>
-          <div className="breakdown-title">{t("traceDetail.decisionTrace")}</div>
-          <strong>{selectedID ? t("traceDetail.selectedTarget", { target: selectedID }) : decision.failureReason ? formatFailureReason(decision.failureReason) : t("traceDetail.routingEvents")}</strong>
-        </div>
-        <div className="trace-tag-group">
-          {decision.policy ? <InlineTag>{decision.policy}</InlineTag> : null}
-          {decision.selectedChannelID ? <InlineTag tone="accent">{decision.selectedChannelID}</InlineTag> : null}
-          {decision.selectedCredentialID ? <InlineTag tone="gold">{decision.selectedCredentialID}</InlineTag> : null}
-          {decision.outcome?.attributes?.status_code ? <InlineTag tone={Number(decision.outcome.attributes.status_code) >= 400 ? "danger" : "green"}>{decision.outcome.attributes.status_code}</InlineTag> : null}
-        </div>
-      </div>
-      {showCandidates && decision.candidates.length ? (
-        <div className="routing-candidate-list">
-          {decision.candidates.map((candidate, index) => (
-            <article key={`${candidate.id || "candidate"}-${index}`} className={candidate.selectable ? "routing-candidate-card routing-candidate-card-active" : "routing-candidate-card"}>
-              <div className="routing-candidate-head">
-                <div>
-                  <strong>{candidate.route_target_id || candidate.id || t("routing.unknownTarget")}</strong>
-                  <span className="trace-subline mono">{candidate.base_url || "-"}</span>
-                </div>
-                <div className="trace-tag-group">
-                  {candidate.provider_preset ? <InlineTag tone="accent">{candidate.provider_preset}</InlineTag> : null}
-                  {candidate.channel_id ? <InlineTag>{candidate.channel_id}</InlineTag> : null}
-                  {candidate.credential_id ? <InlineTag tone="gold">{candidate.credential_id}</InlineTag> : null}
-                  <InlineTag tone={candidate.selectable ? "green" : "gold"}>{candidate.selectable ? t("routing.selectable") : candidate.filter_reason || t("routing.filtered")}</InlineTag>
-                  {candidate.health_state ? <InlineTag tone={healthTone(candidate.health_state)}>{formatHealthLabel(candidate.health_state)}</InlineTag> : null}
-                </div>
-              </div>
-              <div className="detail-meta-strip">
-                <DetailMetaPill label={t("traceDetail.metaPriority")} value={candidate.priority ?? "-"} />
-                <DetailMetaPill label={t("traceDetail.metaWeight")} value={candidate.weight ?? "-"} />
-                <DetailMetaPill label={t("traceDetail.metaPath")} value={candidate.supports_path ? t("traceDetail.yes") : t("traceDetail.no")} />
-                <DetailMetaPill label={t("traceDetail.metaModel")} value={candidate.supports_model ? t("traceDetail.yes") : t("traceDetail.no")} />
-                {candidate.credential_hint ? <DetailMetaPill label={t("traceDetail.metaHint")} value={candidate.credential_hint} mono /> : null}
-              </div>
-            </article>
-          ))}
-        </div>
-      ) : showCandidates ? (
-        <EmptyState title={t("traceDetail.noCandidateDetail")} detail={t("traceDetail.noCandidateDetailText")} compact />
-      ) : null}
-      {decision.events.length ? (
-        <CollapsibleCard title={t("traceDetail.routingEventPayloads")} subtitle={t("traceDetail.eventCount", { count: decision.events.length })} defaultOpen={false}>
-          <CodeBlock value={JSON.stringify(decision.events, null, 2)} />
-        </CollapsibleCard>
-      ) : null}
-    </section>
-  );
-}
-
-function buildRoutingDecision(events = []) {
-  const routingEvents = events.filter((event) => event.type?.startsWith("routing."));
-  if (!routingEvents.length) {
-    return { events: [], candidates: [], stickyBreaks: [] };
-  }
-  const classified = routingEvents.find((event) => event.type === "routing.classified")?.attributes || {};
-  const candidatesEvent = routingEvents.find((event) => event.type === "routing.candidates")?.attributes || {};
-  const selected = routingEvents.find((event) => event.type === "routing.selected")?.attributes || {};
-  const filtered = routingEvents.find((event) => event.type === "routing.filtered")?.attributes || {};
-  const outcome = [...routingEvents].reverse().find((event) => event.type === "routing.outcome") || null;
-  const stickyBreaks = routingEvents
-    .filter((event) => event.type === "routing.sticky.break")
-    .map((event) => normalizeStickyBreak(event.attributes || {}));
-  const selectedRouteTargetID = selected.route_target_id || outcome?.attributes?.route_target_id || selected.upstream_id || outcome?.attributes?.upstream_id || "";
-  const selectedChannelID = selected.channel_id || outcome?.attributes?.channel_id || selected.upstream_id || outcome?.attributes?.upstream_id || "";
-  const selectedCredentialID = selected.credential_id || outcome?.attributes?.credential_id || "";
-  const selectedCredentialHint = selected.credential_hint || outcome?.attributes?.credential_hint || "";
-  return {
-    events: routingEvents,
-    model: classified.model || outcome?.attributes?.model || "",
-    endpoint: classified.endpoint || "",
-    policy: classified.routing_policy || "",
-    selectedID: selected.upstream_id || outcome?.attributes?.upstream_id || "",
-    selectedRouteTargetID,
-    selectedChannelID,
-    selectedCredentialID,
-    selectedCredentialHint,
-    failureReason: filtered.routing_failure_reason || "",
-    availableCount: Number(candidatesEvent.available_count || 0),
-    candidates: Array.isArray(candidatesEvent.candidates) ? candidatesEvent.candidates : [],
-    stickyBreaks,
-    outcome,
-  };
-}
-
-function buildRoutePlan(events = []) {
-  const routePlanEvent = [...events].reverse().find((event) => event.type === "routing.route_plan");
-  const attrs = routePlanEvent?.attributes || null;
-  if (!attrs) {
-    return null;
-  }
-  return {
-    event: routePlanEvent,
-    clientEntrypoint: attrs.client_entrypoint || attrs.entrypoint || "",
-    executionMode: attrs.execution_mode || "",
-    strategy: attrs.strategy || attrs.routing_policy || "",
-    requestedModel: attrs.requested_model || "",
-    upstreamModel: attrs.upstream_model || "",
-    selectedRouteTargetID: attrs.selected_route_target_id || attrs.route_target_id || "",
-    selectedChannelID: attrs.selected_channel_id || attrs.channel_id || "",
-    selectedUpstreamID: attrs.selected_upstream_id || attrs.upstream_id || "",
-    upstreamEndpoint: attrs.upstream_endpoint || attrs.endpoint || "",
-    failureReason: attrs.failure_reason || attrs.routing_failure_reason || "",
-    reason: attrs.reason || "",
-    candidateSummary: Array.isArray(attrs.candidate_summary) ? attrs.candidate_summary : [],
-  };
-}
-
-function formatRoutePlanValue(value = "") {
-  const text = String(value || "").trim();
-  if (!text) {
-    return "-";
-  }
-  return text.replaceAll("_", " ");
-}
-
-function normalizeStickyBreak(attrs = {}) {
-  return {
-    routeTargetID: attrs.route_target_id || attrs.upstream_id || "",
-    upstreamID: attrs.upstream_id || attrs.target_id || "",
-    channelID: attrs.channel_id || "",
-    credentialID: attrs.credential_id || "",
-    credentialHint: attrs.credential_hint || "",
-    previousRouteTargetID: attrs.previous_route_target_id || attrs.previous_upstream_id || "",
-    previousUpstreamID: attrs.previous_upstream_id || attrs.break_id || "",
-    breakReason: attrs.break_reason || attrs.reason || attrs.routing_failure_reason || "",
-  };
-}
-
-function PayloadSummary({ raw, CodeBlock, t }) {
-  const requestBody = extractHTTPBody(raw.data?.request_protocol || "");
-  const responseBody = extractHTTPBody(raw.data?.response_protocol || "");
-
-  return (
-    <div className="payload-grid">
-      <section className="payload-card">
-        <div className="protocol-head">{t("traceDetail.requestBody")}</div>
-        <CodeBlock value={formatBodyForDisplay(requestBody, t)} />
-      </section>
-      <section className="payload-card">
-        <div className="protocol-head">{t("traceDetail.responseBody")}</div>
-        <CodeBlock value={formatBodyForDisplay(responseBody, t)} />
-      </section>
-    </div>
-  );
-}
-
-const ProtocolColumn = React.forwardRef(function ProtocolColumn({ title, value, wrap, focused = false }, ref) {
-  return (
-    <div ref={ref} className={focused ? "protocol-column protocol-column-focused" : "protocol-column"}>
-      <div className="protocol-head">{title}</div>
-      <pre className={wrap ? "protocol-code protocol-code-wrap" : "protocol-code"}>{value}</pre>
-    </div>
-  );
-});
-
-function MessageCard({ message, renderMarkdown, declaredTools = [], CollapsibleCard, CodeBlock, InlineTag, MessageContent, t }) {
-  const alignClass = message.role === "assistant" ? "message-assistant" : message.role === "tool" ? "message-tool" : "message-user";
-  const isCollapsible = message.message_type === "tool_use" || message.message_type === "tool_result";
-  const toolSummary = buildToolMessageSummary(message, declaredTools);
-  const callID = message.tool_call_id || "";
-  const outputAnchor = callID ? toolOutputAnchor(callID) : "";
-  const cardID = outputAnchor || undefined;
-
-  const body = (
-    <article id={cardID} className={`message-card ${alignClass}`}>
-      <div className="message-meta">
-        <span className="role-pill">{message.role}</span>
-        <span className="message-kind">{message.message_type || "message"}</span>
-        {callID ? (
-          <>
-            <span className="message-call-id">{t("traceDetail.callID", { id: callID })}</span>
-            <a className="message-jump-link" href={`#${toolCallAnchor(callID)}`}>{t("traceDetail.callLink")}</a>
-          </>
-        ) : null}
-      </div>
-      {toolSummary ? <div className="tool-message-summary">{toolSummary}</div> : null}
-      {message.content ? (
-        <MessageContent value={message.content} format={message.content_format} renderMarkdown={renderMarkdown} className="message-body" />
-      ) : null}
-      {message.tool_calls?.length ? message.tool_calls.map((call) => (
-        <ToolCallView key={call.id || call.function?.name} call={call} match={findDeclaredToolForCall(call, declaredTools)} CodeBlock={CodeBlock} InlineTag={InlineTag} t={t} />
-      )) : null}
-      {message.blocks?.length ? message.blocks.map((block, index) => <BlockView key={`${block.kind}-${index}`} block={block} CodeBlock={CodeBlock} />) : null}
-      {!message.content && !message.tool_calls?.length && !message.blocks?.length ? (
-        <div className="tool-message-placeholder">{t("traceDetail.noStructuredPayload")}</div>
-      ) : null}
-    </article>
-  );
-
-  if (!isCollapsible) {
-    return body;
-  }
-
-  return (
-    <CollapsibleCard title={`${message.role} / ${message.message_type}`} subtitle={toolSummary || message.name || message.tool_call_id || ""} defaultOpen={false} bodyClassName="collapse-plain">
-      {body}
-    </CollapsibleCard>
-  );
-}
-
-function ToolCallView({ call, match = null, CodeBlock, InlineTag, t }) {
-  const callID = call.id || "";
-  return (
-    <div id={callID ? toolCallAnchor(callID) : undefined} className="tool-call-box">
-      <div className="tool-call-head">
-        <div className="tool-call-title">{call.function?.name || t("traceDetail.toolLabel")}</div>
-        {match?.name ? <InlineTag tone="accent">{t("traceDetail.declared")}</InlineTag> : null}
-      </div>
-      {callID ? (
-        <div className="tool-call-meta">
-          {t("traceDetail.callID", { id: callID })}
-          <a className="message-jump-link" href={`#${toolOutputAnchor(callID)}`}>{t("traceDetail.output")}</a>
-        </div>
-      ) : null}
-      <CodeBlock value={formatJSONValue(call.function?.arguments)} />
-    </div>
-  );
-}
-
-function toolCallAnchor(callID = "") {
-  return `call-${anchorToken(callID)}`;
-}
-
-function toolOutputAnchor(callID = "") {
-  return `output-${anchorToken(callID)}`;
-}
-
-function anchorToken(value = "") {
-  return encodeURIComponent(String(value || "").trim()).replaceAll("%", "_");
-}
-
-function BlockView({ block, CodeBlock }) {
-  return (
-    <div className="tool-call-box">
-      <div className="tool-call-title">{block.title || block.kind}</div>
-      <CodeBlock value={block.text || block.meta || ""} />
-    </div>
-  );
-}
-
-function extractHTTPBody(value = "") {
-  if (!value) {
-    return "";
-  }
-  const separator = value.includes("\r\n\r\n") ? "\r\n\r\n" : "\n\n";
-  const index = value.indexOf(separator);
-  if (index === -1) {
-    return value;
-  }
-  return value.slice(index + separator.length);
-}
-
-function formatBodyForDisplay(value = "", t) {
-  const trimmed = String(value || "").trim();
-  if (!trimmed) {
-    return t("traceDetail.emptyBody");
-  }
-  try {
-    return JSON.stringify(JSON.parse(trimmed), null, 2);
-  } catch {
-    return trimmed;
-  }
-}
-
-function hasConversation(detail) {
-  return Boolean(
-    detail?.messages?.length ||
-      detail?.ai_content ||
-      detail?.ai_reasoning ||
-      detail?.ai_blocks?.length ||
-      detail?.tool_calls?.length
-  );
-}
-
-function labelTraceAction(action, t) {
-  switch (action) {
-    case "repair":
-      return t("traceDetail.statsRepair");
-    case "reanalyze":
-      return t("traceDetail.analysisRefresh");
-    case "reparse":
-      return t("resources.reparse");
-    default:
-      return t("nav.analysis");
-  }
-}
-
-function compactUpstreamID(value = "") {
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value))) {
-    return "upstream";
-  }
-  return String(value || "upstream").length > 18 ? `${String(value).slice(0, 10)}...` : String(value || "upstream");
 }

@@ -125,6 +125,12 @@ func newManagementMuxWithSecretMappings(
 				Branch:  Branch,
 			},
 			UpdateCheckEnabled: cfg.UpdateCheckEnabled(),
+			// The proxy listener is a different port from the Monitor on purpose,
+			// so the connect wizard cannot derive it from the page it is served
+			// from. This is the local-dev default; a deployment behind another
+			// host or port edits the address in the wizard, which is why the field
+			// is a hint rather than a promise.
+			ProxyBaseURL: cfg.ServerScheme() + "localhost:" + cfg.Server.Port,
 			Telemetry: monitor.TelemetryOptions{
 				Enabled:         telemetry.Enabled,
 				Provider:        telemetry.Provider,

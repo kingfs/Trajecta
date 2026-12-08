@@ -72,6 +72,12 @@ type aboutResponse struct {
 	DocsURL         string `json:"docs_url"`
 	License         string `json:"license"`
 	LicenseURL      string `json:"license_url"`
+	// ProxyBaseURL is the address a client harness should point at: the proxy
+	// listener's scheme and port, not the management listener's. It is empty
+	// when the process could not supply the listener configuration, and the
+	// page then omits the snippet rather than printing an address that does not
+	// answer.
+	ProxyBaseURL string `json:"proxy_base_url"`
 	// UpdateCheckEnabled tells the page whether to draw the button. The page
 	// hides it rather than showing a control that always answers "turned off".
 	UpdateCheckEnabled bool             `json:"update_check_enabled"`
@@ -153,6 +159,7 @@ func buildAbout(options AboutOptions) aboutResponse {
 		DocsURL:            ProductDocs,
 		License:            ProductLicenseName,
 		LicenseURL:         ProductLicenseURL,
+		ProxyBaseURL:       strings.TrimSpace(options.ProxyBaseURL),
 		UpdateCheckEnabled: options.UpdateCheckEnabled,
 		Telemetry:          options.Telemetry,
 	}

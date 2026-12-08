@@ -1,16 +1,17 @@
 import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, FileText, LifeBuoy, RefreshCw, Tag } from "lucide-react";
 import { GitHubMark } from "../components/common/GitHubMark";
 import { Button } from "../components/ui/button";
-import { Card } from "../components/ui/card";
-import { EmptyState } from "../components/common/EmptyState";
+import { Panel } from "../components/ui/surface";
+import { Skeleton } from "../components/ui/skeleton";
+import { ErrorRegion } from "../components/ui/states";
 import { PageHeader } from "../components/common/PageHeader";
 import { useJSON } from "../hooks/useJSON";
 import { apiPaths } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { formatDateTime } from "../lib/monitor";
 import { UpdateCheckDialog } from "./about/UpdateCheckDialog";
-import { SystemFact } from "./system/format";
 
 /*
  * 关于: which build is running, where the project lives, and whether there is
@@ -23,9 +24,9 @@ import { SystemFact } from "./system/format";
  * behind the admin gate, or the process internals out of it.
  *
  * The page keeps one copy of the build identity. The hero states the name and
- * the tagline; the four facts below it are version, commit, build date and tag,
+ * the tagline; the facts below it are version, commit, build date and tag,
  * which is everything the release check compares and everything a bug report
- * asks for. Branch, Go version, platform and license are not repeated here:
+ * asks for. Branch, Go version, platform and licence are not repeated here:
  * 系统 already reports the runtime, and a second copy on this page made the two
  * screens look like they disagreed about the product.
  *
@@ -36,66 +37,78 @@ import { SystemFact } from "./system/format";
  */
 export function AboutPage() {
   const { t } = useI18n();
+  const queryClient = useQueryClient();
   const { loading, data, error } = useJSON(apiPaths.about);
   const [checkOpen, setCheckOpen] = useState(false);
 
-  const version = data?.version || "";
-
   return (
-    <div className="shell shell-list">
-      <PageHeader
-        title={t("about.title")}
-        actions={
-          data?.repository ? (
-            <a className="about-header-link" href={data.repository} target="_blank" rel="noreferrer">
-              <GitHubMark size={16} />
-              <span>{t("about.openRepository")}</span>
-              <ExternalLink size={13} aria-hidden="true" />
-            </a>
-          ) : null
-        }
-      />
+    <div className="flex min-w-0 flex-col gap-4 px-6 pb-10" style={{ "--page-pad-x": "1.5rem" }}>
+      <PageHeader title={t("about.title")} />
 
-      {error ? <EmptyState tone="danger" title={t("about.loadFailed")} detail={error} /> : null}
-      {!error && loading && !data ? <p className="system-note">{t("system.loading")}</p> : null}
-
-      {data ? (
+      {error ? (
+        <ErrorRegion
+          title={t("about.loadFailed")}
+          detail={error}
+          onRetry={() => queryClient.invalidateQueries({ queryKey: ["GET", apiPaths.about] })}
+          retryLabel={t("common.refresh")}
+        />
+      ) : loading && !data ? (
+        <div role="status" aria-busy="true" aria-label={t("about.loading")} className="flex flex-col gap-4">
+          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      ) : data ? (
         <>
-          <Card as="section" className="about-hero-card">
-            <div className="about-hero">
-              <span className="about-mark" aria-hidden="true">T</span>
-              <div className="about-hero-copy">
-                <h2>{data.name || "Trajecta"}</h2>
-                <p className="about-tagline">{t("about.tagline")}</p>
+          <Panel>
+            <div className="flex flex-wrap items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="grid size-12 shrink-0 place-items-center rounded-lg border border-brand-border bg-brand-soft text-xl font-semibold text-brand-strong"
+              >
+                T
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="m-0 text-lg font-semibold text-foreground">{data.name || "Trajecta"}</h2>
+                <p className="m-0 mt-1 text-sm leading-relaxed text-muted-foreground">{t("about.tagline")}</p>
               </div>
               {data.update_check_enabled ? (
-                <div className="about-hero-actions">
-                  <Button variant="primary" type="button" onClick={() => setCheckOpen(true)}>
-                    <RefreshCw size={14} aria-hidden="true" />
-                    {t("about.update.check")}
-                  </Button>
-                </div>
+                <Button variant="primary" type="button" onClick={() => setCheckOpen(true)}>
+                  <RefreshCw size={14} aria-hidden="true" />
+                  {t("about.update.check")}
+                </Button>
               ) : null}
             </div>
 
-            <div className="system-kv about-facts">
-              <SystemFact label={t("about.version")} value={version || t("about.versionUnknown")} />
-              <SystemFact label={t("about.commit")} value={data.commit} />
-              <SystemFact label={t("about.buildDate")} value={data.build_date ? formatDateTime(data.build_date) : ""} />
-              <SystemFact label={t("about.baseVersion")} value={data.base_version} />
-            </div>
+            <dl className="m-0 mt-4 grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2">
+              <Fact label={t("about.version")} value={data.version || t("about.versionUnknown")} mono />
+              <Fact label={t("about.commit")} value={data.commit} mono />
+              <Fact label={t("about.buildDate")} value={data.build_date ? formatDateTime(data.build_date) : ""} />
+              <Fact label={t("about.baseVersion")} value={data.base_version} mono />
+            </dl>
+          </Panel>
 
-            {/* Every link the project publishes, in one row. They are the reason
-                the page exists as much as the version is: an operator who wants
-                to report a bug or read the upgrade steps should not have to
-                search for the repository. */}
-            <div className="about-links">
+          <Panel header={t("about.links")}>
+            <div className="flex flex-wrap items-center gap-2">
               <AboutLink href={data.repository} icon={<GitHubMark size={15} />} label={t("about.repository")} />
               <AboutLink href={data.releases_url} icon={<Tag size={15} aria-hidden="true" />} label={t("about.releases")} />
               <AboutLink href={data.issues_url} icon={<LifeBuoy size={15} aria-hidden="true" />} label={t("about.issues")} />
               <AboutLink href={data.docs_url} icon={<FileText size={15} aria-hidden="true" />} label={t("about.docs")} />
+              {data.license_url ? (
+                <AboutLink
+                  href={data.license_url}
+                  icon={<FileText size={15} aria-hidden="true" />}
+                  label={`${data.license || "License"}`}
+                />
+              ) : null}
             </div>
-          </Card>
+            {data.repository ? (
+              <p className="m-0 mt-3 text-xs text-muted-foreground">
+                <a href={data.repository} target="_blank" rel="noreferrer" className="text-brand underline-offset-4 hover:underline">
+                  {data.repository}
+                </a>
+              </p>
+            ) : null}
+          </Panel>
 
           {checkOpen ? <UpdateCheckDialog about={data} onClose={() => setCheckOpen(false)} /> : null}
         </>
@@ -104,15 +117,26 @@ export function AboutPage() {
   );
 }
 
+function Fact({ label, value, mono = false }) {
+  return (
+    <>
+      <dt className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{label}</dt>
+      <dd className={`m-0 truncate text-sm text-foreground ${mono ? "font-mono" : ""}`}>{value || "—"}</dd>
+    </>
+  );
+}
+
 function AboutLink({ href, icon, label }) {
   if (!href) {
     return null;
   }
   return (
-    <a className="about-link" href={href} target="_blank" rel="noreferrer">
-      {icon}
-      <span>{label}</span>
-      <ExternalLink size={12} aria-hidden="true" />
-    </a>
+    <Button asChild variant="ghost" size="sm">
+      <a href={href} target="_blank" rel="noreferrer">
+        {icon}
+        <span>{label}</span>
+        <ExternalLink size={12} aria-hidden="true" />
+      </a>
+    </Button>
   );
 }

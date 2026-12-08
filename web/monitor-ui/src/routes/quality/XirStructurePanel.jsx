@@ -1,21 +1,23 @@
 import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, Lock, X } from "lucide-react";
-import { Card } from "../../components/ui/card";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { InlineTag } from "../../components/common/Badges";
+import { MetricTile } from "../../components/ui/metric-tile";
+import { Panel } from "../../components/ui/surface";
+import { LoadingRegion, ErrorRegion } from "../../components/ui/states";
 import { EmptyState } from "../../components/common/EmptyState";
-import { StatCard } from "../../components/common/Display";
 import { XirStructureMap } from "../../components/monitor/XirStructureMap";
 import { DetectorPluginSwitch } from "../../components/monitor/DetectorPluginSwitch";
 import { DetectorPluginConflictDialog } from "../../components/monitor/DetectorPluginConflictDialog";
 import { useJSON } from "../../hooks/useJSON";
+import { useRefresh } from "../../hooks/useRefresh";
 import { apiPaths } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { useDetectorPluginToggle } from "../../hooks/useDetectorPluginToggle";
 import { localizedName as pluginName, orderedDetectorLanes } from "../../lib/plugins";
 import {
-  buildPointPluginIndex, buildStructureIndex, hookedNodeIds,
+  buildPointPluginIndex, buildStructureIndex,
   localizedName, localizedDescription, pluginColor, pluginsForNode, structureStats,
 } from "../../lib/xirStructure";
 
@@ -33,6 +35,7 @@ import {
  */
 export function XirStructurePanel() {
   const { t, language } = useI18n();
+  const refresh = useRefresh();
   const structure = useJSON(apiPaths.xirStructure);
   const pluginsQuery = useJSON(apiPaths.detectorPlugins);
   const { busyID, conflict, setConflict, enable, requestDisable, onToggle } = useDetectorPluginToggle();
@@ -54,35 +57,48 @@ export function XirStructurePanel() {
   const selectedActing = selectedNode ? pluginsForNode(selectedNode, pluginIndex) : [];
 
   if (structure.error) {
-    return <EmptyState title={t("xir.loadError")} detail={structure.error} tone="danger" />;
+    return (
+      <ErrorRegion
+        title={t("xir.loadError")}
+        detail={structure.error}
+        onRetry={() => refresh()}
+        retryLabel={t("quality.retry")}
+      />
+    );
   }
   if (structure.loading && !structure.data) {
-    return <EmptyState title={t("xir.loading")} detail={t("xir.loadingDetail")} />;
+    return <LoadingRegion label={t("xir.loading")} rows={10} columns={4} />;
   }
 
   const pluginsUnavailable = Boolean(pluginsQuery.error) && !pluginsQuery.data;
 
   return (
-    <>
-      <div className="hero-grid hero-grid-compact xir-stats">
-        <StatCard label={t("xir.statNodes")} value={stats.nodeCount} detail={t("xir.statNodesDetail")} />
-        <StatCard label={t("xir.statPoints")} value={stats.pointCount} detail={t("xir.statPointsDetail")} />
-        <StatCard
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricTile label={t("xir.statNodes")} value={stats.nodeCount} detail={t("xir.statNodesDetail")} />
+        <MetricTile label={t("xir.statPoints")} value={stats.pointCount} detail={t("xir.statPointsDetail")} />
+        <MetricTile
           label={t("xir.statPlugins")}
           value={pluginsUnavailable ? "—" : `${enabledCount}/${items.length}`}
           detail={t("xir.statPluginsDetail")}
-          accent={enabledCount ? "accent-green" : ""}
+          tone={enabledCount ? "success" : "default"}
         />
-        <StatCard
+        <MetricTile
           label={t("xir.statCoverage")}
           value={`${stats.hookedNodeCount}/${stats.pointNodeCount}`}
           detail={t("xir.statCoverageDetail")}
-          accent="accent-gold"
+          tone="accent"
         />
       </div>
 
-      <div className="xir-layout">
-        <Card as="section" className="xir-map-card">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("xir.brand")}</h2>
+            <span className="text-xs text-faint tabular-nums">
+              {stats.hookedNodeCount}/{stats.pointNodeCount}
+            </span>
+          </div>
           <XirStructureMap
             index={index}
             pluginIndex={pluginIndex}
@@ -90,115 +106,144 @@ export function XirStructurePanel() {
             selectedId={selectedId}
             onSelect={(id) => setSelectedId((prev) => (prev === id ? "" : id))}
           />
-        </Card>
+        </div>
 
-        <aside className="xir-rail" aria-label={t("xir.railAria")}>
+        <aside className="flex min-w-0 flex-col gap-4" aria-label={t("xir.railAria")}>
           {selectedNode ? (
-            <Card className="xir-detail">
-              <div className="xir-detail-head">
-                <p className="eyebrow">{t("xir.nodeDetail")}</p>
-                <Button variant="subtle" size="icon-sm" onClick={() => setSelectedId("")} aria-label={t("common.close")} title={t("common.close")}>
+            <Panel
+              header={t("xir.nodeDetail")}
+              actions={
+                <Button
+                  variant="subtle"
+                  size="icon-sm"
+                  onClick={() => setSelectedId("")}
+                  aria-label={t("common.close")}
+                  title={t("common.close")}
+                >
                   <X size={14} aria-hidden="true" />
                 </Button>
-              </div>
-              <h3 className="xir-detail-name">{localizedName(selectedNode, language)}</h3>
-              <code className="xir-detail-type">{selectedNode.type}</code>
-              <p className="xir-detail-desc">{localizedDescription(selectedNode, language)}</p>
+              }
+            >
+              <h3 className="m-0 truncate text-sm font-semibold text-foreground">{localizedName(selectedNode, language)}</h3>
+              <code className="mt-1 block font-mono text-xs text-faint">{selectedNode.type}</code>
+              <p className="mt-2 text-xs text-muted-foreground">{localizedDescription(selectedNode, language)}</p>
               {selectedNode.point ? (
-                <div className="xir-detail-point">
-                  <code className="xir-point">{selectedNode.point}</code>
-                  {pointInfo?.reserved ? <InlineTag tone="gold">{t("xir.pointReserved")}</InlineTag> : null}
-                  {pointInfo ? <p>{language === "en" ? pointInfo.description : pointInfo.description_zh || pointInfo.description}</p> : null}
-                  {pointInfo?.reserved ? <p className="xir-detail-nopoint">{t("xir.pointReservedNote")}</p> : null}
+                <div className="mt-3 flex flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <code className="rounded border border-border-subtle bg-[var(--surface-inset)] px-1.5 py-0.5 font-mono text-xs text-foreground">
+                      {selectedNode.point}
+                    </code>
+                    {pointInfo?.reserved ? <Badge tone="warning">{t("xir.pointReserved")}</Badge> : null}
+                  </div>
+                  {pointInfo ? (
+                    <p className="text-xs text-muted-foreground">
+                      {language === "en" ? pointInfo.description : pointInfo.description_zh || pointInfo.description}
+                    </p>
+                  ) : null}
+                  {pointInfo?.reserved ? <p className="text-xs text-faint">{t("xir.pointReservedNote")}</p> : null}
                 </div>
               ) : (
-                <p className="xir-detail-nopoint">
-                  {selectedNode.flags?.includes("sealed") ? <Lock size={12} aria-hidden="true" /> : null}
-                  {selectedNode.flags?.includes("sealed") ? t("xir.sealedNote") : t("xir.noPointNote")}
+                <p className="mt-3 flex items-start gap-1 text-xs text-faint">
+                  {selectedNode.flags?.includes("sealed") ? <Lock size={12} aria-hidden="true" className="mt-0.5 shrink-0" /> : null}
+                  <span>{selectedNode.flags?.includes("sealed") ? t("xir.sealedNote") : t("xir.noPointNote")}</span>
                 </p>
               )}
-              {selectedNode.flags?.includes("media") ? <p className="xir-detail-nopoint">{t("xir.mediaNote")}</p> : null}
-              {selectedNode.flags?.includes("recursive") ? <p className="xir-detail-nopoint">{t("xir.recursiveNote")}</p> : null}
-              <div className="xir-detail-plugins">
-                <h4>{t("xir.pluginsOnNode")}</h4>
+              {selectedNode.flags?.includes("media") ? <p className="mt-1 text-xs text-faint">{t("xir.mediaNote")}</p> : null}
+              {selectedNode.flags?.includes("recursive") ? <p className="mt-1 text-xs text-faint">{t("xir.recursiveNote")}</p> : null}
+              <div className="mt-3 flex flex-col gap-1.5 border-t border-border-subtle pt-3">
+                <h4 className="m-0 text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("xir.pluginsOnNode")}</h4>
                 {selectedActing.length ? (
-                  <ul>
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0">
                     {selectedActing.map((plugin) => (
-                      <li key={plugin.id}>
-                        <i style={{ background: pluginColor(plugin.id) }} aria-hidden="true" />
-                        <span>{pluginName(plugin, language)}</span>
-                        <InlineTag tone={plugin.enabled ? "green" : "default"}>
+                      <li key={plugin.id} className="flex min-w-0 items-center gap-1.5">
+                        <i className="size-1.5 shrink-0 rounded-pill" style={{ backgroundColor: pluginColor(plugin.id) }} aria-hidden="true" />
+                        <span className="truncate text-xs text-muted-foreground">{pluginName(plugin, language)}</span>
+                        <Badge tone={plugin.enabled ? "success" : "default"} className="ml-auto">
                           {plugin.enabled ? t("xir.pluginOn") : t("xir.pluginOff")}
-                        </InlineTag>
+                        </Badge>
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="xir-detail-nopoint">{t("xir.noPluginOnNode")}</p>
+                  <p className="text-xs text-faint">{t("xir.noPluginOnNode")}</p>
                 )}
               </div>
-            </Card>
+            </Panel>
           ) : null}
 
-          <Card className="xir-plugin-rail">
-            <div className="xir-rail-head">
-              <h2>{t("xir.pluginRail")}</h2>
-              {!pluginsUnavailable ? <InlineTag tone="accent">{t("xir.enabledCount", { enabled: enabledCount, total: items.length })}</InlineTag> : null}
-            </div>
-            <p className="xir-rail-hint">{t("xir.pluginRailHint")}</p>
+          <Panel
+            header={t("xir.pluginRail")}
+            actions={
+              !pluginsUnavailable ? (
+                <Badge tone="accent">{t("xir.enabledCount", { enabled: enabledCount, total: items.length })}</Badge>
+              ) : null
+            }
+          >
+            <p className="text-xs text-muted-foreground">{t("xir.pluginRailHint")}</p>
             {pluginsUnavailable ? (
               <EmptyState compact title={t("xir.pluginsAdminOnly")} detail={pluginsQuery.error} />
             ) : (
-              <div className="xir-plugin-list">
+              <ul className="mt-2 flex list-none flex-col divide-y divide-border-subtle p-0">
                 {items.map((item, ordinal) => {
                   const focused = focusId === item.id;
                   const color = pluginColor(item.id, ordinal);
                   return (
-                    <div
-                      key={item.id}
-                      className={`xir-plugin ${focused ? "is-focused" : ""} ${item.enabled ? "" : "is-off"}`}
-                      style={{ "--plugin-color": color }}
-                      role="button"
-                      tabIndex={0}
-                      aria-pressed={focused}
-                      aria-label={t("xir.focusPluginAria", { name: pluginName(item, language) })}
-                      onClick={() => setFocusId(focused ? "" : item.id)}
-                      onKeyDown={(event) => {
-                        if (event.target !== event.currentTarget) return;
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          setFocusId(focused ? "" : item.id);
-                        }
-                      }}
-                    >
-                      <span className="xir-plugin-dot" aria-hidden="true" />
-                      <span className="xir-plugin-text">
-                        <span className="xir-plugin-name">{pluginName(item, language)}</span>
-                        <span className="xir-plugin-meta">
-                          {item.contract ? <InlineTag tone="default">{t(`plugins.contract.${item.contract}`)}</InlineTag> : null}
-                          {orderedDetectorLanes(item.lanes).map((lane) => (
-                            <InlineTag key={lane} tone={lane === "hot" ? "gold" : "default"}>{t(`plugins.lane.${lane}`)}</InlineTag>
-                          ))}
-                          <em>{t("xir.pointCount", { count: (item.points || []).length })}</em>
+                    <li key={item.id}>
+                      <div
+                        className={[
+                          "flex min-w-0 cursor-pointer items-center gap-2 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          focused ? "rounded-md bg-accent px-1" : "px-1",
+                          item.enabled ? "" : "opacity-70",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={focused}
+                        aria-label={t("xir.focusPluginAria", { name: pluginName(item, language) })}
+                        onClick={() => setFocusId(focused ? "" : item.id)}
+                        style={focused ? { boxShadow: `inset 2px 0 0 ${color}` } : undefined}
+                        onKeyDown={(event) => {
+                          if (event.target !== event.currentTarget) return;
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setFocusId(focused ? "" : item.id);
+                          }
+                        }}
+                      >
+                        <span className="size-2 shrink-0 rounded-pill" style={{ backgroundColor: color }} aria-hidden="true" />
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate text-xs font-medium text-foreground">{pluginName(item, language)}</span>
+                          <span className="flex min-w-0 flex-wrap items-center gap-1">
+                            {item.contract ? <Badge>{t(`plugins.contract.${item.contract}`)}</Badge> : null}
+                            {orderedDetectorLanes(item.lanes).map((lane) => (
+                              <Badge key={lane} tone={lane === "hot" ? "warning" : "default"}>
+                                {t(`plugins.lane.${lane}`)}
+                              </Badge>
+                            ))}
+                            <span className="text-label text-faint tabular-nums">{t("xir.pointCount", { count: (item.points || []).length })}</span>
+                          </span>
                         </span>
-                      </span>
-                      <DetectorPluginSwitch
-                        item={item}
-                        disabled={busyID === item.id || enable.isPending}
-                        onChange={(next) => onToggle(item, next)}
-                      />
-                    </div>
+                        <span className="ml-auto shrink-0">
+                          <DetectorPluginSwitch
+                            item={item}
+                            disabled={busyID === item.id || enable.isPending}
+                            onChange={(next) => onToggle(item, next)}
+                          />
+                        </span>
+                      </div>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             )}
             {focusPlugin ? (
-              <Button variant="ghost" size="sm" className="xir-focus-clear" onClick={() => setFocusId("")}>
+              <Button variant="ghost" size="sm" className="mt-2" onClick={() => setFocusId("")}>
                 {t("xir.clearFocus")}
               </Button>
             ) : null}
-            <p className="xir-scope-note">{t("xir.scopeNote")}</p>
-            <div className="xir-rail-foot">
+            <p className="mt-2 text-xs text-faint">{t("xir.scopeNote")}</p>
+            <div className="mt-2 border-t border-border-subtle pt-2">
               <Button asChild variant="link" size="sm">
                 <Link to="/plugins?tab=detection">
                   {t("xir.managePlugins")}
@@ -206,7 +251,7 @@ export function XirStructurePanel() {
                 </Link>
               </Button>
             </div>
-          </Card>
+          </Panel>
         </aside>
       </div>
 
@@ -216,6 +261,6 @@ export function XirStructurePanel() {
         onCancel={() => setConflict(null)}
         onConfirm={() => requestDisable(conflict.plugin, true)}
       />
-    </>
+    </div>
   );
 }

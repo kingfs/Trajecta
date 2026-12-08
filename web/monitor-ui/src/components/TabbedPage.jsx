@@ -40,7 +40,7 @@ export function TabbedPage({ title, tabs, defaultTab, banner }) {
   }
 
   return (
-    <div className="shell shell-list">
+    <div className="w-full px-[var(--page-pad-x)] pb-10">
       <PageHeader title={title} actions={active.actions} />
       {banner}
       {/* Radix owns the tab semantics end to end now, so the trigger and the
@@ -48,7 +48,7 @@ export function TabbedPage({ title, tabs, defaultTab, banner }) {
           pair is real. The active value still comes from `?tab=`. */}
       <Tabs value={activeId} onValueChange={selectTab}>
         <TabStrip tabs={tabs} activeId={activeId} onSelect={selectTab} label={t("common.pageSections")} />
-        <TabsContent value={active.id} className="page-body">
+        <TabsContent value={active.id} className="flex flex-col gap-4">
           {active.element}
         </TabsContent>
       </Tabs>

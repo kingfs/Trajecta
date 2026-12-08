@@ -29,4 +29,6 @@ export default {
   "about.update.disabledDetail": "update_check.enabled is false in the server configuration.",
   "about.update.monitorFailed": "The Monitor did not answer",
   "about.update.retry": "Retry",
+  "about.links": "Project links",
+  "about.loading": "Loading build information",
 };

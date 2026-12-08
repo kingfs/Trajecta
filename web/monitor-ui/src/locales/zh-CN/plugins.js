@@ -119,4 +119,11 @@ export default {
   "plugins.sandbox.suppressedHint": "命中抑制名单，保留原值",
   "plugins.sandbox.masked": "替换",
   "plugins.sandbox.reportOnlyHint": "仅报告，不替换",
+  "plugins.familyLabel": "插件类别",
+  "plugins.count": "{count} 个插件",
+  "plugins.enabledBadge": "已启用",
+  "plugins.inUseHint": "停用前会列出受影响的渠道，需显式确认",
+  "plugins.affectedChannels": "受影响的启用渠道",
+  "plugins.noAffectedChannels": "没有启用渠道使用该插件。",
+  "plugins.retry": "重试",
 };

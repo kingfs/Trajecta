@@ -46,6 +46,11 @@ type ObservationMetadata struct {
 type FindingFilter struct {
 	Category string
 	Severity string
+	// Detector is the detector id that raised the finding (for example
+	// `dangerous_shell`). It is an exact, case-insensitive match because the id
+	// is a controlled vocabulary, not free text: the inbox's detector facet
+	// sends one value from the catalog.
+	Detector string
 }
 
 func (s *Store) populateObservationMetadata(entries []LogEntry) error {
@@ -459,6 +464,10 @@ func (s *Store) ListFindings(traceID string, filter FindingFilter) ([]observe.Fi
 		query += ` AND severity = ?`
 		args = append(args, severity)
 	}
+	if detector := normalizedFilterToken(filter.Detector); detector != "" {
+		query += ` AND LOWER(detector) = ?`
+		args = append(args, detector)
+	}
 	query += ` ORDER BY id ASC`
 
 	rows, err := s.db.Query(query, args...)
@@ -595,6 +604,10 @@ func (s *Store) ListAllFindingsPage(filter FindingFilter, limit, offset int) ([]
 	if severity := normalizedFilterToken(filter.Severity); severity != "" {
 		where += ` AND severity = ?`
 		filterArgs = append(filterArgs, severity)
+	}
+	if detector := normalizedFilterToken(filter.Detector); detector != "" {
+		where += ` AND LOWER(detector) = ?`
+		filterArgs = append(filterArgs, detector)
 	}
 
 	var total int

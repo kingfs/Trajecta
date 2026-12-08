@@ -1,8 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { InlineTag } from "../common/Badges";
+import { ChevronRight } from "lucide-react";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { useI18n } from "../../lib/i18n";
-import { buildLedgerRows, filterLedgerRows, filterRowsByTraceIDs, formatMillis, formatRatioPercent, formatTokens, turnKey, turnRange } from "../../lib/sessionSteps";
+import {
+  buildLedgerRows,
+  filterLedgerRows,
+  filterRowsByTraceIDs,
+  formatMillis,
+  formatRatioPercent,
+  formatTokens,
+  turnKey,
+  turnRange,
+} from "../../lib/sessionSteps";
 
 /*
  * The 轨迹 tab: a session read as an event ledger.
@@ -57,14 +68,7 @@ export function TrajectoryLedger({ view, onOpenTrace, activeTraceID, focusTraceI
   for (const row of visibleRows) {
     if (row.kind === "turn") {
       lastTurn = turnKey(row.turn);
-      rendered.push(
-        <TurnRow
-          key={row.key}
-          row={row}
-          collapsed={collapsed.has(lastTurn)}
-          onToggle={() => toggleTurn(lastTurn)}
-        />,
-      );
+      rendered.push(<TurnRow key={row.key} row={row} collapsed={collapsed.has(lastTurn)} onToggle={() => toggleTurn(lastTurn)} />);
       continue;
     }
     // A collapsed turn keeps its header and hides its facts, which is what
@@ -82,34 +86,42 @@ export function TrajectoryLedger({ view, onOpenTrace, activeTraceID, focusTraceI
   }
 
   return (
-    <>
-      <div className="ledger-toolbar">
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         {focusTraceIDs ? (
-          <span className="ledger-focus">
+          <span className="flex items-center gap-1.5 text-label text-brand">
             {t("steps.timelineSelection", { count: focusTraceIDs.size })}
-            <button type="button" className="ledger-focus-clear" onClick={onClearFocus} title={t("steps.timelineClear")}>
+            <button
+              type="button"
+              className="rounded-sm px-1 text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={onClearFocus}
+              title={t("steps.timelineClear")}
+            >
               ✕
             </button>
           </span>
         ) : null}
         <Input
           type="search"
+          className="max-w-xs"
           value={query}
           placeholder={t("steps.ledgerSearchPlaceholder")}
           aria-label={t("steps.ledgerSearch")}
           onChange={(event) => onQueryChange(event.target.value)}
         />
-        <button type="button" className="ledger-toggle" onClick={toggleAll}>
+        <Button variant="ghost" size="sm" onClick={toggleAll}>
           {collapsed.size === turnKeys.length ? t("steps.expandAll") : t("steps.collapseAll")}
-        </button>
-        {searchActive ? <span className="ledger-count">{t("steps.ledgerMatches", { count: visibleRows.length - countTurns(visibleRows) })}</span> : null}
+        </Button>
+        {searchActive ? (
+          <span className="text-label text-faint">{t("steps.ledgerMatches", { count: visibleRows.length - countTurns(visibleRows) })}</span>
+        ) : null}
       </div>
       {focusTraceIDs && rendered.length === 0 ? (
-        <p className="ledger-empty">{t("steps.timelineSelectionEmpty")}</p>
+        <p className="text-xs text-faint">{t("steps.timelineSelectionEmpty")}</p>
       ) : (
-        <div className="ledger-list">{rendered}</div>
+        <ul className="flex min-w-0 flex-col gap-px">{rendered}</ul>
       )}
-    </>
+    </div>
   );
 }
 
@@ -122,85 +134,102 @@ function TurnRow({ row, collapsed, onToggle }) {
   const trigger = row.trigger || {};
   const range = turnRange(row.turn);
   return (
-    <button type="button" className="ledger-turn" onClick={onToggle} aria-expanded={!collapsed}>
-      <span className={collapsed ? "ledger-caret" : "ledger-caret ledger-caret-open"} aria-hidden="true">
-        ▸
-      </span>
-      <strong>{t("steps.turnLabel", { turn: row.index })}</strong>
-      <span className="ledger-turn-trigger">
-        {trigger.text || t(`steps.trigger.${trigger.kind || "unknown"}`)}
-      </span>
-      <span className="ledger-turn-meta">
-        {t("steps.stepsCount", { count: row.aggregate?.steps ?? 0 })}
-        {range ? <span className="ledger-turn-range">#{range.first}–#{range.last}</span> : null}
-        {row.aggregate?.failures ? <InlineTag tone="danger">{t("steps.failedCount", { count: row.aggregate.failures })}</InlineTag> : null}
-        <span>{formatMillis(row.wallMs)}</span>
-      </span>
-    </button>
+    <li className="min-w-0">
+      <button
+        type="button"
+        className="flex w-full min-w-0 flex-wrap items-center gap-2 rounded-sm bg-secondary/40 px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        onClick={onToggle}
+        aria-expanded={!collapsed}
+      >
+        <ChevronRight
+          size={12}
+          aria-hidden="true"
+          className={`shrink-0 text-faint transition-transform ${collapsed ? "" : "rotate-90"}`}
+        />
+        <strong className="shrink-0 text-xs font-semibold text-foreground">{t("steps.turnLabel", { turn: row.index })}</strong>
+        <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">
+          {trigger.text || t(`steps.trigger.${trigger.kind || "unknown"}`)}
+        </span>
+        <span className="flex shrink-0 flex-wrap items-center gap-1.5 text-label text-faint">
+          {t("steps.stepsCount", { count: row.aggregate?.steps ?? 0 })}
+          {range ? (
+            <span className="font-mono">
+              #{range.first}–#{range.last}
+            </span>
+          ) : null}
+          {row.aggregate?.failures ? <Badge tone="danger">{t("steps.failedCount", { count: row.aggregate.failures })}</Badge> : null}
+          <span className="font-mono tabular-nums">{formatMillis(row.wallMs)}</span>
+        </span>
+      </button>
+    </li>
   );
 }
 
 function Row({ row, active, activeRef, onOpen }) {
   const { t } = useI18n();
-  const className = ["ledger-row", `ledger-row-${row.kind}`, active ? "ledger-row-active" : ""].filter(Boolean).join(" ");
+  const activeClass = active ? "bg-brand-soft" : "";
   if (row.kind === "step") {
     const step = row.step || {};
     return (
-      <button
-        type="button"
-        ref={activeRef}
-        data-trace-id={step.trace_id}
-        className={`${className} ledger-row-clickable`}
-        onClick={() => onOpen?.(step.trace_id)}
-        title={t("steps.openTrace")}
-      >
-        <span className="ledger-kind ledger-kind-step">{t("steps.kindStep")}</span>
-        <span className="ledger-step-index">#{step.global_index}</span>
-        <span className="ledger-step-model">{step.model || t("steps.unknownModel")}</span>
-        <span className="ledger-step-tags">
-          {step.is_stream ? <InlineTag tone="accent">stream</InlineTag> : null}
-          {step.status >= 400 ? <InlineTag tone="danger">{step.status}</InlineTag> : null}
-          {step.estimated?.includes("content_pending") ? <InlineTag tone="gold">{t("steps.partialTag")}</InlineTag> : null}
-        </span>
-        <span className="ledger-step-usage">
-          <span>{t("steps.contextShort", { value: formatTokens(step.usage?.context) })}</span>
-          <span>{t("steps.outputShort", { value: formatTokens(step.usage?.output) })}</span>
-          <span>{formatRatioPercent(step.usage?.cache_hit)}</span>
-          <span>{formatMillis(step.timing?.model_ms)}</span>
-        </span>
-      </button>
+      <li className="min-w-0">
+        <button
+          type="button"
+          ref={activeRef}
+          data-trace-id={step.trace_id}
+          className={`flex w-full min-w-0 flex-wrap items-center gap-2 rounded-sm px-2 py-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${activeClass}`}
+          onClick={() => onOpen?.(step.trace_id)}
+          title={t("steps.openTrace")}
+        >
+          <Badge tone="accent">{t("steps.kindStep")}</Badge>
+          <span className="shrink-0 font-mono text-label text-faint">#{step.global_index}</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-foreground">{step.model || t("steps.unknownModel")}</span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            {step.is_stream ? <Badge tone="accent">stream</Badge> : null}
+            {step.status >= 400 ? <Badge tone="danger">{step.status}</Badge> : null}
+            {step.estimated?.includes("content_pending") ? <Badge tone="warning">{t("steps.partialTag")}</Badge> : null}
+          </span>
+          <span className="flex shrink-0 flex-wrap items-center gap-2 font-mono text-label text-faint tabular-nums">
+            <span>{t("steps.contextShort", { value: formatTokens(step.usage?.context) })}</span>
+            <span>{t("steps.outputShort", { value: formatTokens(step.usage?.output) })}</span>
+            <span>{formatRatioPercent(step.usage?.cache_hit)}</span>
+            <span>{formatMillis(step.timing?.model_ms)}</span>
+          </span>
+        </button>
+      </li>
     );
   }
   if (row.kind === "answer") {
     return (
-      <div className={className}>
-        <span className="ledger-kind ledger-kind-answer">{t("steps.kindAnswer")}</span>
-        <span className="ledger-text">{row.text}</span>
-      </div>
+      <li className="flex min-w-0 items-start gap-2 rounded-sm px-2 py-1">
+        <Badge tone="success">{t("steps.kindAnswer")}</Badge>
+        <span className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">{row.text}</span>
+      </li>
     );
   }
   if (row.kind === "tool") {
     const call = row.call || {};
     const result = row.result;
     return (
-      <div className={className}>
-        <span className="ledger-kind ledger-kind-tool">{t("steps.kindTool")}</span>
-        <div className="ledger-tool-body">
-          <div className="ledger-tool-head">
-            <strong>{call.name || t("steps.unknownTool")}</strong>
-            {call.args ? <span className="ledger-tool-args">{call.args}</span> : null}
+      <li className="flex min-w-0 items-start gap-2 rounded-sm px-2 py-1">
+        <Badge tone="warning">{t("steps.kindTool")}</Badge>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+            <strong className="truncate text-xs font-semibold text-foreground">{call.name || t("steps.unknownTool")}</strong>
+            {call.args ? <span className="min-w-0 truncate font-mono text-label text-faint">{call.args}</span> : null}
           </div>
           {result ? (
-            <div className="ledger-tool-result">
-              <span aria-hidden="true">→</span>
-              <span>{result.text || t("steps.emptyResult")}</span>
-              {result.is_error ? <InlineTag tone="danger">{t("steps.toolError")}</InlineTag> : null}
+            <div className="flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground">
+              <span aria-hidden="true" className="text-faint">
+                →
+              </span>
+              <span className="min-w-0 flex-1 break-words">{result.text || t("steps.emptyResult")}</span>
+              {result.is_error ? <Badge tone="danger">{t("steps.toolError")}</Badge> : null}
             </div>
           ) : (
-            <div className="ledger-tool-result ledger-tool-pending">{t("steps.resultPending")}</div>
+            <div className="text-xs text-faint">{t("steps.resultPending")}</div>
           )}
         </div>
-      </div>
+      </li>
     );
   }
   return null;

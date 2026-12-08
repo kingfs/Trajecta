@@ -1,9 +1,9 @@
 import React from "react";
-import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { Button } from "../ui/button";
-import { InlineTag } from "../common/Badges";
+import { Badge } from "../ui/badge";
 import { Switch } from "../common/Controls";
+import { Sheet, SheetContent, SheetSection, SheetSectionTitle } from "../ui/sheet";
 import { useI18n } from "../../lib/i18n";
 import {
   localizedName,
@@ -34,129 +34,124 @@ export function DetectorPluginDrawer({
   const { t, language } = useI18n();
   if (!item) return null;
   const rules = Array.isArray(item.rules) ? item.rules : [];
+  const points = Array.isArray(item.points) ? item.points : [];
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="nav-modal-backdrop plugin-drawer-backdrop" />
-        <DialogPrimitive.Content className="plugin-drawer" aria-describedby={undefined}>
-          <header className="plugin-drawer-head">
-            <div className="plugin-drawer-head-name">
-              <p className="eyebrow">{t("plugins.tabDetection")}</p>
-              <DialogPrimitive.Title className="plugin-drawer-title">
-                {localizedName(item, language)}
-                {item.kind ? <InlineTag tone="accent">{t(`plugins.kind.${item.kind}`)}</InlineTag> : null}
-              </DialogPrimitive.Title>
+    <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+      <SheetContent title={localizedName(item, language)} hideTitle closeLabel={t("common.close")}>
+        <header className="sticky top-0 z-10 flex shrink-0 items-start justify-between gap-3 border-b border-border-subtle bg-card px-4 py-3">
+          <div className="min-w-0">
+            <p className="m-0 text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("plugins.tabDetection")}</p>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 className="m-0 min-w-0 truncate text-base font-semibold text-foreground">{localizedName(item, language)}</h2>
+              {item.kind ? <Badge tone="accent">{t(`plugins.kind.${item.kind}`)}</Badge> : null}
             </div>
-            <div className="plugin-drawer-head-actions">
-              {item.always_on ? (
-                <InlineTag tone="green">{t("plugins.detectionAlwaysOn")}</InlineTag>
-              ) : onToggle ? (
-                <Switch checked={Boolean(enabled)} disabled={toggleDisabled} onChange={onToggle} label={t("plugins.enableSwitch")} />
-              ) : null}
-              <DialogPrimitive.Close asChild>
-                <Button variant="default" size="icon" type="button" aria-label={t("common.close")}>
-                  <X size={14} aria-hidden="true" />
-                </Button>
-              </DialogPrimitive.Close>
-            </div>
-          </header>
-          <div className="plugin-drawer-body">
-            {localizedDescription(item, language) ? (
-              <p className="plugin-drawer-desc">{localizedDescription(item, language)}</p>
-            ) : null}
-            {item.always_on ? (
-              <p className="plugin-drawer-note detector-always-on-note">{t("plugins.detectionAlwaysOnHint")}</p>
-            ) : null}
-
-            <section className="plugin-drawer-section">
-              <h3>{t("plugins.detectionRuntime")}</h3>
-              <div className="detector-facts">
-                <div className="detector-fact-row">
-                  <span className="detector-fact-label">{t("plugins.detectionContract")}</span>
-                  <InlineTag tone="default">{t(`plugins.contract.${item.contract}`)}</InlineTag>
-                </div>
-                <div className="detector-fact-row">
-                  <span className="detector-fact-label">{t("plugins.detectionLanes")}</span>
-                  <span className="detector-plugin-tags">
-                    {orderedDetectorLanes(item.lanes).map((lane) => (
-                      <InlineTag key={lane} tone={lane === "hot" ? "gold" : "default"}>{t(`plugins.lane.${lane}`)}</InlineTag>
-                    ))}
-                  </span>
-                </div>
-                {item.builtin ? (
-                  <div className="detector-fact-row">
-                    <span className="detector-fact-label">{t("plugins.detectionOrigin")}</span>
-                    <InlineTag tone="green">{t("plugins.detectionBuiltin")}</InlineTag>
-                  </div>
-                ) : null}
-                {item.always_on ? (
-                  <div className="detector-fact-row">
-                    <span className="detector-fact-label">{t("plugins.detectionAvailability")}</span>
-                    <InlineTag tone="green">{t("plugins.detectionAlwaysOn")}</InlineTag>
-                  </div>
-                ) : null}
-              </div>
-            </section>
-
-            <section className="plugin-drawer-section">
-              <h3>{t("plugins.detectionPoints")}</h3>
-              <p className="trace-subline plugin-drawer-section-hint">{t("plugins.detectionPointsHint")}</p>
-              {Array.isArray(item.points) && item.points.length ? (
-                <div className="detector-point-list">
-                  {item.points.map((point) => (
-                    <code className="detector-point" key={point} title={point}>{point}</code>
-                  ))}
-                </div>
-              ) : (
-                <p className="trace-subline plugin-drawer-note">{t("plugins.detectionNoPoints")}</p>
-              )}
-            </section>
-
-            {item.id === SECRETMASK_ID ? (
-              <section className="plugin-drawer-section">
-                <h3>{t("plugins.detectionSettings")}</h3>
-                <div className="detector-setting-row">
-                  <div className="detector-setting-text">
-                    <strong>{t("plugins.detectionPiiToggle")}</strong>
-                    <p className="trace-subline">{t("plugins.detectionPiiHint")}</p>
-                  </div>
-                  {onPIIToggle ? (
-                    <Switch
-                      checked={detectorPIIEnabled(item)}
-                      disabled={piiToggleDisabled}
-                      onChange={onPIIToggle}
-                      label={t("plugins.detectionPiiToggle")}
-                    />
-                  ) : null}
-                </div>
-              </section>
-            ) : null}
-
-            <section className="plugin-drawer-section">
-              <h3>{t("plugins.detectionRules")}</h3>
-              {rules.length ? (
-                <>
-                  <p className="trace-subline plugin-drawer-section-hint">{t("plugins.detectionRulesCount", { count: rules.length })}</p>
-                  <div className="detector-rule-list">
-                    {rules.map((rule) => (
-                      <div className="detector-rule-row" key={rule.name}>
-                        <code className="detector-rule-name" title={rule.name}>{rule.name}</code>
-                        <span className="detector-rule-meta">
-                          {rule.kind ? <InlineTag tone="default">{rule.kind}</InlineTag> : null}
-                          {rule.vendor ? <span className="detector-rule-vendor">{rule.vendor}</span> : null}
-                          {rule.report_only ? <InlineTag tone="gold">{t("plugins.detectionReportOnly")}</InlineTag> : null}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <p className="trace-subline plugin-drawer-note">{t("plugins.detectionNoRules")}</p>
-              )}
-            </section>
           </div>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+          <div className="flex shrink-0 items-center gap-2">
+            {item.always_on ? (
+              <Badge tone="success">{t("plugins.detectionAlwaysOn")}</Badge>
+            ) : onToggle ? (
+              <Switch checked={Boolean(enabled)} disabled={toggleDisabled} onChange={onToggle} label={t("plugins.enableSwitch")} />
+            ) : null}
+            <Button variant="default" size="icon" type="button" aria-label={t("common.close")} onClick={onClose}>
+              <X size={14} aria-hidden="true" />
+            </Button>
+          </div>
+        </header>
+
+        <SheetSection>
+          {localizedDescription(item, language) ? (
+            <p className="m-0 text-sm leading-relaxed text-muted-foreground">{localizedDescription(item, language)}</p>
+          ) : null}
+          {item.always_on ? (
+            <p className="m-0 mt-2 rounded-md border border-border-subtle bg-secondary px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+              {t("plugins.detectionAlwaysOnHint")}
+            </p>
+          ) : null}
+        </SheetSection>
+
+        <SheetSection>
+          <SheetSectionTitle>{t("plugins.detectionRuntime")}</SheetSectionTitle>
+          <dl className="m-0 grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-y-2">
+            <dt className="text-xs text-muted-foreground">{t("plugins.detectionContract")}</dt>
+            <dd className="m-0 flex flex-wrap items-center gap-1.5">
+              <Badge>{t(`plugins.contract.${item.contract}`)}</Badge>
+            </dd>
+            <dt className="text-xs text-muted-foreground">{t("plugins.detectionLanes")}</dt>
+            <dd className="m-0 flex flex-wrap items-center gap-1.5">
+              {orderedDetectorLanes(item.lanes).map((lane) => (
+                <Badge key={lane} tone={lane === "hot" ? "warning" : "default"}>
+                  {t(`plugins.lane.${lane}`)}
+                </Badge>
+              ))}
+            </dd>
+            {item.builtin ? (
+              <>
+                <dt className="text-xs text-muted-foreground">{t("plugins.detectionOrigin")}</dt>
+                <dd className="m-0"><Badge tone="success">{t("plugins.detectionBuiltin")}</Badge></dd>
+              </>
+            ) : null}
+          </dl>
+        </SheetSection>
+
+        <SheetSection>
+          <SheetSectionTitle>{t("plugins.detectionPoints")}</SheetSectionTitle>
+          <p className="m-0 mb-2 text-xs leading-relaxed text-muted-foreground">{t("plugins.detectionPointsHint")}</p>
+          {points.length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {points.map((point) => (
+                <code key={point} title={point} className="rounded-xs border border-border-subtle bg-[var(--surface-inset)] px-1.5 py-0.5 font-mono text-xs text-foreground">
+                  {point}
+                </code>
+              ))}
+            </div>
+          ) : (
+            <p className="m-0 text-xs text-muted-foreground">{t("plugins.detectionNoPoints")}</p>
+          )}
+        </SheetSection>
+
+        {item.id === SECRETMASK_ID ? (
+          <SheetSection>
+            <SheetSectionTitle>{t("plugins.detectionSettings")}</SheetSectionTitle>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <strong className="text-sm font-medium text-foreground">{t("plugins.detectionPiiToggle")}</strong>
+                <p className="m-0 mt-1 text-xs leading-relaxed text-muted-foreground">{t("plugins.detectionPiiHint")}</p>
+              </div>
+              {onPIIToggle ? (
+                <Switch
+                  checked={detectorPIIEnabled(item)}
+                  disabled={piiToggleDisabled}
+                  onChange={onPIIToggle}
+                  label={t("plugins.detectionPiiToggle")}
+                />
+              ) : null}
+            </div>
+          </SheetSection>
+        ) : null}
+
+        <SheetSection>
+          <SheetSectionTitle>{t("plugins.detectionRules")}</SheetSectionTitle>
+          {rules.length ? (
+            <>
+              <p className="m-0 mb-2 text-xs text-muted-foreground">{t("plugins.detectionRulesCount", { count: rules.length })}</p>
+              <div className="flex flex-col">
+                {rules.map((rule) => (
+                  <div key={rule.name} className="flex min-w-0 items-center justify-between gap-3 border-b border-border-subtle py-1.5 last:border-b-0">
+                    <code className="min-w-0 truncate font-mono text-xs text-foreground" title={rule.name}>{rule.name}</code>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {rule.kind ? <Badge>{rule.kind}</Badge> : null}
+                      {rule.vendor ? <span className="text-xs text-faint">{rule.vendor}</span> : null}
+                      {rule.report_only ? <Badge tone="warning">{t("plugins.detectionReportOnly")}</Badge> : null}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="m-0 text-xs text-muted-foreground">{t("plugins.detectionNoRules")}</p>
+          )}
+        </SheetSection>
+      </SheetContent>
+    </Sheet>
   );
 }

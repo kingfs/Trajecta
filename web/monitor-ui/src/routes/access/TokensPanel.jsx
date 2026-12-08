@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, Copy, Plus, X } from "lucide-react";
 import { toast } from "sonner";
-import { Card } from "../../components/ui/card";
-import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
+import { Badge } from "../../components/ui/badge";
+import { Input } from "../../components/ui/input";
+import { Panel } from "../../components/ui/surface";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import { InlineTag, PlusIcon } from "../../components/common/Badges";
 import { StatCard } from "../../components/common/Display";
 import { EmptyState } from "../../components/common/EmptyState";
+import { SkeletonRows } from "../../components/ui/skeleton";
+import { ErrorRegion } from "../../components/ui/states";
 import { useJSON } from "../../hooks/useJSON";
 import { useRefresh } from "../../hooks/useRefresh";
 import { apiPaths, apiURL, deleteJSON, postJSON, requestJSON } from "../../lib/api";
@@ -21,8 +24,12 @@ import { formatDateTime } from "../../lib/monitor";
 // same word.
 const TOKEN_SCOPE = "api";
 
+const TABLE_HEAD = "border-b border-border-subtle bg-secondary px-3 py-2 text-left text-label font-semibold tracking-[0.08em] text-faint uppercase";
+const TABLE_CELL = "border-b border-border-subtle px-3 py-2 text-sm text-foreground";
+
 export function TokensPanel() {
   const refresh = useRefresh();
+  const queryClient = useQueryClient();
   const { t } = useI18n();
   const [createOpen, setCreateOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -53,35 +60,47 @@ export function TokensPanel() {
 
   return (
     <>
-      <section className="hero-grid hero-grid-compact token-summary-grid">
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label={t("tokens.title")}>
         <StatCard label={t("common.total")} value={summary.total} />
         <StatCard label={t("common.active")} value={summary.active} accent="accent-green" />
         <StatCard label={t("common.expired")} value={summary.expired} accent={summary.expired ? "accent-gold" : ""} />
         <StatCard label={t("common.revoked")} value={summary.revoked} accent={summary.revoked ? "accent-red" : ""} />
       </section>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{showAll ? t("tokens.allTokens") : t("tokens.activeTokens")}</h2>
-          </div>
-          <div className="panel-head-actions">
-            <span className="badge">{t("tokens.activeBadge", { count: summary.active })}</span>
-            <span className="badge">{t("tokens.totalBadge", { count: summary.total })}</span>
+      <Panel
+        header={showAll ? t("tokens.allTokens") : t("tokens.activeTokens")}
+        actions={
+          <>
+            <Badge>{t("tokens.activeBadge", { count: summary.active })}</Badge>
+            <Badge>{t("tokens.totalBadge", { count: summary.total })}</Badge>
             <Button variant={showAll ? "primary" : "ghost"} type="button" onClick={() => setShowAll((value) => !value)}>
               {showAll ? t("tokens.showActive") : t("tokens.showAll")}
             </Button>
-            <Button variant="primary" className="icon-text-button" type="button" onClick={() => setCreateOpen(true)}>
-              <PlusIcon />
+            <Button variant="primary" type="button" onClick={() => setCreateOpen(true)}>
+              <Plus size={15} aria-hidden="true" />
               <span>{t("tokens.create")}</span>
             </Button>
+          </>
+        }
+      >
+        <p className="m-0 text-xs leading-relaxed text-muted-foreground">{t("tokens.lifecycleHint")}</p>
+        {tokens.error ? (
+          <ErrorRegion
+            title={t("tokens.loadError")}
+            detail={tokens.error}
+            onRetry={() => queryClient.invalidateQueries({ queryKey: ["GET", apiPaths.authTokens] })}
+            retryLabel={t("common.refresh")}
+          />
+        ) : null}
+        {tokens.loading && !tokens.data ? (
+          <div role="status" aria-busy="true" aria-label={t("tokens.loading")}>
+            <SkeletonRows rows={5} columns={5} rowHeight={36} />
           </div>
-        </div>
-        <p className="system-note">{t("tokens.lifecycleHint")}</p>
-        {tokens.error ? <EmptyState title={t("tokens.loadError")} detail={tokens.error} tone="danger" /> : null}
-        {tokens.loading && !tokens.data ? <EmptyState title={t("tokens.loading")} detail={t("tokens.loadingDetail")} /> : null}
-        {tokens.data ? <TokenTable items={visibleItems} busyToken={busyToken} onRevoke={(tokenID) => revokeToken.mutate({ tokenID })} onDelete={confirmDelete} /> : null}
-      </Card>
+        ) : null}
+        {tokens.data ? (
+          <TokenTable items={visibleItems} busyToken={busyToken} onRevoke={(tokenID) => revokeToken.mutate({ tokenID })} onDelete={confirmDelete} />
+        ) : null}
+      </Panel>
 
       {createOpen ? <CreateTokenDialog onClose={() => setCreateOpen(false)} onCreated={refresh} /> : null}
     </>
@@ -128,16 +147,18 @@ function CreateTokenDialog({ onClose, onCreated }) {
 
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="token-create-modal">
+      <DialogContent className="w-[min(560px,94vw)]">
         {created?.token ? (
           <>
             <DialogHeader>
               <div>
-                <p className="eyebrow">{t("tokens.title")}</p>
+                <p className="m-0 text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("tokens.title")}</p>
                 <DialogTitle>{t("tokens.createdTitle")}</DialogTitle>
               </div>
               <DialogClose asChild>
-                <Button variant="default" size="icon" type="button" aria-label={t("common.close")}>x</Button>
+                <Button variant="default" size="icon" type="button" aria-label={t("common.close")}>
+                  <X size={14} aria-hidden="true" />
+                </Button>
               </DialogClose>
             </DialogHeader>
             <TokenSecret token={created.token} prefix={created.prefix} />
@@ -149,23 +170,25 @@ function CreateTokenDialog({ onClose, onCreated }) {
           <form onSubmit={submit}>
             <DialogHeader>
               <div>
-                <p className="eyebrow">{t("tokens.title")}</p>
+                <p className="m-0 text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("tokens.title")}</p>
                 <DialogTitle>{t("tokens.create")}</DialogTitle>
               </div>
               <DialogClose asChild>
-                <Button variant="default" size="icon" type="button" aria-label={t("common.close")}>x</Button>
+                <Button variant="default" size="icon" type="button" aria-label={t("common.close")}>
+                  <X size={14} aria-hidden="true" />
+                </Button>
               </DialogClose>
             </DialogHeader>
-            <div className="token-create-form">
-              <label className="token-field" htmlFor="token-name">
-                <span>{t("tokens.name")}</span>
+            <div className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1" htmlFor="token-name">
+                <span className="text-xs font-medium text-muted-foreground">{t("tokens.name")}</span>
                 <Input id="token-name" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder={t("tokens.namePlaceholder")} autoComplete="off" />
               </label>
-              <label className="token-field" htmlFor="token-expiry">
-                <span>{t("tokens.expires")}</span>
+              <label className="flex flex-col gap-1" htmlFor="token-expiry">
+                <span className="text-xs font-medium text-muted-foreground">{t("tokens.expires")}</span>
                 <Input id="token-expiry" type="datetime-local" min={minimumExpiry} value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} />
               </label>
-              <p className="token-field-hint">{t("tokens.expiresHint")}</p>
+              <p className="m-0 text-xs text-muted-foreground">{t("tokens.expiresHint")}</p>
             </div>
             <DialogFooter>
               <Button variant="ghost" type="button" onClick={onClose}>{t("providers.cancel")}</Button>
@@ -181,10 +204,10 @@ function CreateTokenDialog({ onClose, onCreated }) {
 /**
  * The one-time secret with its copy button.
  *
- * `user-select: all` on the code box means a single click selects the whole
- * token, so a console on a plain-HTTP origin - where the clipboard API does not
- * exist and the fallback can still be blocked - always leaves a manual Ctrl+C
- * as the last resort.
+ * `select-all` on the code box means a single click selects the whole token, so
+ * a console on a plain-HTTP origin - where the clipboard API does not exist and
+ * the fallback can still be blocked - always leaves a manual Ctrl+C as the last
+ * resort.
  */
 function TokenSecret({ token, prefix }) {
   const { t } = useI18n();
@@ -206,16 +229,16 @@ function TokenSecret({ token, prefix }) {
   };
 
   return (
-    <div className="token-result">
-      <span>{t("tokens.shownOnce")}</span>
-      <div className="token-secret">
-        <code ref={codeRef} className="token-secret-value">{token}</code>
-        <Button variant="primary" className="token-copy-button" type="button" onClick={copy}>
+    <div className="flex flex-col gap-2">
+      <span className="text-xs text-muted-foreground">{t("tokens.shownOnce")}</span>
+      <div className="flex min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-[var(--surface-inset)] p-2">
+        <code ref={codeRef} className="min-w-0 flex-1 overflow-x-auto font-mono text-sm break-all select-all text-foreground">{token}</code>
+        <Button variant="primary" type="button" onClick={copy}>
           {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
           <span>{copied ? t("common.copied") : t("common.copy")}</span>
         </Button>
       </div>
-      <small>{t("tokens.prefixStored", { prefix: prefix || "-" })}</small>
+      <small className="text-xs leading-relaxed text-muted-foreground">{t("tokens.prefixStored", { prefix: prefix || "-" })}</small>
     </div>
   );
 }
@@ -226,34 +249,44 @@ function TokenTable({ items, busyToken, onRevoke, onDelete }) {
     return <EmptyState title={t("tokens.noTokens")} detail={t("tokens.noTokensDetail")} />;
   }
   return (
-    <div className="token-table">
-      <div className="token-table-head">
-        <span>{t("tokens.name")}</span>
-        <span>{t("tokens.prefix")}</span>
-        <span>{t("common.status")}</span>
-        <span>{t("common.created")}</span>
-        <span>{t("tokens.expires")}</span>
-        <span>{t("tokens.lastUsed")}</span>
-        <span>{t("common.actions")}</span>
-      </div>
-      {items.map((item) => (
-        <article className="token-row" key={item.id}>
-          <strong>{item.name || "api-token"}</strong>
-          <code>{item.prefix || "-"}</code>
-          <InlineTag tone={statusTone(item.status)}>{item.status || "unknown"}</InlineTag>
-          <span>{formatDateTime(item.created_at)}</span>
-          <span>{item.expires_at ? formatDateTime(item.expires_at) : t("common.never")}</span>
-          <span>{item.last_used_at ? formatDateTime(item.last_used_at) : t("common.never")}</span>
-          <div className="action-group">
-            <Button variant="ghost" type="button" disabled={item.status !== "active" || busyToken === item.id} onClick={() => onRevoke(item.id)}>
-              {busyToken === item.id ? t("tokens.revoking") : t("tokens.revoke")}
-            </Button>
-            <Button variant="ghost" type="button" disabled={busyToken === item.id} onClick={() => onDelete(item)}>
-              {busyToken === item.id ? t("tokens.deleting") : t("tokens.delete")}
-            </Button>
-          </div>
-        </article>
-      ))}
+    <div className="overflow-auto rounded-lg border border-border-subtle">
+      <table className="w-full min-w-[860px] border-collapse">
+        <thead>
+          <tr>
+            <th className={TABLE_HEAD}>{t("tokens.name")}</th>
+            <th className={TABLE_HEAD}>{t("tokens.prefix")}</th>
+            <th className={TABLE_HEAD}>{t("common.status")}</th>
+            <th className={TABLE_HEAD}>{t("common.created")}</th>
+            <th className={TABLE_HEAD}>{t("tokens.expires")}</th>
+            <th className={TABLE_HEAD}>{t("tokens.lastUsed")}</th>
+            <th className={TABLE_HEAD}>{t("common.actions")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr key={item.id}>
+              <td className={TABLE_CELL}><strong className="font-medium">{item.name || "api-token"}</strong></td>
+              <td className={`${TABLE_CELL} font-mono text-xs`}>{item.prefix || "-"}</td>
+              <td className={TABLE_CELL}>
+                <Badge tone={statusTone(item.status)}>{t(`tokens.status.${item.status || "unknown"}`)}</Badge>
+              </td>
+              <td className={`${TABLE_CELL} tabular-nums`}>{formatDateTime(item.created_at)}</td>
+              <td className={`${TABLE_CELL} tabular-nums`}>{item.expires_at ? formatDateTime(item.expires_at) : t("common.never")}</td>
+              <td className={`${TABLE_CELL} tabular-nums`}>{item.last_used_at ? formatDateTime(item.last_used_at) : t("common.never")}</td>
+              <td className={TABLE_CELL}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="ghost" size="sm" type="button" disabled={item.status !== "active" || busyToken === item.id} onClick={() => onRevoke(item.id)}>
+                    {busyToken === item.id ? t("tokens.revoking") : t("tokens.revoke")}
+                  </Button>
+                  <Button variant="ghost" size="sm" type="button" disabled={busyToken === item.id} onClick={() => onDelete(item)}>
+                    {busyToken === item.id ? t("tokens.deleting") : t("tokens.delete")}
+                  </Button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -278,9 +311,9 @@ function summarizeTokens(items) {
 function statusTone(status) {
   switch (status) {
     case "active":
-      return "green";
+      return "success";
     case "expired":
-      return "gold";
+      return "warning";
     case "revoked":
       return "danger";
     default:

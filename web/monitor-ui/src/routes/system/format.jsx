@@ -1,14 +1,29 @@
 import React from "react";
+import { cn } from "../../lib/utils";
 
 // Shared formatting for the system page. These helpers used to be private to the
 // single SystemPage module; every panel on the page needs them, and three copies
 // of formatBytes would drift.
+//
+// They are still imported by the About page and the quality lane's mapping
+// panel, so the public names stay; only the rendering of `SystemFact` moved from
+// the legacy stylesheet to utilities.
 
-export function SystemFact({ label, value, accent = "" }) {
+const FACT_TONE = {
+  default: "text-foreground",
+  warning: "text-warning",
+  danger: "text-danger",
+  success: "text-success",
+};
+
+export function SystemFact({ label, value, tone = "default", mono = false }) {
+  const empty = value === undefined || value === null || value === "";
   return (
-    <div className={`system-fact ${accent}`.trim()}>
-      <span>{label}</span>
-      <strong className="mono">{value === undefined || value === null || value === "" ? "—" : value}</strong>
+    <div className="flex min-w-0 items-baseline justify-between gap-3 border-b border-border-subtle py-1.5">
+      <span className="shrink-0 text-sm text-faint">{label}</span>
+      <strong className={cn("min-w-0 text-right text-sm break-words tabular-nums", FACT_TONE[tone] || FACT_TONE.default, mono && "font-mono")}>
+        {empty ? "—" : value}
+      </strong>
     </div>
   );
 }

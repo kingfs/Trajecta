@@ -1,12 +1,11 @@
 import React, { useMemo, useState } from "react";
-import { InlineTag } from "../common/Badges";
+import { ChevronRight } from "lucide-react";
+import { Badge } from "../ui/badge";
 import { SegmentedControl, SegmentedControlItem } from "../ui/segmented-control";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/monitor";
 import {
   barWidthPercent,
-  turnKey,
-  turnRange,
   formatMillis,
   formatRatioPercent,
   formatThroughput,
@@ -15,6 +14,8 @@ import {
   timeBarSegments,
   toolSummary,
   turnAggregate,
+  turnKey,
+  turnRange,
   turnScale,
   windowAggregate,
 } from "../../lib/sessionSteps";
@@ -28,7 +29,24 @@ import {
  * numbers are the server's; the only decisions here are the context mode (a
  * turn can show the latest prompt size or the cumulative one) and the bar
  * scale, which compares steps within a turn and turns within the window.
+ *
+ * It stays a real <table>: the rows are tabular data with a header a reader
+ * scans across, and the expandable turn row is a disclosure inside it. The kit
+ * DataTable cannot express a row that opens a second set of rows, and a grid of
+ * divs would lose the row/column semantics a screen reader needs.
  */
+
+const CELL = "px-2 py-1.5 text-xs align-top";
+const NUM = `${CELL} text-right font-mono tabular-nums`;
+const HEAD = "sticky top-0 z-10 bg-card px-2 py-1.5 text-left text-label font-semibold tracking-[0.08em] text-faint uppercase";
+
+const SEGMENT_TONE = {
+  ttft: "bg-brand-soft",
+  decode: "bg-brand-solid",
+  tool: "bg-warning-solid",
+  rest: "bg-border",
+};
+
 export function StepsStatsTable({ view, onOpenTrace, activeTraceID }) {
   const { t } = useI18n();
   const turns = useMemo(() => view?.turns || [], [view]);
@@ -54,9 +72,9 @@ export function StepsStatsTable({ view, onOpenTrace, activeTraceID }) {
   const contextValue = (aggregate) => (contextMode === "latest" ? aggregate.latestContext : aggregate.context);
 
   return (
-    <>
-      <div className="steps-toolbar">
-        <span className="steps-toolbar-label">{t("steps.contextMode")}</span>
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="text-label text-faint">{t("steps.contextMode")}</span>
         <SegmentedControl value={contextMode} onValueChange={setContextMode} aria-label={t("steps.contextMode")}>
           <SegmentedControlItem value="latest" active={contextMode === "latest"}>
             {t("steps.contextLatest")}
@@ -65,46 +83,51 @@ export function StepsStatsTable({ view, onOpenTrace, activeTraceID }) {
             {t("steps.contextCumulative")}
           </SegmentedControlItem>
         </SegmentedControl>
-        <label className="steps-checkbox">
-          <input type="checkbox" checked={showTotals} onChange={(event) => setShowTotals(event.target.checked)} />
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            className="accent-[var(--accent-solid)]"
+            checked={showTotals}
+            onChange={(event) => setShowTotals(event.target.checked)}
+          />
           <span>{t("steps.showTotals")}</span>
         </label>
       </div>
-      <div className="steps-table-scroll">
-        <table className="steps-table">
+      <div className="min-w-0 overflow-auto rounded-md border border-border-subtle">
+        <table className="w-full border-collapse text-xs">
           <thead>
-            <tr>
-              <th scope="col" title={t("steps.scopeHint")}>
+            <tr className="border-b border-border-subtle">
+              <th scope="col" className={HEAD} title={t("steps.scopeHint")}>
                 {t("steps.columnScope")}
               </th>
-              <th scope="col" title={t("steps.triggerHint")}>
+              <th scope="col" className={HEAD} title={t("steps.triggerHint")}>
                 {t("steps.columnTrigger")}
               </th>
-              <th scope="col" title={t("steps.didHint")}>
+              <th scope="col" className={HEAD} title={t("steps.didHint")}>
                 {t("steps.columnDid")}
               </th>
-              <th scope="col" title={t("steps.contextHint")} className="steps-num">
+              <th scope="col" className={`${HEAD} text-right`} title={t("steps.contextHint")}>
                 {t("steps.columnContext")}
               </th>
-              <th scope="col" title={t("steps.outputHint")} className="steps-num">
+              <th scope="col" className={`${HEAD} text-right`} title={t("steps.outputHint")}>
                 {t("steps.columnOutput")}
               </th>
-              <th scope="col" title={t("steps.cacheHint")} className="steps-num">
+              <th scope="col" className={`${HEAD} text-right`} title={t("steps.cacheHint")}>
                 {t("steps.columnCache")}
               </th>
-              <th scope="col" title={t("steps.ttftHint")} className="steps-num">
+              <th scope="col" className={`${HEAD} text-right`} title={t("steps.ttftHint")}>
                 {t("steps.columnTTFT")}
               </th>
-              <th scope="col" title={t("steps.modelHint")} className="steps-num">
+              <th scope="col" className={`${HEAD} text-right`} title={t("steps.modelHint")}>
                 {t("steps.columnModel")}
               </th>
-              <th scope="col" title={t("steps.tpsHint")} className="steps-num">
+              <th scope="col" className={`${HEAD} text-right`} title={t("steps.tpsHint")}>
                 {t("steps.columnTPS")}
               </th>
-              <th scope="col" title={t("steps.toolHint")} className="steps-num">
+              <th scope="col" className={`${HEAD} text-right`} title={t("steps.toolHint")}>
                 {t("steps.columnTool")}
               </th>
-              <th scope="col" title={t("steps.timeHint")} className="steps-num">
+              <th scope="col" className={`${HEAD} text-right`} title={t("steps.timeHint")}>
                 {t("steps.columnTime")}
               </th>
             </tr>
@@ -115,46 +138,57 @@ export function StepsStatsTable({ view, onOpenTrace, activeTraceID }) {
               const open = openTurns.has(turnKey(turn));
               const range = turnRange(turn);
               const scale = stepScale(turn);
-              const segments = timeBarSegments({ wallMs: turn.wall_ms, modelMs: aggregate.modelMs, ttftMs: aggregate.ttftMs, toolWaitMs: aggregate.toolWaitMs });
+              const segments = timeBarSegments({
+                wallMs: turn.wall_ms,
+                modelMs: aggregate.modelMs,
+                ttftMs: aggregate.ttftMs,
+                toolWaitMs: aggregate.toolWaitMs,
+              });
               return (
                 <React.Fragment key={turnKey(turn)}>
-                  <tr className="steps-row-turn" data-turn-key={turnKey(turn)}>
-                    <td className="steps-scope">
+                  <tr className="border-b border-border-subtle bg-secondary/40" data-turn-key={turnKey(turn)}>
+                    <td className={CELL}>
                       {/* A real button, not a click handler on the row: the
                           table needs a keyboard-reachable control with
                           aria-expanded, and a <tr role="button"> would break
                           the table semantics a screen reader relies on. */}
                       <button
                         type="button"
-                        className="steps-scope-toggle"
+                        className="flex items-center gap-1.5 rounded-sm text-left outline-none hover:text-brand focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                         aria-expanded={open}
                         onClick={() => toggleTurn(turnKey(turn))}
                       >
-                        <span className={open ? "steps-caret steps-caret-open" : "steps-caret"} aria-hidden="true">
-                          ▸
-                        </span>
-                        <strong>{t("steps.turnLabel", { turn: turn.index })}</strong>
+                        <ChevronRight
+                          size={12}
+                          aria-hidden="true"
+                          className={`shrink-0 text-faint transition-transform ${open ? "rotate-90" : ""}`}
+                        />
+                        <strong className="text-xs font-semibold text-foreground">{t("steps.turnLabel", { turn: turn.index })}</strong>
                       </button>
-                      <span className="steps-scope-meta">
-                        {t("steps.stepsCount", { count: aggregate.steps })}
-                        {range ? <span className="steps-scope-range">#{range.first}–#{range.last}</span> : null}
-                        {aggregate.failures ? <InlineTag tone="danger">{t("steps.failedCount", { count: aggregate.failures })}</InlineTag> : null}
-                      </span>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-label text-faint">
+                        <span>{t("steps.stepsCount", { count: aggregate.steps })}</span>
+                        {range ? (
+                          <span className="font-mono">
+                            #{range.first}–#{range.last}
+                          </span>
+                        ) : null}
+                        {aggregate.failures ? <Badge tone="danger">{t("steps.failedCount", { count: aggregate.failures })}</Badge> : null}
+                      </div>
                     </td>
-                    <td className="steps-trigger">
+                    <td className={CELL}>
                       <TriggerCell trigger={turn.trigger} />
                     </td>
-                    <td className="steps-did">
+                    <td className={CELL}>
                       <DidCell aggregate={aggregate} tools={turn.steps?.flatMap((step) => step.did?.tools || []) || []} />
                     </td>
-                    <td className="steps-num">{formatTokens(contextValue(aggregate))}</td>
-                    <td className="steps-num">{formatTokens(aggregate.output)}</td>
-                    <td className="steps-num">{formatRatioPercent(aggregate.cacheHit)}</td>
-                    <td className="steps-num">{formatMillis(aggregate.ttftMs)}</td>
-                    <td className="steps-num">{formatMillis(aggregate.modelMs)}</td>
-                    <td className="steps-num">{formatThroughput(aggregate.tps)}</td>
-                    <td className="steps-num">{formatMillis(aggregate.toolWaitMs)}</td>
-                    <td className="steps-num">
+                    <td className={NUM}>{formatTokens(contextValue(aggregate))}</td>
+                    <td className={NUM}>{formatTokens(aggregate.output)}</td>
+                    <td className={NUM}>{formatRatioPercent(aggregate.cacheHit)}</td>
+                    <td className={NUM}>{formatMillis(aggregate.ttftMs)}</td>
+                    <td className={NUM}>{formatMillis(aggregate.modelMs)}</td>
+                    <td className={NUM}>{formatThroughput(aggregate.tps)}</td>
+                    <td className={NUM}>{formatMillis(aggregate.toolWaitMs)}</td>
+                    <td className={NUM}>
                       <TimeCell segments={segments} totalMs={turn.wall_ms} scale={turnsScale} wide />
                     </td>
                   </tr>
@@ -170,43 +204,43 @@ export function StepsStatsTable({ view, onOpenTrace, activeTraceID }) {
                         return (
                           <tr
                             key={step.trace_id}
-                            className={
-                              step.trace_id === activeTraceID ? "steps-row-step steps-row-step-active" : "steps-row-step"
-                            }
+                            className={`border-b border-border-subtle ${step.trace_id === activeTraceID ? "bg-brand-soft/60" : ""}`}
                             data-trace-id={step.trace_id}
                           >
-                            <td className="steps-scope">
-                              <span className="steps-scope-meta steps-global">#{step.global_index}</span>
+                            <td className={CELL}>
+                              <span className="font-mono text-label text-faint">#{step.global_index}</span>
                               <button
                                 type="button"
-                                className="steps-scope-link"
+                                className="ml-1.5 rounded-sm text-xs text-brand underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                                 title={t("steps.openTrace")}
                                 onClick={() => onOpenTrace?.(step.trace_id)}
                               >
                                 {t("steps.stepLabel", { step: step.index })}
                               </button>
-                              {step.status >= 400 ? <InlineTag tone="danger">{step.status}</InlineTag> : null}
-                              {step.estimated?.includes("duplicate_request") ? <InlineTag tone="gold">{t("steps.retryTag")}</InlineTag> : null}
-                              {step.estimated?.includes("content_pending") ? <InlineTag tone="gold">{t("steps.partialTag")}</InlineTag> : null}
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                {step.status >= 400 ? <Badge tone="danger">{step.status}</Badge> : null}
+                                {step.estimated?.includes("duplicate_request") ? <Badge tone="warning">{t("steps.retryTag")}</Badge> : null}
+                                {step.estimated?.includes("content_pending") ? <Badge tone="warning">{t("steps.partialTag")}</Badge> : null}
+                              </div>
                             </td>
-                            <td className="steps-trigger">
-                              <span className="steps-step-time">{formatDateTime(step.started_at)}</span>
+                            <td className={CELL}>
+                              <span className="block font-mono text-label text-muted-foreground">{formatDateTime(step.started_at)}</span>
                               <StepGap step={step} previous={previous} />
                             </td>
-                            <td className="steps-did">
-                              <div className="steps-did-text">{toolSummary(step) || t("steps.noTools")}</div>
+                            <td className={CELL}>
+                              <div className="text-xs text-muted-foreground">{toolSummary(step) || t("steps.noTools")}</div>
                               {step.did?.answer_chars ? (
-                                <span className="steps-did-meta">{t("steps.answerChars", { count: step.did.answer_chars })}</span>
+                                <span className="text-label text-faint">{t("steps.answerChars", { count: step.did.answer_chars })}</span>
                               ) : null}
                             </td>
-                            <td className="steps-num">{formatTokens(step.usage?.context)}</td>
-                            <td className="steps-num">{formatTokens(step.usage?.output)}</td>
-                            <td className="steps-num">{formatRatioPercent(step.usage?.cache_hit)}</td>
-                            <td className="steps-num">{formatMillis(step.timing?.ttft_ms)}</td>
-                            <td className="steps-num">{formatMillis(step.timing?.model_ms)}</td>
-                            <td className="steps-num">{formatThroughput(step.timing?.tps)}</td>
-                            <td className="steps-num">{formatMillis(step.timing?.tool_wait_ms)}</td>
-                            <td className="steps-num">
+                            <td className={NUM}>{formatTokens(step.usage?.context)}</td>
+                            <td className={NUM}>{formatTokens(step.usage?.output)}</td>
+                            <td className={NUM}>{formatRatioPercent(step.usage?.cache_hit)}</td>
+                            <td className={NUM}>{formatMillis(step.timing?.ttft_ms)}</td>
+                            <td className={NUM}>{formatMillis(step.timing?.model_ms)}</td>
+                            <td className={NUM}>{formatThroughput(step.timing?.tps)}</td>
+                            <td className={NUM}>{formatMillis(step.timing?.tool_wait_ms)}</td>
+                            <td className={NUM}>
                               <TimeCell segments={stepSegments} totalMs={step.timing?.wall_ms ?? step.timing?.model_ms} scale={scale} />
                             </td>
                           </tr>
@@ -217,38 +251,36 @@ export function StepsStatsTable({ view, onOpenTrace, activeTraceID }) {
               );
             })}
             {showTotals ? (
-              <tr className="steps-row-total">
-                <td className="steps-scope">
-                  <strong>{t("steps.totalsWindow")}</strong>
+              <tr className="bg-secondary/60">
+                <td className={CELL}>
+                  <strong className="text-xs font-semibold text-foreground">{t("steps.totalsWindow")}</strong>
                 </td>
-                <td className="steps-trigger">
-                  {t("steps.totalsWindowHint", { turns: turns.length, steps: totals.steps })}
-                </td>
-                <td className="steps-did">{formatTokens(totals.calls)}</td>
-                <td className="steps-num">{formatTokens(totals.context)}</td>
-                <td className="steps-num">{formatTokens(totals.output)}</td>
-                <td className="steps-num">{formatRatioPercent(totals.cacheHit)}</td>
-                <td className="steps-num">{formatMillis(totals.ttftMs)}</td>
-                <td className="steps-num">{formatMillis(totals.modelMs)}</td>
-                <td className="steps-num">{formatThroughput(totals.tps)}</td>
-                <td className="steps-num">{formatMillis(totals.toolWaitMs)}</td>
-                <td className="steps-num">{formatMillis(totals.wallMs)}</td>
+                <td className={CELL}>{t("steps.totalsWindowHint", { turns: turns.length, steps: totals.steps })}</td>
+                <td className={CELL}>{formatTokens(totals.calls)}</td>
+                <td className={NUM}>{formatTokens(totals.context)}</td>
+                <td className={NUM}>{formatTokens(totals.output)}</td>
+                <td className={NUM}>{formatRatioPercent(totals.cacheHit)}</td>
+                <td className={NUM}>{formatMillis(totals.ttftMs)}</td>
+                <td className={NUM}>{formatMillis(totals.modelMs)}</td>
+                <td className={NUM}>{formatThroughput(totals.tps)}</td>
+                <td className={NUM}>{formatMillis(totals.toolWaitMs)}</td>
+                <td className={NUM}>{formatMillis(totals.wallMs)}</td>
               </tr>
             ) : null}
           </tbody>
         </table>
       </div>
-    </>
+    </div>
   );
 }
 
 function TriggerCell({ trigger }) {
   const { t } = useI18n();
-  if (!trigger || !trigger.kind) return <span className="steps-muted">—</span>;
+  if (!trigger || !trigger.kind) return <span className="text-faint">—</span>;
   if (trigger.kind === "user" && trigger.text) {
-    return <span className="steps-trigger-text">{trigger.text}</span>;
+    return <span className="text-xs text-muted-foreground">{trigger.text}</span>;
   }
-  return <InlineTag tone="accent">{t(`steps.trigger.${trigger.kind}`)}</InlineTag>;
+  return <Badge tone="accent">{t(`steps.trigger.${trigger.kind}`)}</Badge>;
 }
 
 function DidCell({ aggregate, tools }) {
@@ -256,8 +288,8 @@ function DidCell({ aggregate, tools }) {
   const summary = summarizeTools(tools);
   return (
     <>
-      <div className="steps-did-text">{summary || t("steps.noTools")}</div>
-      {aggregate.calls ? <span className="steps-did-meta">{t("steps.callsCount", { count: aggregate.calls })}</span> : null}
+      <div className="text-xs text-muted-foreground">{summary || t("steps.noTools")}</div>
+      {aggregate.calls ? <span className="text-label text-faint">{t("steps.callsCount", { count: aggregate.calls })}</span> : null}
     </>
   );
 }
@@ -270,25 +302,25 @@ function StepGap({ step, previous }) {
   if (!Number.isFinite(previousEnd) || !Number.isFinite(started)) return null;
   const gap = Math.max(0, started - previousEnd);
   if (gap < 1000) return null;
-  return <span className="steps-gap">{t("steps.gapFromPrevious", { value: formatMillis(gap) })}</span>;
+  return <span className="text-label text-faint">{t("steps.gapFromPrevious", { value: formatMillis(gap) })}</span>;
 }
 
 function TimeCell({ segments, totalMs, scale, wide = false }) {
   const { t } = useI18n();
   const width = barWidthPercent(totalMs, scale);
   if (!Number.isFinite(Number(totalMs)) || Number(totalMs) <= 0) {
-    return <span className="steps-muted">—</span>;
+    return <span className="text-faint">—</span>;
   }
   return (
-    <div className={wide ? "steps-time steps-time-wide" : "steps-time"}>
-      <div className="steps-time-track" title={t("steps.timeHint")}>
-        <div className="steps-time-fill" style={{ width: `${Math.max(width, 4)}%` }}>
+    <div className="flex items-center justify-end gap-2">
+      <div className={`min-w-16 flex-1 overflow-hidden rounded-pill bg-[var(--surface-inset)] ${wide ? "h-2.5" : "h-1.5"}`} title={t("steps.timeHint")}>
+        <div className="flex h-full min-w-0.5 overflow-hidden rounded-pill" style={{ width: `${Math.max(width, 4)}%` }}>
           {(segments.segments || []).map((segment) => (
-            <span key={segment.key} className={`steps-time-seg steps-time-${segment.key}`} style={{ flexGrow: segment.ms }} />
+            <span key={segment.key} className={`block h-full ${SEGMENT_TONE[segment.key] || "bg-border"}`} style={{ flexGrow: segment.ms }} />
           ))}
         </div>
       </div>
-      <span className="steps-time-value">{formatMillis(totalMs)}</span>
+      <span className="min-w-14 text-right font-mono text-label text-muted-foreground tabular-nums">{formatMillis(totalMs)}</span>
     </div>
   );
 }

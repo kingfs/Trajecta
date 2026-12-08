@@ -1,10 +1,12 @@
 import React from "react";
-import { Card } from "../../components/ui/card";
-import { Button } from "../../components/ui/button";
 import { Link } from "react-router-dom";
-import { StatCard } from "../../components/common/Display";
-import { EmptyState } from "../../components/common/EmptyState";
+import { RotateCw } from "lucide-react";
+import { Button } from "../../components/ui/button";
+import { MetricTile } from "../../components/ui/metric-tile";
+import { Skeleton } from "../../components/ui/skeleton";
+import { ErrorRegion } from "../../components/ui/states";
 import { useJSON } from "../../hooks/useJSON";
+import { useRefresh } from "../../hooks/useRefresh";
 import { apiPaths, apiURL } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/monitor";
@@ -23,56 +25,87 @@ import { formatDateTime } from "../../lib/monitor";
  */
 export function DataHealthPanel() {
   const { t } = useI18n();
+  const refresh = useRefresh();
   const { loading, data, error } = useJSON(apiURL(apiPaths.overview, { window: "all", sections: "health" }));
   const { data: eventSummary } = useJSON(apiURL(apiPaths.eventsSummary, { window: "all" }));
 
   const observation = data?.observation || {};
   const analysis = data?.analysis || {};
   const queued = (observation.queued ?? 0) + (observation.running ?? 0);
+  const unread = eventSummary?.unread ?? 0;
 
   return (
-    <>
-      {error ? <EmptyState title={t("overview.loadError")} detail={error} tone="danger" /> : null}
-      {loading && !data ? <EmptyState title={t("overview.loading")} detail={t("overview.loadingDetail")} /> : null}
-
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("health.parsed")}</h2>
-          </div>
-          <div className="panel-head-actions">
-            <Button asChild variant="ghost" to="/events">
-              <Link to="/events">
-                {t("health.openEvents")}
-              </Link>
-            </Button>
-          </div>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("health.heading")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("health.subtitle")}</p>
         </div>
-        <p className="system-note">{t("health.subtitle")}</p>
-        <div className="hero-grid hero-grid-compact overview-health-grid">
-          <StatCard
-            label={t("health.unreadEvents")}
-            value={eventSummary?.unread ?? 0}
-            detail={eventSummary?.last_seen_at ? t("health.latest", { time: formatDateTime(eventSummary.last_seen_at) }) : t("health.noRuntimeExceptions")}
-            accent={(eventSummary?.unread ?? 0) ? "accent-red" : "accent-green"}
-          />
-          <StatCard label={t("health.parsed")} value={observation.parsed ?? 0} detail={t("health.parsedDetail", { count: observation.total_observations ?? 0 })} accent="accent-green" />
-          <Link className="stat-card stat-card-link" to="/traces?observation=unparsed">
-            <span>{t("health.unparsed")}</span>
-            <strong>{observation.unparsed ?? 0}</strong>
-            <small className="stat-detail">{t("health.unparsedDetail")}</small>
-          </Link>
-          <StatCard label={t("health.parseQueue")} value={queued} detail={t("health.queueDetail", { queued: observation.queued ?? 0, running: observation.running ?? 0 })} accent={queued ? "accent-gold" : ""} />
-          <StatCard label={t("nav.analysis")} value={analysis.total ?? 0} detail={t("health.analysisFailed", { count: analysis.failed ?? 0 })} accent={(analysis.failed ?? 0) ? "accent-red" : "accent-gold"} />
-        </div>
-        <div className="panel-foot-actions">
-          <Button asChild variant="ghost" to="/traces?observation=unparsed">
-            <Link to="/traces?observation=unparsed">
-              {t("health.viewUnparsed")}
-            </Link>
+        <div className="flex items-center gap-2">
+          {loading && data ? <RotateCw size={13} aria-hidden="true" className="animate-spin text-faint" /> : null}
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/events">{t("health.openEvents")}</Link>
+          </Button>
+          <Button asChild variant="subtle" size="sm">
+            <Link to="/traces?observation=unparsed">{t("health.viewUnparsed")}</Link>
           </Button>
         </div>
-      </Card>
-    </>
+      </div>
+
+      {error ? (
+        <ErrorRegion
+          title={t("health.loadError")}
+          detail={error}
+          onRetry={() => refresh()}
+          retryLabel={t("quality.retry")}
+        />
+      ) : null}
+      {loading && !data ? (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" role="status" aria-busy="true" aria-label={t("health.loading")}>
+          {Array.from({ length: 5 }, (_, index) => (
+            <Skeleton key={index} className="h-[86px]" />
+          ))}
+        </div>
+      ) : null}
+
+      {data ? (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <MetricTile
+            label={t("health.unreadEvents")}
+            value={unread}
+            tone={unread ? "danger" : "success"}
+            detail={
+              eventSummary?.last_seen_at
+                ? t("health.latest", { time: formatDateTime(eventSummary.last_seen_at) })
+                : t("health.noRuntimeExceptions")
+            }
+          />
+          <MetricTile
+            label={t("health.parsed")}
+            value={observation.parsed ?? 0}
+            tone="success"
+            detail={t("health.parsedDetail", { count: observation.total_observations ?? 0 })}
+          />
+          <MetricTile
+            label={t("health.unparsed")}
+            value={observation.unparsed ?? 0}
+            tone={observation.unparsed ? "warning" : "default"}
+            detail={t("health.unparsedDetail")}
+          />
+          <MetricTile
+            label={t("health.parseQueue")}
+            value={queued}
+            tone={queued ? "warning" : "default"}
+            detail={t("health.queueDetail", { queued: observation.queued ?? 0, running: observation.running ?? 0 })}
+          />
+          <MetricTile
+            label={t("nav.analysis")}
+            value={analysis.total ?? 0}
+            tone={analysis.failed ? "danger" : "default"}
+            detail={t("health.analysisFailed", { count: analysis.failed ?? 0 })}
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }

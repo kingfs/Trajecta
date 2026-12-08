@@ -1,34 +1,388 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { toast } from "sonner";
-import { Link2 } from "lucide-react";
-import { Card } from "../components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
-import { Input } from "../components/ui/input";
-import { Button } from "../components/ui/button";
-import { Badge } from "../components/ui/badge";
+import { Link2, Plus, Search, Trash2, Radar } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { StatCard } from "../components/common/Display";
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
+import { FormField } from "../components/ui/form-field";
+import { SegmentedControl, SegmentedControlItem } from "../components/ui/segmented-control";
+import { Skeleton } from "../components/ui/skeleton";
+import { EmptyRegion, ErrorRegion } from "../components/ui/states";
+import { Tooltip } from "../components/ui/tooltip";
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { PageHeader } from "../components/common/PageHeader";
 import { WindowToggle } from "../components/common/Tabs";
-import { DeleteIcon, InlineTag, PlusIcon } from "../components/common/Badges";
-import { EmptyState } from "../components/common/EmptyState";
-import { MultiLineChart } from "../components/common/Charts";
-import { ChannelRoutingPanels } from "../components/monitor/ChannelRoutingPanels";
+import { Switch as CommonSwitch } from "../components/common/Controls";
 import { PluginDetailDrawer } from "../components/monitor/PluginDetailDrawer";
-import { Switch } from "../components/common/Controls";
-import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { useJSON } from "../hooks/useJSON";
 import { useRefresh } from "../hooks/useRefresh";
 import { apiPaths, apiURL, deleteJSON, patchJSON, postJSON } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useWriteMutation } from "../lib/mutations";
-import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow, setOrDeleteParam } from "../lib/monitor";
+import {
+  buildProviderLink,
+  formatCount,
+  formatDateTime,
+  formatDuration,
+  formatRatio,
+  normalizeAnalyticsWindow,
+  setOrDeleteParam,
+} from "../lib/monitor";
 import { localizedName, planDisplayName, projectPlan, planKeyPlaceholder, pluginDrawerFacts } from "../lib/plugins";
+import { channelCardHealth, channelCardMetrics, channelModelChips, channelProtocols, liveTargetsForChannel } from "../lib/channelPages";
 import { cn } from "../lib/utils";
 
-// The create form asks only for what a channel actually needs. Interface
-// capabilities are detected per model now, so the legacy channel-level
-// capability, mode and discovery fields are not part of the form or the write.
+/*
+ * 渠道 — the card grid.
+ *
+ * A channel used to be a row of KPI tiles plus two trend charts plus cards, so
+ * the page answered "how much traffic" before "which channel is in trouble".
+ * The grid puts one object per card: its routing health, the protocols its
+ * models serve, the models themselves, the live latency/error rate the router is
+ * acting on, and one way in.
+ *
+ * Two payloads are read. `GET /api/channels` owns configuration, models and the
+ * window's usage summary. The router's live health is published only through
+ * `GET /api/upstreams`, whose rows are keyed `<channelID>:<credential>`; the
+ * channel list does not carry the router snapshot. That endpoint has no
+ * `apiPaths` entry (`lib/api.js` is frozen for this lane), hence the literal
+ * path - it is exactly the URL `lib/realtime.js` already subscribes to.
+ */
+
+const CARD_EDGE_TONE = {
+  success: "bg-success",
+  warning: "bg-warning",
+  danger: "bg-danger",
+  default: "bg-border-subtle",
+};
+
+// The router's live view is a separate read; a channel with no live target (the
+// router has not reloaded it, or it has never been enabled) still renders.
+const LIVE_TARGETS_PATH = "/api/upstreams";
+
+export function ProvidersPage() {
+  const refresh = useRefresh();
+  const navigate = useNavigate();
+  const { t, language } = useI18n();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const windowValue = normalizeAnalyticsWindow(searchParams.get("window"));
+  const query = searchParams.get("q") || "";
+  const creationOpen = searchParams.get("new") === "1";
+  const pluginID = searchParams.get("plugin") || "";
+  const params = new URLSearchParams();
+  params.set("window", windowValue);
+  const providers = useJSON(apiURL(apiPaths.providers, params), [windowValue]);
+  const liveTargets = useJSON(LIVE_TARGETS_PATH, []);
+  const presets = useJSON(apiPaths.providerPresets, []);
+  const catalog = useJSON(apiPaths.providerCatalog, []);
+  const items = useMemo(() => (Array.isArray(providers.data?.items) ? providers.data.items : []), [providers.data]);
+  const enabledCount = items.filter((item) => item.enabled).length;
+
+  const setParam = (key, value) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) {
+      next.set(key, value);
+    } else {
+      next.delete(key);
+    }
+    setSearchParams(next, { replace: true });
+  };
+  const setWindow = (nextWindow) => {
+    const next = new URLSearchParams(searchParams);
+    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setSearchParams(next, { replace: true });
+  };
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) {
+      return items;
+    }
+    return items.filter((item) => {
+      const haystack = [
+        item.name,
+        item.id,
+        item.base_url,
+        item.provider_preset,
+        item.plan_name,
+        item.plan_name_zh,
+        ...(item.models_usage || []).map((model) => model.model),
+      ].join(" ").toLowerCase();
+      return haystack.includes(needle);
+    });
+  }, [items, query]);
+
+  const upstreamItems = Array.isArray(liveTargets.data?.items) ? liveTargets.data.items : [];
+  const pluginFacts = useMemo(() => {
+    if (!pluginID) {
+      return null;
+    }
+    const catalogItem = (Array.isArray(catalog.data?.items) ? catalog.data.items : []).find((item) => item.id === pluginID);
+    return catalogItem ? pluginDrawerFacts(catalogItem, { fromCatalog: true }) : null;
+  }, [pluginID, catalog.data]);
+
+  return (
+    <div className="pb-10" style={{ "--page-pad-x": "1.5rem" }}>
+      <div className="px-6">
+        <PageHeader
+          title={t("providers.title")}
+          actions={
+            <>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {t("providers.summaryLine", { total: formatCount(items.length), enabled: formatCount(enabledCount) })}
+              </span>
+              <WindowToggle value={windowValue} onChange={setWindow} label={t("providers.analyticsWindow")} />
+              <Button variant="primary" size="sm" type="button" onClick={() => setParam("new", "1")}>
+                <Plus size={14} aria-hidden="true" />
+                {t("providers.new")}
+              </Button>
+            </>
+          }
+        />
+
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[220px] max-w-sm flex-1">
+              <Search size={14} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint" />
+              <Input
+                type="search"
+                className="w-full pl-8"
+                value={query}
+                onChange={(event) => setParam("q", event.target.value)}
+                placeholder={t("providers.searchPlaceholder")}
+                aria-label={t("providers.searchPlaceholder")}
+              />
+            </div>
+            {query ? (
+              <Button variant="ghost" size="sm" type="button" onClick={() => setParam("q", "")}>
+                {t("providers.clearSearch")}
+              </Button>
+            ) : null}
+            {liveTargets.error ? <span className="text-xs text-warning">{t("channels.liveUnavailable")}</span> : null}
+          </div>
+
+          {providers.error ? (
+            <ErrorRegion title={t("providers.loadError")} detail={providers.error} onRetry={refresh} retryLabel={t("common.refresh")} />
+          ) : providers.loading && !providers.data ? (
+            <div aria-busy="true" aria-label={t("providers.loading")} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {Array.from({ length: 6 }, (_, index) => (
+                <Skeleton key={index} className="h-[212px] w-full rounded-lg" />
+              ))}
+            </div>
+          ) : !items.length ? (
+            <EmptyRegion
+              title={t("providers.none")}
+              detail={t("providers.noneDetail")}
+              action={
+                <Button variant="primary" size="sm" type="button" onClick={() => setParam("new", "1")}>
+                  <Plus size={14} aria-hidden="true" />
+                  {t("providers.new")}
+                </Button>
+              }
+            />
+          ) : !filtered.length ? (
+            <EmptyRegion
+              title={t("providers.noMatch")}
+              detail={t("providers.noMatchDetail", { query })}
+              action={<Button variant="ghost" size="sm" type="button" onClick={() => setParam("q", "")}>{t("providers.clearSearch")}</Button>}
+            />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3" aria-label={t("providers.cards")}>
+              {filtered.map((item) => (
+                <ChannelCard
+                  key={item.id}
+                  item={item}
+                  liveTargets={liveTargetsForChannel(upstreamItems, item.id)}
+                  windowValue={windowValue}
+                  onRefresh={refresh}
+                  onOpenPlugin={(preset) => setParam("plugin", preset)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {creationOpen ? (
+        <CreateProviderDialog
+          presetData={presets.data}
+          catalog={catalog}
+          onClose={() => setParam("new", "")}
+          onCreated={(item) => {
+            setParam("new", "");
+            refresh();
+            if (item?.id) {
+              navigate(buildProviderLink(item.id, windowValue));
+            }
+          }}
+        />
+      ) : null}
+      <PluginDetailDrawer facts={pluginFacts} open={Boolean(pluginFacts)} onClose={() => setParam("plugin", "")} />
+    </div>
+  );
+}
+
+function ChannelCard({ item, liveTargets, windowValue, onRefresh, onOpenPlugin }) {
+  const { t, language } = useI18n();
+  const health = channelCardHealth(item, liveTargets);
+  const metrics = channelCardMetrics(item, liveTargets);
+  const models = channelModelChips(item);
+  const protocols = channelProtocols(item);
+  const detailLink = buildProviderLink(item.id, windowValue);
+
+  // Bubble suppression lives in the shared Switch, which is the only place that
+  // knows it is nested inside a clickable card.
+  const setEnabled = useWriteMutation({
+    mutationFn: (enabled) => patchJSON(apiPaths.provider(item.id), { enabled }),
+    error: "common.actionFailed",
+    onSuccess: () => onRefresh?.(),
+  });
+  const removeProvider = useWriteMutation({
+    mutationFn: () => deleteJSON(apiPaths.provider(item.id)),
+    error: "common.actionFailed",
+    onSuccess: () => onRefresh?.(),
+  });
+  const saving = setEnabled.isPending || removeProvider.isPending;
+  const deleteProvider = () => {
+    if (window.confirm(t("providers.deleteConfirm", { name: item.name || item.id }))) {
+      removeProvider.mutate();
+    }
+  };
+
+  return (
+    <article className="group relative flex min-w-0 flex-col gap-3 overflow-hidden rounded-lg border border-border-subtle bg-card p-4 pl-5 transition-colors hover:border-border-strong">
+      {/* The card's left edge is the health tone; the badge below is the words.
+          Colour is never the only carrier (see the contract's state rule). */}
+      <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 w-0.5", CARD_EDGE_TONE[health.tone] || CARD_EDGE_TONE.default)} />
+      {/* The whole card opens the detail page, but it is not a second tab stop:
+          the visible action in the footer is the keyboard path. Controls above
+          it stop propagation themselves. */}
+      <Link to={detailLink} aria-hidden="true" tabIndex={-1} className="absolute inset-0 z-0 rounded-lg" />
+
+      <div className="pointer-events-none relative z-10 flex min-w-0 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-xs text-faint">{item.provider_preset || t("providers.customPreset")}</p>
+          <h2 className="truncate text-base leading-tight font-semibold text-foreground">{item.name || item.id}</h2>
+        </div>
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+          <Tooltip content={t("channelDetail.providerEnabled")}>
+            <CommonSwitch
+              checked={Boolean(item.enabled)}
+              onChange={(enabled) => setEnabled.mutate(enabled)}
+              disabled={saving}
+              label={t("channelDetail.providerEnabled")}
+            />
+          </Tooltip>
+          <Tooltip content={t("providers.deleteTitle")}>
+            <Button variant="default" size="icon-sm" type="button" onClick={deleteProvider} disabled={saving} aria-label={t("providers.deleteConfirm", { name: item.name || item.id })}>
+              <Trash2 size={13} aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          {item.provider_preset ? (
+            <Tooltip content={t("providers.viewPlugin")}>
+              <Button variant="default" size="icon-sm" type="button" onClick={() => onOpenPlugin(item.provider_preset)} aria-label={t("providers.viewPlugin")}>
+                <Link2 size={13} aria-hidden="true" />
+              </Button>
+            </Tooltip>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="pointer-events-none relative z-10 flex flex-wrap items-center gap-1.5">
+        <Badge tone={health.tone} dot>
+          {health.labelKey ? t(health.labelKey) : health.state}
+        </Badge>
+        {item.plan_name ? <Badge tone="accent">{language === "en" ? item.plan_name : (item.plan_name_zh || item.plan_name)}</Badge> : null}
+        {item.provider_preset && item.plugin_enabled === false ? <Badge tone="danger">{t("providers.pluginDisabled")}</Badge> : null}
+        {item.source ? <Badge tone={item.source === "bootstrap" ? "warning" : "success"}>{providerSourceLabel(t, item.source)}</Badge> : null}
+        {item.secret_storage_mode ? (
+          <Badge tone={item.secret_storage_mode === "plaintext-local" ? "warning" : "success"}>{item.secret_storage_mode}</Badge>
+        ) : null}
+      </div>
+
+      {protocols.length ? (
+        <div className="pointer-events-none relative z-10 flex flex-wrap items-center gap-1.5" aria-label={t("channels.protocols")}>
+          {protocols.map((protocol) => (
+            <Badge key={protocol.id} tone="default">{t(protocol.labelKey)}</Badge>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="pointer-events-none relative z-10 flex min-w-0 flex-wrap items-center gap-1.5" aria-label={t("providers.models")}>
+        {models.chips.length ? (
+          models.chips.map((model) => (
+            <span key={model.id} className="max-w-[9rem] truncate rounded-pill border border-border-subtle bg-secondary px-2 py-0.5 font-mono text-xs text-muted-foreground">
+              {model.name}
+            </span>
+          ))
+        ) : (
+          <span className="text-xs text-faint">{t("channels.noEnabledModels")}</span>
+        )}
+        {models.extra.length ? (
+          <Tooltip content={models.extra.join("\n")}>
+            <span className="rounded-pill border border-border-subtle bg-secondary px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
+              +{formatCount(models.extra.length)}
+            </span>
+          </Tooltip>
+        ) : null}
+        {models.total ? <span className="text-xs text-faint tabular-nums">{t("channels.modelCount", { count: formatCount(models.total) })}</span> : null}
+      </div>
+
+      <dl className="pointer-events-none relative z-10 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+        <CardMetric
+          label={t("channels.metricLatency")}
+          value={metrics.latency.value === null ? "-" : formatDuration(metrics.latency.value)}
+          hint={metrics.latency.sourceKey ? t(metrics.latency.sourceKey) : ""}
+        />
+        <CardMetric
+          label={t("channels.metricErrorRate")}
+          value={metrics.errorRate.value === null ? "-" : formatRatio(metrics.errorRate.value)}
+          hint={metrics.errorRate.sourceKey ? t(metrics.errorRate.sourceKey) : ""}
+        />
+        {metrics.inflight !== null ? (
+          <CardMetric label={t("channels.metricInflight")} value={formatCount(metrics.inflight)} hint={t("channels.metricSourceLive")} />
+        ) : (
+          <CardMetric label={t("providers.priority")} value={formatCount(metrics.priority)} hint="" />
+        )}
+        <CardMetric
+          label={t("common.requests")}
+          value={formatCount(metrics.requests)}
+          hint={t("channels.metricSourceWindow")}
+        />
+      </dl>
+
+      <div className="pointer-events-none relative z-10 flex min-w-0 items-center justify-between gap-3 border-t border-border-subtle pt-2.5">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate font-mono text-xs text-muted-foreground" title={item.base_url}>{item.base_url || "-"}</span>
+          <span className="text-label text-faint">{formatDateTime(item.last_probe_at || item.updated_at)}</span>
+        </div>
+        <Button asChild variant="primary" size="sm" className="pointer-events-auto shrink-0">
+          <Link to={detailLink}>{t("channels.openChannel")}</Link>
+        </Button>
+      </div>
+    </article>
+  );
+}
+
+function CardMetric({ label, value, hint }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="truncate text-label font-semibold tracking-[0.06em] text-faint uppercase">{label}</dt>
+      <dd className="truncate font-sans text-sm font-semibold tabular-nums text-foreground">
+        {value}
+        {hint ? <span className="ml-1 font-sans text-label font-normal text-faint">{hint}</span> : null}
+      </dd>
+    </div>
+  );
+}
+
+/*
+ * The create form asks only for what a channel actually needs. Interface
+ * capabilities are detected per model now, so the legacy channel-level
+ * capability, mode and discovery fields are not part of the form or the write.
+ */
 const DEFAULT_FORM = {
   name: "",
   base_url: "",
@@ -43,6 +397,7 @@ const DEFAULT_FORM = {
   location: "",
   model_resource: "",
   api_key: "",
+  models: "",
   enabled: true,
   priority: 100,
   weight: 1,
@@ -54,250 +409,17 @@ const DEFAULT_FORM = {
   endpoints: {},
 };
 
-export function ProvidersPage() {
-  const refresh = useRefresh();
-  const navigate = useNavigate();
-  const { t } = useI18n();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const windowValue = normalizeAnalyticsWindow(searchParams.get("window"));
-  const [formOpen, setFormOpen] = useState(false);
-  const params = new URLSearchParams();
-  params.set("window", windowValue);
-  const providers = useJSON(apiURL(apiPaths.providers, params), [windowValue]);
-  const presets = useJSON(apiPaths.providerPresets, []);
-  const catalog = useJSON(apiPaths.providerCatalog, []);
-  const items = providers.data?.items || [];
-  const totals = useMemo(() => summarizeProviders(items), [items]);
-  const chartItems = useMemo(() => buildProviderTrendItems(items), [items]);
-  const chartSeries = useMemo(() => items.map((item) => ({ key: item.id, name: item.name || item.id })), [items]);
-
-  const setWindow = (nextWindow) => {
-    const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
-    setSearchParams(next);
-  };
-
-  return (
-    <div className="shell shell-list">
-      <PageHeader
-        title={t("providers.title")}
-        actions={<WindowToggle value={windowValue} onChange={setWindow} label={t("providers.analyticsWindow")} />}
-      />
-
-      <section className="hero-grid" aria-label={t("providers.managed")}>
-        <StatCard label={t("providers.title")} value={formatCount(items.length)} />
-        <StatCard label={t("providers.enabled")} value={formatCount(totals.enabled)} />
-        <StatCard label={t("overview.requests")} value={formatCount(totals.requests)} />
-        <StatCard label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
-      </section>
-
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("providers.managed")}</h2>
-          </div>
-        </div>
-        <div className="usage-chart-grid chart-grid-two">
-          <section className="usage-chart-panel">
-            <div className="breakdown-title">{t("providers.requestsByProvider")}</div>
-            <MultiLineChart items={chartItems} series={chartSeries} metric="request_count" />
-          </section>
-          <section className="usage-chart-panel">
-            <div className="breakdown-title">{t("providers.tokensByProvider")}</div>
-            <MultiLineChart items={chartItems} series={chartSeries} metric="total_tokens" />
-          </section>
-        </div>
-      </Card>
-
-      {providers.error ? <EmptyState title={t("providers.loadError")} detail={providers.error} tone="danger" /> : null}
-      {providers.loading && !providers.data ? <EmptyState title={t("providers.loading")} detail={t("providers.loadingDetail")} /> : null}
-      {providers.data ? (
-        <Card as="section">
-          <div className="panel-head">
-            <div>
-              <h2>{t("providers.cards")}</h2>
-            </div>
-            <div className="panel-head-actions">
-              <Button variant="primary" className="icon-text-button" type="button" onClick={() => setFormOpen(true)}>
-                <PlusIcon />
-                <span>{t("providers.new")}</span>
-              </Button>
-            </div>
-          </div>
-          <div className="provider-grid">
-            {items.length ? items.map((item) => <ProviderCard key={item.id} item={item} windowValue={windowValue} onRefresh={refresh} />) : <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} />}
-          </div>
-        </Card>
-      ) : null}
-      {formOpen ? (
-        <CreateProviderDialog
-          presetData={presets.data}
-          catalog={catalog}
-          onClose={() => setFormOpen(false)}
-          onCreated={(item) => {
-            setFormOpen(false);
-            refresh();
-            if (item?.id) navigate(buildProviderLink(item.id, windowValue));
-          }}
-        />
-      ) : null}
-      {/* Routing settings and the routing inspector live on the channel page
-          now; the standalone /routing route only redirects here. */}
-      <ChannelRoutingPanels />
-    </div>
-  );
-}
-
-function ProviderProbeBatchRow({ row }) {
-  const { t } = useI18n();
-  return (
-    <div className={row.status === "error" ? "provider-probe-card provider-probe-card-failed" : "provider-probe-card"}>
-      <div className="provider-probe-card-head">
-        <div>
-          <p className="eyebrow">{row.providerID || t("providers.providerFallback")}</p>
-          <h3>{row.providerName || row.providerID || row.baseURL || t("providers.unnamed")}</h3>
-        </div>
-        <div className="trace-tag-group">
-          <InlineTag tone={row.status === "detected" ? "green" : row.status === "error" ? "danger" : "gold"}>{row.status || "unknown"}</InlineTag>
-          {row.fillableCount ? <InlineTag tone="accent">{t("providers.fillable", { count: row.fillableCount })}</InlineTag> : null}
-        </div>
-      </div>
-      <div className="detail-meta-strip">
-        <Metric label={t("providers.apiType")} value={row.suggestedAPIType || "-"} detail={row.apiTypeFillable ? t("providers.missing") : row.currentAPIType ? t("providers.set") : ""} />
-        <Metric label={t("providers.protocol")} value={row.suggestedProtocolFamily || "-"} detail={row.protocolFillable ? t("providers.missing") : row.currentProtocolFamily ? t("providers.set") : ""} />
-        <Metric label={t("providers.capabilities")} value={row.capabilities.length ? row.capabilities.join(", ") : "-"} detail={row.fillableCapabilities.length ? t("providers.unset", { count: row.fillableCapabilities.length }) : ""} />
-      </div>
-      {row.warnings.length ? <p className="trace-subline">{row.warnings.join(" · ")}</p> : null}
-      {!row.fillableCount && row.status === "detected" ? <p className="trace-subline">{t("providers.suggestionsExplicit")}</p> : null}
-    </div>
-  );
-}
-
-const FAMILY_INTERFACES = {
-  openai_compatible: { chat_completions: true, responses: false, messages: false, gemini: false },
-  anthropic_messages: { chat_completions: false, responses: false, messages: true, gemini: false },
-  google_genai: { chat_completions: false, responses: false, messages: false, gemini: true },
-  vertex_native: { chat_completions: false, responses: false, messages: false, gemini: true },
-};
-
-const FAMILY_ROUTING = {
-  openai_compatible: "openai_default",
-  anthropic_messages: "anthropic_default",
-  google_genai: "google_ai_studio",
-  vertex_native: "vertex_express",
-};
-
-export const INTERFACE_OPTIONS = [
-  ["chat_completions", "providers.interfaceChat"],
-  ["responses", "providers.interfaceResponses"],
-  ["messages", "providers.interfaceMessages"],
-  ["gemini", "providers.interfaceGemini"],
-];
-
-function protocolLabels(protocols, t) {
-  const labels = {
-    chat_completions: t("providers.interfaceChat"),
-    responses: t("providers.interfaceResponses"),
-    messages: t("providers.interfaceMessages"),
-    gemini: t("providers.interfaceGemini"),
-  };
-  return (protocols || []).map((protocol) => labels[protocol] || protocol);
-}
-
-function familyInterfaces(family) {
-  return { ...(FAMILY_INTERFACES[family] || FAMILY_INTERFACES.openai_compatible) };
-}
-
-function primaryAPIType(interfaces) {
-  if (interfaces?.chat_completions) return "chat_completions";
-  if (interfaces?.responses) return "responses";
-  if (interfaces?.messages) return "messages";
-  if (interfaces?.gemini) return "gemini_generate_content";
-  return "";
-}
-
-// The custom-channel protocol vocabulary is the four wire protocols the
-// operator checks. The stored protocol_family/routing_profile are an internal
-// projection of that selection, not a separate user-facing choice: Chat
-// Completions and Responses are the OpenAI-compatible surface, Messages is
-// anthropic_messages, and generateContent is google_genai. Cross-family
-// leftovers (a chat-capable channel that also serves Messages) keep working
-// through the capability declaration instead of a family.
-export function familyForInterfaces(interfaces, fallback = "openai_compatible") {
-  if (!interfaces) return fallback;
-  if (interfaces.chat_completions || interfaces.responses) return "openai_compatible";
-  if (interfaces.messages) return "anthropic_messages";
-  if (interfaces.gemini) return "google_genai";
-  return fallback;
-}
-
-// deriveCustomChannelRouting projects a checkbox selection onto the stored
-// api_type/protocol_family/routing_profile. The routing profile is only
-// re-derived when the family changes, so an explicitly chosen profile (e.g.
-// azure) survives edits that keep the family.
-export function deriveCustomChannelRouting(interfaces, current = {}) {
-  const currentFamily = current.protocol_family || "openai_compatible";
-  const protocolFamily = familyForInterfaces(interfaces, currentFamily);
-  return {
-    api_type: primaryAPIType(interfaces) || current.api_type || "chat_completions",
-    protocol_family: protocolFamily,
-    routing_profile:
-      protocolFamily !== currentFamily
-        ? FAMILY_ROUTING[protocolFamily] || current.routing_profile || ""
-        : current.routing_profile || FAMILY_ROUTING[protocolFamily] || "",
-  };
-}
-
-export function interfacesFromCapabilities(capabilities) {
-  const out = { chat_completions: false, responses: false, messages: false, gemini: false };
-  if (!capabilities || typeof capabilities !== "object") return out;
-  out.chat_completions = capabilities.chat_completions === true;
-  out.responses = capabilities.responses === true;
-  out.messages = capabilities.messages === true;
-  out.gemini = capabilities.gemini_generate_content === true;
-  return out;
-}
-
-function interfacesFromProtocols(protocols) {
-  const out = { chat_completions: false, responses: false, messages: false, gemini: false };
-  for (const protocol of protocols || []) {
-    if (protocol in out) out[protocol] = true;
-  }
-  return out;
-}
-
-export function capabilitiesFromInterfaces(interfaces = {}) {
-  return {
-    chat_completions: Boolean(interfaces.chat_completions),
-    responses: Boolean(interfaces.responses),
-    messages: Boolean(interfaces.messages),
-    gemini_generate_content: Boolean(interfaces.gemini),
-  };
-}
-
-function splitModelList(value) {
-  const seen = new Set();
-  const out = [];
-  for (const raw of String(value || "").split(/[\n,]/)) {
-    const model = raw.trim();
-    if (!model || seen.has(model.toLowerCase())) continue;
-    seen.add(model.toLowerCase());
-    out.push(model);
-  }
-  return out;
-}
-
 function CreateProviderDialog({ presetData, catalog, onClose, onCreated }) {
   const { t, language } = useI18n();
-  const [mode, setMode] = useState("official");
-  const [form, setForm] = useState(() => ({ ...DEFAULT_FORM, interfaces: familyInterfaces("openai_compatible") }));
-  const [selectedCatalogID, setSelectedCatalogID] = useState("");
-  const [catalogQuery, setCatalogQuery] = useState("");
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [probeReport, setProbeReport] = useState(null);
+  const [mode, setMode] = React.useState("official");
+  const [form, setForm] = React.useState(() => ({ ...DEFAULT_FORM, interfaces: familyInterfaces("openai_compatible") }));
+  const [selectedCatalogID, setSelectedCatalogID] = React.useState("");
+  const [catalogQuery, setCatalogQuery] = React.useState("");
+  const [advancedOpen, setAdvancedOpen] = React.useState(false);
+  const [probeReport, setProbeReport] = React.useState(null);
   // The plugin detail drawer opened from the link icon; read-only here so the
   // form behind it keeps its state.
-  const [pluginDetail, setPluginDetail] = useState(null);
+  const [pluginDetail, setPluginDetail] = React.useState(null);
 
   const presetsByID = useMemo(() => {
     const map = new Map();
@@ -309,14 +431,15 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }) {
   const catalogItems = useMemo(() => (Array.isArray(catalog?.data?.items) ? catalog.data.items : []), [catalog]);
   const filteredCatalog = useMemo(() => {
     const query = catalogQuery.trim().toLowerCase();
-    if (!query) return catalogItems;
+    if (!query) {
+      return catalogItems;
+    }
     return catalogItems.filter((item) => {
       const text = [item.id, item.name, ...(item.protocols || [])].join(" ").toLowerCase();
       return text.includes(query);
     });
   }, [catalogItems, catalogQuery]);
   const selectedCatalogItem = catalogItems.find((item) => item.id === selectedCatalogID) || null;
-  const selectedPreset = presetsByID.get(selectedCatalogID) || null;
   const selectedProjection = selectedCatalogItem ? projectPlan(selectedCatalogItem, form.plan) : null;
   const selectedPlan = selectedProjection?.plan || null;
   const presetState = buildPresetState(presetData, form.provider_preset, form.routing_profile);
@@ -458,161 +581,323 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }) {
 
   return (
     <>
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (next) return;
-        // While the plugin drawer is open it owns Escape. Radix only lets the
-        // topmost layer dismiss, but in the mount race window this dialog can
-        // receive the close instead; redirect it to the drawer so one Escape
-        // always closes exactly the topmost layer and never the form.
-        if (pluginDetail) {
-          setPluginDetail(null);
-          return;
-        }
-        onClose();
-      }}
-    >
-      <DialogContent className="provider-create-modal">
-        <form onSubmit={submit}>
-          <DialogHeader>
-            <div>
-              <p className="eyebrow">{t("providers.configuration")}</p>
-              <DialogTitle>{t("providers.create")}</DialogTitle>
-            </div>
-            <DialogClose asChild>
-              <Button variant="default" size="icon" type="button" aria-label={t("common.close")}>x</Button>
-            </DialogClose>
-          </DialogHeader>
-          <div className="provider-mode-tabs" role="tablist" aria-label={t("providers.create")}>
-            <button type="button" role="tab" aria-selected={mode === "official"} className={mode === "official" ? "provider-mode-tab is-active" : "provider-mode-tab"} onClick={() => changeMode("official")}>{t("providers.modeOfficial")}</button>
-            <button type="button" role="tab" aria-selected={mode === "custom"} className={mode === "custom" ? "provider-mode-tab is-active" : "provider-mode-tab"} onClick={() => changeMode("custom")}>{t("providers.modeCustom")}</button>
-          </div>
-          {mode === "official" ? (
-            <div className="provider-form provider-form-modal">
-              <label>{t("providers.name")}<Input required value={form.name} onChange={(event) => updateForm("name", event.target.value)} placeholder="OpenAI Primary" /></label>
-              <label>{t("providers.apiKey")}<Input type="password" value={form.api_key} onChange={(event) => updateForm("api_key", event.target.value)} placeholder={planKeyPlaceholder(selectedPlan)} /></label>
-              <div className="provider-form-wide provider-catalog-panel">
-                <div className="provider-catalog-head">
-                  <div>
-                    <strong>{t("providers.selectProvider")}</strong>
+      <Dialog
+        open
+        onOpenChange={(next) => {
+          if (next) {
+            return;
+          }
+          // While the plugin drawer is open it owns Escape. Radix only lets the
+          // topmost layer dismiss, but in the mount race window this dialog can
+          // receive the close instead; redirect it to the drawer so one Escape
+          // always closes exactly the topmost layer and never the form.
+          if (pluginDetail) {
+            setPluginDetail(null);
+            return;
+          }
+          onClose();
+        }}
+      >
+        <DialogContent className="max-h-[88vh] w-[min(920px,94vw)] overflow-auto">
+          <form className="flex flex-col gap-4" onSubmit={submit}>
+            <DialogHeader>
+              <div>
+                <p className="m-0 text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("providers.configuration")}</p>
+                <DialogTitle>{t("providers.create")}</DialogTitle>
+              </div>
+              <DialogClose asChild>
+                <Button variant="default" size="icon" type="button" aria-label={t("common.close")}>×</Button>
+              </DialogClose>
+            </DialogHeader>
+
+            <SegmentedControl value={mode} onValueChange={changeMode} aria-label={t("providers.create")} className="w-fit">
+              <SegmentedControlItem value="official" active={mode === "official"}>{t("providers.modeOfficial")}</SegmentedControlItem>
+              <SegmentedControlItem value="custom" active={mode === "custom"}>{t("providers.modeCustom")}</SegmentedControlItem>
+            </SegmentedControl>
+
+            {mode === "official" ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FormField label={t("providers.name")} required>
+                  <Input required value={form.name} onChange={(event) => updateForm("name", event.target.value)} placeholder="OpenAI Primary" />
+                </FormField>
+                <FormField label={t("providers.apiKey")}>
+                  <Input type="password" value={form.api_key} onChange={(event) => updateForm("api_key", event.target.value)} placeholder={planKeyPlaceholder(selectedPlan)} />
+                </FormField>
+                <div className="flex flex-col gap-2 sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-foreground">{t("providers.selectProvider")}</h3>
+                    {catalogItems.length >= 9 ? (
+                      <Input type="search" className="w-56" value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} placeholder={t("providers.searchProviders")} aria-label={t("providers.searchProviders")} />
+                    ) : null}
                   </div>
-                  {catalogItems.length >= 9 ? (
-                    <Input type="search" value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} placeholder={t("providers.searchProviders")} aria-label={t("providers.searchProviders")} />
-                  ) : null}
+                  <div className="max-h-64 overflow-auto rounded-md border border-border-subtle p-2">
+                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                      {filteredCatalog.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={selectedCatalogID === item.id}
+                          className={cn(
+                            "flex cursor-pointer flex-col items-start gap-1 rounded-md border px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                            selectedCatalogID === item.id ? "border-brand-border bg-brand-soft" : "border-border-subtle bg-secondary hover:border-border-strong",
+                          )}
+                          onClick={() => applyCatalogPreset(item)}
+                        >
+                          <strong className="text-sm text-foreground">{localizedName(item, language)}</strong>
+                          <span className="text-xs text-muted-foreground">{protocolLabels(item.protocols, t).join(" · ") || "-"}</span>
+                          {item.plans?.length ? (
+                            <span className="text-label text-faint">{item.plans.map((plan) => planDisplayName(plan, language)).join(" / ")}</span>
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                    {!filteredCatalog.length ? (
+                      catalogItems.length === 0 ? (
+                        <p className="p-2 text-xs text-muted-foreground">
+                          {t("providers.catalogNoPlugins")}{" "}
+                          <Link to="/plugins" onClick={onClose} className="text-brand underline-offset-2 hover:underline">{t("providers.catalogNoPluginsLink")}</Link>
+                        </p>
+                      ) : <p className="p-2 text-xs text-muted-foreground">{t("providers.catalogEmpty")}</p>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="provider-catalog-scroll">
-                  <div className="provider-catalog-grid">
-                  {filteredCatalog.map((item) => (
-                    <button
-                      key={item.id}
+                {selectedCatalogItem ? (
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-border-subtle bg-secondary px-3 py-2 sm:col-span-2">
+                    <strong className="truncate text-sm text-foreground">{localizedName(selectedCatalogItem, language)}</strong>
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       type="button"
-                      aria-pressed={selectedCatalogID === item.id}
-                      className={selectedCatalogID === item.id ? "provider-catalog-card is-selected" : "provider-catalog-card"}
-                      onClick={() => applyCatalogPreset(item)}
+                      onClick={() => setPluginDetail(selectedCatalogItem)}
+                      aria-label={t("providers.viewPlugin")}
                     >
-                      <strong>{localizedName(item, language)}</strong>
-                      <span>{protocolLabels(item.protocols, t).join(" · ") || "—"}</span>
-                      {item.plans?.length ? (
-                        <span className="trace-subline">{item.plans.map((plan) => planDisplayName(plan, language)).join(" / ")}</span>
-                      ) : null}
-                    </button>
-                  ))}
-                  {!filteredCatalog.length ? (
-                    catalogItems.length === 0 ? (
-                      <p className="trace-subline provider-form-wide">
-                        {t("providers.catalogNoPlugins")}{" "}
-                        <Link to="/plugins" onClick={onClose}>{t("providers.catalogNoPluginsLink")}</Link>
-                      </p>
-                    ) : <p className="trace-subline provider-form-wide">{t("providers.catalogEmpty")}</p>
-                  ) : null}
+                      <Link2 size={13} aria-hidden="true" />
+                      {t("providers.viewPlugin")}
+                    </Button>
                   </div>
+                ) : null}
+                {selectedCatalogItem?.plans?.length ? (
+                  <FormField label={t("providers.plan")} className="sm:col-span-2">
+                    <Select
+                      value={form.plan || "__default"}
+                      onValueChange={(value) => applyCatalogPreset(selectedCatalogItem, value === "__default" ? "" : value)}
+                    >
+                      <SelectTrigger aria-label={t("providers.plan")}><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__default">{t("providers.planDefault")}</SelectItem>
+                        {selectedCatalogItem.plans.map((plan) => (
+                          <SelectItem key={plan.id} value={plan.id}>{planDisplayName(plan, language)}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                ) : null}
+                <FormField label={t("providers.models")} hint={t("providers.modelsHint")} className="sm:col-span-2">
+                  <textarea
+                    className="min-h-20 w-full resize-y rounded-md border border-border bg-secondary p-3 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring"
+                    value={form.models}
+                    onChange={(event) => updateForm("models", event.target.value)}
+                    spellCheck={false}
+                  />
+                </FormField>
+                <div className="flex items-center gap-2 sm:col-span-2">
+                  <CommonSwitch checked={Boolean(form.enabled)} onChange={(enabled) => updateForm("enabled", enabled)} label={t("providers.enabled")} />
+                  <span className="text-sm text-muted-foreground">{t("providers.enabled")}</span>
                 </div>
               </div>
-              {selectedCatalogItem ? (
-                <div className="provider-form-wide provider-selected-row">
-                  <strong>{localizedName(selectedCatalogItem, language)}</strong>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    type="button"
-                    className="provider-plugin-link"
-                    title={t("providers.viewPlugin")}
-                    aria-label={t("providers.viewPlugin")}
-                    onClick={() => setPluginDetail(selectedCatalogItem)}
-                  >
-                    <Link2 size={14} aria-hidden="true" />
-                  </Button>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FormField label={t("providers.name")} required>
+                  <Input required value={form.name} onChange={(event) => updateForm("name", event.target.value)} placeholder="My provider" />
+                </FormField>
+                <FormField label={t("providers.baseURL")} required>
+                  <Input required value={form.base_url} onChange={(event) => updateForm("base_url", event.target.value)} placeholder="https://api.example.com/v1" spellCheck={false} />
+                </FormField>
+                <FormField label={t("providers.apiKey")}>
+                  <Input type="password" value={form.api_key} onChange={(event) => updateForm("api_key", event.target.value)} placeholder={t("providers.optional")} />
+                </FormField>
+                <fieldset className="min-w-0 rounded-md border border-border-subtle p-3 sm:col-span-2">
+                  <legend className="px-1 text-xs font-medium text-muted-foreground">{t("providers.supportedInterfaces")}</legend>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {INTERFACE_OPTIONS.map(([key, labelKey]) => (
+                      <label key={key} className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-[var(--accent-solid)]"
+                          checked={Boolean(form.interfaces?.[key])}
+                          onChange={(event) => toggleInterface(key, event.target.checked)}
+                        />
+                        {t(labelKey)}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <FormField label={t("providers.models")} hint={t("providers.modelsHint")} className="sm:col-span-2">
+                  <textarea
+                    className="min-h-20 w-full resize-y rounded-md border border-border bg-secondary p-3 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring"
+                    value={form.models}
+                    onChange={(event) => updateForm("models", event.target.value)}
+                    spellCheck={false}
+                  />
+                </FormField>
+                <div className="flex items-center gap-2 sm:col-span-2">
+                  <CommonSwitch checked={Boolean(form.enabled)} onChange={(enabled) => updateForm("enabled", enabled)} label={t("providers.enabled")} />
+                  <span className="text-sm text-muted-foreground">{t("providers.enabled")}</span>
                 </div>
-              ) : null}
-              {selectedCatalogItem?.plans?.length ? (
-                <label className="provider-form-wide">{t("providers.plan")}
-                  <Select
-                    value={form.plan || "__default"}
-                    onValueChange={(value) => applyCatalogPreset(selectedCatalogItem, value === "__default" ? "" : value)}
-                  >
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__default">{t("providers.planDefault")}</SelectItem>
-                      {selectedCatalogItem.plans.map((plan) => (
-                        <SelectItem key={plan.id} value={plan.id}>{planDisplayName(plan, language)}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </label>
-              ) : null}
-              <label className="provider-form-wide">{t("providers.models")}
-                <textarea value={form.models} onChange={(event) => updateForm("models", event.target.value)} placeholder={t("providers.modelsHint")} spellCheck={false} />
-              </label>
-              <label className="provider-form-check provider-form-wide">{t("providers.enabled")}<Switch checked={Boolean(form.enabled)} onChange={(enabled) => updateForm("enabled", enabled)} label={t("providers.enabled")} /></label>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" size="sm" type="button" onClick={() => detectProvider.mutate()} disabled={detectProvider.isPending || !form.base_url.trim()}>
+                <Radar size={13} aria-hidden="true" />
+                {detectProvider.isPending ? t("providers.detecting") : t("providers.detect")}
+              </Button>
+              <Button variant="ghost" size="sm" type="button" onClick={() => setAdvancedOpen((open) => !open)}>
+                {advancedOpen ? t("providers.hideAdvanced") : t("providers.advanced")}
+              </Button>
             </div>
-          ) : (
-            <div className="provider-form provider-form-modal">
-              <label>{t("providers.name")}<Input required value={form.name} onChange={(event) => updateForm("name", event.target.value)} placeholder="My provider" /></label>
-              <label>{t("providers.baseURL")}<Input required value={form.base_url} onChange={(event) => updateForm("base_url", event.target.value)} placeholder="https://api.example.com/v1" spellCheck={false} /></label>
-              <label>{t("providers.apiKey")}<Input type="password" value={form.api_key} onChange={(event) => updateForm("api_key", event.target.value)} placeholder={t("providers.optional")} /></label>
-              <fieldset className="provider-interface-fieldset provider-form-wide">
-                <legend>{t("providers.supportedInterfaces")}</legend>
-                <div className="provider-interface-grid">
-                  {INTERFACE_OPTIONS.map(([key, labelKey]) => (
-                    <label className="checkbox-row" key={key}>
-                      <input type="checkbox" checked={Boolean(form.interfaces?.[key])} onChange={(event) => toggleInterface(key, event.target.checked)} />
-                      {t(labelKey)}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              <label className="provider-form-wide">{t("providers.models")}
-                <textarea value={form.models} onChange={(event) => updateForm("models", event.target.value)} placeholder={t("providers.modelsHint")} spellCheck={false} />
-              </label>
-              <label className="provider-form-check provider-form-wide">{t("providers.enabled")}<Switch checked={Boolean(form.enabled)} onChange={(enabled) => updateForm("enabled", enabled)} label={t("providers.enabled")} /></label>
-            </div>
-          )}
-          <div className="provider-form-actions">
-            <Button variant="ghost" type="button" onClick={() => detectProvider.mutate()} disabled={detectProvider.isPending || !form.base_url.trim()}>{detectProvider.isPending ? t("providers.detecting") : t("providers.detect")}</Button>
-            <Button variant="ghost" type="button" onClick={() => setAdvancedOpen((open) => !open)}>{advancedOpen ? t("providers.hideAdvanced") : t("providers.advanced")}</Button>
-          </div>
-          {probeReport ? <ProviderProbeSuggestionPanel report={probeReport} onApply={applyProbeSuggestions} /> : null}
-          {advancedOpen ? (
-            <div className="provider-form provider-form-modal">
-              {mode === "official" ? <label className="provider-form-wide">{t("providers.baseURL")}<Input value={form.base_url} onChange={(event) => updateForm("base_url", event.target.value)} placeholder={t("providers.baseURLHint")} spellCheck={false} /></label> : null}
-              <ProviderAdvancedFields form={form} presetState={customRoutingState} onChange={updateForm} includeHeaders={false} showProtocolSelectors={mode === "official"} />
-            </div>
-          ) : null}
-          <DialogFooter>
-            <Button variant="ghost" type="button" onClick={onClose}>{t("providers.cancel")}</Button>
-            <Button variant="primary" type="submit" disabled={createProvider.isPending || !canCreate}>{createProvider.isPending ? t("providers.creating") : t("providers.create")}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-    <PluginDetailDrawer
-      facts={pluginDrawerFacts(pluginDetail, { fromCatalog: true })}
-      open={Boolean(pluginDetail)}
-      onClose={() => setPluginDetail(null)}
-    />
+            {probeReport ? <ProviderProbeSuggestionPanel report={probeReport} onApply={applyProbeSuggestions} /> : null}
+            {advancedOpen ? (
+              <div className="grid gap-3 rounded-md border border-border-subtle p-3 sm:grid-cols-2">
+                {mode === "official" ? (
+                  <FormField label={t("providers.baseURL")} hint={t("providers.baseURLHint")} className="sm:col-span-2">
+                    <Input value={form.base_url} onChange={(event) => updateForm("base_url", event.target.value)} placeholder="https://api.example.com/v1" spellCheck={false} />
+                  </FormField>
+                ) : null}
+                <ProviderAdvancedFields form={form} presetState={customRoutingState} onChange={updateForm} includeHeaders={false} showProtocolSelectors={mode === "official"} />
+              </div>
+            ) : null}
+
+            <DialogFooter>
+              <Button variant="ghost" type="button" onClick={onClose}>{t("providers.cancel")}</Button>
+              <Button variant="primary" type="submit" disabled={createProvider.isPending || !canCreate}>
+                {createProvider.isPending ? t("providers.creating") : t("providers.create")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <PluginDetailDrawer
+        facts={pluginDrawerFacts(pluginDetail, { fromCatalog: true })}
+        open={Boolean(pluginDetail)}
+        onClose={() => setPluginDetail(null)}
+      />
     </>
   );
+}
+
+const FAMILY_INTERFACES = {
+  openai_compatible: { chat_completions: true, responses: false, messages: false, gemini: false },
+  anthropic_messages: { chat_completions: false, responses: false, messages: true, gemini: false },
+  google_genai: { chat_completions: false, responses: false, messages: false, gemini: true },
+  vertex_native: { chat_completions: false, responses: false, messages: false, gemini: true },
+};
+
+const FAMILY_ROUTING = {
+  openai_compatible: "openai_default",
+  anthropic_messages: "anthropic_default",
+  google_genai: "google_ai_studio",
+  vertex_native: "vertex_express",
+};
+
+export const INTERFACE_OPTIONS = [
+  ["chat_completions", "providers.interfaceChat"],
+  ["responses", "providers.interfaceResponses"],
+  ["messages", "providers.interfaceMessages"],
+  ["gemini", "providers.interfaceGemini"],
+];
+
+function protocolLabels(protocols, t) {
+  const labels = {
+    chat_completions: t("providers.interfaceChat"),
+    responses: t("providers.interfaceResponses"),
+    messages: t("providers.interfaceMessages"),
+    gemini: t("providers.interfaceGemini"),
+  };
+  return (protocols || []).map((protocol) => labels[protocol] || protocol);
+}
+
+function familyInterfaces(family) {
+  return { ...(FAMILY_INTERFACES[family] || FAMILY_INTERFACES.openai_compatible) };
+}
+
+function primaryAPIType(interfaces) {
+  if (interfaces?.chat_completions) return "chat_completions";
+  if (interfaces?.responses) return "responses";
+  if (interfaces?.messages) return "messages";
+  if (interfaces?.gemini) return "gemini_generate_content";
+  return "";
+}
+
+// The custom-channel protocol vocabulary is the four wire protocols the
+// operator checks. The stored protocol_family/routing_profile are an internal
+// projection of that selection, not a separate user-facing choice: Chat
+// Completions and Responses are the OpenAI-compatible surface, Messages is
+// anthropic_messages, and generateContent is google_genai. Cross-family
+// leftovers (a chat-capable channel that also serves Messages) keep working
+// through the capability declaration instead of a family.
+export function familyForInterfaces(interfaces, fallback = "openai_compatible") {
+  if (!interfaces) return fallback;
+  if (interfaces.chat_completions || interfaces.responses) return "openai_compatible";
+  if (interfaces.messages) return "anthropic_messages";
+  if (interfaces.gemini) return "google_genai";
+  return fallback;
+}
+
+// deriveCustomChannelRouting projects a checkbox selection onto the stored
+// api_type/protocol_family/routing_profile. The routing profile is only
+// re-derived when the family changes, so an explicitly chosen profile (e.g.
+// azure) survives edits that keep the family.
+export function deriveCustomChannelRouting(interfaces, current = {}) {
+  const currentFamily = current.protocol_family || "openai_compatible";
+  const protocolFamily = familyForInterfaces(interfaces, currentFamily);
+  return {
+    api_type: primaryAPIType(interfaces) || current.api_type || "chat_completions",
+    protocol_family: protocolFamily,
+    routing_profile:
+      protocolFamily !== currentFamily
+        ? FAMILY_ROUTING[protocolFamily] || current.routing_profile || ""
+        : current.routing_profile || FAMILY_ROUTING[protocolFamily] || "",
+  };
+}
+
+export function interfacesFromCapabilities(capabilities) {
+  const out = { chat_completions: false, responses: false, messages: false, gemini: false };
+  if (!capabilities || typeof capabilities !== "object") return out;
+  out.chat_completions = capabilities.chat_completions === true;
+  out.responses = capabilities.responses === true;
+  out.messages = capabilities.messages === true;
+  out.gemini = capabilities.gemini_generate_content === true;
+  return out;
+}
+
+function interfacesFromProtocols(protocols) {
+  const out = { chat_completions: false, responses: false, messages: false, gemini: false };
+  for (const protocol of protocols || []) {
+    if (protocol in out) out[protocol] = true;
+  }
+  return out;
+}
+
+export function capabilitiesFromInterfaces(interfaces = {}) {
+  return {
+    chat_completions: Boolean(interfaces.chat_completions),
+    responses: Boolean(interfaces.responses),
+    messages: Boolean(interfaces.messages),
+    gemini_generate_content: Boolean(interfaces.gemini),
+  };
+}
+
+function splitModelList(value) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of String(value || "").split(/[\n,]/)) {
+    const model = raw.trim();
+    if (!model || seen.has(model.toLowerCase())) continue;
+    seen.add(model.toLowerCase());
+    out.push(model);
+  }
+  return out;
 }
 
 function createChannelPayload(form, mode, selectedCatalogID) {
@@ -642,208 +927,19 @@ function createChannelPayload(form, mode, selectedCatalogID) {
   };
 }
 
-function ProviderCard({ item, windowValue, onRefresh }) {
-  const { t, language } = useI18n();
-  const summary = item.summary || {};
-  const [probeOpen, setProbeOpen] = useState(false);
-  // Called with the next value only. Bubble suppression lives in the Switch,
-  // which is the only place that knows it is nested in a clickable card.
-  const setEnabled = useWriteMutation({
-    mutationFn: (enabled) => patchJSON(apiPaths.provider(item.id), { enabled }),
-    error: "common.actionFailed",
-    onSuccess: () => onRefresh?.(),
-  });
+const PROVIDER_SOURCE_KEYS = {
+  // Legacy compatibility: the bootstrap import was removed, but old databases
+  // still carry channels with source="bootstrap". An unknown source is shown as
+  // the value the backend sent; it is data, not copy.
+  bootstrap: "channels.source.bootstrap",
+  manual: "channels.source.webManaged",
+  "": "channels.source.webManaged",
+  undefined: "channels.source.webManaged",
+};
 
-  const removeProvider = useWriteMutation({
-    mutationFn: () => deleteJSON(apiPaths.provider(item.id)),
-    error: "common.actionFailed",
-    onSuccess: () => onRefresh?.(),
-  });
-
-  const deleteProvider = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (window.confirm(t("providers.deleteConfirm", { name: item.name || item.id }))) {
-      removeProvider.mutate();
-    }
-  };
-
-  const saving = setEnabled.isPending || removeProvider.isPending;
-  // The card's left edge is the health signal: green when the channel is
-  // enabled and its last probe succeeded, amber when it is enabled but the
-  // probe failed or never ran, and a neutral hairline when it is switched off.
-  // Colour is backed by the badge text, never the only carrier.
-  const healthTone = !item.enabled ? "default" : item.last_probe_status === "success" ? "success" : "warning";
-  const healthLabel = !item.enabled
-    ? t("providers.statusDisabled")
-    : item.last_probe_status
-      ? item.last_probe_status
-      : t("providers.neverProbed");
-  return (
-    <Link
-      className="upstream-card relative flex flex-col gap-3 overflow-hidden pl-4"
-      to={buildProviderLink(item.id, windowValue)}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "absolute inset-y-0 left-0 w-[2px]",
-          healthTone === "success" && "bg-success",
-          healthTone === "warning" && "bg-warning",
-          healthTone === "default" && "bg-border-subtle",
-        )}
-      />
-      <div className="upstream-card-head flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="eyebrow">{item.provider_preset || "custom"}</p>
-          <h2 className="truncate text-base font-semibold text-foreground">{item.name || item.id}</h2>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Switch checked={Boolean(item.enabled)} onChange={(enabled) => setEnabled.mutate(enabled)} disabled={saving} label={`${item.name || item.id} enabled`} />
-          <Button variant="default" size="icon" type="button" onClick={deleteProvider} disabled={saving} title={t("providers.deleteTitle")} aria-label={t("providers.deleteConfirm", { name: item.name || item.id })}>
-            <DeleteIcon />
-          </Button>
-          <Button 
-            variant="ghost" className="provider-card-probe-button"
-            type="button"
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setProbeOpen(true);
-            }}
-          >
-            {t("providers.probe")}
-          </Button>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Badge tone={healthTone} dot>{healthLabel}</Badge>
-        {item.plan_name ? <Badge tone="accent">{language === "en" ? item.plan_name : (item.plan_name_zh || item.plan_name)}</Badge> : null}
-        {item.provider_preset && item.plugin_enabled === false ? <Badge tone="danger">{t("providers.pluginDisabled")}</Badge> : null}
-        {item.source ? <Badge tone={item.source === "bootstrap" ? "warning" : "success"}>{providerSourceLabel(item.source)}</Badge> : null}
-        {item.secret_storage_mode ? (
-          <Badge tone={item.secret_storage_mode === "plaintext-local" ? "warning" : "success"}>{item.secret_storage_mode}</Badge>
-        ) : null}
-      </div>
-      <div className="upstream-meta-grid">
-        <Metric label={t("overview.models")} value={`${formatCount(item.enabled_model_count)} / ${formatCount(item.model_count)}`} />
-        <Metric label={t("overview.requests")} value={formatCount(summary.request_count)} />
-        <Metric label={t("overview.tokens")} value={formatCount(summary.total_tokens)} detail={usageCoverageDetail(summary.missing_usage_request, t)} />
-        <Metric label={t("overview.rpm")} value={formatCount(summary.current_rpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0) })} />
-        <Metric label={t("overview.tpm")} value={formatCount(summary.current_tpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })} />
-      </div>
-      <p className="trace-subline">{!item.enabled ? t("providers.routingDisabled") : !item.enabled_model_count ? t("providers.chooseModels") : t("providers.routingEnabled")}</p>
-      <div className="upstream-card-footer">
-        <span className="mono">{item.base_url}</span>
-        <span>{formatDateTime(item.last_probe_at || item.updated_at)}</span>
-      </div>
-      {probeOpen ? <ProviderProbeDialog provider={item} onClose={() => setProbeOpen(false)} onApplied={onRefresh} /> : null}
-    </Link>
-  );
-}
-
-function ProviderProbeDialog({ provider, onClose, onApplied }) {
-  const { t } = useI18n();
-  const [report, setReport] = useState(null);
-  const [applyResult, setApplyResult] = useState(null);
-  const providerMap = useMemo(() => new Map([[provider.id, provider]]), [provider]);
-  const summary = useMemo(() => summarizeProbeBatchReport(report, providerMap), [report, providerMap]);
-  const row = summary.rows[0] || null;
-
-  const previewReport = useWriteMutation({
-    mutationFn: () => postJSON(apiPaths.providerProbeReport, providerProbeBatchApplyPayload(provider.id)),
-    error: "providers.probeFailed",
-    onSuccess: (nextReport) => {
-      setApplyResult(null);
-      setReport(nextReport);
-    },
-  });
-
-  const applyDetected = useWriteMutation({
-    mutationFn: () => postJSON(apiPaths.providerProbeApply, providerProbeBatchApplyPayload(provider.id)),
-    error: "providers.probeFailed",
-    onSuccess: (result) => {
-      setApplyResult(result);
-      onApplied?.();
-    },
-  });
-
-  const busy = previewReport.isPending ? "preview" : applyDetected.isPending ? "apply" : "";
-
-  React.useEffect(() => {
-    previewReport();
-  }, []);
-
-  return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="provider-probe-modal" aria-labelledby="provider-probe-title">
-        <DialogHeader>
-          <div>
-            <p className="eyebrow">{provider.provider_preset || "channel"}</p>
-            <DialogTitle id="provider-probe-title">{t("providers.probeTitle")}</DialogTitle>
-          </div>
-          <DialogClose asChild>
-            <Button variant="default" size="icon" type="button" aria-label={t("common.close")}>x</Button>
-          </DialogClose>
-        </DialogHeader>
-        <div className="provider-probe-dialog-summary">
-          <Metric label={t("providers.providerFallback")} value={provider.name || provider.id} />
-          <Metric label={t("providers.detected")} value={formatCount(summary.detected)} />
-          <Metric label={t("providers.applyable")} value={formatCount(summary.applyable.length)} />
-        </div>
-        {busy === "preview" && !report ? <EmptyState title={t("providers.runningProbe")} detail={t("providers.runningProbeDetail")} compact /> : null}
-        {row ? <ProviderProbeBatchRow row={row} /> : null}
-        {report && !row ? <EmptyState title={t("providers.noProbe")} detail={t("providers.noProbeDetail")} compact /> : null}
-        {applyResult ? <p className="trace-subline">{t("providers.applyAccepted", { result: formatProviderProbeApplyResult(applyResult, t) })}</p> : null}
-        <DialogFooter>
-          <Button variant="ghost" type="button" onClick={() => previewReport.mutate()} disabled={busy === "preview"}>{busy === "preview" ? t("providers.probing") : t("providers.runAgain")}</Button>
-          <Button variant="primary" type="button" onClick={() => applyDetected.mutate()} disabled={busy === "apply" || !summary.applyable.length}>{busy === "apply" ? t("providers.applying") : t("providers.applySuggestions")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function providerSourceLabel(source) {
-  switch (source) {
-    // Legacy compatibility: the bootstrap import was removed, but old
-    // databases still carry channels with source="bootstrap".
-    case "bootstrap":
-      return "bootstrap";
-    case "manual":
-    case "":
-    case undefined:
-      return "web-managed";
-    default:
-      return source;
-  }
-}
-
-function buildProviderTrendItems(items) {
-  const times = [];
-  const byTime = new Map();
-  for (const provider of items) {
-    for (const trend of provider.trends || []) {
-      const key = trend.time;
-      if (!byTime.has(key)) {
-        times.push(key);
-        byTime.set(key, { time: key, series: {} });
-      }
-      byTime.get(key).series[provider.id] = trend;
-    }
-  }
-  times.sort();
-  return times.map((time) => byTime.get(time));
-}
-
-function Metric({ label, value, detail = "" }) {
-  return (
-    <span className="detail-meta-pill">
-      <span className="detail-meta-label">{label}</span>
-      <strong>{value}</strong>
-      {detail ? <small>{detail}</small> : null}
-    </span>
-  );
+function providerSourceLabel(t, source) {
+  const key = PROVIDER_SOURCE_KEYS[source];
+  return key ? t(key) : source;
 }
 
 const ENDPOINT_PROTOCOLS = ["chat_completions", "responses", "messages", "gemini"];
@@ -854,56 +950,85 @@ export function ProviderAdvancedFields({ form, presetState, onChange, includeHea
     <>
       {showProtocolSelectors ? (
         <>
-          <label>{t("providers.apiType")}
+          <FormField label={t("providers.apiType")}>
             <Select value={form.api_type || "chat_completions"} onValueChange={(next) => onChange("api_type", next)}>
-              <SelectTrigger aria-label={t("providers.apiType")} className="w-full"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label={t("providers.apiType")}><SelectValue /></SelectTrigger>
               <SelectContent>
                 {API_TYPE_OPTIONS.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
               </SelectContent>
             </Select>
-          </label>
-          <label>{t("providers.protocol")}
+          </FormField>
+          <FormField label={t("providers.protocol")}>
             <Select value={form.protocol_family || ""} onValueChange={(next) => onChange("protocol_family", next)}>
-              <SelectTrigger aria-label={t("providers.protocol")} className="w-full"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label={t("providers.protocol")}><SelectValue /></SelectTrigger>
               <SelectContent>
                 {presetState.protocolOptions.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
               </SelectContent>
             </Select>
-          </label>
+          </FormField>
         </>
       ) : null}
-      <label>{t("providers.routingProfile")}
+      <FormField label={t("providers.routingProfile")}>
         <Select value={form.routing_profile || ""} onValueChange={(next) => onChange("routing_profile", next)}>
-          <SelectTrigger aria-label={t("providers.routingProfile")} className="w-full"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label={t("providers.routingProfile")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {presetState.routingOptions.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
           </SelectContent>
         </Select>
-      </label>
-      {presetState.needsAPIVersion ? <label>{t("providers.apiVersion")}<Input value={form.api_version || ""} onChange={(event) => onChange("api_version", event.target.value)} placeholder={presetState.apiVersionPlaceholder} /></label> : null}
-      {presetState.needsDeployment ? <label>{t("providers.deployment")}<Input value={form.deployment || ""} onChange={(event) => onChange("deployment", event.target.value)} placeholder="gpt-4o-mini" /></label> : null}
-      {presetState.needsProject ? <label>{t("providers.project")}<Input value={form.project || ""} onChange={(event) => onChange("project", event.target.value)} placeholder="my-gcp-project" /></label> : null}
-      {presetState.needsLocation ? <label>{t("providers.location")}<Input value={form.location || ""} onChange={(event) => onChange("location", event.target.value)} placeholder="us-central1" /></label> : null}
-      {presetState.needsModelResource ? <label className="provider-form-wide">{t("providers.modelResource")}<Input value={form.model_resource || ""} onChange={(event) => onChange("model_resource", event.target.value)} placeholder="publishers/google/models/gemini-2.5-flash" /></label> : null}
-      <p className="trace-subline provider-form-wide">{t("providers.endpointsHint")}</p>
+      </FormField>
+      {presetState.needsAPIVersion ? <FormField label={t("providers.apiVersion")}><Input value={form.api_version || ""} onChange={(event) => onChange("api_version", event.target.value)} placeholder={presetState.apiVersionPlaceholder} /></FormField> : null}
+      {presetState.needsDeployment ? <FormField label={t("providers.deployment")}><Input value={form.deployment || ""} onChange={(event) => onChange("deployment", event.target.value)} placeholder="gpt-4o-mini" /></FormField> : null}
+      {presetState.needsProject ? <FormField label={t("providers.project")}><Input value={form.project || ""} onChange={(event) => onChange("project", event.target.value)} placeholder="my-gcp-project" /></FormField> : null}
+      {presetState.needsLocation ? <FormField label={t("providers.location")}><Input value={form.location || ""} onChange={(event) => onChange("location", event.target.value)} placeholder="us-central1" /></FormField> : null}
+      {presetState.needsModelResource ? <FormField label={t("providers.modelResource")} className="sm:col-span-2"><Input value={form.model_resource || ""} onChange={(event) => onChange("model_resource", event.target.value)} placeholder="publishers/google/models/gemini-2.5-flash" /></FormField> : null}
+      <p className="text-xs text-faint sm:col-span-2">{t("providers.endpointsHint")}</p>
       {ENDPOINT_PROTOCOLS.map((protocol) => (
-        <label key={protocol}>{t(`providers.endpoint.${protocol}`)}
-          <Input value={form.endpoints?.[protocol] || ""} onChange={(event) => onChange("endpoints", { ...(form.endpoints || {}), [protocol]: event.target.value })} placeholder="https://..." spellCheck={false} />
-        </label>
+        <FormField key={protocol} label={t(`providers.endpoint.${protocol}`)}>
+          <Input
+            value={form.endpoints?.[protocol] || ""}
+            onChange={(event) => onChange("endpoints", { ...(form.endpoints || {}), [protocol]: event.target.value })}
+            placeholder="https://..."
+            spellCheck={false}
+          />
+        </FormField>
       ))}
-      <label>{t("providers.priority")}<Input type="number" value={form.priority} onChange={(event) => onChange("priority", event.target.value)} /></label>
-      <label>{t("providers.weight")}<Input type="number" step="0.1" value={form.weight} onChange={(event) => onChange("weight", event.target.value)} /></label>
-      <label>{t("providers.capacity")}<Input type="number" step="0.1" value={form.capacity_hint} onChange={(event) => onChange("capacity_hint", event.target.value)} /></label>
-      <label className="provider-form-check provider-form-wide">{t("providers.networkProxy")}<Switch checked={Boolean(form.proxy_enabled)} onChange={(enabled) => onChange("proxy_enabled", enabled)} label={t("providers.networkProxy")} /></label>
-      <p className="trace-subline provider-form-wide">{t("providers.networkProxyHint")}</p>
+      <FormField label={t("providers.priority")}>
+        <Input type="number" value={form.priority} onChange={(event) => onChange("priority", event.target.value)} />
+      </FormField>
+      <FormField label={t("providers.weight")}>
+        <Input type="number" step="0.1" value={form.weight} onChange={(event) => onChange("weight", event.target.value)} />
+      </FormField>
+      <FormField label={t("providers.capacity")}>
+        <Input type="number" step="0.1" value={form.capacity_hint} onChange={(event) => onChange("capacity_hint", event.target.value)} />
+      </FormField>
+      <div className="flex items-center gap-2 sm:col-span-2">
+        <CommonSwitch checked={Boolean(form.proxy_enabled)} onChange={(enabled) => onChange("proxy_enabled", enabled)} label={t("providers.networkProxy")} />
+        <span className="text-sm text-muted-foreground">{t("providers.networkProxy")}</span>
+      </div>
+      <p className="text-xs text-faint sm:col-span-2">{t("providers.networkProxyHint")}</p>
       {form.proxy_enabled ? (
         <>
-          <label>{t("providers.proxyHTTP")}<Input value={form.proxy_http || ""} onChange={(event) => onChange("proxy_http", event.target.value)} placeholder="http://127.0.0.1:7890" spellCheck={false} /></label>
-          <label>{t("providers.proxyHTTPS")}<Input value={form.proxy_https || ""} onChange={(event) => onChange("proxy_https", event.target.value)} placeholder={form.proxy_http || "http://127.0.0.1:7890"} spellCheck={false} /></label>
-          <label className="provider-form-wide">{t("providers.proxyNoProxy")}<Input value={form.proxy_no_proxy || ""} onChange={(event) => onChange("proxy_no_proxy", event.target.value)} placeholder="localhost, .internal.example.com, 10.0.0.0/8" spellCheck={false} /></label>
+          <FormField label={t("providers.proxyHTTP")}>
+            <Input value={form.proxy_http || ""} onChange={(event) => onChange("proxy_http", event.target.value)} placeholder="http://127.0.0.1:7890" spellCheck={false} />
+          </FormField>
+          <FormField label={t("providers.proxyHTTPS")}>
+            <Input value={form.proxy_https || ""} onChange={(event) => onChange("proxy_https", event.target.value)} placeholder={form.proxy_http || "http://127.0.0.1:7890"} spellCheck={false} />
+          </FormField>
+          <FormField label={t("providers.proxyNoProxy")} className="sm:col-span-2">
+            <Input value={form.proxy_no_proxy || ""} onChange={(event) => onChange("proxy_no_proxy", event.target.value)} placeholder="localhost, .internal.example.com, 10.0.0.0/8" spellCheck={false} />
+          </FormField>
         </>
       ) : null}
-      {includeHeaders ? <label className="provider-form-wide">{t("providers.headers")}<textarea value={form.headers_text} onChange={(event) => onChange("headers_text", event.target.value)} spellCheck={false} /></label> : null}
+      {includeHeaders ? (
+        <FormField label={t("providers.headers")} className="sm:col-span-2">
+          <textarea
+            className="min-h-20 w-full resize-y rounded-md border border-border bg-secondary p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            value={form.headers_text}
+            onChange={(event) => onChange("headers_text", event.target.value)}
+            spellCheck={false}
+          />
+        </FormField>
+      ) : null}
     </>
   );
 }
@@ -913,25 +1038,27 @@ function ProviderProbeSuggestionPanel({ report, onApply }) {
   const capabilities = Array.isArray(report.capabilities) ? report.capabilities : [];
   const warnings = Array.isArray(report.warnings) ? report.warnings : [];
   return (
-    <div className="provider-probe-card">
-      <div className="provider-probe-card-head">
+    <div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-secondary px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="eyebrow">{t("providers.detection")}</p>
-          <h3>{t("providers.probeSuggestions")}</h3>
+          <p className="m-0 text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("providers.detection")}</p>
+          <h3 className="text-sm font-semibold text-foreground">{t("providers.probeSuggestions")}</h3>
         </div>
-        <div className="trace-tag-group">
-          <InlineTag tone={report.status === "detected" ? "green" : report.status === "error" ? "danger" : "gold"}>{report.status || "unknown"}</InlineTag>
-          {report.confidence ? <InlineTag tone="accent">{Math.round(Number(report.confidence) * 100)}%</InlineTag> : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone={report.status === "detected" ? "success" : report.status === "error" ? "danger" : "warning"}>{report.status || "unknown"}</Badge>
+          {report.confidence ? <Badge tone="accent">{Math.round(Number(report.confidence) * 100)}%</Badge> : null}
         </div>
       </div>
-      <div className="detail-meta-strip">
-        <Metric label={t("providers.apiType")} value={report.suggested_api_type || "-"} />
-        <Metric label={t("providers.protocol")} value={report.suggested_protocol_family || "-"} />
-        <Metric label={t("providers.capabilities")} value={capabilities.length ? capabilities.join(", ") : "-"} />
-      </div>
-      {warnings.length ? <p className="trace-subline">{warnings.join(" · ")}</p> : null}
-      <div className="provider-form-actions">
-        <Button variant="primary" type="button" onClick={onApply} disabled={report.status !== "detected"}>{t("providers.applySuggestions")}</Button>
+      <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+        <div className="flex flex-col gap-0.5"><dt className="text-label tracking-[0.06em] text-faint uppercase">{t("providers.apiType")}</dt><dd className="font-mono text-foreground">{report.suggested_api_type || "-"}</dd></div>
+        <div className="flex flex-col gap-0.5"><dt className="text-label tracking-[0.06em] text-faint uppercase">{t("providers.protocol")}</dt><dd className="font-mono text-foreground">{report.suggested_protocol_family || "-"}</dd></div>
+        <div className="flex flex-col gap-0.5"><dt className="text-label tracking-[0.06em] text-faint uppercase">{t("providers.capabilities")}</dt><dd className="text-foreground">{capabilities.length ? capabilities.join(", ") : "-"}</dd></div>
+      </dl>
+      {warnings.length ? <p className="text-xs text-warning">{warnings.join(" · ")}</p> : null}
+      <div>
+        <Button variant="primary" size="sm" type="button" onClick={onApply} disabled={report.status !== "detected"}>
+          {t("providers.applySuggestions")}
+        </Button>
       </div>
     </div>
   );
@@ -944,30 +1071,6 @@ const API_TYPE_OPTIONS = [
   { value: "messages", label: "Anthropic messages" },
   { value: "gemini_generate_content", label: "Gemini generateContent" },
 ];
-
-const SETUP_VALIDATION_FIELDS = new Set([
-  "name",
-  "base_url",
-  "provider_preset",
-  "api_type",
-  "protocol_family",
-  "routing_profile",
-  "api_version",
-  "deployment",
-  "project",
-  "location",
-  "model_resource",
-  "api_key",
-  "enabled",
-  "priority",
-  "weight",
-  "capacity_hint",
-  "proxy_enabled",
-  "proxy_http",
-  "proxy_https",
-  "proxy_no_proxy",
-  "endpoints",
-]);
 
 export function buildPresetState(presetData, providerPreset, routingProfile) {
   const presets = Array.isArray(presetData?.presets) ? presetData.presets : [];
@@ -1083,118 +1186,4 @@ function providerProbePreviewPayload(form) {
     protocol_family: form.protocol_family,
     proxy: channelProxyPayload(form),
   };
-}
-
-function providerProbeSuggestionPayload(_form = {}, report = {}) {
-  // Only the channel-level API surface is a suggestion now: interface support is
-  // detected per model and written to the model rows, not to the channel.
-  const payload = {};
-  if (report.suggested_api_type) {
-    payload.api_type = report.suggested_api_type;
-  }
-  if (report.suggested_protocol_family) {
-    payload.protocol_family = report.suggested_protocol_family;
-  }
-  return payload;
-}
-
-function providerProbeBatchApplyPayload(channelID = "") {
-  return channelID ? { channel_id: channelID } : {};
-}
-
-function summarizeProbeBatchReport(report, providerMap) {
-  const rows = (Array.isArray(report?.reports) ? report.reports : []).map((item) => buildProbeBatchRow(item, providerMap));
-  return rows.reduce(
-    (state, row) => {
-      if (row.status === "detected") {
-        state.detected += 1;
-      } else if (row.status === "error") {
-        state.errors += 1;
-      } else {
-        state.unknown += 1;
-      }
-      if (row.status === "detected" && row.fillableCount > 0) {
-        state.applyable.push(row);
-      }
-      state.rows.push(row);
-      return state;
-    },
-    { rows: [], detected: 0, unknown: 0, errors: 0, applyable: [] },
-  );
-}
-
-function buildProbeBatchRow(report, providerMap) {
-  const providerID = report.provider_id || "";
-  const provider = providerMap.get(providerID) || {};
-  const capabilities = Array.isArray(report.capabilities) ? report.capabilities : [];
-  const currentCapabilities = normalizeCapabilities(provider.capabilities || {});
-  const fillableCapabilities = capabilities.filter((capability) => BATCH_APPLY_CAPABILITIES.has(capability) && currentCapabilities[capability] === undefined);
-  const currentAPIType = provider.api_type || report.specified_api_type || "";
-  const currentProtocolFamily = provider.protocol_family || report.specified_protocol_family || "";
-  const suggestedAPIType = report.suggested_api_type || "";
-  const suggestedProtocolFamily = report.suggested_protocol_family || "";
-  const apiTypeFillable = Boolean(suggestedAPIType && !currentAPIType);
-  const protocolFillable = Boolean(suggestedProtocolFamily && !currentProtocolFamily);
-  const fillableCount = Number(apiTypeFillable) + Number(protocolFillable) + fillableCapabilities.length;
-  return {
-    providerID,
-    providerName: provider.name || "",
-    baseURL: report.base_url || provider.base_url || "",
-    status: report.status || "unknown",
-    warnings: Array.isArray(report.warnings) ? report.warnings : [],
-    capabilities,
-    fillableCapabilities,
-    fillableCount,
-    currentAPIType,
-    currentProtocolFamily,
-    suggestedAPIType,
-    suggestedProtocolFamily,
-    apiTypeFillable,
-    protocolFillable,
-  };
-}
-
-const BATCH_APPLY_CAPABILITIES = new Set(["responses", "chat_completions", "tool_calling", "models", "embeddings", "tokenize"]);
-
-function formatProviderProbeApplyResult(result = {}, t = (key) => key) {
-  const applied = Array.isArray(result.applied) ? result.applied : [];
-  if (applied.length) {
-    const updated = applied.filter((item) => item.applied).length;
-    return t("providers.appliedSkipped", { applied: formatCount(updated), skipped: formatCount(applied.length - updated) });
-  }
-  if (result.status) {
-    return result.status;
-  }
-  return t("providers.backendReceived");
-}
-
-function normalizeCapabilities(value) {
-  const capabilities = {};
-  for (const key of ["responses", "chat_completions", "tool_calling", "models", "embeddings", "tokenize"]) {
-    if (typeof value?.[key] === "boolean") {
-      capabilities[key] = value[key];
-    }
-  }
-  return capabilities;
-}
-
-function summarizeProviders(items) {
-  return items.reduce(
-    (state, item) => {
-      const summary = item.summary || {};
-      if (item.enabled) {
-        state.enabled += 1;
-      }
-      state.requests += Number(summary.request_count || 0);
-      state.missing += Number(summary.missing_usage_request || 0);
-      state.tokens += Number(summary.total_tokens || 0);
-      return state;
-    },
-    { enabled: 0, requests: 0, tokens: 0, missing: 0 },
-  );
-}
-
-function usageCoverageDetail(missing, t = (key, values) => `${values?.count || 0} missing usage`) {
-  const count = Number(missing || 0);
-  return count > 0 ? t("providers.missingUsage", { count: formatCount(count) }) : "";
 }

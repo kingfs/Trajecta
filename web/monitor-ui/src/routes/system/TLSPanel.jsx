@@ -1,50 +1,38 @@
 import React, { useState } from "react";
-import { Card } from "../../components/ui/card";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { FormField } from "../../components/ui/form-field";
+import { SheetSection, SheetSectionTitle } from "../../components/ui/sheet";
 import { EmptyState } from "../../components/common/EmptyState";
-import { InlineTag } from "../../components/common/Badges";
 import { apiPaths, putJSON } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
-import { useJSON } from "../../hooks/useJSON";
 import { useWriteMutation } from "../../lib/mutations";
 import { SystemFact } from "./format";
 
 /*
- * The certificate the Monitor is served with.
+ * TLS 证书 detail: the certificate the Monitor is served with.
  *
  * Caddy terminates TLS in front of the Monitor and reads active.crt/active.key
- * from a directory both containers share. This page is how those bytes change
+ * from a directory both containers share. This sheet is how those bytes change
  * without a restart: the pair is validated, stored in the application database
  * (the private key sealed with the local secret), written to the shared
- * directory, and Caddy is asked to reload through its admin API. The overview at
- * the top always describes the certificate actually in effect - the imported
- * one, or the self-signed default baked into the Caddy image.
+ * directory, and Caddy is asked to reload through its admin API. The facts at the
+ * top always describe the certificate actually in effect.
  */
 
 function formatTime(value) {
   if (!value) {
-    return "-";
+    return "—";
   }
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? String(value) : date.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
 }
 
-function CertificateFacts({ info, t }) {
-  const sans = [...(info?.dns_names || []), ...(info?.ip_addresses || [])];
-  return (
-    <div className="system-kv">
-      <SystemFact label={t("tls.subject")} value={info?.subject} />
-      <SystemFact label={t("tls.issuer")} value={info?.issuer} />
-      <SystemFact label={t("tls.sans")} value={sans.length ? sans.join(", ") : t("tls.none")} />
-      <SystemFact label={t("tls.validity")} value={`${formatTime(info?.not_before)} → ${formatTime(info?.not_after)}`} />
-      <SystemFact label={t("tls.fingerprint")} value={info?.fingerprint} />
-    </div>
-  );
-}
+const SOURCE_TONE = { imported: "success", default: "warning", missing: "danger" };
+const SOURCE_LABEL = { imported: "tls.sourceImported", default: "tls.sourceDefault", missing: "tls.sourceMissing" };
 
-export function TLSPanel() {
+export function TLSPanel({ read }) {
   const { t } = useI18n();
-  const status = useJSON(apiPaths.tlsCertificate);
   const [certPEM, setCertPEM] = useState("");
   const [keyPEM, setKeyPEM] = useState("");
 
@@ -67,68 +55,98 @@ export function TLSPanel() {
     setter(await file.text());
   };
 
-  const data = status.data || {};
+  const data = read?.data;
+  if (!data) {
+    return (
+      <SheetSection>
+        <EmptyState tone="danger" title={t("tls.loadFailed")} detail={read?.error || ""} compact />
+      </SheetSection>
+    );
+  }
+
   const info = data.info;
   const source = data.source || "missing";
-  const sourceKey = source === "imported" ? "tls.sourceImported" : source === "default" ? "tls.sourceDefault" : "tls.sourceMissing";
-  const sourceTone = source === "imported" ? "green" : source === "default" ? "gold" : "danger";
   const canSubmit = certPEM.trim() !== "" && keyPEM.trim() !== "" && !upload.isPending;
+  const sans = [...(info?.dns_names || []), ...(info?.ip_addresses || [])];
 
   return (
-    <Card as="section">
-      <div className="panel-head">
-        <div>
-          <h2>{t("tls.title")}</h2>
-          <p className="system-note">{t("tls.intro")}</p>
+    <>
+      <SheetSection>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Badge tone={SOURCE_TONE[source] || "default"} dot>
+            {t(SOURCE_LABEL[source] || "tls.sourceMissing")}
+          </Badge>
+          {info?.self_signed ? <Badge tone="warning">{t("tls.selfSigned")}</Badge> : null}
         </div>
-        <div className="trace-tag-group">
-          <InlineTag tone={sourceTone}>{t(sourceKey)}</InlineTag>
-          {info?.self_signed ? <InlineTag tone="gold">{t("tls.selfSigned")}</InlineTag> : null}
-        </div>
-      </div>
+        <p className="text-xs text-muted-foreground">{t("tls.intro")}</p>
+        {info ? (
+          <dl className="mt-3 grid gap-x-6 sm:grid-cols-2">
+            <SystemFact label={t("tls.subject")} value={info.subject} mono />
+            <SystemFact label={t("tls.issuer")} value={info.issuer} mono />
+            <SystemFact label={t("tls.sans")} value={sans.length ? sans.join(", ") : t("tls.none")} mono />
+            <SystemFact label={t("tls.validity")} value={`${formatTime(info.not_before)} → ${formatTime(info.not_after)}`} />
+            <SystemFact label={t("tls.fingerprint")} value={info.fingerprint} mono />
+          </dl>
+        ) : (
+          <p className="mt-3 text-xs text-muted-foreground">{t("tls.missingDetail")}</p>
+        )}
+      </SheetSection>
 
-      {status.error ? <EmptyState title={t("tls.loadFailed")} detail={status.error} tone="danger" compact /> : null}
-      {!status.error && status.loading ? <p className="system-note">{t("system.loading")}</p> : null}
-
-      {!status.error && !status.loading ? (
-        <>
-          {info ? <CertificateFacts info={info} t={t} /> : <p className="system-note">{t("tls.missingDetail")}</p>}
-
-          <p className="system-note">{t("tls.reloadNote")}</p>
-          {data.caddy_admin_url && data.last_reload_error ? (
-            <p className="system-note danger">{t("tls.reloadFailed", { error: data.last_reload_error })}</p>
-          ) : null}
-          {data.last_reload_at ? <p className="system-note">{t("tls.reloadedAt", { time: formatTime(data.last_reload_at) })}</p> : null}
-
-          <div className="system-subhead">
-            <h3>{t("tls.replaceTitle")}</h3>
+      <SheetSection>
+        <SheetSectionTitle>{t("tls.replaceTitle")}</SheetSectionTitle>
+        <p className="mb-3 text-xs text-muted-foreground">{t("tls.replaceNote")}</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-2">
+            <input
+              type="file"
+              accept=".pem,.crt,.cer,.cert"
+              aria-label={t("tls.certLabel")}
+              className="text-xs text-muted-foreground file:mr-2 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-secondary file:px-2 file:py-1 file:text-xs file:text-foreground"
+              onChange={readFile(setCertPEM)}
+            />
+            <FormField label={t("tls.certLabel")}>
+              <textarea
+                className="min-h-24 w-full rounded-md border border-border bg-secondary p-2 font-mono text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                rows={5}
+                value={certPEM}
+                onChange={(event) => setCertPEM(event.target.value)}
+                placeholder={t("tls.certPlaceholder")}
+              />
+            </FormField>
           </div>
-          <p className="system-note">{t("tls.replaceNote")}</p>
-          <form
-            className="provider-form provider-form-modal"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (canSubmit) {
-                upload.mutate();
-              }
-            }}
-          >
-            <label htmlFor="tls-cert">{t("tls.certLabel")}</label>
-            <input id="tls-cert-file" type="file" accept=".pem,.crt,.cer,.cert" onChange={readFile(setCertPEM)} />
-            <textarea id="tls-cert" className="mono" rows={5} value={certPEM} onChange={(event) => setCertPEM(event.target.value)} placeholder={t("tls.certPlaceholder")} />
+          <div className="flex min-w-0 flex-col gap-2">
+            <input
+              type="file"
+              accept=".pem,.key"
+              aria-label={t("tls.keyLabel")}
+              className="text-xs text-muted-foreground file:mr-2 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-secondary file:px-2 file:py-1 file:text-xs file:text-foreground"
+              onChange={readFile(setKeyPEM)}
+            />
+            <FormField label={t("tls.keyLabel")}>
+              <textarea
+                className="min-h-24 w-full rounded-md border border-border bg-secondary p-2 font-mono text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                rows={5}
+                value={keyPEM}
+                onChange={(event) => setKeyPEM(event.target.value)}
+                placeholder={t("tls.keyPlaceholder")}
+              />
+            </FormField>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button type="button" variant="primary" disabled={!canSubmit} onClick={() => upload.mutate()}>
+            {upload.isPending ? t("tls.uploading") : t("tls.upload")}
+          </Button>
+        </div>
+      </SheetSection>
 
-            <label htmlFor="tls-key">{t("tls.keyLabel")}</label>
-            <input id="tls-key-file" type="file" accept=".pem,.key" onChange={readFile(setKeyPEM)} />
-            <textarea id="tls-key" className="mono" rows={5} value={keyPEM} onChange={(event) => setKeyPEM(event.target.value)} placeholder={t("tls.keyPlaceholder")} />
-
-            <div className="panel-head-actions">
-              <Button type="submit" variant="primary" disabled={!canSubmit}>
-                {upload.isPending ? t("tls.uploading") : t("tls.upload")}
-              </Button>
-            </div>
-          </form>
-        </>
-      ) : null}
-    </Card>
+      <SheetSection>
+        <p className="text-xs text-muted-foreground">{t("tls.reloadNote")}</p>
+        {data.caddy_admin_url && data.last_reload_error ? (
+          <p className="mt-2 text-xs text-danger">{t("tls.reloadFailed", { error: data.last_reload_error })}</p>
+        ) : null}
+        {data.last_reload_at ? <p className="mt-2 text-xs text-faint">{t("tls.reloadedAt", { time: formatTime(data.last_reload_at) })}</p> : null}
+      </SheetSection>
+    </>
   );
 }

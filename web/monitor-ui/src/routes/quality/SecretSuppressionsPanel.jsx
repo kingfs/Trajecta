@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
-import { Card } from "../../components/ui/card";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
+import { Input, Label } from "../../components/ui/input";
+import { Panel } from "../../components/ui/surface";
+import { ErrorRegion, LoadingRegion } from "../../components/ui/states";
 import { EmptyState } from "../../components/common/EmptyState";
 import { Pager } from "../../components/common/Pager";
-import { InlineTag } from "../../components/common/Badges";
 import { useJSON } from "../../hooks/useJSON";
 import { useRefresh } from "../../hooks/useRefresh";
 import { apiPaths, apiURL, deleteJSON, postJSON } from "../../lib/api";
@@ -122,154 +123,172 @@ export function SecretSuppressionsPanel() {
     }
   };
 
-  if (suppressions.error) {
-    return <EmptyState title={t("quality.suppressions.loadError")} detail={suppressions.error} tone="danger" />;
-  }
-  if (suppressions.loading && !data) {
-    return <EmptyState title={t("quality.suppressions.loading")} detail={t("quality.suppressions.loadingDetail")} />;
-  }
   if (data && !available) {
     return (
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("quality.suppressions.title")}</h2>
-            <span className="trace-subline">{t("quality.suppressions.subtitle")}</span>
-          </div>
-        </div>
+      <Panel header={t("quality.suppressions.title")}>
         <EmptyState title={t("quality.suppressions.unavailable")} detail={t("quality.suppressions.unavailableDetail")} />
-      </Card>
+      </Panel>
     );
   }
 
   return (
-    <>
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("quality.suppressions.addTitle")}</h2>
-            <span className="trace-subline">{t("quality.suppressions.addHint")}</span>
-          </div>
-        </div>
-        <form className="suppression-form-grid" onSubmit={submit}>
-          <label className="suppression-field">
-            <span className="credential-mask-label">{t("quality.suppressions.rule")}</span>
+    <div className="flex flex-col gap-4">
+      <Panel
+        header={
+          <span className="flex min-w-0 flex-col">
+            <span>{t("quality.suppressions.addTitle")}</span>
+            <span className="text-xs font-normal text-faint">{t("quality.suppressions.addHint")}</span>
+          </span>
+        }
+      >
+        <form className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1.4fr_1.4fr_auto]" onSubmit={submit}>
+          <div className="flex min-w-0 flex-col gap-1">
+            <Label htmlFor="suppression-rule">{t("quality.suppressions.rule")}</Label>
             <Input
+              id="suppression-rule"
               list="secret-suppression-rules"
               placeholder={t("quality.suppressions.rulePlaceholder")}
               value={rule}
               onChange={(event) => setRule(event.target.value)}
             />
-          </label>
+          </div>
           <datalist id="secret-suppression-rules">
             {rules.map((name) => (
               <option key={name} value={name} />
             ))}
           </datalist>
-          <label className="suppression-field">
-            <span className="credential-mask-label">{t("quality.suppressions.value")}</span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <Label htmlFor="suppression-value">{t("quality.suppressions.value")}</Label>
             <Input
-              className="mono"
+              id="suppression-value"
+              className="font-mono"
               placeholder={t("quality.suppressions.valuePlaceholder")}
               value={real}
               onChange={(event) => setReal(event.target.value)}
             />
-          </label>
-          <label className="suppression-field">
-            <span className="credential-mask-label">{t("quality.suppressions.reason")}</span>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <Label htmlFor="suppression-reason">{t("quality.suppressions.reason")}</Label>
             <Input
+              id="suppression-reason"
               placeholder={t("quality.suppressions.reasonPlaceholder")}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
             />
-          </label>
-          <Button variant="primary" type="submit" disabled={add.isPending || !real}>
-            {add.isPending ? t("quality.suppressions.adding") : t("quality.suppressions.add")}
-          </Button>
-        </form>
-      </Card>
-
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("quality.suppressions.title")}</h2>
-            <span className="trace-subline">{t("quality.suppressions.subtitle")}</span>
           </div>
-          <div className="panel-head-actions">
-            <InlineTag tone={total ? "gold" : "default"}>
+          <div className="flex items-end">
+            <Button variant="primary" type="submit" disabled={add.isPending || !real}>
+              {add.isPending ? t("quality.suppressions.adding") : t("quality.suppressions.add")}
+            </Button>
+          </div>
+        </form>
+      </Panel>
+
+      <Panel
+        header={
+          <span className="flex min-w-0 flex-col">
+            <span>{t("quality.suppressions.title")}</span>
+            <span className="text-xs font-normal text-faint">{t("quality.suppressions.subtitle")}</span>
+          </span>
+        }
+        actions={
+          <>
+            <Badge tone={total ? "warning" : "default"}>
               {q
                 ? t("quality.suppressions.matchCount", { count: total })
                 : t("quality.suppressions.count", { count: total })}
-            </InlineTag>
-            <Button variant="ghost" type="button" onClick={() => refresh()}>
+            </Badge>
+            <Button variant="ghost" size="sm" onClick={() => refresh()}>
               {t("common.refresh")}
             </Button>
             <Pager page={page} totalPages={totalPages} onChange={setPage} />
-          </div>
-        </div>
-        <p className="system-note">{t("quality.suppressions.hint")}</p>
+          </>
+        }
+      >
+        <p className="text-xs text-muted-foreground">{t("quality.suppressions.hint")}</p>
 
-        <form className="filter-bar" onSubmit={applySearch}>
-          <Input
-            className="min-w-[220px]"
-            type="search"
-            placeholder={t("quality.suppressions.searchPlaceholder")}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+        {suppressions.error ? (
+          <ErrorRegion
+            title={t("quality.suppressions.loadError")}
+            detail={suppressions.error}
+            onRetry={() => refresh()}
+            retryLabel={t("quality.retry")}
           />
-          <Button variant="ghost" type="submit">
-            {t("quality.suppressions.search")}
-          </Button>
-          <Button variant="ghost" type="button" onClick={resetSearch}>
-            {t("common.reset")}
-          </Button>
-        </form>
+        ) : null}
+        {suppressions.loading && !data ? (
+          <LoadingRegion label={t("quality.suppressions.loading")} rows={6} columns={3} />
+        ) : null}
 
-        {items.length ? (
-          <div className="credential-mask-list">
-            {items.map((item) => (
-              <article className="finding-card" key={item.id}>
-                <div className="finding-card-head">
-                  <div>
-                    <strong className="mono">{item.rule || t("quality.suppressions.allRules")}</strong>
-                    <span>{item.reason || t("quality.suppressions.noReason")}</span>
-                  </div>
-                  <div className="trace-tag-group">
-                    <InlineTag>#{item.id}</InlineTag>
+        {data && available ? (
+          <>
+            <form className="mt-3 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3" onSubmit={applySearch}>
+              <Input
+                className="w-[260px] min-w-[200px]"
+                type="search"
+                placeholder={t("quality.suppressions.searchPlaceholder")}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <Button variant="ghost" type="submit">
+                {t("quality.suppressions.search")}
+              </Button>
+              <Button variant="subtle" type="button" onClick={resetSearch}>
+                {t("common.reset")}
+              </Button>
+            </form>
+
+            {items.length ? (
+              <ul className="mt-3 divide-y divide-border-subtle border-t border-border-subtle">
+                {items.map((item) => (
+                  <li className="flex flex-col gap-2 py-3" key={item.id}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-baseline gap-2">
+                        <strong className="truncate font-mono text-sm font-medium text-foreground">
+                          {item.rule || t("quality.suppressions.allRules")}
+                        </strong>
+                        <span className="truncate text-xs text-faint">{item.reason || t("quality.suppressions.noReason")}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge>#{item.id}</Badge>
+                        {item.decode_error ? <Badge tone="danger">{t("quality.suppressions.decodeErrorTag")}</Badge> : null}
+                        <Badge>{formatDateTime(item.created_at)}</Badge>
+                        <Button variant="danger" size="sm" disabled={busyID === item.id} onClick={() => confirmDelete(item)}>
+                          <Trash2 size={13} aria-hidden="true" />
+                          <span>{t("quality.suppressions.delete")}</span>
+                        </Button>
+                      </div>
+                    </div>
                     {item.decode_error ? (
-                      <InlineTag tone="danger">{t("quality.suppressions.decodeErrorTag")}</InlineTag>
-                    ) : null}
-                    <InlineTag>{formatDateTime(item.created_at)}</InlineTag>
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      disabled={busyID === item.id}
-                      onClick={() => confirmDelete(item)}
-                    >
-                      <Trash2 size={13} aria-hidden="true" />
-                      <span>{t("quality.suppressions.delete")}</span>
+                      <p className="text-xs text-danger">{t("quality.suppressions.decodeError")}</p>
+                    ) : (
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <span className="text-label font-semibold tracking-[0.08em] text-faint uppercase">
+                          {t("quality.suppressions.valueLabel")}
+                        </span>
+                        <code className="overflow-auto rounded-md border border-border-subtle bg-[var(--surface-inset)] p-2 font-mono text-xs break-all whitespace-pre-wrap text-muted-foreground">
+                          {item.real}
+                        </code>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                title={q ? t("quality.suppressions.emptySearch") : t("quality.suppressions.empty")}
+                detail={t("quality.suppressions.emptyDetail")}
+                action={
+                  q ? (
+                    <Button variant="ghost" size="sm" onClick={resetSearch}>
+                      {t("common.reset")}
                     </Button>
-                  </div>
-                </div>
-                {item.decode_error ? (
-                  <p className="credential-mask-missing">{t("quality.suppressions.decodeError")}</p>
-                ) : (
-                  <div className="credential-mask-value">
-                    <span className="credential-mask-label">{t("quality.suppressions.valueLabel")}</span>
-                    <code className="credential-mask-code">{item.real}</code>
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            title={q ? t("quality.suppressions.emptySearch") : t("quality.suppressions.empty")}
-            detail={t("quality.suppressions.emptyDetail")}
-            action={q ? <Button variant="ghost" type="button" onClick={resetSearch}>{t("common.reset")}</Button> : null}
-          />
-        )}
-      </Card>
-    </>
+                  ) : null
+                }
+              />
+            )}
+          </>
+        ) : null}
+      </Panel>
+    </div>
   );
 }

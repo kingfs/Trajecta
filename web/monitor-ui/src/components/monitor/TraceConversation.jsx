@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Card } from "../ui/card";
-import { InlineTag } from "../common/Badges";
+import { Badge } from "../ui/badge";
+import { Surface } from "../ui/surface";
 import { MessageContent } from "../common/Display";
 import { EmptyState } from "../common/EmptyState";
 import { useI18n } from "../../lib/i18n";
@@ -14,7 +14,6 @@ import {
   distinctParts,
   findConversationTarget,
   kindLabel,
-  nodeKind,
   parseConversationAnchor,
   stepHaystack,
   toolArgumentsOf,
@@ -28,7 +27,7 @@ import {
  * It renders the trace as a conversation - one card per step of the Observation
  * IR, in payload order - instead of as the flat list of extracted messages it
  * used to be. The reason is the audit findings: a finding names a node
- * (`trace#…​#node#node_1bf9…#path#$.input[159]`), and only the IR has addresses
+ * (`trace#…#node#node_1bf9…#path#$.input[159]`), and only the IR has addresses
  * a link can land on, so the conversation is built from it and every card
  * carries the node it came from.
  *
@@ -36,6 +35,14 @@ import {
  * failure marker you can see while scrolling, long text collapsed behind an
  * informative preview rather than a wall, a tool call and its result in one
  * card, and no chrome around the content.
+ *
+ * The DOM is the anchor contract. A step renders an `<article id={step.id}
+ * data-node-path={step.path} data-conversation-step>`; a part, call or result
+ * that has its own address renders an empty `<span id>` inside the card it was
+ * merged into. `findConversationTarget` resolves a `node` parameter to one of
+ * those ids and the landing effect scrolls it into view; nothing here may
+ * rename or drop them, because a finding's locate action is a link to exactly
+ * that id.
  */
 
 const CALL_KINDS = new Set(["tool_call", "server_tool_call", "code"]);
@@ -108,10 +115,10 @@ function stepKey(step) {
 
 function kindTone(kind) {
   if (RESULT_KINDS.has(kind)) {
-    return "green";
+    return "success";
   }
   if (CALL_KINDS.has(kind)) {
-    return "gold";
+    return "warning";
   }
   if (kind === "reasoning") {
     return "accent";
@@ -119,7 +126,7 @@ function kindTone(kind) {
   if (kind === "error" || kind === "refusal") {
     return "danger";
   }
-  return "";
+  return "default";
 }
 
 function stepTitle(step) {
@@ -150,24 +157,33 @@ function previewText(text = "") {
   return flat.length > 160 ? `${flat.slice(0, 160)}…` : flat;
 }
 
+/* An empty element that exists only to be scrolled to. */
+function Anchor({ id, path }) {
+  return <span id={id || undefined} data-part-path={path || undefined} aria-hidden="true" className="block h-0 scroll-mt-24" />;
+}
+
 function TextBlock({ bodyID, text, format, renderMarkdown, open, onToggle, highlight = "", find = "", t }) {
   const long = text.length > 900 || text.split(/\r\n|\r|\n/).length > 12;
   return (
-    <div className="conversation-block" id={bodyID}>
+    <div className="flex min-w-0 flex-col gap-1" id={bodyID}>
       <MessageContent
         value={text}
         format={format}
         renderMarkdown={renderMarkdown}
-        className="conversation-text"
+        className="text-sm leading-relaxed"
         collapsedLines={12}
         forceExpanded={open}
         highlight={highlight}
         find={find}
       />
       {long ? (
-        <button type="button" className="conversation-more" onClick={onToggle}>
+        <button
+          type="button"
+          className="self-start rounded-sm text-label text-brand underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={onToggle}
+        >
           {open ? t("common.hide") : t("common.show")}
-          <span className="conversation-dim"> · {t("conversation.chars", { count: text.length })}</span>
+          <span className="text-faint"> · {t("conversation.chars", { count: text.length })}</span>
         </button>
       ) : null}
     </div>
@@ -180,20 +196,28 @@ function ConversationResult({ result, open, onToggle, renderMarkdown, highlight 
   const raw = result.raw && typeof result.raw === "object" ? result.raw : {};
   const exit = raw.exit_code;
   return (
-    <div className="conversation-result" data-failed={failed ? "true" : "false"}>
+    <div
+      className={`flex min-w-0 flex-col gap-1.5 rounded-md border p-2.5 ${
+        failed ? "border-danger-border bg-danger-soft/40" : "border-border-subtle bg-secondary/40"
+      }`}
+      data-conversation-result=""
+      data-failed={failed ? "true" : "false"}
+    >
       {/* The result is its own node, so it keeps its own anchor inside the card
           it was merged into. */}
-      <span className="conversation-anchor" id={result.id} aria-hidden="true" />
-      <div className="conversation-result-head">
-        <span className="conversation-dim mono">{t("conversation.result")}</span>
-        {raw.status ? <InlineTag tone={failed ? "danger" : ""}>{String(raw.status)}</InlineTag> : null}
-        {exit !== undefined && exit !== null ? <InlineTag tone={Number(exit) === 0 ? "green" : "danger"}>exit {String(exit)}</InlineTag> : null}
-        {failed ? <InlineTag tone="danger">{t("conversation.failed")}</InlineTag> : null}
-        <span className="conversation-dim mono">{result.path}</span>
+      <Anchor id={result.id} />
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="font-mono text-label text-faint">{t("conversation.result")}</span>
+        {raw.status ? <Badge tone={failed ? "danger" : "default"}>{String(raw.status)}</Badge> : null}
+        {exit !== undefined && exit !== null ? <Badge tone={Number(exit) === 0 ? "success" : "danger"}>exit {String(exit)}</Badge> : null}
+        {failed ? <Badge tone="danger">{t("conversation.failed")}</Badge> : null}
+        <span className="truncate font-mono text-label text-faint">{result.path}</span>
       </div>
       {text ? (
         structured ? (
-          <pre className="conversation-pre">{text}</pre>
+          <pre className="m-0 overflow-auto rounded-sm bg-[var(--surface-inset)] p-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+            {text}
+          </pre>
         ) : (
           <TextBlock
             text={text}
@@ -207,7 +231,7 @@ function ConversationResult({ result, open, onToggle, renderMarkdown, highlight 
           />
         )
       ) : (
-        <p className="conversation-empty">{t("conversation.noContent")}</p>
+        <p className="text-xs text-faint">{t("conversation.noContent")}</p>
       )}
     </div>
   );
@@ -221,17 +245,24 @@ function ConversationCall({ call, open, onToggle, renderMarkdown, highlight = ""
   const args = toolArgumentsOf(call);
   const raw = call.raw && typeof call.raw === "object" ? call.raw : {};
   return (
-    <div className="conversation-call" data-conversation-call="" data-kind={call.kind} data-failed={failed ? "true" : "false"}>
-      <span className="conversation-anchor" id={call.id} aria-hidden="true" />
-      <div className="conversation-call-head">
-        <InlineTag tone={kindTone(call.kind)}>{kindLabel(call.kind, t)}</InlineTag>
-        {toolNameOf(call) ? <span className="conversation-name mono">{toolNameOf(call)}</span> : null}
-        {failed ? <InlineTag tone="danger">{t("conversation.failed")}</InlineTag> : null}
-        <span className="conversation-dim mono">{call.path}</span>
+    <div
+      className={`flex min-w-0 flex-col gap-1.5 rounded-md border p-2.5 ${
+        failed ? "border-danger-border bg-danger-soft/30" : "border-border-subtle bg-secondary/40"
+      }`}
+      data-conversation-call=""
+      data-kind={call.kind}
+      data-failed={failed ? "true" : "false"}
+    >
+      <Anchor id={call.id} />
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <Badge tone={kindTone(call.kind)}>{kindLabel(call.kind, t)}</Badge>
+        {toolNameOf(call) ? <span className="truncate font-mono text-xs text-foreground">{toolNameOf(call)}</span> : null}
+        {failed ? <Badge tone="danger">{t("conversation.failed")}</Badge> : null}
+        <span className="truncate font-mono text-label text-faint">{call.path}</span>
       </div>
-      <div className="conversation-call-meta">
-        <span className="conversation-dim mono">{t("conversation.callID")}</span>
-        <span className="mono">{String((raw.call_id || raw.id || "") || "-")}</span>
+      <div className="flex min-w-0 items-baseline gap-1.5">
+        <span className="shrink-0 font-mono text-label text-faint">{t("conversation.callID")}</span>
+        <span className="min-w-0 truncate font-mono text-label text-muted-foreground">{String(raw.call_id || raw.id || "") || "-"}</span>
       </div>
       {args ? (
         <TextBlock
@@ -245,18 +276,36 @@ function ConversationCall({ call, open, onToggle, renderMarkdown, highlight = ""
           t={t}
         />
       ) : (
-        <p className="conversation-empty">{t("conversation.noArguments")}</p>
+        <p className="text-xs text-faint">{t("conversation.noArguments")}</p>
       )}
       {(call.parts || []).map((part) =>
         part.text ? (
-          <div className="conversation-part" key={part.id}>
-            <span className="conversation-anchor" id={part.id} aria-hidden="true" />
-            <TextBlock text={part.text} format="text" renderMarkdown={renderMarkdown} open={open} onToggle={() => onToggle(part.id)} highlight={highlight} find={find} t={t} />
+          <div className="flex min-w-0 flex-col gap-1" key={part.id}>
+            <Anchor id={part.id} />
+            <TextBlock
+              text={part.text}
+              format="text"
+              renderMarkdown={renderMarkdown}
+              open={open}
+              onToggle={() => onToggle(part.id)}
+              highlight={highlight}
+              find={find}
+              t={t}
+            />
           </div>
         ) : null,
       )}
       {(call.results || []).map((result) => (
-        <ConversationResult key={result.id} result={result} open={open} onToggle={() => onToggle(result.id)} renderMarkdown={renderMarkdown} highlight={highlight} find={find} t={t} />
+        <ConversationResult
+          key={result.id}
+          result={result}
+          open={open}
+          onToggle={() => onToggle(result.id)}
+          renderMarkdown={renderMarkdown}
+          highlight={highlight}
+          find={find}
+          t={t}
+        />
       ))}
     </div>
   );
@@ -276,7 +325,9 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
 
   return (
     <article
-      className="conversation-step"
+      className={`flex min-w-0 scroll-mt-28 flex-col gap-2 rounded-md border p-3 ${
+        focused ? "border-brand-border bg-brand-soft/30 ring-2 ring-ring ring-inset" : "border-border-subtle bg-card"
+      } ${failed ? "border-l-2 border-l-danger-solid" : ""}`}
       id={step.id}
       ref={registerRef}
       data-conversation-step=""
@@ -290,25 +341,27 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
       {step.parts
         .filter((part) => !extraParts.includes(part))
         .map((part) => (
-          <span key={part.id} className="conversation-anchor" id={part.id} aria-hidden="true" data-part-path={part.path} />
+          <Anchor key={part.id} id={part.id} path={part.path} />
         ))}
       {(step.calls || [])
         .filter((call) => !call.id)
         .map((call) => (
-          <span key={call.path} className="conversation-anchor" aria-hidden="true" data-part-path={call.path} />
+          <Anchor key={call.path} path={call.path} />
         ))}
 
-      <header className="conversation-step-head">
-        <span className="conversation-index mono">#{ordinal}</span>
-        <InlineTag tone={kindTone(kind)}>{kindLabel(kind, t)}</InlineTag>
-        {step.role ? <InlineTag tone="accent">{step.role}</InlineTag> : null}
-        {isCall && title ? <span className="conversation-name mono">{title}</span> : null}
-        {failed ? <InlineTag tone="danger">{t("conversation.failed")}</InlineTag> : null}
-        <span className="conversation-head-spacer" />
+      <header className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="font-mono text-label text-faint" data-conversation-index="">
+          #{ordinal}
+        </span>
+        <Badge tone={kindTone(kind)}>{kindLabel(kind, t)}</Badge>
+        {step.role ? <Badge tone="accent">{step.role}</Badge> : null}
+        {isCall && title ? <span className="truncate font-mono text-xs text-foreground">{title}</span> : null}
+        {failed ? <Badge tone="danger">{t("conversation.failed")}</Badge> : null}
+        <span className="min-w-0 flex-1" />
         {step.path ? (
           <button
             type="button"
-            className="conversation-anchor-chip mono"
+            className="max-w-48 truncate rounded-sm px-1 font-mono text-label text-faint underline-offset-2 outline-none hover:text-brand hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             title={t("conversation.locate", { anchor: step.path })}
             onClick={() => onSelectAnchor(step.path)}
           >
@@ -318,7 +371,7 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
         {step.id ? (
           <button
             type="button"
-            className="conversation-anchor-chip mono"
+            className="shrink-0 rounded-sm px-1 font-mono text-label text-faint underline-offset-2 outline-none hover:text-brand hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             title={t("conversation.locate", { anchor: step.id })}
             onClick={() => onSelectAnchor(step.id)}
           >
@@ -332,12 +385,14 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
         ) : null}
       </header>
 
-      <div className="conversation-step-body">
+      <div className="flex min-w-0 flex-col gap-2">
         {isCall ? (
           <>
-            <div className="conversation-call-head">
-              <span className="conversation-dim mono">{t("conversation.callID")}</span>
-              <span className="mono">{String((step.raw && typeof step.raw === "object" ? step.raw.call_id || step.raw.id : "") || "-")}</span>
+            <div className="flex min-w-0 items-baseline gap-1.5">
+              <span className="shrink-0 font-mono text-label text-faint">{t("conversation.callID")}</span>
+              <span className="min-w-0 truncate font-mono text-label text-muted-foreground">
+                {String((step.raw && typeof step.raw === "object" ? step.raw.call_id || step.raw.id : "") || "-")}
+              </span>
             </div>
             {bodyText ? (
               <TextBlock
@@ -351,7 +406,7 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
                 t={t}
               />
             ) : (
-              <p className="conversation-empty">{t("conversation.noArguments")}</p>
+              <p className="text-xs text-faint">{t("conversation.noArguments")}</p>
             )}
           </>
         ) : isResult ? null : bodyText ? (
@@ -366,7 +421,7 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
             t={t}
           />
         ) : step.calls.length ? null : (
-          <pre className="conversation-pre conversation-pre-raw">
+          <pre className="m-0 overflow-auto rounded-sm bg-[var(--surface-inset)] p-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground">
             {step.raw ? JSON.stringify(step.raw, null, 2) : t("conversation.noContent")}
           </pre>
         )}
@@ -385,11 +440,11 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
         ))}
 
         {extraParts.map((part) => (
-          <div className="conversation-part" key={part.id}>
-            <span className="conversation-anchor" id={part.id} aria-hidden="true" />
-            <div className="conversation-part-head">
-              <InlineTag tone={kindTone(part.kind)}>{kindLabel(part.kind, t)}</InlineTag>
-              <span className="conversation-dim mono">{part.path}</span>
+          <div className="flex min-w-0 flex-col gap-1 rounded-md border border-border-subtle bg-secondary/30 p-2.5" key={part.id}>
+            <Anchor id={part.id} />
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <Badge tone={kindTone(part.kind)}>{kindLabel(part.kind, t)}</Badge>
+              <span className="truncate font-mono text-label text-faint">{part.path}</span>
             </div>
             {part.text ? (
               <TextBlock
@@ -403,7 +458,9 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
                 t={t}
               />
             ) : part.raw ? (
-              <pre className="conversation-pre conversation-pre-raw">{JSON.stringify(part.raw, null, 2)}</pre>
+              <pre className="m-0 overflow-auto rounded-sm bg-[var(--surface-inset)] p-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+                {JSON.stringify(part.raw, null, 2)}
+              </pre>
             ) : null}
           </div>
         ))}
@@ -432,25 +489,29 @@ function ConversationWorklog({ steps, open, onToggle, renderStep, t }) {
   const results = steps.filter((step) => RESULT_KINDS.has(step.kind)).length;
   const failed = steps.filter((step) => step.failed || step.results.some(resultFailed)).length;
   return (
-    <section className="conversation-worklog">
+    <section className="flex min-w-0 flex-col gap-2 rounded-md border border-border-subtle bg-secondary/20 p-2.5" data-conversation-worklog="">
       <button
         type="button"
-        className="conversation-worklog-head"
+        className="flex min-w-0 flex-wrap items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         aria-expanded={open}
         aria-controls={bodyID}
         onClick={onToggle}
       >
-        {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-        <span className="conversation-worklog-title">{t("conversation.worklog")}</span>
-        <span className="conversation-worklog-count mono">{t("conversation.worklogCount", { count: steps.length })}</span>
-        <span className="trace-tag-group">
-          {reasoning ? <InlineTag tone="accent">{t("conversation.statReasoning", { count: reasoning })}</InlineTag> : null}
-          {calls ? <InlineTag tone="gold">{t("conversation.statCalls", { count: calls })}</InlineTag> : null}
-          {results ? <InlineTag tone="green">{t("conversation.statResults", { count: results })}</InlineTag> : null}
-          {failed ? <InlineTag tone="danger">{t("conversation.statFailed", { count: failed })}</InlineTag> : null}
+        {open ? <ChevronUp size={14} aria-hidden="true" className="shrink-0 text-faint" /> : <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-faint" />}
+        <span className="shrink-0 text-xs font-semibold text-foreground">{t("conversation.worklog")}</span>
+        <span className="shrink-0 font-mono text-label text-faint">{t("conversation.worklogCount", { count: steps.length })}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {reasoning ? <Badge tone="accent">{t("conversation.statReasoning", { count: reasoning })}</Badge> : null}
+          {calls ? <Badge tone="warning">{t("conversation.statCalls", { count: calls })}</Badge> : null}
+          {results ? <Badge tone="success">{t("conversation.statResults", { count: results })}</Badge> : null}
+          {failed ? <Badge tone="danger">{t("conversation.statFailed", { count: failed })}</Badge> : null}
         </span>
       </button>
-      {open ? <div className="conversation-worklog-body" id={bodyID}>{steps.map(renderStep)}</div> : null}
+      {open ? (
+        <div className="flex min-w-0 flex-col gap-2" id={bodyID}>
+          {steps.map(renderStep)}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -504,8 +565,6 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
     }
     return keys;
   }, [steps, query]);
-  // A reader who scrolls while the anchor is still settling keeps their place:
-  // the repeats above only belong to the reader who has not moved.
   // A reader who scrolls - or who clicks anything, including the rail - while a
   // landing is still settling keeps their place: the deferred repeats below only
   // belong to the reader who has not moved.
@@ -557,8 +616,7 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
     }
     return false;
   };
-  const toggleWork = (segment) =>
-    setOpenWork((current) => ({ ...current, [segment.key]: !isWorkOpen(segment) }));
+  const toggleWork = (segment) => setOpenWork((current) => ({ ...current, [segment.key]: !isWorkOpen(segment) }));
 
   // Landing on a finding's anchor is the whole point of the addresses: scroll
   // the step into view once, and leave the URL alone (the reader may scroll
@@ -666,6 +724,9 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
   // The finder marks every rendered occurrence, so the count and the rail ticks
   // are read from the DOM after React and the lazy Markdown chunk settle. The
   // observer covers a Markdown chunk arriving after the first frame.
+  //
+  // `mark.content-find` is the contract with `common/Display`: the highlight
+  // renderer owns the element, this component only reads it back.
   collectRef.current = () => {
     const list = listRef.current;
     if (!list) {
@@ -781,8 +842,7 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
   const renderedSteps = failuresOnly
     ? visible.length
     : segments.reduce(
-        (total, segment) =>
-          total + (segment.type === "step" ? 1 : isWorkOpen(segment) ? segment.steps.length : 0),
+        (total, segment) => total + (segment.type === "step" ? 1 : isWorkOpen(segment) ? segment.steps.length : 0),
         0,
       );
 
@@ -872,13 +932,13 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
     // the panel: it reserves the width it needs, so it can never cover the text
     // it navigates, and `position: sticky` keeps it on screen while the page
     // scrolls past a long transcript.
-    <div className={railVisible ? "conversation-layout conversation-layout-railed" : "conversation-layout"}>
-      <Card as="section" className="conversation-panel">
-        <div className="conversation-toolbar">
+    <div className={`grid min-w-0 gap-3 ${railVisible ? "lg:grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1"}`}>
+      <Surface as="section" className="flex min-w-0 flex-col">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-2.5">
           <Input
             ref={findInputRef}
             type="search"
-            className="conversation-search"
+            className="w-full max-w-xs"
             value={query}
             placeholder={t("conversation.search")}
             aria-label={t("conversation.search")}
@@ -887,15 +947,15 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
             onKeyDown={onFindKeyDown}
           />
           {findQuery ? (
-            <div className="conversation-find-nav">
-              <span className="conversation-find-count mono" aria-live="polite">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="font-mono text-label text-faint" aria-live="polite" data-conversation-find-count="">
                 {matchCount
                   ? t("conversation.findCount", { index: activeMatch + 1, total: matchCount })
                   : t("conversation.findNone")}
               </span>
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon-sm"
                 aria-label={t("conversation.findPrevious")}
                 title={t("conversation.findPrevious")}
                 onClick={() => stepMatch(-1)}
@@ -904,7 +964,7 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
               </Button>
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon-sm"
                 aria-label={t("conversation.findNext")}
                 title={t("conversation.findNext")}
                 onClick={() => stepMatch(1)}
@@ -913,7 +973,7 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
               </Button>
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon-sm"
                 aria-label={t("conversation.findClear")}
                 title={t("conversation.findClear")}
                 onClick={clearFind}
@@ -922,15 +982,33 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
               </Button>
             </div>
           ) : null}
-          <label className="wrap-toggle">
-            <input type="checkbox" checked={failuresOnly} onChange={(event) => setFailuresOnly(event.target.checked)} />
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              className="accent-[var(--accent-solid)]"
+              checked={failuresOnly}
+              onChange={(event) => setFailuresOnly(event.target.checked)}
+            />
             {t("conversation.failuresOnly")}
           </label>
-          <label className="wrap-toggle">
-            <input type="checkbox" checked={renderMarkdown} onChange={(event) => onRenderMarkdownChange(event.target.checked)} />
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              className="accent-[var(--accent-solid)]"
+              checked={renderMarkdown}
+              onChange={(event) => onRenderMarkdownChange(event.target.checked)}
+            />
             {t("traceDetail.renderMarkdown")}
           </label>
-          <Button variant="ghost" size="sm" onClick={() => { setOverrides({}); setOpenWork({}); setOpenAll(openAll === true ? false : true); }}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setOverrides({});
+              setOpenWork({});
+              setOpenAll(openAll === true ? false : true);
+            }}
+          >
             {openAll === true ? t("conversation.collapseAll") : t("conversation.expandAll")}
           </Button>
           {/*
@@ -942,34 +1020,32 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
           */}
           {railVisible ? (
             <>
-              <Button variant="ghost" size="sm" className="conversation-jump" title={t("conversation.jumpTop")} aria-label={t("conversation.jumpTop")} onClick={jumpTop}>
+              <Button variant="ghost" size="sm" title={t("conversation.jumpTop")} aria-label={t("conversation.jumpTop")} onClick={jumpTop}>
                 <ChevronUp size={14} aria-hidden="true" />
                 {t("conversation.jumpTopShort")}
               </Button>
-              <Button variant="ghost" size="sm" className="conversation-jump" title={t("conversation.jumpBottom")} aria-label={t("conversation.jumpBottom")} onClick={jumpBottom}>
+              <Button variant="ghost" size="sm" title={t("conversation.jumpBottom")} aria-label={t("conversation.jumpBottom")} onClick={jumpBottom}>
                 <ChevronDown size={14} aria-hidden="true" />
                 {t("conversation.jumpLatestShort")}
               </Button>
             </>
           ) : null}
-          <span className="conversation-count mono">
-            {t("conversation.count", { shown: renderedSteps, total: steps.length })}
-          </span>
+          <span className="ml-auto font-mono text-label text-faint">{t("conversation.count", { shown: renderedSteps, total: steps.length })}</span>
         </div>
 
-        <div className="conversation-summary">
-          <InlineTag>{t("conversation.statSteps", { count: stats.steps })}</InlineTag>
-          {stats.toolCalls ? <InlineTag tone="gold">{t("conversation.statCalls", { count: stats.toolCalls })}</InlineTag> : null}
-          {stats.toolResults ? <InlineTag tone="green">{t("conversation.statResults", { count: stats.toolResults })}</InlineTag> : null}
-          {stats.reasoning ? <InlineTag tone="accent">{t("conversation.statReasoning", { count: stats.reasoning })}</InlineTag> : null}
-          {stats.failed ? <InlineTag tone="danger">{t("conversation.statFailed", { count: stats.failed })}</InlineTag> : null}
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-b border-border-subtle px-4 py-2">
+          <Badge>{t("conversation.statSteps", { count: stats.steps })}</Badge>
+          {stats.toolCalls ? <Badge tone="warning">{t("conversation.statCalls", { count: stats.toolCalls })}</Badge> : null}
+          {stats.toolResults ? <Badge tone="success">{t("conversation.statResults", { count: stats.toolResults })}</Badge> : null}
+          {stats.reasoning ? <Badge tone="accent">{t("conversation.statReasoning", { count: stats.reasoning })}</Badge> : null}
+          {stats.failed ? <Badge tone="danger">{t("conversation.statFailed", { count: stats.failed })}</Badge> : null}
         </div>
 
         {visible.length ? (
           // The ordinal each card shows is the step's place in the whole
           // conversation, not in the filtered view: a search must not renumber the
           // trace a reader is looking at.
-          <div className="conversation-list" ref={listRef}>
+          <div className="flex min-w-0 flex-col gap-2 p-4" ref={listRef}>
             {failuresOnly
               ? visible.map(renderStep)
               : segments.map((segment) =>
@@ -990,21 +1066,28 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
         ) : (
           <EmptyState title={t("conversation.noMatch")} detail={t("conversation.noMatchDetail")} compact />
         )}
-      </Card>
+      </Surface>
       {railVisible ? (
-        <nav className="conversation-rail" aria-label={t("conversation.railLabel")}>
-          <button type="button" className="conversation-rail-arrow" onClick={jumpTop} title={t("conversation.jumpTop")} aria-label={t("conversation.jumpTop")}>
+        <nav className="sticky top-24 hidden h-[70vh] w-6 shrink-0 flex-col items-center gap-1 lg:flex" aria-label={t("conversation.railLabel")} data-conversation-rail="">
+          <button
+            type="button"
+            className="rounded-sm p-0.5 text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={jumpTop}
+            title={t("conversation.jumpTop")}
+            aria-label={t("conversation.jumpTop")}
+          >
             <ChevronUp size={14} aria-hidden="true" />
           </button>
-          <div className="conversation-rail-track">
+          <div className="relative w-px flex-1 bg-border-subtle">
             {railTicks.map((tick) => (
               <button
                 key={tick.key}
                 type="button"
-                className="conversation-rail-tick"
+                className="absolute -left-1 size-2.5 -translate-y-1/2 rounded-pill border border-border bg-card outline-none hover:border-brand hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-ring"
                 style={{ top: `${tick.percent}%` }}
                 title={`#${tick.ordinal} · ${tick.preview}`}
                 aria-label={t("conversation.railTickLabel", { index: tick.ordinal, preview: tick.preview })}
+                data-conversation-rail-tick=""
                 onClick={() => jumpTo(tick.key)}
               />
             ))}
@@ -1012,7 +1095,9 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
               <button
                 key={`find-${tick.index}`}
                 type="button"
-                className={`conversation-rail-hit${tick.index === activeMatch ? " conversation-rail-hit-active" : ""}`}
+                className={`absolute -left-1 size-2.5 -translate-y-1/2 rounded-pill outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  tick.index === activeMatch ? "bg-warning-solid" : "bg-warning-soft"
+                }`}
                 style={{ top: `${tick.percent}%` }}
                 title={t("conversation.findTick", { index: tick.index + 1 })}
                 aria-label={t("conversation.findTick", { index: tick.index + 1 })}
@@ -1020,7 +1105,13 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
               />
             ))}
           </div>
-          <button type="button" className="conversation-rail-arrow" onClick={jumpBottom} title={t("conversation.jumpBottom")} aria-label={t("conversation.jumpBottom")}>
+          <button
+            type="button"
+            className="rounded-sm p-0.5 text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={jumpBottom}
+            title={t("conversation.jumpBottom")}
+            aria-label={t("conversation.jumpBottom")}
+          >
             <ChevronDown size={14} aria-hidden="true" />
           </button>
         </nav>
@@ -1028,7 +1119,6 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
     </div>
   );
 }
-
 
 function sameFindTicks(left = [], right = []) {
   if (left.length !== right.length) {

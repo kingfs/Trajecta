@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "../ui/button";
 import { useI18n } from "../../lib/i18n";
 import { formatMillis } from "../../lib/sessionSteps";
 import {
@@ -38,6 +39,24 @@ const LANE_LABELS = {
 const DURATION_KEY = "trajecta.timeline.duration";
 const ACTUAL_TIME_KEY = "trajecta.timeline.actualTime";
 const HOVER_DELAY_MS = 300;
+
+const LANE_HEIGHT = {
+  input: "h-2.5",
+  model: "h-3.5",
+  tools: "h-2",
+};
+
+const LANE_TONE = {
+  input: "bg-faint",
+  model: "bg-brand-soft ring-1 ring-brand-border ring-inset",
+  tools: "bg-warning-solid opacity-85",
+};
+
+const SWATCH_TONE = {
+  input: "bg-faint",
+  model: "bg-brand-soft ring-1 ring-brand-border ring-inset",
+  tools: "bg-warning-solid",
+};
 
 function readFlag(key) {
   try {
@@ -104,10 +123,7 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
     return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
   }, []);
 
-  const domainAt = useCallback(
-    (fraction) => viewport.start + fraction * (viewport.end - viewport.start),
-    [viewport],
-  );
+  const domainAt = useCallback((fraction) => viewport.start + fraction * (viewport.end - viewport.start), [viewport]);
 
   const handleWheel = useCallback(
     (event) => {
@@ -215,15 +231,12 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
     [domainAt, fractionAt, layout.spans],
   );
 
-  const handleKeyDown = useCallback(
-    (event) => {
-      if (event.key === "Escape") {
-        setSelection(null);
-        event.stopPropagation();
-      }
-    },
-    [],
-  );
+  const handleKeyDown = useCallback((event) => {
+    if (event.key === "Escape") {
+      setSelection(null);
+      event.stopPropagation();
+    }
+  }, []);
 
   if (!spans.length) return null;
 
@@ -236,39 +249,39 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
     .filter(Boolean);
 
   return (
-    <div className="timeline">
-      <div className="timeline-head">
-        <p className="timeline-hint">{t("steps.timelineHint")}</p>
-        <div className="timeline-actions">
-          <button
-            type="button"
-            className={actualDuration ? "timeline-toggle timeline-toggle-on" : "timeline-toggle"}
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 text-label leading-relaxed text-faint">{t("steps.timelineHint")}</p>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <Button
+            variant={actualDuration ? "primary" : "ghost"}
+            size="sm"
             aria-pressed={actualDuration}
             onClick={() => setActualDuration((value) => !value)}
           >
             {t("steps.timelineDuration")}
-          </button>
-          <button
-            type="button"
-            className={actualTime ? "timeline-toggle timeline-toggle-on" : "timeline-toggle"}
+          </Button>
+          <Button
+            variant={actualTime ? "primary" : "ghost"}
+            size="sm"
             aria-pressed={actualTime}
             onClick={() => setActualTime((value) => !value)}
           >
             {t("steps.timelineActualTime")}
-          </button>
-          <button type="button" className="timeline-toggle" onClick={reset}>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={reset}>
             {t("steps.timelineReset")}
-          </button>
+          </Button>
         </div>
       </div>
-      <div className="timeline-body">
+      <div className="flex min-w-0 flex-col gap-1">
         {hasBefore ? (
-          <button type="button" className="timeline-more" onClick={onLoadOlder} disabled={loadingOlder} title={t("steps.loadOlder")}>
+          <Button variant="ghost" size="sm" onClick={onLoadOlder} disabled={loadingOlder} title={t("steps.loadOlder")}>
             …
-          </button>
+          </Button>
         ) : null}
         <div
-          className="timeline-track"
+          className="relative flex cursor-crosshair touch-none flex-col gap-0.5 rounded-md border border-border-subtle bg-[var(--surface-inset)] px-0 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           ref={trackRef}
           role="group"
           aria-label={t("steps.timelineLabel")}
@@ -282,12 +295,12 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
           onContextMenu={(event) => event.preventDefault()}
         >
           {TIMELINE_LANES.map((lane) => (
-            <div className="timeline-lane" key={lane} data-lane={lane}>
-              <div className="timeline-lane-track">
+            <div className="relative h-5" key={lane} data-lane={lane}>
+              <div className="absolute inset-0">
                 {laneTurns.map((marker) => (
                   <span
                     key={`${lane}-turn-${marker.key}`}
-                    className="timeline-turn"
+                    className="pointer-events-none absolute inset-y-0 w-px bg-border-subtle"
                     style={{ left: `${marker.left * 100}%` }}
                     aria-hidden="true"
                   />
@@ -298,12 +311,13 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
                     <span
                       key={span.key}
                       className={[
-                        "timeline-span",
-                        `timeline-span-${span.lane}`,
-                        span.failed ? "timeline-span-failed" : "",
-                        span.traceID === activeTraceID ? "timeline-span-active" : "",
-                        searchMatches && !searchMatches.has(span.traceID) ? "timeline-span-dimmed" : "",
-                        searchMatches && searchMatches.has(span.traceID) ? "timeline-span-match" : "",
+                        "absolute top-1/2 min-w-0.5 -translate-y-1/2 rounded-xs",
+                        LANE_HEIGHT[span.lane],
+                        LANE_TONE[span.lane],
+                        span.failed ? "bg-danger-solid" : "",
+                        span.traceID === activeTraceID ? "ring-2 ring-brand ring-offset-1" : "",
+                        searchMatches && !searchMatches.has(span.traceID) ? "opacity-20" : "",
+                        searchMatches && searchMatches.has(span.traceID) ? "ring-2 ring-warning" : "",
                       ]
                         .filter(Boolean)
                         .join(" ")}
@@ -312,7 +326,11 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
                       data-trace-id={span.traceID}
                     >
                       {span.lane === "model" && span.ttft !== null ? (
-                        <span className="timeline-ttft" style={{ left: `${span.ttft * 100}%` }} aria-hidden="true" />
+                        <span
+                          className="pointer-events-none absolute inset-y-0 w-px bg-brand-strong"
+                          style={{ left: `${span.ttft * 100}%` }}
+                          aria-hidden="true"
+                        />
                       ) : null}
                     </span>
                   ))}
@@ -321,45 +339,37 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
           ))}
           {projected && projected.width > 0 ? (
             <span
-              className="timeline-selection"
+              className="pointer-events-none absolute inset-y-0 z-2 border-x border-brand bg-brand-soft/40"
               style={{ left: `${projected.left * 100}%`, width: `${projected.width * 100}%` }}
               aria-hidden="true"
             />
           ) : null}
           {hover ? (
             <span
-              className="timeline-tooltip"
+              className="pointer-events-none absolute z-5 flex max-w-88 -translate-y-[105%] translate-x-2.5 flex-col gap-0.5 rounded-sm border border-border bg-card px-2 py-1 text-label whitespace-nowrap text-muted-foreground shadow-[var(--shadow-md)]"
               style={{ left: `${hover.x}px`, top: `${hover.y}px` }}
               role="tooltip"
             >
-              <strong>{t(LANE_LABELS[hover.span.lane])}</strong>
+              <strong className="text-foreground">{t(LANE_LABELS[hover.span.lane])}</strong>
               <span>
                 {formatClock(hover.span.start)} → {formatClock(hover.span.end)}
               </span>
               <span>
                 {t("steps.timelineTotal", { value: formatMillis(Math.max(0, hover.span.end - hover.span.start)) })}
-                {hover.span.lane === "model" && hover.span.ttftMs
-                  ? ` · ${t("steps.columnTTFT")} ${formatMillis(hover.span.ttftMs)}`
-                  : ""}
+                {hover.span.lane === "model" && hover.span.ttftMs ? ` · ${t("steps.columnTTFT")} ${formatMillis(hover.span.ttftMs)}` : ""}
               </span>
             </span>
           ) : null}
         </div>
       </div>
-      <div className="timeline-legend">
-        <span className="timeline-legend-item">
-          <span className="timeline-swatch timeline-swatch-input" />
-          {t("steps.laneInput")}
-        </span>
-        <span className="timeline-legend-item">
-          <span className="timeline-swatch timeline-swatch-model" />
-          {t("steps.laneModel")}
-        </span>
-        <span className="timeline-legend-item">
-          <span className="timeline-swatch timeline-swatch-tools" />
-          {t("steps.laneTools")}
-        </span>
-        <span className="timeline-mode">{t(`steps.timelineMode.${mode}`)}</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-3 text-label text-faint">
+        {TIMELINE_LANES.map((lane) => (
+          <span key={lane} className="inline-flex items-center gap-1">
+            <span className={`inline-block h-2 w-3.5 rounded-xs ${SWATCH_TONE[lane]}`} />
+            {t(LANE_LABELS[lane])}
+          </span>
+        ))}
+        <span className="ml-auto font-mono tabular-nums">{t(`steps.timelineMode.${mode}`)}</span>
       </div>
     </div>
   );

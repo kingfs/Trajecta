@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { groupFindings } from "../src/lib/findingGroups.js";
+import { findingRowKey, groupFindings, groupFindingsBySeverity } from "../src/lib/findingGroups.js";
 import { groupCredentialMasks } from "../src/lib/credentialMasks.js";
 
 const finding = (over = {}) => ({
@@ -93,5 +93,65 @@ describe("groupCredentialMasks", () => {
       { id: "m2", rule: "env.url_credential", start: 30, end: 40, value_hash: "v2" },
     ]);
     assert.equal(groups.length, 2);
+  });
+});
+
+// The 质量 inbox reads the cross-trace list (one row per occurrence) and groups
+// it by severity, which is a different job from the server-grouped trace cards
+// above: the server has already decided which rows are the same issue, so this
+// grouping only decides the reading order.
+describe("groupFindingsBySeverity", () => {
+  it("orders groups critical to info and drops empty ones", () => {
+    const groups = groupFindingsBySeverity([
+      finding({ id: "a", severity: "low" }),
+      finding({ id: "b", severity: "critical" }),
+      finding({ id: "c", severity: "high" }),
+      finding({ id: "d", severity: "info" }),
+    ]);
+    assert.deepEqual(
+      groups.map((group) => group.severity),
+      ["critical", "high", "low", "info"],
+    );
+    assert.deepEqual(
+      groups.map((group) => group.count),
+      [1, 1, 1, 1],
+    );
+  });
+
+  it("sorts newest first inside a group even when the page arrives out of order", () => {
+    const groups = groupFindingsBySeverity([
+      finding({ id: "old", created_at: "2026-01-01T00:00:00Z" }),
+      finding({ id: "new", created_at: "2026-12-01T00:00:00Z" }),
+      finding({ id: "mid", created_at: "2026-06-01T00:00:00Z" }),
+    ]);
+    assert.equal(groups.length, 1);
+    assert.deepEqual(
+      groups[0].items.map((item) => item.id),
+      ["new", "mid", "old"],
+    );
+  });
+
+  it("normalizes case, treats a missing severity as info and sorts an unknown one last", () => {
+    const grouped = groupFindingsBySeverity([
+      finding({ id: "a", severity: "CRITICAL" }),
+      finding({ id: "b", severity: "" }),
+      finding({ id: "c", severity: "bogus" }),
+      finding({ id: "d", severity: "low" }),
+    ]);
+    assert.deepEqual(
+      grouped.map((group) => group.severity),
+      ["critical", "low", "info", "bogus"],
+    );
+  });
+
+  it("keys a cross-trace row by trace and finding id", () => {
+    assert.equal(findingRowKey({ trace_id: "t1", id: "f1" }), "t1-f1");
+    assert.equal(findingRowKey({ trace_id: "t2", id: "f1" }), "t2-f1");
+    assert.equal(findingRowKey({ trace_id: "t1" }, 3), "finding-3");
+  });
+
+  it("survives an empty payload", () => {
+    assert.deepEqual(groupFindingsBySeverity(undefined), []);
+    assert.deepEqual(groupFindingsBySeverity([]), []);
   });
 });

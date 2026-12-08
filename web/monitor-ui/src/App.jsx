@@ -22,7 +22,6 @@ const ProviderDetailPage = lazyPage(() => import("./routes/ChannelDetailPage").t
 const ProvidersPage = lazyPage(() => import("./routes/ChannelsPage").then((m) => ({ default: m.ProvidersPage })));
 const EventsPage = lazyPage(() => import("./routes/EventsPage").then((m) => ({ default: m.EventsPage })));
 const LivePage = lazyPage(() => import("./routes/LivePage").then((m) => ({ default: m.LivePage })));
-const OverviewPage = lazyPage(() => import("./routes/OverviewPage").then((m) => ({ default: m.OverviewPage })));
 const ModelDetailPage = lazyPage(() => import("./routes/ModelDetailPage").then((m) => ({ default: m.ModelDetailPage })));
 const ModelsPage = lazyPage(() => import("./routes/ModelsPage").then((m) => ({ default: m.ModelsPage })));
 const QualityPage = lazyPage(() => import("./routes/QualityPage").then((m) => ({ default: m.QualityPage })));
@@ -131,12 +130,13 @@ function App() {
         <MonitorErrorBoundary key={location.pathname}>
         <Suspense fallback={<RouteLoading />}>
         <Routes>
-          <Route path="/" element={<Navigate to="/overview" replace />} />
-          {/* 实时 is the first destination. /overview keeps rendering the
-              original overview for old bookmarks and for the smoke suite's
-              deep links; the rail no longer offers it. */}
+          {/* 实时 is the first destination. /overview was the page it replaced,
+              so the old address redirects with `replace` and keeps its query
+              string: a bookmark that named a window still lands on that window,
+              and the back button is not trapped in a redirect loop. */}
+          <Route path="/" element={<Navigate to="/live" replace />} />
           <Route path="/live" element={<LivePage />} />
-          <Route path="/overview" element={<OverviewPage />} />
+          <Route path="/overview" element={<LegacyRedirect to="/live" />} />
 
           <Route path="/traces" element={<TrafficPage />} />
           <Route path="/traces/:traceID" element={<TraceDetailPage />} />
@@ -171,7 +171,7 @@ function App() {
           <Route path="/providers" element={<LegacyRedirect to="/channels" />} />
           <Route path="/providers/:providerID" element={<LegacyRedirect to="/channels/:providerID" />} />
           <Route path="/routing" element={<LegacyRedirect to="/channels" />} />
-          <Route path="*" element={<Navigate to="/overview" replace />} />
+          <Route path="*" element={<Navigate to="/live" replace />} />
         </Routes>
         </Suspense>
         </MonitorErrorBoundary>
@@ -185,8 +185,8 @@ function App() {
 function RouteLoading() {
   const { t } = useI18n();
   return (
-    <div className="shell shell-list">
-      <p className="system-note">{t("system.loading")}</p>
+    <div className="w-full px-[var(--page-pad-x)] pb-10">
+      <p className="text-sm text-muted-foreground">{t("system.loading")}</p>
     </div>
   );
 }
@@ -225,14 +225,10 @@ class MonitorErrorBoundary extends React.Component {
   render() {
     if (this.state.error) {
       return (
-        <div className="shell shell-list">
-          <Card as="section">
-            <div className="panel-head">
-              <div>
-                <h2>Unable to render this page</h2>
-              </div>
-            </div>
-            <p className="event-message">{this.state.error.message || "The monitor UI hit a rendering error."}</p>
+        <div className="w-full px-[var(--page-pad-x)] pb-10">
+          <Card as="section" className="p-5">
+            <h2 className="text-base font-semibold text-foreground">Unable to render this page</h2>
+            <p className="mt-2 text-sm text-danger">{this.state.error.message || "The monitor UI hit a rendering error."}</p>
           </Card>
         </div>
       );

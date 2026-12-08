@@ -8,12 +8,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
-import { InlineTag } from "../common/Badges";
-import { EmptyState } from "../common/EmptyState";
+import { Badge } from "../ui/badge";
+import { EmptyRegion, ErrorRegion } from "../ui/states";
 import { apiPaths, postJSON } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { useWriteMutation } from "../../lib/mutations";
 import { sandboxFindingRows, sandboxStandInState } from "../../lib/detectorStats";
+
+const TABLE_HEAD = "border-b border-border-subtle bg-secondary px-3 py-2 text-left text-label font-semibold tracking-[0.08em] text-faint uppercase";
+const TABLE_CELL = "border-b border-border-subtle px-3 py-2 align-top text-sm text-foreground";
 
 /**
  * The read-only secretmask rule sandbox: paste a body, run the builtin scanner
@@ -48,17 +51,17 @@ export function DetectorSandboxDialog({ open, onOpenChange }) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="detector-sandbox-modal" showClose>
+      <DialogContent className="w-[min(960px,94vw)] max-h-[90vh] overflow-auto" showClose>
         <DialogHeader>
           <div>
-            <p className="eyebrow">{t("plugins.sandbox.eyebrow")}</p>
+            <p className="m-0 text-label font-semibold tracking-[0.08em] text-faint uppercase">{t("plugins.sandbox.eyebrow")}</p>
             <DialogTitle>{t("plugins.sandbox.title")}</DialogTitle>
             <DialogDescription>{t("plugins.sandbox.readOnly")}</DialogDescription>
           </div>
         </DialogHeader>
-        <form className="detector-sandbox-form" onSubmit={submit}>
+        <form className="flex flex-col gap-3" onSubmit={submit}>
           <textarea
-            className="detector-sandbox-input mono"
+            className="min-h-40 w-full resize-y rounded-md border border-border bg-[var(--surface-inset)] p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
             rows={8}
             value={body}
             onChange={(event) => setBody(event.target.value)}
@@ -77,53 +80,53 @@ export function DetectorSandboxDialog({ open, onOpenChange }) {
         </form>
 
         {run.isError ? (
-          <EmptyState
+          <ErrorRegion
             title={t("plugins.sandbox.failed")}
             detail={run.error?.message || t("plugins.sandbox.error")}
-            tone="danger"
             compact
+            className="mt-3"
           />
         ) : null}
 
         {result && !run.isError ? (
           rows.length ? (
-            <>
-              <p className="system-note">
+            <div className="mt-4 flex flex-col gap-2">
+              <p className="m-0 text-xs text-muted-foreground">
                 {t("plugins.sandbox.findings", { count: rows.length, length: result.body_length ?? 0 })}
               </p>
-              <div className="detector-stats-table-wrap">
-                <table className="detector-stats-table detector-sandbox-table">
+              <div className="overflow-auto rounded-lg border border-border-subtle">
+                <table className="w-full min-w-[640px] border-collapse">
                   <thead>
                     <tr>
-                      <th>{t("plugins.sandbox.colRule")}</th>
-                      <th>{t("plugins.sandbox.colSpan")}</th>
-                      <th>{t("plugins.sandbox.colConfidence")}</th>
-                      <th>{t("plugins.sandbox.colState")}</th>
-                      <th>{t("plugins.sandbox.colStandIn")}</th>
+                      <th className={TABLE_HEAD}>{t("plugins.sandbox.colRule")}</th>
+                      <th className={TABLE_HEAD}>{t("plugins.sandbox.colSpan")}</th>
+                      <th className={TABLE_HEAD}>{t("plugins.sandbox.colConfidence")}</th>
+                      <th className={TABLE_HEAD}>{t("plugins.sandbox.colState")}</th>
+                      <th className={TABLE_HEAD}>{t("plugins.sandbox.colStandIn")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((row, index) => (
                       <tr key={`${row.rule}:${row.start}:${row.end}:${index}`}>
-                        <td className="mono">
-                          {row.rule}
-                          {row.vendor ? <span className="detector-rule-vendor"> {row.vendor}</span> : null}
+                        <td className={TABLE_CELL}>
+                          <code className="font-mono text-xs">{row.rule}</code>
+                          {row.vendor ? <span className="ml-1 text-xs text-faint">{row.vendor}</span> : null}
                         </td>
-                        <td className="mono">{row.start}–{row.end}</td>
-                        <td title={row.reasons || undefined}>
+                        <td className={`${TABLE_CELL} font-mono text-xs tabular-nums`}>{row.start}–{row.end}</td>
+                        <td className={TABLE_CELL} title={row.reasons || undefined}>
                           {row.confidence || "—"}
-                          <span className="detector-rule-vendor"> ({row.score})</span>
+                          <span className="ml-1 text-xs text-faint">({row.score})</span>
                         </td>
-                        <td>
+                        <td className={TABLE_CELL}>
                           {row.suppressed ? (
-                            <InlineTag tone="gold">{t("plugins.sandbox.suppressed")}</InlineTag>
+                            <Badge tone="warning">{t("plugins.sandbox.suppressed")}</Badge>
                           ) : row.maskable ? (
-                            <InlineTag tone="green">{t("plugins.sandbox.masked")}</InlineTag>
+                            <Badge tone="success">{t("plugins.sandbox.masked")}</Badge>
                           ) : (
-                            <InlineTag>{t("plugins.detectionReportOnly")}</InlineTag>
+                            <Badge>{t("plugins.detectionReportOnly")}</Badge>
                           )}
                         </td>
-                        <td>
+                        <td className={TABLE_CELL}>
                           <SandboxStandIn finding={row} />
                         </td>
                       </tr>
@@ -131,12 +134,13 @@ export function DetectorSandboxDialog({ open, onOpenChange }) {
                   </tbody>
                 </table>
               </div>
-            </>
+            </div>
           ) : (
-            <EmptyState
+            <EmptyRegion
               title={t("plugins.sandbox.noHits")}
               detail={t("plugins.sandbox.noHitsDetail", { length: result.body_length ?? 0 })}
               compact
+              className="mt-4"
             />
           )
         ) : null}
@@ -149,13 +153,13 @@ function SandboxStandIn({ finding }) {
   const { t } = useI18n();
   const state = sandboxStandInState(finding);
   if (state === "stand_in") {
-    return <code className="credential-mask-code detector-sandbox-standin">{finding.standIn}</code>;
+    return <code className="font-mono text-xs break-all text-foreground">{finding.standIn}</code>;
   }
   if (state === "suppressed") {
-    return <span className="trace-subline">{t("plugins.sandbox.suppressedHint")}</span>;
+    return <span className="text-xs text-muted-foreground">{t("plugins.sandbox.suppressedHint")}</span>;
   }
   if (state === "report_only") {
-    return <span className="trace-subline">{t("plugins.sandbox.reportOnlyHint")}</span>;
+    return <span className="text-xs text-muted-foreground">{t("plugins.sandbox.reportOnlyHint")}</span>;
   }
-  return <span className="trace-subline">—</span>;
+  return <span className="text-xs text-muted-foreground">—</span>;
 }

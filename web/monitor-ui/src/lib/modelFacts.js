@@ -10,10 +10,27 @@
  * place to translate them.
  */
 
+import { protocolLabel } from "./modelTest.js";
+
 // The raw Argus capability names describe modalities and call surfaces. Text-in
 // and text-out are true of every chat model and the "Chat" bit adds nothing a
 // reader does not already assume, so only the discriminating bits are shown.
 const HIDDEN_CAPABILITIES = new Set(["TextIn", "TextOut", "Chat", "SystemPrompt"]);
+
+// The modality bits are split out of the capability list on the detail page:
+// "takes images" and "can call tools" answer different questions, so they get
+// their own row under their own label instead of one undifferentiated chip run.
+const MODALITY_CAPABILITIES = new Set([
+  "ImageIn",
+  "ImageOut",
+  "AudioIn",
+  "AudioOut",
+  "VideoIn",
+  "VideoOut",
+  "FileIn",
+  "FileOut",
+  "Multimodal",
+]);
 
 const CAPABILITY_LABELS = {
   ImageIn: "models.capability.imageIn",
@@ -56,12 +73,19 @@ export function modelDescription(facts, language) {
 }
 
 export function modelCapabilityChips(facts, t) {
-  if (!facts?.capabilities?.length) {
-    return [];
-  }
-  return facts.capabilities
-    .filter((capability) => !HIDDEN_CAPABILITIES.has(capability))
-    .map((capability) => (CAPABILITY_LABELS[capability] ? t(CAPABILITY_LABELS[capability]) : capability));
+  return visibleCapabilities(facts).map((capability) => capabilityChip(capability, t));
+}
+
+export function modelModalityChips(facts, t) {
+  return visibleCapabilities(facts)
+    .filter((capability) => MODALITY_CAPABILITIES.has(capability))
+    .map((capability) => capabilityChip(capability, t));
+}
+
+export function modelBehaviorChips(facts, t) {
+  return visibleCapabilities(facts)
+    .filter((capability) => !MODALITY_CAPABILITIES.has(capability))
+    .map((capability) => capabilityChip(capability, t));
 }
 
 export function maxChannelValue(channels, key) {
@@ -90,4 +114,139 @@ export function modelMaxOutput(facts, channels) {
 export function safeExternalURL(value) {
   const url = String(value || "").trim();
   return /^https?:\/\//i.test(url) ? url : "";
+}
+
+// The catalogue's two external links, pre-validated so a caller renders can
+// pass them straight to an anchor and never has to re-check the scheme.
+export function modelFactsLinks(facts) {
+  return {
+    official: safeExternalURL(facts?.official_url),
+    modelCard: safeExternalURL(facts?.model_card_url),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 7-day traffic
+//
+// `/api/model-square` reports the model's own client traffic over a fixed week
+// (success_rate_7d / request_count_7d / avg_duration_ms_7d). The card must tell
+// "zero requests" apart from "100% failed": with no requests there is no rate
+// to show at all, and the card says "no traffic in 7d" instead of inventing 0%.
+// ---------------------------------------------------------------------------
+
+function nonNegativeNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : 0;
+}
+
+export function modelTraffic7d(item) {
+  const requestCount = nonNegativeNumber(item?.request_count_7d);
+  const hasTraffic = requestCount > 0;
+  const rawRate = Number(item?.success_rate_7d);
+  return {
+    requestCount,
+    hasTraffic,
+    // The API returns the rate as a ratio; clamping keeps a bad payload from
+    // rendering a negative or >100% figure.
+    successRate: hasTraffic && Number.isFinite(rawRate) ? Math.min(1, Math.max(0, rawRate)) : 0,
+    avgDurationMs: hasTraffic ? nonNegativeNumber(item?.avg_duration_ms_7d) : 0,
+  };
+}
+
+// A success rate is a status, so it may use a status colour - unlike a category
+// (a protocol, a vendor), which never borrows one.
+export function trafficSuccessTone(successRate) {
+  const rate = Number(successRate);
+  if (!Number.isFinite(rate)) {
+    return "default";
+  }
+  if (rate >= 0.99) {
+    return "success";
+  }
+  if (rate >= 0.95) {
+    return "warning";
+  }
+  return "danger";
+}
+
+// ---------------------------------------------------------------------------
+// Availability
+//
+// The square and the detail page both need "can this channel serve the model",
+// and when it cannot, why. The API already separates the two counts and carries
+// the channel/model state that explains the answer; the projection lives here so
+// the card and the detail list cannot disagree about it.
+// ---------------------------------------------------------------------------
+
+export function modelChannelCounts(item) {
+  // Deliberately the API's own numbers. `channels.length` is the number of
+  // channel-model rows, which includes disabled channels and disabled models;
+  // using it as the denominator would make "3 of 5" look healthy while two of
+  // the five cannot serve anything.
+  return {
+    available: nonNegativeNumber(item?.available_channel_count),
+    total: nonNegativeNumber(item?.channel_count),
+  };
+}
+
+export function channelAvailability(channel) {
+  if (!channel) {
+    return { available: false, reasonKey: "models.reasonUnroutable" };
+  }
+  if (channel.available) {
+    return { available: true, reasonKey: null };
+  }
+  // A model that only appears in traffic has no channel-model row yet, so it
+  // is neither disabled nor removed: it is simply not configured, and the fix
+  // is to add it on the channel.
+  if (channel.source === "trace") {
+    return { available: false, reasonKey: "models.reasonHistoryOnly" };
+  }
+  if (!channel.channel_enabled) {
+    return { available: false, reasonKey: "models.channelDisabled" };
+  }
+  switch (channel.state) {
+    case "disabled":
+      return { available: false, reasonKey: "models.reasonModelDisabled" };
+    case "removed":
+      return { available: false, reasonKey: "models.reasonModelRemoved" };
+    default:
+      return { available: false, reasonKey: "models.reasonUnroutable" };
+  }
+}
+
+// The vendor line above a card title: the catalogue's provider when the model
+// resolved, otherwise the provider preset of the channels that declare it.
+export function modelVendorLabel(item, facts) {
+  const provider = String(facts?.provider || "").trim();
+  if (provider) {
+    return provider;
+  }
+  const channels = Array.isArray(item?.channels) ? item.channels : [];
+  for (const channel of channels) {
+    const preset = String(channel?.provider_preset || "").trim();
+    if (preset) {
+      return preset;
+    }
+  }
+  return "";
+}
+
+// Wire-protocol names are not prose: they are drawn with the same labels the
+// per-model connectivity test uses, so "chat_completions" reads identically in
+// both places.
+export function modelProtocolLabels(item) {
+  const protocols = Array.isArray(item?.protocols) ? item.protocols : [];
+  return protocols.map((protocol) => protocolLabel(protocol)).filter(Boolean);
+}
+
+function visibleCapabilities(facts) {
+  if (!facts?.capabilities?.length) {
+    return [];
+  }
+  return facts.capabilities.filter((capability) => !HIDDEN_CAPABILITIES.has(capability));
+}
+
+function capabilityChip(capability, t) {
+  return CAPABILITY_LABELS[capability] ? t(CAPABILITY_LABELS[capability]) : capability;
 }

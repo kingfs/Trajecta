@@ -65,7 +65,7 @@ export function SegmentedControl({
   return (
     <RadioGroupPrimitive.Root
       orientation={orientation}
-      className={cn("view-toggle", className)}
+      className={cn("flex flex-wrap items-center gap-3", className)}
       onKeyDown={handleKeyDown}
       {...props}
     >
@@ -76,16 +76,25 @@ export function SegmentedControl({
 
 export function SegmentedControlItem({
   className,
-  // The root owns which value is selected and Radix stamps `data-state` onto
-  // each item from it, so the selected look follows the same state as the ARIA
-  // attribute rather than a second copy of it. The class is spelled out because
-  // the console styles these buttons by class, not by attribute.
-  active = false,
+  // `active` is still accepted because call sites pass it, but the look comes
+  // from `data-state`, which Radix derives from `aria-checked`: one source for
+  // the pixels and the accessibility tree instead of two that can disagree.
+  active: _active,
   children,
   ...props
 }: React.ComponentProps<typeof RadioGroupPrimitive.Item> & { active?: boolean }) {
   return (
-    <RadioGroupPrimitive.Item className={cn(active ? "ghost-button active" : "ghost-button", className)} {...props}>
+    <RadioGroupPrimitive.Item
+      className={cn(
+        "inline-flex min-h-8 items-center justify-center gap-2 rounded-md border border-border bg-secondary px-3 font-sans text-sm text-foreground transition-colors",
+        "hover:border-border-strong hover:bg-[var(--surface-3)]",
+        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none",
+        "disabled:cursor-not-allowed disabled:opacity-50",
+        "data-[state=checked]:border-brand-solid data-[state=checked]:bg-brand-solid data-[state=checked]:text-primary-foreground",
+        className,
+      )}
+      {...props}
+    >
       {children}
     </RadioGroupPrimitive.Item>
   );

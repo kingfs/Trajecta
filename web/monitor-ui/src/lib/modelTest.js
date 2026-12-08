@@ -68,6 +68,7 @@ const PROTOCOL_LABELS = {
   responses: "Responses",
   completions: "Completions",
   messages: "Messages",
+  gemini: "Gemini",
   embeddings: "Embeddings",
   models: "Models",
   tokenize: "Tokenize",

@@ -29,4 +29,6 @@ export default {
   "about.update.disabledDetail": "配置中 update_check.enabled 为 false。",
   "about.update.monitorFailed": "Monitor 没有返回结果",
   "about.update.retry": "重试",
+  "about.links": "项目资源",
+  "about.loading": "正在读取构建信息",
 };

@@ -24,19 +24,24 @@ import {
  * question is structural ("what hangs off what, and which plugin observes this
  * node"), which node-link answers directly and leaves room for per-node
  * badges. Edges are cubic Béziers; a node an enabled plugin hooks carries the
- * plugin's colour and an animated flow along its incoming edge.
+ * plugin's colour on its incoming edge.
  *
  * Rendering is a hybrid: one transformed "world" holds an SVG edge layer and
  * HTML node cards, so text, tooltips and keyboard focus stay native while
  * pan/zoom is a single CSS transform. No chart library is needed for a static
  * tree of ~40 nodes.
+ *
+ * Everything is styled with utilities and the semantic tokens; the map used to
+ * carry a dedicated stylesheet, and the console's motion rules (three motions,
+ * no ambient looping) mean the old draw-in and flow animations are gone: the
+ * colour on the edge says a plugin observes the path, the movement does not.
  */
 
-const SECTION_CLASS = {
-  exchange: "xir-sec-exchange",
-  request: "xir-sec-request",
-  response: "xir-sec-response",
-  stream: "xir-sec-stream",
+const SECTION_TONE = {
+  exchange: { color: "var(--accent)", border: "var(--accent-border)", soft: "var(--accent-soft)" },
+  request: { color: "var(--accent)", border: "var(--accent-border)", soft: "var(--accent-soft)" },
+  response: { color: "var(--info)", border: "var(--info-border)", soft: "var(--info-soft)" },
+  stream: { color: "var(--violet)", border: "var(--violet-border)", soft: "var(--violet-soft)" },
 };
 
 // One icon per structural position; the fallback follows the node kind.
@@ -78,6 +83,12 @@ function edgePath(from, to) {
   const ty = to.y;
   const dx = Math.max((tx - fx) * 0.5, 42);
   return `M ${fx} ${fy} C ${fx + dx} ${fy}, ${tx - dx} ${ty}, ${tx} ${ty}`;
+}
+
+function isInteractive(target) {
+  return Boolean(
+    target?.closest?.("[data-xir-card], [data-xir-toolbar], [data-xir-hint], button, a, input, [role='switch'], [role='dialog']"),
+  );
 }
 
 export function XirStructureMap({
@@ -227,9 +238,6 @@ export function XirStructureMap({
     return () => el.removeEventListener("wheel", onWheel);
   }, [zoomAt]);
 
-  const isInteractive = (target) =>
-    Boolean(target.closest?.(".xir-card, .xir-toolbar, .xir-hint, button, a, input, [role='switch'], [role='dialog']"));
-
   const onPointerDown = (event) => {
     if (isInteractive(event.target)) return;
     const el = containerRef.current;
@@ -352,7 +360,24 @@ export function XirStructureMap({
   return (
     <div
       ref={containerRef}
-      className={`xir-canvas ${panning ? "is-panning" : ""} ${fsFallback ? "is-fullscreen-fallback" : ""}`}
+      className={[
+        "relative overflow-hidden rounded-lg border border-border-subtle",
+        "[touch-action:none] select-none",
+        "[&:fullscreen]:h-screen [&:fullscreen]:w-screen [&:fullscreen]:rounded-none [&:fullscreen]:border-0",
+        "[&::backdrop]:bg-[var(--bg-canvas)]",
+        panning ? "cursor-grabbing" : "cursor-grab",
+        fsFallback && "fixed inset-0 z-[1200] h-dvh w-screen rounded-none border-0 bg-[var(--bg-canvas)]",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={{
+        height: "clamp(480px, calc(100vh - 340px), 780px)",
+        backgroundColor: isFull ? "var(--bg-canvas)" : "var(--surface-inset)",
+        backgroundImage: isFull
+          ? undefined
+          : "radial-gradient(circle, color-mix(in srgb, var(--border-subtle) 62%, transparent) 1px, transparent 1.3px)",
+        backgroundSize: isFull ? undefined : "22px 22px",
+      }}
       role="group"
       aria-label={t("xir.mapAria")}
       onPointerDown={onPointerDown}
@@ -363,19 +388,20 @@ export function XirStructureMap({
         if (!isInteractive(event.target)) requestFit();
       }}
     >
-      <p className="xir-sr-only">{t("xir.mapDescription")}</p>
+      <p className="sr-only">{t("xir.mapDescription")}</p>
       <div
-        className="xir-world"
+        className="absolute top-0 left-0 origin-top-left will-change-transform"
         style={{
           width: layout.width,
           height: layout.height,
           transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`,
         }}
       >
-        <svg className="xir-edges" width={layout.width} height={layout.height} aria-hidden="true">
+        <svg className="absolute top-0 left-0 overflow-visible" width={layout.width} height={layout.height} aria-hidden="true">
           {layout.links.map((link) => {
             const facts = cardFacts.get(link.to.id);
             const section = facts?.section || "exchange";
+            const tone = SECTION_TONE[section] || SECTION_TONE.exchange;
             const flowPlugin = focusPlugin
               ? (facts?.focusMatch && focusPlugin.enabled ? focusPlugin : null)
               : facts?.enabledActing[0];
@@ -386,14 +412,18 @@ export function XirStructureMap({
                 key={`${link.from.id}->${link.to.id}`}
                 data-from={link.from.id}
                 data-to={link.to.id}
-                className={`xir-edge ${SECTION_CLASS[section]} ${dimmed ? "is-dimmed" : ""}`}
+                opacity={dimmed ? 0.2 : 1}
               >
-                <path className="xir-edge-base" d={d} pathLength={1} />
+                <path d={d} fill="none" stroke={tone.color} strokeOpacity={0.4} strokeWidth={1.5} strokeLinecap="round" />
                 {flowPlugin ? (
                   <path
-                    className="xir-edge-flow"
                     d={d}
-                    style={{ stroke: pluginColor(flowPlugin.id) }}
+                    fill="none"
+                    stroke={pluginColor(flowPlugin.id)}
+                    strokeOpacity={0.9}
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeDasharray="5 5"
                   />
                 ) : null}
               </g>
@@ -401,34 +431,34 @@ export function XirStructureMap({
           })}
         </svg>
 
-        {layout.cards.map((card, i) => {
+        {layout.cards.map((card) => {
           const facts = cardFacts.get(card.id);
           const node = card.node;
           const Icon = nodeIcon(node);
           const sealed = node.flags?.includes("sealed");
           const selected = selectedId === node.id;
           const dots = facts.enabledActing;
-          const ringColor = facts.focusMatch ? focusColor : "";
+          const tone = SECTION_TONE[facts.section] || SECTION_TONE.exchange;
+          const ringColor = facts.focusMatch ? focusColor : selected ? "var(--ring)" : "";
           return (
             <div
               key={card.id}
+              data-xir-card=""
               className={[
-                "xir-card",
-                SECTION_CLASS[facts.section],
-                node.kind === "root" ? "xir-root" : "",
-                sealed ? "is-sealed" : "",
-                selected ? "is-selected" : "",
-                facts.focusMatch ? "is-focus-match" : "",
-                facts.dimmed ? "is-dimmed" : "",
-                dots.length ? "is-hooked" : "",
-              ].filter(Boolean).join(" ")}
+                "absolute z-10 flex flex-col justify-between overflow-hidden rounded-md border bg-card px-2 py-1.5",
+                "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                sealed ? "border-dashed" : "",
+                facts.dimmed ? "opacity-40" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
               style={{
                 left: card.x,
                 top: card.y - XIR_CARD_H / 2,
                 width: XIR_CARD_W,
                 height: XIR_CARD_H,
-                "--enter-delay": `${Math.min(i * 16, 360)}ms`,
-                ...(ringColor ? { "--ring-color": ringColor } : {}),
+                borderColor: tone.border,
+                boxShadow: ringColor ? `0 0 0 2px ${ringColor}` : undefined,
               }}
               role="button"
               tabIndex={0}
@@ -445,40 +475,45 @@ export function XirStructureMap({
                 }
               }}
             >
-              <span className="xir-card-spine" aria-hidden="true" />
-              <div className="xir-card-main">
-                <span className="xir-card-icon" aria-hidden="true">
+              <span aria-hidden="true" className="absolute inset-y-1 left-0 w-0.5 rounded-pill" style={{ backgroundColor: tone.color }} />
+              <div className="flex min-w-0 items-center gap-1.5 pl-1">
+                <span aria-hidden="true" className="shrink-0" style={{ color: tone.color }}>
                   <Icon size={14} strokeWidth={1.8} />
                 </span>
-                <span className="xir-card-titles">
-                  <span className="xir-card-name">{localizedName(node, language)}</span>
-                  <span className="xir-card-type" title={node.type}>{node.type}</span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-xs leading-tight font-medium text-foreground">{localizedName(node, language)}</span>
+                  <span className="truncate font-mono text-[10px] leading-tight text-faint" title={node.type}>
+                    {node.type}
+                  </span>
                 </span>
-                {sealed ? <Lock className="xir-card-lock" size={12} aria-hidden="true" /> : null}
+                {sealed ? <Lock className="ml-auto shrink-0 text-faint" size={12} aria-hidden="true" /> : null}
               </div>
-              <div className="xir-card-foot">
+              <div className="flex min-w-0 items-center justify-between gap-1 pl-1">
                 {node.point ? (
-                  <code className="xir-point" title={node.point}>{node.point}</code>
+                  <code className="truncate font-mono text-[10px] text-muted-foreground" title={node.point}>
+                    {node.point}
+                  </code>
                 ) : (
-                  <span className="xir-nopoint">{sealed ? t("xir.sealedTag") : t("xir.noPoint")}</span>
+                  <span className="truncate text-[10px] text-faint">{sealed ? t("xir.sealedTag") : t("xir.noPoint")}</span>
                 )}
                 {dots.length ? (
-                  <span className="xir-dots" aria-hidden="true">
+                  <span className="flex shrink-0 items-center gap-0.5" aria-hidden="true">
                     {dots.slice(0, 4).map((plugin) => (
                       <i
                         key={plugin.id}
                         title={localizedName(plugin, language)}
-                        style={{ background: pluginColor(plugin.id) }}
+                        className="size-1.5 rounded-pill"
+                        style={{ backgroundColor: pluginColor(plugin.id) }}
                       />
                     ))}
-                    {dots.length > 4 ? <em>+{dots.length - 4}</em> : null}
+                    {dots.length > 4 ? <em className="text-[9px] text-faint not-italic">+{dots.length - 4}</em> : null}
                   </span>
                 ) : null}
               </div>
               {card.childCount ? (
                 <button
                   type="button"
-                  className="xir-collapse"
+                  className="absolute top-1/2 -right-2 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-pill border border-border bg-card text-[10px] leading-none text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                   aria-expanded={!card.collapsed}
                   aria-label={t("xir.toggleBranch", { name: localizedName(node, language) })}
                   title={t("xir.toggleBranch", { name: localizedName(node, language) })}
@@ -488,7 +523,7 @@ export function XirStructureMap({
                   }}
                   onKeyDown={(event) => event.stopPropagation()}
                 >
-                  {card.collapsed ? <span className="xir-collapse-count">{card.childCount}</span> : <span className="xir-collapse-minus" aria-hidden="true">−</span>}
+                  {card.collapsed ? <span className="tabular-nums">{card.childCount}</span> : <span aria-hidden="true">−</span>}
                 </button>
               ) : null}
             </div>
@@ -496,7 +531,12 @@ export function XirStructureMap({
         })}
       </div>
 
-      <div className="xir-toolbar" role="toolbar" aria-label={t("xir.toolbarAria")}>
+      <div
+        data-xir-toolbar=""
+        role="toolbar"
+        aria-label={t("xir.toolbarAria")}
+        className="absolute right-3 bottom-3 z-20 flex flex-wrap items-center gap-1 rounded-md border border-border-subtle bg-card/95 p-1"
+      >
         <Button variant="subtle" size="icon-sm" onClick={expandAll} title={t("xir.expandAll")} aria-label={t("xir.expandAll")}>
           <ListTree size={14} aria-hidden="true" />
         </Button>
@@ -509,7 +549,6 @@ export function XirStructureMap({
         <Button
           variant="subtle"
           size="icon-sm"
-          className="xir-fs-toggle"
           onClick={toggleFullscreen}
           aria-pressed={isFull}
           title={isFull ? t("xir.fullscreenExit") : t("xir.fullscreenEnter")}
@@ -517,15 +556,15 @@ export function XirStructureMap({
         >
           {isFull ? <Shrink size={14} aria-hidden="true" /> : <Expand size={14} aria-hidden="true" />}
         </Button>
-        <span className="xir-toolbar-sep" aria-hidden="true" />
+        <span aria-hidden="true" className="h-4 w-px bg-border-subtle" />
         <Button variant="subtle" size="icon-sm" onClick={() => zoomButton(1 / 1.25)} title={t("xir.zoomOut")} aria-label={t("xir.zoomOut")}>
           <ZoomOut size={14} aria-hidden="true" />
         </Button>
-        <span className="xir-zoom" aria-live="off">{Math.round(view.k * 100)}%</span>
+        <span className="min-w-9 text-center text-xs text-faint tabular-nums" aria-live="off">{Math.round(view.k * 100)}%</span>
         <Button variant="subtle" size="icon-sm" onClick={() => zoomButton(1.25)} title={t("xir.zoomIn")} aria-label={t("xir.zoomIn")}>
           <ZoomIn size={14} aria-hidden="true" />
         </Button>
-        <span className="xir-toolbar-sep" aria-hidden="true" />
+        <span aria-hidden="true" className="h-4 w-px bg-border-subtle" />
         <Button
           variant={hooksOnly ? "primary" : "subtle"}
           size="sm"
@@ -545,46 +584,57 @@ export function XirStructureMap({
               <Info size={14} aria-hidden="true" />
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="xir-legend-pop" side="bottom" align="start">
-            <h4>{t("xir.legend")}</h4>
-            <div className="xir-legend-grid">
-              <span className="xir-legend-swatch xir-sec-request" aria-hidden="true" />
+          <PopoverContent className="w-72 p-3 text-xs" side="bottom" align="start">
+            <h4 className="m-0 text-sm font-semibold text-foreground">{t("xir.legend")}</h4>
+            <div className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+              <span aria-hidden="true" className="h-1.5 w-6 rounded-pill" style={{ backgroundColor: SECTION_TONE.request.color }} />
               <span>{t("xir.section.request")}</span>
-              <span className="xir-legend-swatch xir-sec-response" aria-hidden="true" />
+              <span aria-hidden="true" className="h-1.5 w-6 rounded-pill" style={{ backgroundColor: SECTION_TONE.response.color }} />
               <span>{t("xir.section.response")}</span>
-              <span className="xir-legend-swatch xir-sec-stream" aria-hidden="true" />
+              <span aria-hidden="true" className="h-1.5 w-6 rounded-pill" style={{ backgroundColor: SECTION_TONE.stream.color }} />
               <span>{t("xir.section.stream")}</span>
             </div>
-            <ul className="xir-legend-list">
-              <li><Lock size={12} aria-hidden="true" /> {t("xir.legendSealed")}</li>
-              <li><span className="xir-legend-dot" aria-hidden="true" /> {t("xir.legendDots")}</li>
-              <li><span className="xir-legend-flow" aria-hidden="true" /> {t("xir.legendFlow")}</li>
-              <li><span className="xir-legend-branch" aria-hidden="true">3</span> {t("xir.legendBranch")}</li>
+            <ul className="mt-2 flex list-none flex-col gap-1.5 p-0 text-muted-foreground">
+              <li className="flex items-center gap-2">
+                <Lock size={12} aria-hidden="true" /> {t("xir.legendSealed")}
+              </li>
+              <li className="flex items-center gap-2">
+                <span aria-hidden="true" className="size-1.5 rounded-pill bg-success" /> {t("xir.legendDots")}
+              </li>
+              <li className="flex items-center gap-2">
+                <span aria-hidden="true" className="h-0.5 w-6 rounded-pill bg-brand" /> {t("xir.legendFlow")}
+              </li>
+              <li className="flex items-center gap-2">
+                <span aria-hidden="true" className="inline-flex size-4 items-center justify-center rounded-pill border border-border bg-card text-[9px]">3</span>
+                {t("xir.legendBranch")}
+              </li>
             </ul>
           </PopoverContent>
         </Popover>
       </div>
 
-      <div className="xir-brand" aria-hidden="true">
+      <div className="pointer-events-none absolute top-3 left-3 z-10 flex items-center gap-1 text-label font-semibold tracking-[0.08em] text-faint uppercase" aria-hidden="true">
         <Network size={12} strokeWidth={1.8} />
         <span>{t("xir.brand")}</span>
       </div>
 
       {hooksOnly && !hooked.size ? (
-        <div className="xir-filter-note" role="status">{t("xir.hooksOnlyEmpty")}</div>
+        <div role="status" className="absolute top-12 left-1/2 z-20 -translate-x-1/2 rounded-md border border-warning-border bg-warning-soft px-3 py-1 text-xs text-warning-strong">
+          {t("xir.hooksOnlyEmpty")}
+        </div>
       ) : null}
 
-      <div className="xir-hint" aria-hidden={false}>
+      <div data-xir-hint="" className="pointer-events-none absolute bottom-3 left-3 z-10 flex max-w-[70%] flex-wrap items-center gap-1">
         {index.representations.map((rep) => (
           <span
             key={rep.id}
-            className="xir-rep-chip"
+            className="rounded border border-border-subtle bg-card/80 px-1.5 text-label text-faint"
             title={language === "en" ? rep.description : rep.description_zh || rep.description}
           >
             {language === "en" ? rep.name : rep.name_zh || rep.name}
           </span>
         ))}
-        <span className="xir-static-note">{t("xir.staticHint")}</span>
+        <span className="text-label text-faint">{t("xir.staticHint")}</span>
       </div>
     </div>
   );

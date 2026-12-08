@@ -393,6 +393,9 @@ type findingListResponse struct {
 	PageSize int           `json:"page_size,omitempty"`
 	Severity string        `json:"severity,omitempty"`
 	Category string        `json:"category,omitempty"`
+	// Detector echoes the detector facet the page was narrowed to, next to the
+	// other filters, so a narrowed inbox is not mistaken for a narrowed query.
+	Detector string `json:"detector,omitempty"`
 }
 
 type findingView struct {
@@ -602,6 +605,12 @@ type SecretSuppressionAdmin interface {
 // AboutOptions is what the About page and the release check read.
 type AboutOptions struct {
 	Build BuildInfo
+	// ProxyBaseURL is the proxy listener's address, as a client harness should
+	// point at it (`http://localhost:8080`). The management listener's own
+	// address is not it, and the request Host is not a substitute: the value
+	// has to come from the listener configuration the process was started
+	// with. Empty means the process did not supply it.
+	ProxyBaseURL string
 	// UpdateCheckEnabled turns the release lookup off for a deployment that
 	// cannot reach GitHub. The check only ever runs when a person presses the
 	// button, so this default is about air gaps, not about privacy. The
@@ -1698,6 +1707,16 @@ func listAPIHandler(st *store.Store) http.HandlerFunc {
 		page := parseInt(r.URL.Query().Get("page"), 1)
 		pageSize := parsePageSize(r.URL.Query().Get("page_size"))
 		filter := parseListFilter(r)
+		// The sort is a whitelist, not a column name passed through: an unknown
+		// column is a 400 with a machine code rather than a silent fallback to
+		// the default order, because a sort header that quietly does nothing is
+		// worse than one that refuses.
+		sort, err := store.ParseListSort(r.URL.Query().Get("sort"), r.URL.Query().Get("order"))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "invalid_sort"})
+			return
+		}
+		filter.Sort = sort
 		result, err := st.ListPage(page, pageSize, filter)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "query error: " + err.Error()})
@@ -1888,6 +1907,7 @@ func findingListAPIHandler(st *store.Store) http.HandlerFunc {
 		filter := store.FindingFilter{
 			Category: strings.TrimSpace(r.URL.Query().Get("category")),
 			Severity: strings.TrimSpace(r.URL.Query().Get("severity")),
+			Detector: strings.TrimSpace(r.URL.Query().Get("detector")),
 		}
 		limit := parseInt(r.URL.Query().Get("limit"), 50)
 		if limit <= 0 {
@@ -1920,6 +1940,7 @@ func findingListAPIHandler(st *store.Store) http.HandlerFunc {
 			PageSize: limit,
 			Severity: filter.Severity,
 			Category: filter.Category,
+			Detector: filter.Detector,
 		})
 	}
 }
@@ -3207,6 +3228,8 @@ func parseListFilter(r *http.Request) store.ListFilter {
 		SelectedUpstream:  strings.TrimSpace(query.Get("upstream")),
 		Harness:           strings.TrimSpace(query.Get("harness")),
 		Status:            strings.TrimSpace(query.Get("status")),
+		StatusCode:        parseInt(query.Get("status_code"), 0),
+		IsStream:          parseStreamFilter(query.Get("is_stream")),
 		ObservationStatus: strings.TrimSpace(firstNonEmptyLocal(query.Get("observation"), query.Get("observation_status"))),
 		MissingUsage:      parseBool(query.Get("missing_usage")),
 		MinDurationMs:     int64(parseInt(query.Get("min_duration_ms"), 0)),
@@ -3215,6 +3238,25 @@ func parseListFilter(r *http.Request) store.ListFilter {
 		MaxTTFTMs:         int64(parseInt(query.Get("max_ttft_ms"), 0)),
 		MinTokens:         parseInt(query.Get("min_tokens"), 0),
 		MaxTokens:         parseInt(query.Get("max_tokens"), 0),
+	}
+}
+
+// parseStreamFilter reads the tri-state `is_stream` parameter.
+//
+// "1"/"true" select streamed traces and "0"/"false" select non-streamed ones;
+// an absent value keeps both. A value the vocabulary does not name is treated
+// as absent rather than as "false", because the two are different answers and
+// only one of them is what the caller asked for.
+func parseStreamFilter(v string) *bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		streamed := true
+		return &streamed
+	case "0", "false", "no", "off":
+		streamed := false
+		return &streamed
+	default:
+		return nil
 	}
 }
 

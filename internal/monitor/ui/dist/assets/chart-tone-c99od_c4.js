@@ -1,0 +1,1 @@
+var e={"data-1":`bg-data-1`,"data-2":`bg-data-2`,"data-3":`bg-data-3`,"data-4":`bg-data-4`},t={"data-1":`text-data-1`,"data-2":`text-data-2`,"data-3":`text-data-3`,"data-4":`text-data-4`},n=e=>Number.isInteger(e)?String(e):e.toFixed(1);export{t as n,n as r,e as t};

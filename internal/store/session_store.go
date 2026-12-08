@@ -199,6 +199,8 @@ func sessionSummaryFilterSupported(filter ListFilter) bool {
 		strings.TrimSpace(filter.Endpoint) == "" &&
 		strings.TrimSpace(filter.SelectedUpstream) == "" &&
 		strings.TrimSpace(filter.ObservationStatus) == "" &&
+		filter.StatusCode == 0 &&
+		filter.IsStream == nil &&
 		!filter.MissingUsage &&
 		filter.MinDurationMs == 0 &&
 		filter.MaxDurationMs == 0 &&

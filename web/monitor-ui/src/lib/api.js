@@ -31,6 +31,10 @@ export const apiPaths = {
   // fingerprint rather than by a `trace_findings` row, because those rows are
   // rebuilt from cassettes and a decision stored on one would not survive.
   findingsTriage: "/api/findings/triage",
+  // Router snapshots: health state, inflight and the per-channel health
+  // thresholds. The channel list does not carry them, so both the live page
+  // and the channel detail read this instead of inventing a second source.
+  upstreams: "/api/upstreams",
   // The credential-masking audit table. It is the only read that returns the
   // masked value next to the stand-in that replaced it; the event feed
   // deliberately carries neither.

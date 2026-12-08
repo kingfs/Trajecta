@@ -1,37 +1,65 @@
 import React from "react";
-import { CollapsibleCard } from "../common/Display";
+import { Gauge, Route, SlidersHorizontal } from "lucide-react";
+import { Panel } from "../ui/surface";
 import { useI18n } from "../../lib/i18n";
 import { RatesAlertsPanel, RouteInspectorPanel, RoutingSettingsPanel } from "../../routes/RoutingPage";
 
 /*
- * The mount point for the deployment-wide routing controls that used to be a
- * standalone /routing page.
+ * The deployment-wide routing controls, as three regions of the channel detail
+ * page's routing tab.
  *
- * They are advanced material - a deployment-wide policy and a dry run - so they
- * sit at the bottom of the channel page inside collapsed disclosures rather
- * than in the flow of the channel list. The disclosure is the shared
- * CollapsibleCard: Radix gives the trigger `aria-expanded` and a content id, and
- * the content is unmounted while closed, so the settings read and the inspector
- * only mount when a reader opens the card. The card titles and subtitles reuse
- * existing routing.* dictionary entries, so this move added no strings.
+ * They used to be collapsed disclosures at the bottom of the channel *list*,
+ * which put the one diagnostic a routing problem needs - the dry run - behind a
+ * disclosure on the page where the reader is browsing cards. They moved to the
+ * detail page when the list became a card grid; the tab is the advanced view of
+ * one channel, which is exactly where "what would the router do" belongs.
  *
- * The outer grid exists because CollapsibleCard is a bare surface: unlike the
- * card primitive it carries no bottom margin, and two stacked disclosures would
- * otherwise touch.
+ * The caller (the routing tab) owns the tab frame; this component owns the three
+ * surfaces. Each panel's hint line states what the control is for, because
+ * "p2c", "compat" and "plan engine" are not self-describing.
  */
 export function ChannelRoutingPanels() {
   const { t } = useI18n();
   return (
     <div className="grid gap-4">
-      <CollapsibleCard title={t("routing.settings")} subtitle={t("routing.systemPolicy")} defaultOpen={false}>
-        <RoutingSettingsPanel />
-      </CollapsibleCard>
-      <CollapsibleCard title={t("routing.ratesAlerts")} subtitle={t("routing.ratesAlertsDetail")} defaultOpen={false}>
+      <Panel
+        header={
+          <span className="flex items-center gap-2">
+            <SlidersHorizontal size={14} aria-hidden="true" className="text-faint" />
+            {t("routing.settings")}
+          </span>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <p className="text-xs text-faint">{t("routing.systemPolicy")}</p>
+          <RoutingSettingsPanel />
+        </div>
+      </Panel>
+
+      <Panel
+        header={
+          <span className="flex items-center gap-2">
+            <Gauge size={14} aria-hidden="true" className="text-faint" />
+            {t("routing.ratesAlerts")}
+          </span>
+        }
+      >
         <RatesAlertsPanel />
-      </CollapsibleCard>
-      <CollapsibleCard title={t("routing.routeInspector")} subtitle={t("routing.dryRun")} defaultOpen={false}>
-        <RouteInspectorPanel />
-      </CollapsibleCard>
+      </Panel>
+
+      <Panel
+        header={
+          <span className="flex items-center gap-2">
+            <Route size={14} aria-hidden="true" className="text-faint" />
+            {t("routing.routeInspector")}
+          </span>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <p className="text-xs text-faint">{t("routing.dryRunDetail")}</p>
+          <RouteInspectorPanel />
+        </div>
+      </Panel>
     </div>
   );
 }

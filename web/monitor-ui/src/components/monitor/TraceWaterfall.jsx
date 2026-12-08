@@ -1,81 +1,45 @@
 import React, { useMemo } from "react";
+import { Panel } from "../ui/surface";
+import { Badge } from "../ui/badge";
+import { Tooltip } from "../ui/tooltip";
+import { WaterfallBar } from "../ui/waterfall-bar";
+import { DATA_TONE_BG } from "../ui/chart-tone";
 import { EmptyState } from "../common/EmptyState";
 import { useI18n } from "../../lib/i18n";
+import { cn } from "../../lib/utils";
+import { buildEventTicks, buildWaterfallModel, formatPhaseMs } from "../../lib/traceViz";
 
 /*
- * The 延迟 waterfall: one horizontal axis (0 -> duration_ms) with every
- * recorded event pinned to the millisecond it happened at.
+ * The 延迟 waterfall: where the request spent its time, drawn from the phase
+ * timings the proxy actually measured.
  *
- * It is an *additional* view on the request tab, not a replacement for the
- * event list: the list answers "what was recorded", this answers "when did it
- * happen relative to the request". That is why the axis is sized from the
- * header's own `duration_ms` rather than from the events - a cassette that
- * recorded no events still has a duration, and a reader who wants to know
- * whether the time went to the upstream or to the queue needs the whole window
- * even when only two events are in it.
+ * The prelude is the only input. `phase_timings` is additive evidence recorded
+ * on newer cassettes; an older one has no breakdown, and then the view draws
+ * exactly the two facts that do exist (`ttft_ms`, `duration_ms`) and says so.
+ * It never synthesises queue/route figures out of the event stream: an event
+ * timestamp tells you a thing was recorded, not that a phase started there.
  *
- * The event time is read from `at`, then `timestamp`, then `time`, because all
- * three spellings exist: the recorder writes an RFC3339 `time`, while the
- * derived views and the MCP surface hand out `at`/`timestamp` as epoch
- * milliseconds. A bare number small enough to be a relative offset is used
- * as-is. An event with no readable time is skipped rather than pinned at 0,
- * which would invent a request-start marker that never happened.
- *
- * No new dependency: the axis is a div with absolutely positioned ticks, and
- * the only dynamic style is a `left` percentage.
+ * The bar stacks the measured spans against `duration_ms`; the kit's
+ * `WaterfallBar` leaves the uncovered remainder of the track empty, and the note
+ * below says why in words instead of colouring a gap as if it were a phase. The
+ * first-byte milestone and (when a cassette still records event timestamps)
+ * event ticks sit on a secondary rail below the bar, so the measured spans stay
+ * the primary reading.
  */
 
-const AXIS_TICKS = [0, 0.25, 0.5, 0.75, 1];
+const SEGMENT_META = {
+  queue: { label: "traceviz.waterfall.phase.queue", tone: "data-1" },
+  route: { label: "traceviz.waterfall.phase.route", tone: "data-2" },
+  upstream: { label: "traceviz.waterfall.phase.upstream", tone: "data-3" },
+  stream: { label: "traceviz.waterfall.phase.stream", tone: "data-4" },
+  waitFirstByte: { label: "traceviz.waterfall.phase.waitFirstByte", tone: "data-1" },
+  afterFirstByte: { label: "traceviz.waterfall.phase.afterFirstByte", tone: "data-4" },
+};
 
-// Event types that mark each milestone. The first type present wins; the
-// generic `routing.selection` is last in the routing list because it also
-// covers a request that never left the process.
-const REQUEST_TYPES = ["request", "request.envelope", "trace.http"];
-const ROUTING_TYPES = ["routing.selected", "routing.selection", "routing.route_plan"];
-const UPSTREAM_TYPES = ["upstream.request", "llm.request", "routing.selection", "response.request"];
-const RESPONSE_TYPES = ["response", "response.completed", "response.done"];
-
-function firstTimeValue(event) {
-  if (!event || typeof event !== "object") {
-    return null;
-  }
-  for (const key of ["at", "timestamp", "time"]) {
-    const value = event[key];
-    if (value !== null && value !== undefined && value !== "") {
-      return value;
-    }
-  }
-  return null;
-}
-
-/*
- * Returns `{ absolute, relative }` with exactly one of them set. A number (or a
- * numeric string) is an epoch-millisecond stamp when it is large enough to be
- * one (1e11 ms is 1973) and a relative millisecond offset otherwise; anything
- * else has to parse as a date.
- */
-function readTime(value) {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) {
-      return { absolute: null, relative: null };
-    }
-    return Math.abs(value) >= 1e11
-      ? { absolute: value, relative: null }
-      : { absolute: null, relative: value };
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return { absolute: null, relative: null };
-    }
-    if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
-      return readTime(Number(trimmed));
-    }
-    const parsed = Date.parse(trimmed);
-    return Number.isFinite(parsed) ? { absolute: parsed, relative: null } : { absolute: null, relative: null };
-  }
-  return { absolute: null, relative: null };
-}
+// Segments that come after the first byte. The milestone row is placed before
+// the first of them, so the reading order matches the timeline: queue, route,
+// upstream, first byte, stream.
+const AFTER_FIRST_BYTE = new Set(["stream", "afterFirstByte"]);
 
 function clampPercent(value) {
   if (!Number.isFinite(value)) {
@@ -84,234 +48,188 @@ function clampPercent(value) {
   return Math.min(100, Math.max(0, value));
 }
 
-function formatMs(ms) {
-  const rounded = Math.round(ms);
-  if (Math.abs(rounded) >= 1000) {
-    return `${(rounded / 1000).toFixed(2)}s`;
+function shareText(t, share, durationMs) {
+  if (share === 0 && durationMs > 0) {
+    return t("traceviz.waterfall.underOne");
   }
-  return `${rounded}ms`;
+  return `${share}%`;
 }
 
-function eventTone(type) {
-  const text = String(type || "");
-  if (text === "error" || text.endsWith(".error") || text.endsWith(".failed")) {
-    return "var(--danger)";
-  }
-  if (text.startsWith("routing.")) {
-    return "var(--accent)";
-  }
-  if (text.startsWith("llm.") || text.startsWith("response.") || text === "response" || text === "secret.masked") {
-    return "var(--success)";
-  }
-  return "var(--muted)";
-}
+export function TraceWaterfall({ header = null, events = [], className = "" }) {
+  const { t } = useI18n();
+  // The fixed prop is the prelude meta; accepting the whole header object as
+  // well keeps the view working for a caller that has not unwrapped it yet.
+  const meta = useMemo(() => header?.meta ?? header, [header]);
+  const eventList = useMemo(
+    () => (Array.isArray(events) ? events : Array.isArray(events?.items) ? events.items : []),
+    [events],
+  );
+  const model = useMemo(() => buildWaterfallModel(meta), [meta]);
+  const eventTicks = useMemo(
+    () => buildEventTicks(eventList, meta, model.totalMs),
+    [eventList, meta, model.totalMs],
+  );
 
-export function TraceWaterfall({ events = [], header = null, routePlan = null, t }) {
-  const i18n = useI18n();
-  const translate = t || i18n.t;
-
-  const model = useMemo(() => {
-    const list = Array.isArray(events) ? events : [];
-    const parsed = list.map((event, index) => {
-      const { absolute, relative } = readTime(firstTimeValue(event));
-      return {
-        index,
-        type: String(event?.type || translate("traceDetail.eventFallback")),
-        absolute,
-        relative,
-      };
-    });
-
-    const absoluteTimes = parsed.map((item) => item.absolute).filter((value) => value !== null);
-    const origin = absoluteTimes.length ? Math.min(...absoluteTimes) : 0;
-
-    const points = parsed
-      .map((item) => {
-        const rel = item.absolute !== null ? item.absolute - origin : item.relative;
-        if (rel === null || !Number.isFinite(rel)) {
-          return null;
+  if (model.state === "empty") {
+    return (
+      <Panel
+        className={className}
+        header={t("traceviz.waterfall.title")}
+        actions={
+          model.totalMs === null ? null : (
+            <Badge>
+              {t("traceviz.waterfall.total")}
+              <span className="font-mono tabular-nums">{formatPhaseMs(model.totalMs)}</span>
+            </Badge>
+          )
         }
-        return { ...item, rel: Math.max(0, rel) };
-      })
-      .filter(Boolean);
-
-    const headerDuration = Number(header?.duration_ms);
-    const longest = points.reduce((max, point) => Math.max(max, point.rel), 0);
-    const duration = Number.isFinite(headerDuration) && headerDuration > 0 ? headerDuration : Math.max(longest, 1);
-    const headerTTFT = Number(header?.ttft_ms);
-
-    return {
-      points,
-      duration,
-      ttft: Number.isFinite(headerTTFT) && headerTTFT > 0 ? headerTTFT : null,
-      selectedUpstreamID: routePlan?.selectedUpstreamID || routePlan?.selectedRouteTargetID || "",
-    };
-  }, [events, header, routePlan, translate]);
-
-  const milestones = useMemo(() => {
-    const { points, duration, ttft, selectedUpstreamID } = model;
-    const find = (types) => points.find((point) => types.includes(point.type)) || null;
-    const out = [];
-    const push = (key, label, point, rel, tone) => {
-      if (rel === null || rel === undefined || !Number.isFinite(rel)) {
-        return;
-      }
-      out.push({
-        key,
-        label,
-        rel,
-        pct: clampPercent((rel / duration) * 100),
-        tone,
-        title: point?.type || label,
-      });
-    };
-
-    const request = find(REQUEST_TYPES) || points[0] || null;
-    push("request", translate("traceDetail.request"), request, request?.rel ?? 0, "var(--muted)");
-
-    const routing = find(ROUTING_TYPES);
-    if (routing) {
-      push("routing", translate("traceDetail.metaRouteTarget"), routing, routing.rel, "var(--accent)");
-      if (selectedUpstreamID) {
-        out[out.length - 1].title = `${routing.type} · ${selectedUpstreamID}`;
-      }
-    }
-
-    const upstream = find(UPSTREAM_TYPES);
-    if (upstream) {
-      push("upstream", translate("common.upstream"), upstream, upstream.rel, "var(--accent)");
-    }
-
-    push("ttft", "ttft", null, ttft, "var(--success)");
-
-    const response = find(RESPONSE_TYPES);
-    push("response", translate("traceDetail.response"), response, response?.rel ?? duration, "var(--success)");
-
-    return out;
-  }, [model, translate]);
-
-  if (!model.points.length) {
-    return <EmptyState title={translate("common.empty")} detail={translate("traceDetail.noTimelineEventsDetail")} compact />;
+      >
+        <EmptyState
+          title={t("traceviz.waterfall.empty")}
+          detail={t("traceviz.waterfall.emptyDetail")}
+          compact
+        />
+      </Panel>
+    );
   }
 
-  const { duration } = model;
-  // The axis stays readable with a long tail: the milestones are always drawn,
-  // the per-event ticks are capped and the remainder is counted below.
-  const visiblePoints = model.points.slice(0, 60);
-  const hiddenCount = model.points.length - visiblePoints.length;
+  const totalLabel = formatPhaseMs(model.totalMs);
+  const firstBytePct = model.firstByteMs === null ? null : clampPercent((model.firstByteMs / model.totalMs) * 100);
+  const firstByteShare =
+    model.firstByteMs === null ? null : Math.round((model.firstByteMs / model.totalMs) * 100);
+  const hasRail = model.firstByteMs !== null || eventTicks.ticks.length > 0;
+  const hasEventTicks = eventTicks.ticks.length > 0;
+  const milestoneRow = model.firstByteMs === null ? null : (
+    <li
+      key="first-byte"
+      className="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_auto] items-center gap-x-2 text-xs"
+    >
+      <span aria-hidden="true" className="size-2 rotate-45 rounded-xs bg-foreground/80" />
+      <span className="truncate text-muted-foreground">{t("traceviz.waterfall.ttft")}</span>
+      <span className="font-mono tabular-nums text-foreground">{formatPhaseMs(model.firstByteMs)}</span>
+      <span className="text-right tabular-nums text-faint">
+        {t("traceviz.waterfall.cumulative")} {shareText(t, firstByteShare, model.firstByteMs)}
+      </span>
+    </li>
+  );
+
+  const legend = [];
+  let milestonePlaced = false;
+  for (const segment of model.segments) {
+    if (!milestonePlaced && AFTER_FIRST_BYTE.has(segment.id) && milestoneRow) {
+      legend.push(milestoneRow);
+      milestonePlaced = true;
+    }
+    const segmentMeta = SEGMENT_META[segment.id] ?? SEGMENT_META.queue;
+    legend.push(
+      <li
+        key={segment.id}
+        className="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_auto] items-center gap-x-2 text-xs"
+      >
+        <span aria-hidden="true" className={cn("size-2 rounded-xs", DATA_TONE_BG[segmentMeta.tone])} />
+        <span className="truncate text-muted-foreground">{t(segmentMeta.label)}</span>
+        <span className="font-mono tabular-nums text-foreground">{formatPhaseMs(segment.durationMs)}</span>
+        <span className="text-right tabular-nums text-faint">{shareText(t, segment.share, segment.durationMs)}</span>
+      </li>,
+    );
+  }
+  if (!milestonePlaced && milestoneRow) {
+    legend.push(milestoneRow);
+  }
+
+  const barSegments = model.segments.map((segment) => ({
+    id: segment.id,
+    label: t(SEGMENT_META[segment.id]?.label ?? "traceviz.waterfall.phase.upstream"),
+    value: segment.durationMs,
+    tone: SEGMENT_META[segment.id]?.tone ?? "data-3",
+  }));
 
   return (
-    <section className="breakdown-card">
-      <div className="breakdown-title">{translate("requests.timeline")}</div>
+    <Panel
+      className={className}
+      header={t("traceviz.waterfall.title")}
+      actions={
+        <div className="flex items-center gap-2">
+          <Badge>
+            {t("traceviz.waterfall.total")}
+            <span className="font-mono tabular-nums">{totalLabel}</span>
+          </Badge>
+          {model.firstByteMs === null ? null : (
+            <Badge>
+              {t("traceviz.waterfall.ttft")}
+              <span className="font-mono tabular-nums">{formatPhaseMs(model.firstByteMs)}</span>
+            </Badge>
+          )}
+        </div>
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-4">
+        <WaterfallBar
+          segments={barSegments}
+          total={model.totalMs}
+          legend={false}
+          ariaLabel={t("traceviz.waterfall.aria", { duration: totalLabel })}
+        />
 
-      <div style={{ position: "relative", paddingTop: 26, paddingBottom: 34 }}>
-        <div style={{ position: "relative", height: 1, background: "var(--line)" }}>
-          {AXIS_TICKS.map((ratio) => (
-            <div
-              key={`tick-${ratio}`}
-              style={{ position: "absolute", left: `${ratio * 100}%`, top: -4, width: 1, height: 9, background: "var(--line)" }}
-            >
-              <span
-                className="mono"
-                style={{
-                  position: "absolute",
-                  top: 12,
-                  left: ratio === 0 ? 0 : ratio === 1 ? "auto" : "50%",
-                  right: ratio === 1 ? 0 : "auto",
-                  transform: ratio === 0 || ratio === 1 ? "none" : "translateX(-50%)",
-                  fontSize: "0.68rem",
-                  color: "var(--muted)",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {formatMs(duration * ratio)}
-              </span>
+        {hasRail ? (
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-label font-semibold tracking-[0.08em] text-faint uppercase">
+              {t("traceviz.waterfall.eventsTitle")}
+            </span>
+            <div className="relative h-4">
+              <span className="absolute inset-x-0 top-1.5 h-px bg-border-subtle" />
+              {eventTicks.ticks.map((tick) => (
+                <Tooltip
+                  key={tick.offsetMs}
+                  content={`${tick.types.join(" · ")} · ${formatPhaseMs(tick.offsetMs)}`}
+                >
+                  <span
+                    tabIndex={-1}
+                    className="absolute top-0.5 -ml-px h-3 w-px bg-border-strong"
+                    style={{ left: `${clampPercent(tick.pct)}%` }}
+                  />
+                </Tooltip>
+              ))}
+              {firstBytePct === null ? null : (
+                <Tooltip
+                  content={`${t("traceviz.waterfall.ttft")} · ${formatPhaseMs(model.firstByteMs)}`}
+                >
+                  <span
+                    tabIndex={-1}
+                    className="absolute top-0 -ml-px h-4 w-0.5 rounded-pill bg-foreground"
+                    style={{ left: `${firstBytePct}%` }}
+                  />
+                </Tooltip>
+              )}
             </div>
-          ))}
-        </div>
-
-        {/* every recorded event, as a thin tick on the axis */}
-        <div style={{ position: "relative", height: 20 }}>
-          {visiblePoints.map((point) => (
-            <div
-              key={`event-${point.index}`}
-              tabIndex={0}
-              role="img"
-              aria-label={`${point.type} ${formatMs(point.rel)}`}
-              title={`${point.type} · ${formatMs(point.rel)}`}
-              style={{
-                position: "absolute",
-                left: `${clampPercent((point.rel / duration) * 100)}%`,
-                top: 0,
-                width: 2,
-                height: 16,
-                marginLeft: -1,
-                borderRadius: 2,
-                background: eventTone(point.type),
-                opacity: 0.55,
-              }}
-            />
-          ))}
-        </div>
-
-        {/* the labelled milestones */}
-        <div style={{ position: "relative", height: 4 }}>
-          {milestones.map((milestone) => (
-            <div
-              key={milestone.key}
-              tabIndex={0}
-              role="img"
-              aria-label={`${milestone.label} ${formatMs(milestone.rel)}`}
-              title={`${milestone.title} · ${formatMs(milestone.rel)}`}
-              style={{
-                position: "absolute",
-                left: `${milestone.pct}%`,
-                top: 0,
-                transform: `translateX(-${milestone.pct === 100 ? 100 : milestone.pct === 0 ? 0 : 50}%)`,
-                display: "grid",
-                justifyItems: "center",
-                gap: 2,
-              }}
-            >
-              <span
-                style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: 9,
-                  background: milestone.tone,
-                  boxShadow: "0 0 0 2px var(--surface-2)",
-                }}
-              />
-              <span
-                style={{
-                  fontSize: "0.7rem",
-                  color: "var(--text-secondary)",
-                  whiteSpace: "nowrap",
-                  maxWidth: 140,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {milestone.label}
-              </span>
-              <span className="mono" style={{ fontSize: "0.66rem", color: "var(--muted)", whiteSpace: "nowrap" }}>
-                {formatMs(milestone.rel)}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-faint">
+              {hasEventTicks ? <span>{t("traceviz.waterfall.eventsNote")}</span> : null}
+              {eventTicks.hidden > 0 ? (
+                <span>{t("traceviz.waterfall.eventsHidden", { count: eventTicks.hidden })}</span>
+              ) : null}
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* the same points in words, so the chart is not the only way in */}
-      <div className="breakdown-list">
-        {visiblePoints.map((point) => (
-          <div key={`legend-${point.index}`} className="breakdown-row">
-            <span className="breakdown-label">{point.type}</span>
-            <strong className="mono">{formatMs(point.rel)}</strong>
+            {hasEventTicks ? null : eventList.length ? (
+              <p className="text-xs text-faint">{t("traceviz.waterfall.eventsUnpositioned")}</p>
+            ) : null}
           </div>
-        ))}
+        ) : null}
+
+        <ul className="grid gap-1.5">{legend}</ul>
+
+        {model.state === "legacy" ? (
+          <p className="rounded-md border border-warning-border bg-warning-soft px-3 py-2 text-xs text-warning-strong">
+            {t("traceviz.waterfall.legacyNote")}
+          </p>
+        ) : null}
+        {model.uncoveredMs > 0 ? (
+          <p className="text-xs text-faint">
+            {t("traceviz.waterfall.uncovered", { duration: formatPhaseMs(model.uncoveredMs) })}
+          </p>
+        ) : null}
+        {model.state === "measured" && eventList.length === 0 ? (
+          <p className="text-xs text-faint">{t("traceviz.waterfall.noEventsNote")}</p>
+        ) : null}
       </div>
-      {hiddenCount > 0 ? <div className="trace-subline mono">+{hiddenCount}</div> : null}
-    </section>
+    </Panel>
   );
 }

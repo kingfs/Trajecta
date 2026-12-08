@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Card } from "../ui/card";
-import { EmptyState } from "../common/EmptyState";
-import { InlineTag } from "../common/Badges";
+import { Surface } from "../ui/surface";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { EmptyState } from "../common/EmptyState";
 import { StepsStatsTable } from "./StepsStatsTable";
 import { TrajectoryTimeline } from "./TrajectoryTimeline";
 import { TrajectoryLedger } from "./TrajectoryLedger";
@@ -19,6 +19,9 @@ import { buildLedgerRows, hasEstimates, matchedTraceIDs } from "../../lib/sessio
  * cannot see agent events), and a step whose cassette was not read in time has
  * numbers but no content. Both arrive as tags on the header rather than as
  * silent gaps.
+ *
+ * The public props are unchanged: the session detail page renders the same
+ * panel in wave 2, so the mode switch and the trace callback are the contract.
  */
 /** Whether two id sets are the same, so a re-render does not replace the state. */
 function sameIDSet(left, right) {
@@ -33,17 +36,10 @@ function sameIDSet(left, right) {
 
 export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activeTraceID }) {
   const { t } = useI18n();
-  const {
-    view,
-    loading,
-    error,
-    canLoadOlder,
-    canLoadNewer,
-    loadingOlder,
-    loadingNewer,
-    loadOlder,
-    loadNewer,
-  } = useSessionSteps({ traceID, sessionID });
+  const { view, loading, error, canLoadOlder, canLoadNewer, loadingOlder, loadingNewer, loadOlder, loadNewer } = useSessionSteps({
+    traceID,
+    sessionID,
+  });
   // The timeline's range selection, as the set of steps it touches. It is
   // state here because both the timeline (marks) and the ledger (filter) read
   // it, and only the timeline knows the geometry.
@@ -77,11 +73,13 @@ export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activ
   const estimated = hasEstimates(view);
 
   return (
-    <Card as="section" className="steps-panel">
-      <div className="panel-head">
-        <div>
-          <h2>{mode === "trajectory" ? t("traceDetail.tabTrajectory") : t("traceDetail.tabStats")}</h2>
-          <p className="panel-subtitle">
+    <Surface as="section" className="flex min-w-0 flex-col">
+      <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-4 py-2.5">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-sm font-semibold text-foreground">
+            {mode === "trajectory" ? t("traceDetail.tabTrajectory") : t("traceDetail.tabStats")}
+          </h2>
+          <p className="text-label leading-relaxed text-faint">
             {t("steps.windowSummary", {
               first: window.first_step ?? 0,
               last: window.last_step ?? 0,
@@ -89,54 +87,55 @@ export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activ
             })}
           </p>
         </div>
-        <div className="trace-tag-group">
-          {estimated ? <InlineTag tone="gold">{t("steps.inferred")}</InlineTag> : null}
-          {pending ? (
-            <InlineTag tone="gold">{t("steps.contentPending", { count: pending })}</InlineTag>
-          ) : null}
-          {window.pages > 1 ? <InlineTag tone="accent">{t("steps.pagesLoaded", { count: window.pages })}</InlineTag> : null}
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {estimated ? <Badge tone="warning">{t("steps.inferred")}</Badge> : null}
+          {pending ? <Badge tone="warning">{t("steps.contentPending", { count: pending })}</Badge> : null}
+          {window.pages > 1 ? <Badge tone="accent">{t("steps.pagesLoaded", { count: window.pages })}</Badge> : null}
         </div>
+      </header>
+
+      <div className="flex min-w-0 flex-col gap-3 p-4">
+        {error ? <p className="text-xs text-danger">{error}</p> : null}
+        {window.has_before || window.has_after ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {window.has_before ? (
+              <Button variant="ghost" size="sm" onClick={loadOlder} disabled={!canLoadOlder}>
+                {loadingOlder ? t("steps.loadingOlder") : t("steps.loadOlder")}
+              </Button>
+            ) : null}
+            {window.has_after ? (
+              <Button variant="ghost" size="sm" onClick={loadNewer} disabled={!canLoadNewer}>
+                {loadingNewer ? t("steps.loadingNewer") : t("steps.loadNewer")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {mode === "trajectory" ? (
+          <>
+            <TrajectoryTimeline
+              turns={view.turns}
+              activeTraceID={activeTraceID}
+              searchMatches={searchMatches}
+              onSelectionChange={handleSelection}
+              hasBefore={Boolean(window.has_before)}
+              onLoadOlder={loadOlder}
+              loadingOlder={loadingOlder}
+            />
+            <TrajectoryLedger
+              view={view}
+              onOpenTrace={onOpenTrace}
+              activeTraceID={activeTraceID}
+              focusTraceIDs={focusTraceIDs}
+              onClearFocus={() => setFocusTraceIDs(null)}
+              query={query}
+              onQueryChange={setQuery}
+            />
+          </>
+        ) : (
+          <StepsStatsTable view={view} onOpenTrace={onOpenTrace} activeTraceID={activeTraceID} />
+        )}
+        <p className="text-label leading-relaxed text-faint">{t("steps.footnote")}</p>
       </div>
-      {error ? <p className="steps-page-error">{error}</p> : null}
-      {window.has_before || window.has_after ? (
-        <div className="steps-pager">
-          {window.has_before ? (
-            <Button variant="ghost" size="sm" onClick={loadOlder} disabled={!canLoadOlder}>
-              {loadingOlder ? t("steps.loadingOlder") : t("steps.loadOlder")}
-            </Button>
-          ) : null}
-          {window.has_after ? (
-            <Button variant="ghost" size="sm" onClick={loadNewer} disabled={!canLoadNewer}>
-              {loadingNewer ? t("steps.loadingNewer") : t("steps.loadNewer")}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {mode === "trajectory" ? (
-        <>
-          <TrajectoryTimeline
-            turns={view.turns}
-            activeTraceID={activeTraceID}
-            searchMatches={searchMatches}
-            onSelectionChange={handleSelection}
-            hasBefore={Boolean(window.has_before)}
-            onLoadOlder={loadOlder}
-            loadingOlder={loadingOlder}
-          />
-          <TrajectoryLedger
-            view={view}
-            onOpenTrace={onOpenTrace}
-            activeTraceID={activeTraceID}
-            focusTraceIDs={focusTraceIDs}
-            onClearFocus={() => setFocusTraceIDs(null)}
-            query={query}
-            onQueryChange={setQuery}
-          />
-        </>
-      ) : (
-        <StepsStatsTable view={view} onOpenTrace={onOpenTrace} activeTraceID={activeTraceID} />
-      )}
-      <p className="steps-footnote">{t("steps.footnote")}</p>
-    </Card>
+    </Surface>
   );
 }

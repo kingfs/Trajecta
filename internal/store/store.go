@@ -389,8 +389,18 @@ type ListFilter struct {
 	// recorded by pkg/harness. The filter is an exact, case-insensitive
 	// match because the id is a controlled vocabulary, not free text: the UI
 	// sends one value from its harness facet.
-	Harness           string
-	Status            string
+	Harness string
+	Status  string
+	// StatusCode is an exact match on the recorded HTTP status. Zero means "no
+	// filter", which is the zero value every existing caller passes; the
+	// traffic table's 429 chip sends the number.
+	StatusCode int
+	// IsStream is the tri-state `is_stream` filter. nil keeps streamed and
+	// non-streamed traces alike, a non-nil value selects one of them. It is a
+	// pointer because "either" and "false" must not collapse into the same
+	// value, and the zero value has to mean "either" for every caller that
+	// predates the filter.
+	IsStream          *bool
 	ObservationStatus string
 	MissingUsage      bool
 	MinDurationMs     int64
@@ -414,6 +424,174 @@ type ListFilter struct {
 	// it, including operator aliases. The store fills it in before querying;
 	// callers set Project only.
 	ProjectKeys []string
+	// Sort is the page order the caller asked for. The zero value keeps the
+	// historical order (recorded_at desc, trace_id desc), so a caller that
+	// sends no sort keeps the list it had.
+	Sort ListSort
+}
+
+// ListSortColumn is one column of the trace list's closed sort vocabulary.
+//
+// The API and the store share the whitelist so that a column the store cannot
+// order by is rejected as a 400 instead of silently falling back to the default
+// order - a sort header that only reorders the page on screen is a lie.
+type ListSortColumn string
+
+const (
+	ListSortTime     ListSortColumn = "time"
+	ListSortStatus   ListSortColumn = "status"
+	ListSortDuration ListSortColumn = "duration"
+	ListSortTokens   ListSortColumn = "tokens"
+	ListSortModel    ListSortColumn = "model"
+	ListSortEndpoint ListSortColumn = "endpoint"
+	ListSortSession  ListSortColumn = "session"
+)
+
+// ListSortColumns is the whitelist in the order the API documents it.
+var ListSortColumns = []ListSortColumn{
+	ListSortTime,
+	ListSortStatus,
+	ListSortDuration,
+	ListSortTokens,
+	ListSortModel,
+	ListSortEndpoint,
+	ListSortSession,
+}
+
+// ListSort is a resolved page order: one whitelisted column plus a direction.
+type ListSort struct {
+	Column     ListSortColumn
+	Descending bool
+}
+
+// ErrListSortInvalid reports a sort request the whitelist cannot answer - an
+// unknown column or an unknown direction. The API turns it into a 400 with a
+// machine code; the store never sees an unvalidated column, because the only
+// way to build a ListSort is ParseListSort.
+var ErrListSortInvalid = errors.New("invalid sort")
+
+// ParseListSort resolves the `sort` and `order` query values into a page order.
+//
+// `sort` carries the column, with an optional leading `-` for descending
+// (`sort=-duration`); `order` (`asc`/`desc`) is the alternative spelling the
+// table's older links use, and an explicit `order` wins over the sign. An empty
+// `sort` is "no sort" and returns the zero value, which keeps the historical
+// order; an `order` without a column is not a sort either. Anything else is
+// rejected rather than ignored.
+func ParseListSort(sortValue string, orderValue string) (ListSort, error) {
+	raw := strings.TrimSpace(sortValue)
+	if raw == "" {
+		return ListSort{}, nil
+	}
+	descending := false
+	if strings.HasPrefix(raw, "-") {
+		descending = true
+		raw = strings.TrimSpace(raw[1:])
+	}
+	switch strings.ToLower(strings.TrimSpace(orderValue)) {
+	case "":
+		// The sign on `sort` is the only direction the caller gave.
+	case "asc", "ascending":
+		descending = false
+	case "desc", "descending":
+		descending = true
+	default:
+		return ListSort{}, fmt.Errorf("%w: order %q (want asc or desc)", ErrListSortInvalid, strings.TrimSpace(orderValue))
+	}
+	column := ListSortColumn(raw)
+	if !isListSortColumn(column) {
+		return ListSort{}, fmt.Errorf("%w: unknown column %q (want one of %s)", ErrListSortInvalid, raw, listSortColumnList())
+	}
+	return ListSort{Column: column, Descending: descending}, nil
+}
+
+func isListSortColumn(column ListSortColumn) bool {
+	for _, candidate := range ListSortColumns {
+		if candidate == column {
+			return true
+		}
+	}
+	return false
+}
+
+func listSortColumnList() string {
+	names := make([]string, 0, len(ListSortColumns))
+	for _, column := range ListSortColumns {
+		names = append(names, string(column))
+	}
+	return strings.Join(names, ", ")
+}
+
+// listSortOrder turns a resolved sort into the ent order terms for the page.
+// The trace id is appended as the tie-break: it is unique, so the order is
+// total and a page boundary cannot repeat or skip a row.
+func listSortOrder(sort ListSort) []tracelog.OrderOption {
+	if sort.Column == "" {
+		return nil
+	}
+	direction := entsql.OrderAsc()
+	if sort.Descending {
+		direction = entsql.OrderDesc()
+	}
+	order := func(column func(...entsql.OrderTermOption) tracelog.OrderOption) []tracelog.OrderOption {
+		return []tracelog.OrderOption{column(direction), tracelog.ByTraceID(direction)}
+	}
+	switch sort.Column {
+	case ListSortTime:
+		return order(tracelog.ByRecordedAt)
+	case ListSortStatus:
+		return order(tracelog.ByStatusCode)
+	case ListSortDuration:
+		return order(tracelog.ByDurationMs)
+	case ListSortTokens:
+		return order(tracelog.ByTotalTokens)
+	case ListSortModel:
+		return order(tracelog.ByModel)
+	case ListSortEndpoint:
+		return order(tracelog.ByEndpoint)
+	case ListSortSession:
+		return order(tracelog.BySessionID)
+	default:
+		return nil
+	}
+}
+
+// buildLogOrderClause is the raw-SQL twin of listSortOrder, so the hand-written
+// list queries (ListTraceIDs, and any future page) order before their LIMIT the
+// same way the ent-backed page does. The column names come from the same closed
+// whitelist, never from a caller string.
+func buildLogOrderClause(sort ListSort, alias string) string {
+	column := func(name string) string {
+		if alias == "" {
+			return name
+		}
+		return alias + "." + name
+	}
+	direction := "ASC"
+	if sort.Descending {
+		direction = "DESC"
+	}
+	var name string
+	switch sort.Column {
+	case ListSortTime:
+		name = "recorded_at"
+	case ListSortStatus:
+		name = "status_code"
+	case ListSortDuration:
+		name = "duration_ms"
+	case ListSortTokens:
+		name = "total_tokens"
+	case ListSortModel:
+		name = "model"
+	case ListSortEndpoint:
+		name = "endpoint"
+	case ListSortSession:
+		name = "session_id"
+	}
+	if name == "" {
+		return column("recorded_at") + " DESC, " + column("trace_id") + " DESC"
+	}
+	return column(name) + " " + direction + ", " + column("trace_id") + " " + direction
 }
 
 type GroupingInfo struct {
@@ -2609,9 +2787,16 @@ func (s *Store) listPage(page int, pageSize int, filter ListFilter, clientVisibl
 	}
 
 	offset := (page - 1) * pageSize
+	// The order is part of the page, not a re-sort of it: applying it in the
+	// query is what makes the window global. A caller that sends no sort keeps
+	// the historical newest-first order.
+	order := listSortOrder(filter.Sort)
+	if len(order) == 0 {
+		order = []tracelog.OrderOption{tracelog.ByRecordedAt(entsql.OrderDesc()), tracelog.ByTraceID(entsql.OrderDesc())}
+	}
 	rows, err := s.client.TraceLog.Query().
 		Where(predicates...).
-		Order(tracelog.ByRecordedAt(entsql.OrderDesc())).
+		Order(order...).
 		Limit(pageSize).
 		Offset(offset).
 		All(ctx)
@@ -2648,7 +2833,7 @@ func (s *Store) ListTraceIDs(filter ListFilter, limit int) ([]string, error) {
 		SELECT trace_id
 		FROM logs
 		WHERE ` + whereSQL + `
-		ORDER BY recorded_at DESC, trace_id DESC
+		ORDER BY ` + buildLogOrderClause(filter.Sort, "") + `
 	`
 	args := whereArgs
 	if limit > 0 {
@@ -3015,7 +3200,7 @@ func (s *Store) Stats(filter ListFilter) (Stats, error) {
 	if whereSQL == "" {
 		whereSQL = "1 = 1"
 	}
-	cacheKey := fmt.Sprintf("%+v", filter)
+	cacheKey := statsCacheKey(filter)
 	if cached, ok := s.cachedStats(cacheKey); ok {
 		return cached, nil
 	}
@@ -3079,6 +3264,23 @@ func (s *Store) Stats(filter ListFilter) (Stats, error) {
 	}
 	s.storeCachedStats(cacheKey, stats)
 	return stats, nil
+}
+
+// statsCacheKey is the cache key of one Stats result.
+//
+// It has to be a stable string: `%+v` on the filter renders a *bool as its
+// address, so two requests with the same stream filter would never share an
+// entry. Sort is excluded on purpose - it changes the page order, never which
+// rows the summary counts - so paging through one filter stays one entry.
+func statsCacheKey(filter ListFilter) string {
+	stream := "any"
+	if filter.IsStream != nil {
+		stream = strconv.FormatBool(*filter.IsStream)
+	}
+	key := filter
+	key.IsStream = nil
+	key.Sort = ListSort{}
+	return fmt.Sprintf("%+v|stream=%s", key, stream)
 }
 
 func (s *Store) cachedStats(key string) (Stats, bool) {
@@ -3616,6 +3818,15 @@ func buildTraceLogPredicates(filter ListFilter) []predicate.TraceLog {
 		// session list shows - intentionally does not.
 		predicates = append(predicates, tracelog.Or(tracelog.StatusCodeLT(200), tracelog.StatusCodeGTE(300), tracelog.ErrorTextNEQ("")))
 	}
+	// The exact status is a separate axis from the success/error vocabulary
+	// above: `status=429` is not a spelling the list knows, but the traffic
+	// table's 429 chip sends the number and must select exactly the 429 rows.
+	if filter.StatusCode > 0 {
+		predicates = append(predicates, tracelog.StatusCodeEQ(filter.StatusCode))
+	}
+	if filter.IsStream != nil {
+		predicates = append(predicates, tracelog.IsStreamEQ(*filter.IsStream))
+	}
 	if filter.MinDurationMs > 0 {
 		predicates = append(predicates, tracelog.DurationMsGTE(filter.MinDurationMs))
 	}
@@ -3845,6 +4056,17 @@ func buildLogFilterClause(filter ListFilter, alias string) (string, []any) {
 		// Same vocabulary as the ent predicates above and as the session read path: "failed" aliases
 		// "error" instead of being silently ignored, which used to return the unfiltered list.
 		clauses = append(clauses, `(`+column("status_code")+` < 200 OR `+column("status_code")+` >= 300 OR `+column("error_text")+` != '')`)
+	}
+	// Exact status and stream are their own axes, mirroring the ent predicates
+	// above: this raw path feeds the counters above the list, so a filter the
+	// page honours has to narrow them too.
+	if filter.StatusCode > 0 {
+		clauses = append(clauses, column("status_code")+` = ?`)
+		args = append(args, filter.StatusCode)
+	}
+	if filter.IsStream != nil {
+		clauses = append(clauses, column("is_stream")+` = ?`)
+		args = append(args, *filter.IsStream)
 	}
 	if filter.MinDurationMs > 0 {
 		clauses = append(clauses, column("duration_ms")+` >= ?`)

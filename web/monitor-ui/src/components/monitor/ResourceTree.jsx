@@ -1,23 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  ChevronDown,
-  ChevronRight,
-  Crosshair,
-  FileText,
-  Folder,
-  FolderOpen,
-  Globe,
-  Server,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, Crosshair, FileText, Folder, FolderOpen, Globe, Server } from "lucide-react";
 import { Button } from "../ui/button";
-import { InlineTag } from "../common/Badges";
+import { Badge } from "../ui/badge";
 import { formatDateTime } from "../../lib/monitor";
-import {
-  allDirectoryIDs,
-  buildResourceForest,
-  defaultExpandedIDs,
-} from "../../lib/resourceTree";
+import { allDirectoryIDs, buildResourceForest, defaultExpandedIDs } from "../../lib/resourceTree";
 
 /*
  * The resource index as directory trees.
@@ -48,6 +35,8 @@ const CATEGORY_LABELS = {
   ip: "resources.categoryIp",
   domain: "resources.categoryDomain",
 };
+
+const INDENT = 14;
 
 export function ResourceTree({ items = [], countKey = "access_count", t, leafHref, onLocate }) {
   const forest = useMemo(() => buildResourceForest(items, { countKey }), [items, countKey]);
@@ -112,23 +101,25 @@ export function ResourceTree({ items = [], countKey = "access_count", t, leafHre
   }
 
   return (
-    <div className="resource-tree">
-      <div className="resource-tree-toolbar">
-        <p className="resource-tree-legend">{t("resources.treeLegend", { metric })}</p>
-        <div className="resource-tree-toolbar-actions">
-          <Button variant="ghost" type="button" onClick={() => setAll(true)}>{t("resources.expandAll")}</Button>
-          <Button variant="ghost" type="button" onClick={() => setAll(false)}>{t("resources.collapseAll")}</Button>
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 text-label leading-relaxed text-faint">{t("resources.treeLegend", { metric })}</p>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button variant="ghost" size="sm" type="button" onClick={() => setAll(true)}>
+            {t("resources.expandAll")}
+          </Button>
+          <Button variant="ghost" size="sm" type="button" onClick={() => setAll(false)}>
+            {t("resources.collapseAll")}
+          </Button>
         </div>
       </div>
       {sections.map((section) => (
-        <section className="resource-tree-section" key={section.key}>
-          <div className="resource-tree-section-head">
-            <h3>{section.title}</h3>
-            <InlineTag tone={section.key === "urls" ? "accent" : "green"}>
-              {t("resources.count", { count: section.total })}
-            </InlineTag>
+        <section className="flex min-w-0 flex-col gap-1.5" key={section.key}>
+          <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border-subtle pb-1">
+            <h3 className="text-xs font-semibold text-foreground">{section.title}</h3>
+            <Badge tone={section.key === "urls" ? "accent" : "success"}>{t("resources.count", { count: section.total })}</Badge>
           </div>
-          <ul className="resource-tree-list">
+          <ul className="flex min-w-0 flex-col gap-px">
             {section.roots.map((root) => (
               <ResourceNode
                 key={root.id}
@@ -160,9 +151,7 @@ function ResourceNode({ node, depth, isOpen, onToggle, t, leafHref, metric, onLo
   const canLocate = Boolean(item && onLocate);
   const locateKey = item ? `${item.kind}\u0000${item.value}` : "";
   const locating = canLocate && locatingKey === locateKey;
-  const locateLabel = item
-    ? t("resources.locateHint", { value: item.value.length > 120 ? `${item.value.slice(0, 120)}…` : item.value })
-    : "";
+  const locateLabel = item ? t("resources.locateHint", { value: item.value.length > 120 ? `${item.value.slice(0, 120)}…` : item.value }) : "";
   // The clickable part is the chevron, the icon and the name. The locate
   // action sits immediately after the name - the reader asked for it there -
   // and the count stays at the right edge of the row, so the two never compete
@@ -170,35 +159,53 @@ function ResourceNode({ node, depth, isOpen, onToggle, t, leafHref, metric, onLo
   const rowMain = (
     <>
       {hasChildren ? (
-        open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />
+        open ? (
+          <ChevronDown size={13} aria-hidden="true" className="shrink-0 text-faint" />
+        ) : (
+          <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-faint" />
+        )
       ) : (
-        <span className="resource-tree-spacer" aria-hidden="true" />
+        <span className="size-3.5 shrink-0" aria-hidden="true" />
       )}
-      {nodeIcon(node, open)}
-      <span className={`resource-tree-name ${node.kind === "category" ? "" : "mono"}`.trim()}>{label}</span>
+      <span className="shrink-0 text-faint">{nodeIcon(node, open)}</span>
+      <span className={`min-w-0 flex-1 truncate text-xs ${node.kind === "category" ? "text-muted-foreground" : "font-mono text-foreground"}`}>
+        {label}
+      </span>
     </>
   );
 
   const rowButton = hasChildren ? (
-    <button type="button" className="resource-tree-row-button" aria-expanded={open} onClick={() => onToggle(node)} title={title}>
+    <button
+      type="button"
+      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      aria-expanded={open}
+      onClick={() => onToggle(node)}
+      title={title}
+    >
       {rowMain}
     </button>
   ) : href ? (
-    <Link className="resource-tree-row-button" to={href} title={title}>
+    <Link
+      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      to={href}
+      title={title}
+    >
       {rowMain}
     </Link>
   ) : (
-    <span className="resource-tree-row-button" title={title}>{rowMain}</span>
+    <span className="flex min-w-0 flex-1 items-center gap-1.5 px-1 py-0.5" title={title}>
+      {rowMain}
+    </span>
   );
 
   return (
-    <li className={`resource-tree-node resource-tree-${node.kind}`}>
-      <div className="resource-tree-row">
+    <li className="min-w-0">
+      <div className="flex min-w-0 items-center gap-1" style={{ paddingLeft: depth * INDENT }}>
         {rowButton}
         {canLocate ? (
           <button
             type="button"
-            className={`resource-tree-locate${locating ? " resource-tree-locate-busy" : ""}`.trim()}
+            className="shrink-0 rounded-sm p-1 text-faint outline-none hover:bg-accent hover:text-brand focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             title={locateLabel}
             aria-label={locateLabel}
             aria-busy={locating ? "true" : "false"}
@@ -208,12 +215,13 @@ function ResourceNode({ node, depth, isOpen, onToggle, t, leafHref, metric, onLo
             <Crosshair size={13} aria-hidden="true" />
           </button>
         ) : null}
-        <span className="resource-tree-row-spacer" aria-hidden="true" />
-        {item && !hasChildren && href ? <span className="resource-tree-open">{t("resources.openLatestTrace")}</span> : null}
-        <span className="resource-tree-count" title={t("resources.treeCountHint", { metric })}>{node.count}</span>
+        {item && !hasChildren && href ? <span className="shrink-0 text-label text-brand">{t("resources.openLatestTrace")}</span> : null}
+        <span className="shrink-0 font-mono text-label text-faint tabular-nums" title={t("resources.treeCountHint", { metric })}>
+          {node.count}
+        </span>
       </div>
       {open ? (
-        <ul className="resource-tree-list">
+        <ul className="flex min-w-0 flex-col gap-px">
           {node.children.map((child) => (
             <ResourceNode
               key={child.id}

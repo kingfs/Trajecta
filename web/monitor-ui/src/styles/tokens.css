@@ -66,6 +66,11 @@
   --space-8: 32px;
   --space-10: 40px;
 
+  /* The page gutter. One value, so a page frame, a sticky page header that
+     bleeds to the edges and a full-bleed table can all agree on it; it narrows
+     with the viewport because the rail already took the width. */
+  --page-pad-x: var(--space-6);
+
   /* Radii */
   --radius-xs: 4px;
   --radius-sm: 6px;
@@ -303,4 +308,19 @@
   --radius-panel: var(--radius-lg);
   --radius-chip: var(--radius-sm);
   --radius-control: var(--radius-md);
+}
+
+/* The gutter narrows where the rail does, mirroring the old layout sheet: at
+   1280px the rail is 72px, at 960px it is 64px, and 24px of gutter would leave
+   the content column too narrow on a laptop. */
+@media (max-width: 1280px) {
+  :root {
+    --page-pad-x: var(--space-5);
+  }
+}
+
+@media (max-width: 960px) {
+  :root {
+    --page-pad-x: var(--space-4);
+  }
 }

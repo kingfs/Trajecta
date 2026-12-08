@@ -1,65 +1,56 @@
 import React from "react";
+import { Button } from "../../components/ui/button";
 import { Badge } from "../../components/ui/badge";
-import { MetricTile } from "../../components/ui/metric-tile";
+import { LoadingRegion } from "../../components/ui/states";
 import { Panel } from "../../components/ui/surface";
-import { useJSON } from "../../hooks/useJSON";
-import { apiPaths } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
-import { formatCount } from "../../lib/monitor";
-import { formatBytes, formatUptime } from "./format";
 
 /*
- * The health strip.
+ * The one-line answer to "is this machine all right?".
  *
- * The system page is eight tabs, and every tab answers one question well. What
- * was missing is the answer to "is the machine all right?" without opening a
- * tab at all. The strip is that answer: the host readings, the process uptime
- * and the two parse lanes, each with the threshold that decides its tone, plus
- * one overall badge.
+ * This is a verdict, not a second copy of the cards: it names each contributing
+ * reading and its state, and leaves the numbers to the card that owns them.
  *
- * It is additive on purpose - the tabs stay the source of detail, and the reads
- * are the same URLs the tabs use, so TanStack serves both from one request.
+ * The important change is the derivation (see ./health.js). The strip used to
+ * fill a missing reading in with 0 and could therefore report 正常 while its
+ * own header said 数据部分获取失败. Now an unavailable reading contributes
+ * unknown, so 正常 needs every contributing reading to be real, and a partial
+ * failure lands on 部分未知 with the failing reads named and retried in place.
  */
-const TONE_ORDER = { default: 0, success: 1, warning: 2, danger: 3 };
+const VERDICT_TONE = { ok: "success", warn: "warning", bad: "danger", partial: "info" };
+const VERDICT_LABEL = {
+  ok: "system.healthOk",
+  warn: "system.healthWarn",
+  bad: "system.healthBad",
+  partial: "system.healthUnknown",
+};
+const METRIC_LABEL = {
+  cpu: "system.cpuUsage",
+  memory: "system.memory",
+  disk: "system.disk",
+  process: "system.process",
+  queue: "system.tabQueue",
+};
+const METRIC_STATE_TONE = { ok: "success", warn: "warning", bad: "danger", unknown: "default" };
+const METRIC_STATE_LABEL = {
+  ok: "system.healthOk",
+  warn: "system.healthWarn",
+  bad: "system.healthBad",
+  unknown: "system.stateUnknown",
+};
 
-function worst(tones) {
-  return tones.reduce((current, tone) => (TONE_ORDER[tone] > TONE_ORDER[current] ? tone : current), "success");
-}
-
-function thresholdTone(value, warning, danger) {
-  if (!Number.isFinite(value)) return "default";
-  if (value >= danger) return "danger";
-  if (value >= warning) return "warning";
-  return "success";
-}
-
-export function SystemHealthStrip() {
+export function SystemHealthStrip({ health, reads }) {
   const { t } = useI18n();
-  const host = useJSON(apiPaths.systemHost, []);
-  const runtime = useJSON(apiPaths.systemRuntime, []);
-  const queue = useJSON(apiPaths.settingsAnalysisQueue, []);
+  const contributing = [reads.host, reads.runtime, reads.queue].filter(Boolean);
+  const pending = contributing.some((read) => read.loading && !read.data);
+  const failed = contributing.filter((read) => read.error);
+  const unknown = health.metrics.filter((metric) => metric.severity === "unknown").map((metric) => t(METRIC_LABEL[metric.key]));
 
-  const live = host.data;
-  const cpu = Number(live?.cpu?.user_percent ?? 0) + Number(live?.cpu?.system_percent ?? 0);
-  const memory = Number(live?.memory?.used_percent ?? 0);
-  const disks = live?.disk || [];
-  const diskTotal = disks.reduce((sum, item) => sum + Number(item.total_bytes || 0), 0);
-  const diskUsed = disks.reduce((sum, item) => sum + Number(item.used_bytes || 0), 0);
-  const disk = diskTotal > 0 ? (diskUsed / diskTotal) * 100 : 0;
-
-  const depth = queue.data?.queue || {};
-  const fresh = Number(depth.fresh_queued || 0);
-  const backfill = Number(depth.backfill_queued || 0);
-  const history = live?.history || [];
-
-  const overall = worst([
-    thresholdTone(cpu, 65, 85),
-    thresholdTone(memory, 70, 85),
-    thresholdTone(disk, 75, 90),
-    fresh > 0 ? "warning" : "success",
-  ]);
-  const overallLabel =
-    overall === "danger" ? t("system.healthBad") : overall === "warning" ? t("system.healthWarn") : t("system.healthOk");
+  const retryAll = () => {
+    for (const read of contributing) {
+      read.retry?.();
+    }
+  };
 
   return (
     <Panel
@@ -67,56 +58,41 @@ export function SystemHealthStrip() {
       header={
         <span className="flex items-center gap-2">
           {t("system.health")}
-          <Badge tone={overall} dot>
-            {overallLabel}
+          <Badge tone={pending ? "default" : VERDICT_TONE[health.severity] || "default"} dot>
+            {pending ? t("common.loading") : t(VERDICT_LABEL[health.severity] || "system.stateUnknown")}
           </Badge>
         </span>
       }
-      actions={
-        host.error || runtime.error || queue.error ? (
-          <span className="text-xs text-danger">{t("system.healthPartial")}</span>
-        ) : null
-      }
     >
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <MetricTile
-          label={t("system.cpuUsage")}
-          value={`${cpu.toFixed(0)}%`}
-          detail={t("system.cores", { count: formatCount(live?.cpu?.cores ?? 0) })}
-          spark={history.map((point) => Number(point.cpu_percent || 0))}
-          tone={thresholdTone(cpu, 65, 85)}
-        />
-        <MetricTile
-          label={t("system.memory")}
-          value={`${memory.toFixed(0)}%`}
-          detail={formatBytes(live?.memory?.used_bytes)}
-          spark={history.map((point) => Number(point.memory_percent || 0))}
-          tone={thresholdTone(memory, 70, 85)}
-        />
-        <MetricTile
-          label={t("system.disk")}
-          value={`${disk.toFixed(0)}%`}
-          detail={formatBytes(diskTotal)}
-          tone={thresholdTone(disk, 75, 90)}
-        />
-        <MetricTile
-          label={t("system.uptime")}
-          value={formatUptime(runtime.data?.uptime_seconds)}
-          detail={t("system.goroutines", { count: formatCount(runtime.data?.goroutines ?? 0) })}
-        />
-        <MetricTile
-          label={t("system.freshQueue")}
-          value={formatCount(fresh)}
-          detail={t("system.queueRunningDetail", { count: formatCount(depth.fresh_running || 0) })}
-          tone={fresh > 0 ? "warning" : "success"}
-        />
-        <MetricTile
-          label={t("system.backfillQueue")}
-          value={formatCount(backfill)}
-          detail={t("system.queueRunningDetail", { count: formatCount(depth.backfill_running || 0) })}
-          tone={backfill > 0 ? "warning" : "success"}
-        />
-      </div>
+      {pending ? (
+        <LoadingRegion label={t("system.health")} rows={1} columns={5} rowHeight={28} className="p-0" />
+      ) : (
+        <div className="flex flex-col gap-2">
+          <ul aria-label={t("system.health")} className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {health.metrics.map((metric) => (
+              <li key={metric.key} className="flex items-center gap-1.5">
+                <span className="text-xs text-muted-foreground">{t(METRIC_LABEL[metric.key])}</span>
+                <Badge tone={METRIC_STATE_TONE[metric.severity] || "default"} dot>
+                  {t(METRIC_STATE_LABEL[metric.severity] || "system.stateUnknown")}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+          {health.partial ? (
+            <p className="text-xs text-muted-foreground">
+              {t("system.healthUnknownDetail", { metrics: unknown.join(t("system.metricListSeparator")) })}
+            </p>
+          ) : null}
+          {failed.length ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs text-danger">{t("system.healthFailureDetail")}</p>
+              <Button variant="ghost" size="sm" onClick={retryAll}>
+                {t("system.retry")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      )}
     </Panel>
   );
 }

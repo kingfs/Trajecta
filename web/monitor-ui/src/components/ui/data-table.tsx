@@ -42,9 +42,8 @@ export type { ColumnVisibility, DataTableDensity, DataTableSort } from "./data-t
 /*
  * The Console 2.0 table.
  *
- * The legacy list is `RequestList` + a 50-row pager: no column control, no
- * keyboard model, and a full re-render on every page. This is the replacement,
- * built on `@tanstack/react-table` for the state (sorting, visibility, row
+ * The list it replaces was a 50-row page: no column control, no keyboard model,
+ * and a full re-render on every page. This is the replacement, built on `@tanstack/react-table` for the state (sorting, visibility, row
  * model) and `@tanstack/react-virtual` for the window, while the markup stays
  * ours: a div-based grid so a cell can hold any node, a sticky header, and one
  * roving tab stop instead of `tabIndex=0` on every row.

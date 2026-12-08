@@ -1,7 +1,7 @@
 import React, { Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { TabbedPage } from "../components/TabbedPage";
-import { EmptyState } from "../components/common/EmptyState";
+import { LoadingRegion } from "../components/ui/states";
 import { FindingsPanel } from "./quality/FindingsPanel";
 import { LineagePanel } from "./quality/LineagePanel";
 import { AnalysisPanel } from "./quality/AnalysisPanel";
@@ -37,6 +37,10 @@ export function QualityPage() {
       defaultTab={lineageRequested ? "lineage" : "findings"}
       tabs={[
         { id: "findings", label: t("quality.tabFindings"), element: <FindingsPanel /> },
+        // The inbox is the primary view; the six tabs below are the policy and
+        // pipeline surfaces behind it. Their order follows the reader's path
+        // from "what is wrong" to "what do we know about it" to "is the
+        // pipeline keeping up".
         // The mapping table is a global store, not a window of traffic. It sits
         // beside the findings because a false positive is discovered there, but
         // it also lists values whose trace has already been pruned.
@@ -56,7 +60,7 @@ export function QualityPage() {
           id: "xir",
           label: t("quality.tabXir"),
           element: (
-            <Suspense fallback={<EmptyState title={t("xir.loading")} detail={t("xir.loadingDetail")} />}>
+            <Suspense fallback={<LoadingRegion label={t("xir.loading")} rows={6} columns={4} />}>
               <XirStructurePanel />
             </Suspense>
           ),
