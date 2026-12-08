@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useState } from "react";
-import { Card } from "./components/ui/card";
+import { Surface } from "./components/ui/surface";
 import { Input } from "./components/ui/input";
 import { Button } from "./components/ui/button";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
@@ -226,10 +226,10 @@ class MonitorErrorBoundary extends React.Component {
     if (this.state.error) {
       return (
         <div className="w-full px-[var(--page-pad-x)] pb-10">
-          <Card as="section" className="p-5">
+          <Surface as="section" className="p-5">
             <h2 className="text-base font-semibold text-foreground">Unable to render this page</h2>
             <p className="mt-2 text-sm text-danger">{this.state.error.message || "The monitor UI hit a rendering error."}</p>
-          </Card>
+          </Surface>
         </div>
       );
     }

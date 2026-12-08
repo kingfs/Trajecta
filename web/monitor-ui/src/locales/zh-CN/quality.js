@@ -86,7 +86,7 @@ export default {
   "quality.findings.detectorFacet": "检测器",
   "quality.findings.severityFacet": "严重度",
   "quality.findings.facetAll": "全部",
-  "quality.findings.detectorPageOnly": "检测器筛选只作用于当前页",
+  "quality.findings.detectorPageOnly": "检测器选项来自当前页，筛选作用于整个收件箱",
   "quality.findings.resetFilters": "重置筛选",
   "quality.findings.loading": "正在加载发现项",
   "quality.findings.loadingDetail": "正在读取跨 trace 的发现项与操作者标记。",

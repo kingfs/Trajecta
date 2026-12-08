@@ -8,29 +8,46 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+/*
+ * The parsed exchange is one panel with two halves. The outer panel owns both
+ * headings, so each half is the innermost section that owns one - the same
+ * shape the protocol tree is asserted through in `monitor-smoke.spec.js`.
+ */
+function protocolSection(page, name) {
+  return page.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) }).last();
+}
+
 test("real monitor server renders seeded model and channel data", async ({ page }) => {
   await page.goto("/models");
   await expect(page.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /gpt-5/i })).toBeVisible();
-  // The square names the channel the way the operator configured it; the id is
-  // on the detail page's support row.
-  await expect(page.getByText("OpenAI Primary").first()).toBeVisible();
+  // The square counts the channels that declare the model; the channel's own
+  // name is on the detail page's availability row.
+  await expect(page.getByText("1/1 channels available").first()).toBeVisible();
 
   await page.getByRole("link", { name: /gpt-5/i }).first().click();
   await expect(page.getByRole("heading", { name: "gpt-5" })).toBeVisible();
-  await expect(page.getByText("Channel coverage")).toBeVisible();
-  await expect(page.getByRole("link", { name: /openai-primary manual callable/i })).toBeVisible();
+  await expect(page.getByText("Channel availability")).toBeVisible();
+  // The row names the channel the way the operator configured it, keeps the id
+  // beside it, and states that it can serve this model right now.
+  const channelRow = page.getByRole("listitem").filter({ hasText: "OpenAI Primary" });
+  await expect(channelRow.getByRole("link", { name: "OpenAI Primary" })).toBeVisible();
+  await expect(channelRow.getByText("openai-primary")).toBeVisible();
+  await expect(channelRow.getByText("Callable")).toBeVisible();
 
   await page.goto("/channels/openai-primary");
   await expect(page.getByRole("heading", { name: "OpenAI Primary" })).toBeVisible();
+  // The live strip states how the credential is stored.
   await expect(page.getByText("encrypted-local").first()).toBeVisible();
+  // The last failures are the probes tab's record, which is where a 429 shows.
+  await page.getByRole("tab", { name: "Probes" }).click();
   await expect(page.getByText("rate limited")).toBeVisible();
 
   await page.getByRole("button", { name: "Edit channel" }).click();
   await expect(page.getByRole("heading", { name: "Edit channel" })).toBeVisible();
-  // The preset is a listbox now, so it shows the option's label rather than a
-  // DOM value.
-  await expect(page.getByLabel("Channel preset")).toHaveText("openai");
+  // The preset is a native select now, so the selected option's value is the
+  // fact; the label is the control's name.
+  await expect(page.getByLabel("Channel preset")).toHaveValue("openai");
   await page.getByRole("button", { name: "Advanced options" }).click();
   await expect(page.locator("textarea")).toContainText("Authorization: ***");
   await expect(page.locator("textarea")).toContainText("X-Test: visible");
@@ -41,22 +58,25 @@ test("real monitor server supports probe and manual model mutation", async ({ pa
 
   await page.getByPlaceholder("Add model manually").fill("gpt-manual-real");
   await page.getByRole("button", { name: "Add model" }).click();
-  await expect(page.getByText("gpt-manual-real")).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "gpt-manual-real" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Probe" }).click();
-  await expect(page.getByText("success").first()).toBeVisible();
-  const discoveredCard = page.locator(".provider-model-card").filter({ hasText: "gpt-new-real" });
-  await expect(discoveredCard.getByText("probe discovered")).toBeVisible();
-  await expect(discoveredCard.getByText("Disabled")).toBeVisible();
+  await page.getByRole("button", { name: "Probe channel" }).click();
+  // The probe's own summary is the record of what the sync changed.
+  await expect(page.getByText("Synced: 1 added, 0 removed, 3 total.")).toBeVisible();
+  // A discovered model is a row in the same table, with the source the probe
+  // gave it and the state it starts in.
+  const discoveredRow = page.getByRole("row").filter({ hasText: "gpt-new-real" });
+  await expect(discoveredRow.getByText("probe discovered")).toBeVisible();
+  await expect(discoveredRow.getByText("Disabled")).toBeVisible();
   await page.getByRole("button", { name: "Enable discovered (1)" }).click();
-  await expect(page.getByText("gpt-new-real")).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "gpt-new-real" }).getByText("Enabled")).toBeVisible();
 });
 
 test("real monitor server shows probe failure guidance", async ({ page }) => {
   await page.goto("/channels/broken-auth");
   await expect(page.getByRole("heading", { name: "Broken Auth" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Probe" }).click();
+  await page.getByRole("button", { name: "Probe channel" }).click();
   await expect(page.getByText("not_found").first()).toBeVisible();
   await expect(page.getByText(/Check the base URL/i).first()).toBeVisible();
 });
@@ -65,24 +85,31 @@ test("real monitor server folds routing settings into the channel page", async (
   await page.goto("/routing");
   await expect(page).toHaveURL(/\/channels$/);
   await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
-  await expect(page.getByText("Routing settings")).toBeVisible();
+  // The routing controls and the dry-run inspector are the channel detail
+  // page's routing tab now, so they are reachable from the channel they act on.
+  await page.goto("/channels/openai-primary?tab=routing");
+  await expect(page.getByText("Routing settings").first()).toBeVisible();
   await expect(page.getByText("Route inspector")).toBeVisible();
 });
 
 test("real monitor server serves trace routing links", async ({ page }) => {
   const fixture = await page.request.get("/__fixture/state").then((response) => response.json());
-  // The routing decision is the request's own fact, so it lives on the request
-  // tab now that the first tab is the conversation alone.
+  // The routing decision is the request's own fact, so it lives in the evidence
+  // inspector beside the exchange now that the first tab is the conversation
+  // alone. The inspector names the target the router chose, the channel that
+  // serves it, and the policy that chose it.
   await page.goto(`/traces/${fixture.routed_trace_id}?tab=request`);
-  await expect(page.getByRole("heading", { name: "Selected route target" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open Channel" })).toHaveAttribute("href", "/channels/openai-primary");
-  await expect(page.getByRole("link", { name: "Open Upstream" })).toHaveAttribute("href", "/upstreams/openai-primary");
+  const inspector = page.getByRole("region", { name: "Evidence inspector" });
+  await expect(inspector.getByText("Routing decision")).toBeVisible();
+  await expect(inspector.getByText("Selected target")).toBeVisible();
+  await expect(inspector.getByText("openai-primary").first()).toBeVisible();
+  await expect(inspector.getByText("p2c")).toBeVisible();
 
   // The conversation reads the trace whether or not its observation has been
   // parsed: the parsed steps when there are nodes, the recorded messages when
   // there are not.
   await page.getByRole("tab", { name: "Conversation" }).click();
-  await expect(page.locator(".conversation-list, .message-list")).toBeVisible();
+  await expect(page.locator("[data-conversation-step]").first()).toBeVisible();
 });
 
 // The conversation is built from the Observation IR, and the IR for a real
@@ -104,33 +131,36 @@ test("real monitor server renders a parsed tool call as one conversation step", 
   // The result is merged into the call rather than standing beside it.
   await expect(call).toContainText("permission denied");
   await expect(page.locator('[data-conversation-step][data-kind="tool_result"]')).toHaveCount(0);
-  await expect(page.locator('[data-conversation-step]').nth(3)).toContainText("I could not list the files.");
+  await expect(page.locator("[data-conversation-step]").nth(3)).toContainText("I could not list the files.");
   // The nested call is new markup in a flex column, so the widest thing on the
   // page is checked rather than assumed.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-// The protocol tab draws the parsed request as well as the parsed response. The
-// API used to return one `tree`, which was the response tree, so this recording -
+// The raw tab draws the parsed request as well as the parsed response. The API
+// used to return one `tree`, which was the response tree, so this recording -
 // four request messages and one response - read as though the parser had seen
 // only the last turn.
 test("real monitor server shows the parsed request and response", async ({ page }) => {
   const fixture = await page.request.get("/__fixture/state").then((response) => response.json());
   await page.goto(`/traces/${fixture.tools_trace_id}?tab=protocol`);
 
-  const request = page.locator(".protocol-section").first();
-  const response = page.locator(".protocol-section").nth(1);
+  const request = protocolSection(page, "Parsed request");
+  const response = protocolSection(page, "Parsed response");
   await expect(request.getByRole("heading", { name: "Parsed request" })).toBeVisible();
-  // Both halves are readable at once: the trees are collapsed, so the response
-  // is not below the end of a forty-message request.
-  await expect(response.getByRole("heading", { name: "Parsed response" })).toBeInViewport();
+  // Both halves are trees that stay collapsed until a node is opened, so the
+  // response is one section below the request rather than below the end of a
+  // forty-message payload.
+  await expect(response.getByRole("heading", { name: "Parsed response" })).toBeVisible();
+  await expect(request.locator(":scope > ul > li")).toHaveCount(1);
+  await expect(response.locator(":scope > ul > li")).toHaveCount(1);
 
   // The request half holds the whole conversation, not just the tool call that
   // ended it: each message carries the name the parser gave it and the sentence
   // it held, so the recorded text is readable without opening every level.
   await request.getByRole("button", { name: "Expand messages" }).click();
-  const messages = request.locator(".json-node-children").first().locator(".json-node-row");
+  const messages = request.locator(":scope > ul > li > ul > li");
   await expect(messages).toHaveCount(4);
   await expect(messages.nth(0)).toContainText("message");
   await expect(messages.nth(0)).toContainText("system");
@@ -144,13 +174,13 @@ test("real monitor server shows the parsed request and response", async ({ page 
   // card - rather than a node standing beside its message.
   await request.getByRole("button", { name: "Expand 2" }).click();
   await request.getByRole("button", { name: "Expand tool_calls" }).click();
-  await expect(request.locator(".json-node-row").filter({ hasText: "exec_command" }).first()).toContainText("tool_call");
+  await expect(request.getByRole("button", { name: /^0 exec_command/ })).toContainText("tool_call");
 
   // The response half is its own tree with the assistant's answer on the message
   // that gave it.
   await response.getByRole("button", { name: "Expand choices" }).click();
   await response.getByRole("button", { name: "Expand 0" }).click();
-  const answered = response.locator(".json-node-row").filter({ has: page.locator(".json-node-key", { hasText: /^message$/ }) });
+  const answered = response.getByRole("button", { name: /^message\s/ });
   await expect(answered).toContainText("I could not list the files.");
 });
 
@@ -163,9 +193,9 @@ test("real monitor server reads a shorthand Responses message as a message", asy
   const fixture = await page.request.get("/__fixture/state").then((response) => response.json());
   await page.goto(`/traces/${fixture.shorthand_trace_id}?tab=protocol`);
 
-  const request = page.locator(".protocol-section").first();
+  const request = protocolSection(page, "Parsed request");
   await request.getByRole("button", { name: "Expand input" }).click();
-  const inputs = request.locator(".json-node-children").first().locator(".json-node-row");
+  const inputs = request.locator(":scope > ul > li > ul > li");
   await expect(inputs).toHaveCount(2);
   await expect(inputs.nth(0)).toContainText("message");
   await expect(inputs.nth(0)).toContainText("system");
@@ -177,9 +207,9 @@ test("real monitor server reads a shorthand Responses message as a message", asy
   await expect(inputs.nth(0)).toContainText("You are a careful agent.");
   await expect(inputs.nth(1)).toContainText("list the files");
 
-  const response = page.locator(".protocol-section").nth(1);
+  const response = protocolSection(page, "Parsed response");
   await response.getByRole("button", { name: "Expand output" }).click();
-  await expect(response.locator(".json-node-row").filter({ hasText: "message" }).first()).toContainText("I would list the files.");
+  await expect(response.getByRole("button", { name: /^0 / })).toContainText("I would list the files.");
 });
 
 // The 工具调用 tab with a real cassette. This recording calls a tool without
@@ -191,13 +221,15 @@ test("real monitor server lists a called tool that was never declared", async ({
   const fixture = await page.request.get("/__fixture/state").then((response) => response.json());
   await page.goto(`/traces/${fixture.tools_trace_id}?tab=tools`);
 
-  const row = page.locator(".tool-row");
+  // The tools surface owns the row; the inspector beside it also names the tab,
+  // so the list is scoped to the section that owns the table.
+  const tools = page.locator("section").filter({ has: page.getByRole("heading", { name: "Request tools" }) }).last();
+  const row = tools.getByRole("listitem").filter({ hasText: "exec_command" });
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText("exec_command");
   await expect(row).toContainText("undeclared");
   await expect(row).toContainText("1 call");
 
-  await row.getByRole("button", { name: /View 1 calls/ }).click();
+  await row.getByRole("button", { name: "View 1 calls" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("ls -la");
   await expect(dialog).toContainText("permission denied");

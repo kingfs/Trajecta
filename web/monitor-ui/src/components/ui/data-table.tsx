@@ -100,6 +100,42 @@ export type DataTableProps<T> = {
 
 const HEADER_HEIGHT = 34;
 const OVERSCAN = 8;
+/*
+ * The row grid is `gap-3 px-3` and the template hands each column either a
+ * fixed px track or a `minmax(0, Nfr)` share. On a phone the panel is far
+ * narrower than the sum of those tracks, so the table takes an explicit
+ * min-width (fixed tracks + a readable floor per flexible column + the gaps and
+ * padding) and scrolls horizontally inside its panel instead of widening the
+ * page. At desktop the panel is wider, `w-full` wins and nothing changes.
+ */
+const ROW_GAP = 12;
+const ROW_PADDING_X = 12;
+const FLEX_TRACK_MIN = 64;
+
+function trackMinWidth(track: string): number {
+  const value = track.trim();
+  const px = /^(\d+(?:\.\d+)?)px$/.exec(value);
+  if (px) return Number(px[1]);
+  const minmax = /^minmax\(\s*([^,]+?)\s*,\s*(.+?)\s*\)$/.exec(value);
+  if (minmax) {
+    const fixed = /^(\d+(?:\.\d+)?)px$/.exec(minmax[1] ?? "");
+    if (fixed) return Number(fixed[1]);
+    const flex = /^(\d+(?:\.\d+)?)fr$/.exec(minmax[2] ?? "");
+    return FLEX_TRACK_MIN * (flex ? Number(flex[1]) : 1);
+  }
+  const flex = /^(\d+(?:\.\d+)?)fr$/.exec(value);
+  return flex ? FLEX_TRACK_MIN * Number(flex[1]) : 0;
+}
+
+function templateMinWidth(template: string): number {
+  const tracks = template.trim().split(/\s+/).filter(Boolean);
+  if (tracks.length === 0) return 0;
+  return (
+    tracks.reduce((total, track) => total + trackMinWidth(track), 0) +
+    ROW_GAP * Math.max(0, tracks.length - 1) +
+    ROW_PADDING_X * 2
+  );
+}
 
 /*
  * Registered once at module scope because TanStack keys its row-model cache on
@@ -172,7 +208,9 @@ export function DataTable<T extends RowData>({
   onColumnVisibilityChange,
 }: DataTableProps<T>) {
   const rootRef = React.useRef<HTMLDivElement>(null);
-  const bodyRef = React.useRef<HTMLDivElement>(null);
+  // The one scroll container: the header and the virtual window scroll together
+  // horizontally, and the virtualizer windows against the same element.
+  const scrollRef = React.useRef<HTMLDivElement>(null);
   const gridId = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [focused, setFocused] = React.useState(false);
@@ -246,7 +284,7 @@ export function DataTable<T extends RowData>({
   const rowModel = table.getRowModel().rows;
   const rowVirtualizer = useVirtualizer({
     count: rowModel.length,
-    getScrollElement: () => bodyRef.current,
+    getScrollElement: () => scrollRef.current,
     estimateSize: () => rowHeightPx,
     // Until the element is measured, assume a table-height viewport; without
     // it the first paint would show the header and an empty body.
@@ -295,7 +333,7 @@ export function DataTable<T extends RowData>({
       activateRow(activeRowIndex);
       return;
     }
-    const viewport = bodyRef.current?.clientHeight ?? rowHeightPx * 10;
+    const viewport = scrollRef.current?.clientHeight ?? rowHeightPx * 10;
     const pageSize = Math.max(1, Math.floor(viewport / rowHeightPx));
     const next = nextRowIndex(event.key, activeRowIndex, rowCount, pageSize);
     if (next === null) return;
@@ -308,6 +346,7 @@ export function DataTable<T extends RowData>({
   const gridTemplate = headers
     .map((header) => columnById.get(header.column.id)?.width ?? "minmax(0, 1fr)")
     .join(" ");
+  const gridMinWidth = React.useMemo(() => templateMinWidth(gridTemplate), [gridTemplate]);
 
   const virtualItems = rowVirtualizer.getVirtualItems();
   // The active row can be scrolled out of the window; referencing an id that is
@@ -315,6 +354,53 @@ export function DataTable<T extends RowData>({
   const activeRowRendered = virtualItems.some((item) => item.index === activeRowIndex);
   const activeDescendant =
     focused && activeRowIndex >= 0 && activeRowRendered ? `${gridId}-row-${activeRowIndex}` : undefined;
+
+  /*
+   * One header element, rendered in both the populated and the empty branch.
+   * It is `sticky top-0` inside the horizontal scroller: the header and the
+   * rows share one scroll container, so a wide table never drags its column
+   * labels out of line with its cells.
+   */
+  const headerRow = (
+    <div
+      role="row"
+      aria-rowindex={1}
+      className="sticky top-0 z-10 grid shrink-0 items-center gap-3 border-b border-border-subtle bg-secondary px-3 text-label font-semibold tracking-[0.08em] text-faint uppercase"
+      style={{ gridTemplateColumns: gridTemplate, height: HEADER_HEIGHT }}
+    >
+      {headers.map((header, headerIndex) => {
+        const column = columnById.get(header.column.id);
+        if (!column) return null;
+        const sorted = sort?.columnId === column.id ? sort.direction : null;
+        const canSort = column.sortable === true && Boolean(onSortChange);
+        return (
+          <div
+            key={column.id}
+            role="columnheader"
+            aria-colindex={headerIndex + 1}
+            aria-sort={column.sortable ? (sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none") : undefined}
+            className={cn("min-w-0", column.align === "right" && "text-right", column.headerClassName)}
+          >
+            {canSort ? (
+              <button
+                type="button"
+                onClick={() => onSortChange?.(toggleSort(sort ?? null, column.id))}
+                className={cn(
+                  "inline-flex w-full cursor-pointer items-center gap-1 rounded-xs text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  column.align === "right" && "justify-end",
+                )}
+              >
+                <span className="truncate">{column.header}</span>
+                <SortIndicator direction={sorted} />
+              </button>
+            ) : (
+              <span className="block truncate">{column.header}</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div
@@ -331,110 +417,80 @@ export function DataTable<T extends RowData>({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
       }}
       className={cn(
-        "flex min-h-0 flex-col overflow-hidden rounded-lg border border-border-subtle bg-card outline-none",
+        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border-subtle bg-card outline-none",
         className,
       )}
     >
-      <div
-        role="row"
-        aria-rowindex={1}
-        className="grid shrink-0 items-center gap-3 border-b border-border-subtle bg-secondary px-3 text-label font-semibold tracking-[0.08em] text-faint uppercase"
-        style={{ gridTemplateColumns: gridTemplate, height: HEADER_HEIGHT }}
-      >
-        {headers.map((header, headerIndex) => {
-          const column = columnById.get(header.column.id);
-          if (!column) return null;
-          const sorted = sort?.columnId === column.id ? sort.direction : null;
-          const canSort = column.sortable === true && Boolean(onSortChange);
-          return (
-            <div
-              key={column.id}
-              role="columnheader"
-              aria-colindex={headerIndex + 1}
-              aria-sort={column.sortable ? (sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none") : undefined}
-              className={cn("min-w-0", column.align === "right" && "text-right", column.headerClassName)}
-            >
-              {canSort ? (
-                <button
-                  type="button"
-                  onClick={() => onSortChange?.(toggleSort(sort ?? null, column.id))}
-                  className={cn(
-                    "inline-flex w-full cursor-pointer items-center gap-1 rounded-xs text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    column.align === "right" && "justify-end",
-                  )}
-                >
-                  <span className="truncate">{column.header}</span>
-                  <SortIndicator direction={sorted} />
-                </button>
-              ) : (
-                <span className="block truncate">{column.header}</span>
-              )}
+      {rowCount === 0 ? (
+        <>
+          {/* The empty state is deliberately outside the scroller: a table with
+              no rows has nothing to scroll sideways, and the message should not
+              be dragged off-screen by the header's own width. */}
+          <div className="shrink-0 overflow-x-auto">{headerRow}</div>
+          {empty ? <div className="min-h-0 flex-1 overflow-y-auto p-8">{empty}</div> : null}
+        </>
+      ) : (
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
+          <div className="flex min-h-full flex-col" style={{ minWidth: gridMinWidth }}>
+            {headerRow}
+            <div role="rowgroup" style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}>
+              {virtualItems.map((virtualRow) => {
+                const row = rowModel[virtualRow.index];
+                if (!row) return null;
+                const selected = selectedId != null && row.id === selectedId;
+                const active = focused && virtualRow.index === activeRowIndex;
+                return (
+                  <div
+                    key={row.id}
+                    id={`${gridId}-row-${virtualRow.index}`}
+                    role="row"
+                    aria-rowindex={virtualRow.index + 2}
+                    aria-selected={selected}
+                    onClick={
+                      onRowClick
+                        ? () => {
+                            setActiveIndex(virtualRow.index);
+                            rootRef.current?.focus({ preventScroll: true });
+                            onRowClick(row.original, row.index);
+                          }
+                        : undefined
+                    }
+                    className={cn(
+                      "absolute inset-x-0 top-0 grid items-center gap-3 border-b border-border-subtle px-3 text-sm",
+                      onRowClick && "cursor-pointer",
+                      selected ? "bg-accent" : active ? "bg-accent/60" : "hover:bg-accent/60",
+                      active && "ring-2 ring-ring ring-inset",
+                    )}
+                    style={{
+                      gridTemplateColumns: gridTemplate,
+                      height: rowHeightPx,
+                      transform: `translateY(${virtualRow.start}px)`,
+                    }}
+                  >
+                    {row.getVisibleCells().map((cell, cellIndex) => {
+                      const column = columnById.get(cell.column.id);
+                      return (
+                        <div
+                          key={cell.id}
+                          role="gridcell"
+                          aria-colindex={cellIndex + 1}
+                          className={cn(
+                            "min-w-0 truncate",
+                            column?.align === "right" && "text-right",
+                            column?.cellClassName ?? column?.className,
+                          )}
+                        >
+                          <table.FlexRender cell={cell} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
-          );
-        })}
-      </div>
-
-      <div ref={bodyRef} role="rowgroup" className="min-h-0 flex-1 overflow-auto">
-        {rowCount === 0 ? (
-          empty ? <div className="p-8">{empty}</div> : null
-        ) : (
-          <div style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}>
-            {virtualItems.map((virtualRow) => {
-              const row = rowModel[virtualRow.index];
-              if (!row) return null;
-              const selected = selectedId != null && row.id === selectedId;
-              const active = focused && virtualRow.index === activeRowIndex;
-              return (
-                <div
-                  key={row.id}
-                  id={`${gridId}-row-${virtualRow.index}`}
-                  role="row"
-                  aria-rowindex={virtualRow.index + 2}
-                  aria-selected={selected}
-                  onClick={
-                    onRowClick
-                      ? () => {
-                          setActiveIndex(virtualRow.index);
-                          rootRef.current?.focus({ preventScroll: true });
-                          onRowClick(row.original, row.index);
-                        }
-                      : undefined
-                  }
-                  className={cn(
-                    "absolute inset-x-0 top-0 grid items-center gap-3 border-b border-border-subtle px-3 text-sm",
-                    onRowClick && "cursor-pointer",
-                    selected ? "bg-accent" : active ? "bg-accent/60" : "hover:bg-accent/60",
-                    active && "ring-2 ring-ring ring-inset",
-                  )}
-                  style={{
-                    gridTemplateColumns: gridTemplate,
-                    height: rowHeightPx,
-                    transform: `translateY(${virtualRow.start}px)`,
-                  }}
-                >
-                  {row.getVisibleCells().map((cell, cellIndex) => {
-                    const column = columnById.get(cell.column.id);
-                    return (
-                      <div
-                        key={cell.id}
-                        role="gridcell"
-                        aria-colindex={cellIndex + 1}
-                        className={cn(
-                          "min-w-0 truncate",
-                          column?.align === "right" && "text-right",
-                          column?.cellClassName ?? column?.className,
-                        )}
-                      >
-                        <table.FlexRender cell={cell} />
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

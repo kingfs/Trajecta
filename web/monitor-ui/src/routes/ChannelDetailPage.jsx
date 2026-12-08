@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ChevronRight, CircleAlert, Pencil, PlugZap, Radar, ScanSearch, Trash2 } from "lucide-react";
 import { Badge } from "../components/ui/badge";
@@ -80,6 +80,9 @@ export function ProviderDetailPage() {
   const [detectingModels, setDetectingModels] = useState({});
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState(() => emptyEditForm());
+  // The edit dialog is opened imperatively rather than through a Radix trigger,
+  // so it has to be told where focus goes when it closes.
+  const editTriggerRef = useRef(null);
   const [lastProbe, setLastProbe] = useState(null);
 
   const params = new URLSearchParams();
@@ -360,7 +363,14 @@ export function ProviderDetailPage() {
                 </Button>
               </Tooltip>
               <Tooltip content={t("channelDetail.editProvider")}>
-                <Button variant="default" size="icon" type="button" onClick={() => setEditOpen(true)} aria-label={t("channelDetail.editProvider")}>
+                <Button
+                  ref={editTriggerRef}
+                  variant="default"
+                  size="icon"
+                  type="button"
+                  onClick={() => setEditOpen(true)}
+                  aria-label={t("channelDetail.editProvider")}
+                >
                   <Pencil size={15} aria-hidden="true" />
                 </Button>
               </Tooltip>
@@ -541,6 +551,7 @@ export function ProviderDetailPage() {
           onChange={setEditForm}
           onReset={() => setEditForm(editFormFromProvider(provider))}
           onClose={() => setEditOpen(false)}
+          returnFocusTo={editTriggerRef}
           onSave={() => saveProvider.mutate()}
         />
       ) : null}
@@ -1171,7 +1182,7 @@ function modelTestTone(tone) {
   return MODEL_TEST_TONES[tone] || "default";
 }
 
-function EditProviderDialog({ provider, form, presetData, saving, onChange, onReset, onClose, onSave }) {
+function EditProviderDialog({ provider, form, presetData, saving, onChange, onReset, onClose, onSave, returnFocusTo }) {
   const { t } = useI18n();
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const presetState = buildPresetState(presetData, form.provider_preset, form.routing_profile);
@@ -1187,7 +1198,17 @@ function EditProviderDialog({ provider, form, presetData, saving, onChange, onRe
   };
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="max-h-[88vh] w-[min(820px,94vw)] overflow-auto">
+      <DialogContent
+        className="max-h-[88vh] w-[min(820px,94vw)] overflow-auto"
+        onCloseAutoFocus={(event) => {
+          // Radix restores focus itself only when it opened the dialog from a
+          // trigger; here the caller owns that, so the keyboard must not be
+          // dropped on <body>.
+          if (!returnFocusTo?.current) return;
+          event.preventDefault();
+          returnFocusTo.current.focus();
+        }}
+      >
         <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); onSave(); }}>
           <DialogHeader>
             <div>

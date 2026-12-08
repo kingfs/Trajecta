@@ -1,16 +1,16 @@
 import { expect, test } from "@playwright/test";
 
 /*
- * The analysis queue panel on the System page.
+ * The analysis queue detail sheet on the System dashboard.
  *
- * Two lanes with one policy: fresh traffic and the historical sweep are paced
- * separately, the values persist in `app_settings` and reach the running worker
- * immediately. The panel is the only place an operator can slow a sweep down
- * without a redeploy, so the spec pins that a save sends the numbers (not the
+ * 系统 is a dashboard of subsystem cards now, and a card never renders its
+ * detail in place: `?tab=<id>` opens that card's sheet. For the queue the card
+ * shows the two lane depths and the sheet is the only place an operator can
+ * change them, so this spec pins the deep link, the save (numbers, not the
  * strings a number input holds) and that the reset only clears the cursor.
  */
 
-const queue = {
+const baseQueue = {
   parse_batch_size: 10,
   parse_interval_ms: 5000,
   parse_max_attempts: 3,
@@ -27,7 +27,10 @@ const queue = {
   runtime_attached: true,
 };
 
+let queueState;
+
 test.beforeEach(async ({ page }) => {
+  queueState = structuredClone(baseQueue);
   await page.addInitScript(() => {
     localStorage.setItem("trajecta.monitor.language", "en");
     localStorage.setItem("trajecta.monitor.token", "test-monitor-jwt");
@@ -39,18 +42,20 @@ test.beforeEach(async ({ page }) => {
     if (url.pathname === "/api/auth/me") return route.fulfill({ json: { username: "local", role: "local" } });
     if (url.pathname === "/api/settings/analysis-queue" && request.method() === "PATCH") {
       const patch = JSON.parse(request.postData() || "{}");
-      const updated = { ...queue, ...patch };
-      return route.fulfill({ json: updated });
+      queueState = { ...queueState, ...patch };
+      return route.fulfill({ json: queueState });
     }
-    if (url.pathname === "/api/settings/analysis-queue") return route.fulfill({ json: queue });
+    if (url.pathname === "/api/settings/analysis-queue") return route.fulfill({ json: queueState });
     if (url.pathname === "/api/settings/analysis-queue/reset-backfill") {
-      return route.fulfill({ json: { ...queue, backfill: {} } });
+      // The server clears the cursor; the next read is what the panel renders.
+      queueState = { ...queueState, backfill: {} };
+      return route.fulfill({ json: queueState });
     }
     return route.fulfill({ json: {} });
   });
 });
 
-test("the queue panel shows both lanes and saves numbers", async ({ page }) => {
+test("?tab=queue opens the queue sheet with both lanes and saves numbers", async ({ page }) => {
   const patches = [];
   page.on("request", (request) => {
     if (request.method() === "PATCH" && request.url().includes("/api/settings/analysis-queue")) {
@@ -59,14 +64,17 @@ test("the queue panel shows both lanes and saves numbers", async ({ page }) => {
   });
 
   await page.goto("/system?tab=queue");
-  await expect(page.getByRole("heading", { name: "Parse and backfill queue" })).toBeVisible();
-  await expect(page.getByText("Queued (history)")).toBeVisible();
-  await expect(page.getByText("Attributed traces")).toBeVisible();
-  await expect(page.getByText("Historical sweep reached")).toBeVisible();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("heading", { name: "Analysis queue" })).toBeVisible();
+  // The card behind the sheet carries the two depths; the sheet carries the
+  // policy form and the derived counters.
+  await expect(page.getByText("Queued (history)").first()).toBeVisible();
+  await expect(sheet.getByText("Attributed traces")).toBeVisible();
+  await expect(sheet.getByText(/^Historical sweep reached/)).toBeVisible();
 
-  const batch = page.getByLabel("Batch size").first();
+  const batch = sheet.getByLabel("Batch size").first();
   await batch.fill("40");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
 
   expect(patches).toHaveLength(1);
   expect(patches[0]).toMatchObject({
@@ -90,8 +98,10 @@ test("re-running the sweep clears the cursor after a confirmation", async ({ pag
   page.on("dialog", (dialog) => dialog.accept());
 
   await page.goto("/system?tab=queue");
-  await page.getByRole("button", { name: "Re-run the historical sweep" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByText(/^Historical sweep reached/)).toBeVisible();
+  await sheet.getByRole("button", { name: "Re-run the historical sweep" }).click();
 
   await expect.poll(() => resets.length).toBe(1);
-  await expect(page.getByText("The sweep has not started yet")).toBeVisible();
+  await expect(sheet.getByText("The sweep has not started yet", { exact: false })).toBeVisible();
 });

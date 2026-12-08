@@ -164,7 +164,7 @@ export default {
   "traceDetail.loadingDetail": "正在解析该追踪的时间线、路由、载荷和工具信息。",
   "traceDetail.selectedRouteTarget": "已选路由目标",
   "traceDetail.routingFailure": "路由失败",
-  "traceDetail.openChannel": "打开通道",
+  "traceDetail.openChannel": "打开渠道",
   "traceDetail.openUpstream": "打开上游",
   "traceDetail.metaRouteTarget": "路由目标",
   "traceDetail.metaChannel": "通道",

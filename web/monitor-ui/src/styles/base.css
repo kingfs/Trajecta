@@ -1,7 +1,9 @@
 /*
- * Base layer: document defaults, focus treatment, scrollbars and the few
- * global element rules. It loads after the legacy page stylesheet, so anything
- * here is the final word on the document itself.
+ * Base layer: the document reset and the element-level rules the console
+ * genuinely needs. Everything above this layer is Tailwind utilities over the
+ * `components/ui` kit; this file only touches elements, never a component
+ * class. The class-name contracts a frozen component still emits live in
+ * `components.css`.
  */
 
 *,
@@ -13,6 +15,8 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* The app topbar is 56px and sticky; an in-page anchor has to clear it. */
+  scroll-padding-top: calc(var(--sticky-chrome-h, 0px) + var(--space-3));
 }
 
 html,
@@ -30,6 +34,10 @@ body {
   background: var(--bg-canvas);
   background-image: none;
   background-attachment: scroll;
+  /* Numbers in a data console line up column to column, and the type stays
+     legible on the neutral canvas. */
+  font-variant-numeric: tabular-nums;
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -48,6 +56,47 @@ textarea {
   color: inherit;
 }
 
+button:disabled {
+  cursor: not-allowed;
+}
+
+textarea {
+  padding: var(--space-2) var(--space-3);
+  min-height: 88px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-tertiary);
+}
+
+/* The native `<select>` keeps its own chrome: the six list filters are
+   deliberately native, and a native arrow cannot be themed. */
+select {
+  padding-right: var(--space-5);
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 15px) 14px,
+    calc(100% - 10px) 14px;
+  background-size:
+    5px 5px,
+    5px 5px;
+  background-repeat: no-repeat;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent-solid);
+  cursor: pointer;
+}
+
 a {
   color: inherit;
   text-decoration: none;
@@ -64,8 +113,7 @@ h4 {
 code,
 pre,
 kbd,
-samp,
-.mono {
+samp {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
 }
@@ -78,8 +126,19 @@ samp,
 }
 
 ::selection {
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent-solid) 34%, transparent);
   color: var(--text-primary);
+}
+
+:root {
+  caret-color: var(--accent);
+  scrollbar-color: var(--border-strong) transparent;
+  /* The XIR structure page maps its node kinds onto this variable. */
+  --viz-blue: var(--blue-11);
+}
+
+:root[data-theme="light"] {
+  --viz-blue: color-mix(in oklab, var(--blue-11) 82%, var(--blue-12));
 }
 
 * {
@@ -117,43 +176,4 @@ samp,
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-/*
- * Skip link. Nine destinations sit above the content on every page, so a
- * keyboard reader had to walk the whole rail to reach the thing they came for.
- * The link is only in the tab order while it is focused, which is the standard
- * pattern: it is first in the document rather than hidden behind a script.
- */
-.skip-link {
-  position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
-  z-index: 100;
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  box-shadow: var(--shadow-md);
-  transform: translateY(calc(-100% - var(--space-4)));
-  transition: transform var(--transition-fast);
-}
-
-.skip-link:focus-visible {
-  transform: none;
 }

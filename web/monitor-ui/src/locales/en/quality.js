@@ -87,7 +87,7 @@ export default {
   "quality.findings.detectorFacet": "Detector",
   "quality.findings.severityFacet": "Severity",
   "quality.findings.facetAll": "All",
-  "quality.findings.detectorPageOnly": "The detector facet applies to the current page",
+  "quality.findings.detectorPageOnly": "Detectors are offered from this page; the filter applies to the whole inbox",
   "quality.findings.resetFilters": "Reset filters",
   "quality.findings.loading": "Loading findings",
   "quality.findings.loadingDetail": "Reading the cross-trace findings and the operator decisions stored for them.",

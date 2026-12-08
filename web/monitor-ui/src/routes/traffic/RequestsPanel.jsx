@@ -140,6 +140,10 @@ export function RequestsPanel() {
     const value = searchParams.get(key);
     if (value) requestParams.set(key, value);
   }
+  // The list endpoint orders before it windows, so a header sort is a global
+  // sort of the window rather than a re-shuffle of the page already loaded.
+  const sortParam = searchParams.get("sort") || "";
+  if (sortParam) requestParams.set("sort", sortParam);
 
   const { loading, data, error } = useJSON(apiURL(apiPaths.traces, requestParams), [
     page,
@@ -151,6 +155,7 @@ export function RequestsPanel() {
     observation,
     windowValue,
     facet,
+    sortParam,
   ]);
 
   useEffect(() => {
@@ -230,10 +235,10 @@ export function RequestsPanel() {
   };
 
   /*
-   * The server returns the newest page first. A header sort re-orders the page
-   * the reader is looking at, which is what makes the arrow useful without the
-   * list API growing a sort parameter; the sort is still in the URL, so a shared
-   * link sorts the same page the same way.
+   * `?sort=-duration` goes to the API, which orders the whole window before it
+   * takes the page, so the arrow means "newest/oldest/fastest/slowest of
+   * everything matching", not "of the fifty rows already loaded". The table
+   * still receives the same sort so a refetch cannot flicker the order.
    */
   const columns = useMemo(() => {
     const def = (id) => COLUMN_DEFS.find((column) => column.id === id);

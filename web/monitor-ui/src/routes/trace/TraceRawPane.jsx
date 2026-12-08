@@ -135,12 +135,20 @@ function ProtocolPanel({ observation, isStream = false, busy = false, focusTarge
   // A notification about a parse failure links here with `focus=observation`:
   // the tab is already the answer, and scrolling the panel up is what puts the
   // summary - status, parser, warnings - in front of the reader who followed it.
+  //
+  // The panel mounts while the parse is still loading, so a one-shot effect on
+  // `focusTarget` runs against a short page and the reader is left at the top
+  // once the trees arrive. Re-running when the observation lands, after a frame
+  // so the layout is settled, is what makes the deep link actually arrive.
   useEffect(() => {
-    if (focusTarget !== "observation" || !panelRef.current) {
-      return;
+    if (focusTarget !== "observation") {
+      return undefined;
     }
-    panelRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [focusTarget]);
+    const frame = requestAnimationFrame(() => {
+      panelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusTarget, observation, busy]);
 
   const refresh = (
     <Button variant="primary" size="sm" type="button" disabled={busy} onClick={onRefresh}>

@@ -32,9 +32,15 @@ export function Panel({ className, header, actions, flush = false, children, ...
   return (
     <section data-slot="panel" className={cn("flex min-h-0 flex-col rounded-lg border border-border-subtle bg-card", className)} {...props}>
       {header || actions ? (
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-4 py-2.5">
+        // Below the desktop breakpoint a panel toolbar with five controls
+        // reflows onto several lines inside the panel instead of forcing the
+        // page wider than the viewport. From `xl` up the row is the original
+        // `nowrap` header, so the frozen desktop layout is untouched.
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-4 py-2.5 max-xl:flex-wrap">
           <div className="min-w-0 text-sm font-semibold text-foreground">{header}</div>
-          {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+          {actions ? (
+            <div className="flex items-center justify-end gap-2 max-xl:min-w-0 max-xl:flex-wrap xl:shrink-0">{actions}</div>
+          ) : null}
         </header>
       ) : null}
       <div

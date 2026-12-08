@@ -742,7 +742,7 @@ ORDER BY tablename, indexname;
 
 ## Overview 观测汇总的实测
 
-Monitor 的 Overview 页面每 60 秒轮询一次（`overview.refresh` = `refresh / 60s`），其中观测汇总的六个数在 2026-09 之前是 4 条独立语句，现在合并成 1 条（`internal/store/overview.go` 的 `overviewObservation`）。同形合成表（250,000 行 `logs` / 200,000 行 `trace_observations` / 20,000 行 `parse_jobs`，`ANALYZE` 后三轮取最小）实测：
+实时页与流量页的数据由实时 socket 的 topic 失效触发重取，不再按固定 60 秒轮询（`overview.refresh` 是旧实现），其中观测汇总的六个数在 2026-09 之前是 4 条独立语句，现在合并成 1 条（`internal/store/overview.go` 的 `overviewObservation`）。同形合成表（250,000 行 `logs` / 200,000 行 `trace_observations` / 20,000 行 `parse_jobs`，`ANALYZE` 后三轮取最小）实测：
 
 | 查询 | 计划 | 执行时间 |
 | --- | --- | --- |

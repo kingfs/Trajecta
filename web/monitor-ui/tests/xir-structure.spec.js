@@ -66,20 +66,31 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+// The map is a node-link canvas: every node is a card button whose accessible
+// name carries its type and (when it has one) its hook point.
+function nodeCard(page, name) {
+  return page.locator(`[data-xir-card]`).filter({ has: page.getByText(name, { exact: true }) }).first();
+}
+
 async function openMap(page) {
   await page.goto("/audit?tab=xir");
-  await page.waitForSelector(".xir-canvas");
-  await expect(page.locator(".xir-card")).not.toHaveCount(0);
+  await expect(page.locator("[data-xir-card]").first()).toBeVisible();
+}
+
+function pluginRail(page) {
+  return page.getByRole("complementary", { name: "Detection plugins and node detail" });
 }
 
 test("the map renders the structure and an always-on plugin has no switch", async ({ page }) => {
   await openMap(page);
+  await expect(page.getByRole("heading", { name: "XIR Structure Atlas" })).toBeVisible();
 
-  const secretmask = page.locator(".xir-plugin", { hasText: "Credential & PII masking" });
-  await expect(secretmask.getByText(/always on/i)).toBeVisible();
+  const rail = pluginRail(page);
+  const secretmask = rail.getByRole("button", { name: "Focus the hook points of Credential & PII masking" });
+  await expect(secretmask.getByText("Builtin · always on")).toBeVisible();
   await expect(secretmask.getByRole("switch")).toHaveCount(0);
 
-  const indicators = page.locator(".xir-plugin", { hasText: "Access indicators" });
+  const indicators = rail.getByRole("button", { name: "Focus the hook points of Access indicators" });
   await expect(indicators.getByRole("switch")).toBeVisible();
 });
 
@@ -87,33 +98,46 @@ test("focusing a plugin expands the collapsed path to its points", async ({ page
   await openMap(page);
 
   // The hooked text parts are below default-collapsed groups.
-  await page.locator(".xir-plugin", { hasText: "Credential & PII masking" }).click();
-  await expect(page.locator(".xir-card.is-focus-match").first()).toBeVisible();
-  expect(await page.locator(".xir-card.is-dimmed").count()).toBeGreaterThan(0);
+  const rail = pluginRail(page);
+  const secretmask = rail.getByRole("button", { name: "Focus the hook points of Credential & PII masking" });
+  await secretmask.click();
+  await expect(secretmask).toHaveAttribute("aria-pressed", "true");
+  // The point card was hidden behind the collapsed Messages group and is now
+  // on the canvas, while the rest of the map is dimmed behind the focus.
+  await expect(page.getByRole("button", { name: /Message, xir\.Message, point request\.message/ })).toBeVisible();
+  expect(await page.locator("[data-xir-card].opacity-40").count()).toBeGreaterThan(0);
+  await expect(rail.getByRole("button", { name: "Clear focus" })).toBeVisible();
 });
 
 test("hooks-only expands the kept path instead of hiding every hook", async ({ page }) => {
   await openMap(page);
 
   await page.getByRole("button", { name: "Hooks only" }).click();
-  await expect(page.locator(".xir-card.is-hooked").first()).toBeVisible();
-  await expect(page.locator(".xir-card.is-hooked").filter({ has: page.locator(".xir-point") }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hooks only" })).toHaveAttribute("aria-pressed", "true");
+  // A hooked part is visible; an unhooked branch (Envelope declares a point no
+  // enabled plugin hooks) has been filtered off the canvas.
+  await expect(page.getByRole("button", { name: /Output parts, \[\]xir\.Part, point response\.output/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Envelope, model · stream/ })).toHaveCount(0);
 });
 
 test("keyboard activation of the collapse button does not select the card", async ({ page }) => {
   await openMap(page);
 
-  const collapse = page.locator(".xir-card button.xir-collapse").first();
+  const collapse = page.getByRole("button", { name: /Expand or collapse the children of / }).first();
   await collapse.focus();
   await collapse.press("Enter");
-  await expect(page.locator(".xir-card.is-selected")).toHaveCount(0);
+  await expect(page.locator('[data-xir-card][aria-pressed="true"]')).toHaveCount(0);
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
 });
 
 test("a reserved point is labelled in the node detail", async ({ page }) => {
   await openMap(page);
 
-  await page.locator(".xir-card", { hasText: "Envelope" }).first().click();
-  const detail = page.locator(".xir-detail");
-  await expect(detail.getByText("Reserved")).toBeVisible();
-  await expect(detail.getByText(/audit projection node produces/)).toBeVisible();
+  await nodeCard(page, "Envelope").click();
+  const rail = pluginRail(page);
+  // The node-detail panel is the only place a reserved point's badge and note
+  // are rendered.
+  await expect(rail.getByText("Node detail", { exact: true })).toBeVisible();
+  await expect(rail.getByText("Reserved", { exact: true })).toBeVisible();
+  await expect(rail.getByText(/No audit projection node produces this hook point yet/)).toBeVisible();
 });

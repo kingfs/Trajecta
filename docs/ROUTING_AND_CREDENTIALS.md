@@ -186,7 +186,7 @@ V3 cassette routing event 实际会写入的安全字段包括：`route_target_i
 
 ## Monitor 与 MCP 的管理入口
 
-Monitor 侧是渠道/模型/别名配置的主入口：导航中的「渠道」页（canonical `/channels`，API 仍为 `/api/channels`；`/providers` 只保留重定向）负责渠道创建、编辑、启停、探测、模型同步与接口自动识别；「模型」页负责模型广场、模型详情、模型启停、接口覆盖与别名管理；原来的「路由」页已折叠：路由设置与 dry-run 检查进入渠道页底部的高级卡片，`/routing` 只保留重定向；「接入」页（客户端接入 tab）展示协议入口。selected route 记录仍可在流量页与 trace 详情里查，不再单独成页。
+Monitor 侧是渠道/模型/别名配置的主入口：导航中的「渠道」页（canonical `/channels`，API 仍为 `/api/channels`；`/providers` 只保留重定向）负责渠道创建、编辑、启停、探测、模型同步与接口自动识别；「模型」页负责模型广场、模型详情、模型启停、接口覆盖与别名管理；原来的「路由」页已折叠：路由设置与 dry-run 检查进入渠道页底部的高级卡片，`/routing` 只保留重定向；「接入」页按客户端 harness 逐个生成 base URL / 环境变量 / 请求片段，并真实校验代理可达、认证状态与至少一个可用渠道。selected route 记录仍可在流量页与 trace 详情里查，不再单独成页。
 
 MCP 侧提供查询工具与受控重分析动作工具，但没有渠道/模型/别名写入口：
 

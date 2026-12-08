@@ -205,8 +205,13 @@ export function EventsPage() {
         />
       </div>
 
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+      {/* `grid-cols-1` (not the implicit `auto` track) and `min-w-0` on both
+          panels: an auto track is sized by the widest unbreakable row, so a
+          long fingerprint would push the whole page past a phone viewport. The
+          list already scrolls inside its own panel. */}
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <Panel
+          className="min-w-0"
           header={t("events.runtimeExceptions")}
           actions={<Badge>{t("events.matching", { count: data?.total ?? 0 })}</Badge>}
           flush
@@ -273,7 +278,7 @@ export function EventsPage() {
           ) : null}
         </Panel>
 
-        <Panel flush>
+        <Panel className="min-w-0" flush>
           {selected ? (
             <EventDetail event={selected} busyID={busyID} onAction={mutateEventAction} />
           ) : (

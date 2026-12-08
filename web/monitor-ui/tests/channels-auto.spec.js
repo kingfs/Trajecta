@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // The channel page's auto-detection surface: the terminology rename, the
-// simplified create form, the computed interface chips, the per-model detect
+// two-mode create form, the model table's interface chips, the per-model detect
 // action, the enable-triggered detect and the channel-wide detect. Every
 // endpoint the page reads or writes is mocked, and the captured detect requests
 // are asserted directly so "the button calls the right thing with the right
@@ -76,7 +76,7 @@ function channelDetailPayload() {
         interfaces: interfaceObject({ chat_completions: true, responses_via_chat: true, messages: true }),
       },
       {
-        // Discovered but disabled, and never detected: the card shows the
+        // Discovered but disabled, and never detected: the row shows the
         // unknown chip until the operator enables it.
         model: "gpt-new",
         enabled: false,
@@ -216,6 +216,9 @@ test.beforeEach(async ({ page }) => {
         },
       });
     }
+    if (path === "/api/catalog/providers") {
+      return route.fulfill({ json: { items: [] } });
+    }
     if (path === "/api/provider-model-detect" && method === "POST") {
       const body = route.request().postDataJSON();
       detectRequests.push(body);
@@ -237,19 +240,29 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+async function openCreateDialog(page) {
+  // The header action and the empty-state action are both "New channel".
+  await page.getByRole("button", { name: "New channel", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "Create channel" })).toBeVisible();
+  return dialog;
+}
+
+function modelRow(page, model) {
+  return page.getByRole("row").filter({ hasText: model });
+}
+
 test("channels use channel terminology and a two-mode create form", async ({ page }) => {
   await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Channels", exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "New channel" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New channel", exact: true })).toHaveCount(1);
 
-  await page.getByRole("button", { name: "New channel" }).click();
-  await expect(page.getByRole("heading", { name: "Create channel" })).toBeVisible();
-  const dialog = page.locator(".provider-create-modal");
+  const dialog = await openCreateDialog(page);
   // Two explicit modes: a built-in provider whose endpoint is already known,
   // and a fully custom channel whose base URL and protocols the operator sets.
-  await expect(page.getByRole("tab", { name: "Official providers" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tab", { name: "Custom channel" })).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: "Official providers" })).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByRole("radio", { name: "Custom channel" })).toBeVisible();
   await expect(dialog.getByLabel("Name")).toBeVisible();
   await expect(dialog.getByLabel("API key")).toBeVisible();
   await expect(dialog.getByRole("switch", { name: "Enabled" })).toBeVisible();
@@ -259,8 +272,8 @@ test("channels use channel terminology and a two-mode create form", async ({ pag
   // supplies it and Advanced options can override it.
   await expect(dialog.getByLabel("Base URL")).toHaveCount(0);
 
-  await dialog.getByRole("tab", { name: "Custom channel" }).click();
-  await expect(dialog.getByRole("tab", { name: "Custom channel" })).toHaveAttribute("aria-selected", "true");
+  await dialog.getByRole("radio", { name: "Custom channel" }).click();
+  await expect(dialog.getByRole("radio", { name: "Custom channel" })).toHaveAttribute("aria-checked", "true");
   await expect(dialog.getByLabel("Base URL")).toBeVisible();
   await expect(dialog.getByLabel("API key")).toBeVisible();
   await expect(dialog.getByRole("group", { name: "Supported protocols" })).toBeVisible();
@@ -277,9 +290,8 @@ test("channels use channel terminology and a two-mode create form", async ({ pag
 
 test("custom channel create sends manual protocols and models", async ({ page }) => {
   await page.goto("/channels");
-  await page.getByRole("button", { name: "New channel" }).click();
-  const dialog = page.locator(".provider-create-modal");
-  await dialog.getByRole("tab", { name: "Custom channel" }).click();
+  const dialog = await openCreateDialog(page);
+  await dialog.getByRole("radio", { name: "Custom channel" }).click();
   await dialog.getByLabel("Name").fill("My custom provider");
   await dialog.getByLabel("Base URL").fill("https://custom.example/v1");
   await dialog.getByLabel("API key").fill("sk-custom");
@@ -311,22 +323,20 @@ test("channel detail shows interface chips, detects one model and auto-detects o
   await page.goto("/channels/openai-primary");
   await expect(page.getByRole("heading", { name: "OpenAI Primary" })).toBeVisible();
 
-  // Header union over the enabled models: chat + native Responses from gpt-5,
-  // local Responses from gpt-4.1.
-  const headerChips = page.locator(".detail-title-block .channel-interface-chips");
-  await expect(headerChips).toContainText("Chat Completions");
-  await expect(headerChips).toContainText("Native Responses");
-  await expect(headerChips).toContainText("Responses via local runtime");
-
-  // Per-model chips, and the unknown chip for a never-detected model.
-  const gpt5Card = page.locator(".provider-model-card").filter({ hasText: "gpt-5" }).first();
-  await expect(gpt5Card.locator(".channel-interface-chips")).toContainText("Native Responses");
-  const gptNewCard = page.locator(".provider-model-card").filter({ hasText: "gpt-new" }).first();
-  await expect(gptNewCard.locator(".channel-interface-chips")).toContainText("Interface not detected");
+  // The models table carries the interface facts, per row: chat + native
+  // Responses from gpt-5, local Responses from gpt-4.1.
+  const gpt5Row = modelRow(page, "gpt-5");
+  await expect(gpt5Row.getByText("Chat Completions", { exact: true })).toBeVisible();
+  await expect(gpt5Row.getByText("Native Responses", { exact: true })).toBeVisible();
+  const gpt41Row = modelRow(page, "gpt-4.1");
+  await expect(gpt41Row.getByText("Responses via local runtime", { exact: true })).toBeVisible();
+  await expect(gpt41Row.getByText("Messages", { exact: true })).toBeVisible();
+  // A never-detected discovered model shows the unknown chip.
+  await expect(modelRow(page, "gpt-new").getByText("Interface not detected", { exact: true })).toBeVisible();
 
   // Switching a model on triggers the fill-only detect after the PATCH. This
   // runs before any action that raises a toast: on the mobile viewport a
-  // bottom toast can cover the card and swallow the click.
+  // bottom toast can cover the row and swallow the click.
   const detectAfterEnable = page.waitForRequest(
     (request) =>
       request.method() === "POST" &&
@@ -349,17 +359,20 @@ test("channel detail shows interface chips, detects one model and auto-detects o
   await expect(notifications).toContainText("applied");
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10_000 });
 
-  // Explicit per-model detect: overwrite=true, and the result is inline.
-  await gpt5Card.getByRole("button", { name: "Detect interfaces for gpt-5" }).click();
+  // Explicit per-model detect: overwrite=true, and the result opens in the
+  // model inspector sheet beside the table.
+  await gpt5Row.getByRole("button", { name: "Detect interfaces for gpt-5" }).click();
   await expect.poll(() => detectRequests.some((body) => body.model === "gpt-5" && body.overwrite === true)).toBe(true);
   assertDetectBody(detectRequests.findLast((body) => body.model === "gpt-5" && body.overwrite === true), {
     channel_id: "openai-primary",
     model: "gpt-5",
     overwrite: true,
   });
-  const detectStatus = gpt5Card.getByRole("status");
-  await expect(detectStatus).toBeVisible();
-  await expect(detectStatus).toContainText("Interface detection");
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("heading", { name: "gpt-5" })).toBeVisible();
+  // The panel title sits above the live result, not inside it.
+  await expect(sheet.getByText("Interface detection")).toBeVisible();
+  const detectStatus = sheet.getByRole("status");
   await expect(detectStatus).toContainText("1 applied");
   await expect(detectStatus).toContainText("Overwrites existing interface flags");
   await expect(detectStatus).toContainText("Chat Completions · 120 ms");
@@ -370,21 +383,25 @@ test("model detail shows interface chips, re-detects, and hides the tri-state ov
   await page.goto("/models/gpt-5");
   await expect(page.getByRole("heading", { name: "gpt-5" })).toBeVisible();
 
-  const primaryCard = page.locator(".model-config-card").filter({ hasText: "openai-primary" }).first();
-  await expect(primaryCard.locator(".channel-interface-chips").first()).toContainText("Native Responses");
+  // Each channel is one availability row; its interface badges are the union of
+  // what auto-detection wrote for this model on that channel.
+  const primaryRow = page.locator("li").filter({ hasText: "openai-primary" }).first();
+  await expect(primaryRow.getByText("Native Responses", { exact: true })).toBeVisible();
 
-  // The tri-state overrides are a disclosure, collapsed by default.
-  await expect(primaryCard.getByLabel("Responses")).toHaveCount(0);
-  await expect(primaryCard.getByRole("button", { name: "Advanced overrides (rarely changed)" })).toBeVisible();
-  await primaryCard.getByRole("button", { name: "Advanced overrides (rarely changed)" }).click();
-  await expect(primaryCard.getByText("These tri-state values override what auto-detection wrote. Keep them at inherit unless a model needs a manual correction.")).toBeVisible();
-  await expect(primaryCard.getByLabel("Responses")).toBeVisible();
+  // The tri-state overrides are a disclosure inside the per-channel config,
+  // collapsed by default.
+  await primaryRow.getByRole("button", { name: "Configure" }).click();
+  await expect(primaryRow.getByLabel("Responses")).toHaveCount(0);
+  await expect(primaryRow.getByRole("button", { name: "Advanced overrides (rarely changed)" })).toBeVisible();
+  await primaryRow.getByRole("button", { name: "Advanced overrides (rarely changed)" }).click();
+  await expect(primaryRow.getByText("These tri-state values override what auto-detection wrote. Keep them at inherit unless a model needs a manual correction.")).toBeVisible();
+  await expect(primaryRow.getByLabel("Responses")).toBeVisible();
 
   // Re-detect writes this model's interfaces on this one channel.
-  await primaryCard.getByRole("button", { name: "Re-detect interfaces openai-primary" }).click();
+  await primaryRow.getByRole("button", { name: "Re-detect interfaces openai-primary" }).click();
   await expect.poll(() => detectRequests.length).toBeGreaterThan(0);
   assertDetectBody(detectRequests.at(-1), { channel_id: "openai-primary", model: "gpt-5", overwrite: true });
-  await expect(primaryCard.getByRole("status")).toContainText("Interface detection");
+  await expect(primaryRow.getByRole("status")).toContainText("Interface detection");
 });
 
 test("Chinese console calls the surface 渠道", async ({ page }) => {
@@ -393,12 +410,14 @@ test("Chinese console calls the surface 渠道", async ({ page }) => {
   });
   await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "渠道", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "新增渠道" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "新增渠道" }).first()).toBeVisible();
 
   await page.goto("/channels/openai-primary");
   await expect(page.getByRole("heading", { name: "OpenAI Primary" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "渠道接口" })).toBeVisible();
-  await expect(page.locator(".provider-model-card").filter({ hasText: "gpt-5" }).first().getByRole("button", { name: "识别 gpt-5 的接口" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "渠道接口" })).toBeVisible();
+  const gpt5Row = modelRow(page, "gpt-5");
+  await expect(gpt5Row.getByText("原生 Responses", { exact: true })).toBeVisible();
+  await expect(gpt5Row.getByRole("button", { name: "识别 gpt-5 的接口" })).toBeVisible();
   await expect(page.getByText("启用该模型时会自动识别 Chat Completions 与 Responses 接口。").first()).toBeVisible();
 });
 

@@ -1,14 +1,16 @@
 /*
  * Tailwind CSS v4 entry point.
  *
- * The Monitor is being migrated from a hand-written stylesheet to Tailwind plus
- * shadcn-style primitives, and the two have to coexist while that happens. The
- * mechanism is a cascade layer: every pre-existing sheet is imported into
- * `legacy`, which is declared first and therefore has the lowest priority, so a
- * utility class always wins over a page rule without anyone having to reason
- * about specificity or source order.
+ * The console is Tailwind utilities over the `components/ui` kit. Only two
+ * hand-written sheets survive, and they are imported into `contracts`, which is
+ * declared first and therefore has the lowest priority, so a utility always
+ * wins over them without anyone having to reason about specificity or source
+ * order:
  *
- *   layer order: legacy < theme < base < components < utilities
+ *   `base.css`       the document reset and element-level rules
+ *   `components.css` the class names a frozen component still emits
+ *
+ *   layer order: contracts < theme < base < components < utilities
  *
  * The order is established by the sequence of the imports below, not by the
  * `@layer` statement at the top: the minifier drops that statement as redundant
@@ -17,10 +19,9 @@
  * who wins.
  *
  * Tailwind's preflight is deliberately not imported. It resets element defaults
- * (margins, list markers, heading sizes, border colors) that 3800 lines of
- * `styles.css` were written against, so adopting it would be a restyle of every
- * page rather than a migration. `base.css` already carries the reset the
- * Monitor actually needs.
+ * (margins, list markers, heading sizes, border colors) that `base.css` already
+ * carries the Monitor's own version of, so adopting it would be a restyle of
+ * every page rather than a migration.
  *
  * `@theme inline` is the bridge between the two vocabularies: the raw semantic
  * tokens in `tokens.css` stay the single source of truth for colour, and the
@@ -29,31 +30,19 @@
  * frozen copy of each value instead of resolving through the variable that the
  * theme layer swaps.
  *
- * Two consequences of that order are worth knowing before adding a rule to a
- * legacy sheet. A utility beats a legacy rule for the same property whatever the
- * specificity, so a legacy rule cannot correct a utility another component
- * already applies: the tool dialog's width in `styles.css` lost to the width
- * inside `.nav-modal`, and it rendered 560px wide however wide its own rule said
- * — the fix was to declare the width in `styles/components.css`, in the layer of
- * the rule it corrects. And a legacy rule can only reach properties no utility
- * touches: `.trace-tabs` takes its sticky offset and background from
- * `styles/pages.css`, while the focused-panel mark beside it had to be a
- * `box-shadow` rather than a `border-color`, because a Card's border colour is a
- * utility.
+ * A utility beats a `components.css` rule for the same property whatever the
+ * specificity, so a contract rule cannot correct a utility another component
+ * already applies. That is why `.nav-modal` declares its width here rather than
+ * relying on a utility to leave it alone.
  */
 
-@layer legacy, theme, base, components, utilities;
+@layer contracts, theme, base, components, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 
-@import "../styles.css" layer(legacy);
-@import "./base.css" layer(legacy);
-@import "./layout.css" layer(legacy);
-@import "./components.css" layer(legacy);
-@import "./pages.css" layer(legacy);
-@import "./console.css" layer(legacy);
-@import "./xir.css" layer(legacy);
+@import "./base.css" layer(contracts);
+@import "./components.css" layer(contracts);
 
 @source "../**/*.{js,jsx,ts,tsx}";
 @source "../index.html";
@@ -176,10 +165,10 @@
 
   /*
    * The project's own type scale, deliberately overriding Tailwind's. These
-   * names already exist in tokens.css and drive every legacy sheet, so without
-   * this the same `text-sm` would mean 13px in a migrated component and 14px in
-   * the legacy rule sitting next to it. A primitive written with utilities and
-   * the sheet it replaces have to agree on the scale.
+   * names already exist in tokens.css and drive the surviving contract rules,
+   * so without this the same `text-sm` would mean 13px in a utility and 14px in
+   * the rule sitting next to it. A primitive written with utilities and the
+   * contract it replaces have to agree on the scale.
    */
   --text-label: var(--text-label);
   --text-xs: var(--text-xs);
@@ -191,7 +180,7 @@
   --text-2xl: var(--text-2xl);
 
   /* The spacing scale, for the same reason: `gap-3` is 12px here and 12px in
-     the legacy sheets, and `p-4` is the same 16px every panel already uses. */
+     the contract rules, and `p-4` is the same 16px every panel already uses. */
   --spacing: 4px;
 
   --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);

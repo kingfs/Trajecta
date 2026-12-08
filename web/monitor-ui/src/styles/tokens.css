@@ -83,7 +83,7 @@
      longest label it has to hold is "模型服务商" plus its icon and the unread
      badge; the collapsed width is what the icon and a 30px toggle fit in. Both
      are declared here and nowhere else: the shell used to hardcode a second pair
-     of numbers in pages.css, and the two drifted. */
+     of numbers in a page sheet, and the two drifted. */
   --sidebar-width: 264px;
   --sidebar-width-collapsed: 72px;
 
@@ -285,9 +285,9 @@
 }
 
 /*
- * Compatibility aliases. Every rule in styles.css that predates the token
- * refactor reads one of these names; pointing them at the semantic palette is
- * what makes those pages inherit the new look without being rewritten.
+ * Compatibility aliases. The `@theme` mapping in tailwind.css and the surviving
+ * contract rules read these names; pointing them at the semantic palette is what
+ * lets a utility and the rule beside it agree on a colour.
  */
 :root {
   --bg: var(--bg-canvas);

@@ -58,11 +58,11 @@ import {
 const PAGE_SIZE = 50;
 
 const COLUMN_DEFS = [
-  { id: "root", labelKey: "projects.directory", sortable: true, width: "minmax(0,2fr)", csv: (item) => item.root },
-  { id: "sessions", labelKey: "projects.sessions", sortable: true, width: "96px", csv: (item) => item.session_count ?? 0 },
-  { id: "requests", labelKey: "common.requests", sortable: true, width: "96px", csv: (item) => item.request_count ?? 0 },
-  { id: "tokens", labelKey: "common.tokens", sortable: true, width: "104px", csv: (item) => item.total_tokens ?? 0 },
-  { id: "lastSeen", labelKey: "projects.lastActive", sortable: true, width: "148px", csv: (item) => item.last_seen || "" },
+  { id: "root", labelKey: "projects.directory", width: "minmax(0,2fr)", csv: (item) => item.root },
+  { id: "sessions", labelKey: "projects.sessions", width: "96px", csv: (item) => item.session_count ?? 0 },
+  { id: "requests", labelKey: "common.requests", width: "96px", csv: (item) => item.request_count ?? 0 },
+  { id: "tokens", labelKey: "common.tokens", width: "104px", csv: (item) => item.total_tokens ?? 0 },
+  { id: "lastSeen", labelKey: "projects.lastActive", width: "148px", csv: (item) => item.last_seen || "" },
 ];
 
 const COLUMN_IDS = COLUMN_DEFS.map((column) => column.id);
@@ -251,8 +251,6 @@ export function ProjectsPanel() {
         id: "root",
         width: COLUMN_DEFS[0].width,
         header: t("projects.directory"),
-        sortable: true,
-        sortValue: (item) => item.root || "",
         cell: (item) => (
           <span className="flex min-w-0 flex-col gap-0.5">
             <strong className="truncate font-mono text-xs font-medium text-foreground" title={item.root}>
@@ -276,8 +274,6 @@ export function ProjectsPanel() {
         width: COLUMN_DEFS[1].width,
         align: "right",
         header: t("projects.sessions"),
-        sortable: true,
-        sortValue: (item) => Number(item.session_count) || 0,
         cell: (item) => <span className="tabular-nums">{item.session_count ?? 0}</span>,
       },
       {
@@ -285,8 +281,6 @@ export function ProjectsPanel() {
         width: COLUMN_DEFS[2].width,
         align: "right",
         header: t("common.requests"),
-        sortable: true,
-        sortValue: (item) => Number(item.request_count) || 0,
         cell: (item) => <span className="tabular-nums">{formatTokenCount(item.request_count ?? 0)}</span>,
       },
       {
@@ -294,16 +288,12 @@ export function ProjectsPanel() {
         width: COLUMN_DEFS[3].width,
         align: "right",
         header: t("common.tokens"),
-        sortable: true,
-        sortValue: (item) => Number(item.total_tokens) || 0,
         cell: (item) => <span className="tabular-nums">{formatTokenCount(item.total_tokens ?? 0)}</span>,
       },
       {
         id: "lastSeen",
         width: COLUMN_DEFS[4].width,
         header: t("projects.lastActive"),
-        sortable: true,
-        sortValue: (item) => item.last_seen || "",
         cell: (item) => <span className="text-xs text-muted-foreground tabular-nums">{formatDateTime(item.last_seen)}</span>,
       },
     ],

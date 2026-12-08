@@ -52,11 +52,10 @@ export function TabsTrigger({
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        // Every value here reproduces .tab-strip-item in layout.css, which this
-        // replaces: no border, no background, no radius, and a -1px margin so
-        // the indicator sits on the list's rule. The 2px bottom border stays as
-        // a transparent placeholder so the box is the same height whether or
-        // not the indicator is present.
+        // A tab is type, not a button: no border, no background, no radius, and
+        // a -1px margin so the indicator sits on the list's rule. The 2px bottom
+        // border stays as a transparent placeholder so the box is the same
+        // height whether or not the indicator is present.
         "relative -mb-px inline-flex cursor-pointer items-center gap-2 border-0 border-b-2 border-b-transparent bg-transparent px-3 py-2 font-sans text-base font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[state=active]:text-foreground",
         className,
       )}

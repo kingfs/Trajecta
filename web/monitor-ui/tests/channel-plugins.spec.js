@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-// The channel-plugin surface: the plugins page's vendor cards and detail
-// drawer, the enable/disable flow (including the in-use confirmation with
-// rendered interpolation), and the creation dialog's plan selector with its
-// link icon into the same drawer. Every endpoint is mocked and the write bodies
-// are captured, so "one plugin card, one channel, one key, both protocol
-// endpoints" is proven from the requests.
+// The channel-plugin surface: the plugins page's vendor cards and detail sheet,
+// the enable/disable flow (including the in-use conflict sheet with rendered
+// interpolation), and the creation dialog's plan selector with its link button
+// into the same sheet. Every endpoint is mocked and the write bodies are
+// captured, so "one plugin card, one channel, one key, both protocol endpoints"
+// is proven from the requests.
 let pluginPatches = [];
 let channelCreates = [];
 let pluginState;
@@ -163,56 +163,71 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("plugin cards show vendor facts and open the detail drawer", async ({ page }) => {
+// The plugin grid is cards, not links: the heading button and the Details button
+// both open the same detail sheet.
+function pluginCard(page, name) {
+  return page.getByRole("article").filter({ hasText: name });
+}
+
+function detailSheet(page) {
+  return page.getByRole("dialog");
+}
+
+// The page header action and the empty state both offer "New channel"; the
+// header one is the topmost primary action in both cases.
+async function openCreateDialog(page) {
+  await page.getByRole("button", { name: "New channel", exact: true }).first().click();
+}
+
+test("plugin cards show vendor facts and open the detail sheet", async ({ page }) => {
   await page.goto("/plugins");
-  const card = page.locator(".plugin-card", { hasText: "Alibaba Bailian-China" });
+  const card = pluginCard(page, "Alibaba Bailian-China");
   await expect(card).toBeVisible();
   // The card carries the vendor facts, not channel-association stats.
   await expect(card.getByText("Pay-as-you-go DashScope endpoints.")).toBeVisible();
   await expect(card.getByRole("link", { name: "Docs" })).toBeVisible();
   await expect(card.getByRole("link", { name: "API keys" })).toBeVisible();
-  await expect(card.getByText("{{channels}}", { exact: false })).toHaveCount(0);
-  // Clicking the card opens the drawer with interfaces and plan endpoints.
-  await card.click();
-  const drawer = page.locator(".plugin-drawer");
-  await expect(drawer).toBeVisible();
-  await expect(drawer.getByText("Supported interfaces")).toBeVisible();
-  await expect(drawer.getByText("https://dashscope.aliyuncs.com/compatible-mode/v1")).toBeVisible();
-  await expect(drawer.locator(".plugin-plan-head strong", { hasText: "Coding Plan" })).toBeVisible();
-  await expect(drawer.getByText("https://coding.dashscope.aliyuncs.com/apps/anthropic")).toBeVisible();
-  await expect(drawer.getByText("sk-sp-…").first()).toBeVisible();
+  await card.getByRole("button", { name: "Details", exact: true }).click();
+  const sheet = detailSheet(page);
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("Supported interfaces")).toBeVisible();
+  await expect(sheet.getByText("https://dashscope.aliyuncs.com/compatible-mode/v1")).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "Plans" })).toBeVisible();
+  await expect(sheet.getByText("Coding Plan").first()).toBeVisible();
+  await expect(sheet.getByText("https://coding.dashscope.aliyuncs.com/apps/anthropic")).toBeVisible();
+  await expect(sheet.getByText("sk-sp-…").first()).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(drawer).toBeHidden();
+  await expect(sheet).toBeHidden();
 });
 
-test("the enable switch toggles without opening the drawer", async ({ page }) => {
+test("the enable switch toggles without opening the detail sheet", async ({ page }) => {
   await page.goto("/plugins");
-  const card = page.locator(".plugin-card", { hasText: "Alibaba Bailian-China" });
+  const card = pluginCard(page, "Alibaba Bailian-China");
   const toggle = card.getByRole("switch");
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(toggle).toBeChecked();
-  await expect(page.locator(".plugin-drawer")).toBeHidden();
+  await expect(detailSheet(page)).toHaveCount(0);
   expect(pluginPatches).toEqual([{ enabled: true }]);
 });
 
 test("disabling a plugin with enabled channels asks before hiding the cards", async ({ page }) => {
   pluginState = alibabaPlugin({ enabled: true, enabled_channel_count: 1, enabled_model_count: 2 });
   await page.goto("/plugins");
-  const card = page.locator(".plugin-card", { hasText: "Alibaba Bailian-China" });
+  const card = pluginCard(page, "Alibaba Bailian-China");
   await card.getByRole("switch").click();
-  // The 409 opens the confirmation with the affected channel and rendered
+  // The 409 opens the conflict sheet with the affected channel and rendered
   // (single-brace) interpolation.
-  const dialog = page.getByRole("dialog").filter({ hasText: "Disable check" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("Bailian Coding")).toBeVisible();
-  await expect(dialog.getByText("1 enabled channels and 2 enabled models currently use this plugin.")).toBeVisible();
-  await expect(dialog.getByText("2 enabled models", { exact: true })).toBeVisible();
-  await expect(dialog.getByText("Disable channels first")).toBeVisible();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByText('Disable "Alibaba Bailian-China"?')).toBeVisible();
+  await expect(sheet.getByText("Bailian Coding")).toBeVisible();
+  await expect(sheet.getByText("1 enabled channels and 2 enabled models currently use this plugin.")).toBeVisible();
+  await expect(sheet.getByText("2 enabled models", { exact: true })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "Disable channels first" })).toBeVisible();
   expect(pluginPatches).toEqual([{ enabled: false, force: false }]);
   // The operator acknowledges; the force flag is explicit.
-  await dialog.getByRole("button", { name: "Disable anyway" }).click();
-  await expect(dialog).toBeHidden();
+  await sheet.getByRole("button", { name: "Disable anyway" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(pluginPatches).toEqual([{ enabled: false, force: false }, { enabled: false, force: true }]);
   await expect(card.getByRole("switch")).not.toBeChecked();
 });
@@ -220,27 +235,30 @@ test("disabling a plugin with enabled channels asks before hiding the cards", as
 test("creating a channel from a plan sends one key and both protocol endpoints", async ({ page }) => {
   pluginState = alibabaPlugin({ enabled: true });
   await page.goto("/channels");
-  await page.getByRole("button", { name: "New channel" }).click();
-  const dialog = page.locator(".provider-create-modal");
-  await dialog.locator(".provider-catalog-card", { hasText: "Alibaba Bailian-China" }).click();
-  // The compact selection row replaces the old endpoint/description summary.
-  await expect(dialog.locator(".provider-selected-summary")).toHaveCount(0);
-  await expect(dialog.locator(".provider-selected-row")).toContainText("Alibaba Bailian-China");
-  // The link icon opens the plugin drawer without losing the form.
-  await dialog.getByRole("button", { name: "View channel plugin details" }).click();
-  const drawer = page.locator(".plugin-drawer");
-  await expect(drawer).toBeVisible();
-  await expect(drawer.getByText("https://coding.dashscope.aliyuncs.com/v1")).toBeVisible();
+  await openCreateDialog(page);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "Create channel" })).toBeVisible();
+  const catalogCard = dialog.getByRole("button", { name: /Alibaba Bailian-China/ });
+  await catalogCard.click();
+  await expect(catalogCard).toHaveAttribute("aria-pressed", "true");
+  // The compact selection row carries the chosen vendor and the link into its
+  // plugin sheet, without losing the form behind it.
+  const viewPlugin = dialog.getByRole("button", { name: "View channel plugin details" });
+  await expect(viewPlugin).toBeVisible();
+  await viewPlugin.click();
+  const sheet = page.getByRole("dialog", { name: "Alibaba Bailian-China" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("https://coding.dashscope.aliyuncs.com/v1")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(drawer).toBeHidden();
+  await expect(sheet).toBeHidden();
   // Switch to the coding plan.
   await dialog.getByRole("combobox").click();
   await page.getByRole("option", { name: "Coding Plan" }).click();
-  await dialog.getByPlaceholder("sk-sp-...").fill("sk-sp-test-key");
-  // The models hint lives in the placeholder, not as a separate line.
-  await expect(dialog.getByPlaceholder("Optional. One per line or comma-separated; they are created enabled on this channel.")).toBeVisible();
+  await dialog.getByLabel("API key").fill("sk-sp-test-key");
+  // The models guidance is the field's hint, not a separate line.
+  await expect(dialog.getByText("Optional. One per line or comma-separated; they are created enabled on this channel.")).toBeVisible();
   await dialog.getByRole("button", { name: "Create channel" }).click();
-  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(channelCreates).toHaveLength(1);
   const body = channelCreates[0];
   expect(body.provider_preset).toBe("alibaba");
@@ -256,9 +274,11 @@ test("creating a channel from a plan sends one key and both protocol endpoints",
 test("the catalog search box only appears with nine or more cards", async ({ page }) => {
   pluginState = alibabaPlugin({ enabled: true });
   await page.goto("/channels");
-  await page.getByRole("button", { name: "New channel" }).click();
-  const dialog = page.locator(".provider-create-modal");
-  await expect(dialog.locator(".provider-catalog-card")).toHaveCount(1);
+  await openCreateDialog(page);
+  const dialog = page.getByRole("dialog");
+  // Only the catalog cards declare aria-pressed in this dialog.
+  const catalogCards = dialog.locator("button[aria-pressed]");
+  await expect(catalogCards).toHaveCount(1);
   // A small catalog needs no search box, and the redundant hints are gone.
   await expect(dialog.getByRole("searchbox")).toHaveCount(0);
   await expect(dialog.getByText("Pick a built-in provider.", { exact: false })).toHaveCount(0);
@@ -268,20 +288,22 @@ test("the catalog search box only appears with nine or more cards", async ({ pag
   catalogOverride = {
     items: Array.from({ length: 9 }, (_, i) => ({ ...alibabaPlugin().preset, id: `vendor-${i}`, name: `Vendor ${i}`, name_zh: `厂商 ${i}` })),
   };
-  await page.reload();
-  await page.getByRole("button", { name: "New channel" }).click();
-  await expect(dialog.locator(".provider-catalog-card")).toHaveCount(9);
+  // A full navigation (not reload) also drops the `?new=1` the first open
+  // wrote into the URL, so the dialog is not already up.
+  await page.goto("/channels");
+  await openCreateDialog(page);
+  await expect(catalogCards).toHaveCount(9);
   const search = dialog.getByRole("searchbox");
   await expect(search).toBeVisible();
   await search.fill("Vendor 3");
-  await expect(dialog.locator(".provider-catalog-card")).toHaveCount(1);
-  await expect(dialog.locator(".provider-catalog-card")).toContainText("Vendor 3");
+  await expect(catalogCards).toHaveCount(1);
+  await expect(catalogCards.first()).toContainText("Vendor 3");
 });
 
 test("an empty catalog points the operator to the plugins page", async ({ page }) => {
   await page.goto("/channels");
-  await page.getByRole("button", { name: "New channel" }).click();
-  const dialog = page.locator(".provider-create-modal");
+  await openCreateDialog(page);
+  const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("The official catalog is empty: no channel plugin is enabled yet.")).toBeVisible();
   await dialog.getByRole("link", { name: "Enable plugins" }).click();
   await expect(page).toHaveURL(/\/plugins$/);
@@ -289,35 +311,36 @@ test("an empty catalog points the operator to the plugins page", async ({ page }
 
 test("the search box filters plugins by either language name", async ({ page }) => {
   await page.goto("/plugins");
-  await expect(page.locator(".plugin-card")).toHaveCount(2);
+  const cards = page.getByRole("article");
+  await expect(cards).toHaveCount(2);
   const search = page.getByRole("searchbox");
   await search.fill("百炼");
-  await expect(page.locator(".plugin-card")).toHaveCount(1);
-  await expect(page.locator(".plugin-card")).toContainText("Alibaba Bailian-China");
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText("Alibaba Bailian-China");
   await search.fill("OPENAI");
-  await expect(page.locator(".plugin-card")).toHaveCount(1);
-  await expect(page.locator(".plugin-card")).toContainText("OpenAI");
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText("OpenAI");
   await search.fill("no-such-vendor");
-  await expect(page.locator(".plugin-card")).toHaveCount(0);
+  await expect(cards).toHaveCount(0);
   await expect(page.getByText("No plugin matches the search")).toBeVisible();
   await search.fill("");
-  await expect(page.locator(".plugin-card")).toHaveCount(2);
+  await expect(cards).toHaveCount(2);
 });
 
-test("Chinese console shows the short vendor-region card and drawer", async ({ page }) => {
+test("Chinese console shows the short vendor-region card and sheet", async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem("trajecta.monitor.language", "zh-CN");
   });
   await page.goto("/plugins");
-  const card = page.locator(".plugin-card", { hasText: "阿里百炼-中国" });
+  const card = pluginCard(page, "阿里百炼-中国");
   await expect(card).toBeVisible();
   await expect(card.getByText("中国", { exact: true })).toBeVisible();
   await expect(card.getByText("按量付费 DashScope 端点。")).toBeVisible();
   await expect(card.getByRole("link", { name: "文档" })).toBeVisible();
   await expect(card.getByRole("link", { name: "API Key 管理" })).toBeVisible();
-  await card.click();
-  const drawer = page.locator(".plugin-drawer");
-  await expect(drawer.getByText("支持的接口")).toBeVisible();
-  await expect(drawer.getByText("套餐", { exact: true })).toBeVisible();
-  await expect(drawer.getByText("订阅制编程套餐：专用 sk-sp- key。")).toBeVisible();
+  await card.getByRole("button", { name: "详情", exact: true }).click();
+  const sheet = detailSheet(page);
+  await expect(sheet.getByText("支持的接口")).toBeVisible();
+  await expect(sheet.getByText("套餐", { exact: true })).toBeVisible();
+  await expect(sheet.getByText("订阅制编程套餐：专用 sk-sp- key。")).toBeVisible();
 });

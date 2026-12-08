@@ -166,9 +166,10 @@ export function FindingsPanel() {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE), page: String(page) });
   if (category) params.set("category", category);
   if (severity) params.set("severity", severity);
+  if (detector) params.set("detector", detector);
   const findingsURL = apiURL(apiPaths.findings, params);
 
-  const findings = useJSON(findingsURL, [page, category, severity]);
+  const findings = useJSON(findingsURL, [page, category, severity, detector]);
   const me = useJSON(apiPaths.authMe);
   // The triage write is admin-only; the read is open to every signed-in role.
   const canTriage = canOpenSystemPage(me.data);
@@ -199,14 +200,12 @@ export function FindingsPanel() {
     [items],
   );
 
-  // `detector` is a client-side facet: the server has no detector filter, so it
-  // narrows the page on screen. It is called out in the toolbar so a narrowed
-  // page is not mistaken for a narrowed inbox.
+  // `detector` is a server-side facet like severity, so it narrows the inbox
+  // rather than the page on screen. The options come from the current page,
+  // which is stated in the toolbar: a detector that only appears on page 3 is
+  // not offered until the reader is there.
   const detectorOptions = React.useMemo(() => uniqueValues(rawItems, "detector"), [rawItems]);
-  const visibleItems = React.useMemo(
-    () => (detector ? items.filter((item) => String(item?.detector || "") === detector) : items),
-    [items, detector],
-  );
+  const visibleItems = items;
   const groups = React.useMemo(() => groupFindingsBySeverity(visibleItems), [visibleItems]);
   const flatRows = React.useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const categoryOptions = React.useMemo(() => {

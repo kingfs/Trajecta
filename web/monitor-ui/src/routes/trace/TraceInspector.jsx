@@ -4,8 +4,11 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { FieldLabel, Surface } from "../../components/ui/surface";
 import { useI18n } from "../../lib/i18n";
+import { Link } from "react-router-dom";
 import {
+  buildProviderLink,
   buildRoutingDecisionSummary,
+  buildUpstreamLink,
   buildTraceUpstreamHealthSummary,
   formatCacheRate,
   formatDuration,
@@ -197,6 +200,26 @@ export function TraceInspector({
         ) : (
           <p className="text-xs leading-relaxed text-faint">{t("traceDetail.inspectorNoRouting")}</p>
         )}
+        {selectedChannelID || selectedRouteIdentity ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedChannelID ? (
+              <Link
+                to={buildProviderLink(selectedChannelID, "today")}
+                className="text-xs text-brand underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+              >
+                {t("traceDetail.openChannel")}
+              </Link>
+            ) : null}
+            {selectedRouteIdentity ? (
+              <Link
+                to={buildUpstreamLink(selectedRouteIdentity, "today")}
+                className="text-xs text-brand underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+              >
+                {t("traceDetail.openUpstream")}
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
         {sticky ? (
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge tone={sticky.tone}>{sticky.label}</Badge>

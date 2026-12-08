@@ -57,14 +57,14 @@ import {
 const PAGE_SIZE = 50;
 
 const COLUMN_DEFS = [
-  { id: "session", labelKey: "traffic.tabSessions", sortable: true, width: "minmax(0,1.5fr)", csv: (item) => item.session_id },
-  { id: "project", labelKey: "projects.title", sortable: true, width: "minmax(0,1fr)", csv: (item) => item.project?.root || "" },
-  { id: "model", labelKey: "requests.model", sortable: true, width: "minmax(0,1fr)", csv: (item) => item.last_model || "" },
-  { id: "requests", labelKey: "common.requests", sortable: true, width: "96px", csv: (item) => item.request_count ?? 0 },
-  { id: "success", labelKey: "common.successRate", sortable: true, width: "96px", csv: (item) => item.success_rate ?? 0 },
-  { id: "duration", labelKey: "sessions.duration", sortable: true, width: "112px", csv: (item) => item.total_duration_ms ?? 0 },
-  { id: "tokens", labelKey: "common.tokens", sortable: true, width: "104px", csv: (item) => item.total_tokens ?? 0 },
-  { id: "lastSeen", labelKey: "sessions.last", sortable: true, width: "148px", csv: (item) => item.last_seen || "" },
+  { id: "session", labelKey: "traffic.tabSessions", width: "minmax(0,1.5fr)", csv: (item) => item.session_id },
+  { id: "project", labelKey: "projects.title", width: "minmax(0,1fr)", csv: (item) => item.project?.root || "" },
+  { id: "model", labelKey: "requests.model", width: "minmax(0,1fr)", csv: (item) => item.last_model || "" },
+  { id: "requests", labelKey: "common.requests", width: "96px", csv: (item) => item.request_count ?? 0 },
+  { id: "success", labelKey: "common.successRate", width: "96px", csv: (item) => item.success_rate ?? 0 },
+  { id: "duration", labelKey: "sessions.duration", width: "112px", csv: (item) => item.total_duration_ms ?? 0 },
+  { id: "tokens", labelKey: "common.tokens", width: "104px", csv: (item) => item.total_tokens ?? 0 },
+  { id: "lastSeen", labelKey: "sessions.last", width: "148px", csv: (item) => item.last_seen || "" },
 ];
 
 const COLUMN_IDS = COLUMN_DEFS.map((column) => column.id);
@@ -185,8 +185,6 @@ export function SessionsPanel() {
         id: "session",
         width: COLUMN_DEFS[0].width,
         header: t("traffic.tabSessions"),
-        sortable: true,
-        sortValue: (item) => item.session_id || "",
         cell: (item) => (
           <span className="flex min-w-0 flex-col">
             <strong className="truncate font-mono text-xs font-medium text-foreground">{item.session_id}</strong>
@@ -200,8 +198,6 @@ export function SessionsPanel() {
         id: "project",
         width: COLUMN_DEFS[1].width,
         header: t("projects.title"),
-        sortable: true,
-        sortValue: (item) => item.project?.root || "",
         cell: (item) =>
           item.project ? (
             <span className="truncate font-mono text-xs text-muted-foreground" title={item.project.root}>
@@ -215,8 +211,6 @@ export function SessionsPanel() {
         id: "model",
         width: COLUMN_DEFS[2].width,
         header: t("requests.model"),
-        sortable: true,
-        sortValue: (item) => item.last_model || "",
         cell: (item) => (
           <span className="flex min-w-0 items-center gap-2">
             <strong className="truncate font-medium text-foreground">{item.last_model || "unknown-model"}</strong>
@@ -233,8 +227,6 @@ export function SessionsPanel() {
         width: COLUMN_DEFS[3].width,
         align: "right",
         header: t("common.requests"),
-        sortable: true,
-        sortValue: (item) => Number(item.request_count) || 0,
         cell: (item) => (
           <span className="flex flex-col items-end leading-tight">
             <strong className="tabular-nums">{item.request_count}</strong>
@@ -249,8 +241,6 @@ export function SessionsPanel() {
         width: COLUMN_DEFS[4].width,
         align: "right",
         header: t("common.successRate"),
-        sortable: true,
-        sortValue: (item) => Number(item.success_rate) || 0,
         cell: (item) => {
           const rate = Number(item.success_rate ?? 0);
           return <Badge tone={item.failed_request > 0 ? "danger" : "success"}>{rate.toFixed(1)}%</Badge>;
@@ -261,8 +251,6 @@ export function SessionsPanel() {
         width: COLUMN_DEFS[5].width,
         align: "right",
         header: t("sessions.duration"),
-        sortable: true,
-        sortValue: (item) => Number(item.total_duration_ms) || 0,
         cell: (item) => <span className="tabular-nums">{formatDuration(item.total_duration_ms ?? 0)}</span>,
       },
       {
@@ -270,16 +258,12 @@ export function SessionsPanel() {
         width: COLUMN_DEFS[6].width,
         align: "right",
         header: t("common.tokens"),
-        sortable: true,
-        sortValue: (item) => Number(item.total_tokens) || 0,
         cell: (item) => <span className="tabular-nums">{formatTokenCount(item.total_tokens ?? 0)}</span>,
       },
       {
         id: "lastSeen",
         width: COLUMN_DEFS[7].width,
         header: t("sessions.last"),
-        sortable: true,
-        sortValue: (item) => item.last_seen || "",
         cell: (item) => <span className="text-xs text-muted-foreground tabular-nums">{formatDateTime(item.last_seen)}</span>,
       },
     ],
