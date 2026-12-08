@@ -1440,23 +1440,6 @@ func readOrCreateLocalSecretKey(keyPath string) ([]byte, error) {
 	return key, nil
 }
 
-func secretBoxFromKey(key []byte, keyPath string) (*secretBox, error) {
-	if len(key) != 32 {
-		return nil, fmt.Errorf("local secret key must be 32 bytes, got %d", len(key))
-	}
-	id := localKeyID(key)
-	ring := &localKeyring{
-		Version: 1,
-		Active:  id,
-		Keys: []localKeyEntry{{
-			ID:        id,
-			Key:       base64.RawStdEncoding.EncodeToString(key),
-			CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		}},
-	}
-	return newSecretBoxFromKeyring(ring, keyPath, "")
-}
-
 func (b *secretBox) encryptSecretBytes(plaintext []byte) ([]byte, error) {
 	if len(plaintext) == 0 {
 		return nil, nil
