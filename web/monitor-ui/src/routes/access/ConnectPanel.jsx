@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { CheckCircle2, Circle, LoaderCircle, RotateCw, XCircle } from "lucide-react";
+import { CheckCircle2, Circle, CircleAlert, LoaderCircle, RotateCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -52,21 +52,19 @@ export function ConnectPanel() {
   const [searchParams, setSearchParams] = useSearchParams();
   const harnessID = harnessWhere(searchParams.get("harness"));
   const recipe = harnessRecipe(harnessID);
-  // The proxy listens on its own port, so the page origin is only right when the
-  // two share one. `/api/about` reports the configured proxy listener; it is a
-  // hint for a local deployment and the field stays editable for anything else.
+  // The proxy listens on its own port, and in a container deployment that port
+  // is remapped again by the host, so the server cannot know the address a
+  // browser should use. `/api/about` reports the listener it was configured
+  // with; that is shown as a hint, while the field itself keeps the page's own
+  // origin as its default - the same host, which is the only thing the browser
+  // can observe - and stays editable.
   const about = useJSON(apiPaths.about, []);
   const reportedOrigin = (about.data?.proxy_base_url || "").trim();
-  const defaultOrigin = reportedOrigin || PAGE_ORIGIN;
-  const [proxyOrigin, setProxyOrigin] = useState(defaultOrigin);
+  const [proxyOrigin, setProxyOrigin] = useState(PAGE_ORIGIN);
   const [checks, setChecks] = useState(initialChecks);
+  const listenerHint = reportedOrigin && reportedOrigin !== PAGE_ORIGIN ? reportedOrigin : "";
 
-  useEffect(() => {
-    if (!reportedOrigin) return;
-    setProxyOrigin((current) => (current === PAGE_ORIGIN ? reportedOrigin : current));
-  }, [reportedOrigin]);
-
-  const baseOrigin = normalizeBaseURL(proxyOrigin, defaultOrigin);
+  const baseOrigin = normalizeBaseURL(proxyOrigin, PAGE_ORIGIN);
   const baseURL = recipeBaseURL(recipe, baseOrigin);
   const envBlock = useMemo(() => recipeEnvBlock(recipe, baseOrigin), [recipe, baseOrigin]);
   const requestSnippet = useMemo(() => recipeRequest(recipe), [recipe]);
@@ -84,7 +82,13 @@ export function ConnectPanel() {
   const settle = useCallback((id, outcome) => {
     setChecks((current) => ({
       ...current,
-      [id]: { status: outcome.ok ? "pass" : "fail", reasonKey: outcome.reasonKey, params: outcome.params || {}, detail: outcome.detail || "" },
+      [id]: {
+        status: outcome.ok ? "pass" : "fail",
+        unknown: Boolean(outcome.unknown),
+        reasonKey: outcome.reasonKey,
+        params: outcome.params || {},
+        detail: outcome.detail || "",
+      },
     }));
   }, []);
 
@@ -122,7 +126,9 @@ export function ConnectPanel() {
         }),
       );
     } catch (error) {
-      settle("proxy", proxyProbeOutcome({ errorMessage: error?.message || String(error) }));
+      // The origin decides how a rejection is read: same-origin, it is the
+      // proxy; cross-origin, it is the browser's own CSP refusing to ask.
+      settle("proxy", proxyProbeOutcome({ crossOrigin, errorMessage: error?.message || String(error) }));
     } finally {
       window.clearTimeout(timer);
     }
@@ -228,15 +234,18 @@ export function ConnectPanel() {
                 className="min-w-60 flex-1 sm:max-w-96"
                 value={proxyOrigin}
                 onChange={(event) => setProxyOrigin(event.target.value)}
-                placeholder={defaultOrigin}
+                placeholder={PAGE_ORIGIN}
                 spellCheck={false}
                 autoComplete="off"
               />
-              <Button variant="ghost" type="button" onClick={() => setProxyOrigin(defaultOrigin)}>
+              <Button variant="ghost" type="button" onClick={() => setProxyOrigin(PAGE_ORIGIN)}>
                 {t("connect.usePageOrigin")}
               </Button>
             </div>
             <p className="m-0 text-xs leading-relaxed text-muted-foreground">{t("connect.proxyAddressHint")}</p>
+            {listenerHint ? (
+              <p className="m-0 text-xs leading-relaxed text-faint">{t("connect.listenerHint", { origin: listenerHint })}</p>
+            ) : null}
           </div>
 
           <RecipeBlock
@@ -294,6 +303,7 @@ export function ConnectPanel() {
               t={t}
               onRetry={checkProxy}
               target={baseURL}
+              hintCommand={`curl -i -sS ${baseOrigin}/v1/models`}
             />
             <CheckRow
               label={t("connect.verify.checkAuth")}
@@ -314,8 +324,10 @@ export function ConnectPanel() {
             {summary.settled ? (
               summary.allPassed ? (
                 <Badge tone="success" dot>{t("connect.verify.allPassed")}</Badge>
-              ) : (
+              ) : summary.failed ? (
                 <Badge tone="danger" dot>{t("connect.verify.failedCount", { count: summary.failed })}</Badge>
+              ) : (
+                <Badge tone="warning" dot>{t("connect.verify.blockedCount", { count: summary.unknown })}</Badge>
               )
             ) : (
               <Badge dot>{t("connect.verify.running")}</Badge>
@@ -357,13 +369,17 @@ function RecipeBlock({ label, value, copyLabel, onCopy, mono = false }) {
   );
 }
 
-function CheckRow({ label, check, t, onRetry, target }) {
+function CheckRow({ label, check, t, onRetry, target, hintCommand = "" }) {
   const status = check?.status || "idle";
   const icon =
     status === "pass" ? (
       <CheckCircle2 size={16} aria-hidden="true" className="text-success" />
     ) : status === "fail" ? (
-      <XCircle size={16} aria-hidden="true" className="text-danger" />
+      check?.unknown ? (
+        <CircleAlert size={16} aria-hidden="true" className="text-warning" />
+      ) : (
+        <XCircle size={16} aria-hidden="true" className="text-danger" />
+      )
     ) : status === "running" ? (
       <LoaderCircle size={16} aria-hidden="true" className="animate-spin text-muted-foreground" />
     ) : (
@@ -380,7 +396,18 @@ function CheckRow({ label, check, t, onRetry, target }) {
       <span className="mt-0.5">{icon}</span>
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="text-sm font-medium text-foreground">{label}</span>
-        <span className={status === "fail" ? "text-xs text-danger" : "text-xs text-muted-foreground"}>
+        {check?.unknown && hintCommand ? (
+          <span className="mono text-xs text-faint break-all">{hintCommand}</span>
+        ) : null}
+        <span
+          className={
+            status === "fail"
+              ? check?.unknown
+                ? "text-xs text-warning"
+                : "text-xs text-danger"
+              : "text-xs text-muted-foreground"
+          }
+        >
           {reason}
           {check?.detail ? <span className="ml-1.5 font-mono text-faint">{check.detail}</span> : null}
         </span>

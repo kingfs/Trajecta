@@ -1,0 +1,1 @@
+import{et as e}from"./useJSON-D-2w384Y.js";function t(){let t=e();return()=>t.invalidateQueries()}export{t};

@@ -141,18 +141,35 @@ describe("proxy reachability outcome", () => {
     assert.match(unauthorized.detail, /401/);
   });
 
+  it("does not claim an unverifiable cross-origin address is down", () => {
+    // The Monitor serves `connect-src 'self'`, so a cross-origin probe is
+    // refused by the browser before it leaves: that is not evidence about the
+    // proxy, and the reader gets a command instead of a red cross.
+    const blocked = proxyProbeOutcome({ crossOrigin: true, errorMessage: "Failed to fetch" });
+    assert.equal(blocked.reasonKey, "connect.verify.proxyCrossOriginBlocked");
+    assert.equal(blocked.unknown, true);
+
+    const sameOrigin = proxyProbeOutcome({ crossOrigin: false, errorMessage: "Failed to fetch" });
+    assert.equal(sameOrigin.reasonKey, "connect.verify.proxyUnreachable");
+    assert.ok(!sameOrigin.unknown);
+  });
+
   it("fails when the address serves the Monitor UI instead of the proxy", () => {
     const outcome = proxyProbeOutcome({ crossOrigin: false, status: 200, contentType: "text/html; charset=utf-8" });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.reasonKey, "connect.verify.notProxy");
   });
 
-  it("passes an opaque cross-origin response and fails a transport error with its reason", () => {
+  it("passes an opaque cross-origin response and names a blocked probe precisely", () => {
     assert.equal(proxyProbeOutcome({ crossOrigin: true, status: 0 }).ok, true);
-    const failed = proxyProbeOutcome({ crossOrigin: true, errorMessage: "Failed to fetch" });
-    assert.equal(failed.ok, false);
-    assert.equal(failed.reasonKey, "connect.verify.proxyUnreachable");
-    assert.equal(failed.detail, "Failed to fetch");
+    // A cross-origin rejection is the browser's CSP refusing the request, not a
+    // statement about the proxy: it is reported as unverifiable, with the
+    // browser's own message kept as the detail.
+    const blocked = proxyProbeOutcome({ crossOrigin: true, errorMessage: "Failed to fetch" });
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.reasonKey, "connect.verify.proxyCrossOriginBlocked");
+    assert.equal(blocked.detail, "Failed to fetch");
+    assert.equal(blocked.unknown, true);
   });
 });
 
@@ -228,16 +245,27 @@ describe("verification summary", () => {
     assert.deepEqual(verificationSummary({ proxy: { status: "running" }, auth: { status: "pass" } }), {
       settled: false,
       failed: 0,
+      unknown: 0,
       allPassed: false,
     });
     assert.deepEqual(verificationSummary({ proxy: { status: "pass" }, auth: { status: "pass" } }), {
       settled: true,
       failed: 0,
+      unknown: 0,
       allPassed: true,
     });
     assert.deepEqual(verificationSummary({ proxy: { status: "fail" }, auth: { status: "pass" } }), {
       settled: true,
       failed: 1,
+      unknown: 0,
+      allPassed: false,
+    });
+    // An unverifiable check is neither a pass nor a failure: the deployment
+    // summary must not turn red because the browser was not allowed to ask.
+    assert.deepEqual(verificationSummary({ proxy: { status: "fail", unknown: true }, auth: { status: "pass" } }), {
+      settled: true,
+      failed: 0,
+      unknown: 1,
       allPassed: false,
     });
   });

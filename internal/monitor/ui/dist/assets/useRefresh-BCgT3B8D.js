@@ -1,1 +1,0 @@
-import{et as e}from"./useJSON-CgL8LDS9.js";function t(){let t=e();return()=>t.invalidateQueries()}export{t};

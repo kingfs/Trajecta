@@ -214,13 +214,19 @@ const outcome = (ok, reasonKey, params = {}) => ({ ok, reasonKey, params });
  * A same-origin request can be inspected: the proxy answers JSON (200 or the
  * documented 401 `invalid_api_key`), while the Monitor's SPA fallback answers
  * HTML - the exact mistake a reader makes by leaving the page origin in place.
- * A cross-origin request from the Monitor to the proxy is opaque under CORS, so
- * the only honest statement is "the browser completed the request"; a rejection
- * means DNS, connection refused or mixed content, and the browser's message is
- * carried through as the detail.
+ * A cross-origin request cannot be verified from this page at all: the Monitor
+ * serves `connect-src 'self'`, so the browser refuses the request before it
+ * leaves, and the rejection says nothing about the proxy. A genuine same-origin
+ * failure (DNS, refused, mixed content) is carried through with its message.
  */
 export function proxyProbeOutcome({ crossOrigin, status = 0, contentType = "", errorMessage = "" }) {
   if (errorMessage) {
+    // A cross-origin rejection is a policy decision, not evidence about the
+    // proxy: report it as "cannot verify here" and hand over the command that
+    // can, rather than claiming the proxy is down.
+    if (crossOrigin) {
+      return { ...outcome(false, "connect.verify.proxyCrossOriginBlocked"), detail: errorMessage, unknown: true };
+    }
     return { ...outcome(false, "connect.verify.proxyUnreachable"), detail: errorMessage };
   }
   if (crossOrigin) {
@@ -289,6 +295,10 @@ export function channelVerificationOutcome({ modelSquare = null, channelSettings
 export function verificationSummary(checks) {
   const entries = Object.values(checks || {});
   const settled = entries.every((check) => check.status === "pass" || check.status === "fail");
-  const failed = entries.filter((check) => check.status === "fail").length;
-  return { settled, failed, allPassed: settled && failed === 0 };
+  // An unverifiable check ("the browser is not allowed to ask") is neither a
+  // pass nor a failure, so it must not turn the summary red: the reader gets
+  // the count and the command instead.
+  const unknown = entries.filter((check) => check.status === "fail" && check.unknown).length;
+  const failed = entries.filter((check) => check.status === "fail" && !check.unknown).length;
+  return { settled, failed, unknown, allPassed: settled && failed === 0 && unknown === 0 };
 }

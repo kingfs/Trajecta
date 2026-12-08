@@ -279,13 +279,13 @@ Trajecta 自身的事件收件箱，打开时默认落在**未读**、时间窗�
 
 两个标签页：客户端接入、API 令牌。
 
-**客户端接入**是 harness-first 向导：先选客户端（Claude Code、Codex、OpenAI SDK、Anthropic SDK、Gemini、自定义），页面给出该客户端需要的 base URL、环境变量片段与一条示例请求，均带复制按钮。地址默认取 `GET /api/about` 的 `proxy_base_url`（服务端按代理监听地址给出），并与页面同源地址不同；字段保持可编辑，跨域部署或反向代理时可直接改。
+**客户端接入**是 harness-first 向导：先选客户端（Claude Code、Codex、OpenAI SDK、Anthropic SDK、Gemini、自定义），页面给出该客户端需要的 base URL、环境变量片段与一条示例请求，均带复制按钮。地址字段默认取页面同源地址（浏览器唯一能观察到的主机），字段保持可编辑；`GET /api/about` 的 `proxy_base_url` 是服务端配置的代理监听地址，它作为提示显示在字段下方而不是作为默认值——容器部署时该端口通常已被主机重新映射，服务端无从得知浏览器该用哪个地址，填错就是一条失败的真实校验，所以这里只给事实、不替操作员猜。
 
 向导的「验证」不是装饰，它真的调用下列接口并给出逐项通过/失败原因：
 
 | 检查 | 请求 | 证明什么 |
 |---|---|---|
-| 代理 | `GET <base>/v1/models` | 代理监听在答（401 也算答；同源时若返回 HTML 说明该地址其实是 Monitor 的 SPA 回退，而不是代理） |
+| 代理 | `GET <base>/v1/models` | 同源时：代理监听在答（401 也算答），返回 HTML 说明该地址其实是 Monitor 的 SPA 回退；跨域时：Monitor 的 CSP 是 `connect-src 'self'`，浏览器会直接拒绝请求，这时该项显示为「无法在浏览器内校验」并给出可复制的 `curl`，既不算通过也不算失败——浏览器被策略拦住并不等于代理不可用 |
 | 鉴权 | `GET /api/auth/status`、`GET /api/auth/tokens` | Monitor 会话可用、当前用户能读取自己的 token 列表 |
 | 渠道 | `GET /api/model-square`、`GET /api/settings/channels` | 至少有一个可路由模型或渠道已配置 |
 
@@ -400,7 +400,7 @@ pprof 只在 `debug.pprof_enabled`（`TRAJECTA_DEBUG_PPROF_ENABLED`，默认 fal
 
 页面读两个接口：
 
-- `GET /api/about`：只读构建信息与配置摘要，**不发起任何外部请求**。字段包括 `name`、`version`（完整版本串，例如 `v3.3.1-2-g4e766d6`）、`base_version`（去掉 git-describe 后缀的标签，例如 `v3.3.1`）、`commits_since_tag`、`commit`、`build_date`、`branch`、`go_version`、`goos`、`goarch`、`repository`、`issues_url`、`releases_url`、`docs_url`、`license`、`license_url`、`update_check_enabled`、`telemetry`、`proxy_base_url`，以及数据库可用时的 `install_id`。这些值在编译期由 ldflags 注入（见 `cmd/server/version.go` 与 Taskfile 的 `git describe --tags --always --dirty`），不是运行期探测出来的。页面里的仓库 / 发布记录 / 问题反馈 / 文档等链接、侧边栏底部的版本号，以及接入向导的代理地址都取自同一个响应。
+- `GET /api/about`：只读构建信息与配置摘要，**不发起任何外部请求**。字段包括 `name`、`version`（完整版本串，例如 `v3.3.1-2-g4e766d6`）、`base_version`（去掉 git-describe 后缀的标签，例如 `v3.3.1`）、`commits_since_tag`、`commit`、`build_date`、`branch`、`go_version`、`goos`、`goarch`、`repository`、`issues_url`、`releases_url`、`docs_url`、`license`、`license_url`、`update_check_enabled`、`telemetry`、`proxy_base_url`，以及数据库可用时的 `install_id`。这些值在编译期由 ldflags 注入（见 `cmd/server/version.go` 与 Taskfile 的 `git describe --tags --always --dirty`），不是运行期探测出来的。页面里的仓库 / 发布记录 / 问题反馈 / 文档等链接、侧边栏底部的版本号，以及接入向导里显示的代理监听地址都取自同一个响应。
 - `GET /api/version/latest`：只在读者按下「检查新版本」时请求，没有任何后台轮询，进程启动也不外联。它读取项目固定的 releases Atom feed `https://github.com/kingfs/Trajecta/releases.atom` 并比较版本。
 
 页面本身只渲染 `name` 与标语、四项构建事实（`version`、`commit`、`build_date`、`base_version`）以及项目链接；`branch`、`go_version`、`goos`/`goarch` 和许可证不在这一页重复，运行时的 Go 版本与平台由系统页报告。按下「检查新版本」打开一个弹窗，弹窗里只给当前版本与最新版本（以及一行状态），不再在页面上另起一个节重复构建信息。
