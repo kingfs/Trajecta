@@ -445,6 +445,9 @@ func runOne(ctx context.Context, target Target, protocol Protocol, client *http.
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
 	target.Resolved.ApplyAuthHeaders(req.Header)
+	// OpenCode's gateway refuses a chat, Responses or Messages request without
+	// x-opencode-session; the probe is a stateless call, so it derives one.
+	target.Resolved.ApplyOpenCodeHeaders(req.Header, body)
 
 	resp, err := client.Do(req)
 	if err != nil {

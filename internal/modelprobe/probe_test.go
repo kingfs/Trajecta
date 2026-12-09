@@ -3,6 +3,7 @@ package modelprobe
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -752,5 +753,57 @@ func TestRunForcedFamilyMismatchIsUnsupportedWithoutCalling(t *testing.T) {
 	}
 	if report.Status != ReportStatusUnsupported {
 		t.Fatalf("status = %q, want unsupported", report.Status)
+	}
+}
+
+// TestRunSendsOpenCodeSession pins the header OpenCode's gateway requires: the
+// probe is a stateless call, so it derives a session id and sends it. The
+// target's base URL keeps the real host because that is what decides whether
+// the headers apply.
+func TestRunSendsOpenCodeSession(t *testing.T) {
+	t.Parallel()
+
+	var received http.Header
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received = r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"id":"chatcmpl-1","choices":[]}`))
+	}))
+	defer server.Close()
+
+	target := Target{
+		ChannelID:       "opencode-go",
+		Model:           "glm-5.3",
+		WireModel:       "glm-5.3",
+		ProtocolFamily:  upstream.ProtocolFamilyOpenAICompatible,
+		ChannelEnabled:  true,
+		ModelEnabled:    true,
+		ModelState:      "enabled",
+		Routable:        true,
+		Declared:        declaredProtocols(ProtocolChatCompletions),
+		NativeResponses: false,
+		Resolved: upstream.ResolvedUpstream{
+			BaseURL:        "http://opencode.ai/inference/go/openai/v1",
+			APIKey:         "oc_sk_test",
+			ProviderPreset: "opencode_go",
+			APIType:        upstream.APITypeChatCompletions,
+			ProtocolFamily: upstream.ProtocolFamilyOpenAICompatible,
+			RoutingProfile: upstream.RoutingProfileOpenAIDefault,
+		},
+	}
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+		},
+	}}
+	report := Run(context.Background(), target, ProtocolChatCompletions, client)
+	if report.Status != ReportStatusOK {
+		t.Fatalf("Status = %q, want ok (results %+v)", report.Status, report.Results)
+	}
+	if got := received.Get("x-opencode-session"); got == "" {
+		t.Fatal("x-opencode-session was not sent")
+	}
+	if got := received.Get("x-opencode-client"); got != "cli" {
+		t.Fatalf("x-opencode-client = %q, want cli", got)
 	}
 }

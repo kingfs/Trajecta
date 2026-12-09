@@ -232,6 +232,10 @@ var correlationHeaderNames = []string{
 	"X-Codex-Beta-Features",
 	"X-Codex-Turn-Metadata",
 	"X-Codex-Window-Id",
+	// OpenCode's gateway routes and prompt-caches by these; the local Responses
+	// runtime rebuilds the chat request, so it has to carry them across.
+	"X-Opencode-Session",
+	"X-Opencode-Parent-Session-Id",
 }
 
 func mergeInto(dst map[string]any, src map[string]any) {

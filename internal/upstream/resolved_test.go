@@ -1153,3 +1153,100 @@ func TestResolveCompilesChannelProxy(t *testing.T) {
 		t.Fatalf("Resolve(invalid proxy) error = %v, want an upstream.proxy error", err)
 	}
 }
+
+func TestResolveOpenCodePresetMergesStaticHeaders(t *testing.T) {
+	t.Parallel()
+
+	resolved, err := Resolve(config.UpstreamConfig{
+		BaseURL:        "https://opencode.ai/inference/go/openai/v1",
+		ProviderPreset: "opencode_go",
+		ApiKey:         "oc_sk_test",
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if got := resolved.Headers["User-Agent"]; got != "opencode/latest/2.4.4/cli" {
+		t.Fatalf("User-Agent = %q, want the preset's client identity", got)
+	}
+	if got := resolved.Headers["x-opencode-client"]; got != "cli" {
+		t.Fatalf("x-opencode-client = %q, want cli", got)
+	}
+
+	// A channel-level header wins over the preset default.
+	resolved, err = Resolve(config.UpstreamConfig{
+		BaseURL:        "https://opencode.ai/inference/go/openai/v1",
+		ProviderPreset: "opencode_go",
+		ApiKey:         "oc_sk_test",
+		Headers:        map[string]string{"User-Agent": "my-agent/1.0"},
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if got := resolved.Headers["User-Agent"]; got != "my-agent/1.0" {
+		t.Fatalf("User-Agent = %q, want the channel override", got)
+	}
+}
+
+func TestResolvedUpstreamApplyOpenCodeHeaders(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		cfg  config.UpstreamConfig
+		want bool
+	}{
+		{
+			name: "preset_go",
+			cfg: config.UpstreamConfig{
+				BaseURL:        "https://opencode.ai/inference/go/openai/v1",
+				ProviderPreset: "opencode_go",
+				ApiKey:         "oc_sk_test",
+			},
+			want: true,
+		},
+		{
+			name: "custom_channel_by_host",
+			cfg: config.UpstreamConfig{
+				BaseURL: "https://opencode.ai/inference/openai/v1",
+				ApiKey:  "oc_sk_test",
+			},
+			want: true,
+		},
+		{
+			name: "other_upstream",
+			cfg: config.UpstreamConfig{
+				BaseURL:        "https://api.openai.com/v1",
+				ProviderPreset: "openai",
+				ApiKey:         "sk-test",
+			},
+			want: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resolved, err := Resolve(tc.cfg)
+			if err != nil {
+				t.Fatalf("Resolve() error = %v", err)
+			}
+			header := http.Header{}
+			resolved.ApplyOpenCodeHeaders(header, []byte(`{"model":"glm-5.3"}`))
+			sessionID := header.Get("x-opencode-session")
+			if tc.want {
+				if sessionID == "" {
+					t.Fatal("x-opencode-session is empty, want a derived session")
+				}
+				for _, name := range []string{"x-opencode-session-id", "x-session-id", "x-session-affinity"} {
+					if got := header.Get(name); got != sessionID {
+						t.Errorf("%s = %q, want %q", name, got, sessionID)
+					}
+				}
+				if got := header.Get("x-opencode-client"); got != "cli" {
+					t.Errorf("x-opencode-client = %q, want cli", got)
+				}
+				return
+			}
+			if sessionID != "" {
+				t.Fatalf("x-opencode-session = %q, want none for a non-OpenCode upstream", sessionID)
+			}
+		})
+	}
+}

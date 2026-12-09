@@ -809,6 +809,10 @@ func applyResponsesServerChatHeaders(req *http.Request, selection *router.Select
 		req.ContentLength = int64(len(body))
 	}
 	selection.Target.Upstream.ApplyAuthHeaders(req.Header)
+	// The local runtime builds a fresh chat request, so the client's OpenCode
+	// session header is not on it; derive one (the correlation headers below
+	// then restore the client's own value when it sent one).
+	selection.Target.Upstream.ApplyOpenCodeHeaders(req.Header, body)
 	applyCorrelationHeaders(req.Header, req.Context())
 }
 

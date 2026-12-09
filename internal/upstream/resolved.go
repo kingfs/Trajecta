@@ -520,6 +520,36 @@ func (u ResolvedUpstream) ApplyAuthHeaders(header http.Header) {
 	}
 }
 
+// ApplyOpenCodeHeaders applies OpenCode's client identity headers when this
+// upstream is OpenCode's gateway. OpenCode's gateway refuses a chat, Responses
+// or Messages request without x-opencode-session, and it routes and prompt
+// caches by that id, so the header has to be derived per request rather than
+// stored on the channel. The base URL and every per-protocol endpoint are
+// checked, so a channel that overrides only some endpoints still gets them.
+func (u ResolvedUpstream) ApplyOpenCodeHeaders(header http.Header, body []byte) {
+	if header == nil {
+		return
+	}
+	if pkgupstream.IsOpenCodeGateway(u.BaseURL) {
+		pkgupstream.ApplyOpenCodeHeaders(header, u.BaseURL, body)
+		return
+	}
+	for _, endpoint := range u.Endpoints {
+		if pkgupstream.IsOpenCodeGateway(endpoint) {
+			pkgupstream.ApplyOpenCodeHeaders(header, endpoint, body)
+			return
+		}
+	}
+}
+
+// ApplyOpenCodeHeaders applies OpenCode's client identity headers when
+// gatewayURL is one of OpenCode's gateway hosts. It is the package-level form
+// for callers that hold a bare base URL (the provider probe) rather than a
+// resolved upstream.
+func ApplyOpenCodeHeaders(header http.Header, gatewayURL string, body []byte) {
+	pkgupstream.ApplyOpenCodeHeaders(header, gatewayURL, body)
+}
+
 func (u ResolvedUpstream) ConnectivityCheckURL() (string, error) {
 	switch u.ProtocolFamily {
 	case ProtocolFamilyAnthropicMessages:
@@ -856,6 +886,18 @@ func applyPresetDefaults(resolved *ResolvedUpstream, parsed *url.URL) {
 	spec, ok := providerPresetRegistry[resolved.ProviderPreset]
 	if !ok {
 		return
+	}
+	// The catalog's static headers (OpenCode's client identity, for example)
+	// apply to every request; the channel's own headers win on a conflict.
+	if preset, ok := pkgupstream.LookupPreset(resolved.ProviderPreset); ok && len(preset.Headers) > 0 {
+		if resolved.Headers == nil {
+			resolved.Headers = make(map[string]string, len(preset.Headers))
+		}
+		for name, value := range preset.Headers {
+			if _, exists := resolved.Headers[name]; !exists {
+				resolved.Headers[name] = value
+			}
+		}
 	}
 	if resolved.ProtocolFamily == "" {
 		resolved.ProtocolFamily = spec.ProtocolFamily
