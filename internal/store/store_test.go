@@ -1175,28 +1175,42 @@ func TestPostgresObservationReadModelsRoundTrip(t *testing.T) {
 	if err := st.MarkParseJobFailed(failedJob.ID, "postgres readmodel parse failure"); err != nil {
 		t.Fatalf("MarkParseJobFailed(postgres) error = %v", err)
 	}
-	// The claim also picked up the queued trace; re-enqueueing resets it to
-	// queued so the read models below still see one queued job.
+	// The claim picked the queued trace up too. A re-enqueue must not reset a
+	// running job: attempts and updated_at are the stale-claim lease, and
+	// clearing them would make an abandoned parse unreclaimable. Pin that,
+	// then queue a fresh trace so the read models below still see one queued
+	// job.
 	if err := st.EnqueueParseJob(queuedTraceID); err != nil {
-		t.Fatalf("EnqueueParseJob(queued reset) error = %v", err)
+		t.Fatalf("EnqueueParseJob(running re-enqueue) error = %v", err)
 	}
-	queuedMetadata, err := st.LoadObservationMetadata([]string{queuedTraceID})
+	claimedMetadata, err := st.LoadObservationMetadata([]string{queuedTraceID})
+	if err != nil {
+		t.Fatalf("LoadObservationMetadata(claimed) error = %v", err)
+	}
+	if claimedMetadata[queuedTraceID].Status != "running" {
+		t.Fatalf("re-enqueued running job = %+v, want the running claim kept", claimedMetadata[queuedTraceID])
+	}
+	queuedAfterClaimTraceID := "trace_pg_readmodel_queued_after_claim_" + suffix
+	if err := st.EnqueueParseJob(queuedAfterClaimTraceID); err != nil {
+		t.Fatalf("EnqueueParseJob(queued after claim) error = %v", err)
+	}
+	queuedMetadata, err := st.LoadObservationMetadata([]string{queuedAfterClaimTraceID})
 	if err != nil {
 		t.Fatalf("LoadObservationMetadata(queued) error = %v", err)
 	}
-	if queuedMetadata[queuedTraceID].Status != "queued" {
-		t.Fatalf("queued metadata = %+v, want queued", queuedMetadata[queuedTraceID])
+	if queuedMetadata[queuedAfterClaimTraceID].Status != "queued" {
+		t.Fatalf("queued metadata = %+v, want queued", queuedMetadata[queuedAfterClaimTraceID])
 	}
 
-	metadata, err := st.LoadObservationMetadata([]string{parsedEntry.ID, queuedTraceID, unparsedEntry.ID})
+	metadata, err := st.LoadObservationMetadata([]string{parsedEntry.ID, queuedAfterClaimTraceID, unparsedEntry.ID})
 	if err != nil {
 		t.Fatalf("LoadObservationMetadata(postgres) error = %v", err)
 	}
 	if metadata[parsedEntry.ID].Parser != "postgres-readmodel" || metadata[parsedEntry.ID].Status != string(observe.ParseStatusParsed) {
 		t.Fatalf("parsed metadata = %+v", metadata[parsedEntry.ID])
 	}
-	if metadata[queuedTraceID].Status != "queued" {
-		t.Fatalf("queued metadata = %+v, want queued fallback from parse_jobs", metadata[queuedTraceID])
+	if metadata[queuedAfterClaimTraceID].Status != "queued" {
+		t.Fatalf("queued metadata = %+v, want queued fallback from parse_jobs", metadata[queuedAfterClaimTraceID])
 	}
 	if metadata[unparsedEntry.ID].Status != "unparsed" {
 		t.Fatalf("unparsed metadata = %+v", metadata[unparsedEntry.ID])
@@ -1437,6 +1451,15 @@ func TestPostgresAnalysisJobReadModelsRoundTrip(t *testing.T) {
 		t.Fatalf("completed jobs = %+v, want job %d", completedJobs, completedJob.ID)
 	}
 
+	// A completion or failure only applies to a running job, so a late result
+	// from a canceled worker cannot resurrect it. Pin the guard on the queued
+	// job first, then fail the one that was claimed.
+	if err := st.MarkAnalysisJobFailed(queuedJob.ID, "postgres late failure"); !errors.Is(err, ErrAnalysisJobNotRunning) {
+		t.Fatalf("MarkAnalysisJobFailed(queued postgres) error = %v, want ErrAnalysisJobNotRunning", err)
+	}
+	if err := st.MarkAnalysisJobRunning(failedJob.ID); err != nil {
+		t.Fatalf("MarkAnalysisJobRunning(failed postgres) error = %v", err)
+	}
 	if err := st.MarkAnalysisJobFailed(failedJob.ID, "postgres read model failure"); err != nil {
 		t.Fatalf("MarkAnalysisJobFailed(postgres) error = %v", err)
 	}
