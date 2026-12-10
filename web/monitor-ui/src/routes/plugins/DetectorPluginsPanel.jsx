@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ChevronRight, FlaskConical } from "lucide-react";
+import { ChevronRight, FlaskConical, Search } from "lucide-react";
 import { Card } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
@@ -65,48 +65,52 @@ export function DetectorPluginsPanel() {
 
   return (
     <>
-      <div className="plugins-toolbar">
-        <Input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("plugins.searchPlaceholder")}
-          aria-label={t("plugins.searchPlaceholder")}
-          className="plugins-search"
-        />
-        <Button variant="ghost" type="button" onClick={() => setSandboxOpen(true)}>
+      <div className="plugins-toolbar flex h-8 items-center gap-2">
+        <span className="relative min-w-0 flex-1 sm:max-w-sm">
+          <Search size={13} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+          <Input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t("plugins.searchPlaceholder")}
+            aria-label={t("plugins.searchPlaceholder")}
+            className="plugins-search h-8 pl-8 font-mono text-xs"
+          />
+        </span>
+        <InlineTag tone="accent">{visibleItems.length}</InlineTag>
+        <Button className="h-8 font-mono text-xs" variant="ghost" type="button" onClick={() => setSandboxOpen(true)}>
           <FlaskConical size={13} aria-hidden="true" />
           <span>{t("plugins.sandbox.button")}</span>
         </Button>
       </div>
       {capabilities.length ? (
-        <Card as="section" className="detector-capabilities">
-          <div className="panel-head">
+        <Card as="section" className="detector-capabilities p-0">
+          <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle px-4">
             <div>
               <h2>{t("plugins.detectionCapabilities")}</h2>
               <p className="system-note">{t("plugins.detectionCapabilitiesHint")}</p>
             </div>
           </div>
-          <div className="detector-capability-grid">
+          <div className="detector-capability-grid gap-0 sm:grid-cols-2 xl:grid-cols-4 [&>*]:border-border-subtle [&>*]:px-4 [&>*]:py-3">
             {capabilities.map((cap) => (
-              <div className="detector-capability" key={cap.id}>
+              <div className="detector-capability border-b sm:border-r" key={cap.id}>
                 <div className="detector-capability-head">
                   <strong>{language === "en" ? cap.name : cap.name_zh || cap.name}</strong>
                   {cap.report_only ? <InlineTag tone="gold">{t("plugins.detectionReportOnly")}</InlineTag> : null}
                 </div>
                 <p className="trace-subline">{language === "en" ? cap.description : cap.description_zh || cap.description}</p>
-                <span className="detector-capability-count">{t("plugins.detectionRulesCount", { count: (cap.rules || []).length })}</span>
+                <span className="detector-capability-count font-mono text-xs tabular-nums text-faint">{t("plugins.detectionRulesCount", { count: (cap.rules || []).length })}</span>
               </div>
             ))}
           </div>
         </Card>
       ) : null}
       <DetectorStatsSection />
-      <div className="provider-grid">
+      <div className="provider-grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {visibleItems.map((item) => (
           <Card
             key={item.id}
-            className="plugin-card"
+            className={`plugin-card group cursor-pointer p-4 shadow-none transition hover:-translate-y-px hover:border-border-strong hover:shadow-md focus-visible:outline-2 focus-visible:outline-brand ${item.enabled ? "border-brand-border bg-brand-soft/30" : ""}`}
             role="button"
             tabIndex={0}
             aria-label={t("plugins.viewDetails", { name: localizedName(item, language) })}
@@ -130,7 +134,7 @@ export function DetectorPluginsPanel() {
                 onChange={(next) => onToggle(item, next)}
               />
             </div>
-            <p className="plugin-card-desc">{localizedDescription(item, language)}</p>
+            <p className="plugin-card-desc line-clamp-3 min-h-10 text-sm leading-relaxed">{localizedDescription(item, language)}</p>
             <div className="plugin-card-foot">
               <div className="detector-plugin-tags" onClick={(event) => event.stopPropagation()}>
                 {item.contract ? <InlineTag tone="default">{t(`plugins.contract.${item.contract}`)}</InlineTag> : null}
@@ -138,7 +142,7 @@ export function DetectorPluginsPanel() {
                   <InlineTag key={lane} tone={lane === "hot" ? "gold" : "default"}>{t(`plugins.lane.${lane}`)}</InlineTag>
                 ))}
               </div>
-              <span className="plugin-card-more" aria-hidden="true">
+              <span className="plugin-card-more font-mono text-xs transition group-hover:text-brand" aria-hidden="true">
                 {t("plugins.details")}
                 <ChevronRight size={13} />
               </span>

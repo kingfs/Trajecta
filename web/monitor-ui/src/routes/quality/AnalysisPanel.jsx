@@ -41,18 +41,18 @@ export function AnalysisPanel() {
 
   return (
     <>
-      <Card as="section">
-        <div className="panel-head">
+      <Card as="section" className="p-0">
+        <div className="panel-head mb-0 flex min-h-12 items-center border-b border-border-subtle px-4 py-2">
           <div>
             <h2>{t("analysis.jobQueue")}</h2>
             <p className="trace-subline">{t("analysis.jobsHint")}</p>
           </div>
           <div className="panel-head-actions" role="group" aria-label={t("analysis.batchRepair")}>
             <InlineTag>{t("analysis.jobs", { count: jobs.data?.total ?? 0 })}</InlineTag>
-            <Button variant="primary" type="button" disabled={batchBusy} onClick={() => runAnalysisRepairBatch.mutate()}>
+            <Button className="h-8 font-mono text-xs" variant="primary" type="button" disabled={batchBusy} onClick={() => runAnalysisRepairBatch.mutate()}>
               {batchBusy ? t("analysis.queueing") : t("analysis.refreshProblemData")}
             </Button>
-            <Button variant="primary" type="button" disabled={batchBusy} onClick={() => runMissingUsageBatch.mutate()}>
+            <Button className="h-8 font-mono text-xs" variant="primary" type="button" disabled={batchBusy} onClick={() => runMissingUsageBatch.mutate()}>
               {batchBusy ? t("analysis.queueing") : t("analysis.repairMissingUsage")}
             </Button>
           </div>
@@ -60,9 +60,9 @@ export function AnalysisPanel() {
         {jobs.error ? <EmptyState title={t("analysis.loadJobsError")} detail={jobs.error} tone="danger" /> : null}
         {jobs.loading && !jobs.data ? <EmptyState title={t("analysis.loadingJobs")} detail={t("analysis.loadingJobsDetail")} /> : null}
         {jobItems.length ? (
-          <div className="finding-list">
+          <div className="finding-list divide-y divide-border-subtle font-mono text-xs">
             {jobItems.map((job) => (
-              <article key={job.id} className="finding-card">
+              <article key={job.id} className="finding-card space-y-2 px-4 py-3 transition-colors hover:bg-surface-hover">
                 <div className="finding-card-head">
                   <div>
                     <strong>{job.job_type}</strong>
@@ -76,7 +76,7 @@ export function AnalysisPanel() {
                   <DetailMetaPill label={t("analysis.metaCreated")} value={formatDateTime(job.created_at)} />
                   <DetailMetaPill label={t("analysis.metaUpdated")} value={formatDateTime(job.updated_at)} />
                 </div>
-                <pre className="code-block">{JSON.stringify({ steps: job.steps || [], request: job.request || {}, result: job.result || {}, error: job.last_error || "" }, null, 2)}</pre>
+                <pre className="code-block max-h-56 overflow-auto rounded-md border border-border-subtle bg-surface-inset p-3 font-mono text-xs leading-relaxed">{JSON.stringify({ steps: job.steps || [], request: job.request || {}, result: job.result || {}, error: job.last_error || "" }, null, 2)}</pre>
               </article>
             ))}
           </div>
@@ -84,8 +84,8 @@ export function AnalysisPanel() {
           <EmptyState title={t("analysis.noJobs")} detail={t("analysis.noJobsDetail")} />
         ) : null}
       </Card>
-      <Card as="section">
-        <div className="panel-head">
+      <Card as="section" className="p-0">
+        <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle px-4">
           <div>
             <h2>{t("analysis.latest")}</h2>
           </div>
@@ -94,9 +94,9 @@ export function AnalysisPanel() {
         {analysis.error ? <EmptyState title={t("analysis.loadError")} detail={analysis.error} tone="danger" /> : null}
         {analysis.loading && !analysis.data ? <EmptyState title={t("analysis.loading")} detail={t("analysis.loadingDetail")} /> : null}
         {items.length ? (
-          <div className="finding-list">
+          <div className="finding-list divide-y divide-border-subtle font-mono text-xs">
             {items.map((run) => (
-              <article key={run.id} className="finding-card">
+              <article key={run.id} className="finding-card space-y-2 px-4 py-3 transition-colors hover:bg-surface-hover">
                 <div className="finding-card-head">
                   <div>
                     <strong>{run.kind}</strong>
@@ -111,8 +111,8 @@ export function AnalysisPanel() {
                   <DetailMetaPill label={t("analysis.metaCreated")} value={formatDateTime(run.created_at)} />
                 </div>
                 <div className="action-group action-group-start">
-                  {run.session_id ? <Button asChild variant="ghost" to={`/sessions/${encodeURIComponent(run.session_id)}`}><Link to={`/sessions/${encodeURIComponent(run.session_id)}`}>{t("analysis.openSession")}</Link></Button> : null}
-                  {run.trace_id ? <Button asChild variant="ghost" to={`/traces/${encodeURIComponent(run.trace_id)}`}><Link to={`/traces/${encodeURIComponent(run.trace_id)}`}>{t("analysis.openTrace")}</Link></Button> : null}
+                  {run.session_id ? <Button asChild variant="ghost" className="h-8 font-mono text-xs" to={`/sessions/${encodeURIComponent(run.session_id)}`}><Link to={`/sessions/${encodeURIComponent(run.session_id)}`}>{t("analysis.openSession")}</Link></Button> : null}
+                  {run.trace_id ? <Button asChild variant="ghost" className="h-8 font-mono text-xs" to={`/traces/${encodeURIComponent(run.trace_id)}`}><Link to={`/traces/${encodeURIComponent(run.trace_id)}`}>{t("analysis.openTrace")}</Link></Button> : null}
                 </div>
               </article>
             ))}

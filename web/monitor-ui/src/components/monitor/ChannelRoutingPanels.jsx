@@ -22,7 +22,7 @@ import { RatesAlertsPanel, RouteInspectorPanel, RoutingSettingsPanel } from "../
 export function ChannelRoutingPanels() {
   const { t } = useI18n();
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-4 [&_.collapse-card]:shadow-none">
       <CollapsibleCard title={t("routing.settings")} subtitle={t("routing.systemPolicy")} defaultOpen={false}>
         <RoutingSettingsPanel />
       </CollapsibleCard>

@@ -11,7 +11,10 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Swit
   return (
     <SwitchPrimitive.Root
       className={cn(
-        "inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-pill border border-border bg-accent p-[2px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-brand data-[state=checked]:bg-brand",
+        // The checked track is the *solid* brand, not the brand tone: in the
+        // dark theme the tone is light indigo, on which the white thumb
+        // would vanish. `#4f46e5` in both themes keeps the thumb legible.
+        "inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-pill border border-border bg-accent p-[2px] shadow-[inset_0_1px_2px_color-mix(in_srgb,var(--bg-canvas)_40%,transparent)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-brand-solid data-[state=checked]:bg-brand-solid",
         className,
       )}
       {...props}

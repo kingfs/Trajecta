@@ -62,7 +62,7 @@ export function PrimaryNav({ user, onLogout, collapsed = false, onToggleCollapse
   // it, and because it makes the About page one click from anywhere.
   const { data: about } = useJSON(apiPaths.about);
   return (
-    <nav className="primary-nav" aria-label={t("nav.primary")}>
+    <nav className="primary-nav" aria-label={t("nav.primary")} data-collapsed={collapsed ? "true" : undefined}>
       <div className="nav-brand">
         <div className="nav-brand-copy">
           <span className="nav-brand-mark" aria-hidden="true">T</span>
@@ -271,7 +271,7 @@ function RealtimeIndicator({ status }) {
 // One row of the account panel. Utilities rather than a legacy class so the row
 // and the radio items above it hover the same way.
 const PANEL_ACTION =
-  "flex w-full cursor-pointer appearance-none items-center gap-3 rounded-md border-0 bg-transparent px-2 py-2 font-sans text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+  "flex w-full cursor-pointer appearance-none items-center gap-3 rounded-md border-0 bg-transparent px-2 py-2 font-sans text-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 export function AccountPanel({ user, onLogout, onPassword }) {
   const { t } = useI18n();

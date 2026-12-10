@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from "react";
 import { Button } from "../ui/button";
 import { Link, useLocation } from "react-router-dom";
-import { DownloadIcon, InlineTag, LatencyMetric, MiniToken, StackIcon, ViewIcon } from "../common/Badges";
+import { DownloadIcon, InlineTag, StackIcon, ViewIcon } from "../common/Badges";
 import { EmptyState } from "../common/EmptyState";
 import { apiPaths } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { harnessBadgeLabel, harnessFilterHref, harnessTooltip } from "../../lib/harness";
-import { buildTraceLink, formatCacheRate, formatDateTime, formatDuration, formatEndpointTag, formatRate, formatRawCacheRate, formatRawDuration, formatRawRate, formatProviderTag, generationTokensPerSecond, prefillTokensPerSecond } from "../../lib/monitor";
+import { buildTraceLink, formatCacheRate, formatDateTime, formatDuration, formatEndpointTag, formatRate, formatRawCacheRate, formatRawDuration, formatRawNumber, formatRawRate, formatProviderTag, formatTokenCount, generationTokensPerSecond, prefillTokensPerSecond } from "../../lib/monitor";
 
 export function RequestList({ items, fromView = "", fromSessionID = "", focusFailures = false, groupSessionFailures = false }) {
   const { t } = useI18n();
@@ -31,7 +31,7 @@ export function RequestList({ items, fromView = "", fromSessionID = "", focusFai
 
   return (
     <div className="trace-table">
-      <div className="trace-table-head">
+      <div className="trace-table-head items-center gap-3 xl:grid-cols-[minmax(0,1.7fr)_minmax(78px,0.5fr)_minmax(230px,1.75fr)_minmax(300px,1.4fr)_minmax(146px,0.75fr)]">
         <span>{t("requests.model")}</span>
         <span>{t("common.status")}</span>
         <span>{t("requests.speed")}</span>
@@ -77,7 +77,7 @@ function RequestRow({ item, fromView = "", fromSessionID = "", focusFailures = f
   const generationRate = generationTokensPerSecond(item.completion_tokens, item.duration_ms, item.ttft_ms, item.is_stream);
 
   return (
-    <article className={`${failed ? "trace-row trace-row-failed" : "trace-row"}${groupedChild ? " trace-row-grouped-child" : ""}`}>
+    <article className={`${failed ? "trace-row trace-row-failed" : "trace-row"}${groupedChild ? " trace-row-grouped-child" : ""} $xl:grid-cols-[minmax(0,1.7fr)_minmax(78px,0.5fr)_minmax(230px,1.75fr)_minmax(300px,1.4fr)_minmax(146px,0.75fr)]`}>
       <div className="trace-main">
         <div className="trace-title-row">
           {childRole === "upstream" ? <span className="trace-child-rail" aria-hidden="true" /> : null}
@@ -118,11 +118,11 @@ function RequestRow({ item, fromView = "", fromSessionID = "", focusFailures = f
         <strong className={failed ? "status-err" : "status-ok"}>{item.status_code}</strong>
         <span>{item.method || "POST"}</span>
       </div>
-      <div className="latency-metric-stack">
-        <LatencyMetric label={t("metric.totalDuration")} value={formatDuration(item.duration_ms)} raw={formatRawDuration(item.duration_ms)} icon="duration" />
-        <LatencyMetric label={t("metric.ttft")} value={formatDuration(item.ttft_ms)} raw={formatRawDuration(item.ttft_ms)} icon="ttft" />
-        <LatencyMetric label={t("metric.prefillSpeed")} value={formatRate(prefillRate)} raw={formatRawRate(prefillRate)} icon="pp" />
-        <LatencyMetric label={t("metric.generationSpeed")} value={formatRate(generationRate)} raw={formatRawRate(generationRate)} icon="tg" />
+      <div className="latency-metric-stack flex flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
+        <MetricText className="latency-metric" label={t("metric.totalDuration")} value={formatDuration(item.duration_ms)} raw={formatRawDuration(item.duration_ms)} />
+        <MetricText className="latency-metric" label={t("metric.ttft")} value={formatDuration(item.ttft_ms)} raw={formatRawDuration(item.ttft_ms)} />
+        <MetricText className="latency-metric" label={t("metric.prefillSpeed")} value={formatRate(prefillRate)} raw={formatRawRate(prefillRate)} />
+        <MetricText className="latency-metric" label={t("metric.generationSpeed")} value={formatRate(generationRate)} raw={formatRawRate(generationRate)} />
       </div>
       <TokenMetrics item={item} />
       <RowActions item={item} fromView={fromView} fromSessionID={fromSessionID} focus={focus} />
@@ -282,7 +282,7 @@ function FailureGroupRow({ group, isOpen, onToggle }) {
   const { t } = useI18n();
   const first = group.items[0] || {};
   return (
-    <article className="trace-row trace-row-failed trace-row-group">
+    <article className="trace-row trace-row-failed trace-row-group items-center gap-3 xl:grid-cols-[minmax(0,1.7fr)_minmax(78px,0.5fr)_minmax(230px,1.75fr)_minmax(300px,1.4fr)_minmax(146px,0.75fr)]">
       <div className="trace-main">
         <div className="trace-title-row">
           <strong className="trace-model-name">{first.model || "unknown-model"}</strong>
@@ -302,9 +302,9 @@ function FailureGroupRow({ group, isOpen, onToggle }) {
         <strong className="status-err">{group.statusCode}</strong>
         <span>HTTP</span>
       </div>
-      <div className="latency-metric-stack">
-        <LatencyMetric label={t("metric.combinedDuration")} value={formatDuration(group.totalDuration)} raw={formatRawDuration(group.totalDuration)} icon="duration" />
-        <LatencyMetric label={t("metric.averageDuration")} value={formatDuration(group.avgDuration)} raw={formatRawDuration(group.avgDuration)} icon="avg" />
+      <div className="latency-metric-stack flex flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
+        <MetricText className="latency-metric" label={t("metric.combinedDuration")} value={formatDuration(group.totalDuration)} raw={formatRawDuration(group.totalDuration)} />
+        <MetricText className="latency-metric" label={t("metric.averageDuration")} value={formatDuration(group.avgDuration)} raw={formatRawDuration(group.avgDuration)} />
       </div>
       <TokenMetrics item={group} />
       <div className="action-group trace-row-actions">
@@ -319,16 +319,36 @@ function FailureGroupRow({ group, isOpen, onToggle }) {
 function TokenMetrics({ item }) {
   const { t } = useI18n();
   return (
-    <div className="trace-token-stack">
-      <div className="token-inline-row">
-        <MiniToken metric={t("metric.inputTokens")} value={item.prompt_tokens} tone="accent" icon="input" />
-        <MiniToken metric={t("metric.outputTokens")} value={item.completion_tokens} tone="green" icon="output" />
-        <MiniToken metric={t("metric.totalTokens")} value={item.total_tokens} tone="default" icon="total" />
-        <MiniToken metric={t("metric.cachedTokens")} value={item.cached_tokens} tone="gold" icon="cached" />
-        <MiniToken metric={t("metric.cacheRate")} value={formatCacheRate(item.cached_tokens, item.total_tokens)} raw={formatRawCacheRate(item.cached_tokens, item.total_tokens)} tone="gold" icon="percent" />
+    <div className="trace-token-stack min-w-0">
+      <div className="token-inline-row flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <TokenText metric={t("metric.inputTokens")} value={item.prompt_tokens} />
+        <TokenText metric={t("metric.outputTokens")} value={item.completion_tokens} />
+        <TokenText metric={t("metric.totalTokens")} value={item.total_tokens} />
+        <TokenText metric={t("metric.cachedTokens")} value={item.cached_tokens} />
+        <TokenText metric={t("metric.cacheRate")} value={formatCacheRate(item.cached_tokens, item.total_tokens)} raw={formatRawCacheRate(item.cached_tokens, item.total_tokens)} />
       </div>
     </div>
   );
+}
+
+// Text-only metric: no pill, icon or chrome (removed pill spam) - just the
+// mono tabular value, with the label + raw number kept in the tooltip.
+// The legacy class hooks (`latency-metric` / `mini-token`) and the exact
+// title text are preserved for the Playwright smoke suite, which locates
+// metrics by title and asserts the visible text is the value alone.
+function MetricText({ className = "", label = "", value, raw = "" }) {
+  const tooltip = [label, raw].filter((part) => part !== "" && part !== undefined && part !== null).join(" \u00b7 ");
+  return (
+    <span className={`inline-flex items-baseline border-0 bg-transparent p-0 align-baseline font-mono tabular-nums ${className}`.trim()} title={tooltip || undefined} aria-label={tooltip || undefined}>
+      <span className="tabular-nums">{value}</span>
+    </span>
+  );
+}
+
+function TokenText({ metric, value, raw = "" }) {
+  const displayValue = typeof value === "number" ? formatTokenCount(value) : value || 0;
+  const rawValue = raw || (typeof value === "number" ? formatRawNumber(value) : "");
+  return <MetricText className="mini-token" label={metric} value={displayValue} raw={rawValue} />;
 }
 
 function RowActions({ item, fromView = "", fromSessionID = "", focus = "" }) {

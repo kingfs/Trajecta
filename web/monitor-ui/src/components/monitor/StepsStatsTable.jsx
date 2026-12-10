@@ -29,6 +29,13 @@ import {
  * turn can show the latest prompt size or the cumulative one) and the bar
  * scale, which compares steps within a turn and turns within the window.
  */
+const SEGMENT_CLASSES = {
+  ttft: "bg-violet-500",
+  decode: "bg-emerald-500",
+  tool: "bg-amber-500",
+  rest: "bg-sky-500",
+};
+
 export function StepsStatsTable({ view, onOpenTrace, activeTraceID }) {
   const { t } = useI18n();
   const turns = useMemo(() => view?.turns || [], [view]);
@@ -55,7 +62,7 @@ export function StepsStatsTable({ view, onOpenTrace, activeTraceID }) {
 
   return (
     <>
-      <div className="steps-toolbar">
+      <div className="steps-toolbar border-b border-border-subtle font-mono text-[12px]">
         <span className="steps-toolbar-label">{t("steps.contextMode")}</span>
         <SegmentedControl value={contextMode} onValueChange={setContextMode} aria-label={t("steps.contextMode")}>
           <SegmentedControlItem value="latest" active={contextMode === "latest"}>
@@ -69,6 +76,12 @@ export function StepsStatsTable({ view, onOpenTrace, activeTraceID }) {
           <input type="checkbox" checked={showTotals} onChange={(event) => setShowTotals(event.target.checked)} />
           <span>{t("steps.showTotals")}</span>
         </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-subtle py-1.5 font-mono text-[11px] text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block size-2 rounded-full bg-violet-500" />{t("steps.columnTTFT")}</span>
+        <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block size-2 rounded-full bg-emerald-500" />{t("steps.laneModel")}</span>
+        <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block size-2 rounded-full bg-amber-500" />{t("steps.laneTools")}</span>
+        <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block size-2 rounded-full bg-sky-500" />{t("steps.laneInput")}</span>
       </div>
       <div className="steps-table-scroll">
         <table className="steps-table">
@@ -246,7 +259,7 @@ function TriggerCell({ trigger }) {
   const { t } = useI18n();
   if (!trigger || !trigger.kind) return <span className="steps-muted">—</span>;
   if (trigger.kind === "user" && trigger.text) {
-    return <span className="steps-trigger-text">{trigger.text}</span>;
+    return <span className="steps-trigger-text"><span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-sky-500" />{trigger.text}</span>;
   }
   return <InlineTag tone="accent">{t(`steps.trigger.${trigger.kind}`)}</InlineTag>;
 }
@@ -284,7 +297,7 @@ function TimeCell({ segments, totalMs, scale, wide = false }) {
       <div className="steps-time-track" title={t("steps.timeHint")}>
         <div className="steps-time-fill" style={{ width: `${Math.max(width, 4)}%` }}>
           {(segments.segments || []).map((segment) => (
-            <span key={segment.key} className={`steps-time-seg steps-time-${segment.key}`} style={{ flexGrow: segment.ms }} />
+            <span key={segment.key} className={`steps-time-seg steps-time-${segment.key} ${SEGMENT_CLASSES[segment.key] || "bg-indigo-500"}`} style={{ flexGrow: segment.ms }} />
           ))}
         </div>
       </div>

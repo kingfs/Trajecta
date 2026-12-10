@@ -28,13 +28,13 @@ export function Pager({ page, totalPages, onChange, className = "" }) {
   };
 
   return (
-    <div className={`pager ${className}`.trim()} role="group" aria-label={t("common.pagination")}>
-      <Button variant="ghost" disabled={page <= 1} onClick={() => onChange(page - 1)}>
+    <div className={`pager flex items-center gap-1 ${className}`.trim()} role="group" aria-label={t("common.pagination")}>
+      <Button variant="ghost" size="sm" disabled={page <= 1} onClick={() => onChange(page - 1)}>
         {t("common.previous")}
       </Button>
       <form className="pager-jump" onSubmit={commit}>
         <input
-          className="pager-input"
+          className="pager-input w-14 text-center tabular-nums"
           type="number"
           min="1"
           max={Math.max(1, totalPages)}
@@ -44,8 +44,8 @@ export function Pager({ page, totalPages, onChange, className = "" }) {
           aria-label={t("common.pageNumber")}
         />
       </form>
-      <span className="pager-label">/ {Math.max(1, totalPages)}</span>
-      <Button variant="ghost" disabled={page >= totalPages} onClick={() => onChange(page + 1)}>
+      <span className="pager-label text-xs tabular-nums">/ {Math.max(1, totalPages)}</span>
+      <Button variant="ghost" size="sm" disabled={page >= totalPages} onClick={() => onChange(page + 1)}>
         {t("common.next")}
       </Button>
     </div>

@@ -35,21 +35,21 @@ export function DataHealthPanel() {
       {error ? <EmptyState title={t("overview.loadError")} detail={error} tone="danger" /> : null}
       {loading && !data ? <EmptyState title={t("overview.loading")} detail={t("overview.loadingDetail")} /> : null}
 
-      <Card as="section">
-        <div className="panel-head">
+      <Card as="section" className="p-0">
+        <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle px-4">
           <div>
             <h2>{t("health.parsed")}</h2>
           </div>
           <div className="panel-head-actions">
-            <Button asChild variant="ghost" to="/events">
+            <Button asChild variant="ghost" className="h-8 font-mono text-xs" to="/events">
               <Link to="/events">
                 {t("health.openEvents")}
               </Link>
             </Button>
           </div>
         </div>
-        <p className="system-note">{t("health.subtitle")}</p>
-        <div className="hero-grid hero-grid-compact overview-health-grid">
+        <p className="system-note px-4 pt-3">{t("health.subtitle")}</p>
+        <div className="hero-grid hero-grid-compact overview-health-grid px-4 tabular-nums">
           <StatCard
             label={t("health.unreadEvents")}
             value={eventSummary?.unread ?? 0}
@@ -65,8 +65,8 @@ export function DataHealthPanel() {
           <StatCard label={t("health.parseQueue")} value={queued} detail={t("health.queueDetail", { queued: observation.queued ?? 0, running: observation.running ?? 0 })} accent={queued ? "accent-gold" : ""} />
           <StatCard label={t("nav.analysis")} value={analysis.total ?? 0} detail={t("health.analysisFailed", { count: analysis.failed ?? 0 })} accent={(analysis.failed ?? 0) ? "accent-red" : "accent-gold"} />
         </div>
-        <div className="panel-foot-actions">
-          <Button asChild variant="ghost" to="/traces?observation=unparsed">
+        <div className="panel-foot-actions px-4 pb-4">
+          <Button asChild variant="ghost" className="h-8 font-mono text-xs" to="/traces?observation=unparsed">
             <Link to="/traces?observation=unparsed">
               {t("health.viewUnparsed")}
             </Link>

@@ -40,11 +40,16 @@ export function CollapsibleCard({ title, subtitle, defaultOpen = false, children
 }
 
 export function StatCard({ label, value, accent = "", detail = "", mono = false, title = "" }) {
+  // Fixed baseline for a stat strip: the label is one truncated line, the
+  // value sits on a shared tabular baseline (mono when the caller opts in),
+  // and the detail is pinned to the bottom, so an 8-column strip reads as
+  // eight aligned columns rather than eight independently sized cards.
+  // `stat-card`/`stat-detail` hooks are kept for the smoke suite.
   return (
-    <article className={`stat-card ${accent}`.trim()} title={title || rawValueTitle(value)}>
-      <span>{label}</span>
-      <strong className={mono ? "mono" : ""}>{value}</strong>
-      {detail ? <small className={mono ? "mono stat-detail" : "stat-detail"}>{detail}</small> : null}
+    <article className={`stat-card flex h-full min-w-0 flex-col gap-1 px-3 py-3 ${accent}`.trim()} title={title || rawValueTitle(value)}>
+      <span className="block truncate">{label}</span>
+      <strong className={`block truncate text-xl leading-7 tabular-nums ${mono ? "font-mono" : ""}`.trim()}>{value}</strong>
+      {detail ? <small className={`stat-detail mt-auto block truncate text-xs tabular-nums ${mono ? "font-mono" : ""}`.trim()}>{detail}</small> : null}
     </article>
   );
 }

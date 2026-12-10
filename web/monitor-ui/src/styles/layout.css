@@ -288,6 +288,14 @@
   color: var(--text-secondary);
 }
 
+/* The rail clips at its border and the scroll area at its edges, so the
+   shared 1px-outside focus outline would be cut in half. Draw it inside. */
+.nav-item:focus-visible,
+.account-trigger:focus-visible,
+.nav-search:focus-visible {
+  outline-offset: -2px;
+}
+
 .nav-item-label {
   min-width: 0;
   overflow: hidden;
@@ -355,7 +363,9 @@
 }
 
 .realtime-indicator[data-status="connected"] svg {
-  color: var(--success);
+  /* Presence, not a verdict: `--live` is the socket-is-pushing emerald, kept
+     distinct from `--success` so a reconnect never reads as a passed check. */
+  color: var(--live);
 }
 
 .realtime-indicator[data-status="retrying"] svg {
@@ -418,7 +428,15 @@
   color: var(--text-tertiary);
 }
 
-/* Collapsed rail: icons only, labels and section headings removed. */
+/* Collapsed rail (60px, `--sidebar-width-collapsed`): icons only, labels and
+   section headings removed. The rail's own padding also steps in so the
+   centred icons keep a hairline of breathing room instead of touching the
+   border — 60px with the expanded 8px inline padding would leave the 30px
+   toggle and the footer glyphs cramped against both edges. */
+.app-shell-collapsed .app-sidebar {
+  padding-inline: var(--space-1);
+}
+
 .app-shell-collapsed .nav-brand-copy,
 .app-shell-collapsed .nav-item-label,
 .app-shell-collapsed .nav-section-label,
@@ -474,6 +492,12 @@
  * accessibility tree, so the link keeps the name the rail can no longer show,
  * and `title` puts it back on hover. */
 @media (max-width: 1180px) {
+  /* Same stepped-in padding as the desktop-collapsed rail: the 60px column
+     (the forced-collapsed width at this breakpoint) needs it too. */
+  .app-sidebar {
+    padding-inline: var(--space-1);
+  }
+
   .nav-brand-copy strong,
   .nav-section-label,
   .account-copy,
@@ -761,8 +785,9 @@ html {
 }
 
 /* Collapsed rail: the version text has nowhere to go, the three glyphs stay.
-   The 72px column leaves 56px of content, so each glyph gives up its padding
-   and gets an equal slice of the row rather than letting the last one clip. */
+   The 60px column leaves 52px of content (see the collapsed padding above),
+   so each glyph gives up its padding and gets an equal slice of the row
+   rather than letting the last one clip. */
 .app-shell-collapsed .nav-footer {
   justify-content: center;
   gap: 0;
@@ -777,7 +802,8 @@ html {
 .app-shell-collapsed .realtime-indicator,
 .app-shell-collapsed .nav-github {
   justify-content: center;
-  width: 18px;
+  /* 16px × 3 glyphs = 48px inside the 60px rail's 52px content box. */
+  width: 16px;
   height: 26px;
   padding: 0;
 }
@@ -786,7 +812,7 @@ html {
   display: none;
 }
 
-/* The narrow rail is the collapsed rail: the same 72px column, so the footer
+/* The narrow rail is the collapsed rail: the same 60px column, so the footer
    gives up the same things. This has to come after the base rules above rather
    than inside the earlier media block, which it would lose the cascade to. */
 @media (max-width: 1180px) {
@@ -804,7 +830,7 @@ html {
   .realtime-indicator,
   .nav-github {
     justify-content: center;
-    width: 18px;
+    width: 16px;
     height: 26px;
     padding: 0;
   }

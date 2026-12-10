@@ -154,12 +154,12 @@ export function ModelDetailPage() {
                 </div>
               </div>
               <div className="hero-grid hero-grid-compact">
-                <StatCard label={t("common.requests")} value={formatCount(summary.request_count)} />
-                <StatCard label={t("common.errors")} value={formatCount(summary.failed_request)} accent={summary.failed_request ? "accent-red" : ""} />
-                <StatCard label={t("common.tokens")} value={formatCount(summary.total_tokens)} detail={usageCoverageDetail(summary.missing_usage_request, t)} />
-                <StatCard label={t("models.today")} value={formatCount(modelItem.today?.total_tokens)} detail={usageCoverageDetail(modelItem.today?.missing_usage_request, t)} />
-                <StatCard label={t("overview.rpm")} value={formatCount(summary.current_rpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0) })} />
-                <StatCard label={t("overview.tpm")} value={formatCount(summary.current_tpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })} />
+                <StatCard mono label={t("common.requests")} value={formatCount(summary.request_count)} />
+                <StatCard mono label={t("common.errors")} value={formatCount(summary.failed_request)} accent={summary.failed_request ? "accent-red" : ""} />
+                <StatCard mono label={t("common.tokens")} value={formatCount(summary.total_tokens)} detail={usageCoverageDetail(summary.missing_usage_request, t)} />
+                <StatCard mono label={t("models.today")} value={formatCount(modelItem.today?.total_tokens)} detail={usageCoverageDetail(modelItem.today?.missing_usage_request, t)} />
+                <StatCard mono label={t("overview.rpm")} value={formatCount(summary.current_rpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0) })} />
+                <StatCard mono label={t("overview.tpm")} value={formatCount(summary.current_tpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })} />
               </div>
             </Card>
 
@@ -207,7 +207,7 @@ function ModelFactsCard({ model, facts, channels, language }) {
       </div>
       <div className="model-facts-head">
         <div className="model-facts-identity">
-          {facts ? <p className="eyebrow">{facts.provider}</p> : null}
+          {facts ? <p className="eyebrow font-mono">{facts.provider}</p> : null}
           <code title={model}>{model}</code>
           {facts?.id && facts.id !== model ? <span className="trace-subline">{t("models.factsCanonical", { id: facts.id })}</span> : null}
         </div>
@@ -230,20 +230,20 @@ function ModelFactsCard({ model, facts, channels, language }) {
         {description || t("models.factsNoDescription")}
       </p>
       <div className="model-facts-metrics">
-        <DetailMetaPill label={t("models.squareContext")} value={contextWindow ? formatTokenCount(contextWindow) : t("models.squareUnknown")} />
-        <DetailMetaPill label={t("models.squareMaxOutput")} value={maxOutput ? formatTokenCount(maxOutput) : t("models.squareUnknown")} />
-        {facts?.family ? <DetailMetaPill label={t("models.factsFamily")} value={facts.family} /> : null}
+        <DetailMetaPill mono label={t("models.squareContext")} value={contextWindow ? formatTokenCount(contextWindow) : t("models.squareUnknown")} />
+        <DetailMetaPill mono label={t("models.squareMaxOutput")} value={maxOutput ? formatTokenCount(maxOutput) : t("models.squareUnknown")} />
+        {facts?.family ? <DetailMetaPill mono label={t("models.factsFamily")} value={facts.family} /> : null}
         {facts?.series && facts.series.toLowerCase() !== String(facts.family || "").toLowerCase() ? (
-          <DetailMetaPill label={t("models.factsSeries")} value={facts.series} />
+          <DetailMetaPill mono label={t("models.factsSeries")} value={facts.series} />
         ) : null}
       </div>
       {capabilities.length ? (
-        <div className="model-facts-chips">
+        <div className="model-facts-chips font-mono">
           {capabilities.map((chip) => <InlineTag key={chip} tone="default">{chip}</InlineTag>)}
         </div>
       ) : null}
       {facts?.tags?.length ? (
-        <div className="model-facts-tags">
+        <div className="model-facts-tags font-mono">
           {facts.tags.slice(0, 16).map((tag) => <span key={tag}>{tag}</span>)}
         </div>
       ) : null}
@@ -261,7 +261,7 @@ function ModelChannelSupportRow({ item, windowValue, t }) {
         <span>{item.channel_id}{item.source ? ` ${item.source}` : ""}</span>
       </div>
       <InlineTag tone={supportState.tone}>{supportState.label}</InlineTag>
-      <span className="channel-interface-chips-compact">
+      <span className="channel-interface-chips-compact font-mono">
         {interfaceChipsOrUnknown(item.interfaces).map((chip) => t(chip.labelKey)).join(" · ")}
       </span>
       <span title={item.upstream_model || ""}>{item.upstream_model || item.model}</span>
@@ -302,7 +302,7 @@ function ModelChannelRow({ item, windowValue, t }) {
         <span>{item.source || "unknown"}</span>
       </div>
       <InlineTag tone={supportState.tone}>{supportState.label}</InlineTag>
-      <span className="channel-interface-chips-compact">
+      <span className="channel-interface-chips-compact font-mono">
         {interfaceChipsOrUnknown(item.interfaces).map((chip) => t(chip.labelKey)).join(" · ")}
       </span>
       <span>{t("models.reqShort", { count: formatCount(summary.request_count) })}</span>
@@ -394,7 +394,7 @@ function ModelConfigCard({ item, model, suggestion, language, t }) {
           <Button variant="primary" type="submit" disabled={save.isPending}>{save.isPending ? t("common.saving") : t("common.save")}</Button>
         </div>
       </div>
-      <div className="channel-interface-chips">
+      <div className="channel-interface-chips font-mono">
         {interfaceChipsOrUnknown(item.interfaces).map((chip) => (
           <InlineTag key={chip.key} tone={chip.tone}>{t(chip.labelKey)}</InlineTag>
         ))}
@@ -411,7 +411,7 @@ function ModelConfigCard({ item, model, suggestion, language, t }) {
             <span className="channel-detect-mode">{t("channels.detectOverwrite")}</span>
           </div>
           {detectedLabels.length ? (
-            <div className="channel-interface-chips">
+            <div className="channel-interface-chips font-mono">
               {detectedLabels.map((labelKey) => <InlineTag key={labelKey} tone="green">{t(labelKey)}</InlineTag>)}
             </div>
           ) : null}

@@ -25,14 +25,14 @@ export function TraceResources({ data, loading, error, onRefresh, refreshing, on
   );
 
   return (
-    <Card as="section">
-      <div className="panel-head">
+    <Card as="section" className="border-border-subtle">
+      <div className="panel-head border-b border-border-subtle pb-2">
         <div>
-          <h2>{t("resources.traceTitle")}</h2>
+          <h2 className="text-sm font-semibold tracking-tight">{t("resources.traceTitle")}</h2>
           <p className="trace-subline">{t("resources.traceHint")}</p>
         </div>
         <div className="panel-head-actions">
-          <InlineTag>{t("resources.count", { count: items.length })}</InlineTag>
+          <InlineTag tone="accent">{t("resources.count", { count: items.length })}</InlineTag>
           {refreshAction}
         </div>
       </div>

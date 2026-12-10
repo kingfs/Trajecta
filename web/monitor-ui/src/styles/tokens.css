@@ -12,30 +12,44 @@
 @import "@radix-ui/colors/blue-dark.css";
 
 /*
- * Trajecta Console design tokens.
+ * Trajecta Console design tokens — Obsidian Carbon (dark) / Crisp Alabaster (light).
  *
- * The neutral axis and the accent are declared here, not taken from a ramp: the
- * console is a warm graphite instrument with one signal-copper accent, and a
- * slate ramp beside it reads as two palettes. Status hues (green, amber, red,
- * cyan, violet) still come from @radix-ui/colors, because their steps are
- * already tuned against each other and give the console a state vocabulary that
- * does not depend on the accent:
+ * The primary brand hue is indigo `#4f46e5`. In the dark theme the *text* tone
+ * of the accent is a light indigo tint (the solid itself is too dark to read on
+ * a near-black canvas), while the solid fill stays `#4f46e5` in both themes so
+ * primary actions, focus and the recording mark are the same object everywhere.
+ *
+ * Status hues (green, amber, red, cyan, violet) still come from
+ * @radix-ui/colors, because their steps are already tuned against each other:
  *
  *   step 3  tint background           step 9  solid fill
  *   step 7  tint border               step 11 status text
  *   step 12 high-contrast label
  *
  * Both themes declare the same semantic names. The imported `-dark`
- * stylesheets re-point the five status ramps under `.dark`, and applyTheme()
- * puts `dark` on <html> beside `data-theme`, so a status token needs one
- * declaration rather than one per theme. The surfaces, text levels, borders and
- * the accent are stated twice on purpose: the light theme is warm paper, the
- * dark theme is near-black graphite, and neither is a tint of the other.
+ * stylesheets re-point the status ramps under `.dark`, and applyTheme() puts
+ * `dark` on <html> beside `data-theme`, so a status token needs one
+ * declaration rather than one per theme. Surfaces, text levels, borders, the
+ * accent and the agent roles are stated twice on purpose.
  *
- * The surface order is part of the design: a light theme stacks near-white cards
- * on a darker paper canvas, a dark theme lifts cards off a near-black canvas, so
- * the steps swap direction rather than values. Shadows are themed separately
- * because they are invisible on a dark background.
+ * Surface order differs by theme on purpose: the dark theme lifts cards off a
+ * near-black canvas (canvas < surface-1 < surface-2 < surface-3), the light
+ * theme sets white cards on a pale canvas and sinks secondary surfaces below
+ * white. Every step is a *visible* step (see tests-unit/tokens.test.js), and
+ * every text level clears WCAG AA on every surface in both themes.
+ *
+ * Agent roles (conversation / trajectory semantics) live beside the status
+ * hues, each with the same five jobs (tone, solid, soft, border, strong):
+ *
+ *   --agent-user        the human-turn author        (blue)
+ *   --agent-reasoning   thinking / reasoning steps    (violet)
+ *   --agent-tool        tool calls and tool results   (amber)
+ *   --agent-assistant   the model-turn author         (the indigo brand)
+ *   --agent-mask        masked credential stand-ins   (fuchsia)
+ *   --live              a live connection / presence  (emerald)
+ *
+ * Tailwind utilities are derived from these names in tailwind.css
+ * (`text-agent-user`, `bg-agent-mask-soft`, `text-live`, …).
  *
  * Everything else here is theme-independent: type, spacing, radii and motion.
  */
@@ -74,13 +88,13 @@
   --radius-xl: 16px;
   --radius-pill: 999px;
 
-  /* Layout. The rail is a little wider than the 248px it was because the
-     longest label it has to hold is "模型服务商" plus its icon and the unread
-     badge; the collapsed width is what the icon and a 30px toggle fit in. Both
-     are declared here and nowhere else: the shell used to hardcode a second pair
-     of numbers in pages.css, and the two drifted. */
-  --sidebar-width: 264px;
-  --sidebar-width-collapsed: 72px;
+  /* Layout. The rail widths live here and nowhere else: 224px expanded (the
+     longest label plus its icon and badge fit without truncation) and 60px
+     collapsed (icon + the three footer glyphs). Every sheet — the shell
+     grid, the loading mask offset, the phone geometry — reads these vars, so
+     there is no second pair of numbers to drift. */
+  --sidebar-width: 224px;
+  --sidebar-width-collapsed: 60px;
 
   /* Motion. `--ease-out-soft` is the curve the `motion` package's default
      spring settles onto, so CSS and JS animations agree. */
@@ -96,43 +110,41 @@
  * complete theme.
  */
 :root {
-  /* Surfaces. A warm graphite frame, not a blue-black one: the tint comes from
-     the signal copper at the very bottom of its chroma, which keeps the frame
-     and the accent in the same family without washing the neutrals. The values
-     are composites rather than ramp steps because the console needs a neutral
-     axis of its own - a slate scale beside a warm accent reads as two
-     palettes. */
-  --bg-canvas: #0b0b0c;
-  --bg-base: #0e0e0f;
-  --surface-1: #131312;
-  --surface-2: #191917;
-  --surface-3: #201f1c;
-  --surface-inset: #0a0a0b;
-  --surface-hover: #26231f;
-  --surface-inverse: #f2eee6;
-  --on-inverse: #141210;
+  /* Obsidian Carbon surfaces: a blue-black canvas with hairline-stepped,
+     lifted panels. `--surface-inset` deliberately drops *below* surface-1
+     (a sunken well for inputs), so it is a visible step in the other
+     direction, exactly as the tests require rather than assume. */
+  --bg-canvas: #090a0f;
+  --bg-base: #0b0c12;
+  --surface-1: #10121a;
+  --surface-2: #161923;
+  --surface-3: #1c1f2b;
+  --surface-inset: #07080d;
+  --surface-hover: #232634;
+  --surface-inverse: #eceef4;
+  --on-inverse: #12141c;
 
-  /* Borders. Three deliberate steps: a hairline that is visible on the canvas,
-     a control edge, and a boundary a reader can find without looking. */
-  --border-subtle: #2a2825;
-  --border: #3a3732;
-  --border-strong: #4d4841;
+  /* Borders. Three deliberate steps, each visibly stronger than the last
+     against the canvas: a hairline, a control edge, and a boundary a reader
+     can find without looking. */
+  --border-subtle: #232838;
+  --border: #2f3549;
+  --border-strong: #454b61;
 
-  --text-primary: #f2eee6;
-  --text-secondary: #b8b1a5;
-  --text-tertiary: #8f887c;
-  --text-inverse: #141210;
+  --text-primary: #f2f3f7;
+  --text-secondary: #b9becd;
+  --text-tertiary: #9aa1b5;
+  --text-inverse: #12141c;
 
-  /* Signal copper. It is the one chromatic accent: primary action, current
-     selection, focus and the recording mark. Status still owns green, amber,
-     red and cyan, so the accent never has to mean "good" or "bad". */
-  --accent: #ff9b73;
-  --accent-solid: #c24a22;
-  --accent-hover: #d65a2e;
-  --accent-soft: #2a1710;
-  --accent-border: #5e2d1c;
-  --accent-strong: #ffc7ad;
-  --on-accent: #fff8f3;
+  /* Indigo. The text tone is indigo-300 because `#4f46e5` itself is only
+     ~3:1 on the canvas; the solid fill is the brand hex in both themes. */
+  --accent: #a5b4fc;
+  --accent-solid: #4f46e5;
+  --accent-hover: #6366f1;
+  --accent-soft: #23204a;
+  --accent-border: #4f46e5;
+  --accent-strong: #c7d2fe;
+  --on-accent: #ffffff;
 
   --success: var(--green-11);
   --success-solid: var(--green-9);
@@ -180,51 +192,98 @@
   --violet-strong: var(--violet-12);
   --on-violet: #ffffff;
 
+  /* Agent roles. Tones are the 300 step of each hue (readable on the dark
+     surfaces); solids are the 500/600 step used for dots and fills, never
+     for body text on the canvas. */
+  --agent-user: #93c5fd;
+  --agent-user-solid: #3b82f6;
+  --agent-user-hover: #60a5fa;
+  --agent-user-soft: #16273f;
+  --agent-user-border: #1d4ed8;
+  --agent-user-strong: #bfdbfe;
+  --on-agent-user: #ffffff;
+  --agent-reasoning: #c4b5fd;
+  --agent-reasoning-solid: #8b5cf6;
+  --agent-reasoning-hover: #a78bfa;
+  --agent-reasoning-soft: #241a3f;
+  --agent-reasoning-border: #5b21b6;
+  --agent-reasoning-strong: #ddd6fe;
+  --on-agent-reasoning: #ffffff;
+  --agent-tool: #fcd34d;
+  --agent-tool-solid: #f59e0b;
+  --agent-tool-hover: #fbbf24;
+  --agent-tool-soft: #33270a;
+  --agent-tool-border: #92400e;
+  --agent-tool-strong: #fde68a;
+  --on-agent-tool: #451a03;
+  --agent-assistant: #a5b4fc;
+  --agent-assistant-solid: #4f46e5;
+  --agent-assistant-hover: #6366f1;
+  --agent-assistant-soft: #23204a;
+  --agent-assistant-border: #4f46e5;
+  --agent-assistant-strong: #c7d2fe;
+  --on-agent-assistant: #ffffff;
+  --agent-mask: #f0abfc;
+  --agent-mask-solid: #d946ef;
+  --agent-mask-hover: #e879f9;
+  --agent-mask-soft: #33122f;
+  --agent-mask-border: #86198f;
+  --agent-mask-strong: #f5d0fe;
+  --on-agent-mask: #ffffff;
+  --live: #6ee7b7;
+  --live-solid: #10b981;
+  --live-hover: #34d399;
+  --live-soft: #0f3025;
+  --live-border: #065f46;
+  --live-strong: #a7f3d0;
+  --on-live: #022c22;
+
   --chart-grid: color-mix(in srgb, var(--border-subtle) 72%, transparent);
   --shadow-xs: 0 1px 2px oklch(0 0 0 / 0.4);
   --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.4);
   --shadow-md: 0 8px 24px oklch(0 0 0 / 0.42);
   --shadow-lg: 0 24px 60px oklch(0 0 0 / 0.54);
-  --scrim: oklch(0.01 0.002 70 / 0.85);
+  --scrim: oklch(0.01 0.002 270 / 0.85);
   color-scheme: dark;
 }
 
 /*
- * Light theme. The canvas is a step darker than the cards, so a panel is a
- * surface rather than a border floating on white; the border steps above give
- * the hairline enough contrast to be seen at all; and the shadow steps are
- * softened because a light theme's depth reads through them rather than
- * through lightness.
+ * Light theme — Crisp Alabaster. The canvas is a pale blue-grey step *below*
+ * the white cards, so a panel reads as a surface rather than a border
+ * floating on white; secondary surfaces sink below white instead of lifting
+ * above it. The border steps give the hairline enough contrast to be seen
+ * at all, and the shadow steps carry the depth a light theme cannot get
+ * from lightness.
  */
 :root[data-theme="light"] {
-  /* A warm paper desk under near-white cards. The canvas is a step darker than
-     the cards so a panel is a surface rather than a border floating on white. */
-  --bg-canvas: #f2eee7;
+  --bg-canvas: #f6f7f9;
   --bg-base: var(--bg-canvas);
-  --surface-1: #fbf8f2;
-  --surface-2: #f2ede4;
-  --surface-3: #e8e1d6;
-  --surface-inset: #e9e3d9;
-  --surface-hover: #e5ddd1;
-  --surface-inverse: #1c1a17;
-  --on-inverse: #f7f3ec;
+  --surface-1: #ffffff;
+  --surface-2: #f0f1f5;
+  --surface-3: #e7e9ef;
+  --surface-inset: #eceef2;
+  --surface-hover: #e3e6ec;
+  --surface-inverse: #171a22;
+  --on-inverse: #f6f7f9;
 
-  --border-subtle: #ddd5c9;
-  --border: #ccc2b3;
-  --border-strong: #b2a695;
+  --border-subtle: #dfe2e8;
+  --border: #c9ced9;
+  --border-strong: #aeb4c2;
 
-  --text-primary: #1c1a17;
-  --text-secondary: #544d44;
-  --text-tertiary: #675e52;
-  --text-inverse: #f7f3ec;
+  --text-primary: #171a22;
+  --text-secondary: #4b5261;
+  --text-tertiary: #5c6373;
+  --text-inverse: #f6f7f9;
 
-  --accent: #a83a17;
-  --accent-solid: #a83a17;
-  --accent-hover: #8f2f10;
-  --accent-soft: #f8e7dc;
-  --accent-border: #e6b69f;
-  --accent-strong: #6f2408;
-  --on-accent: #fffaf5;
+  /* In the light theme the brand hex itself is the text tone: `#4f46e5` on
+     white/the canvas clears AA, so no tint translation is needed. */
+  --accent: #4f46e5;
+  --accent-solid: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef2ff;
+  --accent-border: #c7d2fe;
+  --accent-strong: #3730a3;
+  --on-accent: #ffffff;
 
   --success: color-mix(in oklab, var(--green-11) 82%, var(--green-12));
   --warning: color-mix(in oklab, var(--amber-11) 80%, var(--amber-12));
@@ -232,12 +291,58 @@
   --info: color-mix(in oklab, var(--cyan-11) 82%, var(--cyan-12));
   --violet: color-mix(in oklab, var(--violet-11) 88%, var(--violet-12));
 
+  /* Agent roles, light steps: the 600/700 step is the text tone (AA on
+     white), the soft tints are the 50 step, and strong is the 800 step
+     that labels a tinted badge. */
+  --agent-user: #2563eb;
+  --agent-user-solid: #3b82f6;
+  --agent-user-hover: #2563eb;
+  --agent-user-soft: #eff6ff;
+  --agent-user-border: #bfdbfe;
+  --agent-user-strong: #1e40af;
+  --on-agent-user: #ffffff;
+  --agent-reasoning: #7c3aed;
+  --agent-reasoning-solid: #8b5cf6;
+  --agent-reasoning-hover: #7c3aed;
+  --agent-reasoning-soft: #f5f3ff;
+  --agent-reasoning-border: #ddd6fe;
+  --agent-reasoning-strong: #5b21b6;
+  --on-agent-reasoning: #ffffff;
+  --agent-tool: #b45309;
+  --agent-tool-solid: #d97706;
+  --agent-tool-hover: #b45309;
+  --agent-tool-soft: #fffbeb;
+  --agent-tool-border: #fde68a;
+  --agent-tool-strong: #92400e;
+  --on-agent-tool: #ffffff;
+  --agent-assistant: #4f46e5;
+  --agent-assistant-solid: #4f46e5;
+  --agent-assistant-hover: #4338ca;
+  --agent-assistant-soft: #eef2ff;
+  --agent-assistant-border: #c7d2fe;
+  --agent-assistant-strong: #3730a3;
+  --on-agent-assistant: #ffffff;
+  --agent-mask: #a21caf;
+  --agent-mask-solid: #c026d3;
+  --agent-mask-hover: #a21caf;
+  --agent-mask-soft: #fdf4ff;
+  --agent-mask-border: #f5d0fe;
+  --agent-mask-strong: #86198f;
+  --on-agent-mask: #ffffff;
+  --live: #047857;
+  --live-solid: #059669;
+  --live-hover: #047857;
+  --live-soft: #ecfdf5;
+  --live-border: #a7f3d0;
+  --live-strong: #065f46;
+  --on-live: #ffffff;
+
   --chart-grid: color-mix(in srgb, var(--border-subtle) 78%, transparent);
-  --shadow-xs: 0 1px 2px oklch(0.25 0.02 70 / 0.05);
-  --shadow-sm: 0 1px 2px oklch(0.25 0.02 70 / 0.06), 0 1px 3px oklch(0.25 0.02 70 / 0.04);
-  --shadow-md: 0 6px 20px oklch(0.25 0.02 70 / 0.08);
-  --shadow-lg: 0 20px 48px oklch(0.25 0.02 70 / 0.12);
-  --scrim: oklch(0.20 0.02 70 / 0.42);
+  --shadow-xs: 0 1px 2px oklch(0.25 0.02 270 / 0.05);
+  --shadow-sm: 0 1px 2px oklch(0.25 0.02 270 / 0.06), 0 1px 3px oklch(0.25 0.02 270 / 0.04);
+  --shadow-md: 0 6px 20px oklch(0.25 0.02 270 / 0.08);
+  --shadow-lg: 0 20px 48px oklch(0.25 0.02 270 / 0.12);
+  --scrim: oklch(0.20 0.02 270 / 0.42);
   color-scheme: light;
 }
 
@@ -245,7 +350,7 @@
  * Chrome. These are composites rather than ramp steps, because the sticky
  * header and the rail are derived from the canvas. The dark theme lifts the
  * chrome with a hairline and a slightly darker rail; the light theme keeps it
- * paper. No page-wide glow: the frame is an instrument panel, and a coloured
+ * white. No page-wide glow: the frame is an instrument panel, and a coloured
  * radial wash behind it was the one decorative layer the content never used.
  */
 :root {
@@ -260,7 +365,7 @@
 :root[data-theme="light"] {
   --chrome-bg: color-mix(in srgb, var(--bg-canvas) 82%, transparent);
   --page-glow: none;
-  --rail-bg: #f7f3ec;
+  --rail-bg: #ffffff;
   --rail-shadow: none;
   --edge-highlight: inset 0 1px 0 #ffffff;
 }

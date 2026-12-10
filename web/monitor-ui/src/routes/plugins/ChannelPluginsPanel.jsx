@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronRight, ExternalLink, KeyRound } from "lucide-react";
+import { ChevronRight, ExternalLink, KeyRound, Search } from "lucide-react";
 import { Card } from "../../components/ui/card";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -93,21 +93,25 @@ export function ChannelPluginsPanel() {
 
   return (
     <>
-      <div className="plugins-toolbar">
-        <Input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("plugins.searchPlaceholder")}
-          aria-label={t("plugins.searchPlaceholder")}
-          className="plugins-search"
-        />
+      <div className="plugins-toolbar flex h-8 items-center gap-2">
+        <span className="relative min-w-0 flex-1 sm:max-w-sm">
+          <Search size={13} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+          <Input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t("plugins.searchPlaceholder")}
+            aria-label={t("plugins.searchPlaceholder")}
+            className="plugins-search h-8 pl-8 font-mono text-xs"
+          />
+        </span>
+        <InlineTag tone="accent">{visibleItems.length}</InlineTag>
       </div>
-      <div className="provider-grid">
+      <div className="provider-grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {visibleItems.map((item) => (
           <Card
             key={item.id}
-            className="plugin-card"
+            className={`plugin-card group cursor-pointer p-4 shadow-none transition hover:-translate-y-px hover:border-border-strong hover:shadow-md focus-visible:outline-2 focus-visible:outline-brand ${item.enabled ? "border-brand-border bg-brand-soft/30" : ""}`}
             role="button"
             tabIndex={0}
             aria-label={t("plugins.viewDetails", { name: localizedName(item, language) })}
@@ -132,7 +136,7 @@ export function ChannelPluginsPanel() {
                 label={t("plugins.enableSwitch")}
               />
             </div>
-            <p className="plugin-card-desc">{localizedDescription(item, language)}</p>
+            <p className="plugin-card-desc line-clamp-3 min-h-10 text-sm leading-relaxed">{localizedDescription(item, language)}</p>
             <div className="plugin-card-foot">
               <div className="plugin-links" onClick={(event) => event.stopPropagation()}>
                 {item.docs_url ? (
@@ -148,7 +152,7 @@ export function ChannelPluginsPanel() {
                   </a>
                 ) : null}
               </div>
-              <span className="plugin-card-more" aria-hidden="true">
+              <span className="plugin-card-more font-mono text-xs transition group-hover:text-brand" aria-hidden="true">
                 {t("plugins.details")}
                 <ChevronRight size={13} />
               </span>
@@ -184,7 +188,7 @@ export function ChannelPluginsPanel() {
                 models: conflict.enabledModelCount,
               })}
             </p>
-            <ul className="plugin-conflict-list">
+            <ul className="plugin-conflict-list divide-y divide-border-subtle rounded-md border border-border-subtle font-mono text-xs [&>li]:flex [&>li]:h-8 [&>li]:items-center [&>li]:justify-between [&>li]:px-3">
               {conflict.channels.map((channel) => (
                 <li key={channel.id}>
                   <strong>{channel.name || channel.id}</strong>

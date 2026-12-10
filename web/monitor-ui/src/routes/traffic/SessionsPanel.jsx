@@ -84,16 +84,16 @@ export function SessionsPanel() {
 
   return (
     <>
-      <section className="hero-grid">
-        <StatCard label={t("sessions.title")} value={sessionStats.totalSessions} />
+      <section className="hero-grid mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <StatCard mono label={t("sessions.title")} value={sessionStats.totalSessions} />
         <StatCard label={`${t("sessions.recentTitle")} · ${t("common.requests")}`} value={sessionStats.totalRequests} />
-        <StatCard
+        <StatCard mono
           label={`${t("sessions.recentTitle")} · ${t("common.tokens")}`}
           value={formatTokenCount(sessionStats.totalTokens)}
           title={formatRawNumber(sessionStats.totalTokens)}
           accent="accent-gold"
         />
-        <StatCard label={`${t("sessions.recentTitle")} · ${t("sessions.avgSuccess")}`} value={`${sessionStats.avgSuccessRate.toFixed(1)}%`} accent="accent-green" />
+        <StatCard mono label={`${t("sessions.recentTitle")} · ${t("sessions.avgSuccess")}`} value={`${sessionStats.avgSuccessRate.toFixed(1)}%`} accent="accent-green" />
         <p className="system-note">{t("sessions.pageScope")}</p>
       </section>
 
@@ -116,32 +116,32 @@ export function SessionsPanel() {
             <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />
           </div>
         </div>
-        <form className="filter-bar" onSubmit={applyFilters}>
+        <form className="filter-bar mb-3 flex items-center gap-2 p-2" onSubmit={applyFilters}>
           <Input
-            className="min-w-[260px]"
+            className="h-9 min-w-0 flex-1 basis-52 text-sm"
             type="search"
             placeholder={t("sessions.search")}
             value={filters.query}
             onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
           />
           <Input
-            className="min-w-[180px]"
+            className="h-9 min-w-0 basis-40 text-sm"
             type="text"
             placeholder={t("sessions.provider")}
             value={filters.provider}
             onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
           />
           <Input
-            className="min-w-[180px]"
+            className="h-9 min-w-0 basis-40 text-sm"
             type="text"
             placeholder={t("sessions.model")}
             value={filters.model}
             onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
           />
-          <Button variant="ghost" type="submit">
+          <Button variant="ghost" size="sm" type="submit">
             {t("common.apply")}
           </Button>
-          <Button variant="ghost" type="button" onClick={resetFilters}>
+          <Button variant="ghost" size="sm" type="button" onClick={resetFilters}>
             {t("common.reset")}
           </Button>
         </form>

@@ -31,8 +31,8 @@ function EndpointRow({ protocol, url }) {
   };
   return (
     <div className="plugin-endpoint-row">
-      <span className="plugin-endpoint-protocol">{t(PROTOCOL_LABEL_KEYS[protocol] || protocol)}</span>
-      <code className="plugin-endpoint-url" title={url}>{url}</code>
+      <span className="plugin-endpoint-protocol font-mono">{t(PROTOCOL_LABEL_KEYS[protocol] || protocol)}</span>
+      <code className="plugin-endpoint-url font-mono" title={url}>{url}</code>
       <button type="button" className="plugin-copy" onClick={copy} aria-label={t("common.copy")} title={t("common.copy")}>
         <Copy size={12} aria-hidden="true" />
       </button>
@@ -108,7 +108,7 @@ export function PluginDetailDrawer({ facts, open, onClose, enabled = false, onTo
                 <h3>{t("plugins.plans")}</h3>
                 <div className="plugin-plan-list">
                   {facts.plans.map((plan) => (
-                    <div className="plugin-plan-card" key={plan.id}>
+                    <div className="plugin-plan-card shadow-none" key={plan.id}>
                       <div className="plugin-plan-head">
                         <strong>{planDisplayName(plan, language)}</strong>
                         {plan.coding ? <InlineTag tone="accent">{t("providers.codingPlan")}</InlineTag> : null}

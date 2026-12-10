@@ -46,6 +46,11 @@ export function applyTheme(theme: ThemePreference = currentTheme()): ResolvedThe
   // `dark:` variant and the tests read it - and the class is only how the
   // upstream scales are selected, so the two are written together.
   document.documentElement.classList.toggle("dark", resolved === "dark");
+  // Native widgets — scrollbars, form controls, the browser's own pickers —
+  // follow `color-scheme` rather than `data-theme`, so set it alongside: a
+  // light native scrollbar inside the dark Obsidian theme is the one place
+  // the two palettes would otherwise visibly disagree.
+  document.documentElement.style.colorScheme = resolved;
   window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: resolved }));
   return resolved;
 }

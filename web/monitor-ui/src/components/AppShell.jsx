@@ -104,7 +104,10 @@ export function AppShell({ children, user, onLogout }) {
   }, [location.pathname]);
 
   return (
-    <div className={collapsed ? "app-shell app-shell-collapsed" : "app-shell"}>
+    <div
+      className={collapsed ? "app-shell app-shell-collapsed" : "app-shell"}
+      data-collapsed={collapsed ? "true" : undefined}
+    >
       {/* First in the document on purpose: nine destinations and an account menu
           sit above the content on every page. */}
       <a className="skip-link" href="#main-content">

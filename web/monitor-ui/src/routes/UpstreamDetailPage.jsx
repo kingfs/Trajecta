@@ -161,10 +161,10 @@ export function UpstreamDetailPage() {
               </div>
             </div>
             <div className="hero-grid hero-grid-compact">
-              <StatCard label={t("common.requests")} value={target?.request_count ?? 0} />
-              <StatCard label={t("common.failed")} value={breakdown?.failed_traces ?? 0} accent={(breakdown?.failed_traces ?? 0) > 0 ? "accent-red" : ""} />
-              <StatCard label={t("upstreamDetail.inflight")} value={target?.inflight ?? 0} />
-              <StatCard label={t("providers.capacity")} value={formatCapacity(target?.weight, target?.capacity_hint)} />
+              <StatCard mono label={t("common.requests")} value={target?.request_count ?? 0} />
+              <StatCard mono label={t("common.failed")} value={breakdown?.failed_traces ?? 0} accent={(breakdown?.failed_traces ?? 0) > 0 ? "accent-red" : ""} />
+              <StatCard mono label={t("upstreamDetail.inflight")} value={target?.inflight ?? 0} />
+              <StatCard mono label={t("providers.capacity")} value={formatCapacity(target?.weight, target?.capacity_hint)} />
             </div>
           </Card>
           <Card as="section">
@@ -177,7 +177,7 @@ export function UpstreamDetailPage() {
               <section className="breakdown-card">
                 <div className="breakdown-title">{t("upstreamDetail.healthState")}</div>
                 <div className="routing-summary-stack">
-                  <strong className="trace-model-name">{formatHealthLabel(target?.health_state)}</strong>
+                  <strong className="trace-model-name font-mono">{formatHealthLabel(target?.health_state)}</strong>
                   <div className="trace-tag-group">
                     <InlineTag tone={healthTone(target?.health_state)}>{formatHealthLabel(target?.health_state)}</InlineTag>
                     {topFailureReason ? <InlineTag tone="accent">{formatFailureReason(topFailureReason)}</InlineTag> : null}
@@ -273,7 +273,7 @@ export function UpstreamDetailPage() {
                 {visibleRecentModels.length ? (
                   <div className="model-catalog-list">
                     {visibleRecentModels.map((model) => (
-                      <div key={`recent-${model}`} className="model-catalog-row" title={model}>
+                      <div key={`recent-${model}`} className="model-catalog-row font-mono shadow-none" title={model}>
                         <strong>{model}</strong>
                         {target?.last_model === model ? <InlineTag tone="accent">{t("upstreamDetail.lastTag")}</InlineTag> : null}
                       </div>
@@ -288,7 +288,7 @@ export function UpstreamDetailPage() {
                 {visibleCatalogModels.length ? (
                   <div className="model-catalog-list">
                     {visibleCatalogModels.map((model) => (
-                      <div key={`catalog-${model}`} className="model-catalog-row" title={model}>
+                      <div key={`catalog-${model}`} className="model-catalog-row font-mono shadow-none" title={model}>
                         <strong>{model}</strong>
                       </div>
                     ))}

@@ -79,10 +79,10 @@ export function ModelsUsagePanel() {
   return (
     <>
       <section className="hero-grid" aria-label={t("models.catalogTitle")}>
-        <StatCard label={t("models.title")} value={formatCount(items.length)} />
-        <StatCard label={t("common.requests")} value={formatCount(totals.requests)} />
-        <StatCard label={t("common.failed")} value={formatCount(totals.failed)} accent={totals.failed ? "accent-red" : ""} />
-        <StatCard label={t("common.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
+        <StatCard mono label={t("models.title")} value={formatCount(items.length)} />
+        <StatCard mono label={t("common.requests")} value={formatCount(totals.requests)} />
+        <StatCard mono label={t("common.failed")} value={formatCount(totals.failed)} accent={totals.failed ? "accent-red" : ""} />
+        <StatCard mono label={t("common.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
       </section>
 
       <Card as="section">
@@ -117,7 +117,7 @@ export function ModelsUsagePanel() {
       {models.loading && !models.data ? <EmptyState title={t("models.loading")} detail={t("models.loadingDetail")} /> : null}
 
       {models.data ? (
-        <section className="model-market-grid" aria-label={t("models.catalogTitle")}>
+        <section className="model-market-grid grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("models.catalogTitle")}>
           {pageItems.length ? pageItems.map((item) => <ModelCard key={item.model} item={item} windowValue={windowValue} />) : <EmptyState title={t("models.noModels")} detail={t("models.noModelsDetail")} />}
         </section>
       ) : null}
@@ -141,15 +141,15 @@ function ModelCard({ item, windowValue }) {
   const today = item.today || {};
   const failed = Number(summary.failed_request || 0);
   return (
-    <Link className="model-market-card" to={buildModelLink(item.model, windowValue, "usage")}>
+    <Link className="model-market-card shadow-none" to={buildModelLink(item.model, windowValue, "usage")}>
       <div className="model-market-card-head">
         <div>
-          <p className="eyebrow">{t("nav.models")}</p>
+          <p className="eyebrow font-mono">{t("nav.models")}</p>
           <h2>{item.display_name || item.model}</h2>
         </div>
         <div className="trace-tag-group">
-          <InlineTag tone="accent">{t("models.enabled", { count: formatCount(item.enabled_channel_count || 0) })}</InlineTag>
-          <InlineTag>{t("models.channels", { count: formatCount(item.channel_count || 0) })}</InlineTag>
+          <InlineTag tone="accent" className="rounded font-mono shadow-none">{t("models.enabled", { count: formatCount(item.enabled_channel_count || 0) })}</InlineTag>
+          <InlineTag className="rounded font-mono shadow-none">{t("models.channels", { count: formatCount(item.channel_count || 0) })}</InlineTag>
         </div>
       </div>
       <div className="model-market-metrics">
@@ -160,7 +160,7 @@ function ModelCard({ item, windowValue }) {
         <Metric label={t("overview.tpm")} value={formatCount(summary.current_tpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })} />
         <Metric label={t("models.today")} value={formatCount(today.total_tokens)} detail={usageCoverageDetail(today.missing_usage_request, t)} />
       </div>
-      <div className="model-market-footer">
+      <div className="model-market-footer font-mono">
         <span title={(item.channels || []).join(" · ")}>{(item.channels || []).slice(0, 4).join(" · ") || t("models.noChannel")}</span>
         <span>{formatDateTime(summary.last_seen)}</span>
       </div>
@@ -172,7 +172,7 @@ function Metric({ label, value, detail = "", danger = false }) {
   return (
     <span className={danger ? "model-market-metric model-market-metric-danger" : "model-market-metric"}>
       <span>{label}</span>
-      <strong>{value}</strong>
+      <strong className="font-mono">{value}</strong>
       {detail ? <small>{detail}</small> : null}
     </span>
   );

@@ -358,10 +358,10 @@ export function TraceDetailPage() {
 
   return (
     <div className="shell shell-detail">
-      <header className="topbar detail-topbar">
+      <header className="topbar detail-topbar border-b border-border-subtle">
         <div className="detail-title-block">
           <div className="detail-heading-row">
-            <h1>{header?.model || t("traceDetail.traceFallback")}</h1>
+            <h1 className="text-lg font-semibold tracking-tight text-foreground">{header?.model || t("traceDetail.traceFallback")}</h1>
             <div className="trace-tag-group detail-tag-group">
               <InlineTag tone="accent">{formatEndpointTag(header?.endpoint || header?.operation)}</InlineTag>
               <InlineTag>{formatProviderTag(header?.provider)}</InlineTag>
@@ -396,7 +396,7 @@ export function TraceDetailPage() {
               <InlineTag tone={header?.status_code >= 200 && header?.status_code < 300 ? "green" : "danger"}>{header?.status_code || 0}</InlineTag>
             </div>
           </div>
-          <div className="detail-meta-strip">
+          <div className="detail-meta-strip mt-1.5 flex flex-wrap items-center gap-y-1 border-t border-border-subtle pt-1.5 font-mono text-[11px]">
             {session?.session_id ? <DetailMetaPill label={t("traceDetail.metaSession")} value={session.session_id} mono /> : null}
             <DetailMetaPill label={t("traceDetail.metaTime")} value={formatDateTime(header?.time)} />
             <DetailMetaPill label={t("traceDetail.metaEndpoint")} value={header?.endpoint || header?.url || "-"} />
@@ -437,7 +437,7 @@ export function TraceDetailPage() {
               {jobBusy === "reanalyze" ? t("traceDetail.reanalyzing") : t("traceDetail.reanalyze")}
             </Button>
           </div>
-          <div className="detail-toolbar-tokens">
+          <div className="detail-toolbar-tokens flex flex-wrap items-center gap-1 font-mono">
             <TokenBadge label={t("metric.inputTokens")} value={usage?.prompt_tokens || 0} icon="input" />
             <TokenBadge label={t("metric.outputTokens")} value={usage?.completion_tokens || 0} icon="output" />
             <TokenBadge label={t("metric.totalTokens")} value={usage?.total_tokens || 0} icon="total" accent="token-badge-strong" />
@@ -450,7 +450,7 @@ export function TraceDetailPage() {
       {failureSummary ? (
         <Card as="section"
           ref={failureSummaryRef}
-          className={focusTarget === "failure" ? "trace-failure-panel trace-failure-panel-focused" : "trace-failure-panel"}
+          className={focusTarget === "failure" ? "trace-failure-panel trace-failure-panel-focused border-l-2 border-l-rose-500" : "trace-failure-panel border-l-2 border-l-rose-500"}
         >
           <div className="trace-failure-head">
             <div>
@@ -509,7 +509,7 @@ export function TraceDetailPage() {
             send them back to the top to change panels. AppShell measures every
             `data-sticky-chrome` row and hands it the offset to pin at.
           */}
-          <div className="trace-tabs [&_[role=tablist]]:mb-0" data-sticky-chrome>
+          <div className="trace-tabs [&_[role=tablist]]:mb-0 [&_[data-tab-indicator]]:bg-indigo-500 [&_[data-state=active]]:text-indigo-600 dark:[&_[data-state=active]]:text-indigo-300" data-sticky-chrome>
             <TabStrip tabs={traceTabs} activeId={tab} onSelect={setTraceTab} label={t("common.pageSections")} />
           </div>
 
@@ -911,7 +911,7 @@ function ToolsPanel({ tools, toolCalls = [], toolOutputs = new Map(), CodeBlock,
               // row opens the calls instead of an empty modal.
               const openDefinition = () => (declared ? setDefinitionTool(tool) : setCallsTool(tool));
               return (
-                <article className="tool-row" key={`${name}-${declared ? "declared" : "called"}`}>
+                <article className="tool-row border-l-2 border-l-amber-400 pl-3" key={`${name}-${declared ? "declared" : "called"}`}>
                   <button type="button" className="tool-row-main" onClick={openDefinition}>
                     <span className="tool-row-head">
                       <strong>{name}</strong>

@@ -172,16 +172,16 @@ export function ProjectsPanel() {
 
   return (
     <>
-      <section className="hero-grid">
-        <StatCard label={t("projects.title")} value={data?.total ?? 0} />
-        <StatCard label={t("projects.identifiedSessions")} value={identified} />
-        <StatCard
+      <section className="hero-grid mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <StatCard mono label={t("projects.title")} value={data?.total ?? 0} />
+        <StatCard mono label={t("projects.identifiedSessions")} value={identified} />
+        <StatCard mono
           label={t("projects.coverage")}
           value={`${coverage.toFixed(1)}%`}
           title={`${formatRawNumber(identified)} / ${formatRawNumber(totalSessions)}`}
           accent={coverage >= 80 ? "accent-green" : undefined}
         />
-        <StatCard label={t("projects.totalSessions")} value={totalSessions} />
+        <StatCard mono label={t("projects.totalSessions")} value={totalSessions} />
         <p className="system-note">{t("projects.coverageNote")}</p>
       </section>
 
@@ -199,18 +199,18 @@ export function ProjectsPanel() {
             <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />
           </div>
         </div>
-        <form className="filter-bar" onSubmit={applyFilters}>
+        <form className="filter-bar mb-3 flex items-center gap-2 p-2" onSubmit={applyFilters}>
           <Input
-            className="min-w-[260px]"
+            className="h-9 min-w-0 flex-1 basis-52 text-sm"
             type="search"
             placeholder={t("projects.search")}
             value={filters.query}
             onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
           />
-          <Button variant="ghost" type="submit">
+          <Button variant="ghost" size="sm" type="submit">
             {t("common.apply")}
           </Button>
-          <Button variant="ghost" type="button" onClick={resetFilters}>
+          <Button variant="ghost" size="sm" type="button" onClick={resetFilters}>
             {t("common.reset")}
           </Button>
         </form>

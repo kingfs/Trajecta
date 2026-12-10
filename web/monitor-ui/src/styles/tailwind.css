@@ -125,22 +125,25 @@
   --color-brand-border: var(--accent-border);
   --color-primary: var(--accent-solid);
   --color-primary-foreground: var(--on-accent);
-  --color-ring: var(--accent-border);
+  --color-ring: var(--accent);
 
   --color-success: var(--success);
   --color-success-strong: var(--success-strong);
   --color-success-solid: var(--success-solid);
+  --color-success-hover: var(--success-hover);
   --color-success-soft: var(--success-soft);
   --color-success-border: var(--success-border);
   --color-warning: var(--warning);
   --color-warning-strong: var(--warning-strong);
   --color-warning-solid: var(--warning-solid);
+  --color-warning-hover: var(--warning-hover);
   --color-warning-soft: var(--warning-soft);
   --color-warning-border: var(--warning-border);
   --color-warning-foreground: var(--on-warning);
   --color-danger: var(--danger);
   --color-danger-strong: var(--danger-strong);
   --color-danger-solid: var(--danger-solid);
+  --color-danger-hover: var(--danger-hover);
   --color-danger-soft: var(--danger-soft);
   --color-danger-border: var(--danger-border);
   --color-destructive: var(--danger-solid);
@@ -148,13 +151,65 @@
   --color-info: var(--info);
   --color-info-strong: var(--info-strong);
   --color-info-solid: var(--info-solid);
+  --color-info-hover: var(--info-hover);
   --color-info-soft: var(--info-soft);
   --color-info-border: var(--info-border);
   --color-violet: var(--violet);
   --color-violet-strong: var(--violet-strong);
   --color-violet-solid: var(--violet-solid);
+  --color-violet-hover: var(--violet-hover);
   --color-violet-soft: var(--violet-soft);
   --color-violet-border: var(--violet-border);
+
+  /* --- Agent roles and live presence ------------------------------------ */
+  /* Conversation semantics from tokens.css: who authored a step and what a
+     masked stand-in or a live socket is. Same five jobs per role as the
+     status hues above (tone, solid, soft, border, strong), so a component
+     writes `bg-agent-tool-soft text-agent-tool-strong` the same way it
+     writes a badge. `live` is presence only — a connected socket, a running
+     job — never a success/failure verdict (that stays success/danger). */
+  --color-agent-user: var(--agent-user);
+  --color-agent-user-strong: var(--agent-user-strong);
+  --color-agent-user-solid: var(--agent-user-solid);
+  --color-agent-user-hover: var(--agent-user-hover);
+  --color-agent-user-soft: var(--agent-user-soft);
+  --color-agent-user-border: var(--agent-user-border);
+  --color-on-agent-user: var(--on-agent-user);
+  --color-agent-reasoning: var(--agent-reasoning);
+  --color-agent-reasoning-strong: var(--agent-reasoning-strong);
+  --color-agent-reasoning-solid: var(--agent-reasoning-solid);
+  --color-agent-reasoning-hover: var(--agent-reasoning-hover);
+  --color-agent-reasoning-soft: var(--agent-reasoning-soft);
+  --color-agent-reasoning-border: var(--agent-reasoning-border);
+  --color-on-agent-reasoning: var(--on-agent-reasoning);
+  --color-agent-tool: var(--agent-tool);
+  --color-agent-tool-strong: var(--agent-tool-strong);
+  --color-agent-tool-solid: var(--agent-tool-solid);
+  --color-agent-tool-hover: var(--agent-tool-hover);
+  --color-agent-tool-soft: var(--agent-tool-soft);
+  --color-agent-tool-border: var(--agent-tool-border);
+  --color-on-agent-tool: var(--on-agent-tool);
+  --color-agent-assistant: var(--agent-assistant);
+  --color-agent-assistant-strong: var(--agent-assistant-strong);
+  --color-agent-assistant-solid: var(--agent-assistant-solid);
+  --color-agent-assistant-hover: var(--agent-assistant-hover);
+  --color-agent-assistant-soft: var(--agent-assistant-soft);
+  --color-agent-assistant-border: var(--agent-assistant-border);
+  --color-on-agent-assistant: var(--on-agent-assistant);
+  --color-agent-mask: var(--agent-mask);
+  --color-agent-mask-strong: var(--agent-mask-strong);
+  --color-agent-mask-solid: var(--agent-mask-solid);
+  --color-agent-mask-hover: var(--agent-mask-hover);
+  --color-agent-mask-soft: var(--agent-mask-soft);
+  --color-agent-mask-border: var(--agent-mask-border);
+  --color-on-agent-mask: var(--on-agent-mask);
+  --color-live: var(--live);
+  --color-live-strong: var(--live-strong);
+  --color-live-solid: var(--live-solid);
+  --color-live-hover: var(--live-hover);
+  --color-live-soft: var(--live-soft);
+  --color-live-border: var(--live-border);
+  --color-on-live: var(--on-live);
 
   /* --- Radius, type, motion ------------------------------------------- */
   --radius-xs: var(--radius-xs);
@@ -186,6 +241,18 @@
   /* The spacing scale, for the same reason: `gap-3` is 12px here and 12px in
      the legacy sheets, and `p-4` is the same 16px every panel already uses. */
   --spacing: 4px;
+
+  /* Rail widths from tokens.css, so `w-sidebar` / `w-sidebar-collapsed` in a
+     primitive can never disagree with the shell grid in layout.css. */
+  --width-sidebar: var(--sidebar-width);
+  --width-sidebar-collapsed: var(--sidebar-width-collapsed);
+
+  /* Themed shadows as utilities (`shadow-md`, …) instead of arbitrary
+     `shadow-[var(--shadow-md)]` at every call site. */
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
 
   --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
 }

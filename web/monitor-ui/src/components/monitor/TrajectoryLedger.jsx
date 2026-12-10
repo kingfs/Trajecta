@@ -83,7 +83,7 @@ export function TrajectoryLedger({ view, onOpenTrace, activeTraceID, focusTraceI
 
   return (
     <>
-      <div className="ledger-toolbar">
+      <div className="ledger-toolbar border-b border-border-subtle font-mono text-[12px]">
         {focusTraceIDs ? (
           <span className="ledger-focus">
             {t("steps.timelineSelection", { count: focusTraceIDs.size })}
@@ -126,6 +126,7 @@ function TurnRow({ row, collapsed, onToggle }) {
       <span className={collapsed ? "ledger-caret" : "ledger-caret ledger-caret-open"} aria-hidden="true">
         ▸
       </span>
+      <span aria-hidden="true" className="inline-block size-2 shrink-0 rounded-full bg-sky-500" />
       <strong>{t("steps.turnLabel", { turn: row.index })}</strong>
       <span className="ledger-turn-trigger">
         {trigger.text || t(`steps.trigger.${trigger.kind || "unknown"}`)}
@@ -154,7 +155,7 @@ function Row({ row, active, activeRef, onOpen }) {
         onClick={() => onOpen?.(step.trace_id)}
         title={t("steps.openTrace")}
       >
-        <span className="ledger-kind ledger-kind-step">{t("steps.kindStep")}</span>
+        <span className="ledger-kind ledger-kind-step"><span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-emerald-500" />{t("steps.kindStep")}</span>
         <span className="ledger-step-index">#{step.global_index}</span>
         <span className="ledger-step-model">{step.model || t("steps.unknownModel")}</span>
         <span className="ledger-step-tags">
@@ -173,8 +174,8 @@ function Row({ row, active, activeRef, onOpen }) {
   }
   if (row.kind === "answer") {
     return (
-      <div className={className}>
-        <span className="ledger-kind ledger-kind-answer">{t("steps.kindAnswer")}</span>
+      <div className={`${className} border-l-2 border-l-emerald-400`}>
+        <span className="ledger-kind ledger-kind-answer"><span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-emerald-500" />{t("steps.kindAnswer")}</span>
         <span className="ledger-text">{row.text}</span>
       </div>
     );
@@ -183,9 +184,9 @@ function Row({ row, active, activeRef, onOpen }) {
     const call = row.call || {};
     const result = row.result;
     return (
-      <div className={className}>
-        <span className="ledger-kind ledger-kind-tool">{t("steps.kindTool")}</span>
-        <div className="ledger-tool-body">
+      <div className={`${className} border-l-2 ${result?.is_error ? "border-l-rose-400 bg-rose-500/[0.06]" : "border-l-amber-400 bg-amber-500/[0.05]"}`}>
+        <span className="ledger-kind ledger-kind-tool"><span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-amber-500" />{t("steps.kindTool")}</span>
+        <div className="ledger-tool-body font-mono text-[12px]">
           <div className="ledger-tool-head">
             <strong>{call.name || t("steps.unknownTool")}</strong>
             {call.args ? <span className="ledger-tool-args">{call.args}</span> : null}

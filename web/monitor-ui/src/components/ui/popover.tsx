@@ -38,7 +38,7 @@ export function PopoverContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
-          "z-300 rounded-xl border border-border bg-card p-1.5 font-sans shadow-[var(--shadow-lg)] outline-none",
+          "z-300 rounded-xl border border-border-subtle bg-popover text-popover-foreground p-1.5 font-sans shadow-[var(--shadow-lg)] outline-none",
           className,
         )}
         {...props}

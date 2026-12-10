@@ -118,10 +118,10 @@ export function SessionDetailPage() {
 
   return (
     <div className="shell shell-detail">
-      <header className="topbar detail-topbar">
+      <header className="topbar detail-topbar border-b border-border-subtle">
         <div className="detail-title-block">
           <div className="detail-heading-row">
-            <h1>{summary?.last_model || t("sessionDetail.sessionFallback")}</h1>
+            <h1 className="text-lg font-semibold tracking-tight text-foreground">{summary?.last_model || t("sessionDetail.sessionFallback")}</h1>
             <div className="trace-tag-group detail-tag-group">
               <InlineTag tone="accent">{summary?.session_source || "session"}</InlineTag>
               {(summary?.providers || []).map((provider) => (
@@ -134,7 +134,7 @@ export function SessionDetailPage() {
               ) : null}
             </div>
           </div>
-          <div className="detail-meta-strip">
+          <div className="detail-meta-strip mt-1.5 flex flex-wrap items-center gap-y-1 border-t border-border-subtle pt-1.5 font-mono text-[11px]">
             <DetailMetaPill label={t("sessionDetail.metaSession")} value={summary?.session_id || sessionID} mono />
             <DetailMetaPill label={t("sessionDetail.firstSeen")} value={formatDateTime(summary?.first_seen)} />
             <DetailMetaPill label={t("sessionDetail.lastSeen")} value={formatDateTime(summary?.last_seen)} />
@@ -159,7 +159,7 @@ export function SessionDetailPage() {
               {reanalyzeSession.isPending ? t("analysis.queueing") : t("sessionDetail.refreshAnalysis")}
             </Button>
           </div>
-          <div className="detail-toolbar-tokens">
+          <div className="detail-toolbar-tokens flex flex-wrap items-center gap-1 font-mono">
             <TokenBadge label={t("metric.ttft")} value={summary?.avg_ttft ?? 0} icon="duration" format="duration" />
             <TokenBadge label={t("metric.totalTokens")} value={summary?.total_tokens ?? 0} icon="total" accent="token-badge-strong" />
             <TokenBadge label={t("common.failed")} value={summary?.failed_request ?? 0} icon="failed" />
@@ -248,7 +248,7 @@ export function SessionDetailPage() {
             {timeline.map((item) => (
               <article key={item.trace_id} className="timeline-item">
                 <div className="timeline-rail">
-                  <span className={item.status_code >= 200 && item.status_code < 300 ? "timeline-dot" : "timeline-dot timeline-dot-danger"} />
+                  <span className={item.status_code >= 200 && item.status_code < 300 ? "timeline-dot bg-emerald-500" : "timeline-dot timeline-dot-danger bg-rose-500"} />
                 </div>
                 <div className="timeline-card">
                   <div className="timeline-head">
@@ -263,7 +263,7 @@ export function SessionDetailPage() {
                     <InlineTag>{formatProviderTag(item.provider)}</InlineTag>
                     <InlineTag tone={item.status_code >= 200 && item.status_code < 300 ? "green" : "danger"}>{item.status_code}</InlineTag>
                   </div>
-                  <div className="session-timeline-meta">
+                  <div className="session-timeline-meta flex flex-wrap gap-x-3 font-mono text-[11px] text-muted-foreground">
                     <span>duration {formatDuration(item.duration_ms)}</span>
                     <span>ttft {formatDuration(item.ttft_ms)}</span>
                     <span>tokens {formatTokenCount(item.total_tokens)}</span>
@@ -384,11 +384,15 @@ function SessionTabs({ tab, setTab, analysisCount = 0, failedCount = 0 }) {
     { id: "analysis", label: t("nav.analysis"), detail: t(analysisCount === 1 ? "sessionDetail.runCountOne" : "sessionDetail.runCount", { count: analysisCount }) },
   ];
   return (
-    <section className="session-tab-strip" aria-label={t("sessionDetail.sessionViews")}>
+    <section className="session-tab-strip flex gap-1 overflow-x-auto border-b border-border-subtle" aria-label={t("sessionDetail.sessionViews")}>
       {tabs.map((item) => (
-        <button key={item.id} className={tab === item.id ? "trace-reading-card trace-reading-card-active" : "trace-reading-card"} onClick={() => setTab(item.id)}>
-          <strong>{item.label}</strong>
-          <span>{item.detail}</span>
+        <button
+          key={item.id}
+          className={`trace-reading-card relative shrink-0 px-3 pb-2 pt-1.5 text-left ${tab === item.id ? "trace-reading-card-active text-indigo-600 after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-indigo-500 dark:text-indigo-300" : "text-muted-foreground hover:text-foreground"}`}
+          onClick={() => setTab(item.id)}
+        >
+          <strong className="text-sm">{item.label}</strong>
+          <span className="block font-mono text-[10px] uppercase tracking-wide text-muted-foreground">{item.detail}</span>
         </button>
       ))}
     </section>

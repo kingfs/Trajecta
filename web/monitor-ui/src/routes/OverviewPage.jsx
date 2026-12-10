@@ -85,15 +85,15 @@ export function OverviewPage() {
       {error ? <EmptyState title={t("overview.loadError")} detail={error} tone="danger" /> : null}
       {loading && !data ? <EmptyState title={t("overview.loading")} detail={t("overview.loadingDetail")} /> : null}
 
-      <section className="hero-grid" aria-label={t("overview.title")}>
-        <StatCard label={t("overview.requests")} value={formatCount(summary.request_count ?? 0)} detail={t("overview.activeSessions", { count: formatCount(summary.session_count ?? 0) })} />
-        <StatCard label={t("common.successRate")} value={`${Number(summary.success_rate ?? 0).toFixed(1)}%`} detail={t("overview.successful", { count: formatCount(summary.success_request ?? 0) })} accent="accent-green" />
-        <StatCard label={t("overview.failed")} value={formatCount(summary.failed_request ?? 0)} detail={t("overview.recentFailures", { count: attention.recent_failures?.length ?? 0 })} accent={(summary.failed_request ?? 0) > 0 ? "accent-red" : ""} />
-        <StatCard label={t("overview.tokens")} value={formatTokenCount(summary.total_tokens ?? 0)} detail={t("overview.streamingTraces", { count: formatCount(summary.stream_count ?? 0) })} title={String(summary.total_tokens ?? 0)} />
-        <StatCard label={t("overview.rpm")} value={formatCount(summary.current_rpm ?? 0)} detail={t("overview.rateDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0), peak: formatCount(summary.peak_rpm ?? 0) })} />
-        <StatCard label={t("overview.tpm")} value={formatTokenCount(summary.current_tpm ?? 0)} detail={t("overview.rateDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0), peak: formatTokenCount(summary.peak_tpm ?? 0) })} />
-        <StatCard label={t("common.avgTtft")} value={formatDuration(summary.avg_ttft_ms ?? 0)} detail={`p95 ${formatDuration(summary.p95_ttft_ms ?? 0)}`} />
-        <StatCard label={t("overview.latency")} value={formatDuration(summary.avg_duration_ms ?? 0)} detail={`p95 ${formatDuration(summary.p95_duration_ms ?? 0)}`} />
+      <section className="hero-grid mb-5 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8" aria-label={t("overview.title")}>
+        <StatCard mono label={t("overview.requests")} value={formatCount(summary.request_count ?? 0)} detail={t("overview.activeSessions", { count: formatCount(summary.session_count ?? 0) })} />
+        <StatCard mono label={t("common.successRate")} value={`${Number(summary.success_rate ?? 0).toFixed(1)}%`} detail={t("overview.successful", { count: formatCount(summary.success_request ?? 0) })} accent="accent-green" />
+        <StatCard mono label={t("overview.failed")} value={formatCount(summary.failed_request ?? 0)} detail={t("overview.recentFailures", { count: attention.recent_failures?.length ?? 0 })} accent={(summary.failed_request ?? 0) > 0 ? "accent-red" : ""} />
+        <StatCard mono label={t("overview.tokens")} value={formatTokenCount(summary.total_tokens ?? 0)} detail={t("overview.streamingTraces", { count: formatCount(summary.stream_count ?? 0) })} title={String(summary.total_tokens ?? 0)} />
+        <StatCard mono label="RPM" value={formatCount(summary.current_rpm ?? 0)} detail={t("overview.rateDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0), peak: formatCount(summary.peak_rpm ?? 0) })} />
+        <StatCard mono label="TPM" value={formatTokenCount(summary.current_tpm ?? 0)} detail={t("overview.rateDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0), peak: formatTokenCount(summary.peak_tpm ?? 0) })} />
+        <StatCard mono label={t("common.avgTtft")} value={formatDuration(summary.avg_ttft_ms ?? 0)} detail={`p95 ${formatDuration(summary.p95_ttft_ms ?? 0)}`} />
+        <StatCard mono label={t("overview.latency")} value={formatDuration(summary.avg_duration_ms ?? 0)} detail={`p95 ${formatDuration(summary.p95_duration_ms ?? 0)}`} />
       </section>
 
       {rateBreachCount > 0 ? (
@@ -114,8 +114,8 @@ export function OverviewPage() {
             <span className="system-note">{t("overview.trend")}</span>
           </div>
         </div>
-        <div className="overview-chart-grid">
-          <section className="usage-chart-panel">
+        <div className="overview-chart-grid grid grid-cols-1 gap-3 md:grid-cols-2">
+          <section className="usage-chart-panel min-w-0 rounded-xl border-border-subtle bg-card/60 p-3 backdrop-blur">
             <div className="breakdown-title">{t("overview.requestsFailures")}</div>
             <MultiLineChart
               items={(data?.timeline || []).map((item) => ({
@@ -130,19 +130,21 @@ export function OverviewPage() {
                 { key: "failures", name: t("overview.failed") },
               ]}
               metric="value"
-              height={220}
+              variant="area"
+              height={210}
             />
           </section>
-          <section className="usage-chart-panel">
+          <section className="usage-chart-panel min-w-0 rounded-xl border-border-subtle bg-card/60 p-3 backdrop-blur">
             <div className="breakdown-title">{t("overview.tokens")}</div>
             <MultiLineChart
               items={(data?.timeline || []).map((item) => ({ time: item.time, value: item.total_tokens }))}
               series={[{ key: "value", name: t("overview.tokens") }]}
               metric="value"
-              height={220}
+              variant="area"
+              height={210}
             />
           </section>
-          <section className="usage-chart-panel">
+          <section className="usage-chart-panel min-w-0 rounded-xl border-border-subtle bg-card/60 p-3 backdrop-blur">
             <div className="breakdown-title">{t("overview.rate")}</div>
             <MultiLineChart
               items={(data?.timeline || []).map((item) => ({
@@ -153,14 +155,15 @@ export function OverviewPage() {
                 },
               }))}
               series={[
-                { key: "rpm", name: t("overview.rpm") },
-                { key: "tpm", name: t("overview.tpm") },
+                { key: "rpm", name: "RPM" },
+                { key: "tpm", name: "TPM" },
               ]}
               metric="value"
-              height={220}
+              variant="area"
+              height={210}
             />
           </section>
-          <section className="usage-chart-panel">
+          <section className="usage-chart-panel min-w-0 rounded-xl border-border-subtle bg-card/60 p-3 backdrop-blur">
             <div className="breakdown-title">{t("overview.ttftLatency")}</div>
             <MultiLineChart
               items={(data?.timeline || []).map((item) => ({
@@ -175,7 +178,8 @@ export function OverviewPage() {
                 { key: "latency", name: `${t("overview.latency")} s` },
               ]}
               metric="value"
-              height={220}
+              variant="area"
+              height={210}
             />
           </section>
         </div>

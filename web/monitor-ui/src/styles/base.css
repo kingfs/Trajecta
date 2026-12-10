@@ -13,6 +13,10 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* Native controls that are still native (checkboxes, the filter selects)
+     take the brand indigo instead of the browser blue. */
+  accent-color: var(--accent-solid);
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -70,9 +74,12 @@ samp,
   font-variant-ligatures: none;
 }
 
-/* Every interactive element shares one visible focus ring. */
+/* Every interactive element shares one visible focus ring. The ring reads
+   `--accent` (the theme's text tone), not `--accent-solid`: the solid is the
+   same `#4f46e5` in both themes and is only ~3:1 against the dark canvas,
+   while the tone is light indigo on dark and the brand hex on light. */
 :focus-visible {
-  outline: 2px solid var(--accent-solid);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
   border-radius: var(--radius-sm);
 }
@@ -106,6 +113,15 @@ samp,
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-tertiary);
   background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--accent);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {

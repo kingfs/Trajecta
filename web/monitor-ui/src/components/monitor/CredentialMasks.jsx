@@ -39,7 +39,7 @@ function CredentialMaskRow({ mask, occurrences = [], t, InlineTag, onLocate, loc
   const standIn = String(mask?.stand_in || "");
   const length = Number(mask?.value_length || original.length || standIn.length || 0);
   return (
-    <article className="finding-card credential-mask-card">
+    <article className="finding-card credential-mask-card border-l-2 border-l-rose-400">
       <div className="finding-card-head">
         <div>
           <strong className="mono">{mask?.rule || "-"}</strong>
@@ -51,11 +51,11 @@ function CredentialMaskRow({ mask, occurrences = [], t, InlineTag, onLocate, loc
           {length ? <InlineTag>{t("masks.length", { length })}</InlineTag> : null}
         </div>
       </div>
-      <div className="credential-mask-pair">
+      <div className="credential-mask-pair divide-y divide-border-subtle font-mono text-[12px]">
         <div className="credential-mask-value">
           <span className="credential-mask-label">{t("masks.original")}</span>
           <div className="credential-mask-code-row">
-            {original ? <code className="credential-mask-code">{original}</code> : <span className="credential-mask-missing">{t("masks.originalUnavailable")}</span>}
+            {original ? <code className="credential-mask-code bg-rose-500/10 font-mono text-rose-700 dark:text-rose-200">{original}</code> : <span className="credential-mask-missing">{t("masks.originalUnavailable")}</span>}
             {original && onLocate ? (
               <button
                 type="button"
@@ -73,7 +73,7 @@ function CredentialMaskRow({ mask, occurrences = [], t, InlineTag, onLocate, loc
         </div>
         <div className="credential-mask-value">
           <span className="credential-mask-label">{t("masks.standIn")}</span>
-          {standIn ? <code className="credential-mask-code">{standIn}</code> : <span className="credential-mask-missing">{t("masks.standInUnavailable")}</span>}
+          {standIn ? <code className="credential-mask-code bg-emerald-500/10 font-mono text-emerald-700 dark:text-emerald-200">{standIn}</code> : <span className="credential-mask-missing">{t("masks.standInUnavailable")}</span>}
         </div>
       </div>
       <div className="finding-card-where-meta credential-mask-foot">
@@ -150,10 +150,10 @@ export function CredentialMaskSection({ traceID, t, InlineTag, onLocate }) {
   const groups = groupCredentialMasks(credentialMaskItems(masks.data));
   const count = groups.reduce((total, group) => total + group.count, 0);
   return (
-    <Card as="section" className="audit-panel credential-mask-panel">
-      <div className="panel-head">
+    <Card as="section" className="audit-panel credential-mask-panel border-border-subtle">
+      <div className="panel-head border-b border-border-subtle pb-2">
         <div>
-          <h2>{t("masks.title")}</h2>
+          <h2 className="text-sm font-semibold tracking-tight">{t("masks.title")}</h2>
           <span className="trace-subline">{t("masks.sectionDetail")}</span>
         </div>
         <InlineTag tone={count ? "gold" : "default"}>{t(count === 1 ? "masks.countOne" : "masks.count", { count })}</InlineTag>

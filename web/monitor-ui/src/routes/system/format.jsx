@@ -7,7 +7,7 @@ import React from "react";
 export function SystemFact({ label, value, accent = "" }) {
   return (
     <div className={`system-fact ${accent}`.trim()}>
-      <span>{label}</span>
+      <span className="font-mono">{label}</span>
       <strong className="mono">{value === undefined || value === null || value === "" ? "—" : value}</strong>
     </div>
   );

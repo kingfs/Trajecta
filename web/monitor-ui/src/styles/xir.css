@@ -21,10 +21,14 @@
 }
 
 /* --- Section hues -------------------------------------------------------- */
-.xir-sec-exchange { --sec-color: var(--accent); }
-.xir-sec-request { --sec-color: var(--accent); }
-.xir-sec-response { --sec-color: var(--info); }
-.xir-sec-stream { --sec-color: var(--violet); }
+/* Branch tint: each section owns a hue plus its derived soft fill/border, so
+   a card, its incoming edge, icon chip and point pill all read as one branch
+   without repeating color-mix() at every use site. Exchange stays neutral
+   copper (the frame), request is copper, response cyan, stream violet. */
+.xir-sec-exchange { --sec-color: var(--accent); --sec-soft: color-mix(in srgb, var(--accent) 10%, transparent); --sec-border: color-mix(in srgb, var(--accent) 38%, var(--border-subtle)); }
+.xir-sec-request { --sec-color: var(--accent); --sec-soft: color-mix(in srgb, var(--accent) 12%, transparent); --sec-border: color-mix(in srgb, var(--accent) 42%, var(--border-subtle)); }
+.xir-sec-response { --sec-color: var(--info); --sec-soft: color-mix(in srgb, var(--info) 11%, transparent); --sec-border: color-mix(in srgb, var(--info) 40%, var(--border-subtle)); }
+.xir-sec-stream { --sec-color: var(--violet); --sec-soft: color-mix(in srgb, var(--violet) 11%, transparent); --sec-border: color-mix(in srgb, var(--violet) 40%, var(--border-subtle)); }
 
 /* --- Reading strip and layout -------------------------------------------- */
 .xir-stats {
@@ -57,12 +61,19 @@
   height: clamp(480px, calc(100vh - 340px), 780px);
   overflow: hidden;
   background-color: var(--surface-inset);
-  background-image: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--border-subtle) 62%, transparent) 1px,
-    transparent 1.3px
-  );
-  background-size: 22px 22px;
+  /* Dot grid plus one faint wash per branch (request upper-left, response
+     upper-right, stream lower-right) so the canvas horizon reads before any
+     card does. The dot layer is last: washes sit under the grid. */
+  background-image:
+    radial-gradient(560px circle at 14% 26%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 68%),
+    radial-gradient(560px circle at 86% 26%, color-mix(in srgb, var(--info) 7%, transparent), transparent 68%),
+    radial-gradient(520px circle at 84% 78%, color-mix(in srgb, var(--violet) 7%, transparent), transparent 68%),
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--border-subtle) 62%, transparent) 1px,
+      transparent 1.3px
+    );
+  background-size: auto, auto, auto, 22px 22px;
   border-radius: var(--radius-lg);
   cursor: grab;
   touch-action: none;
@@ -133,8 +144,8 @@
 /* --- Edges ---------------------------------------------------------------- */
 .xir-edge-base {
   fill: none;
-  stroke: color-mix(in srgb, var(--sec-color) 40%, transparent);
-  stroke-width: 1.5;
+  stroke: color-mix(in srgb, var(--sec-color) 52%, transparent);
+  stroke-width: 1.6;
   stroke-linecap: round;
   /* The path carries pathLength=1, so this dash pattern is normalized to the
      full edge length: the draw-in animation works for any edge, and a long
@@ -170,10 +181,12 @@
   flex-direction: column;
   justify-content: space-between;
   padding: 8px 12px 8px 14px;
-  background: linear-gradient(180deg, var(--surface-2), var(--surface-1));
-  border: 1px solid var(--border-subtle);
+  /* Branch-tinted card: the section wash enters from the spine side and
+     settles into the surface, so depth in the tree also reads as hue. */
+  background: linear-gradient(100deg, var(--sec-soft), var(--surface-1) 58%);
+  border: 1px solid var(--sec-border);
   border-radius: 10px;
-  box-shadow: var(--shadow-xs);
+  box-shadow: var(--shadow-xs), inset 0 1px 0 color-mix(in srgb, var(--sec-color) 9%, transparent);
   cursor: pointer;
   transition:
     transform var(--transition-fast),
@@ -184,8 +197,9 @@
   animation-delay: var(--enter-delay, 0ms);
 }
 .xir-card:hover {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-md);
+  border-color: var(--sec-color);
+  box-shadow: var(--shadow-md), 0 0 0 1px color-mix(in srgb, var(--sec-color) 22%, transparent);
+  transform: translateY(-1px);
   z-index: 3;
 }
 .xir-card:focus-visible {
@@ -201,8 +215,8 @@
   bottom: 8px;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: var(--sec-color);
-  opacity: 0.55;
+  background: linear-gradient(180deg, var(--sec-color), color-mix(in srgb, var(--sec-color) 45%, transparent));
+  opacity: 0.7;
   transition: opacity var(--transition-base);
 }
 .xir-card.is-hooked .xir-card-spine {
@@ -223,7 +237,8 @@
   height: 26px;
   border-radius: 8px;
   color: var(--sec-color);
-  background: color-mix(in srgb, var(--sec-color) 13%, transparent);
+  background: var(--sec-soft);
+  border: 1px solid var(--sec-border);
 }
 .xir-card-titles {
   display: flex;
@@ -269,8 +284,8 @@
   padding: 1px 7px;
   border-radius: var(--radius-pill);
   color: var(--sec-color);
-  border: 1px solid color-mix(in srgb, var(--sec-color) 36%, transparent);
-  background: color-mix(in srgb, var(--sec-color) 8%, transparent);
+  border: 1px solid var(--sec-border);
+  background: var(--sec-soft);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -419,11 +434,11 @@
   align-items: center;
   gap: 4px;
   padding: 5px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--surface-1) 86%, transparent);
   backdrop-filter: blur(10px) saturate(1.2);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-md);
 }
 .xir-toolbar-sep {
   width: 1px;
@@ -481,6 +496,7 @@
   flex-wrap: wrap;
 }
 .xir-rep-chip {
+  font-family: var(--font-mono);
   font-size: 10.5px;
   padding: 3px 10px;
   border-radius: var(--radius-pill);
@@ -517,7 +533,8 @@
   width: 12px;
   height: 12px;
   border-radius: 4px;
-  background: var(--sec-color);
+  background: linear-gradient(135deg, var(--sec-color), color-mix(in srgb, var(--sec-color) 45%, transparent));
+  border: 1px solid var(--sec-border);
 }
 .xir-legend-list {
   list-style: none;
@@ -616,8 +633,11 @@
 }
 .xir-plugin.is-focused {
   border-color: color-mix(in srgb, var(--plugin-color) 45%, transparent);
-  background: color-mix(in srgb, var(--plugin-color) 7%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--plugin-color) 22%, transparent);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--plugin-color) 13%, transparent), color-mix(in srgb, var(--plugin-color) 5%, transparent));
+  box-shadow: inset 3px 0 0 var(--plugin-color), 0 0 0 1px color-mix(in srgb, var(--plugin-color) 22%, transparent);
+}
+.xir-plugin:not(.is-focused):hover {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--plugin-color) 55%, transparent);
 }
 .xir-plugin.is-off {
   opacity: 0.62;

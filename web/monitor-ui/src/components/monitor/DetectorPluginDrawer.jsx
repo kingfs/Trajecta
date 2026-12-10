@@ -37,9 +37,9 @@ export function DetectorPluginDrawer({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="nav-modal-backdrop plugin-drawer-backdrop" />
-        <DialogPrimitive.Content className="plugin-drawer" aria-describedby={undefined}>
-          <header className="plugin-drawer-head">
+        <DialogPrimitive.Overlay className="nav-modal-backdrop plugin-drawer-backdrop bg-black/50 backdrop-blur-[2px]" />
+        <DialogPrimitive.Content className="plugin-drawer border-l border-border-subtle bg-card shadow-lg" aria-describedby={undefined}>
+          <header className="plugin-drawer-head sticky top-0 z-10 border-b border-border-subtle bg-card/95 px-5 py-4 backdrop-blur">
             <div className="plugin-drawer-head-name">
               <p className="eyebrow">{t("plugins.tabDetection")}</p>
               <DialogPrimitive.Title className="plugin-drawer-title">
@@ -60,23 +60,23 @@ export function DetectorPluginDrawer({
               </DialogPrimitive.Close>
             </div>
           </header>
-          <div className="plugin-drawer-body">
+          <div className="plugin-drawer-body space-y-6 px-5 py-4">
             {localizedDescription(item, language) ? (
-              <p className="plugin-drawer-desc">{localizedDescription(item, language)}</p>
+              <p className="plugin-drawer-desc text-sm leading-relaxed text-secondary">{localizedDescription(item, language)}</p>
             ) : null}
             {item.always_on ? (
               <p className="plugin-drawer-note detector-always-on-note">{t("plugins.detectionAlwaysOnHint")}</p>
             ) : null}
 
             <section className="plugin-drawer-section">
-              <h3>{t("plugins.detectionRuntime")}</h3>
-              <div className="detector-facts">
-                <div className="detector-fact-row">
-                  <span className="detector-fact-label">{t("plugins.detectionContract")}</span>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-faint">{t("plugins.detectionRuntime")}</h3>
+              <div className="detector-facts divide-y divide-border-subtle rounded-md border border-border-subtle font-mono text-xs">
+                <div className="detector-fact-row flex h-8 items-center justify-between px-3">
+                  <span className="detector-fact-label text-faint">{t("plugins.detectionContract")}</span>
                   <InlineTag tone="default">{t(`plugins.contract.${item.contract}`)}</InlineTag>
                 </div>
-                <div className="detector-fact-row">
-                  <span className="detector-fact-label">{t("plugins.detectionLanes")}</span>
+                <div className="detector-fact-row flex min-h-8 items-center justify-between px-3 py-1">
+                  <span className="detector-fact-label text-faint">{t("plugins.detectionLanes")}</span>
                   <span className="detector-plugin-tags">
                     {orderedDetectorLanes(item.lanes).map((lane) => (
                       <InlineTag key={lane} tone={lane === "hot" ? "gold" : "default"}>{t(`plugins.lane.${lane}`)}</InlineTag>
@@ -99,12 +99,12 @@ export function DetectorPluginDrawer({
             </section>
 
             <section className="plugin-drawer-section">
-              <h3>{t("plugins.detectionPoints")}</h3>
-              <p className="trace-subline plugin-drawer-section-hint">{t("plugins.detectionPointsHint")}</p>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-faint">{t("plugins.detectionPoints")}</h3>
+              <p className="trace-subline plugin-drawer-section-hint mb-2">{t("plugins.detectionPointsHint")}</p>
               {Array.isArray(item.points) && item.points.length ? (
-                <div className="detector-point-list">
+                <div className="detector-point-list flex flex-wrap gap-1.5">
                   {item.points.map((point) => (
-                    <code className="detector-point" key={point} title={point}>{point}</code>
+                    <code className="detector-point rounded-full border border-brand-border bg-brand-soft px-2 py-0.5 font-mono text-[11px] text-brand-strong" key={point} title={point}>{point}</code>
                   ))}
                 </div>
               ) : (
@@ -114,8 +114,8 @@ export function DetectorPluginDrawer({
 
             {item.id === SECRETMASK_ID ? (
               <section className="plugin-drawer-section">
-                <h3>{t("plugins.detectionSettings")}</h3>
-                <div className="detector-setting-row">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-faint">{t("plugins.detectionSettings")}</h3>
+                <div className="detector-setting-row flex items-center justify-between gap-3 rounded-md border border-border-subtle bg-surface-2 px-3 py-2.5">
                   <div className="detector-setting-text">
                     <strong>{t("plugins.detectionPiiToggle")}</strong>
                     <p className="trace-subline">{t("plugins.detectionPiiHint")}</p>
@@ -133,14 +133,14 @@ export function DetectorPluginDrawer({
             ) : null}
 
             <section className="plugin-drawer-section">
-              <h3>{t("plugins.detectionRules")}</h3>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-faint">{t("plugins.detectionRules")}</h3>
               {rules.length ? (
                 <>
-                  <p className="trace-subline plugin-drawer-section-hint">{t("plugins.detectionRulesCount", { count: rules.length })}</p>
-                  <div className="detector-rule-list">
+                  <p className="trace-subline plugin-drawer-section-hint font-mono tabular-nums">{t("plugins.detectionRulesCount", { count: rules.length })}</p>
+                  <div className="detector-rule-list mt-2 divide-y divide-border-subtle rounded-md border border-border-subtle font-mono text-xs">
                     {rules.map((rule) => (
-                      <div className="detector-rule-row" key={rule.name}>
-                        <code className="detector-rule-name" title={rule.name}>{rule.name}</code>
+                      <div className="detector-rule-row flex h-8 items-center justify-between gap-2 px-3 transition-colors hover:bg-surface-hover" key={rule.name}>
+                        <code className="detector-rule-name truncate" title={rule.name}>{rule.name}</code>
                         <span className="detector-rule-meta">
                           {rule.kind ? <InlineTag tone="default">{rule.kind}</InlineTag> : null}
                           {rule.vendor ? <span className="detector-rule-vendor">{rule.vendor}</span> : null}

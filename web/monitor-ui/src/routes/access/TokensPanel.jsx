@@ -54,10 +54,10 @@ export function TokensPanel() {
   return (
     <>
       <section className="hero-grid hero-grid-compact token-summary-grid">
-        <StatCard label={t("common.total")} value={summary.total} />
-        <StatCard label={t("common.active")} value={summary.active} accent="accent-green" />
-        <StatCard label={t("common.expired")} value={summary.expired} accent={summary.expired ? "accent-gold" : ""} />
-        <StatCard label={t("common.revoked")} value={summary.revoked} accent={summary.revoked ? "accent-red" : ""} />
+        <StatCard mono label={t("common.total")} value={summary.total} />
+        <StatCard mono label={t("common.active")} value={summary.active} accent="accent-green" />
+        <StatCard mono label={t("common.expired")} value={summary.expired} accent={summary.expired ? "accent-gold" : ""} />
+        <StatCard mono label={t("common.revoked")} value={summary.revoked} accent={summary.revoked ? "accent-red" : ""} />
       </section>
 
       <Card as="section">
@@ -66,8 +66,8 @@ export function TokensPanel() {
             <h2>{showAll ? t("tokens.allTokens") : t("tokens.activeTokens")}</h2>
           </div>
           <div className="panel-head-actions">
-            <span className="badge">{t("tokens.activeBadge", { count: summary.active })}</span>
-            <span className="badge">{t("tokens.totalBadge", { count: summary.total })}</span>
+            <span className="badge font-mono">{t("tokens.activeBadge", { count: summary.active })}</span>
+            <span className="badge font-mono">{t("tokens.totalBadge", { count: summary.total })}</span>
             <Button variant={showAll ? "primary" : "ghost"} type="button" onClick={() => setShowAll((value) => !value)}>
               {showAll ? t("tokens.showActive") : t("tokens.showAll")}
             </Button>
@@ -209,7 +209,7 @@ function TokenSecret({ token, prefix }) {
     <div className="token-result">
       <span>{t("tokens.shownOnce")}</span>
       <div className="token-secret">
-        <code ref={codeRef} className="token-secret-value">{token}</code>
+        <code ref={codeRef} className="token-secret-value font-mono">{token}</code>
         <Button variant="primary" className="token-copy-button" type="button" onClick={copy}>
           {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
           <span>{copied ? t("common.copied") : t("common.copy")}</span>
@@ -237,7 +237,7 @@ function TokenTable({ items, busyToken, onRevoke, onDelete }) {
         <span>{t("common.actions")}</span>
       </div>
       {items.map((item) => (
-        <article className="token-row" key={item.id}>
+        <article className="token-row font-mono shadow-none" key={item.id}>
           <strong>{item.name || "api-token"}</strong>
           <code>{item.prefix || "-"}</code>
           <InlineTag tone={statusTone(item.status)}>{item.status || "unknown"}</InlineTag>

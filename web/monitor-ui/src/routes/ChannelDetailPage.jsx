@@ -373,12 +373,12 @@ export function ProviderDetailPage() {
             </div>
           </div>
           <div className="hero-grid hero-grid-compact">
-            <StatCard label={t("common.requests")} value={formatCount(summary.request_count)} />
-            <StatCard label={t("common.errors")} value={formatCount(summary.failed_request)} accent={summary.failed_request ? "accent-red" : ""} />
-            <StatCard label={t("common.tokens")} value={formatCount(summary.total_tokens)} detail={usageCoverageDetail(summary.missing_usage_request, t)} />
-            <StatCard label={t("common.success")} value={`${Number(summary.success_rate || 0).toFixed(1)}%`} />
-            <StatCard label={t("overview.rpm")} value={formatCount(summary.current_rpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0) })} />
-            <StatCard label={t("overview.tpm")} value={formatCount(summary.current_tpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })} />
+            <StatCard mono label={t("common.requests")} value={formatCount(summary.request_count)} />
+            <StatCard mono label={t("common.errors")} value={formatCount(summary.failed_request)} accent={summary.failed_request ? "accent-red" : ""} />
+            <StatCard mono label={t("common.tokens")} value={formatCount(summary.total_tokens)} detail={usageCoverageDetail(summary.missing_usage_request, t)} />
+            <StatCard mono label={t("common.success")} value={`${Number(summary.success_rate || 0).toFixed(1)}%`} />
+            <StatCard mono label={t("overview.rpm")} value={formatCount(summary.current_rpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0) })} />
+            <StatCard mono label={t("overview.tpm")} value={formatCount(summary.current_tpm ?? 0)} detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })} />
           </div>
         </Card>
 
@@ -410,6 +410,7 @@ export function ProviderDetailPage() {
 
         {detail.data ? (
           <>
+            {trends?.length ? (
             <Card as="section">
               <div className="panel-head">
                 <div>
@@ -418,6 +419,7 @@ export function ProviderDetailPage() {
               </div>
               <SingleUsageCharts items={trends} />
             </Card>
+            ) : null}
 
             <Card as="section">
               <div className="panel-head">
@@ -669,10 +671,10 @@ function ProviderModelRow({
   }[state] || state;
   const stateTone = state === "removed" ? "danger" : state === "unverified" ? "gold" : item.enabled ? "green" : "default";
   return (
-    <div className="provider-model-card">
+    <div className="provider-model-card shadow-none">
       <div className="provider-model-card-head">
         <div>
-          <strong>{item.model}</strong>
+          <strong className="font-mono">{item.model}</strong>
           <span>{modelSourceLabel(item.source)}</span>
         </div>
         <div className="action-group">
@@ -867,10 +869,10 @@ function InterfaceChipRow({ chips, label = "" }) {
     return null;
   }
   return (
-    <div className="channel-interface-chips" role="list" aria-label={label || undefined}>
+    <div className="channel-interface-chips font-mono" role="list" aria-label={label || undefined}>
       {chips.map((chip) => (
         <span key={chip.key} role="listitem">
-          <InlineTag tone={chip.tone}>{t(chip.labelKey)}</InlineTag>
+          <InlineTag tone={chip.tone} className="rounded font-mono shadow-none">{t(chip.labelKey)}</InlineTag>
         </span>
       ))}
     </div>

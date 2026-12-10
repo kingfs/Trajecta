@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { StatCard } from "../components/common/Display";
+import { CollapsibleCard, StatCard } from "../components/common/Display";
 import { PageHeader } from "../components/common/PageHeader";
 import { WindowToggle } from "../components/common/Tabs";
 import { DeleteIcon, InlineTag, PlusIcon } from "../components/common/Badges";
@@ -79,33 +79,38 @@ export function ProvidersPage() {
     <div className="shell shell-list">
       <PageHeader
         title={t("providers.title")}
-        actions={<WindowToggle value={windowValue} onChange={setWindow} label={t("providers.analyticsWindow")} />}
+        actions={(
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="primary" className="icon-text-button" type="button" onClick={() => setFormOpen(true)}>
+              <PlusIcon />
+              <span>{t("providers.new")}</span>
+            </Button>
+            <WindowToggle value={windowValue} onChange={setWindow} label={t("providers.analyticsWindow")} />
+          </div>
+        )}
       />
 
       <section className="hero-grid" aria-label={t("providers.managed")}>
-        <StatCard label={t("providers.title")} value={formatCount(items.length)} />
-        <StatCard label={t("providers.enabled")} value={formatCount(totals.enabled)} />
-        <StatCard label={t("overview.requests")} value={formatCount(totals.requests)} />
-        <StatCard label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
+        <StatCard mono label={t("providers.title")} value={formatCount(items.length)} />
+        <StatCard mono label={t("providers.enabled")} value={formatCount(totals.enabled)} />
+        <StatCard mono label={t("overview.requests")} value={formatCount(totals.requests)} />
+        <StatCard mono label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
       </section>
 
-      <Card as="section">
-        <div className="panel-head">
-          <div>
-            <h2>{t("providers.managed")}</h2>
+      {chartItems.length ? (
+        <CollapsibleCard title={t("providers.managed")} defaultOpen={false}>
+          <div className="usage-chart-grid chart-grid-two">
+            <section className="usage-chart-panel">
+              <div className="breakdown-title">{t("providers.requestsByProvider")}</div>
+              <MultiLineChart items={chartItems} series={chartSeries} metric="request_count" />
+            </section>
+            <section className="usage-chart-panel">
+              <div className="breakdown-title">{t("providers.tokensByProvider")}</div>
+              <MultiLineChart items={chartItems} series={chartSeries} metric="total_tokens" />
+            </section>
           </div>
-        </div>
-        <div className="usage-chart-grid chart-grid-two">
-          <section className="usage-chart-panel">
-            <div className="breakdown-title">{t("providers.requestsByProvider")}</div>
-            <MultiLineChart items={chartItems} series={chartSeries} metric="request_count" />
-          </section>
-          <section className="usage-chart-panel">
-            <div className="breakdown-title">{t("providers.tokensByProvider")}</div>
-            <MultiLineChart items={chartItems} series={chartSeries} metric="total_tokens" />
-          </section>
-        </div>
-      </Card>
+        </CollapsibleCard>
+      ) : null}
 
       {providers.error ? <EmptyState title={t("providers.loadError")} detail={providers.error} tone="danger" /> : null}
       {providers.loading && !providers.data ? <EmptyState title={t("providers.loading")} detail={t("providers.loadingDetail")} /> : null}
@@ -114,12 +119,6 @@ export function ProvidersPage() {
           <div className="panel-head">
             <div>
               <h2>{t("providers.cards")}</h2>
-            </div>
-            <div className="panel-head-actions">
-              <Button variant="primary" className="icon-text-button" type="button" onClick={() => setFormOpen(true)}>
-                <PlusIcon />
-                <span>{t("providers.new")}</span>
-              </Button>
             </div>
           </div>
           <div className="provider-grid">
@@ -510,7 +509,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }) {
                       onClick={() => applyCatalogPreset(item)}
                     >
                       <strong>{localizedName(item, language)}</strong>
-                      <span>{protocolLabels(item.protocols, t).join(" · ") || "—"}</span>
+                      <span className="font-mono text-xs">{protocolLabels(item.protocols, t).join(" · ") || "—"}</span>
                       {item.plans?.length ? (
                         <span className="trace-subline">{item.plans.map((plan) => planDisplayName(plan, language)).join(" / ")}</span>
                       ) : null}
@@ -668,10 +667,10 @@ function ProviderCard({ item, windowValue, onRefresh }) {
 
   const saving = setEnabled.isPending || removeProvider.isPending;
   return (
-    <Link className="upstream-card" to={buildProviderLink(item.id, windowValue)}>
+    <Link className="upstream-card shadow-none" to={buildProviderLink(item.id, windowValue)}>
       <div className="upstream-card-head">
         <div>
-          <p className="eyebrow">{item.provider_preset || "custom"}</p>
+          <p className="eyebrow font-mono">{item.provider_preset || "custom"}</p>
           <h2>{item.name || item.id}</h2>
         </div>
         <div className="trace-tag-group">
@@ -707,7 +706,7 @@ function ProviderCard({ item, windowValue, onRefresh }) {
       <p className="trace-subline">{!item.enabled ? t("providers.routingDisabled") : !item.enabled_model_count ? t("providers.chooseModels") : t("providers.routingEnabled")}</p>
       <div className="upstream-card-footer">
         <span className="mono">{item.base_url}</span>
-        <span>{formatDateTime(item.last_probe_at || item.updated_at)}</span>
+        <span className="font-mono">{formatDateTime(item.last_probe_at || item.updated_at)}</span>
       </div>
       {probeOpen ? <ProviderProbeDialog provider={item} onClose={() => setProbeOpen(false)} onApplied={onRefresh} /> : null}
     </Link>
@@ -812,7 +811,7 @@ function Metric({ label, value, detail = "" }) {
   return (
     <span className="detail-meta-pill">
       <span className="detail-meta-label">{label}</span>
-      <strong>{value}</strong>
+      <strong className="font-mono">{value}</strong>
       {detail ? <small>{detail}</small> : null}
     </span>
   );

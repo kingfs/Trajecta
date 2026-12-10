@@ -45,7 +45,7 @@ export function ToolsPanel() {
 
   return (
     <>
-      <Card as="section" className="responses-function-executors-panel">
+      <Card as="section" className="responses-function-executors-panel shadow-none">
         <div className="panel-head">
           <div>
             <h2>{t("audit.serverTools")}</h2>

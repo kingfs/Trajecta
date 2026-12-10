@@ -20,7 +20,7 @@ function ChartFallback({ height, panels = 1 }) {
   return (
     <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${panels}, minmax(0, 1fr))` }}>
       {Array.from({ length: panels }, (_, index) => (
-        <div key={index} className="rounded-lg border border-border-subtle bg-card p-4">
+        <div key={index} className="rounded-xl border border-border-subtle bg-card/60 p-3 backdrop-blur">
           <Skeleton className="w-full" style={{ height: height - 32 }} />
         </div>
       ))}

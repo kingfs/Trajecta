@@ -64,7 +64,7 @@ export function XirStructurePanel() {
 
   return (
     <>
-      <div className="hero-grid hero-grid-compact xir-stats">
+      <div className="hero-grid hero-grid-compact xir-stats tabular-nums">
         <StatCard label={t("xir.statNodes")} value={stats.nodeCount} detail={t("xir.statNodesDetail")} />
         <StatCard label={t("xir.statPoints")} value={stats.pointCount} detail={t("xir.statPointsDetail")} />
         <StatCard

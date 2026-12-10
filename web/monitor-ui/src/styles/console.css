@@ -4,7 +4,7 @@
  * Loaded after pages.css in the same `legacy` cascade layer, so it settles the
  * frame, the overview's readout strip and the quick-navigation palette without
  * reaching for utilities or !important. The new visual language is deliberately
- * narrow: warm graphite surfaces, one signal-copper accent, hairlines instead
+ * narrow: Obsidian Carbon surfaces, one indigo accent, hairlines instead
  * of shadows, and flat data regions instead of cards inside cards. Everything
  * here is still a token consumer - the palette lives in tokens.css.
  */
@@ -45,10 +45,10 @@ body {
 
 .nav-brand-mark,
 .about-mark {
-  background: var(--accent-solid);
+  background: linear-gradient(150deg, var(--accent-hover), var(--accent-solid));
   color: var(--on-accent);
   border: 1px solid color-mix(in srgb, #ffffff 16%, transparent);
-  box-shadow: none;
+  box-shadow: var(--edge-highlight), var(--shadow-xs);
 }
 
 .nav-brand-mark {
@@ -731,18 +731,85 @@ body {
   background: var(--border-strong);
 }
 
+/* The dot is the agent role of the step, from the `--agent-*` tokens: the
+   human turn (an instruction / user message), the model's own turn, its
+   thinking, and its tool work are four different authorship colours, so a
+   long transcript can be scanned by who is speaking before anyone reads. */
+.conversation-step[data-kind="instruction"] .conversation-step-head::before {
+  background: var(--agent-user-solid);
+}
+
+.conversation-step[data-kind="message"] .conversation-step-head::before,
+.conversation-step[data-kind="text"] .conversation-step-head::before {
+  background: var(--agent-assistant-solid);
+}
+
 .conversation-step[data-kind="reasoning"] .conversation-step-head::before {
-  background: var(--accent-solid);
+  background: var(--agent-reasoning-solid);
 }
 
 .conversation-step[data-kind="tool_call"] .conversation-step-head::before,
-.conversation-step[data-kind="server_tool_call"] .conversation-step-head::before {
-  background: var(--warning-solid);
+.conversation-step[data-kind="server_tool_call"] .conversation-step-head::before,
+.conversation-step[data-kind="code"] .conversation-step-head::before {
+  background: var(--agent-tool-solid);
 }
 
 .conversation-step[data-kind="tool_result"] .conversation-step-head::before,
-.conversation-step[data-kind="server_tool_result"] .conversation-step-head::before {
-  background: var(--success-solid);
+.conversation-step[data-kind="server_tool_result"] .conversation-step-head::before,
+.conversation-step[data-kind="code_result"] .conversation-step-head::before {
+  background: var(--agent-tool);
+}
+
+/* -------------------------------------------------------- agent roles */
+
+/* A subtree that speaks for one agent role — a turn header, a trajectory
+   lane, a masked span — opts in with `data-agent="…"`, and everything inside
+   it reads the role through `--agent-accent*` rather than naming the role
+   again. Masked stand-ins are the one role that is styling, not authorship:
+   fuchsia marks "this was rewritten" wherever it appears. */
+[data-agent="user"] {
+  --agent-accent: var(--agent-user);
+  --agent-accent-solid: var(--agent-user-solid);
+  --agent-accent-soft: var(--agent-user-soft);
+  --agent-accent-border: var(--agent-user-border);
+  --agent-accent-strong: var(--agent-user-strong);
+}
+
+[data-agent="reasoning"] {
+  --agent-accent: var(--agent-reasoning);
+  --agent-accent-solid: var(--agent-reasoning-solid);
+  --agent-accent-soft: var(--agent-reasoning-soft);
+  --agent-accent-border: var(--agent-reasoning-border);
+  --agent-accent-strong: var(--agent-reasoning-strong);
+}
+
+[data-agent="tool"] {
+  --agent-accent: var(--agent-tool);
+  --agent-accent-solid: var(--agent-tool-solid);
+  --agent-accent-soft: var(--agent-tool-soft);
+  --agent-accent-border: var(--agent-tool-border);
+  --agent-accent-strong: var(--agent-tool-strong);
+}
+
+[data-agent="assistant"] {
+  --agent-accent: var(--agent-assistant);
+  --agent-accent-solid: var(--agent-assistant-solid);
+  --agent-accent-soft: var(--agent-assistant-soft);
+  --agent-accent-border: var(--agent-assistant-border);
+  --agent-accent-strong: var(--agent-assistant-strong);
+}
+
+[data-agent="mask"],
+.agent-mask {
+  --agent-accent: var(--agent-mask);
+  --agent-accent-solid: var(--agent-mask-solid);
+  --agent-accent-soft: var(--agent-mask-soft);
+  --agent-accent-border: var(--agent-mask-border);
+  --agent-accent-strong: var(--agent-mask-strong);
+  border-radius: var(--radius-xs);
+  background: var(--agent-mask-soft);
+  color: var(--agent-mask-strong);
+  padding: 0 0.25em;
 }
 
 .conversation-step[data-failed="true"] .conversation-step-head::before {
@@ -813,18 +880,22 @@ body {
 
 /* ------------------------------------------------------ phone geometry */
 
-/* The rail is the largest fixed cost on a 390px screen. At 64px it still holds
- * the three 18px footer glyphs (56px of inner width), and the content column
- * gains 8px; the 12px page gutter and 16px card padding add 16px more of usable
- * line length where it is scarcest. */
+/* The rail is the largest fixed cost on a 390px screen. At the collapsed
+ * width (`--sidebar-width-collapsed`, 60px) it still holds the three 16px
+ * footer glyphs inside its stepped-in padding, and the content column keeps
+ * everything the wider rail would have spent; the 12px page gutter and 16px
+ * card padding add 16px more of usable line length where it is scarcest.
+ * The width comes from the token, never a literal: this block used to say
+ * 64px while the rail said 72px, and the content column quietly gained or
+ * lost four pixels to the drift. */
 @media (max-width: 720px) {
   .app-shell,
   .app-shell-collapsed {
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-width-collapsed) minmax(0, 1fr);
   }
 
   .page-loading-mask {
-    left: 64px;
+    left: var(--sidebar-width-collapsed);
   }
 
   .app-sidebar {

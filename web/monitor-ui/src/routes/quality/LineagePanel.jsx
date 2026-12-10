@@ -72,8 +72,8 @@ export function LineagePanel() {
 
   return (
     <>
-      <Card as="section" className="responses-audit-panel">
-        <div className="panel-head">
+      <Card as="section" className="responses-audit-panel p-0">
+        <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle px-4">
           <div>
             <h2>{t("audit.responsesTraceTitle")}</h2>
           </div>
@@ -81,23 +81,23 @@ export function LineagePanel() {
             <InlineTag tone={traceState.data.request_audit?.status === "completed" ? "green" : "gold"}>{traceState.data.request_audit?.status || t("lineage.loaded")}</InlineTag>
           ) : null}
         </div>
-        <form className="filter-bar responses-audit-query" onSubmit={applyTraceQuery}>
+        <form className="filter-bar responses-audit-query mb-0 items-center border-b border-border-subtle px-4 py-2.5" onSubmit={applyTraceQuery}>
           <Input
-            className="min-w-[180px]"
+            className="h-8 min-w-[180px] font-mono text-xs"
             type="search"
             placeholder={t("audit.responseId")}
             value={traceForm.responseID}
             onChange={(event) => setTraceForm((current) => ({ ...current, responseID: event.target.value }))}
           />
           <Input
-            className="min-w-[180px]"
+            className="h-8 min-w-[180px] font-mono text-xs"
             type="search"
             placeholder={t("audit.requestAuditId")}
             value={traceForm.requestAuditID}
             onChange={(event) => setTraceForm((current) => ({ ...current, requestAuditID: event.target.value }))}
           />
-          <Button variant="primary" type="submit" disabled={!traceForm.responseID.trim() && !traceForm.requestAuditID.trim()}>{t("audit.loadTrace")}</Button>
-          <Button variant="ghost" type="button" onClick={resetTraceQuery}>{t("audit.clear")}</Button>
+          <Button className="h-8 font-mono text-xs" variant="primary" type="submit" disabled={!traceForm.responseID.trim() && !traceForm.requestAuditID.trim()}>{t("audit.loadTrace")}</Button>
+          <Button className="h-8 font-mono text-xs" variant="ghost" type="button" onClick={resetTraceQuery}>{t("audit.clear")}</Button>
         </form>
         {!responseID && !requestAuditID ? <EmptyState title={t("audit.noResponsesTrace")} detail={t("audit.noResponsesTraceDetail")} compact /> : null}
         {traceState.loading ? <EmptyState title={t("audit.loadingResponsesTrace")} detail={t("audit.loadingResponsesTraceDetail")} compact /> : null}
@@ -115,8 +115,8 @@ function ResponsesAuditTrace({ trace }) {
   const entryExchange = trace.entry_exchange || null;
   const exchanges = trace.model_exchanges?.length ? trace.model_exchanges : (trace.upstream_exchanges || []);
   return (
-    <div className="responses-audit-trace">
-      <div className="finding-card responses-audit-record">
+    <div className="responses-audit-trace space-y-4 p-4 font-mono text-xs">
+      <div className="finding-card responses-audit-record space-y-2 rounded-md border border-border-subtle p-3">
         <div className="finding-card-head">
           <div>
             <strong>{audit.method || t("lineage.requestFallback")} {audit.path || "/v1/responses"}</strong>
@@ -224,8 +224,8 @@ function ResponsesEntryExchangeSummary({ exchange }) {
 function ResponsesExchangeTable({ exchanges }) {
   const { t } = useI18n();
   return (
-    <div className="responses-exchange-table">
-      <div className="responses-exchange-head">
+    <div className="responses-exchange-table overflow-x-auto font-mono text-xs">
+      <div className="responses-exchange-head border-b border-border-subtle py-2 text-[11px] uppercase tracking-wide text-faint [&>span]:px-3">
         <span>{t("lineage.exchange")}</span>
         <span>{t("lineage.modelProvider")}</span>
         <span>{t("common.endpoint")}</span>
@@ -235,7 +235,7 @@ function ResponsesExchangeTable({ exchanges }) {
         <span>{t("lineage.started")}</span>
       </div>
       {exchanges.map((exchange) => (
-        <div className="responses-exchange-row" key={exchange.id || exchange.trace_id || `${exchange.exchange_role || "exchange"}-${exchange.sequence_index || 0}`}>
+        <div className="responses-exchange-row items-center border-b border-border-subtle py-2 transition-colors hover:bg-surface-hover [&>span]:px-3" key={exchange.id || exchange.trace_id || `${exchange.exchange_role || "exchange"}-${exchange.sequence_index || 0}`}>
           <span>
             <span className="responses-exchange-primary">{exchangeLabel(exchange.exchange_role || exchange.exchange_kind || "model", t)}</span>
             <span className="responses-exchange-subline">{exchangeLabel(exchange.exchange_kind || "model", t)} / {t("lineage.seq")} {formatSequence(exchange.sequence_index)}</span>

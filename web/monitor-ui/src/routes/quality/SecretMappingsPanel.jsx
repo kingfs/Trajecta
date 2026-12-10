@@ -149,8 +149,8 @@ export function SecretMappingsPanel() {
   }
 
   return (
-    <Card as="section">
-      <div className="panel-head">
+    <Card as="section" className="p-0">
+      <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle px-4">
         <div>
           <h2>{t("quality.mappings.title")}</h2>
           <span className="trace-subline">{t("quality.mappings.subtitle")}</span>
@@ -161,17 +161,17 @@ export function SecretMappingsPanel() {
               ? t("quality.mappings.matchCount", { count: total })
               : t("quality.mappings.count", { count: total })}
           </InlineTag>
-          <Button variant="ghost" type="button" onClick={() => refresh()}>
+          <Button className="h-8 font-mono text-xs" variant="ghost" type="button" onClick={() => refresh()}>
             {t("common.refresh")}
           </Button>
           <Pager page={page} totalPages={totalPages} onChange={setPage} />
         </div>
       </div>
 
-      <p className="system-note">{t("quality.mappings.hint")}</p>
+      <p className="system-note px-4 pt-3">{t("quality.mappings.hint")}</p>
 
       {store ? (
-        <div className="detail-meta-strip">
+        <div className="detail-meta-strip px-4 font-mono text-xs tabular-nums">
           <DetailMetaPill label={t("quality.mappings.storePath")} value={store.path || "-"} mono />
           <DetailMetaPill label={t("quality.mappings.fileSize")} value={formatBytes(store.file_size_bytes)} />
           <DetailMetaPill label={t("quality.mappings.entries")} value={formatCount(store.entry_count)} />
@@ -183,26 +183,26 @@ export function SecretMappingsPanel() {
         </div>
       ) : null}
 
-      <form className="filter-bar" onSubmit={applySearch}>
+      <form className="filter-bar mb-0 items-center border-b border-border-subtle px-4 py-2.5" onSubmit={applySearch}>
         <Input
-          className="min-w-[220px]"
+          className="h-8 min-w-[220px] font-mono text-xs"
           type="search"
           placeholder={t("quality.mappings.searchPlaceholder")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <Button variant="ghost" type="submit">
+        <Button className="h-8 font-mono text-xs" variant="ghost" type="submit">
           {t("quality.mappings.search")}
         </Button>
-        <Button variant="ghost" type="button" onClick={resetSearch}>
+        <Button className="h-8 font-mono text-xs" variant="ghost" type="button" onClick={resetSearch}>
           {t("common.reset")}
         </Button>
       </form>
 
       {items.length ? (
-        <div className="credential-mask-list">
+        <div className="credential-mask-list divide-y divide-border-subtle font-mono text-xs">
           {items.map((item) => (
-            <article className="finding-card secret-mapping-card" key={item.seq}>
+            <article className="finding-card secret-mapping-card space-y-2 px-4 py-3 transition-colors hover:bg-surface-hover" key={item.seq}>
               <div className="finding-card-head">
                 <div>
                   <strong className="mono">#{item.seq}</strong>
@@ -245,14 +245,14 @@ export function SecretMappingsPanel() {
               {item.decode_error ? (
                 <p className="credential-mask-missing">{t("quality.mappings.unreadableDetail")}</p>
               ) : (
-                <div className="credential-mask-pair">
-                  <div className="credential-mask-value">
+                <div className="credential-mask-pair gap-3">
+                  <div className="credential-mask-value min-w-0">
                     <span className="credential-mask-label">{t("quality.mappings.real")}</span>
-                    <code className="credential-mask-code">{item.real}</code>
+                    <code className="credential-mask-code block break-all">{item.real}</code>
                   </div>
-                  <div className="credential-mask-value">
+                  <div className="credential-mask-value min-w-0">
                     <span className="credential-mask-label">{t("quality.mappings.fake")}</span>
-                    <code className="credential-mask-code">{item.fake}</code>
+                    <code className="credential-mask-code block break-all text-success">{item.fake}</code>
                   </div>
                 </div>
               )}

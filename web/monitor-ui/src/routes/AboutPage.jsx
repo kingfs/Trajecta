@@ -47,7 +47,7 @@ export function AboutPage() {
         title={t("about.title")}
         actions={
           data?.repository ? (
-            <a className="about-header-link" href={data.repository} target="_blank" rel="noreferrer">
+            <a className="about-header-link font-mono" href={data.repository} target="_blank" rel="noreferrer">
               <GitHubMark size={16} />
               <span>{t("about.openRepository")}</span>
               <ExternalLink size={13} aria-hidden="true" />
@@ -61,9 +61,9 @@ export function AboutPage() {
 
       {data ? (
         <>
-          <Card as="section" className="about-hero-card">
+          <Card as="section" className="about-hero-card shadow-none">
             <div className="about-hero">
-              <span className="about-mark" aria-hidden="true">T</span>
+              <span className="about-mark font-mono" aria-hidden="true">T</span>
               <div className="about-hero-copy">
                 <h2>{data.name || "Trajecta"}</h2>
                 <p className="about-tagline">{t("about.tagline")}</p>
@@ -109,7 +109,7 @@ function AboutLink({ href, icon, label }) {
     return null;
   }
   return (
-    <a className="about-link" href={href} target="_blank" rel="noreferrer">
+    <a className="about-link font-mono" href={href} target="_blank" rel="noreferrer">
       {icon}
       <span>{label}</span>
       <ExternalLink size={12} aria-hidden="true" />

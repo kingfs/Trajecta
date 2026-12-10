@@ -386,6 +386,7 @@ export function XirStructureMap({
                 key={`${link.from.id}->${link.to.id}`}
                 data-from={link.from.id}
                 data-to={link.to.id}
+                data-section={section}
                 className={`xir-edge ${SECTION_CLASS[section]} ${dimmed ? "is-dimmed" : ""}`}
               >
                 <path className="xir-edge-base" d={d} pathLength={1} />
@@ -430,6 +431,8 @@ export function XirStructureMap({
                 "--enter-delay": `${Math.min(i * 16, 360)}ms`,
                 ...(ringColor ? { "--ring-color": ringColor } : {}),
               }}
+              data-section={facts.section}
+              data-depth={card.node.depth ?? ""}
               role="button"
               tabIndex={0}
               aria-pressed={selected}

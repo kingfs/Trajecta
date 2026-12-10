@@ -51,7 +51,7 @@ export function UpdateCheckDialog({ about, onClose }) {
 
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="about-update-modal" aria-describedby={undefined}>
+      <DialogContent className="about-update-modal shadow-none" aria-describedby={undefined}>
         <DialogHeader>
           <div>
             <p className="eyebrow">{about?.name || "Trajecta"}</p>

@@ -66,10 +66,10 @@ export function ServerPanel() {
         {!runtime.error && facts ? (
           <>
             <div className="hero-grid hero-grid-compact">
-              <StatCard label={t("system.goroutines")} value={formatCount(facts.goroutines)} />
-              <StatCard label={t("system.uptime")} value={formatUptime(facts.uptime_seconds)} detail={`${formatCount(Math.round(facts.uptime_seconds))}s`} />
-              <StatCard label={t("system.heapInUse")} value={formatBytes(facts.heap?.in_use_bytes)} detail={formatBytes(facts.heap?.total_sys_bytes)} />
-              <StatCard label={t("system.gcCycles")} value={formatCount(facts.gc?.cycles)} accent={Number(facts.gc?.pause_total_ms || 0) > 1000 ? "accent-gold" : ""} />
+              <StatCard mono label={t("system.goroutines")} value={formatCount(facts.goroutines)} />
+              <StatCard mono label={t("system.uptime")} value={formatUptime(facts.uptime_seconds)} detail={`${formatCount(Math.round(facts.uptime_seconds))}s`} />
+              <StatCard mono label={t("system.heapInUse")} value={formatBytes(facts.heap?.in_use_bytes)} detail={formatBytes(facts.heap?.total_sys_bytes)} />
+              <StatCard mono label={t("system.gcCycles")} value={formatCount(facts.gc?.cycles)} accent={Number(facts.gc?.pause_total_ms || 0) > 1000 ? "accent-gold" : ""} />
             </div>
 
             <div className="system-subhead">

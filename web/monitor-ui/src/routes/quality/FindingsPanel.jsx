@@ -70,8 +70,8 @@ export function FindingsPanel() {
 
   return (
     <>
-      <Card as="section">
-        <div className="panel-head">
+      <Card as="section" className="p-0">
+        <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle px-4">
           <div>
             <h2>{t("audit.crossTraceFindings")}</h2>
           </div>
@@ -80,23 +80,23 @@ export function FindingsPanel() {
             <Pager page={currentPage} totalPages={totalPages} onChange={setPage} />
           </div>
         </div>
-        <form className="filter-bar" onSubmit={(event) => event.preventDefault()}>
-          <Input className="min-w-[180px]" type="search" placeholder={t("audit.category")} value={category} onChange={(event) => setFilter("category", event.target.value)} />
-          <select className="filter-input" aria-label={t("common.severity")} value={severity} onChange={(event) => setFilter("severity", event.target.value)}>
+        <form className="filter-bar mb-0 items-center border-b border-border-subtle px-4 py-2.5" onSubmit={(event) => event.preventDefault()}>
+          <Input className="h-8 min-w-[180px] font-mono text-xs" type="search" placeholder={t("audit.category")} value={category} onChange={(event) => setFilter("category", event.target.value)} />
+          <select className="filter-input h-8 font-mono text-xs" aria-label={t("common.severity")} value={severity} onChange={(event) => setFilter("severity", event.target.value)}>
             <option value="">{t("audit.anySeverity")}</option>
             <option value="critical">{t("audit.severityCritical")}</option>
             <option value="high">{t("audit.severityHigh")}</option>
             <option value="medium">{t("audit.severityMedium")}</option>
             <option value="low">{t("audit.severityLow")}</option>
           </select>
-          <Button variant="ghost" type="button" onClick={resetFilters}>{t("common.reset")}</Button>
+          <Button className="h-8 font-mono text-xs" variant="ghost" type="button" onClick={resetFilters}>{t("common.reset")}</Button>
         </form>
         {findings.error ? <EmptyState title={t("audit.loadFindingsError")} detail={findings.error} tone="danger" /> : null}
         {findings.loading && !findings.data ? <EmptyState title={t("audit.loadingFindings")} detail={t("audit.loadingFindingsDetail")} /> : null}
         {items.length ? (
-          <div className="finding-list">
+          <div className="finding-list divide-y divide-border-subtle font-mono text-xs">
             {items.map((finding) => (
-              <article key={`${finding.trace_id}-${finding.id}`} className="finding-card">
+              <article key={`${finding.trace_id}-${finding.id}`} className="finding-card space-y-2 px-4 py-3 transition-colors hover:bg-surface-hover">
                 <div className="finding-card-head">
                   <div>
                     <strong>{finding.title || finding.category}</strong>
@@ -119,8 +119,8 @@ export function FindingsPanel() {
                   </Link>
                 </div>
                 <div className="action-group action-group-start">
-                  <Button asChild variant="ghost" to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}><Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}>{t("audit.openFinding")}</Link></Button>
-                  <Button asChild variant="ghost" to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=protocol`}><Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=protocol`}>{t("audit.protocol")}</Link></Button>
+                  <Button asChild variant="ghost" className="h-8 font-mono text-xs" to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}><Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}>{t("audit.openFinding")}</Link></Button>
+                  <Button asChild variant="ghost" className="h-8 font-mono text-xs" to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=protocol`}><Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=protocol`}>{t("audit.protocol")}</Link></Button>
                 </div>
               </article>
             ))}

@@ -62,10 +62,10 @@ function DatabaseStatistics({ db, t }) {
   return (
     <>
       <div className="hero-grid hero-grid-compact">
-        <StatCard label={t("system.databaseSize")} value={formatBytes(db.database?.size_bytes)} />
-        <StatCard label={t("system.cacheHit")} value={cacheHit ? formatPercent(cacheHit) : "—"} accent={cacheAccent} detail={`${formatCount(db.database?.blks_hit)} / ${formatCount((db.database?.blks_hit || 0) + (db.database?.blks_read || 0))}`} />
-        <StatCard label={t("system.tempBytes")} value={formatBytes(db.database?.temp_bytes)} accent={Number(db.database?.temp_bytes || 0) > 0 ? "accent-gold" : ""} detail={`${formatCount(db.database?.temp_files)} ${t("system.tempFiles")}`} />
-        <StatCard label={t("system.deadlocks")} value={formatCount(db.database?.deadlocks)} accent={Number(db.database?.deadlocks || 0) > 0 ? "accent-red" : ""} />
+        <StatCard mono label={t("system.databaseSize")} value={formatBytes(db.database?.size_bytes)} />
+        <StatCard mono label={t("system.cacheHit")} value={cacheHit ? formatPercent(cacheHit) : "—"} accent={cacheAccent} detail={`${formatCount(db.database?.blks_hit)} / ${formatCount((db.database?.blks_hit || 0) + (db.database?.blks_read || 0))}`} />
+        <StatCard mono label={t("system.tempBytes")} value={formatBytes(db.database?.temp_bytes)} accent={Number(db.database?.temp_bytes || 0) > 0 ? "accent-gold" : ""} detail={`${formatCount(db.database?.temp_files)} ${t("system.tempFiles")}`} />
+        <StatCard mono label={t("system.deadlocks")} value={formatCount(db.database?.deadlocks)} accent={Number(db.database?.deadlocks || 0) > 0 ? "accent-red" : ""} />
       </div>
 
       {(db.warnings || []).length > 0 ? (

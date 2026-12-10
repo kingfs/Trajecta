@@ -77,11 +77,11 @@ export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activ
   const estimated = hasEstimates(view);
 
   return (
-    <Card as="section" className="steps-panel">
-      <div className="panel-head">
+    <Card as="section" className="steps-panel border-border-subtle">
+      <div className="panel-head border-b border-border-subtle pb-2">
         <div>
-          <h2>{mode === "trajectory" ? t("traceDetail.tabTrajectory") : t("traceDetail.tabStats")}</h2>
-          <p className="panel-subtitle">
+          <h2 className="text-sm font-semibold tracking-tight">{mode === "trajectory" ? t("traceDetail.tabTrajectory") : t("traceDetail.tabStats")}</h2>
+          <p className="panel-subtitle font-mono text-[11px] text-muted-foreground">
             {t("steps.windowSummary", {
               first: window.first_step ?? 0,
               last: window.last_step ?? 0,

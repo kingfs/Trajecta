@@ -215,19 +215,19 @@ function ModelSquareCard({ item, windowValue }) {
   }
   const detailLink = buildModelLink(item.model, windowValue);
   return (
-    <article className={item.available ? "model-square-card" : "model-square-card model-square-card-unavailable"}>
+    <article className={item.available ? "model-square-card shadow-none" : "model-square-card model-square-card-unavailable shadow-none"}>
       <Link className="model-square-main" to={detailLink} aria-labelledby={titleID}>
         <header className="model-square-head">
           <div className="model-square-identity">
-            <span className="model-square-provider">{facts?.provider || channelProviderLabel(channels, t)}</span>
+            <span className="model-square-provider font-mono">{facts?.provider || channelProviderLabel(channels, t)}</span>
             <h2 id={titleID}>{title}</h2>
             <code title={item.model}>{item.model}</code>
           </div>
           <div className="trace-tag-group">
-            <InlineTag tone={item.available ? "green" : "default"}>
+            <InlineTag tone={item.available ? "green" : "default"} className="rounded font-mono shadow-none">
               {item.available ? t("models.squareAvailable") : t("models.squareUnavailable")}
             </InlineTag>
-            <InlineTag tone="accent">{t("models.squareChannelCount", { count: formatCount(channels.length) })}</InlineTag>
+            <InlineTag tone="accent" className="rounded font-mono shadow-none">{t("models.squareChannelCount", { count: formatCount(channels.length) })}</InlineTag>
           </div>
         </header>
 
@@ -248,14 +248,14 @@ function ModelSquareCard({ item, windowValue }) {
         </div>
 
         {protocols.length ? (
-          <div className="model-square-capabilities" aria-label={t("models.squareProtocols")}>
-            {protocols.map((protocol) => <InlineTag key={protocol} tone="accent">{protocol}</InlineTag>)}
+          <div className="model-square-capabilities font-mono" aria-label={t("models.squareProtocols")}>
+            {protocols.map((protocol) => <InlineTag key={protocol} tone="accent" className="rounded font-mono shadow-none">{protocol}</InlineTag>)}
           </div>
         ) : null}
 
         {capabilities.length ? (
-          <div className="model-square-capabilities" aria-label={t("models.squareCapabilities")}>
-            {capabilities.map((chip) => <InlineTag key={chip} tone="default">{chip}</InlineTag>)}
+          <div className="model-square-capabilities font-mono" aria-label={t("models.squareCapabilities")}>
+            {capabilities.map((chip) => <InlineTag key={chip} tone="default" className="rounded font-mono shadow-none">{chip}</InlineTag>)}
           </div>
         ) : null}
 
@@ -263,7 +263,7 @@ function ModelSquareCard({ item, windowValue }) {
           {channels.map((channel) => (
             <span
               key={channel.channel_id}
-              className={channel.available ? "model-square-channel model-square-channel-on" : "model-square-channel"}
+              className={channel.available ? "model-square-channel model-square-channel-on font-mono shadow-none" : "model-square-channel font-mono shadow-none"}
               title={channelTitle(channel, item.model, t)}
             >
               <span className="model-square-channel-dot" aria-hidden="true" />
@@ -302,7 +302,7 @@ function SquareMetric({ label, value }) {
   return (
     <span className="model-square-metric">
       <span>{label}</span>
-      <strong>{value}</strong>
+      <strong className="font-mono">{value}</strong>
     </span>
   );
 }

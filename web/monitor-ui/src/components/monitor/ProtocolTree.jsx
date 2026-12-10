@@ -34,7 +34,7 @@ function labelTone(label) {
     return "green";
   }
   if (label === "reasoning") {
-    return "accent";
+    return "violet";
   }
   return "default";
 }
@@ -69,7 +69,7 @@ export function ProtocolTree({ nodes = [], t }) {
         {unplaced.map(({ node, payload }) => (
           <article className="json-node json-node-detached" key={node.id || node.path}>
             <button type="button" className="json-node-main" onClick={() => setSelected({ node, path: node.path, name: node.path, value: payload.ok ? payload.value : payload.text, text: payload.ok ? "" : payload.text })}>
-              <span className="json-node-key mono">{node.path || node.id}</span>
+              <span className="json-node-key mono text-indigo-600 dark:text-indigo-300">{node.path || node.id}</span>
               <span className="json-node-value">{previewJSONValue(payload.ok ? payload.value : payload.text)}</span>
               <NodeLabel node={node} value={payload.ok ? payload.value : payload.text} t={t} />
             </button>
@@ -116,7 +116,7 @@ function JSONNode({ name, value, path, depth, nodesByPath, rowPreviews, onSelect
           title={text ? `${path} · ${shaped}` : path}
           onClick={() => onSelect({ node, path, name, value })}
         >
-          <span className="json-node-key mono">{name}</span>
+          <span className="json-node-key mono text-indigo-600 dark:text-indigo-300">{name}</span>
           <span className="json-node-value">{preview}</span>
           <NodeLabel node={node} value={value} t={t} />
         </button>
@@ -142,6 +142,14 @@ function JSONNode({ name, value, path, depth, nodesByPath, rowPreviews, onSelect
   );
 }
 
+function roleTone(role) {
+  const value = String(role || "").toLowerCase();
+  if (["user", "human", "system", "instruction"].includes(value)) return "sky";
+  if (["assistant", "model", "agent"].includes(value)) return "green";
+  if (value === "reasoning") return "violet";
+  return "accent";
+}
+
 function NodeLabel({ node, value, t }) {
   if (!node) {
     return null;
@@ -150,7 +158,7 @@ function NodeLabel({ node, value, t }) {
   const role = node.role ? ` · ${node.role}` : "";
   return (
     <span className="json-node-tags">
-      <InlineTag tone={labelTone(label)}>{label}{role}</InlineTag>
+      <InlineTag tone={node.role ? roleTone(node.role) : labelTone(label)}>{label}{role}</InlineTag>
     </span>
   );
 }
@@ -182,7 +190,7 @@ function ValueDialog({ selection, onClose, onSelect, nodesByPath, rowPreviews, t
           <div className="trace-tag-group">
             {node.normalized_type ? <InlineTag tone={labelTone(node.normalized_type)}>{node.normalized_type}</InlineTag> : null}
             {node.provider_type && node.provider_type !== node.normalized_type ? <InlineTag>{node.provider_type}</InlineTag> : null}
-            {node.role ? <InlineTag>{node.role}</InlineTag> : null}
+            {node.role ? <InlineTag tone={roleTone(node.role)}>{node.role}</InlineTag> : null}
           </div>
         ) : null}
         {text ? (

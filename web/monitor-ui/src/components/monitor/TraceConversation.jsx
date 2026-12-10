@@ -114,12 +114,30 @@ function kindTone(kind) {
     return "gold";
   }
   if (kind === "reasoning") {
-    return "accent";
+    return "violet";
   }
   if (kind === "error" || kind === "refusal") {
     return "danger";
   }
   return "";
+}
+
+function stepAccent(step, failed) {
+  if (failed || step.kind === "error" || step.kind === "refusal") return { dot: "bg-rose-500", border: "border-l-rose-400" };
+  if (step.kind === "reasoning") return { dot: "bg-violet-500", border: "border-l-violet-400" };
+  if (CALL_KINDS.has(step.kind) || RESULT_KINDS.has(step.kind) || (step.calls || []).length) return { dot: "bg-amber-500", border: "border-l-amber-400" };
+  const role = String(step.role || "").toLowerCase();
+  if (INPUT_ROLES.has(role) || step.kind === "instruction") return { dot: "bg-sky-500", border: "border-l-sky-400" };
+  if (["assistant", "model", "agent"].includes(role)) return { dot: "bg-emerald-500", border: "border-l-emerald-400" };
+  return { dot: "bg-indigo-500", border: "border-l-indigo-400" };
+}
+
+function roleTone(step) {
+  const role = String(step?.role || "").toLowerCase();
+  if (INPUT_ROLES.has(role) || step?.kind === "instruction") return "sky";
+  if (["assistant", "model", "agent"].includes(role)) return "green";
+  if (step?.kind === "reasoning") return "violet";
+  return "accent";
 }
 
 function stepTitle(step) {
@@ -180,7 +198,7 @@ function ConversationResult({ result, open, onToggle, renderMarkdown, highlight 
   const raw = result.raw && typeof result.raw === "object" ? result.raw : {};
   const exit = raw.exit_code;
   return (
-    <div className="conversation-result" data-failed={failed ? "true" : "false"}>
+    <div className={`conversation-result px-2.5 py-2 ${failed ? "border-t border-t-rose-500/30 bg-rose-500/[0.06]" : "border-t border-t-emerald-500/25 bg-emerald-500/[0.05]"}`} data-failed={failed ? "true" : "false"}>
       {/* The result is its own node, so it keeps its own anchor inside the card
           it was merged into. */}
       <span className="conversation-anchor" id={result.id} aria-hidden="true" />
@@ -221,9 +239,9 @@ function ConversationCall({ call, open, onToggle, renderMarkdown, highlight = ""
   const args = toolArgumentsOf(call);
   const raw = call.raw && typeof call.raw === "object" ? call.raw : {};
   return (
-    <div className="conversation-call" data-conversation-call="" data-kind={call.kind} data-failed={failed ? "true" : "false"}>
+    <div className="conversation-call overflow-hidden rounded-md border border-amber-500/35 bg-amber-500/[0.06] font-mono text-[12px]" data-conversation-call="" data-kind={call.kind} data-failed={failed ? "true" : "false"}>
       <span className="conversation-anchor" id={call.id} aria-hidden="true" />
-      <div className="conversation-call-head">
+      <div className="conversation-call-head flex items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-2.5 py-1.5">
         <InlineTag tone={kindTone(call.kind)}>{kindLabel(call.kind, t)}</InlineTag>
         {toolNameOf(call) ? <span className="conversation-name mono">{toolNameOf(call)}</span> : null}
         {failed ? <InlineTag tone="danger">{t("conversation.failed")}</InlineTag> : null}
@@ -273,10 +291,11 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
   const extraParts = isCall || isResult ? parts : parts.filter((part) => part.text !== bodyText);
   const format = renderMarkdown && PLAIN_KINDS.has(kind) ? "markdown" : "text";
   const anchorValue = step.id || step.path;
+  const accent = stepAccent(step, failed);
 
   return (
     <article
-      className="conversation-step"
+      className={`conversation-step border-l-2 ${accent.border}`}
       id={step.id}
       ref={registerRef}
       data-conversation-step=""
@@ -298,12 +317,18 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
           <span key={call.path} className="conversation-anchor" aria-hidden="true" data-part-path={call.path} />
         ))}
 
-      <header className="conversation-step-head">
+      <header className="conversation-step-head [&::before]:hidden">
+        <span aria-hidden="true" className={`inline-block size-2 shrink-0 rounded-full ${accent.dot}`} />
         <span className="conversation-index mono">#{ordinal}</span>
         <InlineTag tone={kindTone(kind)}>{kindLabel(kind, t)}</InlineTag>
-        {step.role ? <InlineTag tone="accent">{step.role}</InlineTag> : null}
+        {step.role ? <InlineTag tone={roleTone(step)}>{step.role}</InlineTag> : null}
         {isCall && title ? <span className="conversation-name mono">{title}</span> : null}
         {failed ? <InlineTag tone="danger">{t("conversation.failed")}</InlineTag> : null}
+        {kind === "reasoning" ? (
+          <button type="button" className="font-mono text-[11px] text-violet-600 hover:text-violet-500 dark:text-violet-300" aria-expanded={open} onClick={() => onToggleOpen(step.id)}>
+            {open ? t("common.hide") : t("common.show")}
+          </button>
+        ) : null}
         <span className="conversation-head-spacer" />
         {step.path ? (
           <button
@@ -334,8 +359,8 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
 
       <div className="conversation-step-body">
         {isCall ? (
-          <>
-            <div className="conversation-call-head">
+          <div className="overflow-hidden rounded-md border border-amber-500/35 bg-amber-500/[0.06] font-mono text-[12px]">
+            <div className="conversation-call-head flex items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-2.5 py-1.5">
               <span className="conversation-dim mono">{t("conversation.callID")}</span>
               <span className="mono">{String((step.raw && typeof step.raw === "object" ? step.raw.call_id || step.raw.id : "") || "-")}</span>
             </div>
@@ -353,8 +378,10 @@ function ConversationStep({ step, ordinal, focused, open, onToggleOpen, onSelect
             ) : (
               <p className="conversation-empty">{t("conversation.noArguments")}</p>
             )}
-          </>
-        ) : isResult ? null : bodyText ? (
+          </div>
+        ) : isResult ? null : kind === "reasoning" && !open ? (
+          <p className="border-l-2 border-l-violet-400 bg-violet-500/[0.06] px-2.5 py-2 font-mono text-[12px] text-muted-foreground">{previewText(bodyText)}</p>
+        ) : bodyText ? (
           <TextBlock
             text={bodyText}
             format={format}
@@ -444,7 +471,7 @@ function ConversationWorklog({ steps, open, onToggle, renderStep, t }) {
         <span className="conversation-worklog-title">{t("conversation.worklog")}</span>
         <span className="conversation-worklog-count mono">{t("conversation.worklogCount", { count: steps.length })}</span>
         <span className="trace-tag-group">
-          {reasoning ? <InlineTag tone="accent">{t("conversation.statReasoning", { count: reasoning })}</InlineTag> : null}
+          {reasoning ? <InlineTag tone="violet">{t("conversation.statReasoning", { count: reasoning })}</InlineTag> : null}
           {calls ? <InlineTag tone="gold">{t("conversation.statCalls", { count: calls })}</InlineTag> : null}
           {results ? <InlineTag tone="green">{t("conversation.statResults", { count: results })}</InlineTag> : null}
           {failed ? <InlineTag tone="danger">{t("conversation.statFailed", { count: failed })}</InlineTag> : null}
@@ -874,7 +901,7 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
     // scrolls past a long transcript.
     <div className={railVisible ? "conversation-layout conversation-layout-railed" : "conversation-layout"}>
       <Card as="section" className="conversation-panel">
-        <div className="conversation-toolbar">
+        <div className="conversation-toolbar border-b border-border-subtle font-mono text-[12px]">
           <Input
             ref={findInputRef}
             type="search"
@@ -957,11 +984,11 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
           </span>
         </div>
 
-        <div className="conversation-summary">
+        <div className="flex flex-wrap items-center gap-1 border-b border-border-subtle px-2 py-1.5 font-mono">
           <InlineTag>{t("conversation.statSteps", { count: stats.steps })}</InlineTag>
           {stats.toolCalls ? <InlineTag tone="gold">{t("conversation.statCalls", { count: stats.toolCalls })}</InlineTag> : null}
           {stats.toolResults ? <InlineTag tone="green">{t("conversation.statResults", { count: stats.toolResults })}</InlineTag> : null}
-          {stats.reasoning ? <InlineTag tone="accent">{t("conversation.statReasoning", { count: stats.reasoning })}</InlineTag> : null}
+          {stats.reasoning ? <InlineTag tone="violet">{t("conversation.statReasoning", { count: stats.reasoning })}</InlineTag> : null}
           {stats.failed ? <InlineTag tone="danger">{t("conversation.statFailed", { count: stats.failed })}</InlineTag> : null}
         </div>
 
@@ -1001,7 +1028,7 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
               <button
                 key={tick.key}
                 type="button"
-                className="conversation-rail-tick"
+                className="conversation-rail-tick bg-sky-500/60 hover:bg-sky-500"
                 style={{ top: `${tick.percent}%` }}
                 title={`#${tick.ordinal} · ${tick.preview}`}
                 aria-label={t("conversation.railTickLabel", { index: tick.ordinal, preview: tick.preview })}
@@ -1012,7 +1039,7 @@ export function TraceConversation({ observation, anchor = "", highlight = "", hi
               <button
                 key={`find-${tick.index}`}
                 type="button"
-                className={`conversation-rail-hit${tick.index === activeMatch ? " conversation-rail-hit-active" : ""}`}
+                className={`conversation-rail-hit${tick.index === activeMatch ? " conversation-rail-hit-active bg-indigo-500" : " bg-amber-500/70"}`}
                 style={{ top: `${tick.percent}%` }}
                 title={t("conversation.findTick", { index: tick.index + 1 })}
                 aria-label={t("conversation.findTick", { index: tick.index + 1 })}

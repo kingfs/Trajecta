@@ -1,5 +1,9 @@
 import React from "react";
+import { toast } from "sonner";
+import { Copy } from "lucide-react";
+import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
+import { copyText } from "../../lib/clipboard";
 import { useI18n } from "../../lib/i18n";
 
 const baseOrigin = () => {
@@ -54,15 +58,15 @@ export function ConnectPanel() {
             <h2>{t("connect.chooseAPI")}</h2>
           </div>
           <div className="panel-head-actions">
-            <span className="badge">{origin}</span>
+            <span className="badge font-mono">{origin}</span>
           </div>
         </div>
         <p className="system-note">{t("connect.copyHint")}</p>
         <div className="provider-entry-grid">
           {examples.map((item) => (
-            <article className="provider-entry-card" key={item.title}>
+            <article className="provider-entry-card shadow-none" key={item.title}>
               <div>
-                <p className="eyebrow">{item.endpoint}</p>
+                <p className="eyebrow font-mono">{item.endpoint}</p>
                 <h3>{item.title}</h3>
               </div>
               <p className="trace-subline">{item.detail}</p>
@@ -72,7 +76,22 @@ export function ConnectPanel() {
                   <strong className="mono">{item.baseURL}</strong>
                 </span>
               </div>
-              <pre className="code-block connect-code">{item.curl}</pre>
+              <pre className="code-block connect-code font-mono">{item.curl}</pre>
+              <div className="flex justify-end">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={async () => {
+                    if (await copyText(item.curl)) {
+                      toast.success(t("common.copied"));
+                    }
+                  }}
+                >
+                  <Copy size={13} aria-hidden="true" />
+                  {t("common.copy")}
+                </Button>
+              </div>
             </article>
           ))}
         </div>

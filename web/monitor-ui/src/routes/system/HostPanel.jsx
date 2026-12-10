@@ -99,7 +99,7 @@ export function HostPanel() {
           <h2>{t("system.hostSection")}</h2>
         </div>
         <div className="panel-head-actions">
-          {live?.host?.hostname ? <span className="badge">{live.host.hostname}</span> : null}
+          {live?.host?.hostname ? <span className="badge font-mono">{live.host.hostname}</span> : null}
         </div>
       </div>
 

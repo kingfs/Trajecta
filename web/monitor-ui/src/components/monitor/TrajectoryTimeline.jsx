@@ -55,6 +55,12 @@ function writeFlag(key, value) {
   }
 }
 
+const LANE_CLASSES = {
+  input: "bg-sky-500",
+  model: "bg-emerald-500",
+  tools: "bg-amber-500",
+};
+
 export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSelectionChange, hasBefore, onLoadOlder, loadingOlder }) {
   const { t } = useI18n();
   const [actualDuration, setActualDuration] = useState(() => readFlag(DURATION_KEY));
@@ -242,7 +248,7 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
         <div className="timeline-actions">
           <button
             type="button"
-            className={actualDuration ? "timeline-toggle timeline-toggle-on" : "timeline-toggle"}
+            className={actualDuration ? "timeline-toggle timeline-toggle-on border-indigo-500/50 text-indigo-600 dark:text-indigo-300" : "timeline-toggle"}
             aria-pressed={actualDuration}
             onClick={() => setActualDuration((value) => !value)}
           >
@@ -250,7 +256,7 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
           </button>
           <button
             type="button"
-            className={actualTime ? "timeline-toggle timeline-toggle-on" : "timeline-toggle"}
+            className={actualTime ? "timeline-toggle timeline-toggle-on border-indigo-500/50 text-indigo-600 dark:text-indigo-300" : "timeline-toggle"}
             aria-pressed={actualTime}
             onClick={() => setActualTime((value) => !value)}
           >
@@ -300,8 +306,9 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
                       className={[
                         "timeline-span",
                         `timeline-span-${span.lane}`,
+                        span.failed ? "bg-rose-500" : LANE_CLASSES[span.lane],
                         span.failed ? "timeline-span-failed" : "",
-                        span.traceID === activeTraceID ? "timeline-span-active" : "",
+                        span.traceID === activeTraceID ? "timeline-span-active ring-1 ring-indigo-500" : "",
                         searchMatches && !searchMatches.has(span.traceID) ? "timeline-span-dimmed" : "",
                         searchMatches && searchMatches.has(span.traceID) ? "timeline-span-match" : "",
                       ]
@@ -321,7 +328,7 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
           ))}
           {projected && projected.width > 0 ? (
             <span
-              className="timeline-selection"
+              className="timeline-selection bg-indigo-500/10 outline outline-1 outline-indigo-500/60"
               style={{ left: `${projected.left * 100}%`, width: `${projected.width * 100}%` }}
               aria-hidden="true"
             />
@@ -346,17 +353,17 @@ export function TrajectoryTimeline({ turns, activeTraceID, searchMatches, onSele
           ) : null}
         </div>
       </div>
-      <div className="timeline-legend">
+      <div className="timeline-legend border-t border-border-subtle font-mono text-[11px]">
         <span className="timeline-legend-item">
-          <span className="timeline-swatch timeline-swatch-input" />
+          <span className="timeline-swatch timeline-swatch-input bg-sky-500" />
           {t("steps.laneInput")}
         </span>
         <span className="timeline-legend-item">
-          <span className="timeline-swatch timeline-swatch-model" />
+          <span className="timeline-swatch timeline-swatch-model bg-emerald-500" />
           {t("steps.laneModel")}
         </span>
         <span className="timeline-legend-item">
-          <span className="timeline-swatch timeline-swatch-tools" />
+          <span className="timeline-swatch timeline-swatch-tools bg-amber-500" />
           {t("steps.laneTools")}
         </span>
         <span className="timeline-mode">{t(`steps.timelineMode.${mode}`)}</span>

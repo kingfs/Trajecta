@@ -36,7 +36,7 @@ export function SelectTrigger({ className, children, ...props }: React.Component
         // accent ring. Width is left to the call site - `.provider-form select`
         // used to stretch it to the grid cell, and a button does not inherit
         // that rule.
-        "inline-flex h-8 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus:border-[color:var(--accent-solid)] focus:shadow-[0_0_0_3px_var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex h-8 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-input px-3 font-sans text-sm leading-[1.4] text-foreground shadow-[inset_0_1px_2px_color-mix(in_srgb,var(--bg-canvas)_45%,transparent)] outline-none transition-[border-color,box-shadow] hover:border-border-strong focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_26%,transparent)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger",
         className,
       )}
       {...props}
@@ -55,7 +55,7 @@ export function SelectContent({ className, children, position = "popper", ...pro
       <SelectPrimitive.Content
         position={position}
         className={cn(
-          "z-300 max-h-80 min-w-[8rem] overflow-hidden rounded-lg border border-border bg-card p-1 shadow-[var(--shadow-lg)]",
+          "z-300 max-h-80 min-w-[8rem] overflow-hidden rounded-lg border border-border-subtle bg-popover text-popover-foreground p-1 shadow-[var(--shadow-lg)]",
           className,
         )}
         {...props}
@@ -78,7 +78,7 @@ export function SelectItem({ className, children, ...props }: React.ComponentPro
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
       <span className="absolute right-2 flex size-4 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <Check className="size-3.5" />
+          <Check className="size-3.5 text-accent" />
         </SelectPrimitive.ItemIndicator>
       </span>
     </SelectPrimitive.Item>

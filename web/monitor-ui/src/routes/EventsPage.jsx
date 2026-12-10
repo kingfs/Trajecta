@@ -102,7 +102,7 @@ export function EventsPage() {
         title={t("events.title")}
         actions={
           <>
-            <Button variant="ghost" type="button" onClick={() => markAllRead.mutate()} disabled={busyID === "read-all"}>
+            <Button className="h-8 font-mono text-xs" variant="ghost" type="button" onClick={() => markAllRead.mutate()} disabled={busyID === "read-all"}>
               {t("events.markAllRead")}
             </Button>
             <WindowToggle value={currentFilter(searchParams, "window", DEFAULT_EVENT_WINDOW)} onChange={(next) => setFilter("window", next)} label={t("events.window")} />
@@ -120,32 +120,32 @@ export function EventsPage() {
         <StatCard label={t("events.warning")} value={summary?.warning ?? 0} detail={t("events.warningDetail")} accent={(summary?.warning ?? 0) ? "accent-gold" : ""} />
       </section>
 
-      <Card as="section">
-        <div className="panel-head">
+      <Card as="section" className="p-0">
+        <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle px-4">
           <div>
             <h2>{t("events.runtimeExceptions")}</h2>
           </div>
-          <span className="badge">{t("events.matching", { count: data?.total ?? 0 })}</span>
+          <span className="badge font-mono tabular-nums">{t("events.matching", { count: data?.total ?? 0 })}</span>
         </div>
-        <div className="filter-bar event-filter-bar">
-          <select className="filter-input" value={currentFilter(searchParams, "status", DEFAULT_EVENT_STATUS)} onChange={(event) => setFilter("status", event.target.value)} aria-label={t("events.status")}>
+        <div className="filter-bar event-filter-bar mb-0 items-center px-4 py-2.5">
+          <select className="filter-input h-8 font-mono text-xs" value={currentFilter(searchParams, "status", DEFAULT_EVENT_STATUS)} onChange={(event) => setFilter("status", event.target.value)} aria-label={t("events.status")}>
             {STATUS_OPTIONS.map((option) => <option key={option} value={option}>{formatEventOption(option, t, language)}</option>)}
           </select>
-          <select className="filter-input" value={currentFilter(searchParams, "severity", "all")} onChange={(event) => setFilter("severity", event.target.value)} aria-label={t("events.severity")}>
+          <select className="filter-input h-8 font-mono text-xs" value={currentFilter(searchParams, "severity", "all")} onChange={(event) => setFilter("severity", event.target.value)} aria-label={t("events.severity")}>
             {SEVERITY_OPTIONS.map((option) => <option key={option} value={option}>{formatEventOption(option, t, language)}</option>)}
           </select>
-          <select className="filter-input" value={currentFilter(searchParams, "source", "all")} onChange={(event) => setFilter("source", event.target.value)} aria-label={t("events.source")}>
+          <select className="filter-input h-8 font-mono text-xs" value={currentFilter(searchParams, "source", "all")} onChange={(event) => setFilter("source", event.target.value)} aria-label={t("events.source")}>
             {SOURCE_OPTIONS.map((option) => <option key={option} value={option}>{formatEventOption(option, t, language)}</option>)}
           </select>
-          <Input className="min-w-[260px]" type="search" value={searchParams.get("q") || ""} onChange={(event) => setFilter("q", event.target.value)} placeholder={t("events.search")} />
+          <Input className="h-8 min-w-[260px] font-mono text-xs" type="search" value={searchParams.get("q") || ""} onChange={(event) => setFilter("q", event.target.value)} placeholder={t("events.search")} />
         </div>
       </Card>
 
-      <div className="event-workspace">
-        <Card as="section" className="event-list-panel">
-          <div className="event-list">
+      <div className="event-workspace grid items-start gap-4 lg:grid-cols-[minmax(360px,0.92fr)_minmax(0,1.08fr)]">
+        <Card as="section" className="event-list-panel min-w-0 p-1.5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-11rem)] lg:overflow-y-auto">
+          <div className="event-list gap-0">
             {items.length ? items.map((item) => (
-              <button key={item.id} className={selected?.id === item.id ? "event-row event-row-active" : "event-row"} type="button" onClick={() => setSelectedID(item.id)}>
+              <button key={item.id} className={selected?.id === item.id ? "event-row event-row-active min-h-0 rounded-none border-x-0 border-t-0 bg-brand-soft px-3 py-2.5 shadow-[inset_3px_0_0_var(--accent)]" : "event-row min-h-0 rounded-none border-x-0 border-t-0 border-border-subtle bg-transparent px-3 py-2.5 hover:bg-surface-hover"} type="button" onClick={() => setSelectedID(item.id)} aria-pressed={selected?.id === item.id}>
                 <span className={`event-severity event-severity-${item.severity || "info"}`} />
                 <span className="event-row-main">
                   <strong>{item.title || item.fingerprint}</strong>
@@ -154,14 +154,14 @@ export function EventsPage() {
                 <span className="event-row-meta">
                   <InlineTag tone={severityTone(item.severity)}>{item.severity}</InlineTag>
                   <InlineTag>{item.status}</InlineTag>
-                  <small>{formatDateTime(item.last_seen_at)}</small>
+                  <small className="font-mono text-[10px] tabular-nums">{formatDateTime(item.last_seen_at)}</small>
                 </span>
               </button>
             )) : <EmptyState title={t("events.noMatch")} detail={t("events.noMatchDetail")} compact />}
           </div>
         </Card>
 
-        <Card as="section" className="event-detail-panel">
+        <Card as="section" className="event-detail-panel min-w-0 p-0">
           {selected ? (
             <EventDetail event={selected} busyID={busyID} onAction={mutateEventAction} />
           ) : (
@@ -186,8 +186,8 @@ function EventDetail({ event, busyID, onAction }) {
   const traceID = event.matched_trace_id || event.trace_id;
   const traceLink = traceID ? buildTraceLink(traceID, "events", event.session_id || "", traceTab, "observation") : "";
   return (
-    <div className="event-detail">
-      <div className="panel-head event-detail-head">
+    <div className="event-detail p-5">
+      <div className="panel-head event-detail-head border-b border-border-subtle pb-4">
         <div>
           <h2>{event.title || event.fingerprint}</h2>
         </div>
@@ -196,8 +196,8 @@ function EventDetail({ event, busyID, onAction }) {
           <InlineTag>{event.status}</InlineTag>
         </div>
       </div>
-      <p className="event-message">{event.message || event.fingerprint}</p>
-      <div className="detail-meta-strip event-meta-strip">
+      <p className="event-message text-sm leading-relaxed">{event.message || event.fingerprint}</p>
+      <div className="detail-meta-strip event-meta-strip font-mono text-xs tabular-nums">
         <Meta label="occurrences" value={event.occurrence_count ?? 1} />
         <Meta label="first seen" value={formatDateTime(event.first_seen_at)} />
         <Meta label="last seen" value={formatDateTime(event.last_seen_at)} />
@@ -205,17 +205,17 @@ function EventDetail({ event, busyID, onAction }) {
         <Meta label="fingerprint" value={event.fingerprint} mono />
       </div>
       <div className="trace-tag-group event-links">
-        {traceLink ? <Button asChild variant="ghost" to={traceLink}><Link to={traceLink}>{t("events.trace")}</Link></Button> : null}
-        {event.session_id ? <Button asChild variant="ghost" to={`/sessions/${encodeURIComponent(event.session_id)}`}><Link to={`/sessions/${encodeURIComponent(event.session_id)}`}>{t("events.session")}</Link></Button> : null}
-        {event.upstream_id ? <Button asChild variant="ghost" to={`/upstreams/${encodeURIComponent(event.upstream_id)}`}><Link to={`/upstreams/${encodeURIComponent(event.upstream_id)}`}>{t("events.upstream")}</Link></Button> : null}
+        {traceLink ? <Button asChild variant="ghost" className="h-8 font-mono text-xs" to={traceLink}><Link to={traceLink}>{t("events.trace")}</Link></Button> : null}
+        {event.session_id ? <Button asChild variant="ghost" className="h-8 font-mono text-xs" to={`/sessions/${encodeURIComponent(event.session_id)}`}><Link to={`/sessions/${encodeURIComponent(event.session_id)}`}>{t("events.session")}</Link></Button> : null}
+        {event.upstream_id ? <Button asChild variant="ghost" className="h-8 font-mono text-xs" to={`/upstreams/${encodeURIComponent(event.upstream_id)}`}><Link to={`/upstreams/${encodeURIComponent(event.upstream_id)}`}>{t("events.upstream")}</Link></Button> : null}
       </div>
-      <div className="event-actions">
-        <Button variant="ghost" type="button" onClick={() => onAction(event, "read")} disabled={busyID === `${event.id}:read` || event.status === "read"}>{t("events.markRead")}</Button>
-        <Button variant="ghost" type="button" onClick={() => onAction(event, "resolve")} disabled={busyID === `${event.id}:resolve` || event.status === "resolved"}>{t("events.resolve")}</Button>
-        <Button variant="ghost" type="button" onClick={() => onAction(event, "ignore")} disabled={busyID === `${event.id}:ignore` || event.status === "ignored"}>{isCredentialMaskedEvent(event) ? t("events.ignoreCurrent") : t("events.ignore")}</Button>
+      <div className="event-actions border-t border-border-subtle pt-4">
+        <Button variant="ghost" className="h-8 font-mono text-xs" type="button" onClick={() => onAction(event, "read")} disabled={busyID === `${event.id}:read` || event.status === "read"}>{t("events.markRead")}</Button>
+        <Button variant="ghost" className="h-8 font-mono text-xs" type="button" onClick={() => onAction(event, "resolve")} disabled={busyID === `${event.id}:resolve` || event.status === "resolved"}>{t("events.resolve")}</Button>
+        <Button variant="ghost" className="h-8 font-mono text-xs" type="button" onClick={() => onAction(event, "ignore")} disabled={busyID === `${event.id}:ignore` || event.status === "ignored"}>{isCredentialMaskedEvent(event) ? t("events.ignoreCurrent") : t("events.ignore")}</Button>
       </div>
       {isCredentialMaskedEvent(event) ? <CredentialMaskEventSection event={event} t={t} InlineTag={InlineTag} /> : null}
-      <pre className="code-block event-details-json">{formatJSON(event.details_json)}</pre>
+      <pre className="code-block event-details-json max-h-[340px] overflow-auto rounded-md border border-border-subtle bg-surface-inset p-3 font-mono text-xs leading-relaxed">{formatJSON(event.details_json)}</pre>
     </div>
   );
 }

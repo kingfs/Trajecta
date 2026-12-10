@@ -1,5 +1,7 @@
 import React from "react";
 import {
+  Area,
+  AreaChart,
   CartesianGrid,
   Cell,
   Legend,
@@ -33,23 +35,40 @@ export function MultiLineChart({
   valueFormatter = formatCount,
   labelFormatter = formatTimelineBucketLabel,
   yTickFormatter = valueFormatter,
+  // "area" (Overview's 2x2 bento) fills each series from a gradient of its
+  // own hue; the default stays LineChart because the system-page smoke suite
+  // asserts `.recharts-line` there. Callers opt in, nobody else changes.
+  variant = "line",
 }) {
   const { t } = useI18n();
   const data = buildChartData(items, series, metric, labelFormatter);
   if (!data.length || !series.length) {
-    return <div className="chart-empty">{t("common.noTrend")}</div>;
+    return <div className="chart-empty flex h-36 items-center justify-center rounded-xl border border-dashed border-border-subtle text-sm text-muted-foreground">{t("common.noTrend")}</div>;
   }
+  const isArea = variant === "area";
+  const ChartTag = isArea ? AreaChart : LineChart;
+  const SeriesTag = isArea ? Area : Line;
   return (
-    <div className="line-chart-card" style={{ height }}>
+    <div className="line-chart-card rounded-xl border-border-subtle bg-card/60 backdrop-blur" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 10, right: 18, bottom: 0, left: 0 }}>
+        <ChartTag data={data} margin={{ top: 10, right: 18, bottom: 0, left: 0 }}>
+          {isArea ? (
+            <defs>
+              {series.map((item, index) => (
+                <linearGradient key={item.key} id={`chart-fill-${item.key}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={COLORS[index % COLORS.length]} stopOpacity={0.32} />
+                  <stop offset="100%" stopColor={COLORS[index % COLORS.length]} stopOpacity={0.02} />
+                </linearGradient>
+              ))}
+            </defs>
+          ) : null}
           <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="label" tick={{ fill: "var(--text-tertiary)", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
           <YAxis tick={{ fill: "var(--text-tertiary)", fontSize: 11 }} tickLine={false} axisLine={false} tickFormatter={yTickFormatter} width={48} />
           <Tooltip content={<ChartTooltip format={valueFormatter} />} />
           <Legend wrapperStyle={{ color: "var(--text-secondary)", fontSize: 12, paddingTop: 8 }} />
           {series.map((item, index) => (
-            <Line
+            <SeriesTag
               key={item.key}
               type="monotone"
               dataKey={item.key}
@@ -59,9 +78,10 @@ export function MultiLineChart({
               dot={false}
               activeDot={{ r: 4 }}
               connectNulls
+              {...(isArea ? { fill: `url(#chart-fill-${item.key})`, fillOpacity: 1 } : {})}
             />
           ))}
-        </LineChart>
+        </ChartTag>
       </ResponsiveContainer>
     </div>
   );
@@ -112,7 +132,7 @@ export function UsageDonut({
   formatValue = formatCount,
 }) {
   if (!slices.length) {
-    return <div className="chart-empty">{centerDetail}</div>;
+    return <div className="chart-empty flex h-36 items-center justify-center rounded-xl border border-dashed border-border-subtle text-sm text-muted-foreground">{centerDetail}</div>;
   }
   return (
     <div className="usage-donut" style={{ height }}>
@@ -140,7 +160,7 @@ function DonutTooltip({ active, payload, formatValue, detail }) {
   }
   const slice = payload[0];
   return (
-    <div className="chart-tooltip">
+    <div className="chart-tooltip rounded-xl border-border-subtle bg-card/80 shadow-xl backdrop-blur-md">
       <strong>{slice.name}</strong>
       <span>{formatValue(Number(slice.value) || 0)}</span>
       {detail ? <span>{detail}</span> : null}
@@ -170,7 +190,7 @@ function ChartTooltip({ active, payload, label, format = formatCount }) {
     return null;
   }
   return (
-    <div className="chart-tooltip">
+    <div className="chart-tooltip rounded-xl border-border-subtle bg-card/80 shadow-xl backdrop-blur-md tabular-nums">
       <strong>{label}</strong>
       {payload.map((item) => (
         <span key={item.dataKey}>

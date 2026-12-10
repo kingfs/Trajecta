@@ -99,18 +99,20 @@ export function AnalysisQueuePanel() {
 
       <div className="hero-grid hero-grid-compact">
         <StatCard
+          mono
           label={t("system.queueFreshQueued")}
           value={formatRawNumber(depth.fresh_queued || 0)}
           detail={t("system.queueRunningDetail", { count: formatRawNumber(depth.fresh_running || 0) })}
         />
         <StatCard
+          mono
           label={t("system.queueBackfillQueued")}
           value={formatRawNumber(depth.backfill_queued || 0)}
           detail={t("system.queueRunningDetail", { count: formatRawNumber(depth.backfill_running || 0) })}
         />
-        <StatCard label={t("system.queueRunning")} value={formatRawNumber(depth.running || 0)} />
-        <StatCard label={t("system.queueFailed")} value={formatRawNumber(depth.failed || 0)} accent={(depth.failed || 0) > 0 ? "accent-red" : ""} />
-        <StatCard label={t("system.queueAttributed")} value={formatRawNumber(depth.attributed || 0)} />
+        <StatCard mono label={t("system.queueRunning")} value={formatRawNumber(depth.running || 0)} />
+        <StatCard mono label={t("system.queueFailed")} value={formatRawNumber(depth.failed || 0)} accent={(depth.failed || 0) > 0 ? "accent-red" : ""} />
+        <StatCard mono label={t("system.queueAttributed")} value={formatRawNumber(depth.attributed || 0)} />
       </div>
 
       <form

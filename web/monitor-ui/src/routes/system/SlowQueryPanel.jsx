@@ -30,7 +30,7 @@ export function SlowQueryPanel() {
             <h2>{t("system.slowQueries")}</h2>
           </div>
           <div className="panel-head-actions">
-            {slow ? <span className="badge">{slow.enabled ? formatMs(slow.threshold_ms) : t("system.off")}</span> : null}
+            {slow ? <span className="badge font-mono">{slow.enabled ? formatMs(slow.threshold_ms) : t("system.off")}</span> : null}
           </div>
         </div>
 

@@ -144,14 +144,14 @@ export function SecretSuppressionsPanel() {
 
   return (
     <>
-      <Card as="section">
-        <div className="panel-head">
+      <Card as="section" className="p-0">
+        <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle px-4">
           <div>
             <h2>{t("quality.suppressions.addTitle")}</h2>
             <span className="trace-subline">{t("quality.suppressions.addHint")}</span>
           </div>
         </div>
-        <form className="suppression-form-grid" onSubmit={submit}>
+        <form className="suppression-form-grid items-end px-4 py-3" onSubmit={submit}>
           <label className="suppression-field">
             <span className="credential-mask-label">{t("quality.suppressions.rule")}</span>
             <Input
@@ -169,7 +169,7 @@ export function SecretSuppressionsPanel() {
           <label className="suppression-field">
             <span className="credential-mask-label">{t("quality.suppressions.value")}</span>
             <Input
-              className="mono"
+              className="mono h-8 font-mono text-xs"
               placeholder={t("quality.suppressions.valuePlaceholder")}
               value={real}
               onChange={(event) => setReal(event.target.value)}
@@ -183,14 +183,14 @@ export function SecretSuppressionsPanel() {
               onChange={(event) => setReason(event.target.value)}
             />
           </label>
-          <Button variant="primary" type="submit" disabled={add.isPending || !real}>
+          <Button className="h-8 font-mono text-xs" variant="primary" type="submit" disabled={add.isPending || !real}>
             {add.isPending ? t("quality.suppressions.adding") : t("quality.suppressions.add")}
           </Button>
         </form>
       </Card>
 
-      <Card as="section">
-        <div className="panel-head">
+      <Card as="section" className="p-0">
+        <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle px-4">
           <div>
             <h2>{t("quality.suppressions.title")}</h2>
             <span className="trace-subline">{t("quality.suppressions.subtitle")}</span>
@@ -201,34 +201,34 @@ export function SecretSuppressionsPanel() {
                 ? t("quality.suppressions.matchCount", { count: total })
                 : t("quality.suppressions.count", { count: total })}
             </InlineTag>
-            <Button variant="ghost" type="button" onClick={() => refresh()}>
+            <Button className="h-8 font-mono text-xs" variant="ghost" type="button" onClick={() => refresh()}>
               {t("common.refresh")}
             </Button>
             <Pager page={page} totalPages={totalPages} onChange={setPage} />
           </div>
         </div>
-        <p className="system-note">{t("quality.suppressions.hint")}</p>
+        <p className="system-note px-4 pt-3">{t("quality.suppressions.hint")}</p>
 
-        <form className="filter-bar" onSubmit={applySearch}>
+        <form className="filter-bar mb-0 items-center border-b border-border-subtle px-4 py-2.5" onSubmit={applySearch}>
           <Input
-            className="min-w-[220px]"
+            className="h-8 min-w-[220px] font-mono text-xs"
             type="search"
             placeholder={t("quality.suppressions.searchPlaceholder")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-          <Button variant="ghost" type="submit">
+          <Button className="h-8 font-mono text-xs" variant="ghost" type="submit">
             {t("quality.suppressions.search")}
           </Button>
-          <Button variant="ghost" type="button" onClick={resetSearch}>
+          <Button className="h-8 font-mono text-xs" variant="ghost" type="button" onClick={resetSearch}>
             {t("common.reset")}
           </Button>
         </form>
 
         {items.length ? (
-          <div className="credential-mask-list">
+          <div className="credential-mask-list divide-y divide-border-subtle font-mono text-xs">
             {items.map((item) => (
-              <article className="finding-card" key={item.id}>
+              <article className="finding-card space-y-2 px-4 py-3 transition-colors hover:bg-surface-hover" key={item.id}>
                 <div className="finding-card-head">
                   <div>
                     <strong className="mono">{item.rule || t("quality.suppressions.allRules")}</strong>
@@ -254,9 +254,9 @@ export function SecretSuppressionsPanel() {
                 {item.decode_error ? (
                   <p className="credential-mask-missing">{t("quality.suppressions.decodeError")}</p>
                 ) : (
-                  <div className="credential-mask-value">
+                  <div className="credential-mask-value min-w-0">
                     <span className="credential-mask-label">{t("quality.suppressions.valueLabel")}</span>
-                    <code className="credential-mask-code">{item.real}</code>
+                    <code className="credential-mask-code block break-all">{item.real}</code>
                   </div>
                 )}
               </article>

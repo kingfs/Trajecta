@@ -26,9 +26,20 @@ import {
 } from "lucide-react";
 import { formatDuration, formatRawDuration, formatRawNumber, formatTokenCount } from "../../lib/monitor";
 
+const INLINE_TAG_TONES = {
+  default: "border-border-subtle bg-muted/50 text-muted-foreground",
+  accent: "border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
+  blue: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  sky: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  green: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  gold: "border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  danger: "border-rose-500/45 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  violet: "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+};
+
 export function InlineTag({ children, tone = "default", title, className = "" }) {
   return (
-    <span className={`inline-tag inline-tag-${tone}${className ? ` ${className}` : ""}`} title={title}>
+    <span className={`inline-tag inline-tag-${tone} font-mono ${INLINE_TAG_TONES[tone] || INLINE_TAG_TONES.default}${className ? ` ${className}` : ""}`} title={title}>
       {children}
     </span>
   );
@@ -49,7 +60,7 @@ export function Metric({ icon = "total", label = "", value, raw = "", tone = "de
       <span className="metric-icon-wrap">
         <MetricIcon type={icon} />
       </span>
-      <strong>{value}</strong>
+      <strong className="font-mono">{value}</strong>
     </span>
   );
 }
@@ -79,9 +90,12 @@ export function LatencyMetric({ label, value, icon = "duration", raw = "", title
 
 export function DetailMetaPill({ label, value, mono = false, title = "" }) {
   return (
-    <span className={`detail-meta-pill ${mono ? "mono" : ""}`.trim()} title={title || undefined}>
-      <span className="detail-meta-label">{label}</span>
-      <strong>{value}</strong>
+    <span
+      className={`detail-meta-pill inline-flex items-baseline gap-1.5 border-l border-border-subtle py-0.5 pl-2.5 pr-1 font-mono text-[11px] leading-5 first:border-l-0 first:pl-0 ${mono ? "mono" : ""}`.trim()}
+      title={title || undefined}
+    >
+      <span className="detail-meta-label text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{label}</span>
+      <strong className="font-mono font-semibold text-foreground">{value}</strong>
     </span>
   );
 }
