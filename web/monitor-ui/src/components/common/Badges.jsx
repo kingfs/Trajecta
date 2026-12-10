@@ -26,15 +26,20 @@ import {
 } from "lucide-react";
 import { formatDuration, formatRawDuration, formatRawNumber, formatTokenCount } from "../../lib/monitor";
 
+// Tones ride the semantic soft/border/strong tokens, not raw 500-step tints at
+// 10% alpha: a translucent tint measures as its pure hue (oklab L ~0.6 for the
+// 500 step), so in the light theme the tag resolved as a dark surface. The
+// soft tokens are pale tints in light and dark tints in dark, so one class
+// pair serves both themes.
 const INLINE_TAG_TONES = {
   default: "border-border-subtle bg-muted/50 text-muted-foreground",
-  accent: "border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
-  blue: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  sky: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  green: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  gold: "border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  danger: "border-rose-500/45 bg-rose-500/10 text-rose-700 dark:text-rose-300",
-  violet: "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  accent: "border-brand-border bg-brand-soft text-brand-strong",
+  blue: "border-info-border bg-info-soft text-info-strong",
+  sky: "border-info-border bg-info-soft text-info-strong",
+  green: "border-success-border bg-success-soft text-success-strong",
+  gold: "border-warning-border bg-warning-soft text-warning-strong",
+  danger: "border-danger-border bg-danger-soft text-danger-strong",
+  violet: "border-violet-border bg-violet-soft text-violet-strong",
 };
 
 export function InlineTag({ children, tone = "default", title, className = "" }) {

@@ -444,7 +444,7 @@ export default {
   "requests.allObservations": "全部解析状态",
   "requests.harness": "Harness",
   "requests.harnessFilter": "按 harness 过滤",
-  "requests.harnessPlaceholder": "按 harness 过滤（如 claude-code）",
+  "requests.harnessPlaceholder": "按 harness 过滤",
   "requests.childTag": "子调用",
   "requests.unparsed": "未解析",
   "requests.parsed": "已解析",

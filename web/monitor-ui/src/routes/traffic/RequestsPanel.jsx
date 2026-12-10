@@ -102,28 +102,28 @@ export function RequestsPanel() {
         </div>
         <form className="filter-bar mb-3 flex items-center gap-2 p-2" onSubmit={applyFilters}>
           <Input
-            className="h-9 min-w-0 flex-1 basis-52 text-sm"
+            className="min-w-[260px] flex-1 text-sm"
             type="search"
             placeholder={t("requests.search")}
             value={filters.query}
             onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
           />
           <Input
-            className="h-9 min-w-0 basis-40 text-sm"
+            className="min-w-[180px] text-sm"
             type="text"
             placeholder={t("sessions.provider")}
             value={filters.provider}
             onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
           />
           <Input
-            className="h-9 min-w-0 basis-40 text-sm"
+            className="min-w-[180px] text-sm"
             type="text"
             placeholder={t("sessions.model")}
             value={filters.model}
             onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
           />
           <Input
-            className="h-9 min-w-0 basis-40 text-sm"
+            className="min-w-[180px] text-sm"
             type="text"
             placeholder={t("requests.harnessPlaceholder")}
             aria-label={t("requests.harness")}
@@ -137,7 +137,7 @@ export function RequestsPanel() {
             ))}
           </datalist>
           <select
-            className="filter-input filter-select h-9 text-sm"
+            className="filter-input filter-select text-sm"
             value={filters.observation}
             onChange={(event) => setFilters((current) => ({ ...current, observation: event.target.value }))}
             aria-label={t("requests.observationStatus")}

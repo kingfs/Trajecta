@@ -198,7 +198,7 @@ function ConversationResult({ result, open, onToggle, renderMarkdown, highlight 
   const raw = result.raw && typeof result.raw === "object" ? result.raw : {};
   const exit = raw.exit_code;
   return (
-    <div className={`conversation-result px-2.5 py-2 ${failed ? "border-t border-t-rose-500/30 bg-rose-500/[0.06]" : "border-t border-t-emerald-500/25 bg-emerald-500/[0.05]"}`} data-failed={failed ? "true" : "false"}>
+    <div className={`conversation-result px-2.5 py-2 ${failed ? "border-t border-t-danger-border bg-danger-soft" : "border-t border-t-success-border bg-success-soft"}`} data-failed={failed ? "true" : "false"}>
       {/* The result is its own node, so it keeps its own anchor inside the card
           it was merged into. */}
       <span className="conversation-anchor" id={result.id} aria-hidden="true" />

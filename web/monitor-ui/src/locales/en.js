@@ -444,7 +444,7 @@ export default {
   "requests.allObservations": "all observations",
   "requests.harness": "Harness",
   "requests.harnessFilter": "Filter by harness",
-  "requests.harnessPlaceholder": "Filter by harness (e.g. claude-code)",
+  "requests.harnessPlaceholder": "Filter by harness",
   "requests.childTag": "Child",
   "requests.unparsed": "unparsed",
   "requests.parsed": "parsed",

@@ -98,7 +98,11 @@ export function ProvidersPage() {
       </section>
 
       {chartItems.length ? (
-        <CollapsibleCard title={t("providers.managed")} defaultOpen={false}>
+        // Open by default: Radix does not mount Collapsible children while
+        // closed, so a closed card would never mount the charts, fetch the
+        // lazy ChartsImpl chunk, or draw .recharts-surface. It stays
+        // collapsible once shown.
+        <CollapsibleCard title={t("providers.managed")} defaultOpen={true}>
           <div className="usage-chart-grid chart-grid-two">
             <section className="usage-chart-panel">
               <div className="breakdown-title">{t("providers.requestsByProvider")}</div>

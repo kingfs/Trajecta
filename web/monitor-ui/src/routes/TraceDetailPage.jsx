@@ -118,6 +118,13 @@ export function TraceDetailPage() {
   const selectedUpstreamID = header?.selected_upstream_id || "";
   const selectedUpstreamBaseURL = header?.selected_upstream_base_url || "";
   const selectedUpstreamProviderPreset = header?.selected_upstream_provider_preset || "";
+  // The header shows the provider tag and the selected upstream's preset tag
+  // side by side; when both resolve to the same word (provider "openai" and
+  // preset "openai") the second pill only repeats the first, so it renders
+  // only when it adds information.
+  const providerTagLabel = formatProviderTag(header?.provider);
+  const upstreamTagLabel = selectedUpstreamID ? selectedUpstreamProviderPreset || compactUpstreamID(selectedUpstreamID) : "";
+  const showUpstreamTag = Boolean(upstreamTagLabel) && upstreamTagLabel.toLowerCase() !== providerTagLabel.toLowerCase();
   const routingPolicy = header?.routing_policy || "";
   const routingScore = Number(header?.routing_score || 0);
   const routingCandidateCount = Number(header?.routing_candidate_count || 0);
@@ -364,7 +371,7 @@ export function TraceDetailPage() {
             <h1 className="text-lg font-semibold tracking-tight text-foreground">{header?.model || t("traceDetail.traceFallback")}</h1>
             <div className="trace-tag-group detail-tag-group">
               <InlineTag tone="accent">{formatEndpointTag(header?.endpoint || header?.operation)}</InlineTag>
-              <InlineTag>{formatProviderTag(header?.provider)}</InlineTag>
+              <InlineTag>{providerTagLabel}</InlineTag>
               {harnessLabel ? (
                 <span title={`${t("traceDetail.harness")} · ${harnessTooltip(header, t)}`}>
                   <InlineTag tone="accent">{harnessLabel}</InlineTag>
@@ -387,9 +394,9 @@ export function TraceDetailPage() {
                   <InlineTag tone="green">{projectName(detail.data.project.root)}</InlineTag>
                 </Link>
               ) : null}
-              {selectedUpstreamID ? (
+              {showUpstreamTag ? (
                 <span title={selectedUpstreamID}>
-                  <InlineTag tone="green">{selectedUpstreamProviderPreset || compactUpstreamID(selectedUpstreamID)}</InlineTag>
+                  <InlineTag tone="green">{upstreamTagLabel}</InlineTag>
                 </span>
               ) : null}
               {detail.data?.header?.layout?.is_stream ? <InlineTag tone="gold">{t("routing.stream")}</InlineTag> : null}

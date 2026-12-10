@@ -70,8 +70,8 @@ export function FindingsPanel() {
 
   return (
     <>
-      <Card as="section" className="p-0">
-        <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle px-4">
+      <Card as="section">
+        <div className="panel-head mb-0 flex h-12 items-center border-b border-border-subtle">
           <div>
             <h2>{t("audit.crossTraceFindings")}</h2>
           </div>
@@ -80,7 +80,7 @@ export function FindingsPanel() {
             <Pager page={currentPage} totalPages={totalPages} onChange={setPage} />
           </div>
         </div>
-        <form className="filter-bar mb-0 items-center border-b border-border-subtle px-4 py-2.5" onSubmit={(event) => event.preventDefault()}>
+        <form className="filter-bar mb-0 items-center border-b border-border-subtle py-2.5" onSubmit={(event) => event.preventDefault()}>
           <Input className="h-8 min-w-[180px] font-mono text-xs" type="search" placeholder={t("audit.category")} value={category} onChange={(event) => setFilter("category", event.target.value)} />
           <select className="filter-input h-8 font-mono text-xs" aria-label={t("common.severity")} value={severity} onChange={(event) => setFilter("severity", event.target.value)}>
             <option value="">{t("audit.anySeverity")}</option>
@@ -96,7 +96,7 @@ export function FindingsPanel() {
         {items.length ? (
           <div className="finding-list divide-y divide-border-subtle font-mono text-xs">
             {items.map((finding) => (
-              <article key={`${finding.trace_id}-${finding.id}`} className="finding-card space-y-2 px-4 py-3 transition-colors hover:bg-surface-hover">
+              <article key={`${finding.trace_id}-${finding.id}`} className="finding-card space-y-2 py-3 transition-colors hover:bg-surface-hover">
                 <div className="finding-card-head">
                   <div>
                     <strong>{finding.title || finding.category}</strong>

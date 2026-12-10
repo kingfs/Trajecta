@@ -201,7 +201,7 @@ export function ProjectsPanel() {
         </div>
         <form className="filter-bar mb-3 flex items-center gap-2 p-2" onSubmit={applyFilters}>
           <Input
-            className="h-9 min-w-0 flex-1 basis-52 text-sm"
+            className="min-w-[260px] flex-1 text-sm"
             type="search"
             placeholder={t("projects.search")}
             value={filters.query}

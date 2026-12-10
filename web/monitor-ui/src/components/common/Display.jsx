@@ -43,13 +43,16 @@ export function StatCard({ label, value, accent = "", detail = "", mono = false,
   // Fixed baseline for a stat strip: the label is one truncated line, the
   // value sits on a shared tabular baseline (mono when the caller opts in),
   // and the detail is pinned to the bottom, so an 8-column strip reads as
-  // eight aligned columns rather than eight independently sized cards.
+  // eight aligned columns rather than eight independently sized cards. The
+  // detail wraps to at most two lines instead of ellipsizing: a rate detail
+  // ("window avg 0.0 · peak 0") carries both numbers, and truncating it
+  // dropped the peak entirely on the overview strip and on mobile.
   // `stat-card`/`stat-detail` hooks are kept for the smoke suite.
   return (
     <article className={`stat-card flex h-full min-w-0 flex-col gap-1 px-3 py-3 ${accent}`.trim()} title={title || rawValueTitle(value)}>
       <span className="block truncate">{label}</span>
       <strong className={`block truncate text-xl leading-7 tabular-nums ${mono ? "font-mono" : ""}`.trim()}>{value}</strong>
-      {detail ? <small className={`stat-detail mt-auto block truncate text-xs tabular-nums ${mono ? "font-mono" : ""}`.trim()}>{detail}</small> : null}
+      {detail ? <small className={`stat-detail mt-auto block whitespace-normal text-xs leading-snug tabular-nums line-clamp-2 ${mono ? "font-mono" : ""}`.trim()} title={typeof detail === "string" ? detail : undefined}>{detail}</small> : null}
     </article>
   );
 }

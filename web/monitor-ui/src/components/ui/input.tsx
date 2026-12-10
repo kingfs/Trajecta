@@ -18,7 +18,7 @@ export function Input({ className, type = "text", ...props }: React.ComponentPro
     <input
       type={type}
       className={cn(
-        "h-8 min-w-0 rounded-md border border-border bg-input px-3 font-sans text-sm leading-[1.4] text-foreground shadow-[inset_0_1px_2px_color-mix(in_srgb,var(--bg-canvas)_45%,transparent)] outline-none transition-[border-color,box-shadow] placeholder:text-faint hover:border-border-strong focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_26%,transparent)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger aria-invalid:shadow-[0_0_0_3px_color-mix(in_srgb,var(--danger)_22%,transparent)]",
+        "h-8 min-w-0 rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground shadow-[inset_0_1px_2px_color-mix(in_srgb,var(--bg-canvas)_45%,transparent)] outline-none transition-[border-color,box-shadow] placeholder:text-faint hover:border-border-strong focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_26%,transparent)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger aria-invalid:shadow-[0_0_0_3px_color-mix(in_srgb,var(--danger)_22%,transparent)]",
         className,
       )}
       {...props}

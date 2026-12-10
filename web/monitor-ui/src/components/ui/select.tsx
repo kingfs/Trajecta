@@ -36,7 +36,7 @@ export function SelectTrigger({ className, children, ...props }: React.Component
         // accent ring. Width is left to the call site - `.provider-form select`
         // used to stretch it to the grid cell, and a button does not inherit
         // that rule.
-        "inline-flex h-8 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-input px-3 font-sans text-sm leading-[1.4] text-foreground shadow-[inset_0_1px_2px_color-mix(in_srgb,var(--bg-canvas)_45%,transparent)] outline-none transition-[border-color,box-shadow] hover:border-border-strong focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_26%,transparent)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger",
+        "inline-flex h-8 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground shadow-[inset_0_1px_2px_color-mix(in_srgb,var(--bg-canvas)_45%,transparent)] outline-none transition-[border-color,box-shadow] hover:border-border-strong focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_26%,transparent)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger",
         className,
       )}
       {...props}

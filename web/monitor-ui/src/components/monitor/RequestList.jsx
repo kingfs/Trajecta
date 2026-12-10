@@ -321,11 +321,11 @@ function TokenMetrics({ item }) {
   return (
     <div className="trace-token-stack min-w-0">
       <div className="token-inline-row flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <TokenText metric={t("metric.inputTokens")} value={item.prompt_tokens} />
-        <TokenText metric={t("metric.outputTokens")} value={item.completion_tokens} />
-        <TokenText metric={t("metric.totalTokens")} value={item.total_tokens} />
-        <TokenText metric={t("metric.cachedTokens")} value={item.cached_tokens} />
-        <TokenText metric={t("metric.cacheRate")} value={formatCacheRate(item.cached_tokens, item.total_tokens)} raw={formatRawCacheRate(item.cached_tokens, item.total_tokens)} />
+        <TokenText prefix="In" metric={t("metric.inputTokens")} value={item.prompt_tokens} />
+        <TokenText prefix="Out" metric={t("metric.outputTokens")} value={item.completion_tokens} />
+        <TokenText prefix="Σ" metric={t("metric.totalTokens")} value={item.total_tokens} />
+        <TokenText prefix="Cached" metric={t("metric.cachedTokens")} value={item.cached_tokens} />
+        <TokenText prefix="Cache" metric={t("metric.cacheRate")} value={formatCacheRate(item.cached_tokens, item.total_tokens)} raw={formatRawCacheRate(item.cached_tokens, item.total_tokens)} />
       </div>
     </div>
   );
@@ -335,7 +335,11 @@ function TokenMetrics({ item }) {
 // mono tabular value, with the label + raw number kept in the tooltip.
 // The legacy class hooks (`latency-metric` / `mini-token`) and the exact
 // title text are preserved for the Playwright smoke suite, which locates
-// metrics by title and asserts the visible text is the value alone.
+// metrics by title and asserts the titled span's text is the value alone.
+// TokenText therefore puts its short visible prefix ("In", "Out", "Σ", ...)
+// in a sibling span outside the titled MetricText: the row reads as
+// "In 80 · Out 0 · Σ 80" instead of five bare numbers whose meaning only a
+// hover tooltip explains, while the located span keeps its exact contract.
 function MetricText({ className = "", label = "", value, raw = "" }) {
   const tooltip = [label, raw].filter((part) => part !== "" && part !== undefined && part !== null).join(" \u00b7 ");
   return (
@@ -345,10 +349,15 @@ function MetricText({ className = "", label = "", value, raw = "" }) {
   );
 }
 
-function TokenText({ metric, value, raw = "" }) {
+function TokenText({ prefix = "", metric, value, raw = "" }) {
   const displayValue = typeof value === "number" ? formatTokenCount(value) : value || 0;
   const rawValue = raw || (typeof value === "number" ? formatRawNumber(value) : "");
-  return <MetricText className="mini-token" label={metric} value={displayValue} raw={rawValue} />;
+  return (
+    <span className="inline-flex items-baseline gap-1">
+      {prefix ? <span className="token-metric-prefix text-[11px] text-muted-foreground" aria-hidden="true">{prefix}</span> : null}
+      <MetricText className="mini-token" label={metric} value={displayValue} raw={rawValue} />
+    </span>
+  );
 }
 
 function RowActions({ item, fromView = "", fromSessionID = "", focus = "" }) {
