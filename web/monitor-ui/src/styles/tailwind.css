@@ -219,8 +219,14 @@
   --radius-xl: var(--radius-xl);
   --radius-pill: var(--radius-pill);
 
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+  /* Explicit stacks, never `var(--font-*)` self-references: Tailwind emits
+     these into the theme layer, where `:root { --font-mono: var(--font-mono) }`
+     is a cyclic custom property (guaranteed-invalid) that overrides the real
+     stacks in tokens.css (legacy layer) and drops every `font-mono` /
+     `font-sans` consumer to the inherited fallback. Keep both stacks identical
+     to the ones in tokens.css, which legacy sheets read directly. */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   /*
    * The project's own type scale, deliberately overriding Tailwind's. These
