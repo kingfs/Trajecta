@@ -220,7 +220,7 @@ export function SessionDetailPage() {
         <>
           <SessionTabs tab={tab} setTab={setTab} analysisCount={analysis.length} failedCount={breakdown?.failed_traces ?? 0} />
           <div className="mb-0 grid grid-cols-1 items-start gap-4.5 detail-grid detail-grid-compact">
-            <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
               <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
                 <div className="min-w-0">
                   <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.sessionHealth")}</h2>
@@ -244,7 +244,7 @@ export function SessionDetailPage() {
                 </StatStrip>
               </div>
             </Card>
-            <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
               <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
                 <div className="min-w-0">
                   <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.modelsAndEndpoints")}</h2>
@@ -287,7 +287,7 @@ export function SessionDetailPage() {
           {/* An error is why the preview exists: if the export read failed, the
               block opens itself instead of hiding the reason behind a summary. */}
           <details
-            className="overflow-hidden rounded-xl border border-border-subtle bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04)] session-atf-block"
+            className="overflow-hidden rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-xs)] session-atf-block"
             open={atfOpen || Boolean(trajectory.error)}
             onToggle={(event) => setAtfOpen(event.currentTarget.open)}
           >
@@ -312,7 +312,7 @@ export function SessionDetailPage() {
       ) : null}
 
       {detailData && tab === "timeline" && timeline.length ? (
-        <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] timeline-panel">
+        <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)] timeline-panel">
           <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
             <div className="min-w-0">
               <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.requestSequence")}</h2>
@@ -341,7 +341,7 @@ export function SessionDetailPage() {
                       </strong>
                       <span className="text-xs text-muted-foreground">{formatDateTime(item.time)}</span>
                     </div>
-                    <span className="text-[11px] font-semibold tracking-[0.08em] text-faint uppercase timeline-badge">
+                    <span className="text-label font-semibold tracking-[0.08em] text-faint uppercase timeline-badge">
                       {item.is_stream ? "stream" : "request"}
                     </span>
                   </div>
@@ -414,7 +414,7 @@ export function SessionDetailPage() {
       ) : null}
 
       {detailData && tab === "timeline" && failureContexts.length ? (
-        <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+        <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
           <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
             <div className="min-w-0">
               <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.requestsAroundFailure")}</h2>
@@ -470,7 +470,7 @@ export function SessionDetailPage() {
       ) : null}
 
       {detailData && tab === "traces" ? (
-        <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+        <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
           <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
             <div className="min-w-0">
               <h2 className="m-0 text-base font-semibold text-foreground">
@@ -555,8 +555,8 @@ function SessionTabs({
           <span
             className={
               tab === item.id
-                ? "mt-0 text-[11px] font-semibold tracking-[0.08em] text-brand-strong uppercase"
-                : "mt-0 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase"
+                ? "mt-0 text-label font-semibold tracking-[0.08em] text-brand-strong uppercase"
+                : "mt-0 text-label font-semibold tracking-[0.08em] text-faint uppercase"
             }
           >
             {item.detail}
@@ -571,7 +571,7 @@ function SessionAuditPanel({ failedCount, traces, sessionID }: { failedCount: nu
   const { t } = useI18n();
   const failed = traces.filter((trace) => trace.status_code < 200 || trace.status_code >= 300);
   return (
-    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] audit-panel">
+    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] audit-panel">
       <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
         <div className="min-w-0">
           <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.riskEntryPoints")}</h2>
@@ -623,7 +623,7 @@ function SessionPerformancePanel({ performance }: { performance?: Performance })
     return <EmptyState title={t("sessionDetail.noPerformanceData")} detail={t("sessionDetail.noPerformanceDataDetail")} />;
   }
   return (
-    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] performance-panel">
+    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] performance-panel">
       <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
         <div className="min-w-0">
           <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.latencyAndTokens")}</h2>
@@ -652,7 +652,7 @@ function SessionPerformancePanel({ performance }: { performance?: Performance })
 function SessionAnalysisPanel({ analysis }: { analysis: AnalysisRun[] }) {
   const { t } = useI18n();
   return (
-    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] analysis-panel">
+    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] analysis-panel">
       <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
         <div className="min-w-0">
           <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.analysisRuns")}</h2>
@@ -726,7 +726,7 @@ function FailureContextNode({
             : "border-border-subtle bg-secondary"
       } failure-node failure-node-${tone}`}
     >
-      <div className="text-[11px] font-semibold tracking-[0.08em] text-faint uppercase failure-node-label">{label}</div>
+      <div className="text-label font-semibold tracking-[0.08em] text-faint uppercase failure-node-label">{label}</div>
       <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
         <InlineTag tone={tone === "danger" ? "danger" : tone === "accent" ? "accent" : "default"}>
           {formatEndpointTag(item.endpoint)}

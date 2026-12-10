@@ -48,12 +48,12 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  * scroll container as well, so a value that refuses to wrap scrolls the table
  * sideways instead of widening the card it sits in.
  */
-const PANEL = "overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
-const LABEL = "text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const TABLE = "channel-model-table grid gap-0 overflow-x-auto rounded-lg border border-border-subtle";
 const ROW =
   "grid items-center gap-3 rounded-none border-x-0 border-t-0 border-b border-border-subtle bg-transparent px-4 py-3 last:border-0 hover:bg-accent/40";
@@ -147,7 +147,7 @@ export function ModelDetailPage() {
 
   return (
     <div className="flex w-full flex-col gap-4 px-6 pt-2 pb-12 shell shell-detail">
-      <header className="topbar detail-topbar flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border-subtle bg-card px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <header className="topbar detail-topbar flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border-subtle bg-card px-5 py-4 shadow-[var(--shadow-xs)]">
         <div className="detail-title-block flex min-w-0 flex-col gap-3.5">
           <div className="detail-heading-row flex flex-wrap items-end gap-4">
             <h1 className="m-0 text-xl font-semibold leading-tight tracking-[-0.02em] text-foreground">
@@ -647,7 +647,7 @@ function ModelConfigCard({
                 ? t("channels.detectApplied", { count: formatCount(detectedLabels.length) })
                 : t("channels.interfaceUnknown")}
             </InlineTag>
-            <span className="channel-detect-mode text-[11px] leading-[1.4] text-faint">{t("channels.detectOverwrite")}</span>
+            <span className="channel-detect-mode text-label leading-[1.4] text-faint">{t("channels.detectOverwrite")}</span>
           </div>
           {detectedLabels.length ? (
             <div className={`channel-interface-chips ${CHIP_ROW}`}>

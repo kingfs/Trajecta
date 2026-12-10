@@ -323,7 +323,7 @@ export function HostPanel() {
           {interfaces.length ? (
             <div className="trace-table system-table system-table--net overflow-x-auto rounded-xl border border-border-subtle bg-card">
               <div
-                className={`trace-table-head system-table-head system-table-head--net ${NET_GRID} border-b border-border-subtle bg-secondary px-4 py-2.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase`}
+                className={`trace-table-head system-table-head system-table-head--net ${NET_GRID} border-b border-border-subtle bg-secondary px-4 py-2.5 text-label font-semibold tracking-[0.08em] text-faint uppercase`}
               >
                 <span>{t("system.netIface")}</span>
                 <span>{t("system.netRxRate")}</span>
@@ -341,7 +341,7 @@ export function HostPanel() {
                   <span className="mono font-mono text-sm">
                     {item.name}
                     {item.loopback ? (
-                      <span className="system-tag ml-1.5 rounded-pill border border-border-subtle px-1.5 py-px text-[11px] text-faint">
+                      <span className="system-tag ml-1.5 rounded-pill border border-border-subtle px-1.5 py-px text-label text-faint">
                         {t("system.netLoopback")}
                       </span>
                     ) : null}

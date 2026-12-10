@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { copyText } from "../src/lib/clipboard.js";
+import { copyText } from "../src/lib/clipboard.ts";
 
 /*
  * `copyText` exists because the async Clipboard API is only available on a

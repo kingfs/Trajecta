@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/patterns/empty-state";
 import { FilterBar } from "@/components/patterns/filter-bar";
 import { PageHeader } from "@/components/patterns/page-header";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
+import { PANEL, PANEL_BODY, PANEL_HEAD, PANEL_TITLE, TAG_ROW } from "@/components/patterns/surface";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,12 +59,6 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  * their own insets. The legacy tokens stay on their elements: they are the
  * Playwright hooks, and the smoke suite queries them.
  */
-const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
-const PANEL_HEAD = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
-const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
-
 /*
  * A native select carries the same box as the `Input` primitive beside it. The
  * element rule that used to style it lives in the legacy sheet, and the picker
@@ -125,7 +120,7 @@ export function EventsPage() {
 
   const mutateEventAction = (event: SystemEvent, action: EventAction) => {
     const eventID = event.id;
-    let path: string | undefined = {
+    const path: string | undefined = {
       read: apiPaths.eventRead(eventID),
       resolve: apiPaths.eventResolve(eventID),
       ignore: apiPaths.eventIgnore(eventID),
@@ -136,8 +131,11 @@ export function EventsPage() {
     // A credential_masked action is scoped to one trace occurrence. The event
     // id stays the rule-level notification; trace_id tells the server which
     // occurrence the reader is acting on, so another trace is untouched.
-    path = scopedEventActionPath(event, path);
-    mutateEvent.mutate({ key: `${eventID}:${action}`, path });
+    const scoped = scopedEventActionPath(event, path);
+    if (!scoped) {
+      return;
+    }
+    mutateEvent.mutate({ key: `${eventID}:${action}`, path: scoped });
   };
 
   const busyID = mutateEvent.isPending ? mutateEvent.variables?.key || "" : markAllRead.isPending ? "read-all" : "";
@@ -274,7 +272,7 @@ export function EventsPage() {
                   <span className="event-row-meta col-span-2 flex flex-wrap items-center gap-1.5 md:col-span-1 md:justify-end">
                     <InlineTag tone={severityTone(item.severity)}>{item.severity}</InlineTag>
                     <InlineTag>{item.status}</InlineTag>
-                    <small className="text-[11px] whitespace-nowrap text-faint">{formatDateTime(item.last_seen_at)}</small>
+                    <small className="text-label whitespace-nowrap text-faint">{formatDateTime(item.last_seen_at)}</small>
                   </span>
                 </button>
               ))

@@ -20,13 +20,13 @@ import { useWriteMutation } from "@/lib/mutations";
 
 const PAGE_SIZE = 25;
 
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "text-base font-semibold text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
-const LABEL = "text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const SUPPRESSION_FORM =
   "suppression-form-grid grid grid-cols-1 items-end gap-3 min-[900px]:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_minmax(0,1fr)_auto]";
 const SUPPRESSION_FIELD = "suppression-field grid min-w-0 gap-1";

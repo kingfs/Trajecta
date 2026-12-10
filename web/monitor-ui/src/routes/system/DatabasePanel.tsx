@@ -113,7 +113,7 @@ const TABLE_GRID = "grid min-w-[52rem] grid-cols-[minmax(0,1.8fr)_repeat(7,minma
 
 const TABLE_SHELL = "trace-table system-table overflow-x-auto rounded-xl border border-border-subtle bg-card";
 const TABLE_HEAD =
-  "trace-table-head system-table-head border-b border-border-subtle bg-secondary px-4 py-2.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase";
+  "trace-table-head system-table-head border-b border-border-subtle bg-secondary px-4 py-2.5 text-label font-semibold tracking-[0.08em] text-faint uppercase";
 const TABLE_ROW = "trace-row system-row border-t-0 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-accent/40";
 
 export function DatabasePanel() {

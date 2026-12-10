@@ -21,7 +21,7 @@ const PAGE_SIZE = 25;
  * smoke suite queries `.finding-list .finding-card` and the trace audit tab
  * shares the row styling.
  */
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "text-base font-semibold text-foreground";

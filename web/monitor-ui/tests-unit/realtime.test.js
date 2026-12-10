@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { apiPaths } from "../src/lib/api.js";
+import { apiPaths } from "../src/lib/api.ts";
 import {
   REALTIME_TOPIC_PREFIXES,
   realtimeSocketURL,
@@ -9,7 +9,7 @@ import {
   registerRealtimeQuery,
   registeredRealtimeQueries,
   registeredRealtimeTopics,
-} from "../src/lib/realtime.js";
+} from "../src/lib/realtime.ts";
 
 /*
  * The console's freshness is one WebSocket plus a rule: a read belongs to the

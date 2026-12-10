@@ -26,7 +26,7 @@ import {
   parseHarnessTag,
   prettifyHarnessName,
   visibleHarnessTags,
-} from "../src/lib/harness.js";
+} from "../src/lib/harness.ts";
 
 function searchOf(href) {
   return new URL(href, "http://monitor.local").searchParams;

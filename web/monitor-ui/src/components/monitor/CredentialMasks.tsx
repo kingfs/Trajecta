@@ -32,7 +32,7 @@ import { Card } from "../ui/card";
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /** The tone names the shared tag chip understands (`patterns/badges` and the legacy `common/Badges`). */
-type InlineTagTone = "default" | "green" | "danger" | "gold" | "accent" | "blue";
+type InlineTagTone = "default" | "green" | "danger" | "gold" | "accent" | "blue" | "mask";
 
 /**
  * The tag chip is passed in by the caller rather than imported here: the events
@@ -108,7 +108,7 @@ function ruleMeta(mask: CredentialMaskItem | null | undefined) {
  * dividers and the panel carries the frame and the padding.
  */
 const PANEL =
-  "audit-panel credential-mask-panel mb-0 block overflow-hidden rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+  "audit-panel credential-mask-panel mb-0 block overflow-hidden rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "panel-head mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_TITLE = "m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground";
 const SECTION_HINT = "trace-subline text-xs leading-relaxed text-muted-foreground";
@@ -127,7 +127,7 @@ const CODE =
 const MISSING = "credential-mask-missing text-xs text-muted-foreground";
 const LOCATE =
   "credential-mask-locate mt-1 inline-flex size-7 flex-none cursor-pointer items-center justify-center rounded-sm border border-border bg-card text-faint hover:border-brand hover:bg-secondary hover:text-brand disabled:cursor-progress disabled:opacity-60";
-const FOOT = "finding-card-where-meta credential-mask-foot flex flex-wrap items-center gap-2 text-[11px] text-faint";
+const FOOT = "finding-card-where-meta credential-mask-foot flex flex-wrap items-center gap-2 text-label text-faint";
 const OCCURRENCES = "credential-mask-occurrences mt-1 flex flex-1 basis-full flex-wrap items-center gap-1";
 const LIST = "credential-mask-list flex flex-col";
 const EVENT = "credential-mask-event grid gap-2.5 border-t border-border-subtle pt-1";
@@ -192,7 +192,11 @@ function CredentialMaskRow({ mask, occurrences = [], t, InlineTag, onLocate, loc
         </div>
         <div className={PAIR_VALUE}>
           <span className={PAIR_LABEL}>{t("masks.standIn")}</span>
-          {standIn ? <code className={CODE}>{standIn}</code> : <span className={MISSING}>{t("masks.standInUnavailable")}</span>}
+          {standIn ? (
+            <code className={`${CODE} border-agent-mask-border bg-agent-mask-soft text-agent-mask-strong`}>{standIn}</code>
+          ) : (
+            <span className={MISSING}>{t("masks.standInUnavailable")}</span>
+          )}
         </div>
       </div>
       <div className={FOOT}>

@@ -8,7 +8,7 @@ import {
   countForestLeaves,
   defaultExpandedIDs,
   splitResourcePath,
-} from "../src/lib/resourceTree.js";
+} from "../src/lib/resourceTree.ts";
 
 /*
  * The resources page shows the index as directory trees rather than as a list,

@@ -218,7 +218,7 @@ function PhoneBar({ onOpenDrawer, onOpenPalette }: { onOpenDrawer: () => void; o
         <Menu className="size-4" aria-hidden="true" />
       </Button>
       <span
-        className="nav-brand-mark grid size-6 flex-none place-items-center rounded-[8px] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-[11px] font-semibold text-primary-foreground"
+        className="nav-brand-mark grid size-6 flex-none place-items-center rounded-[8px] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-label font-semibold text-primary-foreground"
         aria-hidden="true"
       >
         T

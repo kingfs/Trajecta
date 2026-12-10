@@ -15,7 +15,7 @@ import {
   parseEventDetails,
   scopedEventActionPath,
   sortCredentialMasks,
-} from "../src/lib/credentialMasks.js";
+} from "../src/lib/credentialMasks.ts";
 
 const maskedEvent = {
   id: "evt-1",

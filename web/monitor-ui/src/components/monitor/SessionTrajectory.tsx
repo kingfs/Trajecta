@@ -19,7 +19,7 @@ function valueText(value: unknown): string {
  * are the same tokens the rest of the console uses for those two kinds of text.
  */
 const PANEL =
-  "session-trajectory-panel mb-0 block overflow-hidden rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+  "session-trajectory-panel mb-0 block overflow-hidden rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "panel-head mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const LIST = "session-trajectory-list flex flex-col gap-4 p-5";
 const STEP =
@@ -29,10 +29,10 @@ const STEP_AGENT = "border-l-2 border-l-success";
 const MARKER = "session-trajectory-marker grid size-7 place-items-center rounded-full bg-accent font-mono text-xs text-muted-foreground";
 const BODY = "session-trajectory-body grid min-w-0 content-start gap-3";
 const STEP_HEAD = "session-trajectory-head mb-0 flex flex-wrap items-start justify-between gap-3";
-const MODEL = "session-trajectory-model mt-1 block font-mono text-[11px] text-faint";
+const MODEL = "session-trajectory-model mt-1 block font-mono text-label text-faint";
 const MESSAGE = "session-trajectory-message text-sm leading-relaxed text-foreground";
 const INSET = "rounded-md bg-input p-3";
-const PRE = "m-0 mt-2 font-mono text-[11px] whitespace-pre-wrap wrap-anywhere text-muted-foreground";
+const PRE = "m-0 mt-2 font-mono text-label whitespace-pre-wrap wrap-anywhere text-muted-foreground";
 const MORE = "conversation-more mt-0 cursor-pointer justify-self-start border-0 bg-transparent p-0 text-xs text-brand hover:underline";
 const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
 

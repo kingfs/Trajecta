@@ -38,7 +38,7 @@ const PAGE_SIZE = 24;
  * and the grid sizes by a readable card width rather than a fixed column count,
  * which is what keeps two cards on a laptop and one on a phone.
  */
-const PANEL = "overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
@@ -52,7 +52,7 @@ const SQUARE_MAIN =
   "model-square-main flex min-w-0 flex-1 flex-col gap-3 p-5 text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand";
 const SQUARE_HEAD = "model-square-head flex min-w-0 flex-wrap items-start justify-between gap-3";
 const SQUARE_IDENTITY = "model-square-identity grid min-w-0 gap-1";
-const SQUARE_PROVIDER = "model-square-provider text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const SQUARE_PROVIDER = "model-square-provider text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const SQUARE_TITLE = "m-0 text-lg font-semibold leading-[1.2] [overflow-wrap:anywhere] text-foreground";
 const SQUARE_TAGS = "trace-tag-group flex flex-wrap items-center gap-1.5";
 const SQUARE_DESCRIPTION = "model-square-description m-0 line-clamp-3 text-sm leading-relaxed text-muted-foreground";
@@ -65,7 +65,7 @@ const SQUARE_CHIPS = "m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p
 const SQUARE_CHANNELS =
   "m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-x-0 border-b-0 border-t border-dashed border-border-subtle p-0 pt-2";
 const SQUARE_CHANNEL_BASE =
-  "model-square-channel inline-flex max-w-full items-center gap-1.5 overflow-hidden rounded-pill border bg-secondary px-2 py-0.5 text-[11px] text-ellipsis whitespace-nowrap";
+  "model-square-channel inline-flex max-w-full items-center gap-1.5 overflow-hidden rounded-pill border bg-secondary px-2 py-0.5 text-label text-ellipsis whitespace-nowrap";
 const SQUARE_CHANNEL = `${SQUARE_CHANNEL_BASE} border-border-subtle text-muted-foreground`;
 const SQUARE_CHANNEL_ON = `${SQUARE_CHANNEL_BASE} model-square-channel-on border-success-border text-foreground`;
 const SQUARE_CHANNEL_DOT = "model-square-channel-dot size-1.5 shrink-0 rounded-full";
@@ -381,7 +381,7 @@ function ModelSquareCard({ item, windowValue }: { item: ModelSquareItem; windowV
 function SquareMetric({ label, value }: { label: string; value: string }) {
   return (
     <span className={SQUARE_METRIC}>
-      <span className="text-[11px] leading-[1.4] text-faint">{label}</span>
+      <span className="text-label leading-[1.4] text-faint">{label}</span>
       <strong className="text-sm font-semibold tabular-nums text-foreground">{value}</strong>
     </span>
   );

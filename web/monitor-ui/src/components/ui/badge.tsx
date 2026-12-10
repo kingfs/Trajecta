@@ -24,6 +24,15 @@ const badgeVariants = cva(
         warning: "h-5 border-transparent bg-warning-soft text-warning-strong",
         danger: "h-5 border-transparent bg-danger-soft text-danger-strong",
         info: "h-5 border-transparent bg-info-soft text-info-strong",
+        // Agent roles are authors, not health states: a user turn, a reasoning
+        // step, a tool call and a masked value each own a hue so a transcript
+        // can be read by colour without borrowing a status verdict.
+        "agent-user": "h-5 border-transparent bg-agent-user-soft text-agent-user-strong",
+        "agent-reasoning": "h-5 border-transparent bg-agent-reasoning-soft text-agent-reasoning-strong",
+        "agent-tool": "h-5 border-transparent bg-agent-tool-soft text-agent-tool-strong",
+        "agent-assistant": "h-5 border-transparent bg-agent-assistant-soft text-agent-assistant-strong",
+        "agent-mask": "h-5 border-transparent bg-agent-mask-soft text-agent-mask-strong",
+        live: "h-5 border-transparent bg-live-soft text-live-strong",
       },
     },
     defaultVariants: { variant: "default" },

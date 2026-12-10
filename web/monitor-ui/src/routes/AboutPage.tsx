@@ -27,7 +27,7 @@ import { SystemFact } from "./system/format";
  * utility because a link whose shape depends on the sheet would be an oval
  * today and a rectangle once the sheet is gone.
  */
-const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const MARK =

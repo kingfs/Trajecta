@@ -26,14 +26,14 @@ const PAGE_SIZE = 18;
  * of three on a laptop and to two columns on a phone instead of shrinking each
  * label below a readable width.
  */
-const PANEL = "overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3 p-5";
 const MARKET_GRID = "model-market-grid grid grid-cols-1 items-start gap-4 md:grid-cols-2";
 const MARKET_CARD =
-  "model-market-card grid min-w-0 gap-4 overflow-hidden rounded-xl border border-border-subtle bg-card p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[border-color,transform] hover:-translate-y-px hover:border-border-strong";
+  "model-market-card grid min-w-0 gap-4 overflow-hidden rounded-xl border border-border-subtle bg-card p-5 shadow-[var(--shadow-xs)] transition-[border-color,transform] hover:-translate-y-px hover:border-border-strong";
 const MARKET_HEAD = "model-market-card-head flex min-w-0 flex-wrap items-start justify-between gap-3";
 const MARKET_TITLE = "m-0 text-lg font-semibold leading-[1.2] [overflow-wrap:anywhere] text-foreground";
 const MARKET_METRICS = "model-market-metrics grid grid-cols-2 gap-2.5 sm:grid-cols-3";
@@ -178,7 +178,7 @@ function ModelCard({ item, windowValue }: { item: ModelListItem; windowValue: st
     <Link className={MARKET_CARD} to={buildModelLink(item.model, windowValue, "usage")}>
       <div className={MARKET_HEAD}>
         <div className="min-w-0">
-          <p className="eyebrow m-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">{t("nav.models")}</p>
+          <p className="eyebrow m-0 text-label font-semibold uppercase tracking-[0.08em] text-faint">{t("nav.models")}</p>
           <h2 className={MARKET_TITLE}>{item.display_name || item.model}</h2>
         </div>
         <div className={`trace-tag-group ${TAG_ROW}`}>
@@ -223,9 +223,9 @@ function ModelCard({ item, windowValue }: { item: ModelListItem; windowValue: st
 function Metric({ label, value, detail = "", danger = false }: { label: string; value: string; detail?: string; danger?: boolean }) {
   return (
     <span className={danger ? `${MARKET_METRIC} model-market-metric-danger` : MARKET_METRIC}>
-      <span className="text-[11px] leading-[1.4] text-faint">{label}</span>
+      <span className="text-label leading-[1.4] text-faint">{label}</span>
       <strong className={`text-lg leading-[1.15] font-semibold tabular-nums ${danger ? "text-danger" : "text-foreground"}`}>{value}</strong>
-      {detail ? <small className="text-[11px] leading-[1.4] text-faint">{detail}</small> : null}
+      {detail ? <small className="text-label leading-[1.4] text-faint">{detail}</small> : null}
     </span>
   );
 }

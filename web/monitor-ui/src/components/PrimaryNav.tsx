@@ -165,7 +165,7 @@ export function PrimaryNav({
         <span className={cn("nav-search-label min-w-0 flex-1 truncate", iconOnly && "hidden")}>{t("palette.title")}</span>
         <kbd
           className={cn(
-            "nav-search-kbd inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] border border-border-subtle bg-secondary px-[5px] font-mono text-[10px] leading-none text-faint",
+            "nav-search-kbd inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] border border-border-subtle bg-secondary px-[5px] font-mono text-label leading-none text-faint",
             iconOnly && "hidden",
           )}
         >

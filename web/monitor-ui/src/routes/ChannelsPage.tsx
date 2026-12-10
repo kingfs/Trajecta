@@ -342,14 +342,14 @@ const DEFAULT_FORM: ChannelForm = {
  * queries - and the utilities are what actually draw the page once the legacy
  * sheet is gone.
  */
-const PANEL = "rounded-xl border border-border-subtle bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
-const UPPER_LABEL = "m-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const UPPER_LABEL = "m-0 text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const MUTED_COPY = "m-0 text-xs leading-relaxed text-muted-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const FORM_GRID = "grid grid-cols-1 gap-3 sm:grid-cols-2";
-const FIELD_LABEL = "flex min-w-0 flex-col gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const FIELD_LABEL = "flex min-w-0 flex-col gap-1.5 text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const FIELD_WIDE = "sm:col-span-2";
 const FIELD_WIDE_LABEL = `${FIELD_LABEL} ${FIELD_WIDE}`;
 const SWITCH_LABEL =
@@ -1083,7 +1083,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                     "provider-interface-fieldset provider-form-wide",
                   )}
                 >
-                  <legend className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+                  <legend className="px-1 text-label font-semibold uppercase tracking-[0.08em] text-faint">
                     {t("providers.supportedInterfaces")}
                   </legend>
                   <div className="flex flex-wrap gap-x-4 gap-y-2 provider-interface-grid">
@@ -1469,7 +1469,7 @@ type MetricProps = {
 function Metric({ label, value, detail = "" }: MetricProps) {
   return (
     <span className="detail-meta-pill flex min-w-0 flex-col items-start gap-0.5 rounded-lg border border-border-subtle bg-card px-3 py-2 whitespace-normal">
-      <span className="detail-meta-label text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">{label}</span>
+      <span className="detail-meta-label text-label font-semibold uppercase tracking-[0.08em] text-faint">{label}</span>
       <strong className="text-sm font-semibold break-words tabular-nums text-foreground">{value}</strong>
       {detail ? <small className="text-xs leading-relaxed text-muted-foreground">{detail}</small> : null}
     </span>

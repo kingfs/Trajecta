@@ -740,13 +740,13 @@ export function TraceDetailPage() {
           ref={failureSummaryRef}
           className={
             focusTarget === "failure"
-              ? "mb-0 block rounded-xl border-danger-border bg-danger-soft/40 p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-2 ring-danger-border trace-failure-panel trace-failure-panel-focused"
-              : "mb-0 block rounded-xl border-danger-border bg-danger-soft/40 p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] trace-failure-panel"
+              ? "mb-0 block rounded-xl border-danger-border bg-danger-soft/40 p-0 shadow-[var(--shadow-xs)] ring-2 ring-danger-border trace-failure-panel trace-failure-panel-focused"
+              : "mb-0 block rounded-xl border-danger-border bg-danger-soft/40 p-0 shadow-[var(--shadow-xs)] trace-failure-panel"
           }
         >
           <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-danger-border px-5 py-4 trace-failure-head">
             <div className="min-w-0">
-              <p className="m-0 mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint eyebrow">
+              <p className="m-0 mb-1 text-label font-semibold uppercase tracking-[0.08em] text-faint eyebrow">
                 {t("traceDetail.failureSummary")}
               </p>
               <h2 className="m-0 text-base leading-[1.3] font-semibold text-foreground">{failureSummary.title}</h2>
@@ -925,7 +925,7 @@ export function TraceDetailPage() {
             <div className="grid grid-cols-1 items-start gap-4.5 detail-grid">
               <PerformancePanel performance={performance} t={t} />
               {selectedUpstreamID || routingFailureReason || routingDecision.events.length ? (
-                <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+                <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)]">
                   <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
                     <div className="min-w-0">
                       <h2 className="m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">
@@ -996,7 +996,7 @@ export function TraceDetailPage() {
                     ) : (
                       <div className="mt-0 grid grid-cols-1 gap-4 sm:grid-cols-2 routing-summary-grid">
                         <section className="min-w-0 break-words rounded-lg border border-border-subtle bg-card p-4 breakdown-card">
-                          <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+                          <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
                             {selectedRouteIdentity ? t("traceDetail.resolvedRouteTarget") : t("traceDetail.failureClass")}
                           </div>
                           <div className="grid min-w-0 gap-2 break-words routing-summary-stack">
@@ -1020,7 +1020,7 @@ export function TraceDetailPage() {
                           </div>
                         </section>
                         <section className="min-w-0 break-words rounded-lg border border-border-subtle bg-card p-4 breakdown-card">
-                          <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+                          <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
                             {t("traceDetail.decisionExplanation")}
                           </div>
                           <div className="grid min-w-0 gap-2 break-words routing-summary-stack">
@@ -1041,7 +1041,7 @@ export function TraceDetailPage() {
                       <div className="mt-0 grid grid-cols-1 gap-4 sm:grid-cols-2 routing-summary-grid">
                         {routingDecision.stickyBreaks.length ? (
                           <section className="min-w-0 break-words rounded-lg border border-border-subtle bg-card p-4 breakdown-card">
-                            <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+                            <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
                               {t("traceDetail.stickyCredentialBreak")}
                             </div>
                             <div className="grid min-w-0 gap-2 break-words routing-summary-stack">
@@ -1072,7 +1072,7 @@ export function TraceDetailPage() {
                         ) : null}
                         {selectedUpstreamHealth ? (
                           <section className="min-w-0 break-words rounded-lg border border-border-subtle bg-card p-4 breakdown-card">
-                            <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+                            <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
                               {t("traceDetail.upstreamHealthAtReview")}
                             </div>
                             <div className="grid min-w-0 gap-2 break-words routing-summary-stack">
@@ -1194,7 +1194,7 @@ function RelatedUpstreamCallsPanel({
   t: Translate;
 }) {
   return (
-    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] related-upstream-panel">
+    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] related-upstream-panel">
       <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
         <div className="min-w-0">
           <h2 className="m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">
@@ -1355,7 +1355,7 @@ function ToolsPanel({
 
   return (
     <>
-      <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)]">
         <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
           <div className="min-w-0">
             <h2 className="m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">
@@ -1452,7 +1452,7 @@ function ToolsPanel({
           >
             <DialogHeader className="mb-3.5 flex items-start justify-between gap-4 tool-modal-head">
               <div>
-                <p className="m-0 mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint eyebrow">
+                <p className="m-0 mb-1 text-label font-semibold uppercase tracking-[0.08em] text-faint eyebrow">
                   {t("traceDetail.toolDefinition")}
                 </p>
                 <DialogTitle>{definitionTool.name}</DialogTitle>
@@ -1492,7 +1492,7 @@ function ToolsPanel({
           >
             <DialogHeader className="mb-3.5 flex items-start justify-between gap-4 tool-modal-head">
               <div>
-                <p className="m-0 mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint eyebrow">
+                <p className="m-0 mb-1 text-label font-semibold uppercase tracking-[0.08em] text-faint eyebrow">
                   {t("traceDetail.toolCallsDialog")}
                 </p>
                 <DialogTitle>{callsTool.name}</DialogTitle>
@@ -1521,7 +1521,7 @@ function ToolsPanel({
                     key={`${call.id || call.function?.name}-${index}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2.5 tool-call-head">
-                      <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint tool-call-title">
+                      <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint tool-call-title">
                         {call.function?.name || t("traceDetail.toolLabel")}
                       </div>
                       {call.id ? (
@@ -1531,13 +1531,13 @@ function ToolsPanel({
                       ) : null}
                     </div>
                     <div className="mt-3 tool-call-section">
-                      <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+                      <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
                         {t("traceDetail.callInput")}
                       </div>
                       <CodeBlock value={formatJSONValue(call.function?.arguments)} />
                     </div>
                     <div className="mt-3 tool-call-section">
-                      <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+                      <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
                         {t("traceDetail.callOutput")}
                       </div>
                       {output?.content ? (
@@ -1592,7 +1592,7 @@ function ProtocolPanel({
 
   if (observation.error) {
     return (
-      <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] protocol-panel">
+      <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] protocol-panel">
         <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
           <div className="min-w-0">
             <h2 className="m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">{t("audit.protocol")}</h2>
@@ -1615,7 +1615,7 @@ function ProtocolPanel({
   const responseTree = observation.data?.response_tree || [];
   if (!observation.data) {
     return (
-      <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] protocol-panel">
+      <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] protocol-panel">
         <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
           <div className="min-w-0">
             <h2 className="m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">{t("audit.protocol")}</h2>
@@ -1653,8 +1653,8 @@ function ProtocolPanel({
       ref={panelRef}
       className={
         focusTarget === "observation"
-          ? "mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-2 ring-brand-border protocol-panel protocol-panel-focused"
-          : "mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] protocol-panel"
+          ? "mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] ring-2 ring-brand-border protocol-panel protocol-panel-focused"
+          : "mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] protocol-panel"
       }
     >
       <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
@@ -1806,7 +1806,7 @@ function TraceMessagesFallback({
   // read the payload without a second null check.
   const conversation = detail && hasConversation(detail) ? detail : null;
   return (
-    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)]">
       <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
         <div className="min-w-0">
           <h2 className="m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">
@@ -1842,7 +1842,7 @@ function TraceMessagesFallback({
           {conversation.ai_content ? (
             <article className="rounded-lg border border-border-subtle bg-info-soft px-4 py-3 text-base text-muted-foreground message-card message-assistant">
               <div className="mb-2 flex flex-wrap items-center gap-2.5 message-meta">
-                <span className="rounded-pill bg-border-subtle px-2.5 py-1 font-sans text-[11px] font-semibold tracking-[0.08em] uppercase text-muted-foreground role-pill">
+                <span className="rounded-pill bg-border-subtle px-2.5 py-1 font-sans text-label font-semibold tracking-[0.08em] uppercase text-muted-foreground role-pill">
                   assistant
                 </span>
                 <span className="text-sm text-muted-foreground message-kind">{t("traceDetail.finalOutput")}</span>
@@ -1954,7 +1954,7 @@ function AuditPanel({
     }
   };
   return (
-    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] audit-panel">
+    <Card as="section" className="mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] audit-panel">
       <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
         <div className="min-w-0">
           <h2 className="m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">{t("overview.findings")}</h2>
@@ -1999,13 +1999,13 @@ function AuditPanel({
                       title={`${t("audit.locateHint")} · ${only.node_path || only.node_id || ""}`}
                     >
                       {t("audit.locate")}
-                      <span className="font-mono text-[11px] tracking-[0.08em] uppercase text-muted-foreground finding-card-where-label mono">
+                      <span className="font-mono text-label tracking-[0.08em] uppercase text-muted-foreground finding-card-where-label mono">
                         {labelFor(only) || group.node_id}
                       </span>
                     </Button>
                   ) : locations.length > 1 ? (
                     <div className="flex flex-1 basis-full flex-wrap items-center gap-2 finding-location-list">
-                      <span className="text-[11px] tracking-[0.08em] uppercase text-muted-foreground finding-card-where-label">
+                      <span className="text-label tracking-[0.08em] uppercase text-muted-foreground finding-card-where-label">
                         {t("audit.occurrences", { count: locations.length })}
                       </span>
                       {locations.map((location) => (
@@ -2019,7 +2019,7 @@ function AuditPanel({
                           title={`${t("audit.locateHint")} · ${location.node_path || location.node_id || ""}`}
                         >
                           {t("audit.locate")}
-                          <span className="font-mono text-[11px] tracking-[0.08em] uppercase text-muted-foreground finding-card-where-label mono">
+                          <span className="font-mono text-label tracking-[0.08em] uppercase text-muted-foreground finding-card-where-label mono">
                             {labelFor(location)}
                           </span>
                         </Button>
@@ -2030,7 +2030,7 @@ function AuditPanel({
                       {t("traceDetail.findingNoAnchor")}
                     </span>
                   )}
-                  <span className="text-[11px] tracking-[0.08em] uppercase text-faint finding-card-where-meta">
+                  <span className="text-label tracking-[0.08em] uppercase text-faint finding-card-where-meta">
                     {`${group.detector || "-"} ${group.detector_version || ""}`.trim()} · {Number(group.confidence || 0).toFixed(2)}
                   </span>
                 </div>
@@ -2150,7 +2150,7 @@ function PerformancePanel({ performance, t }: { performance: ReadState<TracePerf
     return <EmptyState title={t("traceDetail.noPerformanceData")} detail={t("traceDetail.noPerformanceDataDetail")} />;
   }
   return (
-    <Card as="section" className="mb-0 block min-w-0 rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] performance-panel">
+    <Card as="section" className="mb-0 block min-w-0 rounded-xl p-0 shadow-[var(--shadow-xs)] performance-panel">
       <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
         <div className="min-w-0">
           <h2 className="m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">
@@ -2208,7 +2208,7 @@ function RawProtocolPanel({ raw, focusTarget = "", t }: { raw: ReadState<RawProt
   }
 
   return (
-    <Card as="section" className="mb-0 block w-full rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] raw-panel">
+    <Card as="section" className="mb-0 block w-full rounded-xl p-0 shadow-[var(--shadow-xs)] raw-panel">
       <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
         <div className="min-w-0">
           <h2 className="m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">
@@ -2286,8 +2286,8 @@ function EventStreamPanel({
       ref={panelRef}
       className={
         focusTarget === "timeline" || focusTarget === "timeline_error"
-          ? "mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-2 ring-brand-border timeline-panel timeline-panel-focused"
-          : "mb-0 block rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)] timeline-panel"
+          ? "mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] ring-2 ring-brand-border timeline-panel timeline-panel-focused"
+          : "mb-0 block rounded-xl p-0 shadow-[var(--shadow-xs)] timeline-panel"
       }
     >
       <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
@@ -2327,7 +2327,7 @@ function EventStreamPanel({
                     <InlineTag tone={Number(event.status_code) >= 400 ? "danger" : "green"}>{event.status_code}</InlineTag>
                   ) : null}
                   {event.method ? <InlineTag>{event.method}</InlineTag> : null}
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-faint timeline-badge">
+                  <span className="text-label font-semibold uppercase tracking-[0.08em] text-faint timeline-badge">
                     {event.is_stream ? t("routing.stream") : t("traceDetail.recordTag")}
                   </span>
                 </div>
@@ -2389,7 +2389,7 @@ function RoutePlanSummary({
   return (
     <div className="mt-0 grid grid-cols-1 gap-4 sm:grid-cols-2 routing-summary-grid">
       <section className="min-w-0 break-words rounded-lg border border-border-subtle bg-card p-4 breakdown-card">
-        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+        <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
           {selectedID ? t("traceDetail.resolvedRouteTarget") : t("traceDetail.failureClass")}
         </div>
         <div className="grid min-w-0 gap-2 break-words routing-summary-stack">
@@ -2408,7 +2408,7 @@ function RoutePlanSummary({
         </div>
       </section>
       <section className="min-w-0 break-words rounded-lg border border-border-subtle bg-card p-4 breakdown-card">
-        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+        <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
           {t("traceDetail.modelMapping")}
         </div>
         <div className="grid min-w-0 gap-2 break-words routing-summary-stack">
@@ -2429,9 +2429,7 @@ function RoutePlanSummary({
         </div>
       </section>
       <section className="min-w-0 break-words rounded-lg border border-border-subtle bg-card p-4 breakdown-card">
-        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
-          {t("routing.execution")}
-        </div>
+        <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">{t("routing.execution")}</div>
         <div className="grid min-w-0 gap-2 break-words routing-summary-stack">
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 detail-meta-strip">
             <DetailMetaPill label={t("traceDetail.metaEntrypoint")} value={plan.clientEntrypoint || "-"} />
@@ -2443,7 +2441,7 @@ function RoutePlanSummary({
       </section>
       {plan.failureReason ? (
         <section className="min-w-0 break-words rounded-lg border border-border-subtle bg-card p-4 breakdown-card">
-          <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+          <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
             {t("traceDetail.failureReason")}
           </div>
           <div className="grid min-w-0 gap-2 break-words routing-summary-stack">
@@ -2456,7 +2454,7 @@ function RoutePlanSummary({
       ) : null}
       {plan.candidateSummary.length ? (
         <section className="min-w-0 break-words rounded-lg border border-border-subtle bg-card p-4 breakdown-card route-plan-candidates">
-          <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+          <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
             {t("traceDetail.candidateSummary")}
           </div>
           <div className="mt-1 grid grid-cols-1 gap-3 sm:grid-cols-2 routing-candidate-list routing-candidate-list-compact">
@@ -2528,7 +2526,7 @@ function RoutingDecisionPanel({
     <section className="mt-0 grid gap-3.5 border-t border-border-subtle pt-4 routing-decision-panel">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3.5 routing-decision-head">
         <div>
-          <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
+          <div className="mb-3 text-label font-semibold uppercase tracking-[0.08em] text-faint breakdown-title">
             {t("traceDetail.decisionTrace")}
           </div>
           <strong className="block leading-[1.2]">
@@ -2733,13 +2731,13 @@ function PayloadSummary({ raw, CodeBlock, t }: { raw: ReadState<RawProtocolPaylo
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 payload-grid">
       <section className="rounded-xl border border-border bg-secondary p-3.5 payload-card">
-        <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint protocol-head">
+        <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint protocol-head">
           {t("traceDetail.requestBody")}
         </div>
         <CodeBlock value={formatBodyForDisplay(requestBody, t)} />
       </section>
       <section className="rounded-xl border border-border bg-secondary p-3.5 payload-card">
-        <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint protocol-head">
+        <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint protocol-head">
           {t("traceDetail.responseBody")}
         </div>
         <CodeBlock value={formatBodyForDisplay(responseBody, t)} />
@@ -2768,7 +2766,7 @@ const ProtocolColumn = forwardRef<HTMLDivElement, ProtocolColumnProps>(function 
           : "rounded-lg bg-secondary p-4.5 protocol-column"
       }
     >
-      <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint protocol-head">{title}</div>
+      <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint protocol-head">{title}</div>
       <pre
         className={
           wrap
@@ -2815,7 +2813,7 @@ function MessageCard({
       className={`rounded-lg border border-border-subtle ${toneClass} px-4 py-3 text-base text-muted-foreground message-card ${alignClass}`}
     >
       <div className="mb-2 flex flex-wrap items-center gap-2.5 message-meta">
-        <span className="rounded-pill bg-border-subtle px-2.5 py-1 font-sans text-[11px] font-semibold tracking-[0.08em] uppercase text-muted-foreground role-pill">
+        <span className="rounded-pill bg-border-subtle px-2.5 py-1 font-sans text-label font-semibold tracking-[0.08em] uppercase text-muted-foreground role-pill">
           {message.role}
         </span>
         <span className="text-sm text-muted-foreground message-kind">{message.message_type || "message"}</span>
@@ -2896,7 +2894,7 @@ function ToolCallView({
   return (
     <div id={callID ? toolCallAnchor(callID) : undefined} className="mt-3 rounded-xl border border-border bg-secondary p-3.5 tool-call-box">
       <div className="flex flex-wrap items-center justify-between gap-2.5 tool-call-head">
-        <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint tool-call-title">
+        <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint tool-call-title">
           {call.function?.name || t("traceDetail.toolLabel")}
         </div>
         {match?.name ? <InlineTag tone="accent">{t("traceDetail.declared")}</InlineTag> : null}
@@ -2929,7 +2927,7 @@ function anchorToken(value = "") {
 function BlockView({ block, CodeBlock }: { block: ContentBlock; CodeBlock: CodeBlockComponent }) {
   return (
     <div className="mt-3 rounded-xl border border-border bg-secondary p-3.5 tool-call-box">
-      <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint tool-call-title">
+      <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint tool-call-title">
         {block.title || block.kind}
       </div>
       <CodeBlock value={block.text || block.meta || ""} />

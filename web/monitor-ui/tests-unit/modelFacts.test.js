@@ -18,7 +18,7 @@ import {
   modelDisplayName,
   modelMaxOutput,
   safeExternalURL,
-} from "../src/lib/modelFacts.js";
+} from "../src/lib/modelFacts.ts";
 
 const translate = (key) => `t:${key}`;
 

@@ -41,14 +41,14 @@ const PAGE_SIZE = 50;
  * the smoke suite queries `panel-head` and the `project-*` rows, and the sibling
  * panels share these same strings.
  */
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "text-base font-semibold tracking-[-0.01em] text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const ROW = "grid items-center gap-3 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-accent/40";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
-const LABEL = "text-[11px] font-semibold tracking-[0.08em] uppercase text-faint";
+const LABEL = "text-label font-semibold tracking-[0.08em] uppercase text-faint";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
 const FILTER_INPUT =
   "filter-input h-8 min-w-[180px] rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus:border-[color:var(--accent-solid)] focus:shadow-[0_0_0_3px_var(--accent-soft)]";

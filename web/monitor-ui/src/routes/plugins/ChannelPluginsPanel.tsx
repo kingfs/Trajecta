@@ -45,21 +45,21 @@ type PluginApiError = {
  * console; the legacy sheet used two at every width and collapsed at 900px.
  */
 const MUTED = "m-0 text-xs leading-relaxed text-muted-foreground";
-const UPPER_LABEL = "m-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const UPPER_LABEL = "m-0 text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const TOOLBAR = "plugins-toolbar mb-0 flex flex-wrap items-center justify-end gap-2";
 const SEARCH = "plugins-search w-full max-w-xs";
 const PLUGIN_GRID = "provider-grid grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3";
 const PLUGIN_CARD =
-  "plugin-card group mb-0 grid cursor-pointer content-start gap-2.5 rounded-xl border border-border-subtle bg-card p-5 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-brand hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
+  "plugin-card group mb-0 grid cursor-pointer content-start gap-2.5 rounded-xl border border-border-subtle bg-card p-5 text-foreground shadow-[var(--shadow-xs)] transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-brand hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
 const CARD_HEAD = "plugin-card-head flex items-start justify-between gap-2.5";
 const CARD_NAME = "plugin-card-name flex min-w-0 flex-wrap items-center gap-2";
 const CARD_TITLE = "m-0 text-base font-semibold break-words text-foreground";
 const CARD_DESC = "plugin-card-desc m-0 line-clamp-2 text-xs leading-relaxed text-muted-foreground";
 const CARD_FOOT = "plugin-card-foot mt-0.5 flex flex-wrap items-center justify-between gap-2.5";
-const LINK_ROW = "plugin-links flex flex-wrap items-center gap-3.5 text-[11px]";
+const LINK_ROW = "plugin-links flex flex-wrap items-center gap-3.5 text-label";
 const LINK = "inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-brand";
 const CARD_MORE =
-  "plugin-card-more inline-flex items-center gap-0.5 text-[11px] whitespace-nowrap text-muted-foreground group-hover:text-brand";
+  "plugin-card-more inline-flex items-center gap-0.5 text-label whitespace-nowrap text-muted-foreground group-hover:text-brand";
 const DIALOG =
   "flex max-h-[86vh] w-[560px] max-w-[92vw] flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 text-foreground shadow-lg";
 const DIALOG_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3";

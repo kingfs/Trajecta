@@ -33,7 +33,19 @@ import { cn } from "@/lib/utils";
 
 type BadgeVariant = NonNullable<VariantProps<typeof badgeVariants>["variant"]>;
 
-export type InlineTagTone = "default" | "green" | "danger" | "gold" | "accent" | "blue";
+export type InlineTagTone =
+  | "default"
+  | "green"
+  | "danger"
+  | "gold"
+  | "accent"
+  | "blue"
+  | "user"
+  | "reasoning"
+  | "tool"
+  | "assistant"
+  | "mask"
+  | "live";
 
 /*
  * The legacy tone names are the ones 150 call sites already pass, so they are
@@ -48,6 +60,12 @@ const TAG_VARIANT: Record<InlineTagTone, BadgeVariant> = {
   gold: "warning",
   accent: "brand",
   blue: "brand",
+  user: "agent-user",
+  reasoning: "agent-reasoning",
+  tool: "agent-tool",
+  assistant: "agent-assistant",
+  mask: "agent-mask",
+  live: "live",
 };
 
 export type InlineTagProps = {

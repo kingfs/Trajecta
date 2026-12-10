@@ -103,7 +103,7 @@ export function DetectorSandboxDialog({ open, onOpenChange }: DetectorSandboxDia
       >
         <DialogHeader>
           <div>
-            <p className="eyebrow m-0 mb-1 text-[11px] font-semibold tracking-[0.08em] uppercase text-faint">
+            <p className="eyebrow m-0 mb-1 text-label font-semibold tracking-[0.08em] uppercase text-faint">
               {t("plugins.sandbox.eyebrow")}
             </p>
             <DialogTitle>{t("plugins.sandbox.title")}</DialogTitle>
@@ -165,14 +165,14 @@ export function DetectorSandboxDialog({ open, onOpenChange }: DetectorSandboxDia
                       >
                         <td className={`${TD} mono font-mono`}>
                           {row.rule}
-                          {row.vendor ? <span className="detector-rule-vendor text-[11px] text-faint"> {row.vendor}</span> : null}
+                          {row.vendor ? <span className="detector-rule-vendor text-label text-faint"> {row.vendor}</span> : null}
                         </td>
                         <td className={`${TD} mono font-mono`}>
                           {row.start}–{row.end}
                         </td>
                         <td className={TD} title={row.reasons || undefined}>
                           {row.confidence || "—"}
-                          <span className="detector-rule-vendor text-[11px] text-faint"> ({row.score})</span>
+                          <span className="detector-rule-vendor text-label text-faint"> ({row.score})</span>
                         </td>
                         <td className={TD}>
                           {row.suppressed ? (

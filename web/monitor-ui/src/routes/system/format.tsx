@@ -32,7 +32,7 @@ export type SystemPanelProps = {
 
 export function SystemPanel({ title, description, actions, children, className }: SystemPanelProps) {
   return (
-    <Card as="section" className={cn("rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]", className)}>
+    <Card as="section" className={cn("rounded-xl p-0 shadow-[var(--shadow-xs)]", className)}>
       <div className="panel-head mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground">{title}</h2>

@@ -25,10 +25,10 @@ import {
 } from "@/lib/xirStructure";
 import type { PluginConflict, PluginItem } from "../plugins/types";
 
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const SUBHEAD = "text-sm font-semibold text-foreground";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
-const LABEL = "text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const XIR_LAYOUT = "xir-layout grid grid-cols-1 items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]";
 const XIR_PLUGIN =
   "xir-plugin group grid cursor-pointer grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2.5 transition-colors hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-brand";
@@ -123,7 +123,7 @@ export function XirStructurePanel() {
 
         <aside className="xir-rail flex min-w-0 flex-col gap-4" aria-label={t("xir.railAria")}>
           {selectedNode ? (
-            <Card className="xir-detail rounded-xl border border-border-subtle bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            <Card className="xir-detail rounded-xl border border-border-subtle bg-card p-4 shadow-[var(--shadow-xs)]">
               <div className="xir-detail-head flex items-center justify-between gap-2">
                 <p className={`${LABEL} eyebrow m-0`}>{t("xir.nodeDetail")}</p>
                 <Button
@@ -139,11 +139,11 @@ export function XirStructurePanel() {
               <h3 className="xir-detail-name mt-1.5 mb-0.5 text-sm font-semibold text-foreground">
                 {localizedName(selectedNode, language)}
               </h3>
-              <code className="xir-detail-type font-mono text-[11px] text-faint">{selectedNode.type}</code>
+              <code className="xir-detail-type font-mono text-label text-faint">{selectedNode.type}</code>
               <p className={`xir-detail-desc my-2 ${MUTED}`}>{localizedDescription(selectedNode, language)}</p>
               {selectedNode.point ? (
                 <div className="xir-detail-point flex flex-col items-start gap-1.5">
-                  <code className="xir-point rounded-pill border border-border-subtle bg-secondary px-2 py-0.5 font-mono text-[11px] text-brand">
+                  <code className="xir-point rounded-pill border border-border-subtle bg-secondary px-2 py-0.5 font-mono text-label text-brand">
                     {selectedNode.point}
                   </code>
                   {pointInfo?.reserved ? <InlineTag tone="gold">{t("xir.pointReserved")}</InlineTag> : null}
@@ -183,7 +183,7 @@ export function XirStructurePanel() {
             </Card>
           ) : null}
 
-          <Card className="xir-plugin-rail rounded-xl border border-border-subtle bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <Card className="xir-plugin-rail rounded-xl border border-border-subtle bg-card p-4 shadow-[var(--shadow-xs)]">
             <div className="xir-rail-head flex items-center justify-between gap-2">
               <h2 className={SUBHEAD}>{t("xir.pluginRail")}</h2>
               {!pluginsUnavailable ? (
@@ -227,9 +227,7 @@ export function XirStructurePanel() {
                               {t(`plugins.lane.${lane}`)}
                             </InlineTag>
                           ))}
-                          <em className="text-[11px] not-italic text-faint">
-                            {t("xir.pointCount", { count: (item.points || []).length })}
-                          </em>
+                          <em className="text-label not-italic text-faint">{t("xir.pointCount", { count: (item.points || []).length })}</em>
                         </span>
                       </span>
                       <DetectorPluginSwitch
@@ -248,7 +246,7 @@ export function XirStructurePanel() {
                 {t("xir.clearFocus")}
               </Button>
             ) : null}
-            <p className={`xir-scope-note mt-2.5 text-[11px] leading-relaxed text-faint`}>{t("xir.scopeNote")}</p>
+            <p className={`xir-scope-note mt-2.5 text-label leading-relaxed text-faint`}>{t("xir.scopeNote")}</p>
             <div className="xir-rail-foot mt-2.5 border-t border-border-subtle pt-2.5">
               <Button asChild variant="link" size="sm">
                 <Link to="/plugins?tab=detection">

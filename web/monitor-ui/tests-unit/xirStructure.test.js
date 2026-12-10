@@ -5,7 +5,7 @@ import {
   buildPointPluginIndex, buildStructureIndex, defaultCollapsedIds,
   expandAncestors, hookedNodeIds, hooksOnlyHidden, layoutXirTree, pluginColor,
   pluginsForNode, sectionOf, structureStats,
-} from "../src/lib/xirStructure.js";
+} from "../src/lib/xirStructure.ts";
 
 // A miniature structure with the same shape as the server document: a root,
 // two sections, a group, a hooked part and a sealed part.

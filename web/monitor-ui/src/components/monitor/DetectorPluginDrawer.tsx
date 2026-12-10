@@ -60,7 +60,7 @@ const DRAWER =
 const HEAD = "plugin-drawer-head flex items-start justify-between gap-3 border-b border-border-subtle px-5 py-3.5";
 const HEAD_ACTIONS = "plugin-drawer-head-actions flex flex-none items-center gap-2.5";
 const TITLE = "plugin-drawer-title mt-0.5 flex flex-wrap items-center gap-2 font-sans text-base font-semibold break-words text-foreground";
-const EYEBROW = "eyebrow m-0 mb-0.5 text-[11px] font-semibold tracking-[0.08em] uppercase text-faint";
+const EYEBROW = "eyebrow m-0 mb-0.5 text-label font-semibold tracking-[0.08em] uppercase text-faint";
 const BODY = "plugin-drawer-body grid min-h-0 flex-1 content-start gap-4.5 overflow-y-auto px-5 pt-4 pb-6";
 const DESC = "plugin-drawer-desc m-0 text-xs leading-relaxed text-muted-foreground";
 const NOTE = "trace-subline plugin-drawer-note m-0 text-xs leading-relaxed text-muted-foreground";
@@ -73,11 +73,11 @@ const SECTION_HINT = "trace-subline plugin-drawer-section-hint m-0 text-xs leadi
 const FACTS = "detector-facts grid gap-1.5";
 const FACT_ROW =
   "detector-fact-row flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-border-subtle bg-input px-2.5 py-[7px]";
-const FACT_LABEL = "detector-fact-label text-[11px] font-semibold tracking-[0.08em] uppercase whitespace-nowrap text-faint";
+const FACT_LABEL = "detector-fact-label text-label font-semibold tracking-[0.08em] uppercase whitespace-nowrap text-faint";
 const TAGS = "detector-plugin-tags flex min-w-0 flex-wrap items-center gap-1.5";
 const POINTS = "detector-point-list flex flex-wrap gap-1.5";
 const POINT =
-  "detector-point mono rounded-md border border-border-subtle bg-input px-2 py-[3px] font-mono text-[11px] whitespace-nowrap text-muted-foreground";
+  "detector-point mono rounded-md border border-border-subtle bg-input px-2 py-[3px] font-mono text-label whitespace-nowrap text-muted-foreground";
 const SETTING_ROW =
   "detector-setting-row flex flex-wrap items-start justify-between gap-3 rounded-md border border-border-subtle bg-input px-3 py-2.5";
 const SETTING_TEXT = "detector-setting-text grid min-w-0 gap-1";
@@ -85,9 +85,9 @@ const SETTING_TITLE = "text-sm font-semibold text-foreground";
 const RULES = "detector-rule-list grid gap-1.5";
 const RULE_ROW =
   "detector-rule-row flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-input px-2.5 py-[7px]";
-const RULE_NAME = "detector-rule-name mono min-w-0 truncate font-mono text-[11px]";
+const RULE_NAME = "detector-rule-name mono min-w-0 truncate font-mono text-label";
 const RULE_META = "detector-rule-meta flex flex-none flex-wrap items-center justify-end gap-1.5";
-const RULE_VENDOR = "detector-rule-vendor text-[11px] whitespace-nowrap text-faint";
+const RULE_VENDOR = "detector-rule-vendor text-label whitespace-nowrap text-faint";
 
 // DetectorPluginDrawer is the right-side sheet behind a detection-plugin card.
 // It answers "what does this algorithm do and where does it run": description,

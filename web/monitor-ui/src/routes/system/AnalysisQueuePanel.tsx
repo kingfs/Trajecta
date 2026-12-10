@@ -139,14 +139,14 @@ export function AnalysisQueuePanel() {
 
   if (loadError) {
     return (
-      <Card as="section" className="rounded-xl shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <Card as="section" className="rounded-xl shadow-[var(--shadow-xs)]">
         <EmptyState title={t("system.queueUnavailable")} detail={loadError} tone="danger" compact />
       </Card>
     );
   }
   if (loading || !form || !view) {
     return (
-      <Card as="section" className="rounded-xl shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <Card as="section" className="rounded-xl shadow-[var(--shadow-xs)]">
         <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.loading")}</p>
       </Card>
     );

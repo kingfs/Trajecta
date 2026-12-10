@@ -7,6 +7,7 @@ import { MultiLineChart } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
+import { LABEL, MUTED, PANEL, PANEL_ACTIONS, PANEL_BODY, PANEL_HEAD, PANEL_TITLE, TAG_ROW } from "@/components/patterns/surface";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -73,14 +74,6 @@ type BreakdownOption = {
  * stay on their elements: they are the Playwright hooks, and the smoke suite
  * queries them.
  */
-const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
-const PANEL_HEAD = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const PANEL_ACTIONS = "panel-head-actions flex flex-wrap items-center gap-2";
-const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
-const LABEL = "text-[11px] font-semibold tracking-[0.08em] uppercase text-faint";
-const MUTED = "text-xs leading-relaxed text-muted-foreground";
-const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
 const CHART_PANEL = "usage-chart-panel min-w-0 rounded-lg border border-border-subtle p-4";
 const QUEUE_ROW =
   "overview-queue-row grid min-w-0 items-center gap-3 border-b border-border-subtle py-3 last:border-0 hover:bg-accent/40 sm:grid-cols-[minmax(0,1fr)_auto]";

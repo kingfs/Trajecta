@@ -19,12 +19,12 @@ const baseOrigin = () => {
  * already flattened them into, and it is why the list keeps the row list
  * shape once the sheet is gone.
  */
-const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "m-0 text-base font-semibold text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
-const UPPER_LABEL = "m-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const UPPER_LABEL = "m-0 text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const MUTED = "m-0 text-xs leading-relaxed text-muted-foreground";
 const ENTRY = "provider-entry-card grid min-w-0 gap-3 border-t-0 border-b border-border-subtle p-0 pb-4 last:border-0 last:pb-0";
 const PILL =
@@ -102,7 +102,7 @@ export function ConnectPanel() {
               <p className={`${MUTED} trace-subline`}>{item.detail}</p>
               <div className={`${TAG_ROW} detail-meta-strip`}>
                 <span className={PILL}>
-                  <span className="detail-meta-label font-sans text-[11px] tracking-[0.06em] uppercase text-faint">
+                  <span className="detail-meta-label font-sans text-label tracking-[0.06em] uppercase text-faint">
                     {t("connect.baseURL")}
                   </span>
                   <strong className="mono min-w-0 font-mono text-sm font-semibold break-words text-foreground">{item.baseURL}</strong>

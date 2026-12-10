@@ -1,0 +1,1 @@
+import{i as e}from"./contracts-BKVWDwfA.js";import"./empty-state-COnZZL7O.js";function t(t,n,{defaultValue:r,history:i=`replace`}){return e(t,{...n,defaultValue:r,clearOnDefault:!0,history:i,shallow:!1})}var n={clearOnDefault:!0,history:`replace`,shallow:!1};export{t as n,n as t};

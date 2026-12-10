@@ -13,7 +13,7 @@ import {
   timelineMode,
   traceIDsInSelection,
   zoomViewport,
-} from "../src/lib/timeline.js";
+} from "../src/lib/timeline.ts";
 
 /*
  * The timeline is the one view where a wrong number is visible as a wrong

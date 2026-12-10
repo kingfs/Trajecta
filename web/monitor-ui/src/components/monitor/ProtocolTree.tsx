@@ -94,7 +94,7 @@ const NODE_KEY = cn("json-node-key", "flex-none", "text-muted-foreground", "mono
 const NODE_VALUE = "json-node-value min-w-0 flex-1 truncate text-faint";
 const NODE_TAGS = "json-node-tags flex-none";
 const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
-const EYEBROW = "eyebrow m-0 mb-1 text-[11px] font-semibold tracking-[0.08em] uppercase text-faint";
+const EYEBROW = "eyebrow m-0 mb-1 text-label font-semibold tracking-[0.08em] uppercase text-faint";
 const VALUE_PRE = cn(
   "json-value-text m-0 max-h-[min(52vh,620px)] overflow-auto rounded-lg border border-border-subtle bg-secondary p-3.5",
   "font-mono text-sm whitespace-pre-wrap wrap-anywhere text-foreground",

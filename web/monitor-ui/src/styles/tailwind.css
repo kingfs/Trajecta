@@ -170,6 +170,38 @@
      is streaming right now. */
   --color-live: var(--live);
   --color-live-soft: var(--live-soft);
+  --color-live-solid: var(--live-solid);
+  --color-live-border: var(--live-border);
+  --color-live-strong: var(--live-strong);
+
+  /* Agent roles are addressed as `text-agent-user`, `bg-agent-mask-soft`,
+     `border-agent-tool`, etc. The names stay in sync with tokens.css so a
+     conversation colour change never needs a component edit. */
+  --color-agent-user: var(--agent-user);
+  --color-agent-user-solid: var(--agent-user-solid);
+  --color-agent-user-soft: var(--agent-user-soft);
+  --color-agent-user-border: var(--agent-user-border);
+  --color-agent-user-strong: var(--agent-user-strong);
+  --color-agent-reasoning: var(--agent-reasoning);
+  --color-agent-reasoning-solid: var(--agent-reasoning-solid);
+  --color-agent-reasoning-soft: var(--agent-reasoning-soft);
+  --color-agent-reasoning-border: var(--agent-reasoning-border);
+  --color-agent-reasoning-strong: var(--agent-reasoning-strong);
+  --color-agent-tool: var(--agent-tool);
+  --color-agent-tool-solid: var(--agent-tool-solid);
+  --color-agent-tool-soft: var(--agent-tool-soft);
+  --color-agent-tool-border: var(--agent-tool-border);
+  --color-agent-tool-strong: var(--agent-tool-strong);
+  --color-agent-assistant: var(--agent-assistant);
+  --color-agent-assistant-solid: var(--agent-assistant-solid);
+  --color-agent-assistant-soft: var(--agent-assistant-soft);
+  --color-agent-assistant-border: var(--agent-assistant-border);
+  --color-agent-assistant-strong: var(--agent-assistant-strong);
+  --color-agent-mask: var(--agent-mask);
+  --color-agent-mask-solid: var(--agent-mask-solid);
+  --color-agent-mask-soft: var(--agent-mask-soft);
+  --color-agent-mask-border: var(--agent-mask-border);
+  --color-agent-mask-strong: var(--agent-mask-strong);
 
   /* Chart series, one name per hue so a chart component can address them by
      index without carrying a palette of its own. */

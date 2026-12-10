@@ -42,9 +42,9 @@ const LANE_TRACK = "absolute inset-0 timeline-lane-track";
 const TURN = "pointer-events-none absolute top-0 bottom-0 w-px bg-border-subtle timeline-turn";
 const SPAN = "pointer-events-auto absolute top-1/2 min-w-0.5 -translate-y-1/2 rounded-[2px] timeline-span";
 const SPAN_LANE: Record<TimelineLane, string> = {
-  input: "h-2.5 rounded-[1px] bg-faint timeline-span-input",
-  model: "h-3.5 bg-brand-soft shadow-[inset_0_0_0_1px_var(--accent-border)] timeline-span-model",
-  tools: "h-[9px] bg-warning opacity-85 timeline-span-tools",
+  input: "h-2.5 rounded-[1px] bg-agent-user-solid timeline-span-input",
+  model: "h-3.5 bg-agent-assistant-solid timeline-span-model",
+  tools: "h-[9px] bg-agent-tool-solid opacity-85 timeline-span-tools",
 };
 const SPAN_FAILED = "bg-danger timeline-span-failed";
 const SPAN_ACTIVE = "outline-2 outline-offset-1 outline-brand timeline-span-active";
@@ -57,9 +57,9 @@ const TOOLTIP =
 const LEGEND = "flex flex-wrap items-center gap-3 text-xs text-faint timeline-legend";
 const LEGEND_ITEM = "inline-flex items-center gap-1 timeline-legend-item";
 const SWATCH = "inline-block h-2 w-3.5 rounded-[2px] timeline-swatch";
-const SWATCH_INPUT = "bg-faint timeline-swatch-input";
-const SWATCH_MODEL = "bg-brand-soft shadow-[inset_0_0_0_1px_var(--accent-border)] timeline-swatch-model";
-const SWATCH_TOOLS = "bg-warning timeline-swatch-tools";
+const SWATCH_INPUT = "bg-agent-user-solid timeline-swatch-input";
+const SWATCH_MODEL = "bg-agent-assistant-solid timeline-swatch-model";
+const SWATCH_TOOLS = "bg-agent-tool-solid timeline-swatch-tools";
 const MODE = "ml-auto tabular-nums timeline-mode";
 
 /*

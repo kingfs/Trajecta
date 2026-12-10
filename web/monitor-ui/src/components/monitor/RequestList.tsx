@@ -41,7 +41,7 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  */
 const LIST = "trace-table @container grid min-w-0 gap-0 overflow-hidden rounded-xl border border-border-subtle bg-card";
 const LIST_HEAD =
-  "trace-table-head hidden grid-cols-[minmax(0,1.5fr)_72px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(110px,0.6fr)] items-center gap-2.5 border-b border-border-subtle bg-secondary px-4 py-3 text-[11px] font-semibold tracking-[0.08em] uppercase text-faint @min-[760px]:grid";
+  "trace-table-head hidden grid-cols-[minmax(0,1.5fr)_72px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(110px,0.6fr)] items-center gap-2.5 border-b border-border-subtle bg-secondary px-4 py-3 text-label font-semibold tracking-[0.08em] uppercase text-faint @min-[760px]:grid";
 const ROW =
   "trace-row grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-t-0 border-b border-border-subtle px-4 py-3 last:border-b-0 hover:bg-accent/40 [grid-template-areas:'main_status'_'metrics_metrics'_'tokens_actions'] @min-[760px]:grid-cols-[minmax(0,1.5fr)_72px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(110px,0.6fr)] @min-[760px]:items-center @min-[760px]:gap-2.5 @min-[760px]:[grid-template-areas:none]";
 const ROW_FAILED = "trace-row-failed bg-danger-soft/30";

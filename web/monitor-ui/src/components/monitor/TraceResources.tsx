@@ -55,7 +55,7 @@ export type TraceResourcesProps = {
  * The legacy tokens (`panel-head`, `panel-head-actions`, `trace-subline`) stay
  * on their elements: they are the Playwright hooks.
  */
-const PANEL = "mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex min-w-0 flex-col gap-4 p-5";
 const PANEL_ACTIONS = "panel-head-actions flex flex-wrap items-center gap-2";

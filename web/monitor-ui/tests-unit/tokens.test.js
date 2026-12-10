@@ -83,7 +83,13 @@ function resolve(tokens, name, depth = 0) {
 }
 
 const SURFACES = ["bg-canvas", "surface-1", "surface-2", "surface-3", "surface-inset"];
-const HUES = ["accent", "success", "warning", "danger", "info", "violet"];
+// Agent roles are authors, not statuses, but they carry the same five jobs and
+// must clear the same bars: a reasoning violet or a mask fuchsia that only
+// reads on one panel is a contrast bug, not a palette choice.
+const HUES = [
+  "accent", "success", "warning", "danger", "info", "violet",
+  "agent-user", "agent-reasoning", "agent-tool", "agent-assistant", "agent-mask",
+];
 
 for (const [name, tokens] of Object.entries(themes)) {
   test(`${name}: every semantic colour resolves to a real value`, () => {
@@ -115,6 +121,15 @@ for (const [name, tokens] of Object.entries(themes)) {
           ratio >= minimum,
           `${name}: --${text} on --${surface} is ${ratio.toFixed(2)}:1, needs ${minimum}:1`,
         );
+      }
+    }
+  });
+
+  test(`${name}: agent role tones clear WCAG AA on every surface`, () => {
+    for (const surface of SURFACES) {
+      for (const hue of ["agent-user", "agent-reasoning", "agent-tool", "agent-assistant", "agent-mask"]) {
+        const ratio = contrastRatio(resolve(tokens, hue), resolve(tokens, surface));
+        assert.ok(ratio >= 4.5, `${name}: --${hue} on --${surface} is ${ratio.toFixed(2)}:1, needs 4.5:1`);
       }
     }
   });

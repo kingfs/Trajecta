@@ -18,7 +18,7 @@ import { formatBytes, formatCount } from "../system/format";
 
 const PAGE_SIZE = 25;
 
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "text-base font-semibold text-foreground";
@@ -26,7 +26,7 @@ const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const ROW = "grid items-center gap-3 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-accent/40";
 const FINDING_HEAD = "flex flex-wrap items-start justify-between gap-3";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
-const LABEL = "text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
 const CODE =
   "credential-mask-code block rounded-md border border-border-subtle bg-input px-2.5 py-2 font-mono text-xs break-all text-foreground";

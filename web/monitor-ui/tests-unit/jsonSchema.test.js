@@ -8,7 +8,7 @@ import {
   schemaItems,
   schemaPropertyRows,
   schemaTypeLabel,
-} from "../src/lib/jsonSchema.js";
+} from "../src/lib/jsonSchema.ts";
 
 /*
  * The definition dialog draws a tool's declaration as a form. What it can draw

@@ -163,7 +163,7 @@ export function RoutingSettingsPanel() {
           save.mutate();
         }}
       >
-        <div className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label">
+        <div className="flex flex-col gap-1.5 text-label font-semibold tracking-[0.08em] text-faint uppercase filter-label">
           {t("routing.responsesStrategy")}
           <Select value={settings.responses_strategy || "auto"} onValueChange={(next) => update("responses_strategy", next)}>
             <SelectTrigger aria-label={t("routing.responsesStrategy")} className="min-w-[180px]">
@@ -178,7 +178,7 @@ export function RoutingSettingsPanel() {
             </SelectContent>
           </Select>
         </div>
-        <div className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label">
+        <div className="flex flex-col gap-1.5 text-label font-semibold tracking-[0.08em] text-faint uppercase filter-label">
           {t("routing.selectionPolicy")}
           <Select value={settings.selection_policy || "p2c"} onValueChange={(next) => update("selection_policy", next)}>
             <SelectTrigger aria-label={t("routing.selectionPolicy")} className="min-w-[180px]">
@@ -190,7 +190,7 @@ export function RoutingSettingsPanel() {
             </SelectContent>
           </Select>
         </div>
-        <div className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label">
+        <div className="flex flex-col gap-1.5 text-label font-semibold tracking-[0.08em] text-faint uppercase filter-label">
           {t("routing.priorityMode")}
           <Select value={settings.priority_mode || "compat"} onValueChange={(next) => update("priority_mode", next)}>
             <SelectTrigger aria-label={t("routing.priorityMode")} className="min-w-[180px]">
@@ -202,7 +202,7 @@ export function RoutingSettingsPanel() {
             </SelectContent>
           </Select>
         </div>
-        <div className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label">
+        <div className="flex flex-col gap-1.5 text-label font-semibold tracking-[0.08em] text-faint uppercase filter-label">
           {t("routing.planEngine")}
           <Select value={settings.plan_engine || "legacy"} onValueChange={(next) => update("plan_engine", next)}>
             <SelectTrigger aria-label={t("routing.planEngine")} className="min-w-[180px]">
@@ -278,7 +278,7 @@ export function RatesAlertsPanel() {
       >
         <Switch checked={Boolean(settings.enabled)} onChange={(enabled) => update("enabled", enabled)} label={t("routing.ratesEnabled")} />
         <label
-          className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label"
+          className="flex flex-col gap-1.5 text-label font-semibold tracking-[0.08em] text-faint uppercase filter-label"
           htmlFor="rates-max-rpm"
         >
           {t("routing.ratesMaxRpm")}
@@ -293,7 +293,7 @@ export function RatesAlertsPanel() {
           />
         </label>
         <label
-          className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label"
+          className="flex flex-col gap-1.5 text-label font-semibold tracking-[0.08em] text-faint uppercase filter-label"
           htmlFor="rates-max-tpm"
         >
           {t("routing.ratesMaxTpm")}
@@ -307,7 +307,7 @@ export function RatesAlertsPanel() {
             onChange={(event) => update("max_tpm", event.target.value)}
           />
         </label>
-        <div className="flex flex-col gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase filter-label">
+        <div className="flex flex-col gap-1.5 text-label font-semibold tracking-[0.08em] text-faint uppercase filter-label">
           {t("routing.ratesSeverity")}
           <Select value={settings.severity || "warning"} onValueChange={(next) => update("severity", next)} disabled={!settings.enabled}>
             <SelectTrigger aria-label={t("routing.ratesSeverity")} className="min-w-[120px]">
@@ -508,7 +508,7 @@ export function ModelAliasesPanel() {
             >
               {editID === item.id && editForm ? (
                 <form className="grid min-w-0 gap-2 routing-summary-stack" onSubmit={saveEdit}>
-                  <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+                  <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
                     {t("routing.editAlias")}
                   </div>
                   <Input
@@ -550,7 +550,7 @@ export function ModelAliasesPanel() {
                 </form>
               ) : (
                 <div className="grid min-w-0 gap-2 routing-summary-stack">
-                  <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+                  <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
                     {item.channel_id || t("routing.global")}
                   </div>
                   <strong className="text-sm font-semibold break-words text-foreground trace-model-name">
@@ -658,7 +658,7 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
       {hasPlan ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 session-breakdown-grid">
           <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-            <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+            <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
               {t("routing.execution")}
             </div>
             <strong className="text-sm font-semibold break-words text-foreground trace-model-name">
@@ -669,7 +669,7 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
             </span>
           </section>
           <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-            <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+            <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
               {t("routing.upstream")}
             </div>
             <strong className="text-sm font-semibold break-words text-foreground trace-model-name">
@@ -680,7 +680,7 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
             </span>
           </section>
           <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-            <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+            <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
               {t("routing.selectedTarget")}
             </div>
             <strong className="text-sm font-semibold break-words text-foreground trace-model-name">
@@ -691,7 +691,7 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
             </span>
           </section>
           <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-            <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+            <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
               {t("routing.requestModel")}
             </div>
             <strong className="text-sm font-semibold break-words text-foreground trace-model-name">
@@ -705,7 +705,7 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
       ) : null}
       {plan.resolved_model_candidates?.length ? (
         <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-          <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+          <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
             {t("routing.resolvedModels")}
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 routing-candidate-list">
@@ -740,7 +740,7 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
       ) : null}
       {candidates.length ? <RouteInspectorCandidates candidates={candidates} selectedID={plan.selected_candidate_id} /> : null}
       <details className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-        <summary className="cursor-pointer text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+        <summary className="cursor-pointer text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
           {t("routing.rawInspectorResponse")}
         </summary>
         <pre className="trace-json-block m-0 max-h-80 overflow-auto rounded-md border border-border-subtle bg-input p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
@@ -755,7 +755,7 @@ function RouteInspectorCandidates({ candidates, selectedID }: { candidates: Insp
   const { t } = useI18n();
   return (
     <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-      <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+      <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
         {t("routing.candidateReasons")}
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 routing-candidate-list">

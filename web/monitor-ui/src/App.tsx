@@ -7,26 +7,27 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
-import { AccessPage } from "@/routes/AccessPage";
-import { ProviderDetailPage } from "@/routes/ChannelDetailPage";
-import { ProvidersPage } from "@/routes/ChannelsPage";
-import { EventsPage } from "@/routes/EventsPage";
-import { ModelDetailPage } from "@/routes/ModelDetailPage";
-import { ModelsPage } from "@/routes/ModelsPage";
-import { OverviewPage } from "@/routes/OverviewPage";
-import { QualityPage } from "@/routes/QualityPage";
-import { SessionDetailPage } from "@/routes/SessionDetailPage";
-import { SystemPage } from "@/routes/SystemPage";
-import { TraceDetailPage } from "@/routes/TraceDetailPage";
-import { TrafficPage } from "@/routes/TrafficPage";
-import { UpstreamDetailPage } from "@/routes/UpstreamDetailPage";
 
-// The About page is the only route that is not on the way to anything else, and
-// it is the only one that opens the release check. Loading it on demand keeps
-// the entry chunk under the size the build warns about, which is the same trade
-// components/common/Charts.jsx and Display.jsx already make.
-const AboutPage = lazy(() => import("@/routes/AboutPage").then((module) => ({ default: module.AboutPage })));
-const PluginsPage = lazy(() => import("@/routes/PluginsPage").then((module) => ({ default: module.PluginsPage })));
+// Every page is a route, not a dependency of the shell: loading them on demand
+// keeps the entry chunk to the frame, the auth screen and the router. Charts,
+// markdown and the locale files are already separate chunks; this is the last
+// large split and it is what makes a page edit invalidate one chunk only.
+const AccessPage = lazy(() => import("@/routes/AccessPage").then((m) => ({ default: m.AccessPage })));
+const ProviderDetailPage = lazy(() => import("@/routes/ChannelDetailPage").then((m) => ({ default: m.ProviderDetailPage })));
+const ProvidersPage = lazy(() => import("@/routes/ChannelsPage").then((m) => ({ default: m.ProvidersPage })));
+const EventsPage = lazy(() => import("@/routes/EventsPage").then((m) => ({ default: m.EventsPage })));
+const LivePage = lazy(() => import("@/routes/LivePage").then((m) => ({ default: m.LivePage })));
+const ModelDetailPage = lazy(() => import("@/routes/ModelDetailPage").then((m) => ({ default: m.ModelDetailPage })));
+const ModelsPage = lazy(() => import("@/routes/ModelsPage").then((m) => ({ default: m.ModelsPage })));
+const OverviewPage = lazy(() => import("@/routes/OverviewPage").then((m) => ({ default: m.OverviewPage })));
+const QualityPage = lazy(() => import("@/routes/QualityPage").then((m) => ({ default: m.QualityPage })));
+const SessionDetailPage = lazy(() => import("@/routes/SessionDetailPage").then((m) => ({ default: m.SessionDetailPage })));
+const SystemPage = lazy(() => import("@/routes/SystemPage").then((m) => ({ default: m.SystemPage })));
+const TraceDetailPage = lazy(() => import("@/routes/TraceDetailPage").then((m) => ({ default: m.TraceDetailPage })));
+const TrafficPage = lazy(() => import("@/routes/TrafficPage").then((m) => ({ default: m.TrafficPage })));
+const UpstreamDetailPage = lazy(() => import("@/routes/UpstreamDetailPage").then((m) => ({ default: m.UpstreamDetailPage })));
+const AboutPage = lazy(() => import("@/routes/AboutPage").then((m) => ({ default: m.AboutPage })));
+const PluginsPage = lazy(() => import("@/routes/PluginsPage").then((m) => ({ default: m.PluginsPage })));
 
 /**
  * The signed-out frame: a quiet canvas with two soft brand glows behind a single
@@ -60,7 +61,7 @@ function BrandHeader() {
       </span>
       <div className="min-w-0">
         <strong className="block text-sm font-semibold tracking-[-0.01em] text-foreground">Trajecta</strong>
-        <span className="block text-[11px] text-faint">LLM API record · replay · monitor</span>
+        <span className="block text-label text-faint">LLM API record · replay · monitor</span>
       </div>
     </div>
   );
@@ -86,7 +87,7 @@ export default function App() {
       <AuthScreen>
         <div className="auth-panel relative w-full max-w-[400px] rounded-2xl border border-border-subtle bg-card p-7 shadow-[var(--shadow-lg)]">
           <BrandHeader />
-          <p className="eyebrow text-[11px] font-semibold tracking-[0.12em] text-faint uppercase">{t("auth.eyebrow")}</p>
+          <p className="eyebrow text-label font-semibold tracking-[0.12em] text-faint uppercase">{t("auth.eyebrow")}</p>
           <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-foreground">{t("auth.checking")}</h1>
           <div className="mt-6 flex items-center gap-2 text-xs text-muted-foreground" role="status" aria-live="polite">
             <span className="size-3 animate-spin rounded-full border-2 border-border border-t-brand" aria-hidden="true" />
@@ -105,12 +106,12 @@ export default function App() {
           onSubmit={submit}
         >
           <BrandHeader />
-          <p className="eyebrow text-[11px] font-semibold tracking-[0.12em] text-faint uppercase">{t("auth.eyebrow")}</p>
+          <p className="eyebrow text-label font-semibold tracking-[0.12em] text-faint uppercase">{t("auth.eyebrow")}</p>
           <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-foreground">{t("auth.signInTitle")}</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("auth.signInHint")}</p>
 
           <div className="mt-6 flex flex-col gap-2">
-            <label className="text-[11px] font-semibold tracking-[0.08em] text-faint uppercase" htmlFor="monitor-username">
+            <label className="text-label font-semibold tracking-[0.08em] text-faint uppercase" htmlFor="monitor-username">
               {t("auth.username")}
             </label>
             <Input
@@ -124,7 +125,7 @@ export default function App() {
             />
           </div>
           <div className="mt-4 flex flex-col gap-2">
-            <label className="text-[11px] font-semibold tracking-[0.08em] text-faint uppercase" htmlFor="monitor-password">
+            <label className="text-label font-semibold tracking-[0.08em] text-faint uppercase" htmlFor="monitor-password">
               {t("auth.password")}
             </label>
             <Input
@@ -147,7 +148,7 @@ export default function App() {
           <Button variant="primary" type="submit" className="mt-6 h-10 w-full">
             {t("auth.signIn")}
           </Button>
-          <p className="mt-5 border-t border-border-subtle pt-4 text-center text-[11px] leading-relaxed text-faint">
+          <p className="mt-5 border-t border-border-subtle pt-4 text-center text-label leading-relaxed text-faint">
             {t("auth.sessionNote")}
           </p>
         </form>
@@ -161,66 +162,55 @@ export default function App() {
     <RealtimeProvider>
       <AppShell>
         <MonitorErrorBoundary key={location.pathname}>
-          <Routes>
-            <Route path="/" element={<Navigate to="/overview" replace />} />
-            <Route path="/overview" element={<OverviewPage />} />
+          <Suspense fallback={<RouteLoading />}>
+            <Routes>
+              <Route path="/" element={<Navigate to="/overview" replace />} />
+              <Route path="/overview" element={<OverviewPage />} />
+              <Route path="/live" element={<LivePage />} />
 
-            <Route path="/traces" element={<TrafficPage />} />
-            <Route path="/traces/:traceID" element={<TraceDetailPage />} />
-            <Route path="/sessions/:sessionID" element={<SessionDetailPage />} />
-            <Route path="/events" element={<EventsPage />} />
-            <Route path="/audit" element={<QualityPage />} />
+              <Route path="/traces" element={<TrafficPage />} />
+              <Route path="/traces/:traceID" element={<TraceDetailPage />} />
+              <Route path="/sessions/:sessionID" element={<SessionDetailPage />} />
+              <Route path="/events" element={<EventsPage />} />
+              <Route path="/audit" element={<QualityPage />} />
 
-            {/* /channels is canonical. The page component is still named after the
+              {/* /channels is canonical. The page component is still named after the
                 stored record (a channel is the provider) and so is its module. */}
-            <Route path="/channels" element={<ProvidersPage />} />
-            <Route path="/channels/:channelID" element={<ProviderDetailPage />} />
-            <Route path="/models" element={<ModelsPage />} />
-            <Route path="/models/:model" element={<ModelDetailPage />} />
-            <Route
-              path="/plugins"
-              element={
-                <Suspense fallback={<RouteLoading />}>
-                  <PluginsPage />
-                </Suspense>
-              }
-            />
-            <Route path="/connect" element={<AccessPage />} />
+              <Route path="/channels" element={<ProvidersPage />} />
+              <Route path="/channels/:channelID" element={<ProviderDetailPage />} />
+              <Route path="/models" element={<ModelsPage />} />
+              <Route path="/models/:model" element={<ModelDetailPage />} />
+              <Route path="/plugins" element={<PluginsPage />} />
+              <Route path="/connect" element={<AccessPage />} />
 
-            <Route path="/system" element={<SystemPage />} />
-            <Route
-              path="/about"
-              element={
-                <Suspense fallback={<RouteLoading />}>
-                  <AboutPage />
-                </Suspense>
-              }
-            />
-            <Route path="/upstreams/:upstreamID" element={<UpstreamDetailPage />} />
+              <Route path="/system" element={<SystemPage />} />
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="/upstreams/:upstreamID" element={<UpstreamDetailPage />} />
 
-            {/* Pre-redesign addresses. Everything below redirects, preserving the
+              {/* Pre-redesign addresses. Everything below redirects, preserving the
                 query string, so bookmarks, external links and the trace detail
                 "back" links keep working. */}
-            <Route path="/requests" element={<LegacyRedirect to="/traces" />} />
-            <Route path="/sessions" element={<LegacyRedirect to="/traces" tab="sessions" />} />
-            <Route path="/analysis" element={<LegacyRedirect to="/audit" tab="analysis" />} />
-            <Route path="/tokens" element={<LegacyRedirect to="/connect" tab="tokens" />} />
-            {/* The channel page used to be /providers, and the routing settings
+              <Route path="/requests" element={<LegacyRedirect to="/traces" />} />
+              <Route path="/sessions" element={<LegacyRedirect to="/traces" tab="sessions" />} />
+              <Route path="/analysis" element={<LegacyRedirect to="/audit" tab="analysis" />} />
+              <Route path="/tokens" element={<LegacyRedirect to="/connect" tab="tokens" />} />
+              {/* The channel page used to be /providers, and the routing settings
                 and inspector it now owns were a standalone /routing page. Both
                 redirect with their query string, so an old bookmark that names a
                 window (or an old tab) still lands somewhere sensible. */}
-            <Route path="/providers" element={<LegacyRedirect to="/channels" />} />
-            <Route path="/providers/:providerID" element={<LegacyRedirect to="/channels/:providerID" />} />
-            <Route path="/routing" element={<LegacyRedirect to="/channels" />} />
-            <Route path="*" element={<Navigate to="/overview" replace />} />
-          </Routes>
+              <Route path="/providers" element={<LegacyRedirect to="/channels" />} />
+              <Route path="/providers/:providerID" element={<LegacyRedirect to="/channels/:providerID" />} />
+              <Route path="/routing" element={<LegacyRedirect to="/channels" />} />
+              <Route path="*" element={<Navigate to="/overview" replace />} />
+            </Routes>
+          </Suspense>
         </MonitorErrorBoundary>
       </AppShell>
     </RealtimeProvider>
   );
 }
 
-// The fallback for the one lazily loaded route. It reuses the page shell so a
+// The fallback for lazily loaded routes. It reuses the page shell so a
 // slow chunk is a moment of "loading", not a layout jump.
 function RouteLoading() {
   const { t } = useI18n();

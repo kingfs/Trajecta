@@ -370,7 +370,7 @@ type EditProviderDialogProps = {
  * `provider-model-card`, ...) stay on their elements: they are the Playwright
  * hooks, and the smoke suite queries them.
  */
-const PANEL = "overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
@@ -684,7 +684,7 @@ export function ProviderDetailPage() {
   return (
     <Dialog open={editOpen} onOpenChange={setEditOpen}>
       <div className="flex w-full flex-col gap-4 px-6 pb-12 pt-2 shell shell-detail">
-        <header className="topbar detail-topbar flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border-subtle bg-card px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+        <header className="topbar detail-topbar flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border-subtle bg-card px-5 py-4 shadow-[var(--shadow-xs)]">
           <div className="detail-title-block flex min-w-0 flex-col gap-3.5">
             <div className="detail-heading-row flex flex-wrap items-end gap-4">
               <h1 className="m-0 text-xl font-semibold leading-tight tracking-[-0.02em] text-foreground">
@@ -1031,7 +1031,7 @@ function EditProviderDialog({ provider, form, presetData, saving, onChange, onRe
       <form className="grid gap-4" onSubmit={submit}>
         <DialogHeader className="mb-0 flex items-start justify-between gap-3">
           <div>
-            <p className="eyebrow m-0 mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+            <p className="eyebrow m-0 mb-1 text-label font-semibold uppercase tracking-[0.08em] text-faint">
               {t("providers.configuration")}
             </p>
             <DialogTitle>{t("channelDetail.editProvider")}</DialogTitle>
@@ -1462,7 +1462,7 @@ function ModelTestResult({ result, disabling, onDisableResponses }: ModelTestRes
       aria-live="polite"
     >
       <div className="provider-model-test-head flex min-w-0 flex-wrap items-center gap-2">
-        <span className="provider-model-test-title text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+        <span className="provider-model-test-title text-label font-semibold uppercase tracking-[0.08em] text-faint">
           {t("channelDetail.testResultTitle")}
         </span>
         {summaryLabel ? <InlineTag tone={summary.tone as InlineTagTone}>{summaryLabel}</InlineTag> : null}
@@ -1583,7 +1583,7 @@ function ModelDetectResult({ result }: ModelDetectResultProps) {
       aria-live="polite"
     >
       <div className="provider-model-test-head flex min-w-0 flex-wrap items-center gap-2">
-        <span className="provider-model-test-title text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+        <span className="provider-model-test-title text-label font-semibold uppercase tracking-[0.08em] text-faint">
           {t("channels.detectResultTitle")}
         </span>
         <InlineTag tone={appliedLabels.length ? "green" : skipped ? "gold" : "default"}>

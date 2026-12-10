@@ -118,9 +118,9 @@ const SPACER = "resource-tree-spacer w-3.5 flex-none";
 const ROW_SPACER = "resource-tree-row-spacer min-w-2 flex-1";
 const NAME = "resource-tree-name min-w-0 break-words text-sm";
 const COUNT =
-  "resource-tree-count ml-auto min-w-[3ch] flex-none rounded-pill bg-secondary px-1.5 text-center font-mono text-[11px] leading-6 text-muted-foreground";
+  "resource-tree-count ml-auto min-w-[3ch] flex-none rounded-pill bg-secondary px-1.5 text-center font-mono text-label leading-6 text-muted-foreground";
 const OPEN_LABEL =
-  "resource-tree-open flex-none font-sans text-[11px] whitespace-nowrap text-brand opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-[720px]:hidden";
+  "resource-tree-open flex-none font-sans text-label whitespace-nowrap text-brand opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-[720px]:hidden";
 const LOCATE =
   "resource-tree-locate inline-flex size-6 flex-none cursor-pointer items-center justify-center rounded-sm border border-transparent bg-transparent text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 hover:border-border hover:bg-secondary hover:text-brand focus-visible:opacity-100 disabled:cursor-progress disabled:opacity-100 max-[720px]:opacity-100";
 const LOCATE_BUSY = "resource-tree-locate-busy [&_svg]:animate-spin";

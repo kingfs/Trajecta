@@ -35,7 +35,7 @@ export function DetectorPluginConflictDialog({ conflict, busy = false, onCancel,
       <DialogContent className="w-[min(560px,calc(100vw_-_32px))] max-h-[86vh] overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-lg)]">
         <DialogHeader className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="eyebrow m-0 mb-1 text-[11px] font-semibold tracking-[0.08em] uppercase text-faint">{t("plugins.disableCheck")}</p>
+            <p className="eyebrow m-0 mb-1 text-label font-semibold tracking-[0.08em] uppercase text-faint">{t("plugins.disableCheck")}</p>
             <DialogTitle>{t("plugins.disableConfirmTitle", { name: localizedName(conflict.plugin, language) })}</DialogTitle>
           </div>
         </DialogHeader>

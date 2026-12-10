@@ -18,7 +18,7 @@ export type RoutingFailureTimelineProps = {
  */
 const TRACK = "routing-timeline grid min-h-[190px] min-w-0 items-end gap-2";
 const ITEM = "routing-timeline-item grid min-w-0 items-end gap-2";
-const READING = "font-sans text-[11px] leading-[1.35] text-muted-foreground tabular-nums";
+const READING = "font-sans text-label leading-[1.35] text-muted-foreground tabular-nums";
 const COUNT = `routing-timeline-count text-center ${READING}`;
 const LABEL = `routing-timeline-label text-center ${READING}`;
 const BAR_WELL = "routing-timeline-bar-wrap flex h-[120px] items-end justify-center rounded-md bg-brand-soft p-1.5";

@@ -70,7 +70,7 @@ const DRAWER =
   "plugin-drawer fixed inset-y-0 right-0 z-[201] flex h-[100dvh] w-[min(460px,94vw)] flex-col border-l border-border bg-card text-foreground shadow-[var(--shadow-lg)] outline-none data-[state=closed]:animate-trajecta-content-out data-[state=open]:animate-trajecta-content-in motion-reduce:animate-none";
 const HEAD = "plugin-drawer-head flex items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const HEAD_NAME = "plugin-drawer-head-name min-w-0";
-const EYEBROW = "eyebrow m-0 text-[11px] font-semibold tracking-[0.08em] uppercase text-faint";
+const EYEBROW = "eyebrow m-0 text-label font-semibold tracking-[0.08em] uppercase text-faint";
 const TITLE =
   "plugin-drawer-title mt-0.5 flex flex-wrap items-center gap-2 text-base font-semibold tracking-[-0.01em] text-foreground wrap-anywhere";
 const HEAD_ACTIONS = "plugin-drawer-head-actions flex shrink-0 items-center gap-2.5";
@@ -85,7 +85,7 @@ const SECTION_HINT = "trace-subline m-0 text-xs leading-relaxed text-muted-foreg
 const ENDPOINT_LIST = "plugin-endpoint-list grid gap-1.5";
 const ENDPOINT_ROW =
   "plugin-endpoint-row grid grid-cols-[minmax(96px,auto)_minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-border-subtle bg-secondary px-2.5 py-1.5";
-const ENDPOINT_PROTOCOL = "plugin-endpoint-protocol text-[11px] font-semibold tracking-[0.08em] uppercase text-faint whitespace-nowrap";
+const ENDPOINT_PROTOCOL = "plugin-endpoint-protocol text-label font-semibold tracking-[0.08em] uppercase text-faint whitespace-nowrap";
 const ENDPOINT_URL = "plugin-endpoint-url truncate font-mono text-xs text-muted-foreground";
 const COPY =
   "plugin-copy inline-flex size-[22px] items-center justify-center rounded-[5px] border-0 bg-transparent text-faint transition-colors hover:bg-card hover:text-brand";
@@ -93,7 +93,7 @@ const PLAN_LIST = "plugin-plan-list grid gap-2.5";
 const PLAN_CARD = "plugin-plan-card grid gap-2 rounded-xl border border-border-subtle bg-secondary p-3";
 const PLAN_HEAD = "plugin-plan-head flex flex-wrap items-center gap-2";
 const PLAN_NAME = "text-sm font-semibold text-foreground";
-const KEY_PREFIX = "plugin-key-prefix rounded-[5px] bg-card px-1.5 py-px font-mono text-[11px] text-muted-foreground";
+const KEY_PREFIX = "plugin-key-prefix rounded-[5px] bg-card px-1.5 py-px font-mono text-label text-muted-foreground";
 const PLAN_DESC = "trace-subline m-0 text-xs leading-relaxed text-muted-foreground";
 
 const PROTOCOL_LABEL_KEYS: Record<string, string> = {

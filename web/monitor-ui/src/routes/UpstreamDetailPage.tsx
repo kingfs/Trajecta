@@ -189,7 +189,7 @@ export function UpstreamDetailPage() {
         </div>
       </header>
 
-      <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
         <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
           <div className="min-w-0">
             <h2 className="m-0 text-base font-semibold text-foreground">{t("upstreamDetail.windowAndModel")}</h2>
@@ -231,7 +231,7 @@ export function UpstreamDetailPage() {
 
       {detail.data ? (
         <div className="mb-0 grid grid-cols-1 items-start gap-4.5 detail-grid detail-grid-compact">
-          <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
             <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
               <div className="min-w-0">
                 <h2 className="m-0 text-base font-semibold text-foreground">{t("upstreamDetail.routingHealth")}</h2>
@@ -250,7 +250,7 @@ export function UpstreamDetailPage() {
               </StatStrip>
             </div>
           </Card>
-          <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
             <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
               <div className="min-w-0">
                 <h2 className="m-0 text-base font-semibold text-foreground">{t("upstreamDetail.decisionSignals")}</h2>
@@ -258,7 +258,7 @@ export function UpstreamDetailPage() {
             </div>
             <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2 xl:grid-cols-3 session-breakdown-grid">
               <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-                <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+                <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
                   {t("upstreamDetail.healthState")}
                 </div>
                 <div className="grid min-w-0 gap-2 routing-summary-stack">
@@ -275,7 +275,7 @@ export function UpstreamDetailPage() {
                 </div>
               </section>
               <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-                <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+                <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
                   {t("upstreamDetail.liveMetrics")}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 detail-meta-strip">
@@ -287,7 +287,7 @@ export function UpstreamDetailPage() {
                 </div>
               </section>
               <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-                <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+                <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
                   {t("upstreamDetail.thresholdChecks")}
                 </div>
                 <div className="flex flex-col breakdown-list">
@@ -349,7 +349,7 @@ export function UpstreamDetailPage() {
               </section>
             </div>
           </Card>
-          <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
             <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
               <div className="min-w-0">
                 <h2 className="m-0 text-base font-semibold text-foreground">{t("upstreamDetail.modelsAndEndpoints")}</h2>
@@ -370,7 +370,7 @@ export function UpstreamDetailPage() {
               />
             </div>
           </Card>
-          <Card as="section" id="models" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <Card as="section" id="models" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
             <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
               <div className="min-w-0">
                 <h2 className="m-0 text-base font-semibold text-foreground">{t("upstreamDetail.fullRoutingSurface")}</h2>
@@ -399,7 +399,7 @@ export function UpstreamDetailPage() {
               </form>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 session-breakdown-grid">
                 <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-                  <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+                  <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
                     {t("upstreamDetail.recentlyRoutedModels")}
                   </div>
                   {visibleRecentModels.length ? (
@@ -420,7 +420,7 @@ export function UpstreamDetailPage() {
                   )}
                 </section>
                 <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
-                  <div className="text-[11px] font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+                  <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
                     {t("upstreamDetail.indexedModels")}
                   </div>
                   {visibleCatalogModels.length ? (
@@ -445,7 +445,7 @@ export function UpstreamDetailPage() {
         </div>
       ) : null}
 
-      <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
         <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
           <div className="min-w-0">
             <h2 className="m-0 text-base font-semibold text-foreground">{t("upstreamDetail.timeBucketedFailures")}</h2>
@@ -460,7 +460,7 @@ export function UpstreamDetailPage() {
         </div>
       </Card>
 
-      <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
         <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
           <div className="min-w-0">
             <h2 className="m-0 text-base font-semibold text-foreground">{t("upstreamDetail.latestFailedTraces")}</h2>
@@ -496,7 +496,7 @@ export function UpstreamDetailPage() {
         </div>
       </Card>
 
-      <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <Card as="section" className="mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]">
         <div className="mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4 panel-head">
           <div className="min-w-0">
             <h2 className="m-0 text-base font-semibold text-foreground">{t("upstreamDetail.latestRoutedTraces")}</h2>

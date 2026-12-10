@@ -233,13 +233,13 @@ const TOOLBAR =
 const TOOLBAR_SEP = "xir-toolbar-sep mx-0.5 h-4 w-px bg-border-subtle";
 const ZOOM = "xir-zoom min-w-[38px] text-center font-mono text-[10.5px] text-muted-foreground";
 const FILTER_NOTE =
-  "xir-filter-note absolute top-[58px] left-3 z-[6] rounded-md border border-warning-border bg-warning-soft px-2.5 py-1.5 text-[11px] text-warning";
+  "xir-filter-note absolute top-[58px] left-3 z-[6] rounded-md border border-warning-border bg-warning-soft px-2.5 py-1.5 text-label text-warning";
 const BRAND =
-  "xir-brand pointer-events-none absolute top-3.5 right-4 z-[5] flex items-center gap-1.5 text-[10px] font-medium tracking-[0.08em] text-faint uppercase";
+  "xir-brand pointer-events-none absolute top-3.5 right-4 z-[5] flex items-center gap-1.5 text-label font-medium tracking-[0.08em] text-faint uppercase";
 const HINT = "xir-hint absolute bottom-3 left-3 z-[5] flex flex-wrap items-center gap-2";
 const REP_CHIP =
   "xir-rep-chip cursor-help rounded-pill border border-border-subtle bg-card/80 px-2.5 py-[3px] text-[10.5px] text-muted-foreground backdrop-blur-[8px]";
-const STATIC_NOTE = "xir-static-note text-[10px] text-faint max-[720px]:hidden";
+const STATIC_NOTE = "xir-static-note text-label text-faint max-[720px]:hidden";
 const LEGEND_POP = "xir-legend-pop w-72";
 const LEGEND_TITLE = "mt-0 mb-2 text-xs font-semibold text-foreground";
 const LEGEND_GRID = "xir-legend-grid mb-2.5 grid grid-cols-[14px_1fr] items-center gap-x-2 gap-y-1.5 text-[11.5px] text-muted-foreground";

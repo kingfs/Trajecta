@@ -158,7 +158,7 @@ const WORKLOG_MIN_STEPS = 12;
  * metadata row, a nested call/result card, the preformatted body - so the same
  * box is not written twice with two different paddings.
  */
-const PANEL_UTIL = "flex flex-col gap-4 rounded-xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL_UTIL = "flex flex-col gap-4 rounded-xl p-5 shadow-[var(--shadow-xs)]";
 const META_ROW = "flex min-w-0 flex-wrap items-center gap-2";
 const SUB_CARD = "flex flex-col gap-1 rounded-md border bg-secondary p-2 scroll-mt-[5.5rem]";
 const PRE_UTIL =
@@ -232,17 +232,26 @@ function stepKey(step: ConversationStepData | undefined) {
 
 function kindTone(kind: string) {
   if (RESULT_KINDS.has(kind)) {
-    return "green";
+    return "tool";
   }
   if (CALL_KINDS.has(kind)) {
-    return "gold";
+    return "tool";
   }
   if (kind === "reasoning") {
-    return "accent";
+    return "reasoning";
   }
   if (kind === "error" || kind === "refusal") {
     return "danger";
   }
+  return "default";
+}
+
+/** The author of a step, not its outcome: a human turn and a model turn read
+ *  as different lanes, while `tool` steps keep the kind hue above. */
+function roleTone(role: string) {
+  const value = role.toLowerCase();
+  if (value === "user" || value === "human") return "user";
+  if (value.includes("assistant") || value === "model" || value === "agent") return "assistant";
   return "default";
 }
 
@@ -578,7 +587,7 @@ function ConversationStep({
           {kindLabel(kind, t)}
         </InlineTag>
         {step.role ? (
-          <InlineTag title={undefined} tone="accent">
+          <InlineTag title={undefined} tone={roleTone(step.role)}>
             {step.role}
           </InlineTag>
         ) : null}

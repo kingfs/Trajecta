@@ -62,7 +62,7 @@ export function SlowQueryPanel() {
           ) : (
             <div className="trace-table system-table system-table--slow overflow-x-auto rounded-xl border border-border-subtle bg-card">
               <div
-                className={`trace-table-head system-table-head ${SLOW_GRID} border-b border-border-subtle bg-secondary px-4 py-2.5 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase`}
+                className={`trace-table-head system-table-head ${SLOW_GRID} border-b border-border-subtle bg-secondary px-4 py-2.5 text-label font-semibold tracking-[0.08em] text-faint uppercase`}
               >
                 <span>{t("system.slowAt")}</span>
                 <span>{t("system.slowOperation")}</span>

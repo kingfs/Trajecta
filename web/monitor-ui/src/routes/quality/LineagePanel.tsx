@@ -70,14 +70,14 @@ type TraceState = {
   error: string;
 };
 
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "text-base font-semibold text-foreground";
 const SUBHEAD = "text-sm font-semibold text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
-const LABEL = "text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const FILTER_BAR = "filter-bar responses-audit-query mb-0 flex flex-wrap items-end gap-3";
 const INNER_HEAD = "flex flex-wrap items-center justify-between gap-3";
 const RECORD = "finding-card responses-audit-record grid gap-3 rounded-xl border border-border-subtle bg-secondary p-4";
@@ -268,7 +268,7 @@ function ResponsesAuditTrace({ trace }: { trace: ResponsesTrace }) {
                   <div className="timeline-head mb-2.5 flex flex-wrap items-center justify-between gap-3.5">
                     <strong className="block text-sm font-semibold text-foreground">{event.event_type || t("lineage.event")}</strong>
                     <span className="font-sans text-xs text-muted-foreground">{formatDateTime(event.occurred_at)}</span>
-                    <span className="timeline-badge font-sans text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                    <span className="timeline-badge font-sans text-label uppercase tracking-[0.14em] text-muted-foreground">
                       {event.status || event.phase || t("lineage.event")}
                     </span>
                   </div>
@@ -340,7 +340,7 @@ function ResponsesExchangeTable({ exchanges }: { exchanges: Exchange[] }) {
   return (
     <div className="responses-exchange-table grid overflow-hidden rounded-xl border border-border-subtle bg-card max-[1100px]:rounded-none max-[1100px]:border-0 max-[1100px]:bg-transparent">
       <div
-        className={`responses-exchange-head ${EXCHANGE_GRID} bg-secondary px-3 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-faint max-[1100px]:hidden`}
+        className={`responses-exchange-head ${EXCHANGE_GRID} bg-secondary px-3 py-2.5 font-sans text-label font-semibold uppercase tracking-[0.08em] text-faint max-[1100px]:hidden`}
       >
         <span>{t("lineage.exchange")}</span>
         <span>{t("lineage.modelProvider")}</span>

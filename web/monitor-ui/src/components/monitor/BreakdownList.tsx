@@ -31,7 +31,7 @@ export type BreakdownListProps = {
  * stay on their elements: the smoke suite queries them.
  */
 const CARD = "breakdown-card flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-card p-4";
-const TITLE = "breakdown-title text-[11px] font-semibold tracking-[0.08em] uppercase text-faint";
+const TITLE = "breakdown-title text-label font-semibold tracking-[0.08em] uppercase text-faint";
 const LIST = "breakdown-list flex min-w-0 flex-col";
 const ROW =
   "breakdown-row grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t-0 border-b border-border-subtle py-2 text-sm text-muted-foreground last:border-b-0";

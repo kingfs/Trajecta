@@ -153,6 +153,45 @@
   --live: #2dd4bf;
   --live-soft: #0f2a2a;
 
+  /* Agent roles. A conversation is not a status list: user/reasoning/tool/
+     assistant/mask are *authors*, not health verdicts, so they get their own
+     vocabulary beside the status ramps. Tones are readable on the dark
+     surfaces; solids are for dots and fills, never body text. Each role has
+     the same five jobs as a status hue (tone, solid, soft, border, strong). */
+  --agent-user: #93c5fd;
+  --agent-user-solid: #3b82f6;
+  --agent-user-soft: #16273f;
+  --agent-user-border: #1d4ed8;
+  --agent-user-strong: #bfdbfe;
+  --on-agent-user: #ffffff;
+  --agent-reasoning: #c4b5fd;
+  --agent-reasoning-solid: #8b5cf6;
+  --agent-reasoning-soft: #241a3f;
+  --agent-reasoning-border: #5b21b6;
+  --agent-reasoning-strong: #ddd6fe;
+  --on-agent-reasoning: #ffffff;
+  --agent-tool: #fcd34d;
+  --agent-tool-solid: #f59e0b;
+  --agent-tool-soft: #33270a;
+  --agent-tool-border: #92400e;
+  --agent-tool-strong: #fde68a;
+  --on-agent-tool: #451a03;
+  --agent-assistant: #a5b4fc;
+  --agent-assistant-solid: var(--accent-solid);
+  --agent-assistant-soft: #201e37;
+  --agent-assistant-border: var(--accent-border);
+  --agent-assistant-strong: #c4bbff;
+  --on-agent-assistant: #ffffff;
+  --agent-mask: #f0abfc;
+  --agent-mask-solid: #d946ef;
+  --agent-mask-soft: #33122f;
+  --agent-mask-border: #86198f;
+  --agent-mask-strong: #f5d0fe;
+  --on-agent-mask: #ffffff;
+  --live-solid: #10b981;
+  --live-border: #065f46;
+  --live-strong: #a7f3d0;
+
   --success: var(--green-11);
   --success-solid: var(--green-9);
   --success-hover: var(--green-10);
@@ -261,6 +300,43 @@
 
   --live: #0f766e;
   --live-soft: #e6f5f3;
+  --live-solid: #059669;
+  --live-border: #a7f3d0;
+  --live-strong: #065f46;
+
+  /* Light roles are the 700/800 steps: PR #50's lighter 600 steps fell below
+     4.5:1 on surface-2/3/inset, so the ink is darkened here and the contrast
+     test asserts every role on every surface in both themes. */
+  --agent-user: #1d4ed8;
+  --agent-user-solid: #2563eb;
+  --agent-user-soft: #eff6ff;
+  --agent-user-border: #bfdbfe;
+  --agent-user-strong: #1e40af;
+  --on-agent-user: #ffffff;
+  --agent-reasoning: #6d28d9;
+  --agent-reasoning-solid: #7c3aed;
+  --agent-reasoning-soft: #f5f3ff;
+  --agent-reasoning-border: #ddd6fe;
+  --agent-reasoning-strong: #5b21b6;
+  --on-agent-reasoning: #ffffff;
+  --agent-tool: #92400e;
+  --agent-tool-solid: #d97706;
+  --agent-tool-soft: #fffbeb;
+  --agent-tool-border: #fde68a;
+  --agent-tool-strong: #78350f;
+  --on-agent-tool: #ffffff;
+  --agent-assistant: #4338ca;
+  --agent-assistant-solid: var(--accent-solid);
+  --agent-assistant-soft: #f0eefd;
+  --agent-assistant-border: #c6bef7;
+  --agent-assistant-strong: #3730a3;
+  --on-agent-assistant: #ffffff;
+  --agent-mask: #86198f;
+  --agent-mask-solid: #c026d3;
+  --agent-mask-soft: #fdf4ff;
+  --agent-mask-border: #f5d0fe;
+  --agent-mask-strong: #701a75;
+  --on-agent-mask: #ffffff;
 
   --success: color-mix(in oklab, var(--green-11) 82%, var(--green-12));
   --warning: color-mix(in oklab, var(--amber-11) 80%, var(--amber-12));

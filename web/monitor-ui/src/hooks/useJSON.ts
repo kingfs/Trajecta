@@ -1,8 +1,8 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { z } from "zod";
-import { requestJSON } from "../lib/api";
-import { realtimeTopicForURL, registerRealtimeQuery } from "../lib/realtime";
+import { requestJSON } from "../lib/api.ts";
+import { realtimeTopicForURL, registerRealtimeQuery } from "../lib/realtime.ts";
 
 /**
  * Read a Monitor endpoint.

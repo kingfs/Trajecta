@@ -48,7 +48,7 @@ type CheckState = {
  * page sheet. The entity grid keeps its `auto-fit` behaviour because two facts
  * side by side is the whole point of the card.
  */
-const UPPER_LABEL = "m-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint";
+const UPPER_LABEL = "m-0 text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const MUTED = "m-0 text-xs leading-relaxed text-muted-foreground";
 const DIALOG =
   "flex max-h-[86vh] w-[480px] max-w-[92vw] flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 text-foreground shadow-lg";
