@@ -231,10 +231,10 @@ export function OverviewPage() {
       </StatStrip>
 
       {rateBreachCount > 0 ? (
-        <Button asChild variant="ghost" className="icon-text-button w-fit self-start">
-          <Link to="/events?category=rate_breach">
-            <span>{t("overview.rateBreach")}</span>
-            <Badge variant="danger" className="nav-item-badge nav-item-badge-alert">
+        <Button asChild variant="ghost" className="icon-text-button max-w-full self-start whitespace-normal sm:whitespace-nowrap">
+          <Link to="/events?category=rate_breach" className="max-w-full">
+            <span className="shrink-0">{t("overview.rateBreach")}</span>
+            <Badge variant="danger" className="nav-item-badge nav-item-badge-alert min-w-0 whitespace-normal break-words">
               {t("overview.rateBreachDetail", { count: formatCount(rateBreachCount) })}
             </Badge>
           </Link>
