@@ -85,7 +85,9 @@ Trajecta 不为每个上游写一套独立集成，而是把上游解析为协�
 
 目录的事实源是 `pkg/upstream/presets.go` 的编译期 preset 表，按**渠道插件**组织：一个可见 preset = 一个插件 = 一个厂商站点（厂商 + 区域）。计费套餐（Coding Plan、Token Plan、Kimi Code 会员）是 preset 的 `PlanVariant`，协议面（OpenAI 兼容、Anthropic Messages、Gemini）是 preset 的每协议 `Endpoints`——两者都不是独立 preset。一个渠道携带 preset 声明的全部协议端点，共用一个 API key。
 
-当前有 21 个可见插件：`alibaba`（阿里百炼-中国）、`alibaba_intl`（阿里百炼-国际）、`anthropic`、`azure`、`cerebras`、`deepseek`、`fireworks`、`google`、`groq`、`minimax`、`mistral`、`moonshot`、`ollama`、`openai`、`openrouter`、`together`、`vertex`、`vllm`、`xai`、`zai`、`zhipu`。每个 preset 携带双语短名（`Name`/`NameZh`，如 "Alibaba Bailian-China" / "阿里百炼-中国"）、区域、基于官方文档撰写的双语描述、端点、鉴权、套餐、模型来源与文档链接；`Plugins()`/`PluginForPreset()`/`PresetIDsForPlugin()` 提供插件视图与归属推导。`github`（GitHub Models）已于 2026-07-30 被官方全面退役，preset 隐藏、不再进入目录，仅保留给存量渠道解析。
+当前有 23 个可见插件：`alibaba`（阿里百炼-中国）、`alibaba_intl`（阿里百炼-国际）、`anthropic`、`azure`、`cerebras`、`deepseek`、`fireworks`、`google`、`groq`、`minimax`、`mistral`、`moonshot`、`ollama`、`openai`、`opencode`（OpenCode Zen）、`opencode_go`（OpenCode Go）、`openrouter`、`together`、`vertex`、`vllm`、`xai`、`zai`、`zhipu`。每个 preset 携带双语短名（`Name`/`NameZh`，如 "Alibaba Bailian-China" / "阿里百炼-中国"）、区域、基于官方文档撰写的双语描述、端点、鉴权、套餐、模型来源与文档链接；`Plugins()`/`PluginForPreset()`/`PresetIDsForPlugin()` 提供插件视图与归属推导。`github`（GitHub Models）已于 2026-07-30 被官方全面退役，preset 隐藏、不再进入目录，仅保留给存量渠道解析。
+
+`opencode`（Zen，按量付费）与 `opencode_go`（Go 订阅）是 OpenCode 网关的两个站点：同一 host、不同 base path（`/inference` 与 `/inference/go`），一个 key 同时提供 OpenAI Chat/Responses、Anthropic Messages 与 Gemini generateContent。OpenCode 网关自 2026-09 起要求每个 chat/Responses/Messages 请求带 `x-opencode-session`（缺失时返回 400 `MissingSessionID`），并按该 id 做路由与 prompt cache；`pkg/upstream/opencode.go` 在转发、本地 Responses runtime、模型探针与渠道探针四条路径上按请求派生该头（客户端已带则沿用），preset 的静态头携带 OpenCode 的 `User-Agent` 与 `x-opencode-client`。Zen 的免费 `-free` 对话模型只对 OpenCode 客户端开放，其他客户端应使用付费模型或 Go 套餐；Go 的 `deepseek-v4.1-flash`、`deepseek-v4-pro`、`longcat-2.5` 需要 Console 的 Regions 选择 Global。
 
 插件的启用状态保存在应用数据库 `app_settings` 键 `plugins.channels`（`{"enabled":[...]}`），**默认全部禁用**：`GET /api/catalog/providers` 只返回已启用插件的可见 preset，创建渠道弹窗的官方目录因此初始为空，由「插件」页启用。`GET /api/plugins`（admin）返回全量插件目录（厂商信息：名称/描述/文档/套餐/端点，不含渠道关联统计）；`PATCH /api/plugins/{id}` 切换开关，停用仍有启用渠道的插件时返回 409 与受影响渠道列表（仅此时查询渠道归属），需 `force:true` 确认。**插件开关只影响目录展示，从不改变路由**：已有渠道的流量由渠道自身的 `enabled` 决定。
 
@@ -110,6 +112,8 @@ Trajecta 不为每个上游写一套独立集成，而是把上游解析为协�
 | `moonshot` | `openai_compatible` | `openai_default` | `openai_default` | compatible | 套餐 kimi-code |
 | `nvidia_nim` | `openai_compatible` | `openai_default` | `openai_default` | compatible | 仅 registry |
 | `openai` | `openai_compatible` | `openai_default` | `openai_default` | verified | |
+| `opencode` | `openai_compatible` | `openai_default` | `openai_default` | verified | Zen（按量付费）；自动注入 `x-opencode-session` |
+| `opencode_go` | `openai_compatible` | `openai_default` | `openai_default` | verified | Go 订阅；自动注入 `x-opencode-session` |
 | `openrouter` | `openai_compatible` | `openai_default` | `openai_default` | verified | |
 | `perplexity` | `openai_compatible` | `openai_default` | `openai_default` | compatible | 仅 registry |
 | `together` | `openai_compatible` | `openai_default` | `openai_default` | verified | |

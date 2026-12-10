@@ -2250,6 +2250,10 @@ func (h *Handler) sendUpstreamRequestWithPath(original *http.Request, target *ro
 	}
 
 	target.Upstream.ApplyAuthHeaders(outreq.Header)
+	// OpenCode's gateway routes and prompt-caches by x-opencode-session and
+	// refuses a request without it, so the header is derived per request after
+	// auth (a channel-level static value still wins when one is configured).
+	target.Upstream.ApplyOpenCodeHeaders(outreq.Header, bodyBytes)
 	outreq.Header.Set("Accept-Encoding", "identity")
 
 	if bodyBytes != nil {

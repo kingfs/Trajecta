@@ -183,6 +183,10 @@ func runEndpointProbe(ctx context.Context, target ProbeTarget, spec upstream.Pro
 		req.Header.Set("Content-Type", "application/json")
 	}
 	applyProbeAuth(req.Header, target, spec.Auth)
+	// OpenCode's gateway refuses a chat, Responses or Messages request without
+	// x-opencode-session; the probe's body is fixed, so the derived id is
+	// stable across runs.
+	upstream.ApplyOpenCodeHeaders(req.Header, target.BaseURL, []byte(spec.Body))
 
 	resp, err := client.Do(req)
 	if err != nil {

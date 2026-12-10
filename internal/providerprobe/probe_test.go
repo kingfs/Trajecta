@@ -3,6 +3,7 @@ package providerprobe
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -226,4 +227,42 @@ func containsWarning(warnings []string, fragment string) bool {
 		}
 	}
 	return false
+}
+
+// TestProbeSendsOpenCodeSession pins the header OpenCode's gateway requires on
+// every chat, Responses and Messages request. The provider probe sends a fixed
+// body, so the derived session id is stable across runs.
+func TestProbeSendsOpenCodeSession(t *testing.T) {
+	t.Parallel()
+
+	var received http.Header
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received = r.Header.Clone()
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"model is required"}}`))
+	}))
+	defer server.Close()
+
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+		},
+	}}
+	report, err := Probe(context.Background(), ProbeTarget{
+		ProviderID: "opencode-go",
+		BaseURL:    "http://opencode.ai/inference/go/openai/v1",
+		APIKey:     "oc_sk_test",
+	}, client)
+	if err != nil {
+		t.Fatalf("Probe error = %v", err)
+	}
+	if report.Status != StatusDetected {
+		t.Fatalf("Status = %q, want detected (results %+v)", report.Status, report.CheckedEndpoints)
+	}
+	if got := received.Get("x-opencode-session"); got == "" {
+		t.Fatal("x-opencode-session was not sent")
+	}
+	if got := received.Get("x-opencode-client"); got != "cli" {
+		t.Fatalf("x-opencode-client = %q, want cli", got)
+	}
 }
