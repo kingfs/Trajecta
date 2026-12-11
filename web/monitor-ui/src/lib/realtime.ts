@@ -38,6 +38,7 @@ export const REALTIME_TOPIC_PREFIXES = {
     // traffic lists and belongs on the same topic.
     "/api/secret-masks",
     "/api/analysis",
+    "/api/settings/analysis-queue",
     "/api/routing",
     "/api/upstreams",
     "/api/models",

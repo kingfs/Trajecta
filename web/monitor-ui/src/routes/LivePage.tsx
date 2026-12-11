@@ -68,6 +68,7 @@ import { durationStats, eventCategoryTone, histogram, isFailedRow, requestShape,
  * belongs now.
  */
 const STREAM_SIZE = 100;
+const LIVE_SAMPLE_MS = 5_000;
 // Channel health (state and in-flight count) lives in the router's published
 // snapshots, which is /api/upstreams; /api/channels is the configuration record
 // and carries neither.
@@ -200,8 +201,9 @@ export function LivePage() {
   const events = useJSON<EventSummary>(apiURL(apiPaths.eventsSummary, { window: "all" }), [], { schema: eventSummarySchema });
   const channelHealth = useJSON<ChannelHealth>(apiURL(CHANNEL_HEALTH_URL, { window: windowValue }), [windowValue], {
     schema: channelHealthSchema,
+    refetchInterval: LIVE_SAMPLE_MS,
   });
-  const queue = useJSON<QueueView>(apiPaths.settingsAnalysisQueue, [], { schema: queueSchema });
+  const queue = useJSON<QueueView>(apiPaths.settingsAnalysisQueue, [], { schema: queueSchema, refetchInterval: LIVE_SAMPLE_MS });
 
   const summary = overview.data?.summary;
   const timeline = overview.data?.timeline ?? [];
@@ -398,7 +400,10 @@ export function LivePage() {
                 columns={columns}
                 rows={rows}
                 getRowId={(item) => String(item.id)}
-                onRowClick={(item) => navigate(buildTraceLink(item.id, "live"))}
+                onRowClick={(item) => {
+                  const link = buildTraceLink(item.id, "live");
+                  navigate(windowValue === "today" ? link : `${link}&window=${encodeURIComponent(windowValue)}`);
+                }}
                 empty={<EmptyState title={t("live.noTraffic")} detail={t("live.noTrafficDetail")} compact />}
               />
             </div>

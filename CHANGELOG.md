@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - Monitor 主题重调（功能不变，只换 token 值）：中性色由暖石墨改为冷黑（深色近黑、浅色冷白），主色由 signal copper 改为 violet（`--accent` 用于文字与图标、`--accent-solid` 用于实心填充，与 amber 警告色不再相邻）；新增 `--live`（实时连接与流式内容）和 `--chart-1` 至 `--chart-8`（图表系列色，两个主题各声明一套，`ChartsImpl.jsx` 不再硬编码颜色）。界面字体改为自托管的 Inter 与 JetBrains Mono（`src/styles/fonts.css` 引入 Latin 子集并随构建内嵌，CJK 回退系统字体），最小字号由 11px 提到 12px（`--text-label`），XIR 结构图的流式分支改用琥珀色以免与请求分支同色。`src/styles/tokens.css` 的变量名全部保留，既有样式自动继承新主题；`tests-unit/tokens.test.js` 仍逐条校验对比度、状态色可读性、描边层级与表面步进，README 截图已按新主题重新生成。
 
 ### Fixed
+- Keep Monitor live-page queue depths fresh through traffic notifications and five-second sampling, sample in-flight requests before recording completes, and preserve the live window when returning from trace details.
 - 本地密钥轮换改为 **keyring + 版本化信封**：密文写成 `tlsec:v2:<key-id>:...`，`{{output_dir}}/trace_index.keys.json` 保留所有仍可能封存过数据的 key；旧 `tlsec:v1:` 仍可读（按保留的 key 逐个试解，AES-GCM 认证保证错 key 不会解出垃圾）。轮换先把新旧两把 key 原子写进 keyring，再重加密渠道/TLS/凭据遮蔽审计行，最后更新兼容用的 `trace_index.secret`。任意一步崩溃或运行中执行 rotate 都不会再出现“key 文件是新的、密文还是旧的”而无法启动；旧 key 保留到运维确认清理。Monitor JWT 由活动 key 派生，轮换仍会使现有登录失效（安全预期）。
 - 插件开关 PATCH 的读改写放进 `ConfigurationTransaction`：两个并发请求不再互相覆盖，`plugin_in_use` 的统计与写入和渠道写共用同一把配置锁。检测插件先把候选配置编译成不可变快照，事务提交后原子安装（`Install` 不会失败），不再有“写库成功、republish 失败再回滚”的中间态。
 - Responses 流式输出改用惰性 `output_index` 分配：reasoning / message / function call 各自在第一次真正产出时领取索引，之后 added/delta/done 永不改变；先 `content` 后 `reasoning_content` 的 provider 不再把同一个 message 拆到两个索引，最终 `output` 数组也按领取顺序排列。
