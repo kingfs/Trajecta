@@ -124,16 +124,3 @@ func (shared *storeShared) runDerivedRefresh(s *Store) {
 		s.flushDerivedRefresh()
 	}
 }
-
-// derivedQueueDepth reports how many refreshes are waiting. Tests use it to
-// assert that the background flusher drains the queue; nothing on a request path
-// reads it.
-func (s *Store) derivedQueueDepth() int {
-	if s == nil || s.shared == nil {
-		return 0
-	}
-	shared := s.shared
-	shared.derivedMu.Lock()
-	defer shared.derivedMu.Unlock()
-	return shared.derivedQueueSizeLocked()
-}

@@ -192,3 +192,16 @@ func (s *Store) markSessionSummariesOnly(t *testing.T, sessionID string) {
 		t.Fatalf("indexing a session row did not defer a derived refresh (queue depth 0)")
 	}
 }
+
+// derivedQueueDepth reports how many refreshes are waiting. Tests use it to
+// assert that the background flusher drains the queue; nothing on a request path
+// reads it.
+func (s *Store) derivedQueueDepth() int {
+	if s == nil || s.shared == nil {
+		return 0
+	}
+	shared := s.shared
+	shared.derivedMu.Lock()
+	defer shared.derivedMu.Unlock()
+	return shared.derivedQueueSizeLocked()
+}

@@ -376,30 +376,19 @@ func projectAliasesAPIHandler(st *store.Store) http.HandlerFunc {
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		case http.MethodDelete:
+			aliasKey := strings.TrimSpace(r.URL.Query().Get("alias_key"))
+			if aliasKey == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "alias_key is required"})
+				return
+			}
+			if err := st.DeleteProjectAlias(aliasKey); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "delete project alias: " + err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		default:
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		}
-	}
-}
-
-// projectAliasesDeleteAPIHandler deletes one alias. The key travels as a query
-// parameter, not a path segment: a project key is an absolute path, and URL
-// path cleaning would eat its leading slash.
-func projectAliasesDeleteAPIHandler(st *store.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
-			return
-		}
-		aliasKey := strings.TrimSpace(r.URL.Query().Get("alias_key"))
-		if aliasKey == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "alias_key is required"})
-			return
-		}
-		if err := st.DeleteProjectAlias(aliasKey); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "delete project alias: " + err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
 }
