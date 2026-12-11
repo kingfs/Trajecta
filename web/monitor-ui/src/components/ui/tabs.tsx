@@ -1,7 +1,7 @@
-import React from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
-import { cn } from "../../lib/utils";
+import React from "react";
 import { m } from "../../lib/motion";
+import { cn } from "../../lib/utils";
 
 /*
  * The page-level section switch.

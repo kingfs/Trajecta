@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiPaths, clearLegacyMonitorToken, downloadBlob, loginMonitor, logoutMonitor } from "../src/lib/api.js";
+import { apiPaths, clearLegacyMonitorToken, downloadBlob, loginMonitor, logoutMonitor } from "../src/lib/api.ts";
 
 function jsonResponse(status, payload) {
   return { ok: status >= 200 && status < 300, status, json: async () => payload };

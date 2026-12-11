@@ -15,7 +15,7 @@ import {
   detectorRuleRows,
   sandboxFindingRows,
   sandboxStandInState,
-} from "../src/lib/detectorStats.js";
+} from "../src/lib/detectorStats.ts";
 
 describe("hotCounterEntries", () => {
   it("keeps the canonical StatsSnapshot order regardless of key insertion order", () => {

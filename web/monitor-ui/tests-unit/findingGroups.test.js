@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { groupFindings } from "../src/lib/findingGroups.js";
-import { groupCredentialMasks } from "../src/lib/credentialMasks.js";
+import { groupFindings } from "../src/lib/findingGroups.ts";
+import { groupCredentialMasks } from "../src/lib/credentialMasks.ts";
 
 const finding = (over = {}) => ({
   id: "f1",

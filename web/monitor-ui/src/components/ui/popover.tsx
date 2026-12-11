@@ -1,5 +1,5 @@
-import React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
+import type React from "react";
 import { cn } from "../../lib/utils";
 
 /*
@@ -21,7 +21,6 @@ import { cn } from "../../lib/utils";
 export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
 
-
 export function PopoverContent({
   className,
   align = "start",
@@ -37,10 +36,7 @@ export function PopoverContent({
         side={side}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
-        className={cn(
-          "z-300 rounded-xl border border-border bg-card p-1.5 font-sans shadow-[var(--shadow-lg)] outline-none",
-          className,
-        )}
+        className={cn("z-300 rounded-xl border border-border bg-card p-1.5 font-sans shadow-[var(--shadow-lg)] outline-none", className)}
         {...props}
       />
     </PopoverPrimitive.Portal>

@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { cn } from "../../lib/utils";
 
 /*
@@ -19,4 +19,3 @@ export function Card({ className, as, ...props }: React.ComponentProps<"div"> & 
   const Tag: React.ElementType = as || "div";
   return <Tag data-slot="card" className={cn("rounded-lg border border-border-subtle bg-card p-5", className)} {...props} />;
 }
-

@@ -17,7 +17,7 @@ import {
   timeBarSegments,
   turnAggregate,
   windowAggregate,
-} from "../src/lib/sessionSteps.js";
+} from "../src/lib/sessionSteps.ts";
 
 /*
  * The 统计 and 轨迹 tabs compute their columns from these helpers, so the

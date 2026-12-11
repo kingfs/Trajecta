@@ -163,3 +163,14 @@ samp,
 .app-main:focus {
   outline: none;
 }
+
+/* Reduced motion: the dialog and its scrim are the one place the console still
+   animates, and a reader who asked the OS to reduce motion must get a static
+   panel. The utility variant on the element is not enough because the
+   data-state animation is emitted later in the cascade. */
+@media (prefers-reduced-motion: reduce) {
+  .nav-modal,
+  .nav-modal-backdrop {
+    animation: none !important;
+  }
+}

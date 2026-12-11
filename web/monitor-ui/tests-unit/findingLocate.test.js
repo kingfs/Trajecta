@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { traceFindingLocateURL } from "../src/lib/findingLocate.js";
+import { traceFindingLocateURL } from "../src/lib/findingLocate.ts";
 
 describe("traceFindingLocateURL", () => {
   it("addresses the finding's locate read", () => {

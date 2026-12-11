@@ -24,7 +24,7 @@ import {
   protocolLabel,
   summarizeModelTest,
   testLatencyText,
-} from "../src/lib/modelTest.js";
+} from "../src/lib/modelTest.ts";
 
 // The real dictionaries interpolate `{ms}` / `{seconds}`; a stand-in translator
 // keeps the assertion about which key was chosen rather than about i18next.

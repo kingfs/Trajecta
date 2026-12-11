@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { FIND_MATCH_LIMIT, findHighlight, findMatches, highlightNeedles } from "../src/lib/highlight.js";
+import { FIND_MATCH_LIMIT, findHighlight, findMatches, highlightNeedles } from "../src/lib/highlight.ts";
 
 /*
  * The resource locate action marks the bytes it jumped to. The index normalizes

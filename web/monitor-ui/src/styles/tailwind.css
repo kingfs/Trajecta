@@ -42,20 +42,19 @@
  * utility.
  */
 
-@layer legacy, theme, base, components, utilities;
+@layer theme, base, components, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 
-@import "../styles.css" layer(legacy);
-@import "./base.css" layer(legacy);
-@import "./layout.css" layer(legacy);
-@import "./components.css" layer(legacy);
-@import "./pages.css" layer(legacy);
-@import "./console.css" layer(legacy);
-@import "./xir.css" layer(legacy);
+/*
+ * The console is Tailwind-only now. `base.css` is the small document reset the
+ * application needs (fonts, focus, checkbox accent, scrollbars); the old page
+ * sheets are gone.
+ */
+@import "./base.css" layer(base);
 
-@source "../**/*.{js,jsx,ts,tsx}";
+@source "../**/*.{ts,tsx}";
 @source "../index.html";
 
 /*
@@ -82,6 +81,46 @@
   scrollbar-width: none;
   &::-webkit-scrollbar {
     display: none;
+  }
+}
+
+/*
+ * Enter and exit for the floating primitives (dialog, sheet, popover, menu,
+ * tooltip). Radix publishes `data-state`, and its Presence keeps a closing
+ * element mounted until the animation on it ends, so a CSS keyframe gets a real
+ * exit transition without a JavaScript animation library holding the element
+ * open. The transform in the keyframes composes with the `translate` property
+ * Tailwind uses to centre a dialog, so the card stays centred while it scales.
+ * `motion-reduce:animate-none` on the primitives is the same opt-out the legacy
+ * sheets apply through a media query.
+ */
+@theme {
+  --animate-trajecta-overlay-in: trajecta-overlay-in 160ms var(--ease-out-soft);
+  --animate-trajecta-overlay-out: trajecta-overlay-out 120ms var(--ease-out-soft);
+  --animate-trajecta-content-in: trajecta-content-in 200ms var(--ease-out-soft);
+  --animate-trajecta-content-out: trajecta-content-out 120ms var(--ease-out-soft);
+
+  @keyframes trajecta-overlay-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes trajecta-overlay-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes trajecta-content-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.985);
+    }
+  }
+  @keyframes trajecta-content-out {
+    to {
+      opacity: 0;
+      transform: translateY(4px) scale(0.99);
+    }
   }
 }
 
@@ -126,6 +165,54 @@
   --color-primary: var(--accent-solid);
   --color-primary-foreground: var(--on-accent);
   --color-ring: var(--accent-border);
+
+  /* Live is not a status: it marks the realtime connection and anything that
+     is streaming right now. */
+  --color-live: var(--live);
+  --color-live-soft: var(--live-soft);
+  --color-live-solid: var(--live-solid);
+  --color-live-border: var(--live-border);
+  --color-live-strong: var(--live-strong);
+
+  /* Agent roles are addressed as `text-agent-user`, `bg-agent-mask-soft`,
+     `border-agent-tool`, etc. The names stay in sync with tokens.css so a
+     conversation colour change never needs a component edit. */
+  --color-agent-user: var(--agent-user);
+  --color-agent-user-solid: var(--agent-user-solid);
+  --color-agent-user-soft: var(--agent-user-soft);
+  --color-agent-user-border: var(--agent-user-border);
+  --color-agent-user-strong: var(--agent-user-strong);
+  --color-agent-reasoning: var(--agent-reasoning);
+  --color-agent-reasoning-solid: var(--agent-reasoning-solid);
+  --color-agent-reasoning-soft: var(--agent-reasoning-soft);
+  --color-agent-reasoning-border: var(--agent-reasoning-border);
+  --color-agent-reasoning-strong: var(--agent-reasoning-strong);
+  --color-agent-tool: var(--agent-tool);
+  --color-agent-tool-solid: var(--agent-tool-solid);
+  --color-agent-tool-soft: var(--agent-tool-soft);
+  --color-agent-tool-border: var(--agent-tool-border);
+  --color-agent-tool-strong: var(--agent-tool-strong);
+  --color-agent-assistant: var(--agent-assistant);
+  --color-agent-assistant-solid: var(--agent-assistant-solid);
+  --color-agent-assistant-soft: var(--agent-assistant-soft);
+  --color-agent-assistant-border: var(--agent-assistant-border);
+  --color-agent-assistant-strong: var(--agent-assistant-strong);
+  --color-agent-mask: var(--agent-mask);
+  --color-agent-mask-solid: var(--agent-mask-solid);
+  --color-agent-mask-soft: var(--agent-mask-soft);
+  --color-agent-mask-border: var(--agent-mask-border);
+  --color-agent-mask-strong: var(--agent-mask-strong);
+
+  /* Chart series, one name per hue so a chart component can address them by
+     index without carrying a palette of its own. */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
 
   --color-success: var(--success);
   --color-success-strong: var(--success-strong);

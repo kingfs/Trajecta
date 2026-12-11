@@ -1,9 +1,9 @@
-import React from "react";
-import { Button } from "./button";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { cn } from "../../lib/utils";
+import type React from "react";
 import { useI18n } from "../../lib/i18n";
+import { cn } from "../../lib/utils";
+import { Button } from "./button";
 
 /*
  * Replaces the hand-rolled `.nav-modal-backdrop` + `role="dialog"` markup that
@@ -37,10 +37,11 @@ export function DialogContent({ className, children, showClose = false, closeLab
   const { t } = useI18n();
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="nav-modal-backdrop" />
+      <DialogPrimitive.Overlay className="nav-modal-backdrop fixed inset-0 z-[200] bg-[var(--scrim)] backdrop-blur-sm data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none" />
       <DialogPrimitive.Content
         className={cn(
-          "nav-modal fixed top-1/2 left-1/2 z-[201] -translate-x-1/2 -translate-y-1/2 outline-none",
+          "nav-modal fixed top-1/2 left-1/2 z-[201] flex max-h-[85vh] w-[min(560px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 shadow-[var(--shadow-lg)] outline-none",
+          "data-[state=closed]:animate-trajecta-content-out data-[state=open]:animate-trajecta-content-in motion-reduce:animate-none",
           className,
         )}
         {...props}
@@ -63,12 +64,7 @@ export function DialogTitle({ className, ...props }: React.ComponentProps<typeof
 }
 
 export function DialogDescription({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Description>) {
-  return (
-    <DialogPrimitive.Description
-      className={cn("m-0 mt-1 font-sans text-sm text-muted-foreground", className)}
-      {...props}
-    />
-  );
+  return <DialogPrimitive.Description className={cn("m-0 mt-1 font-sans text-sm text-muted-foreground", className)} {...props} />;
 }
 
 export function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {

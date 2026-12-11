@@ -1,5 +1,5 @@
-import React from "react";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
+import type React from "react";
 import { cn } from "../../lib/utils";
 
 /*
@@ -63,12 +63,7 @@ export function SegmentedControl({
   };
 
   return (
-    <RadioGroupPrimitive.Root
-      orientation={orientation}
-      className={cn("view-toggle", className)}
-      onKeyDown={handleKeyDown}
-      {...props}
-    >
+    <RadioGroupPrimitive.Root orientation={orientation} className={cn("view-toggle", className)} onKeyDown={handleKeyDown} {...props}>
       {children}
     </RadioGroupPrimitive.Root>
   );
@@ -85,7 +80,14 @@ export function SegmentedControlItem({
   ...props
 }: React.ComponentProps<typeof RadioGroupPrimitive.Item> & { active?: boolean }) {
   return (
-    <RadioGroupPrimitive.Item className={cn(active ? "ghost-button active" : "ghost-button", className)} {...props}>
+    <RadioGroupPrimitive.Item
+      className={cn(
+        "ghost-button inline-flex cursor-pointer appearance-none items-center justify-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-1 font-sans text-sm text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=checked]:bg-accent data-[state=checked]:text-foreground",
+        active && "active data-[state=checked]:bg-accent data-[state=checked]:text-foreground",
+        className,
+      )}
+      {...props}
+    >
       {children}
     </RadioGroupPrimitive.Item>
   );

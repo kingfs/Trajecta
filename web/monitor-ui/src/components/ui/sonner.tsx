@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Toaster as SonnerToaster } from "sonner";
-import { resolveTheme, THEME_EVENT, type ResolvedTheme } from "../../lib/theme";
+import { type ResolvedTheme, resolveTheme, THEME_EVENT } from "../../lib/theme";
 
 /*
  * Toasts, on sonner.

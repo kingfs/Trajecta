@@ -1,0 +1,206 @@
+import { type FormEvent, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { RequestList } from "@/components/monitor/RequestList";
+import { DataPagination as Pager } from "@/components/patterns/data-pagination";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { useJSON } from "@/hooks/useJSON";
+import { apiPaths, apiURL } from "@/lib/api";
+import { type TraceList, traceListSchema } from "@/lib/api/schemas";
+import { KNOWN_HARNESS_IDS } from "@/lib/harness";
+import { useI18n } from "@/lib/i18n";
+import { formatDuration, formatTokenCount, normalizeListWindow, setOrDeleteParam } from "@/lib/monitor";
+
+const PAGE_SIZE = 50;
+
+/*
+ * The new visual system, written as utilities so the panel keeps its shape once
+ * the legacy sheet is gone. Every legacy class token stays on its element: the
+ * smoke suite queries `panel-head` and `filter-bar`, and the sibling panels
+ * share these same strings.
+ *
+ * The frame does not clip: the request list inside keeps a sticky column head,
+ * and an `overflow-hidden` ancestor would turn that into a scroll container the
+ * head sticks to instead of the viewport.
+ */
+const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
+const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
+const PANEL_BODY = "flex flex-col gap-4 p-5";
+const SECTION_TITLE = "text-base font-semibold tracking-[-0.01em] text-foreground";
+const TAG_ROW = "flex flex-wrap items-center gap-1.5";
+const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
+const FILTER_INPUT =
+  "filter-input h-8 min-w-[180px] rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus:border-[color:var(--accent-solid)] focus:shadow-[0_0_0_3px_var(--accent-soft)]";
+
+type FilterState = {
+  query: string;
+  provider: string;
+  model: string;
+  harness: string;
+  observation: string;
+};
+
+export function RequestsPanel() {
+  const { t } = useI18n();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
+  const query = searchParams.get("q") || "";
+  const provider = searchParams.get("provider") || "";
+  const model = searchParams.get("model") || "";
+  const harness = searchParams.get("harness") || "";
+  const observation = searchParams.get("observation") || "";
+  const windowValue = normalizeListWindow(searchParams.get("window") ?? undefined);
+  const [filters, setFilters] = useState<FilterState>({ query, provider, model, harness, observation });
+  const requestParams = new URLSearchParams({
+    page: String(page),
+    page_size: String(PAGE_SIZE),
+  });
+  if (query) {
+    requestParams.set("q", query);
+  }
+  if (provider) {
+    requestParams.set("provider", provider);
+  }
+  if (model) {
+    requestParams.set("model", model);
+  }
+  if (harness) {
+    requestParams.set("harness", harness);
+  }
+  if (observation) {
+    requestParams.set("observation", observation);
+  }
+  requestParams.set("window", windowValue);
+  const { loading, data, error } = useJSON<TraceList>(
+    apiURL(apiPaths.traces, requestParams),
+    [page, query, provider, model, harness, observation, windowValue],
+    { schema: traceListSchema },
+  );
+
+  useEffect(() => {
+    setFilters({ query, provider, model, harness, observation });
+  }, [query, provider, model, harness, observation]);
+
+  const items = data?.items ?? [];
+  const stats = data?.stats;
+  const goToPage = (nextPage: number) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("page", String(nextPage));
+    setSearchParams(next);
+  };
+  const applyFilters = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const next = new URLSearchParams(searchParams);
+    next.set("page", "1");
+    setOrDeleteParam(next, "q", filters.query);
+    setOrDeleteParam(next, "provider", filters.provider);
+    setOrDeleteParam(next, "model", filters.model);
+    setOrDeleteParam(next, "harness", filters.harness);
+    setOrDeleteParam(next, "observation", filters.observation);
+    setSearchParams(next);
+  };
+  const resetFilters = () => {
+    setFilters({ query: "", provider: "", model: "", harness: "", observation: "" });
+    const next = new URLSearchParams(searchParams);
+    next.set("page", "1");
+    next.delete("q");
+    next.delete("provider");
+    next.delete("model");
+    next.delete("harness");
+    next.delete("observation");
+    setSearchParams(next);
+  };
+
+  return (
+    <>
+      <StatStrip className="mb-0">
+        <Stat label={t("common.total")} value={stats?.total_request ?? 0} />
+        <Stat label={t("common.avgTtft")} value={formatDuration(stats?.avg_ttft ?? 0)} title={`${stats?.avg_ttft ?? 0} ms`} />
+        <Stat
+          label={t("common.tokens")}
+          value={formatTokenCount(stats?.total_tokens ?? 0)}
+          tone="warning"
+          title={String(stats?.total_tokens ?? 0)}
+        />
+        <Stat label={t("common.success")} value={`${Number(stats?.success_rate ?? 0).toFixed(1)}%`} tone="success" />
+      </StatStrip>
+
+      <Card as="section" className={PANEL}>
+        <div className={`${PANEL_HEAD} panel-head`}>
+          <div className="min-w-0">
+            <h2 className={SECTION_TITLE}>{t("requests.recentTitle")}</h2>
+          </div>
+          <div className={`${TAG_ROW} panel-head-actions`}>
+            <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />
+          </div>
+        </div>
+        <div className={PANEL_BODY}>
+          <form className={FILTER_BAR} onSubmit={applyFilters}>
+            <Input
+              className="min-w-[260px]"
+              type="search"
+              placeholder={t("requests.search")}
+              value={filters.query}
+              onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+            />
+            <Input
+              className="min-w-[180px]"
+              type="text"
+              placeholder={t("sessions.provider")}
+              value={filters.provider}
+              onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
+            />
+            <Input
+              className="min-w-[180px]"
+              type="text"
+              placeholder={t("sessions.model")}
+              value={filters.model}
+              onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
+            />
+            <Input
+              className="min-w-[180px]"
+              type="text"
+              placeholder={t("requests.harnessPlaceholder")}
+              aria-label={t("requests.harness")}
+              value={filters.harness}
+              list="harness-suggestions"
+              onChange={(event) => setFilters((current) => ({ ...current, harness: event.target.value }))}
+            />
+            <datalist id="harness-suggestions">
+              {KNOWN_HARNESS_IDS.map((id) => (
+                <option key={id} value={id} />
+              ))}
+            </datalist>
+            <select
+              className={`${FILTER_INPUT} filter-select`}
+              value={filters.observation}
+              onChange={(event) => setFilters((current) => ({ ...current, observation: event.target.value }))}
+              aria-label={t("requests.observationStatus")}
+            >
+              <option value="">{t("requests.allObservations")}</option>
+              <option value="unparsed">{t("requests.unparsed")}</option>
+              <option value="parsed">{t("requests.parsed")}</option>
+              <option value="failed">{t("requests.parseFailed")}</option>
+              <option value="queued">{t("requests.parseQueued")}</option>
+              <option value="running">{t("requests.parseRunning")}</option>
+            </select>
+            <Button variant="ghost" type="submit">
+              {t("common.apply")}
+            </Button>
+            <Button variant="ghost" type="button" onClick={resetFilters}>
+              {t("common.reset")}
+            </Button>
+          </form>
+
+          {error ? <EmptyState title={t("requests.loadError")} detail={error} tone="danger" /> : null}
+          {loading && !data ? <EmptyState title={t("requests.loading")} detail={t("requests.loadingDetail")} /> : null}
+
+          <RequestList items={items} fromView="requests" />
+        </div>
+      </Card>
+    </>
+  );
+}

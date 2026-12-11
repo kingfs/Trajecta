@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { requestJSON } from "../lib/api";
-import { realtimeTopicForURL, registerRealtimeQuery } from "../lib/realtime";
+import { useEffect } from "react";
+import type { z } from "zod";
+import { requestJSON } from "../lib/api.ts";
+import { realtimeTopicForURL, registerRealtimeQuery } from "../lib/realtime.ts";
 
 /**
  * Read a Monitor endpoint.
@@ -26,27 +27,53 @@ import { realtimeTopicForURL, registerRealtimeQuery } from "../lib/realtime";
  * when the server says that topic changed - which replaced a `refetchInterval`
  * on eight reads and a `setInterval` in the sidebar.
  */
-export type UseJSONOptions = {
+export type UseJSONOptions<T = unknown> = {
   /** Poll interval in ms, or false to stop polling. */
   refetchInterval?: number | false;
+  /**
+   * Optional runtime contract for the response, from `lib/api/schemas.ts`.
+   *
+   * Without it the hook stays exactly what it was: an untyped read whose `data`
+   * is whatever the endpoint sent. With it the payload is parsed before it is
+   * cached, so `data` is the schema's output type and a response the backend
+   * does not actually send becomes a readable error instead of a page that
+   * crashes on `undefined`. It also infers `T`, so a caller does not have to
+   * name the type twice.
+   */
+  schema?: z.ZodType<T>;
   /** Forwarded to TanStack Query; `staleTime` and `enabled` are the ones used. */
   [key: string]: unknown;
 };
 
-export function useJSON<T = unknown>(
-  url: string | null | undefined,
-  deps: readonly unknown[] = [],
-  options: UseJSONOptions = {},
-) {
+/**
+ * Parse one payload, turning a zod failure into an Error that names the first
+ * offending path. A bare `ZodError` would reach the page as a JSON blob of
+ * issues; naming the path is what lets a reader see "items[0].status_code" and
+ * know which field the backend changed.
+ */
+function parseWithSchema<T>(schema: z.ZodType<T>, payload: unknown, url: string): T {
+  const result = schema.safeParse(payload);
+  if (result.success) {
+    return result.data;
+  }
+  const issue = result.error.issues[0];
+  const path = issue && issue.path.length > 0 ? issue.path.map(String).join(".") : "(root)";
+  throw new Error(`unexpected response from ${url}: ${path}: ${issue?.message ?? "invalid payload"}`);
+}
+
+export function useJSON<T = unknown>(url: string | null | undefined, deps: readonly unknown[] = [], options: UseJSONOptions<T> = {}) {
   // A falsy url parks the hook: nothing is requested and the state stays idle.
   // Callers use it to wait for a parent resource before firing sub-resources.
   const enabled = typeof url === "string" && url !== "";
-  const { refetchInterval, ...rest } = options;
+  const { refetchInterval, schema, ...rest } = options;
   const queryKey = ["GET", url, ...deps];
 
   const query = useQuery<T>({
     queryKey,
-    queryFn: ({ signal }) => requestJSON(url as string, { signal }),
+    queryFn: async ({ signal }) => {
+      const payload = await requestJSON(url as string, { signal });
+      return schema ? parseWithSchema(schema, payload, url as string) : payload;
+    },
     enabled,
     refetchInterval,
     // Hold the previous key's data while the next one loads. Without this a
@@ -56,18 +83,18 @@ export function useJSON<T = unknown>(
   });
 
   // The topic is derived from the URL, so a read is subscribed as soon as it is
-  // mounted and unsubscribed when it is not. The key is held in a ref because
-  // the query key array is rebuilt on every render while its identity - the
-  // request - is what the registry has to track.
+  // mounted and unsubscribed when it is not. The query key array is rebuilt on
+  // every render while its identity - the request - does not change, so the
+  // effect depends on the serialised key and registers the parsed one. The
+  // registry only ever compares keys by content (TanStack Query hashes them),
+  // which is what makes the round trip safe.
   const topic = enabled ? realtimeTopicForURL(url as string) : "";
   const registrationKey = topic ? JSON.stringify(queryKey) : "";
-  const queryKeyRef = useRef(queryKey);
-  queryKeyRef.current = queryKey;
   useEffect(() => {
-    if (!topic) {
+    if (!registrationKey) {
       return undefined;
     }
-    return registerRealtimeQuery(topic, queryKeyRef.current);
+    return registerRealtimeQuery(topic, JSON.parse(registrationKey) as readonly unknown[]);
   }, [topic, registrationKey]);
 
   return {

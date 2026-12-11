@@ -1,5 +1,15 @@
 import { expect, test } from "@playwright/test";
 
+// On a phone the rail lives in a drawer behind the bar's menu button; a test
+// that reaches for rail chrome opens it first.
+async function openRail(page, isMobile) {
+  if (!isMobile) {
+    return;
+  }
+  await page.getByRole("button", { name: "Primary navigation" }).click();
+  await expect(page.getByRole("dialog", { name: "Primary navigation" })).toBeVisible();
+}
+
 // The channel page's auto-detection surface: the terminology rename, the
 // simplified create form, the computed interface chips, the per-model detect
 // action, the enable-triggered detect and the channel-wide detect. Every
@@ -19,10 +29,38 @@ function interfaceObject(overrides = {}) {
   };
 }
 
+
+const CHANNEL_DEFAULTS = {
+  description: "",
+  api_type: "chat_completions",
+  plugin_enabled: true,
+  protocol_family: "openai_compatible",
+  routing_profile: "openai_default",
+  secret_storage_mode: "encrypted-local",
+  proxy: { enabled: false, http_proxy: "", https_proxy: "", no_proxy: "" },
+  enabled: true,
+  priority: 100,
+  weight: 1,
+  capacity_hint: 1,
+  model_discovery: "list_models",
+  model_count: 0,
+  enabled_model_count: 0,
+};
+
+function fullChannel(channel = {}) {
+  return {
+    ...CHANNEL_DEFAULTS,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    ...channel,
+  };
+}
+
 function channelListPayload() {
   return {
+    refreshed_at: new Date().toISOString(),
     items: [
-      {
+      fullChannel({
         id: "openai-primary",
         name: "OpenAI Primary",
         provider_preset: "openai",
@@ -32,16 +70,16 @@ function channelListPayload() {
         base_url: "https://api.openai.example/v1",
         model_count: 3,
         enabled_model_count: 2,
-        summary: { request_count: 12, failed_request: 1, total_tokens: 23000, success_rate: 90 },
+        summary: usageSummary({ request_count: 12, failed_request: 1, total_tokens: 23000, success_rate: 90 }),
         trends: [],
         last_probe_status: "success",
-      },
+      }),
     ],
   };
 }
 
 function channelDetailPayload() {
-  return {
+  return fullChannel({
     id: "openai-primary",
     name: "OpenAI Primary",
     provider_preset: "openai",
@@ -56,64 +94,101 @@ function channelDetailPayload() {
     headers: {},
     model_count: 3,
     enabled_model_count: 2,
-    summary: { request_count: 12, failed_request: 1, missing_usage_request: 0, total_tokens: 23000, success_rate: 90 },
+    summary: usageSummary({ request_count: 12, failed_request: 1, missing_usage_request: 0, total_tokens: 23000, success_rate: 90 }),
     trends: [],
     recent_failures: [],
     recent_probe_runs: [],
     models_usage: [
       {
+        channel_id: "openai-primary",
+        channel_name: "OpenAI Primary",
         model: "gpt-5",
         enabled: true,
+        channel_enabled: true,
+        available: true,
+        state: "unverified",
+        routable: true,
         source: "manual",
-        summary: {},
+        summary: usageSummary(),
         interfaces: interfaceObject({ chat_completions: true, native_responses: true }),
       },
       {
+        channel_id: "openai-primary",
+        channel_name: "OpenAI Primary",
         model: "gpt-4.1",
         enabled: true,
+        channel_enabled: true,
+        available: true,
+        state: "unverified",
+        routable: true,
         source: "manual",
-        summary: {},
+        summary: usageSummary(),
         interfaces: interfaceObject({ chat_completions: true, responses_via_chat: true, messages: true }),
       },
       {
         // Discovered but disabled, and never detected: the card shows the
         // unknown chip until the operator enables it.
+        channel_id: "openai-primary",
+        channel_name: "OpenAI Primary",
         model: "gpt-new",
         enabled: false,
+        channel_enabled: true,
+        available: false,
+        state: "disabled",
+        routable: true,
         source: "discovered",
-        summary: {},
+        summary: usageSummary(),
+        interfaces: interfaceObject({}),
       },
     ],
-  };
+  });
 }
 
 function modelDetailPayload() {
   return {
     model: {
+      model: "gpt-5",
       display_name: "gpt-5",
-      enabled_channel_count: 2,
+      provider_count: 1,
       channel_count: 2,
-      summary: { request_count: 12, failed_request: 0, missing_usage_request: 0, total_tokens: 23000 },
+      enabled_channel_count: 2,
+      channels: ["openai-primary", "backup-channel"],
+      summary: usageSummary({ request_count: 12 }),
+      today: usageSummary({ request_count: 4 }),
     },
     trends: [],
+    facts: undefined,
+    available_channel_count: 2,
+    refreshed_at: new Date().toISOString(),
+    window: "24h",
     channels: [
       {
         channel_id: "openai-primary",
+        channel_name: "OpenAI Primary",
+        model: "gpt-5",
         source: "manual",
         enabled: true,
+        channel_enabled: true,
+        available: true,
+        state: "unverified",
+        routable: true,
         interfaces: interfaceObject({ chat_completions: true, native_responses: true }),
         supports_responses: true,
         supports_chat_completions: true,
-        summary: { request_count: 10, failed_request: 0, missing_usage_request: 0, total_tokens: 20000 },
+        summary: usageSummary({ request_count: 10 }),
       },
       {
         channel_id: "backup-channel",
+        channel_name: "Backup",
+        model: "gpt-5",
         source: "manual",
         enabled: true,
+        channel_enabled: true,
+        available: true,
+        state: "unverified",
+        routable: true,
         interfaces: interfaceObject({ chat_completions: true, responses_via_chat: true }),
-        supports_responses: null,
-        supports_chat_completions: null,
-        summary: { request_count: 2, failed_request: 0, missing_usage_request: 0, total_tokens: 3000 },
+        summary: usageSummary({ request_count: 2 }),
       },
     ],
   };
@@ -237,10 +312,16 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("channels use channel terminology and a two-mode create form", async ({ page }) => {
+test("channels use channel terminology and a two-mode create form", async ({ page, isMobile }) => {
   await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
+  await openRail(page, isMobile);
   await expect(page.getByRole("link", { name: "Channels", exact: true }).first()).toBeVisible();
+  if (isMobile) {
+    // The drawer is a modal overlay; close it before reaching into the page.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Primary navigation" })).toHaveCount(0);
+  }
   await expect(page.getByRole("button", { name: "New channel" })).toBeVisible();
 
   await page.getByRole("button", { name: "New channel" }).click();
@@ -404,4 +485,25 @@ test("Chinese console calls the surface 渠道", async ({ page }) => {
 
 function assertDetectBody(body, expected) {
   expect(body).toEqual(expected);
+}
+
+function usageSummary(overrides = {}) {
+  return {
+    request_count: 0,
+    success_request: 0,
+    failed_request: 0,
+    success_rate: 100,
+    missing_usage_request: 0,
+    total_tokens: 0,
+    prompt_tokens: 0,
+    completion_tokens: 0,
+    cached_tokens: 0,
+    avg_ttft: 0,
+    avg_duration_ms: 0,
+    current_rpm: 0,
+    current_tpm: 0,
+    avg_rpm: 0,
+    avg_tpm: 0,
+    ...overrides,
+  };
 }

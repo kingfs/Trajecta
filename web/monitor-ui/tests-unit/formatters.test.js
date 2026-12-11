@@ -7,7 +7,7 @@ import {
   formatRawNumber,
   formatTimelineBucketLabel,
   formatTime,
-} from "../src/lib/monitor.js";
+} from "../src/lib/monitor.ts";
 
 /*
  * The date and raw-number formatters used to hardcode a locale: "zh-CN" in the

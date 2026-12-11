@@ -22,7 +22,7 @@ import {
   interfaceChipsOrUnknown,
   summarizeDetectResult,
   unknownInterfaceChip,
-} from "../src/lib/interfaces.js";
+} from "../src/lib/interfaces.ts";
 
 describe("interfaceChips", () => {
   it("projects every known interface with its active flag", () => {

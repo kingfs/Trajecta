@@ -6,7 +6,7 @@ import {
   findDeclaredToolForCall,
   formatJSONValue,
   normalizeDeclaredTool,
-} from "../src/lib/traceTools.js";
+} from "../src/lib/traceTools.ts";
 
 /*
  * The declared-tool helpers read payloads that arrive in two shapes. The

@@ -69,9 +69,7 @@ export function loadMessages(language: string): Promise<Messages> {
   // matching module. TypeScript cannot resolve the template, so the assertion
   // says what the bundler guarantees: every supported language ships a default
   // export that is a Messages map.
-  return import(`../locales/${language}.js`).then(
-    (module) => (module as { default: Messages }).default,
-  );
+  return import(`../locales/${language}.js`).then((module) => (module as { default: Messages }).default);
 }
 
 /** Everything except `lng`, which the caller decides. */

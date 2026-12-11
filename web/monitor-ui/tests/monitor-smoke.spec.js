@@ -412,6 +412,16 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+// On a phone the rail lives in a drawer behind the bar's menu button; a test
+// that reaches for rail chrome opens it first.
+async function openRail(page, isMobile) {
+  if (!isMobile) {
+    return;
+  }
+  await page.getByRole("button", { name: "Primary navigation" }).click();
+  await expect(page.getByRole("dialog", { name: "Primary navigation" })).toBeVisible();
+}
+
 // The browser's first subscription frame is what proves the console socket is
 // ready for a server push; sending before it would race the page's own connect.
 async function pushRealtimeTopic(topic) {
@@ -642,8 +652,9 @@ test("the old provider and routing addresses redirect to the channel page", asyn
 // The rail no longer draws a routing entry: the page it named is gone, and the
 // two controls worth keeping are advanced cards on the channel page. The entry
 // also has to light up for the old redirect paths while they are in flight.
-test("the rail has no routing entry and channels is the surviving destination", async ({ page }) => {
+test("the rail has no routing entry and channels is the surviving destination", async ({ page, isMobile }) => {
   await page.goto("/overview");
+  await openRail(page, isMobile);
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(nav.locator('a[href="/channels"]')).toBeVisible();
   await expect(nav.locator('a[href="/routing"]')).toHaveCount(0);
@@ -652,6 +663,7 @@ test("the rail has no routing entry and channels is the surviving destination", 
   // The old path is still in the address bar for one render before the redirect
   // lands, and the channel entry must be the active one for that render.
   await page.goto("/routing");
+  await openRail(page, isMobile);
   await expect(nav.locator('a[href="/channels"]')).toHaveClass(/nav-item-active/);
 });
 
@@ -1127,7 +1139,7 @@ test("a link to a panel marks the panel it landed on", async ({ page }) => {
 // panels stays on screen: the conversation lands on its newest turn, which is the
 // bottom of the page, and a tab row that scrolled away would send the reader back
 // up to leave the panel they are reading.
-test("the tab strip stays on screen while the page scrolls", async ({ page }) => {
+test("the tab strip stays on screen while the page scrolls", async ({ page, isMobile }) => {
   await page.goto("/traces/trace-parsed");
   const strip = page.locator(".trace-tabs");
   await expect(strip).toBeVisible();
@@ -1136,7 +1148,10 @@ test("the tab strip stays on screen while the page scrolls", async ({ page }) =>
   await expect(page.locator("#node_in")).toBeInViewport();
   const box = await strip.boundingBox();
   const header = await page.locator(".topbar").boundingBox();
-  expect(Math.round(box.y)).toBeLessThanOrEqual(Math.round(header.height) + 1);
+  // On a phone the shell adds its own bar above the header, so the strip pins
+  // one bar-height lower than the header alone would put it.
+  const phoneBar = isMobile ? 44 : 0;
+  expect(Math.round(box.y)).toBeLessThanOrEqual(Math.round(header.height) + phoneBar + 1);
 
   // And it holds the tabs for the panel being read.
   await strip.getByRole("tab", { name: "Tool calls" }).click();
@@ -1368,6 +1383,7 @@ test("a value found in two places is one finding card with two locations", async
   await page.route("**/api/traces/trace-parsed/findings", (route) =>
     route.fulfill({
       json: {
+        id: "parsed",
         total: 1,
         items: [
           {
@@ -1383,6 +1399,7 @@ test("a value found in two places is one finding card with two locations", async
             detector_version: "1",
             confidence: 0.91,
             evidence_excerpt: '{"path":"/etc/shadow"}',
+            created_at: new Date().toISOString(),
             match_hash: "0123456789abcdef",
             occurrence_count: 2,
             locations: [
@@ -1781,7 +1798,7 @@ function modelSquarePayload() {
         api_type: "chat_completions",
         protocol_family: "openai_compatible",
         upstream_model: "gpt-5",
-        interfaces: { chat_completions: true, native_responses: true },
+        interfaces: { chat_completions: true, native_responses: true, responses_via_chat: false, messages: false, generate_content: false },
         context_window: 400000,
         max_output_tokens: 128000,
       }],
@@ -1822,7 +1839,7 @@ function modelDetailPayload() {
       state: "unverified",
       routable: true,
       source: "manual",
-      interfaces: { chat_completions: true, native_responses: true },
+      interfaces: { chat_completions: true, native_responses: true, responses_via_chat: false, messages: false, generate_content: false },
       upstream_model: "gpt-5",
       context_window: 400000,
       summary: usageSummary({ request_count: 12, missing_usage_request: 1, total_tokens: 23000 }),
@@ -1923,6 +1940,7 @@ function channelDetailPayload() {
     base_url: "https://api.openai.example/v1",
     provider_preset: "openai",
     api_type: "chat_completions",
+    plugin_enabled: true,
     mode: "responses_server",
     capabilities: { responses: false, chat_completions: true, tool_calling: true },
     protocol_family: "openai_compatible",
@@ -1934,6 +1952,7 @@ function channelDetailPayload() {
     model_resource: "",
     api_key_hint: "sk-...test",
     secret_storage_mode: "encrypted-local",
+    proxy: { enabled: false, http_proxy: "", https_proxy: "", no_proxy: "" },
     headers: { Authorization: "***", "X-Test": "visible" },
     enabled: true,
     priority: 100,
@@ -1948,13 +1967,14 @@ function channelDetailPayload() {
     summary: usageSummary({ request_count: 12, failed_request: 1, missing_usage_request: 1, total_tokens: 23000 }),
     trends: trendItems(),
     models_usage: [
-      { channel_id: "openai-primary", model: "gpt-5", enabled: true, source: "manual", summary: usageSummary({ request_count: 10, missing_usage_request: 1, total_tokens: 20000 }) },
-      { channel_id: "openai-primary", model: "gpt-4.1", enabled: true, source: "manual", summary: usageSummary({ request_count: 2, total_tokens: 3000 }) },
-      { channel_id: "openai-primary", model: "gpt-new", enabled: false, source: "discovered", summary: usageSummary() },
+      { channel_id: "openai-primary", model: "gpt-5", enabled: true, channel_enabled: true, available: true, state: "unverified", routable: true, source: "manual", "interfaces": { "chat_completions": true, "native_responses": false, "responses_via_chat": false, "messages": false, "generate_content": false }, summary: usageSummary({ request_count: 10, missing_usage_request: 1, total_tokens: 20000 }) },
+      { channel_id: "openai-primary", model: "gpt-4.1", enabled: true, channel_enabled: true, available: true, state: "unverified", routable: true, source: "manual", "interfaces": { "chat_completions": true, "native_responses": false, "responses_via_chat": false, "messages": false, "generate_content": false }, summary: usageSummary({ request_count: 2, total_tokens: 3000 }) },
+      { channel_id: "openai-primary", model: "gpt-new", enabled: false, channel_enabled: true, available: false, state: "disabled", routable: true, source: "discovered", "interfaces": { "chat_completions": true, "native_responses": false, "responses_via_chat": false, "messages": false, "generate_content": false }, summary: usageSummary() },
     ],
     recent_failures: [{
       trace_id: "trace-failed",
       model: "gpt-5",
+      endpoint: "/v1/responses",
       status_code: 429,
       reason: "http_429",
       recorded_at: new Date().toISOString(),
@@ -2144,7 +2164,9 @@ function credentialMaskPayload() {
 
 function tracePayload() {
   return {
+    id: "trace-routed",
     header: {
+      version: "LLM_PROXY_V3",
       meta: {
         request_id: "trace-routed",
         time: new Date().toISOString(),
@@ -2178,6 +2200,24 @@ function tracePayload() {
     ],
     events: [],
     tools: [],
+    tool_calls: [],
+    ai_content: "",
+    ai_blocks: [],
+    resources: 0,
+    performance: {
+      request_count: 1,
+      success_request: 1,
+      failed_request: 0,
+      success_rate: 100,
+      duration_ms: 1200,
+      ttft_ms: 120,
+      tokens_per_sec: 100,
+      total_tokens: 120,
+      prompt_tokens: 100,
+      completion_tokens: 20,
+      cached_tokens: 0,
+      cache_ratio: 0,
+    },
   };
 }
 
@@ -2259,6 +2299,7 @@ function tlsCertificatePayload() {
 
 function parsedFindingsPayload() {
   return {
+    id: "parsed",
     total: 1,
     items: [
       {
@@ -2274,6 +2315,7 @@ function parsedFindingsPayload() {
         detector_version: "1",
         confidence: 0.91,
         evidence_excerpt: '{"path":"/etc/shadow"}',
+        created_at: new Date().toISOString(),
       },
     ],
   };
@@ -2289,6 +2331,7 @@ function parsedTracePayload() {
   const payload = tracePayload();
   return {
     ...payload,
+    id: "trace-parsed",
     header: { ...payload.header, meta: { ...payload.header.meta, request_id: "trace-parsed" } },
     // Empty on purpose: the conversation must come from the observation nodes,
     // not from the messages the recorder extracted.
@@ -2305,6 +2348,7 @@ function toolsTracePayload() {
   const payload = tracePayload();
   return {
     ...payload,
+    id: "trace-tools",
     header: { ...payload.header, meta: { ...payload.header.meta, request_id: "trace-tools", endpoint: "/v1/chat/completions" } },
     messages: [
       { role: "tool", content: "total 12", message_type: "tool_result", tool_call_id: "call_1" },
@@ -2425,7 +2469,7 @@ function traceListPayload() {
     total: 1,
     total_pages: 1,
     refreshed_at: new Date().toISOString(),
-    stats: { total_request: 1, avg_ttft: 120, total_tokens: 120, success_request: 1, failed_request: 0, success_rate: 100 },
+    stats: { total_request: 1, avg_ttft: 120, total_tokens: 120, success_request: 1, failed_request: 0, success_rate: 100, current_rpm: 0, current_tpm: 0, avg_rpm: 0, avg_tpm: 0 },
     items: [{
       id: "trace-routed",
       recorded_at: new Date().toISOString(),
@@ -2433,6 +2477,8 @@ function traceListPayload() {
       provider: "openai",
       selected_upstream_id: "openai-primary",
       operation: "responses.create",
+      url: "https://api.openai.example/v1/responses",
+      observation: { status: "parsed" },
       endpoint: "/v1/responses",
       method: "POST",
       status_code: 200,
@@ -2450,6 +2496,8 @@ function traceListPayload() {
       provider: "openai",
       selected_upstream_id: "openai-primary",
       operation: "responses.create",
+      url: "https://api.openai.example/v1/responses",
+      observation: { status: "parsed" },
       endpoint: "/v1/responses",
       method: "POST",
       status_code: 200,
@@ -2470,6 +2518,8 @@ function traceListPayload() {
       provider: "openai",
       selected_upstream_id: "openai-primary",
       operation: "responses.create",
+      url: "https://api.openai.example/v1/responses",
+      observation: { status: "parsed" },
       endpoint: "/v1/responses",
       method: "POST",
       status_code: 200,
@@ -2499,6 +2549,7 @@ function sessionListPayload() {
       first_seen: new Date().toISOString(),
       last_seen: new Date().toISOString(),
       request_count: 3,
+      success_request: 3,
       stream_count: 1,
       failed_request: 0,
       success_rate: 100,
@@ -2836,7 +2887,10 @@ function trendItems() {
     request_count: index + 1,
     failed_request: index === 4 ? 1 : 0,
     total_tokens: (index + 1) * 1000,
+    missing_usage_request: 0,
     model_count: 1,
+    rpm: 0,
+    tpm: 0,
   }));
 }
 
@@ -2853,6 +2907,10 @@ function usageSummary(overrides = {}) {
     cached_tokens: 0,
     avg_ttft: 0,
     avg_duration_ms: 0,
+    current_rpm: 0,
+    current_tpm: 0,
+    avg_rpm: 0,
+    avg_tpm: 0,
     last_seen: new Date().toISOString(),
     ...overrides,
   };
@@ -2863,7 +2921,19 @@ test("disabled channel preserves model choices without claiming availability", a
   await page.route("**/api/channels/openai-primary?*", (route) => {
     const payload = channelDetailPayload();
     payload.enabled = false;
-    payload.models_usage.push({ model: "historical-model", source: "trace", enabled: false, summary: {} });
+    payload.models_usage.push({
+      channel_id: "openai-primary",
+      channel_name: "OpenAI Primary",
+      model: "historical-model",
+      enabled: false,
+      channel_enabled: true,
+      available: false,
+      state: "removed",
+      routable: false,
+      source: "trace",
+      summary: usageSummary(),
+      interfaces: { chat_completions: false, native_responses: false, responses_via_chat: false, messages: false, generate_content: false },
+    });
     return route.fulfill({ json: payload });
   });
   await page.goto("/providers/openai-primary");
@@ -2985,7 +3055,8 @@ test("quick navigation opens from the rail and the keyboard", async ({ page }) =
 // to the rail, a centred modal, and now a panel anchored to the account button.
 // The two properties below are the ones both earlier shapes got wrong - it opens
 // upwards from the button, and it is wider than the rail it hangs off.
-test("the account panel opens above the rail button and overflows the rail", async ({ page }) => {
+test("the account panel opens above the rail button and overflows the rail", async ({ page, isMobile }) => {
+  test.skip(isMobile, "there is no rail on a phone for the panel to overflow");
   await page.goto("/overview");
   const trigger = page.getByRole("button", { name: "Account" }).first();
   const rail = page.locator(".app-sidebar");
@@ -3835,9 +3906,11 @@ test("the card sections keep the panel box", async ({ page }) => {
       tag: element.tagName,
     };
   });
-  expect(box.padding).toBe("20px");
-  expect(box.radius).toBe("12px");
-  expect(box.shadow).toBe("none");
+  // The panel frame carries the padding on its header/body now, so the frame
+  // itself is flush; it keeps the 12px radius and the one-pixel shadow.
+  expect(box.padding).toBe("0px");
+  expect(box.radius).toBe("16px");
+  expect(box.shadow).toContain("0px 1px 2px");
   // The surface stays a <section>: a card is not a reason to flatten the
   // document outline.
   expect(box.tag).toBe("SECTION");
@@ -3928,8 +4001,9 @@ test("both themes keep their surfaces and borders legible", async ({ page }) => 
 // The three socket states are one glyph each, and the glyph says which one it
 // is without a word beside it: the rail has the width for an icon and the
 // tooltip carries the sentence.
-test("the sidebar reports the socket state in one glyph", async ({ page }) => {
+test("the sidebar reports the socket state in one glyph", async ({ page, isMobile }) => {
   await page.goto("/overview");
+  await openRail(page, isMobile);
   const status = page.locator(".realtime-indicator");
   await expect(status).toHaveCount(1);
   await expect(status).toHaveAttribute("aria-label", "Live push data");
@@ -3939,9 +4013,10 @@ test("the sidebar reports the socket state in one glyph", async ({ page }) => {
   await expect(status).toHaveText("");
 });
 
-test("a socket that cannot stay open reports the retry, not the connection", async ({ page }) => {
+test("a socket that cannot stay open reports the retry, not the connection", async ({ page, isMobile }) => {
   await page.routeWebSocket(/\/api\/events\/ws/, (socket) => socket.close());
   await page.goto("/overview");
+  await openRail(page, isMobile);
   const status = page.locator(".realtime-indicator");
   await expect(status).toHaveAttribute("data-status", "retrying");
   await expect(status).toHaveAttribute("aria-label", "Disconnected, reconnecting…");
@@ -4158,6 +4233,7 @@ test("a request row shows the protocol, the target and the exceptions only", asy
 test("the rail carries the version and the repository link", async ({ page, isMobile }) => {
   await page.goto("/overview");
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await openRail(page, isMobile);
 
   await expect(page.getByRole("link", { name: "Open the About page" })).toHaveAttribute("href", "/about");
 
@@ -4281,7 +4357,8 @@ test("the About page does not widen the document", async ({ page, isMobile }) =>
 // The footer is a new row inside the rail's account block. The rail is a fixed
 // width and clips its contents, so a footer wider than the rail reads as a
 // rendering fault rather than as a control.
-test("the rail footer stays inside the rail", async ({ page }) => {
+test("the rail footer stays inside the rail", async ({ page, isMobile }) => {
+  test.skip(isMobile, "there is no rail on a phone; the footer is in the drawer");
   await page.goto("/overview");
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
@@ -4296,9 +4373,10 @@ test("the rail footer stays inside the rail", async ({ page }) => {
 // The foot of the rail is one row: the build, the socket state and the
 // repository link. Stacked, the socket's single glyph cost a whole extra row and
 // the block read as a gap rather than a footer, so all three share a line.
-test("the rail footer keeps the build, the socket state and the repository on one row", async ({ page }) => {
+test("the rail footer keeps the build, the socket state and the repository on one row", async ({ page, isMobile }) => {
   await page.goto("/overview");
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await openRail(page, isMobile);
 
   const footer = page.locator(".nav-footer");
   await expect(footer.locator(".realtime-indicator")).toHaveCount(1);

@@ -12,7 +12,7 @@ import {
   previewJSONValue,
   rowTextPreviews,
   splitJSONPath,
-} from "../src/lib/jsonTree.js";
+} from "../src/lib/jsonTree.ts";
 
 /*
  * The protocol tab rebuilds the parsed payload from the semantic nodes: each

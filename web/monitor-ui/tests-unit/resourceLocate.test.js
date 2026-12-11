@@ -5,7 +5,7 @@ import {
   MAX_HIGHLIGHT_LENGTH,
   conversationLocateHref,
   traceResourceLocateURL,
-} from "../src/lib/resourceLocate.js";
+} from "../src/lib/resourceLocate.ts";
 
 /*
  * The locate button turns a resource row into a conversation address. The two

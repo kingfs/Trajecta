@@ -34,6 +34,18 @@ jobs:
       working-directory: web/monitor-ui
       run: bun install --frozen-lockfile
 
+    - name: Monitor UI type-check
+      working-directory: web/monitor-ui
+      run: bun run typecheck
+
+    - name: Monitor UI lint
+      working-directory: web/monitor-ui
+      run: bun run lint
+
+    - name: Monitor UI unit tests
+      working-directory: web/monitor-ui
+      run: bun run test:unit
+
     - name: Build Trace Monitor UI
       working-directory: web/monitor-ui
       run: bun run build

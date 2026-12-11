@@ -16,7 +16,7 @@ import {
   toolArgumentsOf,
   toolNameOf,
   toolOutputOf,
-} from "../src/lib/conversation.js";
+} from "../src/lib/conversation.ts";
 
 /*
  * These cover the conversation model, not the drawing of it: which nodes become

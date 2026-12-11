@@ -22,7 +22,7 @@ import {
   orderedDetectorLanes,
   detectorPIIEnabled,
   detectorPIISettings,
-} from "../src/lib/plugins.js";
+} from "../src/lib/plugins.ts";
 
 const alibaba = {
   id: "alibaba",
