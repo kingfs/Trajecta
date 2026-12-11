@@ -55,16 +55,18 @@ Requires Docker and Docker Compose.
 
 ```bash
 git clone https://github.com/kingfs/Trajecta.git && cd Trajecta
-cp .env.example .env          # change POSTGRES_PASSWORD
-docker compose up -d
-docker compose exec trajecta /app/bin/trajecta \
+cp .env.example .env          # set POSTGRES_PASSWORD
+docker compose -f docker-compose.yml up -d
+docker compose -f docker-compose.yml exec trajecta /app/bin/trajecta \
   -c /app/config/config.yaml auth init-user --username admin --password 'change-me-123'
 ```
 
-- Monitor: <http://localhost:8081> — log in with the credentials above
-- Proxy: <http://localhost:8080/v1> — point your SDK's `base_url` here
+- Monitor: <https://localhost:8443> (self-signed certificate; the browser will warn) or <http://localhost:8081> — log in with the credentials above
+- Proxy: <https://localhost:9443/v1> or <http://localhost:8080/v1> — point your SDK's `base_url` here
 
-After signing in, configure upstream URLs and API keys on the `Channels` page, then create a personal token on the `Access -> API tokens` tab: use it as the SDK's `api_key` and your requests will be proxied and recorded. Host ports come from `TRAJECTA_HOST_SERVER_PORT` / `TRAJECTA_HOST_MONITOR_PORT` in `.env`.
+After signing in, configure upstream URLs and API keys on the `Channels` page, then create a personal token on the `Access -> API tokens` tab: use it as the SDK's `api_key` and your requests will be proxied and recorded. Host ports come from `TRAJECTA_HOST_SERVER_PORT` / `TRAJECTA_HOST_MONITOR_PORT` / `TRAJECTA_HOST_MONITOR_HTTPS_PORT` / `TRAJECTA_HOST_LLM_HTTPS_PORT` in `.env`.
+
+The commands above use the published images; the explicit `-f docker-compose.yml` keeps the local override out. To build from the checkout instead, run `docker compose up --build -d` (or `task docker:up`) from the repository root: Compose automatically layers `docker-compose.override.yml` and builds `trajecta:local` plus `trajecta-caddy:local`.
 
 ### Option 2: From source
 

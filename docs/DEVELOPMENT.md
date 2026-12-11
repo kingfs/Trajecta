@@ -47,7 +47,7 @@
 | `task generate:ent` | `go generate ./ent/...` |
 | `task generate:secretmask` | `go generate ./pkg/secretmask/...`，即 `ragel-go -G2 -o rules_ragel.go rules.rl` + `gofmt`；需要 `ragel-go` 二进制 |
 | `task migrate:ent:sqlite NAME=x` | `ent/migrate/main.go --dialect sqlite --dir ent/migrations` + `update_hash.go`；Postgres 版为 `migrate:ent:postgres NAME=x DEV_URL=...`，写 `ent/postgres-migrations`；两个方向的完整生成流程与提交要求见 [Ent Migration Workflow](../ent/migrate/README.md) |
-| `task docker:build` / `docker:up` | `scripts/docker-build-env.sh` + `docker build -t trajecta:local .`；`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d` |
+| `task docker:build` / `docker:up` | `scripts/docker-build-env.sh` + `docker build -t trajecta:local .`；`docker compose -f docker-compose.yml -f docker-compose.override.yml up --build -d`（在仓库根目录直接 `docker compose up --build -d` 等价，Compose 会自动叠加该 override） |
 | `task clean` | `rm -f {{.SERVER_BIN}} {{.CLI_BIN}}`，即删除 `server` 与 `trajecta` 两个产物 |
 
 `CONFIG` 默认是 `config/config.yaml`，可用 `CONFIG=path/to/config.yaml task <task>` 覆盖，所有读取配置的 task 都支持。

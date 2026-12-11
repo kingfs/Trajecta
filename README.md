@@ -55,16 +55,18 @@ Trajecta 是一个**本地优先的录制 / 回放代理**。开发时把 SDK �
 
 ```bash
 git clone https://github.com/kingfs/Trajecta.git && cd Trajecta
-cp .env.example .env          # 修改 POSTGRES_PASSWORD
-docker compose up -d
-docker compose exec trajecta /app/bin/trajecta \
+cp .env.example .env          # 设置 POSTGRES_PASSWORD
+docker compose -f docker-compose.yml up -d
+docker compose -f docker-compose.yml exec trajecta /app/bin/trajecta \
   -c /app/config/config.yaml auth init-user --username admin --password 'change-me-123'
 ```
 
-- Monitor：<http://localhost:8081>，用上面的用户名密码登录
-- Proxy：<http://localhost:8080/v1>，把 SDK 的 `base_url` 指向它
+- Monitor：<https://localhost:8443>（自签名证书，浏览器会提示）或 <http://localhost:8081>，用上面的用户名密码登录
+- Proxy：<https://localhost:9443/v1> 或 <http://localhost:8080/v1>，把 SDK 的 `base_url` 指向它
 
-登录后在 `渠道` 页面配置上游地址与 API key，在 `接入 → API 令牌` 标签页生成个人 token：SDK 的 `api_key` 填这个 token，请求就会被代理并录制。宿主机端口由 `.env` 里的 `TRAJECTA_HOST_SERVER_PORT` / `TRAJECTA_HOST_MONITOR_PORT` 控制。
+登录后在 `渠道` 页面配置上游地址与 API key，在 `接入 → API 令牌` 标签页生成个人 token：SDK 的 `api_key` 填这个 token，请求就会被代理并录制。宿主机端口由 `.env` 里的 `TRAJECTA_HOST_SERVER_PORT` / `TRAJECTA_HOST_MONITOR_PORT` / `TRAJECTA_HOST_MONITOR_HTTPS_PORT` / `TRAJECTA_HOST_LLM_HTTPS_PORT` 控制。
+
+上面的命令使用已发布镜像，显式 `-f docker-compose.yml` 是为了不叠加本地 override。修改代码后要本地构建时，在仓库根目录直接跑 `docker compose up --build -d`（或 `task docker:up`）：Compose 会自动叠加 `docker-compose.override.yml`，从当前 checkout 构建 `trajecta:local` 与 `trajecta-caddy:local`。
 
 ### 方式二：从源码运行
 

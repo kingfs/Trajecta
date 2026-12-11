@@ -6,12 +6,17 @@
 # start has to put something valid there: the image's self-signed default. An
 # existing pair is never overwritten - it is either a previous import or the
 # default from an earlier boot.
+#
+# The Caddyfile is the opposite: it is a deployment artifact, not operator
+# state. It is copied from the image on every start so a container recreated
+# from a newer image picks up new sites (for example the LLM proxy listener)
+# instead of keeping the previous version's file in the shared volume forever.
+# The certificate pair lives beside it and is never touched by this refresh.
 set -eu
 
 cert_dir="${TRAJECTA_CERT_DIR:-/certs}"
-sites_dir="$cert_dir/sites"
 
-mkdir -p "$cert_dir" "$sites_dir"
+mkdir -p "$cert_dir"
 
 if [ ! -s "$cert_dir/active.crt" ] || [ ! -s "$cert_dir/active.key" ]; then
 	cp /etc/caddy/certs/default.crt "$cert_dir/active.crt"
@@ -20,26 +25,6 @@ if [ ! -s "$cert_dir/active.crt" ] || [ ! -s "$cert_dir/active.key" ]; then
 	chmod 600 "$cert_dir/active.key"
 fi
 
-# Trajecta posts this exact document back to /load after a certificate change.
-# Seeding it here means both containers agree on one configuration without a
-# second mount.
-if [ ! -s "$cert_dir/Caddyfile" ]; then
-	cp /etc/caddy/Caddyfile "$cert_dir/Caddyfile"
-fi
-
-# The LLM proxy's HTTPS listener is off unless explicitly enabled. Write an
-# empty site file instead of leaving the directory empty: a Caddyfile glob
-# import that matches nothing is a configuration error.
-if [ "${TRAJECTA_LLM_HTTPS:-off}" = "on" ]; then
-	cat >"$sites_dir/llm-https.caddy" <<'SITE'
-:8443 {
-	tls /certs/active.crt /certs/active.key
-	encode zstd gzip
-	reverse_proxy {$TRAJECTA_LLM_UPSTREAM:trajecta:8080}
-}
-SITE
-else
-	: >"$sites_dir/llm-https.caddy"
-fi
+cp /etc/caddy/Caddyfile "$cert_dir/Caddyfile"
 
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
