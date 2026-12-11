@@ -1,10 +1,4 @@
-import { z } from "zod";
-
-// The Monitor is served under `script-src 'self'`. Zod's JIT capability probe
-// calls `new Function("")` and is counted as a CSP violation even though the
-// throw is swallowed, so opt out before any schema is parsed. Parsing still
-// validates every field; only the JIT fast path is disabled.
-z.config({ jitless: true });
+import { z } from "./zod.ts";
 
 /*
  * Typed API contracts for the Monitor reads.

@@ -1,7 +1,6 @@
 import { AlertTriangle, Pause, Play, Trash2 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { z } from "zod";
 import { type BreakdownItem, BreakdownList } from "@/components/monitor/BreakdownList";
 import { MultiLineChart } from "@/components/patterns/charts";
 import { DataTable, type DataTableColumn } from "@/components/patterns/data-table";
@@ -46,6 +45,7 @@ import {
   setOrDeleteParam,
 } from "@/lib/monitor";
 import { RealtimeStatus } from "@/lib/realtime";
+import { z } from "../lib/api/zod.ts";
 import { durationStats, eventCategoryTone, histogram, isFailedRow, requestShape, rowsSince, sumInflight } from "./live-metrics";
 
 /*

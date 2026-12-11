@@ -9,7 +9,7 @@
  * write that is not yet wired to a form still has a named contract here rather
  * than an untyped object literal.
  */
-import { z } from "zod";
+import { z } from "./zod.ts";
 
 /** A path id is always URL-encoded by `apiPaths`, so only the value is checked. */
 const idSchema = z.union([z.string(), z.number()]).transform(String);
