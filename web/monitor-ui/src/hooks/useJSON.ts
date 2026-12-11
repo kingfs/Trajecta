@@ -22,10 +22,11 @@ import { realtimeTopicForURL, registerRealtimeQuery } from "../lib/realtime.ts";
  * that are already in the query string, which is harmless; the ones that matter
  * are the window and filter selections.
  *
- * Nothing here polls. A read whose URL belongs to a realtime topic registers
+ * By default nothing polls. A read whose URL belongs to a realtime topic registers
  * itself with the console socket (lib/realtime.js), and the page is refetched
  * when the server says that topic changed - which replaced a `refetchInterval`
- * on eight reads and a `setInterval` in the sidebar.
+ * on eight reads and a `setInterval` in the sidebar. Runtime counters that also
+ * change without a store write can opt into sampling through `refetchInterval`.
  */
 export type UseJSONOptions<T = unknown> = {
   /** Poll interval in ms, or false to stop polling. */

@@ -61,6 +61,7 @@ import {
   formatTokenRate,
   healthTone,
   metricThresholdTone,
+  normalizeAnalyticsWindow,
   normalizeTraceTab,
   projectName,
   resolveThresholdState,
@@ -379,14 +380,19 @@ export function TraceDetailPage() {
   const resourceHighlight = searchParams.get("hl") || "";
   const conversationHighlight = maskHighlight || findingHighlight || resourceHighlight;
   const fromSessionID = searchParams.get("from_session") || "";
-  const fromView = searchParams.get("view") === "sessions" ? "sessions" : "requests";
+  const fromView = searchParams.get("view");
+  const fromWindow = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
   // The request list and the session list are two tabs of /traces now, so a
   // trace opened from either one comes back to the right tab.
   const backLink = fromSessionID
     ? `/sessions/${encodeURIComponent(fromSessionID)}`
     : fromView === "sessions"
       ? "/traces?tab=sessions"
-      : "/traces";
+      : fromView === "live"
+        ? fromWindow === "today"
+          ? "/live"
+          : `/live?window=${encodeURIComponent(fromWindow)}`
+        : "/traces";
   const toolCount = declaredTools.length;
   const routingDecision = buildRoutingDecision(detail.data?.events || []);
   const routePlan = buildRoutePlan(detail.data?.events || []);

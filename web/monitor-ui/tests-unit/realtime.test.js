@@ -25,6 +25,7 @@ test("a collection URL maps to the topic that covers it", () => {
   assert.equal(realtimeTopicForURL("/api/overview?window=all"), "traffic");
   assert.equal(realtimeTopicForURL("/api/findings?window=all"), "traffic");
   assert.equal(realtimeTopicForURL("/api/analysis/jobs"), "traffic");
+  assert.equal(realtimeTopicForURL(apiPaths.settingsAnalysisQueue), "traffic");
   assert.equal(realtimeTopicForURL("/api/routing/exchanges?limit=50"), "traffic");
   assert.equal(realtimeTopicForURL("/api/upstreams?window=7d"), "traffic");
   assert.equal(realtimeTopicForURL("/api/models?window=today"), "traffic");
