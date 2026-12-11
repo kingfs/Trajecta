@@ -1,63 +1,121 @@
+# Production stack: published images plus a user-created .env.
+#
+#   cp .env.example .env      # set POSTGRES_PASSWORD
+#   docker compose -f docker-compose.yml up -d
+#
+# This file deliberately contains no `build:` section. Local development adds
+# docker-compose.override.yml (Compose loads it automatically when no -f is
+# given), which builds both images from this checkout instead of pulling them.
+# Always pass -f docker-compose.yml on a production host so an accidental
+# override in the checkout cannot replace a released image with a local build.
+#
+# The trajecta service mounts ./config/config.yaml read-only; keep the tracked
+# file beside this compose file. The image also carries a copy, but the mount is
+# what lets an operator edit a deployment's settings.
+#
+# Layout:
+#   caddy     TLS front door for the Monitor (443 -> trajecta:8081) and the LLM
+#             proxy (8443 -> trajecta:8080), one imported certificate for both.
+#   trajecta  gateway, Monitor, MCP and recorder.
+#   postgres  application/auth database. Not published to the host: operators
+#             reach it through `docker compose exec postgres psql` or the
+#             scripts under scripts/postgres.
+#   tools     optional overlay (docker-compose.tools.yml) for SearXNG/web_search.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   trajecta:
-    image: kingfs/trajecta:latest
+    image: ${TRAJECTA_IMAGE:-kingfs/trajecta:latest}
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      TRAJECTA_CONFIG: /app/config/config.yaml
-      TRAJECTA_OUTPUT_DIR: /app/data/traces
-      TRAJECTA_TRACE_OUTPUT_DIR: /app/data/traces
-      TRAJECTA_SERVER_TLS_CERT: ${TRAJECTA_SERVER_TLS_CERT:-}
-      TRAJECTA_SERVER_TLS_KEY: ${TRAJECTA_SERVER_TLS_KEY:-}
+      # Only deployment wiring and per-host patches belong here. The image's
+      # ENV already carries the config path and the trace output directory, and
+      # config/config.yaml carries every other default.
       TRAJECTA_DATABASE_DRIVER: postgres
-      TRAJECTA_DATABASE_DSN: ${TRAJECTA_DATABASE_DSN:-postgres://trajecta:${POSTGRES_PASSWORD:-trajecta}@postgres:5432/${POSTGRES_DB:-trajecta}?sslmode=disable}
-      TRAJECTA_RESPONSES_CODEX_COMPAT_ENABLED: ${TRAJECTA_RESPONSES_CODEX_COMPAT_ENABLED:-true}
-      TRAJECTA_RESPONSES_CODEX_COMPAT_AUTO_INJECT_HOSTED_TOOLS: ${TRAJECTA_RESPONSES_CODEX_COMPAT_AUTO_INJECT_HOSTED_TOOLS:-web_search}
-      TRAJECTA_TOOLS_WEB_SEARCH_ENABLED: ${TRAJECTA_TOOLS_WEB_SEARCH_ENABLED:-true}
+      TRAJECTA_DATABASE_DSN: ${TRAJECTA_DATABASE_DSN:-postgres://${POSTGRES_USER:-trajecta}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-trajecta}?sslmode=disable}
+
       # The Monitor certificate is imported through the UI, persisted in the
       # database, and materialised for Caddy in the shared /certs volume. The
       # admin URL is what makes a replacement take effect without a restart.
-      TRAJECTA_TLS_CERT_DIR: /certs
       TRAJECTA_TLS_CADDY_ADMIN_URL: http://caddy:2019
-      TRAJECTA_TLS_CADDYFILE_PATH: /certs/Caddyfile
+
+      # Everything below is a deployment-level patch with a default in
+      # config/config.yaml; leave it unset unless this host differs from that
+      # file. The rest of the application configuration lives in the mounted
+      # config/config.yaml, not in this file.
+      TRAJECTA_SERVER_TLS_CERT: ${TRAJECTA_SERVER_TLS_CERT:-}
+      TRAJECTA_SERVER_TLS_KEY: ${TRAJECTA_SERVER_TLS_KEY:-}
+      TRAJECTA_MONITOR_TIMEZONE: ${TRAJECTA_MONITOR_TIMEZONE:-}
+      TRAJECTA_MCP_ENABLED: ${TRAJECTA_MCP_ENABLED:-}
+      TRAJECTA_AUTH_COOKIE_SECURE: ${TRAJECTA_AUTH_COOKIE_SECURE:-}
+      TRAJECTA_DATABASE_AUTO_MIGRATE: ${TRAJECTA_DATABASE_AUTO_MIGRATE:-}
+      TRAJECTA_SECRET_MASKING_ENABLED: ${TRAJECTA_SECRET_MASKING_ENABLED:-}
+      TRAJECTA_UPDATE_CHECK_ENABLED: ${TRAJECTA_UPDATE_CHECK_ENABLED:-}
+      TRAJECTA_DEBUG_PPROF_ENABLED: ${TRAJECTA_DEBUG_PPROF_ENABLED:-}
+      # SearXNG is not part of the base stack. The tools overlay starts it and
+      # switches this back on.
+      TRAJECTA_TOOLS_WEB_SEARCH_ENABLED: ${TRAJECTA_TOOLS_WEB_SEARCH_ENABLED:-false}
+      TRAJECTA_TOOLS_WEB_SEARCH_BASE_URL: ${TRAJECTA_TOOLS_WEB_SEARCH_BASE_URL:-}
     ports:
+      # Plain HTTP stays on loopback for same-host SDKs and troubleshooting.
+      # Remote clients should use the Caddy TLS ports below.
       - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_SERVER_PORT:-8080}:8080"
       - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_MONITOR_PORT:-8081}:8081"
     volumes:
+      # The tracked config is the production default and is edited in place.
+      # Mounting it explicitly (rather than relying on the image copy) keeps a
+      # deployment's settings across image upgrades; the Dockerfile explains
+      # why /app/config itself is not a VOLUME.
       - ./config/config.yaml:/app/config/config.yaml:ro
       - trajecta-data:/app/data
       - caddy-certs:/certs
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command:
-      - serve
-      - -c
-      - /app/config/config.yaml
+    # serve drains in-flight requests (30 s) and then the recorder finalize
+    # queue (30 s); give it room before Docker sends SIGKILL.
+    stop_grace_period: 70s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
 
-  # TLS front door for the Monitor. It reads the certificate pair Trajecta
-  # writes into the shared caddy-certs volume and is reloaded through its admin
-  # API when a new pair is imported. The LLM proxy keeps its own plain HTTP
-  # listener on trajecta:8080; its HTTPS surface is the opt-in site in
-  # docker-compose.llm-https.yml.
+  # TLS front door for the Monitor (:443) and the LLM proxy (:8443). It reads
+  # the certificate pair Trajecta writes into the shared caddy-certs volume and
+  # is reloaded through its admin API when a new pair is imported. The image is
+  # published next to the application image (docker/caddy is its source) so a
+  # production host never builds it.
   caddy:
-    build:
-      context: ./docker/caddy
-    image: trajecta-caddy:local
+    image: ${TRAJECTA_CADDY_IMAGE:-kingfs/trajecta-caddy:latest}
+    restart: unless-stopped
     depends_on:
-      - trajecta
+      trajecta:
+        condition: service_started
     environment:
       TRAJECTA_MONITOR_UPSTREAM: trajecta:8081
       TRAJECTA_LLM_UPSTREAM: trajecta:8080
-      TRAJECTA_LLM_HTTPS: ${TRAJECTA_LLM_HTTPS:-off}
     ports:
       - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_MONITOR_HTTPS_PORT:-8443}:443"
+      - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_LLM_HTTPS_PORT:-9443}:8443"
     volumes:
       - caddy-certs:/certs
-    restart: on-failure
+    logging: *default-logging
 
   postgres:
-    image: postgres:17-alpine
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: unless-stopped
     # 并行查询的动态共享内存段分配在 /dev/shm，容器默认只有 64 MB：并发会话使用
     # 并行 hash 节点时会直接失败（could not resize shared memory segment ... No
     # space left on device），实测连 logs 这种 26 万行量级的 count(*) 都会被拒。
@@ -66,9 +124,8 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-trajecta}
       POSTGRES_USER: ${POSTGRES_USER:-trajecta}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-trajecta}
-    ports:
-      - "${TRAJECTA_POSTGRES_PORT:-5432}:5432"
+      # Fail fast instead of booting a database with a well-known password.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (copy .env.example first)}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -76,24 +133,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-
-  searxng:
-    image: searxng/searxng:latest
-    profiles:
-      - search
-    environment:
-      BASE_URL: ${SEARXNG_BASE_URL:-http://localhost:8088/}
-      INSTANCE_NAME: ${SEARXNG_INSTANCE_NAME:-trajecta-searxng}
-      SEARXNG_SETTINGS_PATH: /etc/searxng/settings.yml
-    ports:
-      - "${SEARXNG_PORT:-8088}:8080"
-    volumes:
-      - searxng-data:/etc/searxng
-      - ./config/searxng/settings.yml:/etc/searxng/settings.yml:ro
-      - ./config/searxng/limiter.toml:/etc/searxng/limiter.toml:ro
+      start_period: 10s
+    logging: *default-logging
 
 volumes:
   trajecta-data:
   postgres-data:
-  searxng-data:
   caddy-certs:

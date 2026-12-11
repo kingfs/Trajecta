@@ -320,7 +320,7 @@ tasks:
         export DOCKER_BUILD_GOPROXY DOCKER_BUILD_GOSUMDB
         DOCKER_BUILD_HTTP_PROXY DOCKER_BUILD_HTTPS_PROXY DOCKER_BUILD_NO_PROXY
         DOCKER_BUILD_http_proxy DOCKER_BUILD_https_proxy DOCKER_BUILD_no_proxy &&
-        docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+        docker compose -f docker-compose.yml -f docker-compose.override.yml up --build -d
 
   check:
     desc: Run the default local quality gate

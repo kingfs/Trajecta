@@ -153,6 +153,7 @@ Trajecta 热表优先级：
 - 查索引同时看首列、复合顺序、谓词和查询形状，不能只比索引数量。`parse_jobs(trace_id)` 已有迁移，不再作为缺失索引建议；核对实例 migration 状态与实际索引。
 - `logs.parent_exchange_id` 用于清理路径的 `IN (...)` 查询（`internal/store/cleanup.go`、`internal/store/store.go`），不能以没有 `= ?` 查询推断索引无用。删除任何索引前，覆盖完整业务周期检查统计重置时间、执行计划和写入成本。
 - semantic_nodes 已被迁移删除，旧表调优不属于当前运行前提。迁移恢复见 [旧部署迁移](./LEGACY_MIGRATION.md)。
+- Compose 的 `postgres` 服务设置 `shm_size: "1gb"`；调整后用 `docker compose -f docker-compose.yml up -d --force-recreate postgres` 重建容器，避免自动叠加本地开发 override。
 
 ## 并发索引变更
 

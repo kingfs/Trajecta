@@ -1,0 +1,40 @@
+# Optional tools overlay: the SearXNG backend behind the hosted web_search tool.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.tools.yml up -d
+#
+# Local development keeps its build override and adds this file explicitly:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.tools.yml up -d
+#
+# The base stack does not run SearXNG and sets TRAJECTA_TOOLS_WEB_SEARCH_ENABLED
+# to false, so web_search is opt-in at deployment time. Layering this file
+# starts the container and turns the tool back on.
+services:
+  trajecta:
+    environment:
+      TRAJECTA_TOOLS_WEB_SEARCH_ENABLED: "true"
+
+  searxng:
+    image: ${SEARXNG_IMAGE:-searxng/searxng:latest}
+    restart: unless-stopped
+    environment:
+      BASE_URL: ${SEARXNG_BASE_URL:-http://localhost:8088/}
+      INSTANCE_NAME: ${SEARXNG_INSTANCE_NAME:-trajecta-searxng}
+      SEARXNG_SETTINGS_PATH: /etc/searxng/settings.yml
+    ports:
+      # The proxy reaches SearXNG at http://searxng:8080 inside the compose
+      # network. Publishing the UI is a debugging convenience, so it never
+      # follows TRAJECTA_HOST_BIND_ADDRESS.
+      - "${SEARXNG_BIND_ADDRESS:-127.0.0.1}:${SEARXNG_PORT:-8088}:8080"
+    volumes:
+      - searxng-data:/etc/searxng
+      - ./config/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - ./config/searxng/limiter.toml:/etc/searxng/limiter.toml:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+volumes:
+  searxng-data:

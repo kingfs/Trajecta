@@ -1,0 +1,36 @@
+# Local development overlay. Compose loads this file automatically when it is
+# invoked without `-f`, so plain `docker compose up --build -d` in this checkout
+# builds both images locally instead of pulling the released ones.
+#
+# Production must ignore it:
+#
+#   docker compose -f docker-compose.yml up -d
+#
+# The base file stays build-free on purpose: it is the deployment artifact.
+services:
+  trajecta:
+    image: trajecta:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GOPROXY: ${DOCKER_BUILD_GOPROXY:-${GOPROXY:-https://proxy.golang.org,direct}}
+        GOSUMDB: ${DOCKER_BUILD_GOSUMDB:-${GOSUMDB:-sum.golang.org}}
+        HTTP_PROXY: ${DOCKER_BUILD_HTTP_PROXY:-${HTTP_PROXY:-}}
+        HTTPS_PROXY: ${DOCKER_BUILD_HTTPS_PROXY:-${HTTPS_PROXY:-}}
+        NO_PROXY: ${DOCKER_BUILD_NO_PROXY:-${NO_PROXY:-}}
+        http_proxy: ${DOCKER_BUILD_http_proxy:-${http_proxy:-}}
+        https_proxy: ${DOCKER_BUILD_https_proxy:-${https_proxy:-}}
+        no_proxy: ${DOCKER_BUILD_no_proxy:-${no_proxy:-}}
+
+  caddy:
+    image: trajecta-caddy:local
+    build:
+      context: ./docker/caddy
+
+  postgres:
+    # Published on loopback only: psql and GUI clients on the developer host
+    # can attach without exposing the database to the network. The production
+    # file has no port mapping at all.
+    ports:
+      - "127.0.0.1:${TRAJECTA_POSTGRES_PORT:-5432}:5432"

@@ -1,4 +1,4 @@
-# The TLS front end for the Monitor.
+# The TLS front end for the Monitor and the LLM proxy.
 #
 # A stock Caddy image plus one thing it does not ship: a self-signed certificate
 # generated at build time. Committing a private key to the repository would be a
@@ -27,10 +27,11 @@ COPY entrypoint.sh /usr/local/bin/trajecta-caddy-entrypoint
 RUN chmod 0755 /usr/local/bin/trajecta-caddy-entrypoint
 
 # The shared certificate directory: /certs is a volume so an imported pair
-# survives a container recreate.
+# survives a container recreate. The entrypoint seeds the pair and refreshes the
+# Caddyfile from the image on every start.
 VOLUME ["/certs"]
 
-EXPOSE 80 443 8443
+EXPOSE 443 8443
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=6 \
 	CMD wget -q --header='Origin: http://127.0.0.1:2019' -O /dev/null http://127.0.0.1:2019/config/ || exit 1

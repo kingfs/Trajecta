@@ -38,8 +38,8 @@ Postgres 由 compose 提供时，`.env` 里的 DSN 主机名通常是 compose �
 
 ```bash
 # 1) 在 compose 网络内运行（推荐：DSN、目录、.env 都不需要改）
-docker compose run --rm --entrypoint /app/bin/trajecta trajecta upgrade env
-docker compose run --rm --entrypoint /app/bin/trajecta trajecta upgrade --apply
+docker compose -f docker-compose.yml run --rm --entrypoint /app/bin/trajecta trajecta upgrade env
+docker compose -f docker-compose.yml run --rm --entrypoint /app/bin/trajecta trajecta upgrade --apply
 
 # 2) 在宿主机运行，把 DSN 指向已发布端口
 TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=disable' \
