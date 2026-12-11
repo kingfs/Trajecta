@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kingfs/Trajecta/ent/dao"
@@ -37,10 +38,17 @@ const (
 )
 
 type Store struct {
-	client *dao.Client
-	db     *sql.DB
-	path   string
+	client         *dao.Client
+	db             *sql.DB
+	path           string
+	lastUsedMu     sync.Mutex
+	lastUsedWrites map[int]time.Time
 }
+
+const (
+	lastUsedWriteInterval    = time.Minute
+	maxTrackedLastUsedTokens = 4096
+)
 
 type TokenResult struct {
 	Token  string
@@ -462,6 +470,33 @@ func (s *Store) deleteTokensByName(ctx context.Context, username string, name st
 	return err
 }
 
+func (s *Store) shouldWriteLastUsed(tokenID int, now time.Time) bool {
+	s.lastUsedMu.Lock()
+	defer s.lastUsedMu.Unlock()
+	if s.lastUsedWrites == nil {
+		s.lastUsedWrites = make(map[int]time.Time)
+	}
+	if previous, ok := s.lastUsedWrites[tokenID]; ok && now.Sub(previous) < lastUsedWriteInterval {
+		return false
+	}
+	if _, tracked := s.lastUsedWrites[tokenID]; !tracked && len(s.lastUsedWrites) >= maxTrackedLastUsedTokens {
+		for trackedID := range s.lastUsedWrites {
+			delete(s.lastUsedWrites, trackedID)
+			break
+		}
+	}
+	s.lastUsedWrites[tokenID] = now
+	return true
+}
+
+func (s *Store) releaseLastUsedWrite(tokenID int, scheduled time.Time) {
+	s.lastUsedMu.Lock()
+	defer s.lastUsedMu.Unlock()
+	if previous, ok := s.lastUsedWrites[tokenID]; ok && previous.Equal(scheduled) {
+		delete(s.lastUsedWrites, tokenID)
+	}
+}
+
 func (s *Store) VerifyToken(ctx context.Context, token string) (Principal, bool, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -484,7 +519,12 @@ func (s *Store) VerifyToken(ctx context.Context, token string) (Principal, bool,
 	if u == nil || !u.Enabled {
 		return Principal{}, false, nil
 	}
-	_, _ = row.Update().SetLastUsedAt(time.Now().UTC()).Save(ctx)
+	now := time.Now()
+	if s.shouldWriteLastUsed(row.ID, now) {
+		if _, err := row.Update().SetLastUsedAt(now.UTC()).Save(ctx); err != nil {
+			s.releaseLastUsedWrite(row.ID, now)
+		}
+	}
 	return Principal{
 		UserID:   u.ID,
 		Username: u.Username,

@@ -132,6 +132,24 @@ func Export(ctx context.Context, st *store.Store, outputDir string, opts ExportO
 	}
 	migrationsVersion := pre.MigrationsVersion
 
+	manifest := Manifest{
+		Format:            BundleFormat,
+		CreatedAt:         time.Now().UTC(),
+		TrajectaVersion:   opts.Version,
+		MigrationsVersion: migrationsVersion,
+		SourceName:        opts.SourceName,
+		SourceOutputDir:   outputDir,
+		Window:            Window(window),
+		PasswordProtected: password != "",
+		Compression:       compression,
+		Tables:            pre.Tables,
+		Cassettes:         pre.Cassettes,
+	}
+	manifestJSON, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encode manifest: %w", err)
+	}
+
 	file, err := os.OpenFile(opts.Out, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("create bundle %s: %w", opts.Out, err)
@@ -160,20 +178,7 @@ func Export(ctx context.Context, st *store.Store, outputDir string, opts ExportO
 	}
 	bundle := bundleWriter{tw: tar.NewWriter(pipe)}
 
-	manifest := Manifest{
-		Format:            BundleFormat,
-		CreatedAt:         time.Now().UTC(),
-		TrajectaVersion:   opts.Version,
-		MigrationsVersion: migrationsVersion,
-		SourceName:        opts.SourceName,
-		SourceOutputDir:   outputDir,
-		Window:            Window(window),
-		PasswordProtected: password != "",
-		Compression:       compression,
-		Tables:            pre.Tables,
-		Cassettes:         pre.Cassettes,
-	}
-	if err := bundle.WriteEntry(entryManifest, mustJSON(manifest), manifest.CreatedAt); err != nil {
+	if err := bundle.WriteEntry(entryManifest, manifestJSON, manifest.CreatedAt); err != nil {
 		return fail(err)
 	}
 
@@ -536,12 +541,4 @@ func generateExportPassword() string {
 		groups = append(groups, string(seg))
 	}
 	return strings.Join(groups, "-")
-}
-
-func mustJSON(v any) []byte {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		panic(err)
-	}
-	return data
 }

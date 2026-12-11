@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -203,6 +205,131 @@ func TestStoreRejectsExpiredTokensAndDisabledUsers(t *testing.T) {
 	}
 	if _, ok, err := st.VerifyToken(ctx, active.Token); err != nil || ok {
 		t.Fatalf("VerifyToken(disabled user) = ok %v err %v, want ok false err nil", ok, err)
+	}
+}
+
+func TestStoreThrottlesLastUsedAtWrites(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "control.sqlite3")
+	if err := MigrateDatabaseUp("sqlite", path, 0); err != nil {
+		t.Fatal(err)
+	}
+	st, err := OpenDatabase("sqlite", path, 4, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.CreateUserWithRole(ctx, "admin", "change-me-123", RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	token, err := st.CreateToken(ctx, "admin", "active", DefaultTokenScope, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`CREATE TABLE token_usage_writes (token_id INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`CREATE TRIGGER count_token_usage_writes AFTER UPDATE OF last_used_at ON api_tokens
+		BEGIN INSERT INTO token_usage_writes (token_id) VALUES (NEW.id); END`); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if _, ok, err := st.VerifyToken(ctx, token.Token); err != nil || !ok {
+			t.Fatalf("VerifyToken() = %v, %v", ok, err)
+		}
+	}
+	var writes int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM token_usage_writes`).Scan(&writes); err != nil {
+		t.Fatal(err)
+	}
+	if writes != 1 {
+		t.Fatalf("last_used_at updated %d times for three consecutive requests, want 1", writes)
+	}
+	other, err := st.CreateToken(ctx, "admin", "other", DefaultTokenScope, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.VerifyToken(ctx, other.Token); err != nil || !ok {
+		t.Fatalf("VerifyToken(other) = %v, %v", ok, err)
+	}
+	st.lastUsedMu.Lock()
+	for tokenID := range st.lastUsedWrites {
+		st.lastUsedWrites[tokenID] = time.Now().Add(-lastUsedWriteInterval)
+	}
+	st.lastUsedMu.Unlock()
+	if _, err := st.db.Exec(`CREATE TRIGGER reject_token_usage_write BEFORE UPDATE OF last_used_at ON api_tokens
+		BEGIN SELECT RAISE(FAIL, 'usage write unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.VerifyToken(ctx, token.Token); err != nil || !ok {
+		t.Fatalf("usage write failure changed authentication: %v, %v", ok, err)
+	}
+	if _, err := st.db.Exec(`DROP TRIGGER reject_token_usage_write`); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.VerifyToken(ctx, token.Token); err != nil || !ok {
+		t.Fatalf("VerifyToken(retry) = %v, %v", ok, err)
+	}
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM token_usage_writes`).Scan(&writes); err != nil {
+		t.Fatal(err)
+	}
+	if writes != 3 {
+		t.Fatalf("usage updates = %d, want initial, other-token and retry writes", writes)
+	}
+	if _, err := st.client.APIToken.Delete().Where(apitoken.TokenHashEQ(hashToken(token.Token))).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.VerifyToken(ctx, token.Token); err != nil || ok {
+		t.Fatalf("VerifyToken(revoked) = %v, %v", ok, err)
+	}
+}
+
+func TestLastUsedWriteIntervalAndBound(t *testing.T) {
+	st := &Store{}
+	now := time.Now()
+	if !st.shouldWriteLastUsed(1, now) || st.shouldWriteLastUsed(1, now.Add(time.Second)) {
+		t.Fatal("first write or throttle decision is wrong")
+	}
+	if !st.shouldWriteLastUsed(1, now.Add(lastUsedWriteInterval)) {
+		t.Fatal("timestamp was not refreshed after the interval")
+	}
+	for tokenID := 2; tokenID <= maxTrackedLastUsedTokens+2; tokenID++ {
+		if !st.shouldWriteLastUsed(tokenID, now) {
+			t.Fatal("a new token was throttled")
+		}
+	}
+	if len(st.lastUsedWrites) > maxTrackedLastUsedTokens {
+		t.Fatalf("tracking map exceeded its bound: %d", len(st.lastUsedWrites))
+	}
+}
+
+func TestLastUsedWritesAreThrottledConcurrently(t *testing.T) {
+	st := &Store{}
+	now := time.Now()
+	var writes atomic.Int32
+	var workers sync.WaitGroup
+	for range 32 {
+		workers.Go(func() {
+			if st.shouldWriteLastUsed(1, now) {
+				writes.Add(1)
+			}
+		})
+	}
+	workers.Wait()
+	if writes.Load() != 1 {
+		t.Fatalf("concurrent requests scheduled %d writes, want 1", writes.Load())
+	}
+}
+
+func TestFailedLastUsedWriteDoesNotReleaseNewerReservation(t *testing.T) {
+	st := &Store{}
+	now := time.Now()
+	if !st.shouldWriteLastUsed(1, now) || !st.shouldWriteLastUsed(1, now.Add(lastUsedWriteInterval)) {
+		t.Fatal("could not reserve writes")
+	}
+	st.releaseLastUsedWrite(1, now)
+	if st.shouldWriteLastUsed(1, now.Add(lastUsedWriteInterval+time.Second)) {
+		t.Fatal("late failure released a newer reservation")
 	}
 }
 

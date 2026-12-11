@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Security
+- Bundle import validates cassette paths from both tar entries and database rows and confines filesystem operations to the output root, including temporary files and rollback; new cassette files and directories are private. Export reports manifest encoding errors before opening the output file instead of panicking.
+
+### Performance
+- Token verification coalesces best-effort `last_used_at` writes within one minute per tracked token per auth store (bounded to 4096 entries). Authentication still checks the database on every request; a failed usage write can retry on the next request.
+
 ### Added
 - OpenCode 渠道插件：新增 `opencode`（Zen，按量付费）与 `opencode_go`（Go 订阅）两个可见 preset，内置官方端点（`/inference` 与 `/inference/go` 的 OpenAI Chat/Responses、Anthropic Messages、Gemini generateContent）、Bearer 鉴权、模型发现与 OpenCode 客户端身份头。OpenCode 网关自 2026-09 起要求每个 chat/Responses/Messages 请求带 `x-opencode-session`（缺失时 400 `MissingSessionID`），并按该 id 路由与 prompt cache；`pkg/upstream/opencode.go` 在转发、本地 Responses runtime、模型探针与渠道探针四条路径上按请求派生该头（客户端已带则沿用），preset 的静态头携带 OpenCode 的 `User-Agent` 与 `x-opencode-client`。Zen 的免费 `-free` 对话模型只对 OpenCode 客户端开放，其他客户端应使用付费模型或 Go 套餐。
 - `docs/STATE_MACHINES.md`、`docs/FORMAL_AUDIT.md` 与 `formal/`：把项目里的隐式状态机（路由健康、probation 名额、sticky、限流、解析/分析任务、回填游标、流式还原、配置发布、探测、TLS、登录限流、导入）整理成状态/事件/不变式清单，并用 TLA+（`formal/tla/*.tla`）建模、用 TLC 穷举检查；审计结果逐条记录修复状态与残余风险，模型包含 `RouterHealth`、`JobQueue`、`KeyRotation`、`PluginConfig`、`OutputIndices`、`LocalRetry`。`formal/run.sh` 对修复前的缺陷模型断言必须找到反例、对修复后的设计断言必须穷举通过。
@@ -26,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - Monitor 主题重调（功能不变，只换 token 值）：中性色由暖石墨改为冷黑（深色近黑、浅色冷白），主色由 signal copper 改为 violet（`--accent` 用于文字与图标、`--accent-solid` 用于实心填充，与 amber 警告色不再相邻）；新增 `--live`（实时连接与流式内容）和 `--chart-1` 至 `--chart-8`（图表系列色，两个主题各声明一套，`ChartsImpl.jsx` 不再硬编码颜色）。界面字体改为自托管的 Inter 与 JetBrains Mono（`src/styles/fonts.css` 引入 Latin 子集并随构建内嵌，CJK 回退系统字体），最小字号由 11px 提到 12px（`--text-label`），XIR 结构图的流式分支改用琥珀色以免与请求分支同色。`src/styles/tokens.css` 的变量名全部保留，既有样式自动继承新主题；`tests-unit/tokens.test.js` 仍逐条校验对比度、状态色可读性、描边层级与表面步进，README 截图已按新主题重新生成。
 
 ### Fixed
+- Keep Monitor live-page queue depths fresh through traffic notifications and five-second sampling, sample in-flight requests before recording completes, and preserve the live window when returning from trace details.
 - 本地密钥轮换改为 **keyring + 版本化信封**：密文写成 `tlsec:v2:<key-id>:...`，`{{output_dir}}/trace_index.keys.json` 保留所有仍可能封存过数据的 key；旧 `tlsec:v1:` 仍可读（按保留的 key 逐个试解，AES-GCM 认证保证错 key 不会解出垃圾）。轮换先把新旧两把 key 原子写进 keyring，再重加密渠道/TLS/凭据遮蔽审计行，最后更新兼容用的 `trace_index.secret`。任意一步崩溃或运行中执行 rotate 都不会再出现“key 文件是新的、密文还是旧的”而无法启动；旧 key 保留到运维确认清理。Monitor JWT 由活动 key 派生，轮换仍会使现有登录失效（安全预期）。
 - 插件开关 PATCH 的读改写放进 `ConfigurationTransaction`：两个并发请求不再互相覆盖，`plugin_in_use` 的统计与写入和渠道写共用同一把配置锁。检测插件先把候选配置编译成不可变快照，事务提交后原子安装（`Install` 不会失败），不再有“写库成功、republish 失败再回滚”的中间态。
 - Responses 流式输出改用惰性 `output_index` 分配：reasoning / message / function call 各自在第一次真正产出时领取索引，之后 added/delta/done 永不改变；先 `content` 后 `reasoning_content` 的 provider 不再把同一个 message 拆到两个索引，最终 `output` 数组也按领取顺序排列。

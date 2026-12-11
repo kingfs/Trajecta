@@ -569,6 +569,10 @@ func (s *importState) targetCassettePath(sourcePath string) (targetPath, entry s
 	if rel == "" {
 		return "", "", fmt.Errorf("cannot derive a relative cassette path from %q (source output dir %q)", sourcePath, srcRoot)
 	}
+	rel, err = validateCassetteRelativePath(rel)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid cassette path %q: %w", sourcePath, err)
+	}
 	target := filepath.Join(s.outputDir, filepath.FromSlash(rel))
 	return target, rel, nil
 }

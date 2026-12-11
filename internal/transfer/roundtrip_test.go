@@ -184,6 +184,35 @@ func TestExportImportRoundTrip(t *testing.T) {
 	}
 }
 
+func TestExportReturnsManifestEncodingError(t *testing.T) {
+	start, err := time.Parse(time.RFC3339, "0000-01-01T00:00:00+01:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := newTargetStore(t)
+	bundle := filepath.Join(t.TempDir(), "invalid-window.tar")
+	if _, err := Export(context.Background(), source, source.OutputDir(), ExportOptions{
+		Since: &start, Out: bundle, AllowPlaintext: true, Compression: compressionNone,
+	}); err == nil {
+		t.Fatal("export accepted a window that cannot be JSON-encoded")
+	}
+	if _, err := os.Stat(bundle); !os.IsNotExist(err) {
+		t.Fatalf("failed export left a partial bundle: %v", err)
+	}
+	if err := os.WriteFile(bundle, []byte("existing backup"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Export(context.Background(), source, source.OutputDir(), ExportOptions{
+		Since: &start, Out: bundle, Force: true, AllowPlaintext: true, Compression: compressionNone,
+	}); err == nil {
+		t.Fatal("forced export accepted an invalid manifest")
+	}
+	data, err := os.ReadFile(bundle)
+	if err != nil || string(data) != "existing backup" {
+		t.Fatalf("manifest encoding error damaged an existing bundle: %q, %v", data, err)
+	}
+}
+
 func TestImportMergesChannelByBaseURLAndKey(t *testing.T) {
 	source := newFixture(t)
 	bundle := filepath.Join(t.TempDir(), "merge.tar.gz")
