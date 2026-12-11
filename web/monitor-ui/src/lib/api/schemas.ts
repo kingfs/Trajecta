@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+// The Monitor is served under `script-src 'self'`. Zod's JIT capability probe
+// calls `new Function("")` and is counted as a CSP violation even though the
+// throw is swallowed, so opt out before any schema is parsed. Parsing still
+// validates every field; only the JIT fast path is disabled.
+z.config({ jitless: true });
+
 /*
  * Typed API contracts for the Monitor reads.
  *
@@ -497,7 +503,9 @@ export const recordEventSchema = z.object({
   header_bytes: z.number().optional(),
   body_bytes: z.number().optional(),
   message: z.string().optional(),
-  attributes: z.unknown(),
+  // Zod 4 requires the key to be present for `z.unknown()`; the handler only
+  // adds `attributes` to the event views that actually carry routing facts.
+  attributes: z.unknown().optional(),
   timeline_items: z.array(timelineItemSchema).optional(),
 });
 export type RecordEvent = z.infer<typeof recordEventSchema>;
