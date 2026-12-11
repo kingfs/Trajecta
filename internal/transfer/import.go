@@ -3,9 +3,11 @@ package transfer
 import (
 	"archive/tar"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +49,19 @@ func Import(ctx context.Context, st *store.Store, outputDir string, opts ImportO
 	start := time.Now()
 	if st == nil {
 		return nil, errors.New("import requires a store")
+	}
+	root, err := os.OpenRoot(outputDir)
+	if errors.Is(err, os.ErrNotExist) && opts.Apply {
+		if err := os.MkdirAll(outputDir, 0o700); err != nil {
+			return nil, fmt.Errorf("create cassette output directory: %w", err)
+		}
+		root, err = os.OpenRoot(outputDir)
+	}
+	if err != nil && (opts.Apply || !errors.Is(err, os.ErrNotExist)) {
+		return nil, fmt.Errorf("open cassette output directory: %w", err)
+	}
+	if root != nil {
+		defer root.Close()
 	}
 	log := opts.Log
 	if log == nil {
@@ -94,6 +109,7 @@ func Import(ctx context.Context, st *store.Store, outputDir string, opts ImportO
 
 	run := func(view *store.Store, apply bool) error {
 		s := newImportState(ctx, view, log, outputDir, apply, result, opts.ChannelMap)
+		s.root = root
 		if apply {
 			appliedState = s
 		}
@@ -123,9 +139,11 @@ func Import(ctx context.Context, st *store.Store, outputDir string, opts ImportO
 			}
 			switch {
 			case strings.HasPrefix(hdr.Name, entryCassettesPrefix):
-				rel := strings.TrimPrefix(hdr.Name, entryCassettesPrefix)
-				targetPath := filepath.Join(outputDir, filepath.FromSlash(rel))
-				if err := s.placeCassette(hdr, cur.body(), rel, targetPath, &createdFiles, filesPlaced); err != nil {
+				rel, err := validateCassetteRelativePath(strings.TrimPrefix(hdr.Name, entryCassettesPrefix))
+				if err != nil {
+					return fmt.Errorf("invalid cassette entry %q: %w", hdr.Name, err)
+				}
+				if err := s.placeCassette(hdr, cur.body(), rel, &createdFiles, filesPlaced); err != nil {
 					return err
 				}
 			case strings.HasPrefix(hdr.Name, entryChannelsPrefix) && strings.HasSuffix(hdr.Name, ".jsonl"):
@@ -180,14 +198,14 @@ func Import(ctx context.Context, st *store.Store, outputDir string, opts ImportO
 		return commit()
 	})
 	if err != nil {
-		for _, path := range createdFiles {
-			if rmErr := os.Remove(path); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-				log.Warnf("rollback could not remove %s: %v", path, rmErr)
+		for _, rel := range createdFiles {
+			if rmErr := root.Remove(rel); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				log.Warnf("rollback could not remove %s: %v", rel, rmErr)
 			}
 		}
 		if appliedState != nil {
 			for targetPath, backupPath := range appliedState.backups {
-				if rbErr := os.Rename(backupPath, targetPath); rbErr != nil {
+				if rbErr := root.Rename(backupPath, targetPath); rbErr != nil {
 					log.Warnf("rollback could not restore %s from %s: %v", targetPath, backupPath, rbErr)
 				}
 			}
@@ -196,7 +214,7 @@ func Import(ctx context.Context, st *store.Store, outputDir string, opts ImportO
 	}
 	if appliedState != nil {
 		for _, backupPath := range appliedState.backups {
-			if rmErr := os.Remove(backupPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			if rmErr := root.Remove(backupPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
 				log.Warnf("could not remove import backup %s: %v", backupPath, rmErr)
 			}
 		}
@@ -310,7 +328,7 @@ func dispatchTable(s *importState, table string, body io.Reader, size int64, tar
 // placeCassette writes one cassette file. An identical existing file is left
 // alone, a differing one is replaced (unless --keep-existing-files), and a
 // path whose index row was skipped is never touched.
-func (s *importState) placeCassette(hdr *tar.Header, body io.Reader, rel, targetPath string, created *[]string, placed map[string]bool) error {
+func (s *importState) placeCassette(hdr *tar.Header, body io.Reader, rel string, created *[]string, placed map[string]bool) error {
 	if placed[rel] {
 		return nil
 	}
@@ -326,8 +344,18 @@ func (s *importState) placeCassette(hdr *tar.Header, body io.Reader, rel, target
 	}
 	s.files.Processed++
 
-	fi, statErr := os.Stat(targetPath)
+	var fi os.FileInfo
+	statErr := error(os.ErrNotExist)
+	if s.root != nil {
+		fi, statErr = s.root.Stat(rel)
+	}
+	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return fmt.Errorf("inspect cassette %q: %w", rel, statErr)
+	}
 	exists := statErr == nil
+	if exists && !fi.Mode().IsRegular() {
+		return fmt.Errorf("cassette %q is not a regular file", rel)
+	}
 	identical := false
 	if exists {
 		identical = fi.Size() == hdr.Size
@@ -357,7 +385,7 @@ func (s *importState) placeCassette(hdr *tar.Header, body io.Reader, rel, target
 		}
 		return nil
 	}
-	if err := s.writeCassetteFile(hdr, body, targetPath, desired, created, exists); err != nil {
+	if err := s.writeCassetteFile(hdr, body, rel, desired, created, exists); err != nil {
 		return err
 	}
 	if exists {
@@ -370,22 +398,34 @@ func (s *importState) placeCassette(hdr *tar.Header, body io.Reader, rel, target
 	return nil
 }
 
-func (s *importState) writeCassetteFile(hdr *tar.Header, body io.Reader, targetPath string, desired desiredFile, created *[]string, existed bool) error {
-	if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+func (s *importState) writeCassetteFile(hdr *tar.Header, body io.Reader, rel string, desired desiredFile, created *[]string, existed bool) error {
+	if err := s.root.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
 		return fmt.Errorf("create cassette directory: %w", err)
 	}
-	tmp := targetPath + ".importing"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	tmp := rel + ".importing-" + rand.Text()
+	f, err := s.root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
+	defer f.Close()
+	defer s.root.Remove(tmp)
 	if _, err := io.Copy(f, body); err != nil {
-		f.Close()
-		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Sync(); err != nil {
 		return err
 	}
 	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
+		return err
+	}
+	// The index compares mtime and size to decide whether a file is new; giving
+	// the copy the recorded mtime keeps the next Sync from re-indexing the whole
+	// imported set.
+	mt := hdr.ModTime
+	if desired.modTimeNs > 0 {
+		mt = time.Unix(0, desired.modTimeNs)
+	}
+	if err := s.root.Chtimes(tmp, mt, mt); err != nil {
 		return err
 	}
 	if existed {
@@ -393,36 +433,28 @@ func (s *importState) writeCassetteFile(hdr *tar.Header, body io.Reader, targetP
 		// loses them for good if the transaction later rolls back, leaving the
 		// vault holding the bundle's cassette while the index still describes the
 		// target's row.
-		backup := targetPath + ".import-backup"
-		_ = os.Remove(backup)
-		if err := os.Rename(targetPath, backup); err != nil {
-			_ = os.Remove(tmp)
+		backup := rel + ".import-backup-" + rand.Text()
+		if err := s.root.Rename(rel, backup); err != nil {
 			return fmt.Errorf("preserve existing cassette: %w", err)
 		}
-		s.backups[targetPath] = backup
+		s.backups[rel] = backup
 	}
-	if err := os.Rename(tmp, targetPath); err != nil {
-		_ = os.Remove(tmp)
-		if backup, ok := s.backups[targetPath]; ok {
-			if restoreErr := os.Rename(backup, targetPath); restoreErr != nil {
-				s.log.Warnf("could not restore %s after a failed cassette write: %v", targetPath, restoreErr)
-			}
-			delete(s.backups, targetPath)
-		}
+	if err := s.root.Rename(tmp, rel); err != nil {
 		return err
 	}
 	if !existed {
-		*created = append(*created, targetPath)
-	}
-	mt := hdr.ModTime
-	if desired.modTimeNs > 0 {
-		mt = time.Unix(0, desired.modTimeNs)
-	}
-	// The index compares mtime and size to decide whether a file is new; giving
-	// the copy the recorded mtime keeps the next Sync from re-indexing the whole
-	// imported set.
-	if err := os.Chtimes(targetPath, mt, mt); err != nil {
-		return err
+		*created = append(*created, rel)
 	}
 	return nil
+}
+
+func validateCassetteRelativePath(rel string) (string, error) {
+	rel = strings.ReplaceAll(rel, "\\", "/")
+	if rel == "." || !fs.ValidPath(rel) || strings.ContainsAny(rel, ":\x00") {
+		return "", errors.New("path must be a clean relative path without a volume prefix")
+	}
+	if !strings.HasSuffix(rel, ".http") {
+		return "", errors.New("cassette path must end in .http")
+	}
+	return rel, nil
 }
