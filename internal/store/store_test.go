@@ -1175,10 +1175,15 @@ func TestPostgresObservationReadModelsRoundTrip(t *testing.T) {
 	if err := st.MarkParseJobFailed(failedJob.ID, "postgres readmodel parse failure"); err != nil {
 		t.Fatalf("MarkParseJobFailed(postgres) error = %v", err)
 	}
-	// The claim also picked up the queued trace; re-enqueueing resets it to
-	// queued so the read models below still see one queued job.
-	if err := st.EnqueueParseJob(queuedTraceID); err != nil {
-		t.Fatalf("EnqueueParseJob(queued reset) error = %v", err)
+	// The claim also picked up the queued trace. Re-enqueue deliberately leaves
+	// a running row with its worker, so release the claim instead: that returns
+	// the job to queued without counting the interrupted attempt.
+	queuedJob, ok := findParseJob(claimedJobs, queuedTraceID)
+	if !ok {
+		t.Fatalf("claimed parse jobs = %+v, want trace %s to release", claimedJobs, queuedTraceID)
+	}
+	if err := st.ReleaseParseJob(queuedJob.ID, queuedJob.Attempts); err != nil {
+		t.Fatalf("ReleaseParseJob(queued) error = %v", err)
 	}
 	queuedMetadata, err := st.LoadObservationMetadata([]string{queuedTraceID})
 	if err != nil {
@@ -1437,6 +1442,11 @@ func TestPostgresAnalysisJobReadModelsRoundTrip(t *testing.T) {
 		t.Fatalf("completed jobs = %+v, want job %d", completedJobs, completedJob.ID)
 	}
 
+	// A failure is a transition from a running job, not from a queued one:
+	// the worker owns a job only after it is marked running or claimed.
+	if err := st.MarkAnalysisJobRunning(failedJob.ID); err != nil {
+		t.Fatalf("MarkAnalysisJobRunning(failed postgres) error = %v", err)
+	}
 	if err := st.MarkAnalysisJobFailed(failedJob.ID, "postgres read model failure"); err != nil {
 		t.Fatalf("MarkAnalysisJobFailed(postgres) error = %v", err)
 	}
