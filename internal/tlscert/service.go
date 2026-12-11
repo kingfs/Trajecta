@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -66,14 +65,6 @@ type Service struct {
 
 func NewService(st *store.Store, opts Options) *Service {
 	return &Service{store: st, opts: opts}
-}
-
-// Options returns the wiring, so the API can report whether a reload is possible.
-func (s *Service) Options() Options {
-	if s == nil {
-		return Options{}
-	}
-	return s.opts
 }
 
 func (s *Service) now() time.Time {
@@ -226,10 +217,4 @@ func (s *Service) reload(ctx context.Context) {
 		return
 	}
 	s.lastReloadErr = ""
-}
-
-// CaddyfilePathIn returns the Caddyfile path inside dir. The Caddy image seeds
-// it next to the certificate so both containers share one writable directory.
-func CaddyfilePathIn(dir string) string {
-	return filepath.Join(dir, "Caddyfile")
 }

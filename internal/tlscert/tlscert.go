@@ -15,7 +15,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -170,12 +169,4 @@ func fingerprint(leaf *x509.Certificate) string {
 		parts = append(parts, hexed[i:i+2])
 	}
 	return strings.ToUpper(strings.Join(parts, ":"))
-}
-
-// PEMBlocks reports whether a byte slice looks like a certificate bundle. It is
-// used by the API to reject a key pasted into the certificate field before the
-// pair check produces a less obvious error.
-func PEMBlocks(data []byte, expectedType string) bool {
-	block, _ := pem.Decode(data)
-	return block != nil && block.Type == expectedType
 }

@@ -7,7 +7,7 @@
 - Trajecta 当前实现事实：代理现在能路由、录制、回放、解析什么
 - 上游协议材料：实现 parser 与协议族路由时使用的官方 API 规范或文档快照
 
-Trajecta 当前是一个协议族感知的透传录制器，代理热路径不做协议族之间的请求翻译。
+Trajecta 原生直通优先，默认支持有边界的非流式兜底转换，详见 [协议转换](../PROTOCOL_CONVERSION.md)。
 
 ## 当前实现参考
 
@@ -21,7 +21,7 @@ Trajecta 当前是一个协议族感知的透传录制器，代理热路径不�
 | 协议族 | 快照索引 | 主要材料 |
 | --- | --- | --- |
 | OpenAI | [schema-index-2026-06-02.md](./upstream/openai/schema-index-2026-06-02.md) | 官方 OpenAPI 快照，以及 `/chat/completions`、`/responses`、`/models`、`/embeddings` 的 path item 抽取 |
-| Anthropic Messages | [schema-index-2026-06-02.md](./upstream/anthropic/schema-index-2026-06-02.md) | Messages API 参考与流式 Messages 文档的 HTML 快照 |
+| Anthropic Messages | [schema-index-2026-06-02.md](./upstream/anthropic/schema-index-2026-06-02.md) | Messages API 参考 HTML 快照 |
 | Google Gemini | [schema-index-2026-06-02.md](./upstream/google-gemini/schema-index-2026-06-02.md) | v1beta discovery 文档与 GenerateContent 核心 schema 抽取 |
 | Google Vertex AI | [schema-index-2026-06-02.md](./upstream/google-vertex/schema-index-2026-06-02.md) | v1 AI Platform discovery 文档与 Vertex GenerateContent schema 抽取 |
 

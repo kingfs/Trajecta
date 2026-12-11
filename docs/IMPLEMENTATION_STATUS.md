@@ -58,7 +58,7 @@ provider detection 属于部分实现：手动 `provider probe`、只读 `provid
 - trace 与观测：`logs`、`trace_observations`、`trace_findings`、`resources` / `trace_resources`（路径与 URL 的资源索引）、`trace_projects` / `session_projects`（prompt 声明的项目目录与会话归属，含拒收原因）、`project_aliases`（操作员路径合并，读时生效）、`analysis_jobs`、`analysis_runs`、`parse_jobs`、`parser_versions`、`system_events`。
 - 凭据遮蔽：`credential_mask_audits`（每个被替换的值一行，含真值、假值与落盘形态；见 [凭据遮蔽](./SECRET_MASKING.md)）。
 - Responses 与审计：`responses`、`response_items`、`request_audits`、`execution_events`、`upstream_exchanges`、`tool_call_audits`。
-- 渠道与模型：`channel_configs`、`channel_models`、`channel_probe_runs`、`model_catalog`、`model_aliases`、`upstream_targets`、`upstream_models`。
+- 渠道与模型：`channel_configs`、`channel_models`、`channel_probe_runs`、`model_catalog`、`model_aliases`。`upstream_targets` / `upstream_models` 仅为遗留兼容投影，不是当前配置事实源。
 - eval 与实验（已退役）：`internal/evals` 包、store 的 eval 方法簇与 `datasets`、`dataset_examples`、`eval_runs`、`scores`、`experiment_runs` 五张表的运行时代码已整体删除，UI/CLI/MCP 均无入口。新 SQLite 库不再建这五张表；Postgres 历史迁移仍会建表（迁移历史不重写），旧库数据原样保留。`trajecta export` 不再导出 eval 表，`trajecta import` 对旧 bundle 携带的 eval 表容忍跳过（按表记 `skipped_legacy`，不报错）；`db cleanup requests --purge-references` 保留对旧库 eval 引用行的清理能力，表不存在时自动跳过。
 - 其他：`app_settings`、`session_summaries`、`users`、`api_tokens`。
 
@@ -162,7 +162,7 @@ MCP 通过 management server 的 streamable HTTP 暴露，定位是只读排障�
 - 真值与假值落在 `credential_mask_audits` 表（`original_value` / `stand_in_value`，写时按 `SecretStorageMode()` 加密并逐行记 `storage_mode`），由 `GET /api/secret-masks` 与 MCP `list_credential_masks` 读出；改写当次请求还会往事件中心写一条 `credential_masked` 通知（`source: secretmask`，每条规则一条，不含凭据字节）。审计行与该通知在同一事务提交，写入走录制收尾的独立旁路队列并支持短退避重试；服务启动及每 5 分钟按 `rule` 对账，只为已有审计行补缺失事件，重复运行不累加 `occurrence_count`。
 - 真值与假值的全局映射可在运行中通过 Monitor 的「质量 → 遮蔽映射」（`GET /api/secret-mappings`、`DELETE /api/secret-mappings/{seq}`）查看和删除；删除同时清理内存映射，不再要求重启。误报则写入**抑制名单**（`GET`/`POST /api/secret-suppressions`、`DELETE /api/secret-suppressions/{id}`）：键为 `(规则名, 完整真值)`，规则留空表示全部规则，只做精确匹配；命中项在 `Mask` 渲染假值之前被跳过，因此不产生假值、映射、`secret.masked` 事件或审计行，移除后下一次命中恢复替换。抑制项与映射同存于 `secret_mask_mappings.db` 的追加式 `suppressed` / `suppressed_by_pair` bucket（本地密钥加密，含备注与创建时间），启动时加载，`compact` 一并复制。
 - 开关 `secret_masking.enabled` / `TRAJECTA_SECRET_MASKING_ENABLED`，**默认开启**（`Load` 在解码 YAML 前播种字段，显式 `false` 与环境变量仍然优先）。持久化映射由 `secret_masking.mapping_store.enabled` / `TRAJECTA_SECRET_MASKING_MAPPING_STORE_ENABLED` 控制，同样默认开启；`path` 与 `load_limit` 可配置（`load_limit: 0` 加载全部，正数只加载最新 N 条）。
-- 规则集 81 条：结构形状与 LLM 厂商前缀（格式参考第 3、4 节；`sk-` 通用池 body 字符类为 `b62d`，含 `_`/`-`），外加 §8.1 里锚点足够窄的离线可判定形状（AWS AccessKeyId、GitHub PAT、PyPI token、age 私钥、PowerShell SecureString），以及个人数据里的中国居民身份证号（`pii.chinese_id`，18 位；15 位旧号不覆盖）与手机号（`pii.cn_mobile`，11 位；号段只是候选检查，要有上下文才改写，裸数字只上报），再加三条原生规则 `env.secret_assignment` / `env.url_credential` / `dsn.password`（见上，计入 81 条；规则元数据表共 83 条，另 2 条为 ReportOnly 访问指示符）。**刻意不含 §8.4 的弱形态**（裸 hex、UUID、无锚点 base64）：校验器通过即可改写，弱形态会改写哈希与对象 ID。DSN 对封闭 scheme 列表直接按 userinfo password 子跨度改写，不整段改写；没有变量名锚点的 `*_TOKEN`/`*_SECRET`/`PGPASSWORD` 等不再计入（用漏报换低误报）；Cookie 仍不覆盖，由 `internal/analyzer` 的正则用于事后上报。PEM 私钥分两条规则：头行 `structural.pem_private_key` 只上报不改写，整块 `structural.pem_private_key_block` 由 `pem.go` 从同标签的 `-----END` 原生扩展后改写（公钥、证书不匹配）。
+- 规则覆盖 LLM 厂商凭据、结构化 token、私钥、国内个人数据及 env/DSN 密码；报告与替换边界、上下文要求、当前规则清单以 [敏感凭据与个人数据遮蔽](./SECRET_MASKING.md) 及检测插件能力目录为准，不在本篇复制计数和算法细节。
 
 细节与已知边界见 [敏感凭据与个人数据遮蔽](./SECRET_MASKING.md)。
 
@@ -202,7 +202,7 @@ Responses audit 属于部分实现，职责边界如下：
 
 ## 非目标与未实现
 
-- 通用跨协议转换网关：热路径的转换是可选的兜底（默认关闭、仅非流式、仅在无原生候选时、仅 chat/messages/gemini 入口），`/v1/responses` 仍由本地 runtime 编排；流式逐帧转换、多模态/thinking/托管工具、以及 `response_format`/`reasoning_effort` 等 IR 不携带的语义字段都不转换（返回 4xx）。
+- 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 - 公网多租户 API 分发平台，以及计费、充值、订阅销售。
 - 对上游 Responses provider 的 native semantic interposition：native Responses 只做透传，不做语义改写。
 - ATIF 会话轨迹导出的语义重建范围：只重建 `/responses`（OpenAI Responses generation 及 SSE）的 exchange，其他 endpoint（含 compact）保留源 trace 引用并在 `extra.warnings` 报告 `unsupported_endpoint`，不做因果推断；导出以一次查询得到的请求集合为快照，生成期间新增的请求不进入本次文件。默认与 `?full=1` 在服务端组装完整响应（默认只含最早的 500 条 trace），极大会话应使用 `?stream=1` 流式输出。

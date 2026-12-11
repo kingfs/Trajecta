@@ -560,18 +560,9 @@ type upstreamModelCoverageRecord struct {
 	LastModel string
 }
 
-// upstreamModelCoverageAll computes the model coverage of every upstream in two
-// queries. The retired per-upstream form ran both of them once per upstream, and
-// the analytics page lists every upstream. Both queries rank inside the database
-// so the model order and the top-N cut keep the collation the per-upstream query
-// used.
-func (s *Store) upstreamModelCoverageAll(limit int, since time.Time, modelFilter string) (map[string]upstreamModelCoverageRecord, error) {
-	return s.upstreamModelCoverageScoped(`selected_upstream_id <> ''`, nil, limit, since, modelFilter)
-}
-
-// upstreamModelCoverageScoped is upstreamModelCoverageAll with the upstream-id
-// predicate parameterised: the detail read passes `selected_upstream_id = ?`
-// so both ranking queries touch only the target upstream's rows.
+// upstreamModelCoverageScoped ranks model coverage for the upstream-id predicate.
+// The detail read passes `selected_upstream_id = ?` so both ranking queries
+// touch only the target upstream's rows.
 func (s *Store) upstreamModelCoverageScoped(scopeSQL string, scopeArgs []any, limit int, since time.Time, modelFilter string) (map[string]upstreamModelCoverageRecord, error) {
 	if limit <= 0 {
 		limit = 5
@@ -655,14 +646,7 @@ func (s *Store) upstreamModelCoverageScoped(scopeSQL string, scopeArgs []any, li
 	return out, lastRows.Err()
 }
 
-// upstreamRecentErrorsAll computes the recent errors of every upstream in one
-// query, ranking the last limit rows of each upstream inside the database.
-func (s *Store) upstreamRecentErrorsAll(limit int, since time.Time, modelFilter string) (map[string][]string, error) {
-	return s.upstreamRecentErrorsScoped(`selected_upstream_id <> ''`, nil, limit, since, modelFilter)
-}
-
-// upstreamRecentErrorsScoped is upstreamRecentErrorsAll with the upstream-id
-// predicate parameterised, so the detail read ranks only the target upstream.
+// upstreamRecentErrorsScoped ranks recent errors for the upstream-id predicate.
 func (s *Store) upstreamRecentErrorsScoped(scopeSQL string, scopeArgs []any, limit int, since time.Time, modelFilter string) (map[string][]string, error) {
 	if limit <= 0 {
 		limit = 3
@@ -717,15 +701,7 @@ func (s *Store) upstreamRecentErrorsScoped(scopeSQL string, scopeArgs []any, lim
 	return out, rows.Err()
 }
 
-// upstreamRecentFailuresAll computes upstreamRecentFailures for every upstream
-// in one query, ranking the last limit rows of each upstream inside the database.
-func (s *Store) upstreamRecentFailuresAll(limit int, since time.Time, modelFilter string) (map[string][]UpstreamFailureRecord, error) {
-	return s.upstreamRecentFailuresScoped(`selected_upstream_id <> ''`, nil, limit, since, modelFilter)
-}
-
-// upstreamRecentFailuresScoped is upstreamRecentFailuresAll with the
-// upstream-id predicate parameterised, so the detail read ranks only the
-// target upstream.
+// upstreamRecentFailuresScoped ranks recent failures for the upstream-id predicate.
 func (s *Store) upstreamRecentFailuresScoped(scopeSQL string, scopeArgs []any, limit int, since time.Time, modelFilter string) (map[string][]UpstreamFailureRecord, error) {
 	if limit <= 0 {
 		limit = 3

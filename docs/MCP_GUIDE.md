@@ -164,13 +164,11 @@ CODEX_HOME="$PWD/.codex" codex mcp add trajecta-remote \
   --bearer-token-env-var TRAJECTA_MCP_TOKEN
 ```
 
-## Evaluator（已退役）
 
-确定性评测功能（`internal/evals` 与 baseline_v1–v4 profile：HTTP 状态、TTFT/token 预算、tool-call 声明与参数 JSON 校验）已整体退役——它从未有过 UI/CLI/MCP 入口。旧部署数据库里的 eval 表数据原样保留，`trajecta import` 对旧 bundle 携带的 eval 表容忍跳过。MCP 工具面从不包含 evaluator 工具；MCP 侧可查询的确定性信号是 `list_trace_findings` 等 deterministic audit findings，语义见 [观测与审计](./OBSERVATION_AND_AUDIT.md)。
 
 ## 设计约束
 
-- MCP handler 在进程内复用 Monitor HTTP API 的 handler 语义：`mcpserver.New` 自己新建 `http.NewServeMux()`，并用 `monitor.RegisterRoutes(..., monitor.RouteOptions{Router: opts.Router})` 注册一套只带 Router 的路由，工具查询经进程内 `httptest.NewRequest` + `NewRecorder` 打到这套路由。它不是 management mux，注册时也没有 auth/channel service，但不为 MCP 建立第二套查询语义。
+- MCP handler 在进程内复用 Monitor HTTP API 的 handler 语义：`mcpserver.New` 自己新建 `http.NewServeMux()`，并用 `monitor.RegisterRoutes(..., monitor.RouteOptions{Router: opts.Router, ParserEngine: opts.ParserEngine})` 注册一套只带 Router 的路由，工具查询经进程内 `httptest.NewRequest` + `NewRecorder` 打到这套路由。它不是 management mux，注册时也没有 auth/channel service，但不为 MCP 建立第二套查询语义。
 - 只读工具不改变 replay 行为或 raw cassette。
 - 重分析工具必须生成可审计的 `analysis_jobs`。
 - 默认不通过 MCP 暴露 raw secret；`responses_audit_tool_calls` 的 payload 默认不返回。唯一的例外是 `list_credential_masks`：遮蔽功能的整个目的就是让审计能对照真值与假值，因此该工具显式返回两者，落盘形态由 `storage_mode` 说明。它读的是遮蔽审计表，不是配置里的渠道凭据。

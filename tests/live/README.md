@@ -60,7 +60,7 @@ tests/live/run-live.sh
 | `analysis_test.go` | 批量重分析任务链路（父任务 + 子任务终态） |
 | `monitor_write_test.go` | Monitor 写面：模型别名 validate → create → 用别名打真实流量 → list → delete |
 | `truncation_test.go` | 本地 runtime 的截断语义（当前以 `t.Skipf` 追踪 BUG-LIVE-2，修复后自动转为断言） |
-| `fault_test.go` | 故障注入与路由韧性：候选失败自动切换、全渠道不可达的错误契约、chaos error 注入、开路渠道的 selectable 一致性（后两项分别以 `t.Skipf` 追踪 BUG-FAULT-1 / BUG-FAULT-3） |
+| `fault_test.go` | 故障注入与路由韧性：候选失败自动切换、全渠道不可达的错误契约、chaos error 注入、开路渠道的 selectable 一致性（已使用断言验证；缺少对应实例配置时跳过） |
 
 ## 注意
 
@@ -69,5 +69,5 @@ tests/live/run-live.sh
 - Monitor `/api/*` 需要 JWT（`/api/auth/login`），MCP `/mcp` 需要 API token。
 - 测试会切换 `routing.settings.responses_strategy`，`withResponsesStrategy` 会在用例结束时恢复原值。
 - `run-live.sh` 使用的配置文件在 `tests/live/config/`，只包含进程/数据库/路由等非渠道配置；渠道由 `seed-channels.sh` 通过 Monitor API 写入应用数据库，**不要把真实 key 写进仓库**。
-- `fault_test.go` 的用例在缺少对应的 `*_URL` 时整条 `t.Skip`，所以只跑主栈（`run-live.sh`）不会受影响。要复现故障注入结论，按 `tests/live/config/live-{failover,outage,chaos}.yaml` 各起一个实例（端口 18094–18097、18092/18093），导出 `TRAJECTA_LIVE_*_URL` / `_TOKEN` / `_DIR`，再用对应的 `seed-channels.sh failover|outage|chaos` 写入该实例的渠道（token 仍用 `server auth create-token -c <该配置>` 生成，CLI 也需要 `TRAJECTA_LIVE_FAILOVER_DIR` / `_OUTAGE_DIR` / `_CHAOS_DIR` 这几个 `$env:` 变量）。
-- `live-outage.yaml` 的用例会在**约 30s 后**才拿到 502（重试预算，见 `internal/proxy/handler.go:90`），属预期行为。
+- `fault_test.go` 的用例在缺少对应的 `*_URL` 时整条 `t.Skip`，所以只跑主栈（`run-live.sh`）不会受影响。要复现故障注入结论，按 `tests/live/config/live-{failover,outage,chaos}.yaml` 各起一个实例（端口 18094–18097、18092/18093），导出 `TRAJECTA_LIVE_*_URL` / `_TOKEN` / `_DIR`，再用对应的 `seed-channels.sh failover|outage|chaos` 写入该实例的渠道（token 仍用 `trajecta auth create-token -c <该配置>` 生成，CLI 也需要 `TRAJECTA_LIVE_FAILOVER_DIR` / `_OUTAGE_DIR` / `_CHAOS_DIR` 这几个 `$env:` 变量）。
+- `live-outage.yaml` 的用例会在**约 30s 后**才拿到 502（重试预算，见 `internal/proxy/handler.go`），属预期行为。

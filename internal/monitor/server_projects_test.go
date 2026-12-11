@@ -338,8 +338,15 @@ func TestProjectAliasAPI(t *testing.T) {
 	}
 
 	// Deleting the alias restores the separate projects.
+	for _, target := range []string{"/api/project-aliases", "/api/project-aliases?alias_key=", "/api/project-aliases?alias_key=%20"} {
+		rr = httptest.NewRecorder()
+		projectAliasesAPIHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodDelete, target, nil))
+		if rr.Code != http.StatusBadRequest {
+			t.Fatalf("delete alias without key: target=%s status=%d body=%s", target, rr.Code, rr.Body.String())
+		}
+	}
 	rr = httptest.NewRecorder()
-	projectAliasesDeleteAPIHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodDelete, "/api/project-aliases?alias_key="+url.QueryEscape("/app"), nil))
+	projectAliasesAPIHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodDelete, "/api/project-aliases?alias_key="+url.QueryEscape("/app"), nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("delete alias status = %d, body=%s", rr.Code, rr.Body.String())
 	}

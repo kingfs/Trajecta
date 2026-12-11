@@ -196,10 +196,6 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 | `prelude_unterminated` / `layout_mismatch` | 录制被中断，前言没有空行或长度不自洽 | 用 `--tolerate-partial` 降级为 warning，或删除该录制后重建索引 |
 | compose 里旧前缀变量被忽略 | 二进制只读 `TRAJECTA_*` | 同步更新 `docker-compose.yml` 的 `environment:` |
 
-## 与旧轻量脚本的关系
-
-旧的 `scripts/migrate-to-trajecta.sh` 已移除。它提供的 `.env` 前缀改写、SQLite 改名与 cassette magic 统计全部由 `trajecta upgrade`（`env` / `db` / `cassettes census`）覆盖，CLI 是唯一推荐路径：它读同一份 `.env`、并发处理 cassette、把 SQLite 条目真正合并进 Postgres，并在验证通过后归档文件。脚本的 cassette 重写用跨目录临时文件加 `mv`，非原子且不保留 mtime，会触发 `Store.Sync` 对整个 vault 重新索引；CLI 的 `cassettes rewrite` 是同目录临时文件加 fsync 加原子 rename，并保留 mtime。
-
 ## 整理 cassette 目录布局（可选）
 
 录制端一直按 `<upstream site host>/<model>/<YYYY>/<MM>/<DD>/<name>.http` 写文件，但两类历史数据会偏离这个形状：模型名本身含 `/`（例如 `feature/gpt-5.6-sol`），以及当时没有解析出 upstream 的录制（只有 `<model>/<YYYY>/<MM>/<DD>`，prelude 里的 `meta.url` 是相对的 `/v1/responses`，真实 site 已经无法恢复）。

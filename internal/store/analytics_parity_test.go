@@ -8,7 +8,7 @@ import (
 )
 
 // The two helpers below are the retired per-upstream analytics queries, kept
-// verbatim as the parity oracle for the batched reads the analytics page uses
+// verbatim as the parity oracle for the batched reads exercised by these tests
 // (upstreamModelCoverageAll / upstreamRecentErrorsAll). They live in test code
 // only: production has no per-upstream caller left, and the batched form must
 // keep producing exactly what one upstream-scoped query produced, including the
@@ -103,4 +103,21 @@ func upstreamRecentErrorsForParity(s *Store, upstreamID string, limit int, since
 		}
 	}
 	return out, rows.Err()
+}
+
+// upstreamModelCoverageAll exercises model coverage across upstreams for parity tests and benchmarks.
+func (s *Store) upstreamModelCoverageAll(limit int, since time.Time, modelFilter string) (map[string]upstreamModelCoverageRecord, error) {
+	return s.upstreamModelCoverageScoped(`selected_upstream_id <> ''`, nil, limit, since, modelFilter)
+}
+
+// upstreamRecentErrorsAll computes the recent errors of every upstream in one
+// query, ranking the last limit rows of each upstream inside the database.
+func (s *Store) upstreamRecentErrorsAll(limit int, since time.Time, modelFilter string) (map[string][]string, error) {
+	return s.upstreamRecentErrorsScoped(`selected_upstream_id <> ''`, nil, limit, since, modelFilter)
+}
+
+// upstreamRecentFailuresAll computes upstreamRecentFailures for every upstream
+// in one query, ranking the last limit rows of each upstream inside the database.
+func (s *Store) upstreamRecentFailuresAll(limit int, since time.Time, modelFilter string) (map[string][]UpstreamFailureRecord, error) {
+	return s.upstreamRecentFailuresScoped(`selected_upstream_id <> ''`, nil, limit, since, modelFilter)
 }

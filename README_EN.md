@@ -184,7 +184,7 @@ Any SDK that goes through `http.Client` works the same way: swap the transport, 
 | Azure OpenAI | `azure` (v1 and deployment routing) | verified |
 | vLLM | `vllm` | verified |
 
-The complete plugin/preset list (23 visible channel plugins organized by vendor site, with official descriptions, plans and protocol endpoints built in), the capability rules, the routing-profile combinations and the protocol differences are in [docs/PROTOCOLS_AND_PROVIDERS.md](./docs/PROTOCOLS_AND_PROVIDERS.md). The official catalog is gated by the switches on the Plugins page (all disabled by default). The proxy is **protocol-aware pass-through plus recording/parsing**; by default it does not translate between protocol families in the forwarding hot path. With `router.selection.protocol_conversion` enabled it converts a non-streaming chat/messages/gemini request only when no native candidate is selectable (`/v1/responses` is always served by the local runtime; streaming and multimodal/thinking content are not converted).
+The official provider catalog is gated by channel plugins (all disabled by default). See [protocols and providers](./docs/PROTOCOLS_AND_PROVIDERS.md). Protocol conversion defaults to XIR and is enabled by default: selectable native candidates always win, with conversion only as a fallback for non-streaming chat/messages/gemini requests. Responses uses native passthrough or the local runtime, not forwarding conversion. See [protocol conversion](./docs/PROTOCOL_CONVERSION.md).
 
 ## Architecture
 
@@ -262,14 +262,14 @@ The complete documentation index is [docs/README.md](./docs/README.md). Detailed
 <img src="./images/en/monitor-providers.png" alt="Provider and channel management" width="70%">
 </div>
 
-Trace detail splits one exchange into Routing & Conversation, Protocol, Audit, Performance and Raw views, so audit findings, routing decisions and the raw protocol all live on one page.
+Trace detail has nine tabs: conversation, protocol, trajectory, statistics, tools, audit, resources, request and raw. See the [Monitor guide](./docs/MONITOR_GUIDE.md).
 
 ## Project Status and Scope
 
-Current release `v3.3.6` (see [CHANGELOG](./CHANGELOG.md)), MIT licensed. Deliberately out of scope:
+For versions and release notes, see [GitHub Releases](https://github.com/kingfs/Trajecta/releases) and [CHANGELOG](./CHANGELOG.md). MIT licensed. Explicit non-goals:
 
 - public multi-tenant relay, billing, top-up or subscription distribution
-- frame-by-frame streaming protocol translation, and multimodal/thinking protocol translation (native pass-through and the opt-in text/tool conversion are documented in [Protocol Conversion](./docs/PROTOCOL_CONVERSION.md))
+- Streaming protocol conversion and conversion of content that cannot be represented without loss; multimodal and semantic-field support depends on the engine and protocol pair. See [protocol conversion](./docs/PROTOCOL_CONVERSION.md).
 - real execution lifecycles and container-level sandboxes for hosted `file_search` / `code_interpreter` / `computer_use`
 
 The full comparison of scope and current implementation is in [docs/IMPLEMENTATION_STATUS.md](./docs/IMPLEMENTATION_STATUS.md).

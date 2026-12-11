@@ -69,7 +69,7 @@
 | §6 | **常见业务系统（研发平台 / IM / SaaS / 支付）**：GitHub、GitLab、npm、PyPI、Slack、Discord、Telegram、Stripe、Twilio、Datadog、Sentry、Supabase、Firebase、Okta、Auth0 等 |
 | §7 | **常见业务系统（国内）**：飞书、声网、钉钉、企业微信、微信公众号、微信支付、支付宝、推送、短信、地图 |
 | §8 | **校验能力矩阵**：哪些能离线判定、GitHub PAT 的 CRC32 算法、强前缀清单、弱形态清单、在线校验 |
-| §9 | **在 Trajecta 中的落地实现**：包结构与规则生成、检测分层与置信度门限、遮蔽与还原、与现有模块的边界、测试策略、性能与维护流程 |
+| 实现入口 | [凭据遮蔽](./SECRET_MASKING.md)：当前规则、插件、DFA、预筛选与 IR 作用域 |
 | 附录 A | gitleaks 222 条内置规则全量清单 |
 | 附录 B | Nosey Parker 189 条内置规则清单 |
 | 附录 C | trufflehog 19 个 AI/LLM 检测器（含前缀与关键词） |
@@ -1157,7 +1157,7 @@ api_key="<APIKey>", algorithm="hmac-sha256", headers="host date request-line", s
 
 状态机的价值上限，取决于规则里有多少"可离线否决"的判据。下表把常见凭据按**可判定性**排序，这也是建议的实现优先级。
 
-### 8.1 第一优先级：离线可判定（零/极低误报，先做这些）
+### 8.1 离线可判定的格式
 
 | 凭据 | 判据 | 说明 |
 | --- | --- | --- |
@@ -1184,7 +1184,7 @@ api_key="<APIKey>", algorithm="hmac-sha256", headers="host date request-line", s
 
 身份证号（GB 11643，`pkg/secretmask` 的 `pii.chinese_id`）是 18 位：6 位行政区划 + 8 位出生日期（`YYYYMMDD`）+ 3 位顺序码 + 1 位校验位（`0-9` 或 `X`）。校验位是 ISO 7064 MOD 11-2：前 17 位按权重 `7 9 10 5 8 4 2 1 6 3 7 9 10 5 8 4 2` 加权求和，`sum mod 11` 查 `10X98765432`。只用校验位能排除约 10/11 的随机 18 位数字；再要求省份码属于 GB/T 2260 的省级前缀（11–15、21–23、31–37、41–46、50–54、61–65、71、81、82）、生日是真实日历日（含闰年），剩余误报约为万分之一量级。1999 年之前的 15 位旧号没有校验位，不在覆盖范围内。手机号（`pii.cn_mobile`）没有可重算的校验位，按 §8.4 处理：11 位与 `1[3-9]x` 已分配号段（55 个）只是候选检查，上下文命中才改写。
 
-### 8.2 GitHub PAT 的 CRC32 校验位（已核实，实现即可用）
+### 8.2 GitHub PAT 的 CRC32 校验位（外部格式判据）
 
 GitHub 官方博客说明：新格式 token 的**最后 6 位是 32 位 CRC32 校验和的 Base62 编码**，前缀标识类型，中间是 30 位随机部分。等价实现（来自 `docker/docker-agent` 的测试辅助代码，已核对）：
 
@@ -1212,7 +1212,7 @@ func checksumSuffix(body string) string {
 
 细粒度 PAT（`github_pat_`）**不使用**该 CRC32 方案：形态为 `github_pat_` + 22 字符 + `_` + 59 字符，只能靠前缀 + 精确长度判定。总长是 **93**：前缀 `github_pat_` 本身 11 个字符（含末尾下划线），与 gitleaks 记作 `github_pat_\w{82}` 一致；本文早先写作 86，是把前缀误记为 4 个字符。
 
-### 8.3 第二优先级：强前缀 + 精确长度（无需上下文）
+### 8.3 强前缀与精确长度
 
 | 类型 | 形态 |
 | --- | --- |
@@ -1253,7 +1253,7 @@ func checksumSuffix(body string) string {
 | 微信公众号 | AppID `wx` + 16 位 hex；AppSecret 32 位 hex |
 | 支付宝 | app_id 16 位数字（**弱，必须配上下文**） |
 
-### 8.4 第三优先级：弱形态，必须依赖上下文
+### 8.4 弱形态与上下文
 
 这些"裸形态"极易与哈希/UUID/随机 ID 混淆，**没有上下文就不应告警**：
 
@@ -1280,155 +1280,7 @@ trufflehog 的做法值得借鉴：拿到候选后调用厂商 API 验证有效�
 
 ---
 
-## 9. 在 Trajecta 中的落地实现
-
-### 9.1 现状与差距
-
-在 `pkg/secretmask` 之前，凭据识别发生在两处：
-
-| 位置 | 现状 | 局限 |
-| --- | --- | --- |
-| `internal/analyzer/analyzer.go` 的 `credentialPatterns` | 7 条正则：OpenAI `sk-[A-Za-z0-9_-]{20,}`、AWS `AKIA[0-9A-Z]{16}`、GitHub `gh[pousr]_[A-Za-z0-9_]{20,}`、私钥块、Bearer、DB 连接串、Cookie | 无长度约束、无校验位、无上下文、无厂商细分；`sk-` 一条会同时误伤/漏判多家 |
-| `internal/redaction/url.go` | URL 查询参数与 userinfo 脱敏 + `metadataSecretPatterns`（Bearer / `key=value` / 服务账号 JSON） | 只覆盖 URL 与元数据文本，不做正文扫描；用正则整体替换而非精确 span |
-
-这两处仍是审计与 URL 脱敏的路径；转发前的识别与改写已由 `pkg/secretmask` 接管（§9.2–§9.8）。上述差距集中在三点：**规则表示力不足（缺长度/校验/上下文）**、**覆盖面窄（缺国内厂商与结构性 token）**、**输出无置信度与 span**。
-
-### 9.2 包结构与规则生成
-
-能力全部落在 `pkg/secretmask`，没有 YAML 规则文件，也不在运行时构造正则：
-
-| 文件 | 作用 |
-| --- | --- |
-| `rules.rl` | Ragel 源，词法模式（字符类、前缀、结构形状）的唯一事实源 |
-| `rule.go` | 规则元数据表，每条规则一项：`Kind`、`Grade`、`Strength`、`MinLen`、`MaxLen`、`Validator`、`CandidateCheck`、`Keywords`、`Prefixes`、`PrefixSkip`、`Literals`；含三条不经过 DFA 的原生规则（`env.secret_assignment`、`env.url_credential`、`dsn.password`） |
-| `assignment.go` | 原生 env 赋值扫描：只接受全大写、以 `_KEY` 或 `_PASSWORD` 结尾的变量名，识别 `NAME=value` / `NAME: value` / JSON 成员 / 转义 JSON（深度 1–3）/ 转义 `.env` 行，产出 `env.secret_assignment`（整个 value）与 `env.url_credential`（仅 URL userinfo password），并与 DFA findings 做不重叠合并 |
-| `dsn.go` | 原生 DSN 扫描：对封闭的数据库/缓存/消息队列 scheme 列表识别 `scheme://user:password@host`，只产出 userinfo password 的 span（`dsn.password`），不要求变量名 |
-| `rules_ragel.go` | 由 `rules.rl` 生成的 Go DFA，35140 行 / 387519 字节（约 378 KiB）的状态表，已提交；不读、不手改，一切改动回到 `rules.rl` 与 `rule.go` |
-| `validators.go` | 离线结构校验，按字符串 `jwt`、`anthropic_key`、`github_pat`、`jwe`、`bech32`、`chinese_id` 命名 |
-| `mobile.go` | 手机号号段表的候选检查（`cn_mobile_prefix`）与渲染辅助；不构成校验器 |
-| `context.go` | 全局凭据词表与 96 字节上下文窗口 |
-| `finding.go` | `Finding`、`Confidence`、`Reason` 与打分权重 |
-| `vault.go` | 假值的渲染与反查 |
-| `restore.go` | `Vault.Restore`、`Vault.RestoreInPlace` 与流式 `Restorer` |
-| `scan.go` | `collector` 与 `Detector` API（`AppendFindings` / `Scan`） |
-
-生成入口是 `task generate:secretmask`，实际执行 `ragel-go -G2 -o rules_ragel.go rules.rl`，随后 gofmt 一次。两个容易踩的点：
-
-- **宿主语言由 Ragel 二进制名决定，不是命令行开关。** `ragel-go` 产出 Go；本机上的通用 `ragel` 二进制产出 C，二者不可互换。
-- **Ragel 7.1 已移除 `-Z`**，因此 `ragel -Z` 与 `ragel-go -Z` 都直接报 `-Z is an invalid argument`。`-G2` 是 goto 驱动的表风格，在试过的几种风格里实测最快。
-
-状态机与 `rule.go` 必须覆盖同一套 `RuleID`，`TestRuleMetadataComplete` 校验这一点。日常构建不需要 Ragel，生成文件已在仓库中。
-
-匹配语义由 scanner 的 `|* ... *|` 决定：**最长匹配优先，等长时先声明者优先**。`rules.rl` 中规则顺序因此具有语义，文件注释也写明了这一点——`T3BlbkFJ` 系形态必须排在 `sk-` 通用池之前，否则同一段 `sk-` 文本会先被通用池吃掉。
-
-长度上下界**不写进状态机**，而是在 `scan.go` 的 `collector.emit` 里用原生代码判断。固定重复 `{n}` 交给状态机在宽字符类上展开，状态表会按组合数膨胀：实测把一条 `b64u{24} '.' b62u{6} '.' b62u+` 形态的候选规则加进去，生成代码从 25238 行涨到 144434 行（5.7 倍），生成时间同步变长；同一形态改用「`+` 加原生长度检查」后回到 25238 行量级。原生长度检查是承重设计，不是风格偏好。
-
-数字类形状（身份证号、手机号、银行卡）走**粗筛 + 原生分类**，而不是每条一段 `[0-9]{n}`：状态机里只有一条 `digit_run = [0-9]+ [Xx]?;`，命中后由 `scan.go` 的 `emitDigits` 按 `digitClasses` 逐类比较长度、跑校验器或候选检查，第一类通过即采用。这样新增一类数字只改 `digitClasses` 与该规则元数据，不增加状态、不需要重新生成，也不会产生第二遍扫描。手机号即按此加入：`rules.rl` 未改、生成表未因该规则变化，改动只有规则元数据、`mobile.go` 与渲染器。
-
-### 9.3 检测分层、置信度与覆盖边界
-
-`Detector.AppendFindings` 依次走四层，越往后越贵，只有前一层放行的候选才进入下一层；DFA 扫描返回后再跑一遍原生扫描（`assignment.go` + `dsn.go`：以 `=` / `:` 为触发点，同一遍遍历里处理 env 赋值与 DSN userinfo password），产出 `env.secret_assignment` / `env.url_credential` / `dsn.password` 三条 Strong 规则，并由 `mergeFindings` 与 DFA findings 合并成不重叠、按 start 排序的集合（原生 span 严格包含 DFA span 时取代它，等长时优先保留可改写的 DFA finding，其它重叠保留 DFA）。被 URL 类名字赋值的 DSN 由 `env.url_credential` 认领而不重复报 `dsn.password`，因为 `=` 先被看到、整段 value 已被消费。
-
-1. **L1 词法**：编译好的 DFA 单遍扫描，最长匹配，不回溯。
-2. **L2 结构校验**：`validators.go`。`jwt` 要求三段 base64url 全部解码成功、头部是命名了算法的 JSON 对象、载荷是 JSON 对象、签名解码长度与该算法一致（`HS256` 32 字节、`ES512` 132 字节等）；`anthropic_key` 要求结尾是已发布 Anthropic 各 key 家族共有的 `AA`；`github_pat` 重算 30 位 body 的 CRC32-IEEE 并比对末 6 位 base62；`jwe` 要求五段式头部解码为含 `enc` 的 JSON 对象；`bech32` 验证 age 私钥的 BIP-173 校验和；`chinese_id` 验证 GB/T 2260 省级前缀、历法生日（含闰年，年份 1800–2099）与 ISO 7064 MOD 11-2 校验位。带校验器的规则只上报通过校验的匹配，且通过本身就足以认定。手机号的 `cn_mobile_prefix` 则只是**候选检查**：检查 11 位数字与 `1[3-9]x` 号段是否已分配，通过不提分，因此手机号能否改写由 L3 决定。
-
-**「足以认定」是校验器的准入线，比「看起来像」高得多。** 通过校验器的 finding 会被自动改写，所以只缩小范围而不构成证明的判据不能写进这里：例如「base64 解码后正好 64 字节」会接受转录里每一个 64 字节块（Azure Storage Key、Cosmos Key、Service Bus Key 与普通哈希、nonce 共用该形状），因此它只是 §8.4 的弱形态，不是校验器。
-3. **L3 上下文**：在匹配位置前后各 96 字节窗口内搜索凭据词汇，来源是 `context.go` 的固定全局词表，加上该规则自己的 `Keywords`。`ContextWindow` 可以按规则收窄窗口（手机号用 24 字节，因为标签必须紧邻号码）；`SkipContext` 让已经由校验器认定的规则跳过这一层；`WordBounded` 在原生代码里拒绝两侧紧邻 ASCII 字母或数字的匹配。
-4. **L4 置信度门限**：按下面的权重打分并分档。
-
-打分权重（`finding.go`）：Strong 70 分、Anchored 35 分、Generic 10 分；规则定长且长度吻合加 10 分；窗口内出现凭据词汇加 40 分；校验器通过则分数抬到不低于 70 分。总分封顶 100。分档为 High ≥ 70、Medium ≥ 45、Low < 45。`Finding.Maskable()` 只放行 Medium 及以上自动改写；Low 仍然上报，让审计能看到看见了什么、以及故意没动什么。
-
-可改写规则集共 81 条：Strong 39、Anchored 24、Generic 18（另有 2 条 ReportOnly 访问指示符，规则元数据表共 83 条）。范围是结构形状（JWT、JWE、PEM 头与 PEM 私钥块、Bearer）与本文档第 3、4 章记录的 LLM 厂商前缀，外加 `sk-` / `sk_` 两个通用池（`sk-` 池 body 字符类是 `b62d`，含 `_` 与 `-`；具体 `sk-ant`/`sk-proj`/`sk-or` 规则按等长先声明者优先拿标签），再加 **§8.1 里锚点足够窄的那几条**：AWS AccessKeyId、GitHub 经典 PAT（CRC32）与细粒度 PAT、PyPI token、age 私钥、PowerShell `ConvertTo-SecureString`，以及**个人数据**里的中国居民身份证号与手机号。此外还有三条不经过 DFA 的原生规则（见 [敏感凭据遮蔽](./SECRET_MASKING.md)）：`env.secret_assignment` / `env.url_credential` 以变量名为证据，只接受全大写、以 `_KEY`/`_PASSWORD` 结尾（或 URL 类的 `_URL`/`_URI`/`_DSN`/`_CONNECTION_STRING`）的名字，覆盖工具输出/.env 里的 `NAME=value`、JSON 成员与转义 JSON，URL 类只改 userinfo password；`dsn.password` 以 scheme 为证据，对 `postgres`/`redis`/`mysql`/`mongodb` 等封闭列表内的 DSN 只改 userinfo password，不需要变量名。身份证号按 Generic 计分（18 位数字本身不证明什么），校验器通过即认定；手机号同样按 Generic 计分，靠号段收窄候选、靠上下文进入 Medium；15 位旧号没有校验位，不覆盖。
-
-**刻意不覆盖 §8.4 的弱形态。** 32/40/64 位 hex、UUID、无锚点的 44/88 位 base64 是哈希、对象 ID 与密钥共用的形状，而通过校验器会把分数抬到可改写档，所以这类规则一旦加入就会改写转录里每一个同形块。它们要成为可改写的，需要先有「上下文必需」这一档语义——当前打法是上下文加分而非必需。手机号是唯一进入规则集的弱形态：它有公开号段可把候选空间收窄，而 `手机号`/`phone` 这类词不像 `token` 那样遍布代码，因此 Generic+定长 20 分加 40 分上下文刚好越过 Medium，裸数字仍只上报。**DSN 与 Cookie 的边界。** DSN 只有 password 是秘密。`dsn.password` 对 `dsn.go` 封闭列表内的 scheme 直接识别，不要求变量名，只改写 `scheme://user:password@host` 的 userinfo password，host、用户名、端口与库名保持不变，没有 password 的 DSN 不改写；同一个 DSN 如果挂在全大写 URL 类名字（`*_URL` / `*_DSN` / `*_URI` / `*_CONNECTION_STRING`）下则由 `env.url_credential` 认领，审计里能看到名字这一层证据。列表外的 scheme（`https`、`ssh`、`ftp` 等）不会只因 userinfo 形态被改写。ADO.NET 形态（`Server=…;Password=…`）不是 URL，`CONNECTION_STRING` 值本身不做子跨度解析，其中的 `Password=…` 也不再命中（名字须以 `_PASSWORD` 结尾，`PASSWORD=` 只是中段）。Cookie 没有这样的名字锚点，仍不自动改写，由 `internal/analyzer` 保留正则用于事后上报，那里可以有误报、自动改写不能。
-
-引擎不做的事同样属于当前事实：不做熵估计、不支持 look-behind，也只解码校验器真正需要的那部分。被编码、派生、截断、改大小写或重新格式化过的凭据识别不到；需要真值才能完成的操作（HMAC 签名、AWS SigV4、签发 JWT）在只看到假值的地方无法进行；客户端工具与本地 Responses runtime 拿到的是还原后的真值，只有上游托管的工具直接看到假值（§9.4）。
-
-实测（`-count=3` 稳定值）：约 73 KB 载荷的词法扫描约 1.4–1.5 ms，约 51–53 MB/s（加入身份证规则前为 1.32 ms / 57 MB/s；生成表未因手机号规则变化，`sk-` 字符类扩宽后为 35140 行）。原生 env/DSN 遍历与 DFA 扫同一份字节，基准显示请求扫描成本再增加约 5–9%（取决于 `=`/`:` 与 `://` 的密度），命中路径零分配。身份证规则每 64 KB 命中一条时约 231 MB/s、命中约 3500 条时约 151 MB/s（`SkipContext`）；手机号命中一条时约 211 MB/s，密集时约 21 MB/s（`BenchmarkScanDenseMobileNumbers`，24 字节窗口），因为上下文扫描是它唯一的判据、不能跳过。精度用仓库自身度量：`git ls-files` 的 1,217 个文本文件（约 25 MB，另加本地 `config/config.dev.yaml`）共 135 处命中、40 个文件（High 102、Medium 15、Low 18）——除 2 处真实 key 外全部是测试夹具、文档示例与已知的 Low 误报（`go.sum` 的 `LTAI` 形态、`ent/dao` 生成代码常量、HTML 快照里的 11 位数字等），Low 不改写。本次收紧的原生规则命中同样只在测试夹具与文档示例里（`env.secret_assignment` 19、`env.url_credential` 9、`dsn.password` 8）；仓库跟踪的 663 个 `.go`/`.ts`/`.js`/`.py` 源文件（约 13 MB，排除 `*_test.go`）上只有 3 处命中、0 处可改写命中，即工具结果里的源码不再被改写。
-
-### 9.4 遮蔽与还原
-
-遮蔽是开关控制的能力：YAML 的 `secret_masking.enabled`，或环境变量 `TRAJECTA_SECRET_MASKING_ENABLED`，**默认开启**（省略该键即开启，显式 `false` 关闭）。它改变模型实际看到的内容，属于语义变更而非日志细节，所以每个被改写的值都落一条 `secret.masked` 事件、每次还原落一条 `secret.restored`，运维可以从 cassette 直接看出它是否在生效。
-
-假值必须同时满足三条性质：
-
-- **确定性**：假值是 `(seed, 规则名, 真值)` 的纯函数，同一个凭据永远渲染成同一个假值。多轮对话的一致性依赖它，上游 prompt cache 的前缀稳定性也依赖它。
-- **与真值等长**：代理把上游返回的 `Content-Length` 原样透传给客户端，而请求体长度由 net/http 从实际交给它的字节切片推导（`internal/proxy/handler.go`）。长度一变，请求与响应两侧都会静默错位。因此这条是承重约束。
-- **保留形状**：保留真值的前缀、全部非字母数字字符与分段字母表（整段小写 hex 仍取小写 hex），按形状校验的下游工具仍接受假值。
-
-身份证号与手机号是这三条的例外：逐字节替换会破坏它们的结构，下游按结构校验的工具会拒绝假值。身份证号由 `renderChineseID` 用同一份密钥流重新渲染一个合法号码（真实省份前缀、1950–2009 年的生日、重算的 ISO 7064 校验位）；手机号由 `renderCNMobile` 保留真值的三位号段、重排后 8 位。等长与确定性不变，但**身份证生日与手机号后 8 位都不保留真值**——它们是最直接指向个人的部分，代价是依赖这些字段交叉核对的流程会对不上（例如用末四位展示或校验手机号）。
-
-映射默认持久化（`vault.go` 的 `Vault` + `internal/store` 的 bbolt 文件 `{{output_dir}}/secret_mask_mappings.db`）：按真值去重保存 `real -> fake`，启动默认加载全部且不淘汰（`secret_masking.mapping_store.load_limit: 0`；正数只加载最新 N 条），内存已命中的值不再查文件，首次遇到的真值才查一次；新增映射异步批量落盘，用 `trace_index.secret` 加密。关闭 `secret_masking.mapping_store.enabled` 后退回纯内存：默认用 `crypto/rand` 播种，每个进程不同，上限 4096 条，超出按最旧优先淘汰。遮蔽是幂等的，vault 已认识的假值会被跳过；持久化让这个「已认识」跨重启成立。
-
-PEM 私钥分两条规则：`structural.pem_private_key` 只匹配 `-----BEGIN ... PRIVATE KEY-----` 头行、只上报不改写（头行不含密钥材料）；`structural.pem_private_key_block` 覆盖 header 到同标签 footer 的整块，可以改写。footer 必须重复 header 的标签，反向引用 DFA 表达不了，因此块扩展写在 `pem.go` 里由头行命中触发（与 `digit_run` → `digitClasses` 同一打法），不新增 DFA 状态、不重新生成 `rules_ragel.go`。`policySkipMask` 只对头行那条规则 ID 返回 true——早先它按 `KindPrivateKey` 判断，把同属该 Kind 的 age 私钥一起豁免了，而 age 私钥是整条命中就是要保护的完整秘密，已修正为按规则 ID 豁免。块级假值保留头尾行、换行与缩进，只重排正文，正文仍是 base64 形状但不是可解析的私钥；vault 同时登记假值相邻的两种 JSON 转义深度，因此消息正文（转义一次）与工具调用参数（转义两次）都能还原。
-
-请求体走拆分：cassette 记录**原始字节**，上游只收到假值。这是有意选择——replay 按请求字节匹配，人读 trace 也需要看到真实请求。
-
-响应路径把假值还原成真值。体是流式的，扫描单遍且单调：只放出已判定的字节，判定不了的留在缓冲区等下次读取。
-
-厂商把一条消息拆成许多 JSON delta 并在 token 边界切断字符串，所以模型回显的假值会带 JSON 信封分段到达。一段至少 8 字节且与某条假值开头吻合的 run 会开一条链，跳过中间的信封字节等后续 run 补齐；整条凑齐后各 run 原地改写，凑不齐则原样放回。**要么整条还原、要么完全不动**，因此「长得像假值」不会改写它所在的文本。两段之间最多 512 字节间隔，超过即放弃。
-
-链开着时，**一整条假值的优先级高于链**。否则两种错都会发生：厂商在链的窗口里重复同一个值时，那段字节会被当信封跳过而原样交给客户端；截断的一份后面跟着完整的一份时，后者的开头恰好落在链期待的下一个偏移上，会被当成链的续接，把两份拼成前半真值、后半假值的怪值。因此扫描每到一个可能起头假值的字节，先判断它能否凑成完整的一条；能就改写它并放弃该链（链的字节原样放行）。流式下这个判断可能要等更多字节，此时扫描等待而不是先消费该字节——字节判过就不再回看。
-
-链从第一段开始跟，所以被切成小于 8 字节的片（逐 token 下发）不会被重组，客户端会拿到拼接后的假值——功能上失败，但没有改写无关字节。
-
-还原器装在现有 `UsageSniffer` **之内**而不是之外，因为 sniffer 会把读到的字节写进 cassette。两者等长，所以还原是对调用方缓冲区的原地覆盖。
-
-审计事件 `secret.masked` 与 `secret.restored` 追加到 cassette prelude 事件：前者记录规则、厂商、kind、偏移、长度、分数、置信度与原因，后者记录一次响应里的还原条数；两者都不携带凭据字节。
-
-实测吞吐（`-count=3`）：109 KB 载荷遮蔽约 200 MB/s（热态）、189 MB/s（冷态，含渲染假值）；还原约 295 MB/s，流式还原约 302 MB/s。「整条假值优先于链」的逐字节判定是相对不做它时约 13% 的还原开销。
-
-### 9.5 与现有模块的对接
-
-`pkg/secretmask` 与既有模块目前的边界如下。已经对接的部分描述事实；尚未对接的部分说明为什么不接。
-
-| 模块 | 现状 |
-| --- | --- |
-| `internal/proxy` | 已对接。请求侧把命中值换成保形假值再发往上游，cassette 仍记录原始体；响应侧在 `UsageSniffer` 之内还原。见 §9.4 |
-| `internal/analyzer` 的 `credentialPatterns` | **未替换，仍在使用**。7 条正则分别是 OpenAI `sk-`、AWS `AKIA`、GitHub `gh[pousr]_`、私钥块头行、Bearer、DB 连接串、Cookie；表外的「凭据化 URL」检查走 `url.Parse` 的 userinfo，不是正则。其中 4 条（OpenAI `sk-`、AWS、GitHub、Bearer）已由 `pkg/secretmask` 覆盖并会改写，私钥块只覆盖头行且只上报不改写（§9.4），DB 连接串与 Cookie 连同一并的 URL 检查**刻意不覆盖**：它们只有一部分是秘密，而 vault 的替换粒度是整个命中跨度（§9.3）。两者并存的分工是 analyzer 负责审计侧 findings（可以有误报），secretmask 负责转发侧改写（不能有误报） |
-| `internal/analyzer` 的 `PIIDetector` | 已对接。它不重复维护一套 PII 模式，而是对 observation 的节点文本调用 `secretmask.Scan`，只保留 `Kind.PII()` 且 `Finding.Maskable()` 的命中，再把命中值从 evidence 里替换成 `[redacted]`；entry 与 model 两种 exchange scope 都运行。只报可改写档保证审计与改写口径一致：手机号的裸 11 位数字不入账，带上下文的才报。因此审计能覆盖「遮蔽关闭时写入的 trace」与「重分析」，而不只是遮蔽当次的替换记录 |
-| `internal/redaction/url.go` | **未改动**。它按 URL 查询参数名与 userinfo 脱敏，依赖字段名而非值，与按字节 span 识别凭据是两件不同的事 |
-| `pkg/observe` | 未新增节点类型。命中与还原目前只写 cassette prelude 事件 `secret.masked` / `secret.restored` |
-| CLI（`cmd/trajecta`） | 未提供 `secrets scan` 子命令。`Detector` 与 `Vault` 是导出 API，可离线调用 |
-| Monitor | 未新增过滤器。事件的属性含 `rule`、`vendor`、`kind`、`score`、`confidence`、`reasons`，可在 trace 事件列表直接读到 |
-
-### 9.6 测试策略
-
-- **正样本**：对每条规则准备"显然伪造但格式合法"的样例。带校验位的规则，其样例的校验位由**本包之外的实现**算出并硬编码进测试（GitHub 的用 `zlib.crc32`，age 的用一份 BIP-173 实现），而不是调用被测函数生成——否则校验器写错时会自我一致地通过。`TestBech32Checksum` 另外用 BIP-173 公布的向量直接验证校验和原语。`TestGitHubPATChecksumCoversTheBody` 逐字节改动 30 位 body 并要求全部被拒，证明校验位确实覆盖整个 body 而不只是长度。
-- **负样本（必须有，否则误报会失控）**：
-  - git commit SHA-1（40 hex）与 SHA-256（64 hex）；
-  - UUID v4；
-  - MD5/SHA 校验和；
-  - base64 编码的图片片段；
-  - 单词里恰好含前缀（如 `sk-` 开头的英文短语、`ghp` 作为变量名片段）；
-  - 明显占位符（`YOUR_API_KEY`、`<token>`、`changeme`、全 `A` 串）；
-  - 身份证号：校验位错误的 18 位数字、13 月/2 月 30 日/非闰年 2 月 29 日、非法省份码、1800 年前与 2099 年后的生日、夹在 19 位时间戳或更长的字母数字串里的 18 位片段。
-  - 手机号：未分配号段（140/154/174/194）、10 位与 12 位数字、`8613800138000` 这类 13 位连写、裸 11 位数字（只报 Low、不改写）。
-- **模糊测试**：`go test -fuzz=FuzzScan`，断言（a）不 panic、（b）扫描时间与输入长度近似线性（用 `testing.AllocsPerRun` 或运行时长粗测）、（c）对任意输入 `Scan(x)` 的结果 span 必须落在 `[0,len(x)]` 内。
-- **回归基线**：用附录 A–D 的规则集做"覆盖率测试"——统计有多少条上游规则能被当前引擎表达；新增规则时该数字应单调不减。
-
-### 9.7 性能预算（经验值）
-
-实测值见 §9.3 与 §9.4，这里只记两条与规模有关的性质。
-
-| 输入规模 | 现状 |
-| --- | --- |
-| 1 KB ~ 1 MB 请求/响应体 | 每次请求全量扫描（DFA + 原生 env/DSN 遍历）。DFA 无回溯，耗时与输入长度近似线性，78 条 DFA 规则下约 51–53 MB/s；原生遍历在同一份字节上再增加约 5–9% |
-| 10 MB 以上 | **没有**关键词预筛或分段跳过：`Detector` 会扫描整个缓冲区。这是有意为之的取舍——先保证语义正确，规模优化留到出现真实需求时再做 |
-| 规则数 | 规则越多，DFA 状态数与生成代码越大，而扫描循环仍是按输入字节推进，与规则数无关。这也是长度上下界放在原生代码里判断的原因（§9.2 的状态数对比） |
-
-### 9.8 规则维护流程
-
-1. 从厂商官方文档确认形状 → 改 `pkg/secretmask/rules.rl` 的模式，并在 `pkg/secretmask/rule.go` 补齐该规则的元数据（`Name`、`Vendor`、`Kind`、`Grade`、`Strength`、`MinLen`/`MaxLen`、`Keywords`，需要时还有 `Validator`、`CandidateCheck`、`Prefixes`、`PrefixSkip`、`Literals`、`WordBounded`、`SkipContext`）。数字类形状不需要新写 `rules.rl` 模式，只要把规则 ID 加进 `scan.go` 的 `digitClasses`，有号段一类不可证明的判据时再加一个 `CandidateCheck`；
-2. 在 `pkg/secretmask/secretmask_test.go` 的 `positiveSamples` 加一条"显然伪造但格式合法"的样例——`TestRuleMetadataComplete` 要求每条规则都有样例，缺一条就会失败；
-3. 跑 `task generate:secretmask` 重新生成 `rules_ragel.go`，并把 `rules.rl`、`rule.go` 与生成文件一起提交；
-4. 跑 `go test ./pkg/secretmask/`，其中 `TestFakeKeepsShapeAndLength` 会验证新规则的假值仍然等长、保留前缀与标点；
-5. 在 `CHANGELOG.md` 记录规则增删（便于追溯漏报来源）。
-
-原生规则 `env.secret_assignment` / `env.url_credential` / `dsn.password` 是例外：模式在 `assignment.go` / `dsn.go` 的原生遍历里，元数据仍在 `rule.go`，不经过 `rules.rl`，因此不需要重新生成 DFA；改它们时同步 `assignment_test.go` / `dsn_test.go` 的用例即可。
-
----
-
+Trajecta 的实际规则、插件、DFA、预筛选、IR 作用域与遮蔽实现统一见 [凭据遮蔽](./SECRET_MASKING.md)。本篇只提供外部格式和离线判据，不代表每种格式均已实现。
 
 # 附录
 

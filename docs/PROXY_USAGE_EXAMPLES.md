@@ -52,7 +52,7 @@ export TRAJECTA_TOKEN=sk-xxx
 
 入口归一化、各协议族的 endpoint 覆盖与 provider 能力要求的完整矩阵见 [协议族与上游 Provider](./PROTOCOLS_AND_PROVIDERS.md) 与 [协议参考](./protocol-reference/implemented-protocols.md)。
 
-代理是协议感知的透传与录制，`/v1/messages` 只会路由到 Anthropic Messages 上游，不会退化成 `/v1/chat/completions`；跨协议翻译的边界与非目标见 [协议族与上游 Provider](./PROTOCOLS_AND_PROVIDERS.md)。除 `/v1/responses` 的本地 Responses runtime 外没有其他特例，见下文。
+原生 Messages 上游优先；非流式请求在没有可选原生候选时可兜底转换。严格透传可设置 `router.selection.protocol_conversion: false`，见 [协议转换](./PROTOCOL_CONVERSION.md)。
 
 请求里的 `model` 必须由至少一个已启用渠道提供，否则请求被拒绝；缺失模型回退策略见 [路由、渠道与凭据](./ROUTING_AND_CREDENTIALS.md)。
 
@@ -137,7 +137,7 @@ curl "${TRAJECTA_URL}/v1/messages" \
   -d '{"model":"claude-3-5-sonnet-latest","max_tokens":64,"messages":[{"role":"user","content":"ping"}]}'
 ```
 
-Trajecta 不会把 Anthropic Messages 请求转换成 OpenAI-compatible 请求，`/v1/messages` 必须路由到支持 Anthropic Messages 的上游或兼容网关；base URL 不要重复追加 `/v1`。
+原生 Messages 上游优先；没有可选原生候选时，默认开启的非流式兜底转换可能选择其他协议。若需严格透传，设置 `router.selection.protocol_conversion: false`，见 [协议转换](./PROTOCOL_CONVERSION.md)。
 
 ## 常见排查
 
