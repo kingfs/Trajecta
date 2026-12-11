@@ -105,3 +105,7 @@ Trajecta 记录的是 HTTP 交换本身，一个 `POST /v1/messages` 既可能�
 - `pkg/harness/detect_test.go`：各产品 header/path 指纹、body 无关性（提示词不参与判定）、SDK-only 标签、未知请求、产品 token 边界（`continuedev` 不是 `continue`）、空格形式 UA（`codex-cli 0.153.4`）、Qwen 伪装的已知落点、规则顺序契约、证据不含原文。
 - `internal/recorder/recorder_test.go`：meta 字段与 `harness.detected` 事件写入、model child 跳过、SDK-only 不写事件。
 - `internal/store` / `internal/monitor`：字段 round-trip、`?harness=` 过滤、列表 JSON 暴露。
+
+### 最小 cassette 的元数据边界
+
+完整 prelude 保留分类字段与 `harness.detected` 事件；仓库启用最小 cassette 时省略这些 metadata，不能仅凭 prelude 自证来源。数据库分类与最小 cassette 的边界见下文。

@@ -102,12 +102,12 @@ SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` �
 2. 可选执行 provider 自动识别（`providerprobe.Probe`）。
 3. 用 `internal/upstream.Resolve` 解析出 `ResolvedUpstream`，并执行 startup diagnostics 得到连通性 endpoint。
 4. 按 provider family 选择模型发现策略，得到模型 ID 列表。
-5. 成功时 upsert `channel_models`、`model_catalog`、`upstream_models`，更新渠道 `last_probe_*`，并写一条 `channel_probe_runs`。
+5. 成功时 upsert `channel_models`、`model_catalog`，更新渠道 `last_probe_*`，并写一条 `channel_probe_runs`。
 
 行为要点：
 
 - 新发现模型的默认启用状态由 `enable_discovered` 决定，缺省为 `false`；重复探测只刷新 `last_seen_at` / `last_probe_at`，不会覆盖操作者的启用状态或已采纳的模型 profile。
-- `upstream_models` 只在探测成功时整体替换；router 不再改写它。
+- `upstream_models` 是旧兼容投影，当前探测配置以 `channel_models` 与 `model_catalog` 为准。
 - 探测结果会返回 `added_count` / `removed_count`：新增是本次首次出现的模型，移除是非操作者声明（`manual` 或 `static`）且本次未再返回的 `discovered` 行；失败探测不改变快照。
 - 探测失败不会自动禁用渠道；失败会写入 `channel_probe_runs`，并在 `request_meta_json` 中记录分类与重试建议：`auth_error`、`not_found`、`invalid_json`、`network_error`、`rate_limited`、`upstream_error`、`configuration_error`、`probe_error`。
 - `POST /api/provider-probe/report/apply` 只对 `detected` 的结果生效，且只填补缺失字段（`no missing fields to apply`）；应用了字段才触发 router reload。
@@ -211,15 +211,15 @@ CLI 侧的管理入口包括 `trajecta provider probe` / `probe-report` / `probe
 ## 非目标与未实现
 
 - 不做多租户计费、团队权限、集中式云管理与订阅转售。
-- 转发热路径默认不做跨协议翻译；`router.selection.protocol_conversion: true` 时只在没有可用原生候选时对非流式 chat/messages/gemini 请求做转换（原生候选始终优先），`/v1/responses` 仍由本地 Responses runtime 负责，流式不转换。
+- 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 - 没有 `POST /api/router/reload`，也无需手动 reload：管理写成功即自动发布新快照。
 - 没有 `POST /api/channels/{id}/enable`、`/disable` 与 `models:bulk-update`；启停走 `PATCH`，批量启停走 `PATCH /api/channels/{id}/models/batch`。
 - 没有 `GET /api/models/{model}/channels`、`GET /api/models/{model}/trends`、`GET /api/channels/{id}/trends`；覆盖与趋势在模型详情与渠道详情响应内返回。
-- `selection_policy`、`route_plan_log_level` 会被持久化与校验，但当前没有作用于运行中的 router；运行时策略来自 `app_settings` 的 `routing.settings`。`priority_mode` 当前来自 YAML `router.selection.priority_mode`，默认 `compat`，尚未暴露到 `routing.settings`。`missing_model_policy` 已随「允许未知模型」一起移除。
+- `selection_policy`、`route_plan_log_level` 会持久化与校验，但不作用于运行中的 router。运行时策略来自 `routing.settings`；`priority_mode` 默认 `compat`，YAML 提供启动值，管理 PATCH 可持久化并热应用。`missing_model_policy` 已移除。
 - `credentials[].concurrency_limit` 没有运行时消费者。
 - 没有 `unsupported_entrypoint`、`unsupported_responses_strategy`、`channel_not_enabled`、`requires_local_responses_runtime`、`strategy_disallows_native_responses`、`strategy_disallows_chat_fallback` 这些候选原因：`internal/routeplan` 已删除这六个没有生产者的常量（并有包测试防止再声明死值），inspect 只输出 `router.Explain` 真实会产出的 reason；未知 `responses_strategy` 按 `auto` 处理。
 - 没有独立的 `route_decisions` 表；路由决策以 V3 cassette event 与日志字段形式保存。
-- 没有渠道导入/导出能力。
+- 跨部署配置和 cassette 迁移使用 [导入与导出](./IMPORT_EXPORT.md)，不是渠道 API 的单独导入/导出端点。
 - `model_catalog` 只由探测与人工写回填充，没有独立的目录管理页面或 API。
 - `POST /api/settings/channels` 不存在；该端点只有 `GET` 与 `DELETE`。
 

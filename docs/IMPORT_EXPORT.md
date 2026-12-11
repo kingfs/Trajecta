@@ -91,7 +91,7 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 manifest.json                       # format=trajecta-export/v1、时间窗、各表行数、cassette 统计
 db/channel_configs.jsonl            # 按导出顺序，每行一条记录
 db/channel_models.jsonl
-...                                 # 共 22 张表
+...                                 # 共 18 张表
 db/logs.jsonl
 db/credential_mask_event_states.jsonl
 cassettes/<相对路径>.http           # 位于最后，流式复制

@@ -52,7 +52,7 @@ func TestLiveLocalResponsesTruncationStatus(t *testing.T) {
 	decodeJSON(t, local.Body, &localBody)
 
 	if localBody.Status != "incomplete" {
-		t.Skipf("BUG-LIVE-2: local runtime reports status=%q for a truncated response (native reports %q); see test-reports/04-bugs.md", localBody.Status, nativeBody.Status)
+		t.Skipf("BUG-LIVE-2: local runtime reports status=%q for a truncated response (native reports %q)", localBody.Status, nativeBody.Status)
 	}
 	if localBody.IncompleteDetails == nil {
 		t.Errorf("local runtime returned incomplete without incomplete_details: %s", truncate(string(local.Body), 300))

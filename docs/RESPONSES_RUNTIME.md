@@ -183,5 +183,5 @@ Tool Matrix（仅当前为真的部分）：
 - `external_command` 只有轻量 process policy（`working_dir`、`require_absolute_command`、`allowed_command_dirs`、`reject_root`），没有 root/container 级沙箱。
 - SQLite 应用 schema 走启动期 store init 而非版本化迁移；`auth` 在 SQLite 上使用独立的 `schema_migrations` namespace，在 Postgres 上则与 application schema 共享同一 namespace。Postgres 独立 auth namespace 未实现。
 - 本地 `/v1/responses` 入站请求**会**录制为 `exchange_kind=entry` / `exchange_role=client_request` 的 V3 cassette，但它不是 external upstream exchange：`upstream_exchanges` 只关联内部上游 Chat Completions 调用（其 `parent_exchange_id=entry:<response_id>` 指回该入站 cassette）。
-- 本地 runtime 不做 OpenAI、Anthropic、Gemini、Vertex 之间的跨协议转换：普通代理热路径是 protocol-aware pass-through，跨协议翻译只在 `/v1/responses` 的本地执行模式内发生。
+- 本地 Responses 编排与转发协议转换是不同路径；后者默认对非流式 chat/messages/gemini 提供原生优先的兜底，见 [协议转换](./PROTOCOL_CONVERSION.md)。
 - 渠道 `mode: responses_server` 不会被当作行为开关：它只是描述性/校验元数据，native 与本地由按模型的 capability 决定。

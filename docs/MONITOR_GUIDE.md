@@ -33,7 +33,7 @@ JWT 是 HMAC 签名但无状态的，所以服务端每次请求还会用 token 
 
 创建不是一个常驻卡片，而是列表页头部的按钮：点击后弹出对话框（`TokensPanel` 的 `CreateTokenDialog`）。表单只有两项——名称，以及**到期时间**（`datetime-local` 选择器）。到期时间默认为空，代表永不过期；填了就必须晚于当前时间，对话框把它换算成 API 接受的 `ttl` 时长（`<秒数>s`）再提交，`ttl` 本身不出现在表单和列表里。对话框不提供 scope 选择，创建时固定写历史值 `api` 存入记录；服务端把 `api` 视为全量访问（与 `all` 相同）。需要最小权限 token 时用 CLI：`trajecta auth create-token --scope proxy|mcp`。`proxy` 只被代理端口接受、`/mcp` 会拒绝；`mcp` 相反；`all` 是默认的全量值。列表仍不显示 scope，因为 Monitor 自己创建的每个 token 都是 `api`。创建成功后表单原位换成 token 明文：令牌只显示这一次，对话框保持打开，明文右侧是复制按钮。取消、关闭或点「完成」后原文不可再取，只保留 prefix。
 
-复制按钮先用异步 Clipboard API，失败或该 API 不存在（例如 Monitor 通过纯 HTTP 的局域网地址访问时就不是安全上下文）时退回 `document.execCommand("copy")`；两条路都失败会提示手动复制，明文本身用 `user-select: all`，单击即整段选中，因此手工 Ctrl+C 始终可行（`web/monitor-ui/src/lib/clipboard.js`）。
+复制按钮先用异步 Clipboard API，失败或该 API 不存在（例如 Monitor 通过纯 HTTP 的局域网地址访问时就不是安全上下文）时退回 `document.execCommand("copy")`；两条路都失败会提示手动复制，明文本身用 `user-select: all`，单击即整段选中，因此手工 Ctrl+C 始终可行（`web/monitor-ui/src/lib/clipboard.ts`）。
 
 新签发的 token 形如 `sk-<base64url>`，与 OpenAI 的凭据形状一致；校验只看数据库里的 SHA-256 哈希，不看前缀，因此重命名之前签发的 `llmtl_` token 继续可用。个人 token 的用途：
 
@@ -53,7 +53,7 @@ Monitor 同时使用两类数据：
 
 ## 页面
 
-左侧主导航分三组共 10 项：**监控**（概览、流量、事件、质量）、**配置**（渠道、模型、插件、接入）、**系统**（系统、关于）。「渠道」是本项目对“一个上游连接 + 凭据”的正式称呼（对应数据库 `channel_configs`）；`provider` 只指上游公司或 provider preset，不再作为页面名。原来的独立「路由」页已经折叠：路由设置与 dry-run 检查进入渠道页底部的高级卡片，模型别名进入模型页，`/routing` 只保留重定向。导航模型只有一份，声明在 `web/monitor-ui/src/lib/nav.js`：侧边栏与快速导航面板都从它生成，新增一个目的页不会出现「侧边栏有、面板没有」的第二份清单。「插件」项与系统页一样仅 admin（含无认证部署的 local 伪用户）可见。内容较多的页面用页内标签页（tab）而不是继续增加导航项——标签页状态保存在 URL 的 `tab` 查询参数里（例如 `/traces?tab=sessions`），因此可以收藏与分享。标签条由 Radix Tabs 实现：整条 strip 只占一个 tab stop，方向键与 Home/End 移动选中项，只有选中的 tab 是 `tabindex=0`，tab 与它所控制的 panel 用 `aria-controls` / `aria-labelledby` 互指。导航栏底部、账号按钮上方是**构建、连接状态与仓库**合成的一行：左边显示当前运行的版本号并链到关于页，右边是实时连接状态图标与 GitHub 图标，前两者与仓库地址都来自 `GET /api/about`（连接状态来自本地 socket，见「实时推送」）。三者在展开状态下同处一行，不再为单个图标多占一行；版本号在窄屏与折叠状态的侧边栏里隐藏，三个图标等分那一列（每个 18px）。侧栏在 1180px 以下为 72px 宽，720px 以下收窄到 64px；两种窄栏都保留 56px 内容宽，三个 18px 图标仍能同处一行。
+左侧主导航分三组共 11 项：**监控**（概览、实时、流量、事件、质量）、**配置**（渠道、模型、插件、接入）、**系统**（系统、关于）。路由设置位于渠道页；系统与插件管理受管理员权限控制。
 
 品牌下方的「快速导航」按钮（或任意页面按 `Ctrl K` / `⌘ K`）打开命令面板：输入即过滤各目的页，也可以执行「刷新数据」「切换明暗主题」「切换语言」三个动作。面板是 Radix Dialog（portal、焦点陷阱、Esc、焦点归还都由 primitive 提供），输入框保持焦点，`↑` / `↓` / `Home` / `End` 移动高亮行、`Enter` 打开；搜索框用 `aria-activedescendant` 指向当前行，读屏器能读出高亮项。目的页列表来自 `navGroups()`，动作只有刷新与两个偏好切换，因此面板不会成为第二套导航。面板与新增的「刷新数据」都不引入新的轮询：刷新只是让 TanStack Query 失效当前读请求，实时主题仍然负责后台更新。
 
@@ -311,11 +311,11 @@ Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET 
 
 发布主题的写路径包括：录制请求落库、观测与发现项写入、重分析更新 token 用量、分析任务与解析任务的状态迁移、运行时事件收据变化。也就是说，服务端后台自己跑的解析与重分析也会让页面自己刷新，不需要读者做任何操作。
 
-主题与请求的对应关系写在 `web/monitor-ui/src/lib/realtime.js`：每条读请求经 `useJSON` 按其 URL 前缀自动注册主题，因此页面不需要知道 socket 存在；集合根路径（如 `/api/traces`）按前缀注册，根路径下的单条记录（如 `/api/traces/<id>`）按快照处理，不注册主题。`GET /api/events/stream` 这个 SSE 端点仍然提供，供已经在用 SSE 的外部集成使用，控制台本身不再使用它。浏览器无法在 `new WebSocket()` 上带 `Authorization` 头，因此 WebSocket 与 SSE 都依赖同源的 `HttpOnly` 会话 cookie；访问令牌不再出现在查询串里。
+主题与请求的对应关系写在 `web/monitor-ui/src/lib/realtime.ts`：每条读请求经 `useJSON` 按其 URL 前缀自动注册主题，因此页面不需要知道 socket 存在；集合根路径（如 `/api/traces`）按前缀注册，根路径下的单条记录（如 `/api/traces/<id>`）按快照处理，不注册主题。`GET /api/events/stream` 这个 SSE 端点仍然提供，供已经在用 SSE 的外部集成使用，控制台本身不再使用它。浏览器无法在 `new WebSocket()` 上带 `Authorization` 头，因此 WebSocket 与 SSE 都依赖同源的 `HttpOnly` 会话 cookie；访问令牌不再出现在查询串里。
 
 #### 系统 `/system`
 
-管理员专属页面：导航项只对 `role=admin` 的登录用户显示，未启用认证时显示给 `local` 伪用户（此时 Monitor 本身不校验身份）；后端对未认证请求返回 401、对已认证的非管理员返回 403。`auth init-user --role viewer` 创建只读用户，`auth set-role` 修改现有用户角色；角色变化在下一个请求生效。开启 `debug.pprof_enabled` 时 `/debug/pprof/*` 也走同一 admin gate（未认证 401、非管理员 403）。页面分八个标签页，各标签页只读取自己需要的接口；`运行时` 曾经一个标签页同时装主机与进程，长度是其它标签页的两倍，也是这一页读起来像把同一件事说了好几遍的原因——主机指标来自 `/proc`，在没有 `/proc` 的平台上会失败，Go 运行时与连接池来自进程本身、不会失败，两者是两个问题，因此拆成 `系统信息` 与服务端（主机标签页沿用 `runtime` 这个 id，旧链接仍落在原处）。「TLS 证书」标签页显示 Monitor 现在生效的证书（主题、签发者、SAN、有效期、SHA-256 指纹、来源是"已导入"还是"内置自签名"），并提供导入表单：粘贴或选择证书与私钥后提交，服务端校验配对与有效期、把证书持久化到数据库（私钥用本地密钥加密）、写入 Caddy 读取的共享目录并调用其管理接口热加载，页面随后刷新为导入后的证书；Caddy 暂不可达时导入仍成功，错误显示在同一页。写入需要管理员角色。这一页是唯一由服务端定时的数据：只要还有一个标签页停在系统页，服务端就每 30 秒推送一次 `system` 主题（见「实时推送」一节），系统信息、服务端、数据库与慢查询共用这一份采样：
+管理员专属页面：导航项只对 `role=admin` 的登录用户显示；生产运行始终启用认证；后端对未认证请求返回 401、对已认证的非管理员返回 403。`auth init-user --role viewer` 创建只读用户，`auth set-role` 修改现有用户角色；角色变化在下一个请求生效。开启 `debug.pprof_enabled` 时 `/debug/pprof/*` 也走同一 admin gate（未认证 401、非管理员 403）。页面分八个标签页，各标签页只读取自己需要的接口；`运行时` 曾经一个标签页同时装主机与进程，长度是其它标签页的两倍，也是这一页读起来像把同一件事说了好几遍的原因——主机指标来自 `/proc`，在没有 `/proc` 的平台上会失败，Go 运行时与连接池来自进程本身、不会失败，两者是两个问题，因此拆成 `系统信息` 与服务端（主机标签页沿用 `runtime` 这个 id，旧链接仍落在原处）。「TLS 证书」标签页显示 Monitor 现在生效的证书（主题、签发者、SAN、有效期、SHA-256 指纹、来源是"已导入"还是"内置自签名"），并提供导入表单：粘贴或选择证书与私钥后提交，服务端校验配对与有效期、把证书持久化到数据库（私钥用本地密钥加密）、写入 Caddy 读取的共享目录并调用其管理接口热加载，页面随后刷新为导入后的证书；Caddy 暂不可达时导入仍成功，错误显示在同一页。写入需要管理员角色。这一页是唯一由服务端定时的数据：只要还有一个标签页停在系统页，服务端就每 5 秒推送一次 `system` 主题（见「实时推送」一节），系统信息、服务端、数据库与慢查询共用这一份采样：
 
 - **系统信息**：`GET /api/system/host`。
 - **服务端**：`GET /api/system/runtime` + `GET /api/system/host`（只取其中的进程段）。
@@ -373,7 +373,7 @@ pprof 只在 `debug.pprof_enabled`（`TRAJECTA_DEBUG_PPROF_ENABLED`，默认 fal
 
 #### 关于 `/about`
 
-关于页回答「这是哪个构建、它有没有更新」。它与 `/system` 并列在**系统**分组里，但不属于系统页：系统页报告的是机器，关于页报告的是构建本身，因此它没有管理员门槛——后端对未认证请求返回 401（与其它 Monitor 接口一致），任何已登录角色都可以打开，未启用认证时显示给 `local` 伪用户。
+关于页回答「这是哪个构建、它有没有更新」。它与 `/system` 并列在**系统**分组里，但不属于系统页：系统页报告的是机器，关于页报告的是构建本身，因此它没有管理员门槛——后端对未认证请求返回 401（与其它 Monitor 接口一致），任何已登录角色都可以打开。
 
 页面读两个接口：
 
@@ -423,7 +423,7 @@ Web UI 已经不再展示「使用统计」，也不再发送匿名装机上报�
 
 ## Trace 详情
 
-一条 trace 有七个标签页，同一时刻只挂载正在读的那一个。标签条固定在页头下方（页头本身也是 sticky），因此在「会话」默认落到最后一轮、页面已经滚到底之后，切换标签仍然不需要先滚回顶部；页面滚动时内容从这条带子下面穿过。
+一条 trace 有九个标签页，同一时刻只挂载正在读的那一个。标签条固定在页头下方（页头本身也是 sticky），因此在「会话」默认落到最后一轮、页面已经滚到底之后，切换标签仍然不需要先滚回顶部；页面滚动时内容从这条带子下面穿过。
 
 - 会话：由 Observation IR 渲染出的对话。当一次 trace 的推理/工具循环很长时，连续的 reasoning / tool_call / tool_result 会折叠成一条「执行过程 · N 步」；默认只渲染消息，展开、定位或查找命中会自动打开对应的一段。超过 200 步的 trace 连很短的 work run 也折叠，因此一条 1,107 步、21k DOM 节点的真实 agent trace 默认只挂载 53 个步骤、约 2.5k DOM 节点；工具条上的「显示 X / Y 步」只计算已挂载的步骤，展开一段后 X 随之增长。顶层节点（`depth: 0`）各是一段以细线分隔的行、按 payload 顺序排列；行内的整棵子树都会被读进去——消息里的文本成为正文，工具调用成为行内的一个调用块（名称、`call_id`、参数），应答它的工具结果并进同一个调用块（按 `call_id` 配对），因此 OpenAI Chat 那种「调用写在 assistant 消息里」的记录也能正确显示，而不是显示成空行或原始 JSON。响应侧的两层嵌套（`$.choices[0]` → `.message` → `.content`）同样会被展开，行首的角色点与名称取自其中第一条带 role 的节点。失败的一步由错误标志、非零退出码或状态词判定并标红，`tool_declaration` 与 `usage` 不作为对话步骤。打开页面时默认落在最后一次「输入」上（`user` / `human` 角色的步骤或 `instruction` 节点），最新一轮输入与应答它的输出直接可见；URL 里的 `node=`、正在使用的查找与「只看失败」优先，不会被这个默认落点覆盖。右侧常驻一条窄导航轨（随页面滚动保持在视口内，≤720px 时隐藏）：顶部箭头跳到最早的消息、底部箭头跳到最末一条，中间的刻度是每一轮输入在正文里的真实位置（不是等距编号），点击跳到该轮。工具条可以查找文本（消息、参数、输出，见下条）、只看失败、全部展开/收起、切换 Markdown，并显示「已显示 / 总数」；查找不再隐藏步骤，只有「只看失败」会筛选，且筛选不改变步骤编号。≤720px 时导航轨没有位置可放，它的两个跳转（最早 / 最新）改由工具条上的按钮承担，因此手机上仍能一键回到开头或跳到最新一轮。
 - 协议：解析结果分成「请求解析」与「响应解析」两棵树，默认折叠，因此长请求只占顶层几个键的高度，响应侧不用翻到页尾才看得到。每行是 payload 里的一个值，行上带解析器给它的名字（`message`、`tool_call`、`tool_result`…，角色跟在后面），有文本的节点直接在行上显示那句文本（消息正文、工具名），没有名字的节点按值本身的形态标注（`future_item`、`object`、`array`…），不会出现无意义的 `unknown`。点开一行展开它，点行本身则用弹窗（蒙版）显示该值：弹窗标题是 JSON 路径，内容仍是可继续点开的同一棵树，解析器读不出 JSON 的载荷（错误响应体、流分片）按原始文本显示。请求侧是整段已解析历史（每一轮消息、内容块与工具声明），响应侧是本次响应的推理、工具调用与最终输出；此前只渲染响应树，因此一整个会话看起来像是只解析了最后一轮。
@@ -444,7 +444,7 @@ Web UI 已经不再展示「使用统计」，也不再发送匿名装机上报�
 - `Refresh analysis`（`POST /api/traces/:id/reanalyze`）：从本地 cassette 重新生成 Observation 和 findings，仅在自动处理异常或结果明显不对时使用。
 - `Repair stats`（`POST /api/traces/:id/repair-usage`）：从本地响应重新抽取 usage/token 统计，仅在 token/cost 统计缺失或错误时使用。
 
-Deep link 支持 query 参数 `tab`（`conversation`、`protocol`、`tools`、`audit`、`resources`、`request`、`raw`）、`node`、`from_session`、`view`（`sessions` / `requests`）和 `focus`（`failure`、`timeline`、`timeline_error`、`observation`、`request`、`response`）。`focus=observation` 落在「协议」标签页并把解析面板滚到视口内、加一圈强调描边，这是解析失败通知里那条链接的目标。`tab=timeline` 与 `tab=performance` 是旧地址，分别按 `conversation` 与 `request` 处理。当 trace 携带 Responses audit id，或后端能通过 `upstream_exchanges.trace_id` 反查到 audit id 时，页头动作区显示 `Responses audit` 入口，跳转到 `/audit` 中同一条请求链路。
+Deep link 支持 query 参数 `tab`（`conversation`、`protocol`、`trajectory`、`stats`、`tools`、`audit`、`resources`、`request`、`raw`）、`node`、`from_session`、`view`（`sessions` / `requests`）和 `focus`（`failure`、`timeline`、`timeline_error`、`observation`、`request`、`response`）。`focus=observation` 落在「协议」标签页并把解析面板滚到视口内、加一圈强调描边，这是解析失败通知里那条链接的目标。`tab=timeline` 与 `tab=performance` 是旧地址，分别按 `conversation` 与 `request` 处理。当 trace 携带 Responses audit id，或后端能通过 `upstream_exchanges.trace_id` 反查到 audit id 时，页头动作区显示 `Responses audit` 入口，跳转到 `/audit` 中同一条请求链路。
 
 ## Responses function executors
 
@@ -462,29 +462,9 @@ Deep link 支持 query 参数 `tab`（`conversation`、`protocol`、`tools`、`a
 4. 模型与渠道页面确认模型启用状态和渠道健康。
 5. 只有在派生结果明显不对时才运行 `Refresh analysis`；Token 统计异常时运行 `Repair stats`。
 
-## 前端实现
+## 前端与开发入口
 
-Monitor 的前端是一个客户端 SPA，源码在 `web/monitor-ui`（React 19、`react-router-dom`、Vite 8；全 TypeScript，源码中没有 `.jsx`。入口 `main.tsx`、壳层 `App.tsx`/`AppShell.tsx`/`PrimaryNav.tsx`/`CommandPalette.tsx`、认证上下文 `lib/auth.tsx`、全部路由页面与 `components/monitor/` 组件、以及共享模式层 `components/patterns/` 都是 `.tsx`）。`vite build` 输出到 `internal/monitor/ui/dist`，由 `internal/monitor/server.go` 的 `//go:embed ui/dist/*` 嵌进二进制，再由 `internal/monitor` 用 `http.FileServer` 提供，生产环境不需要额外的 Node 进程。`task ui:test` 依次跑 `bun run typecheck`（`tsc --noEmit`）、Biome、`node --test` 单元测试与 Playwright 浏览器测试；只跑类型检查用 `task ui:typecheck`。
-
-样式是 Tailwind CSS v4（`@tailwindcss/vite` 插件）加一份 OKLCH 调色板。`src/styles/tokens.css` 把中性色收紧了：画布、表面、描边与三级文字是自定义的冷黑值，不再直接取 slate 色阶；深色主题的默认面是近黑，浅色主题是冷白，卡片的层级靠 1.05:1 以上的明度步进而非阴影。主色是自定义的 violet 值（`--accent` 用于文字与图标，`--accent-solid` 用于实心填充），状态色（green、amber、red、cyan、violet）保留 Radix 色阶；主色用于主操作、当前选中与焦点，状态色只表达状态，两者不混用；实时连接与流式内容用单独的 `--live`（teal）。图表的八个系列色是 `--chart-1` 至 `--chart-8`，两个主题各自声明一套，`patterns/charts-impl.tsx` 不再硬编码颜色。`tests-unit/tokens.test.js` 仍逐条校验正文、弱化文字、状态色与实心填充的对比度，以及每层表面的可见步进，因此 token 被手工改动或色阶升级后会在测试里失败而不是在眼睛里失败。`tokens.css` 留在 cascade layer 之外：它只声明自定义属性，而它使用的主题属性选择器必须继续压过 `:root` 默认值。`getComputedStyle` 对这些 `color-mix()` 属性返回 `oklab(...)` 或 `color(srgb …)` 而不是 `rgb()`，按字符串正则解析颜色的断言必须改成交给浏览器解析（`tests/monitor-smoke.spec.js` 里的 `window.__paint` 就是把颜色画进 1×1 canvas 再读回像素）。字体是自托管的 Inter（界面）与 JetBrains Mono（ID、路径、JSON、HTTP）：`src/styles/fonts.css` 从 `@fontsource-variable/*` 引入 Latin 子集并随构建产物内嵌，CJK 回退到系统字体（PingFang SC、Noto Sans SC、Microsoft YaHei），系统 UI 字体是字体文件加载完成前的回退；数字统一使用等宽数字，最小字号 12px（`--text-label`）；页面与组件全部由 Tailwind utility 和 `components/patterns/` 原语绘制，`src/styles.css`、`layout.css`、`components.css`、`pages.css`、`console.css`、`xir.css` 已删除，`src/styles/tailwind.css` 只保留 `tokens.css`、`fonts.css`、`base.css`（文档 reset、焦点、复选框 accent、滚动条）与 utility 层，层序为 `theme < base < components < utilities`。旧的 `.shell`、`.panel-head`、`.trace-row`、`.finding-card`、`.provider-model-card` 等 class 仍留在 DOM 上，但只作为 Playwright 选择器/兼容钩子，不再有任何样式规则。手机（<720px）的顶栏 + Radix Sheet 抽屉、页面留白与 sticky 偏移都由 `AppShell`/`TabbedPage`/`PageHeader` 的 utility 提供。Tailwind 的 preflight 故意不引入：它会重置 `styles.css` 等历史样式表所依赖的元素默认值，引入等于重排每个页面，`base.css` 已经带着 Monitor 实际需要的 reset。
-
-可复用的界面原语在 `src/components/ui/`：`dialog`、`tabs`、`switch`、`separator`、`skeleton`、`popover`、`radio-group`、`segmented-control`、`sonner` 已在页面上使用，类名合并走 `clsx` 加 `tailwind-merge`。`button` 也已有调用点：工具栏上的图标按钮全部是 `variant="default" size="icon"`，原语的变体按它替换掉的类命名并使用同一批 token，因此迁移过的按钮和旁边没迁移的按钮尺寸、配色一致。`card`、`badge`、`dropdown-menu`、`input`、`select`、`tooltip`、`sheet`、`alert-dialog`、`checkbox`、`command`、`table`、`form` 已由壳层或模式层接入；`patterns/badges`、`patterns/empty-state`、`patterns/display`、`patterns/charts`、`patterns/tabbed-page`、`patterns/window-toggle`、`patterns/data-pagination`、`patterns/switch-control` 已被全部页面与组件直接引用；`data-table`、`filter-bar`、`url-state`、`stat-strip` 已经接入：质量 → 抑制名单是 `DataTable` + `FilterBar` + nuqs URL 状态 + `AsyncBoundary`，项目列表用 nuqs + `FilterBar`，健康面板用 `AsyncBoundary`，概览/请求/会话的指标条用 `StatStrip`/`Stat`。按钮与文本控件已经迁完：95 处 `.ghost-button` 是 `variant="ghost"`／`variant="primary"`（其中 26 处是 `<Link>`／`<a>`，用 `<Button asChild>` 包住，链接仍是链接），55 处受元素规则影响的 `<input>` 是 `input` 原语，三种筛选宽度（180/120/260px，原 `.filter-input`、`-small`、`-wide`）成为调用点的工具类。表单与设置面板里的 `<select>` 也已经换成 Radix 的 `select` 原语（触发器用与 `input` 相同的盒子，宽度留在调用点，因为 `.provider-form select` 原本把它撑满网格单元，而按钮不会继承那条规则；空字符串选项的翻译规则写在原语里）；页面区块也已经换成 `card` 原语：70 个 `<section className="panel">` 是 `<Card as="section">`（`as` 存在的理由正是它们原本是 `<section>`，换成卡片不该把文档大纲压平）。这次迁移用几何而不是眼睛验收——15 条路由上 87 个 panel 与 stat 卡的位置、尺寸、内边距、外边距、边框、圆角在迁移前后完全一致；也正是这次对比找出了唯一的真实差异。两个承重细节现在有测试钉住：区块之间的 16px 间距写在旧样式表里（`[data-slot="card"]`）而不是工具类，因为 `.page-body > .panel` 会为直接位于页面主体下的区块取消它，而工具类会盖过那条规则（第一版正是这样，让 11 条路由的内容下移了 16px）。仍留在旧实现上的是列表筛选用的 6 个原生 `<select>`，保留的理由是它们筛选列表、其中一个随外层表单提交、且手机上是系统选择器；`.stat-card` 也保留自己的类，它是 4px 间距的 flex 列，不是这个表面。服务端状态走 TanStack Query，客户端实例在 `src/lib/queryClient.ts`，其默认值刻意保持被替换掉的自写 `useJSON` 的行为（`retry: false`、`refetchOnWindowFocus: false`）。
-
-应用壳层在 `src/components/AppShell.tsx`：桌面（≥720px）保留左侧 rail，`PrimaryNav` 同时承担 rail 与抽屉两种形态；手机（<720px）不渲染 rail，而是一条 sticky 顶栏 + Radix Sheet 抽屉，导航、快速跳转与账户面板都能从顶栏到达。顶栏高度写在壳层的 `--sticky-top` 上，页面头部用 `top-[var(--sticky-top,0px)]` 固定在它下方，`AppShell` 同时测量 `--sticky-chrome-h` 供 `scroll-padding-top` 使用；壳层还挂载 `TooltipProvider`、`ConfirmDialogProvider`（`useConfirm`，形状对齐 `window.confirm`）与 `RefetchIndicator`（2px 顶部进度线）。登录态由 `lib/auth.tsx` 的 `AuthProvider` 持有：`status → check → me` 的顺序不变，`requestJSON` 在非握手路径收到 401 时广播 `trajecta:unauthorized`，Provider 据此回到登录页。
-
-`components/patterns/` 是页面与壳层共用的模式层：`AsyncBoundary`（失败/加载/空闲/已加载四态 + 骨架屏）、`DataTable`（TanStack Table v9 的排序/列显隐/选择/密度持久化）、`DataPagination`、`FilterBar`/`FilterField`/`ActiveFilters`、`Badges`、`EmptyState`、`ConfirmDialog`、`CopyButton`、`StatStrip`/`Stat`、`TabbedPage`、`PageHeader`、`Charts`、`Display`、`MarkdownBlock`、`SwitchControl` 与 `notify`。`components/common/` 只剩 `LoadingOverlay.tsx`（全局加载遮罩）和 `ChartsImpl.tsx`（图表 chunk 的命名入口），其余 legacy 兼容 shim 与旧 `Badges`/`EmptyState` 已删除；所有调用点直接引用 `components/patterns/`。页面布局、卡片、列表、表格、图表容器与弹窗全部由 utility 绘制；旧 class 仅保留为测试钩子，不再加载任何历史样式表。读契约在 `lib/api/schemas.ts`：75 个 zod schema 逐字段镜像 `internal/monitor` 的 Go 响应，`useJSON` 的第三个参数可传 `schema`，响应先校验再进查询缓存，失败时报出首个字段路径。
-
-读查询全部经 `src/hooks/useJSON.ts` 走 TanStack Query。`AppShell` 里挂着一个 `PageLoadingMask`，由 `useIsFetching` 统计当前仍在进行中的读取，但只统计仍挂在屏幕上、且还没有任何内容可显示的读取（查询处于 `active` 且 `data === undefined`）：任一这样的读取持续超过 200 ms 未返回时，内容区（不含左侧导航）盖上一层带转圈与「加载中」的蒙版，因此首次加载、30 天窗口、冷会话轨迹、大型审计表以及切换筛选产生的新查询都有同一个「还没好」的信号。实时推送触发的后台重取已经有数据在屏幕上，只静默替换，不再把蒙版盖回读者正在看的内容；这正是单条 trace 详情页此前反复闪「加载中」的原因。延迟 200 ms 是为了让快速的筛选切换不闪出蒙版，而读取一结束蒙版立即消失；它不拦截鼠标事件，不会挡住读者对已有内容的操作。首次加载仍保留各页原有的加载空状态。带 `AsyncBoundary` 的面板自己渲染骨架屏，并通过 `skeleton-scope` 让全局蒙版让位，避免两层「加载中」。
-
-写操作统一走 `src/lib/mutations.js` 的 `useWriteMutation`：它自己持有 pending 状态，成功后按需失效调用方声明的读查询，并把结果交给 `sonner` 的 toast 播出；页面不再各自维护 `busy`／`error`／`saved` 之类的状态。播报力度是有约定的——成功且行内已经能看到变化（事件操作、token 增删）保持静默，被截断的导出用 warning，失败一律 error 并带上服务端消息。toast 容器是一个 `aria-live` 区域，所以结果既看得见也读得到；登录表单是唯一例外，它的错误留在表单里，因为那条错误出现在 shell 之前。分段选择器（窗口、分布、trace 过滤）统一为 `src/components/ui/segmented-control.tsx`，底层是 Radix 的 radio group：单选语义、`aria-checked`、方向键移动并选中。Radix 的 radio group 只移动焦点不选中，原因是 React 19 从根元素派发事件而 Radix 在 `document` 上监听冒泡阶段的 keydown，它判断“方向键按下了吗”时按键还没被记下；原语补上了缺的那一半。日期与时间按当前语言格式化（`Intl.DateTimeFormat`／`Intl.NumberFormat`，`src/lib/monitor.js`），不再固定 `zh-CN`。Markdown 内容由 `react-markdown` 加 `remark-gfm` 渲染（`src/components/patterns/markdown-block.tsx`，懒加载），它是 React 元素而不是 HTML 字符串，因此不再需要 `dangerouslySetInnerHTML` 和手写转义。系统事件流由 `@microsoft/fetch-event-source` 读取，替代手写的 SSE 解析。
-
-构建产物按需拆包，入口之外只加载用到的部分。当前 `vite build` 输出（3342 个 module）：
-
-- 语言词典是每种语言一个 chunk：`src/locales/<language>.js` 由 `loadMessages` 动态 `import()`，Vite 为每个匹配模块生成一个 chunk。`bootstrapI18n()` 在渲染前取到当前语言，取不到时回退英文而不是白屏。`zh-CN` chunk 58.07 kB（gzip 17.41）、`en` chunk 58.96 kB（gzip 15.82）。
-- 图表库是独立 chunk，只在真正画图的页面加载：`src/components/patterns/charts.tsx` 用 `React.lazy` 在渲染时才 `import("@/components/common/ChartsImpl")`，该 chunk 369.84 kB（gzip 106.87）。
-- `motion` 的特性集同样是独立 chunk（37.86 kB，gzip 14.53），首屏不等它；在它到达之前 `m` 元素就是普通元素，只是动画从起点瞬间到位。
-- Markdown 渲染器是独立 chunk：`src/components/patterns/display.tsx` 用 `React.lazy` 在真正渲染内容时才 `import("./markdown-block")`，该 chunk 155.32 kB（gzip 46.44），因此只有带 Markdown 内容的 trace 详情页会付它的代价。
-- 入口 `index` chunk 约 923 kB（gzip 约 252 KiB），样式 `index` 约 151 kB（gzip 约 26 KiB）。这一轮的主色与快速导航面板增加了约 52 kB 入口体积（gzip 约 12 KiB），主要来自 Radix Dialog 与新增词条；面板只在按 `Ctrl K` 时打开，但 Dialog primitive 随入口一起加载，这是后续可以按需拆分的部分。引入 Popover 那一次往入口里加了 76.6 kB（gzip 24.9）：约 29.7 kB（gzip 11.1）是 popper/floating-ui——把一个浮层按视口定位、空间不足时翻转、并让它盖出侧边栏所要付的一次性成本，`radio-group` 6.2 kB（gzip 1.7），`sonner` 与 toast 约 14 kB（gzip 5），`fetch-event-source` 约 6 kB（gzip 2.3），其余是 Radix Collapsible 与新增的词典条目。把 Markdown 与图表从入口挪出去是这笔账的另一半：手写渲染器换成 `react-markdown` 时入口净减，代价转到按需加载的 chunk 上。
+Monitor 是嵌入二进制的 SPA，源码在 `web/monitor-ui`，生产部署不需要额外 Node 进程。构建、类型检查、lint、单元测试与浏览器测试入口见 [开发与测试](./DEVELOPMENT.md#前端开发与-ui-测试)。
 
 ### 主题
 
@@ -494,7 +474,7 @@ Monitor 的前端是一个客户端 SPA，源码在 `web/monitor-ui`（React 19�
 
 ## 非目标与未实现
 
-- 代理默认不做协议族之间的转换；开启 `router.selection.protocol_conversion` 后仅在本轮没有可选原生候选时对非流式 chat/messages/gemini 请求兜底转换（见 [协议转换](./PROTOCOL_CONVERSION.md)）。`/v1/responses` 始终由原生直通或本地 Responses runtime 承接，永不被转发路径转换；边界见 [架构与代码地图](./ARCHITECTURE.md) 与 [实现状态](./IMPLEMENTATION_STATUS.md)。
+- 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 - Monitor 没有用户管理界面：用户由 `auth init-user`、`auth reset-password`、`auth create-token` 等 CLI 命令创建和维护，界面只支持修改自己的密码。
 - Monitor API 不接受个人 API token；个人 token 面向 proxy 与 MCP。
 - 渠道、模型和别名始终由 Monitor 写入应用数据库；不存在 YAML 只读模式。

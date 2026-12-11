@@ -8,18 +8,17 @@ Trajecta 的观测层把记录下来的原始 HTTP 交换解析成语义结构�
 - Observation IR（`pkg/observe`）是解析后的中间表示，可由 cassette 重算。
 - Findings 由确定性检测器基于 Observation IR 产生，检测器不直接读写 cassette。
 
-边界：解析由后台 worker 在记录之后异步进行，检测只在显式 scan/reanalyze 时执行，两者都不在转发热路径上；解析不做 provider 协议互转，请求互转只存在于 `/v1/responses` 的本地运行时；审计结果不替代原始证据，任何 finding 都必须带 evidence path。
-
-相关文档：[ARCHITECTURE.md](./ARCHITECTURE.md)、[RESPONSES_RUNTIME.md](./RESPONSES_RUNTIME.md)、[protocol-reference/README.md](./protocol-reference/README.md)。
+边界：解析在录制后异步进行，不在转发热路径上。默认解析后自动运行已启用的 observation 检测器（`analysis.auto_scan_findings: true`）；显式 scan/reanalyze 可重算。请求协议转换是独立的转发功能，见 [协议转换](./PROTOCOL_CONVERSION.md)。
 
 ## 解析管道
 
-解析链路（后台 worker）：`.http cassette（LLM_PROXY_V3 或 legacy V2） → recordfile.ParsePrelude/ExtractSections → observe.ParseInput → observe.Registry.Select → TraceObservation（Observation IR） → store.SaveObservation`。
-检测链路（只在显式 `analyze scan`、`analyze reanalyze`、`analyze batch --scan` 或 Monitor 重分析时触发）：`TraceObservation → analyzer.Runner.Analyze → store.SaveFindings`。后台解析 worker 不运行检测器，因此只经过代理转发、没有做过 scan 的 trace 不会产生 finding 行。
+`.http cassette → XIR 解析/Observation 投影 → SaveObservation → 资源与项目派生 → observation 检测器 → SaveFindings`。`analysis.parser_engine` 默认 `xir`，可选 `observe` 回退；无 XIR codec 的客户端入口交换回退 observe。
 
-- recorder 写完 cassette 后通过 `store.EnqueueParseJob` 入队；`internal/observeworker` 以 5s 间隔、每批 10 条消费 `parse_jobs`：`store.ClaimParseJobs` 用一条 `UPDATE … RETURNING` 把队首若干条置为 `running` 并原子地返回（Postgres 的子查询用 `FOR UPDATE SKIP LOCKED`，SQLite 没有行锁，靠写锁加进程内 claim 互斥和 `status = 'queued'` 谓词保证不重复认领），随后对每条跑 `observeworker.ReparseTrace` 再 `SaveObservation`。`internal/reanalysis` 的 `analysis_jobs` 用同一套方式认领（`store.ClaimAnalysisJobsForWorker`），所以并发的 server 进程与 CLI 不会重复消费同一个任务。
-- `SaveObservation` 只 upsert `trace_observations` 的紧凑摘要（并维护 `parser_versions` 与 `parse_jobs`），不再写入 semantic nodes：节点树不落库，Protocol/详情视图打开单条 trace 时从 cassette 重解析（`monitor.handleTraceObservation` 调 `observeworker.ReparseTrace`）。`SaveFindings` 的 findings 按参数上限分批写入（`storeSQLParamChunk` = 900 个绑定参数一条多行 `INSERT`），同一批里重复的 `(trace_id, finding_id)` 先折叠，避免 Postgres 拒绝整条语句。
-- 人工与批量重算由 `internal/reanalysis` 的 job 系统驱动，读取同一 IR 与检测器。
+- recorder 入队，worker 分别认领 `fresh`（新流量）与 `backfill`（历史）车道。`app_settings.analysis.queue` 控制节奏、批量、最大尝试数和历史回填范围，热应用不需重启。
+- claim 采用原子更新；完成/失败检查当前 claim 的 attempts，避免陈旧执行者覆盖新任务。启动和运行中 reclaim 超时 running 任务；失败按最大尝试数重排。
+- 历史回填按时间游标遍历，默认只覆盖会声明项目目录的 harness，不因缺少项目行反复扫描无声明流量。
+- `SaveObservation` 保存紧凑摘要，不存 semantic_nodes 树；详情从 cassette 重解析。自动检测失败记录日志，不令已成功解析的任务失败；人工重分析可重算 findings。
+- 实现入口：`internal/observeworker/worker.go`、`internal/store/analysis_queue.go`、`internal/detector`、`internal/reanalysis`。
 
 ## Observation IR 顶层结构
 
@@ -338,11 +337,11 @@ analyzer 的 finding 是“每个节点、每个规则一条”，因为每条�
 - analyzer 自己先折叠父子层级：投影会把消息的第一个文本 part 复制到消息节点上（`xiroserve` 的 `firstTextNodeText`），所以按节点扫描的检测器会把同一段字节扫描两次，一次落在 `$.messages[N]`、一次落在 `$.messages[N].content`。同规则、同一段匹配字节、且路径互为祖先时，只保留更深（更精确）的那个节点。没有匹配跨度的 finding（工具错误、安全拦截）没有匹配字节，不参与折叠。
 - `GET /api/traces/<id>/findings` 先读全量 findings、合并 XIR 平面、按 `(category, rule, match_hash)` 把跨节点的同一值合成一张卡，最后才应用 `category`/`severity` 过滤（过滤的是卡片，不是去重所需的行）；否则按 `category=secret_leak` 查询时会看到默认视图已经归到 analyzer 的同值 XIR 副本。代表项优先取 analyzer（有稳定数据库 id 与 redacted excerpt），`locations[]` 列出每个出现位置的 `finding_id`、`node_id`、`node_path`、`source`，`occurrence_count` 是位置数。审计读同时跳过“analyzer 已有同规则同值”的 XIR 项，否则一个值会以 analyzer 和 XIR 两张卡各出现一次。旧数据没有 `match_hash`（历史行、或本地密钥轮换后被清空）时回退到“投影位置 + redacted excerpt”：`$.messages[N]`、`$.messages[N].content`、`$.messages[N].parts[K]`、`$.input[N]` 经过 `findingPathPlace` 归一为同一个位置（即同一会话步骤），因此历史行里的父子重复也能合并；不同节点上的同一值仍需重算 `match_hash` 才会跨节点合并，`trajecta analyze reparse` / `reanalyze` 会写入；一次性的批量回填用 `analyze regroup-findings`（默认 dry run、只写 `trace_findings`、`--limit`/`--sleep` 限速；Postgres 上可在 `serve` 运行时执行，SQLite 建议先停 `serve`），完整语义见 [存储与部署](./STORAGE_AND_DEPLOYMENT.md)。
 - XIR 的合成 id（`xir:<rule>:<start>:<path>`）不落库，`/findings/{id}/locate` 对 `xir:` 前缀单独解析当前 cassette，用 `findingPathPlace` 把投影路径映射回 observation 节点后返回会话 `anchor`（XIR 项没有匹配明文，因此不返回高亮值）；映射不到时 `anchor` 为空，前端显示“当前解析中找不到这条发现的位置”。
-- Web 端只做展示适配（`web/monitor-ui/src/lib/findingGroups.js`）：`locations` 与 `occurrence_count` 由服务端给出，前端不得重新推导归并键——那会是同一套规则的第二个实现，且必然与服务端的指纹、路径词表漂移。缺少 `locations` 的单项按“一个位置”渲染。
+- Web 端只做展示适配（`web/monitor-ui/src/lib/findingGroups.ts`）：`locations` 与 `occurrence_count` 由服务端给出，前端不得重新推导归并键——那会是同一套规则的第二个实现，且必然与服务端的指纹、路径词表漂移。缺少 `locations` 的单项按“一个位置”渲染。
 - 遮蔽审计的 `GET /api/secret-masks` 增加 `value_hash`（original 的截断 SHA-256；同一响应本来就带 `original` 明文，所以这里的摘要不会额外暴露什么，它只是同一次读取内的归并键，未解密成功的行没有该键）；前端按 `value_hash` 把同一 original 的多条替换记录合成一张卡，偏移列表保留每个出现位置。定位仍调用原有的 mask locate，一次返回所有 anchor。
 
 
-## 观测解析引擎选择（2026-11-16）
+## 观测解析引擎选择
 
 `analysis.parser_engine` 选择把 cassette 解析成持久化 observation IR 的实现：`xir`（默认，`internal/xirobserve`：XIR codec 解码 + 投影到同一份 `observe.TraceObservation` 形状）或 `observe`（回退，`pkg/observe` 的四协议解析器 + entry parser，保留一个发布周期）。
 

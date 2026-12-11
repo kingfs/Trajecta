@@ -97,11 +97,10 @@ Timeline 事件（如 `llm.output_text.delta`、`llm.reasoning.delta`、`llm.too
 
 ## 协议边界
 
-当前是协议族感知的透传代理，默认不是跨协议转换网关。已实现协议族与 endpoint 覆盖见 [协议参考](./protocol-reference/README.md)。
+协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 
-- 默认情况下 `openai_compatible`、`anthropic_messages`、`google_genai`、`vertex_native` 在转发热路径中互不转换；上游必须支持 client 实际请求的 endpoint（例如 Claude Code 的 `/v1/messages` 需要 Anthropic Messages 兼容上游）。
-- 开启 `router.selection.protocol_conversion` 后，只有当本轮没有可用原生候选、请求非流式、入口为 chat/messages/gemini 时，`pkg/protocolconvert` 才会把请求/响应转换到目标协议；原生候选始终优先，`/v1/responses` 不参与转换。流式、多模态/thinking、以及 IR 不携带的语义字段不被转换。
-- `pkg/llm`/`pkg/observe` 可以把不同协议归一化为统一摘要与 Observation IR；`pkg/protocolconvert` 只在 IR 明确承载的字段上做转换，其余字段默认拒绝而不是猜测。
+- `pkg/llm`/`pkg/observe` 用于归一化摘要与观测；生产转换默认使用 `pkg/xir/convert`，`pkg/protocolconvert` 为 legacy 回退引擎。
+
 - proxy 无条件接受 `/v1/chat/completions`、`/v1/responses`、`/v1/messages`。
 
 `/v1/responses` 是唯一例外，按请求在 native 与本地 runtime 之间二选一：
@@ -168,7 +167,7 @@ Monitor 的会话轨迹导出在 `{{output_dir}}/trajectory-cache/` 维护一个
 
 `ConfigurationTransaction` 串行化管理配置写入：全程持有进程级配置锁、upstream 写锁与单个 SQL 事务，提交成功后才发布路由快照。router 不再写 `upstream_targets` / `upstream_models`（它们只是旧运行时快照与兼容投影），刷新结果只更新内存快照，因此一次配置提交之后不会再被后台刷新用旧数据覆盖。
 
-并发正确性还依赖几组没有集中声明的状态机：路由健康/熔断与 probation 名额（`Target.tryStart` 在同一次加锁内重验并占用名额）、sticky 绑定、限流器、解析/分析任务队列（claim 用 `UPDATE ... RETURNING`，完成/失败要求 `status='running'` 且 claim token 匹配，worker 运行中周期 reclaim）、历史回填游标、流式还原链、配置发布、渠道探测、TLS 与登录限流。完整的状态、事件、不变式与残余风险见 [隐式状态机清单](./STATE_MACHINES.md)；其中并发/崩溃交错部分另有 TLA+ 模型与 TLC 反例（`formal/`，`./formal/run.sh`）。修改这些状态转换时应先改模型与清单，再改代码。
+并发正确性还依赖几组没有集中声明的状态机：路由健康/熔断与 probation 名额（`Target.tryStart` 在同一次加锁内重验并占用名额）、sticky 绑定、限流器、解析/分析任务队列（claim 用 `UPDATE ... RETURNING`，完成/失败要求 `status='running'` 且 claim token 匹配，worker 运行中周期 reclaim）、历史回填游标、流式还原链、配置发布、渠道探测、TLS 与登录限流。完整的状态、事件、不变式与残余风险见 [隐式状态机清单](./STATE_MACHINES.md)；其中并发/崩溃交错部分另有 TLA+ 模型与 TLC 反例（`formal/`，从仓库根执行 `./formal/run.sh`）。修改这些状态转换时应先改模型与清单，再改代码。
 
 渠道配置只来自应用数据库：YAML 的 `upstream` / `upstreams` 已移除，`config.Load` 遇到这两个键会报错并提示在 Monitor 配置。`GET /api/settings/channels` 返回 `channel.Service.HasConfiguration()`：`channels.initialized` 标记为真，或 DB 中已存在任意渠道行，都报告 `{"initialized": true}`；`DELETE /api/settings/channels` 只清除标记，不再触发任何重新导入。不存在 YAML 只读模式，Monitor 的渠道/模型/别名写操作始终走 `ConfigurationTransaction`。
 

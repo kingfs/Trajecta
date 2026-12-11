@@ -14,7 +14,7 @@
 | `task fmt:check` | `gofmt -l` 检查同样的目录，不改文件，有输出即失败 |
 | `task lint` | `golangci-lint run ./...` |
 | `task lint:vet` | `go vet ./...` |
-| `task test:short` | `go test -short ./...`；`-short` 会跳过所有 Postgres 门控集成用例（`TRAJECTA_TEST_POSTGRES_DSN` 已设置时同样跳过），用于不接数据库的快速验证 |
+| `task test:short` | `go test -short ./...`；部分 Postgres 用例仅在未配置 DSN 时跳过 |
 | `task test` | `go test ./...` |
 | `task test:race` | `go test -race ./...` |
 | `task test:cover` | `go test -coverprofile=coverage.out ./...` |
@@ -36,7 +36,7 @@
 | `task build:all` | `task ui:build` 然后 `task build:go`（`task build`、`default` 同此） |
 | `task run` | `go run ./cmd/server -c {{.CONFIG}}`，不带子命令即启动 serve |
 | `task ui:build` | 在 `web/monitor-ui` 下 `bun install --frozen-lockfile` + `bun run build` |
-| `task ui:test` | 在 `web/monitor-ui` 下依次跑 `bun run typecheck`（`tsc --noEmit`）、`test:unit`（`node --test`）与 `test:ui`（Playwright 浏览器测试） |
+| `task ui:test` | 在 `web/monitor-ui` 下依次跑 `bun run typecheck`（`tsc --noEmit`）、`bun run lint`、`test:unit`（`node --test`）与 `test:ui`（Playwright 浏览器测试） |
 | `task ui:test:real` | 在 `web/monitor-ui` 下 `bun install --frozen-lockfile` + `bun run test:ui:real` |
 | `task ui:screenshots` | 在 `web/monitor-ui` 下 `bunx playwright test --config playwright.screenshots.config.js`，重新生成 README 截图 |
 | `task migrate` | `go run ./cmd/trajecta migrate -c {{.CONFIG}}`（V2 cassette 重写为 V3 并重建索引） |
@@ -70,7 +70,9 @@ task run
 
 ## 验证等级（quick / full / race / bench 各自跑什么）
 
-- `task check:quick` = `fmt:check` + `lint` + `test:short`：小范围代码改动的默认验证；`task check` 与它完全相同。`test:short` 的 `-short` 只影响 Postgres 门控集成用例，其余单测与全量一致。
+`-short` 不保证跳过全部 Postgres 用例；部分套件仅检查 DSN。快速检查使用隔离环境，数据库操作始终指向可丢弃测试库。
+
+- `task check:quick` = `fmt:check` + `lint` + `test:short`；`task check` 与它相同。
 - `task check:full` = `check:quick` + `test` + `test:e2e` + `test:race` + `build:all`：发布前或大范围改动。
 - `task test:race`：全套单元测试加 Go race detector；代理、路由、录制、存储或 streaming 改动必须补跑。
 - `task test:e2e`：本地端到端测试，覆盖 `internal/proxy`、`internal/monitor`、`cmd/server`、`cmd/trajecta`、`unittest`，不依赖外部网络。
@@ -136,9 +138,9 @@ Monitor UI 位于 `web/monitor-ui`，使用 Bun 作为包管理器（`packageMan
 - `task ui:build`：构建 UI 并写入 embed 目标目录。
 - `cd web/monitor-ui && bun run build`：等价于 `vite build`，`vite.config.js` 把产物写到 `internal/monitor/ui/dist`；`task` 未包装。
 - `cd web/monitor-ui && bun run dev`：启动 Vite dev server；Taskfile 中没有对应的 dev task，只有直接命令。
-- `task ui:typecheck`：对 `src/` 下已迁移到 `.ts`/`.tsx` 的模块跑 `tsc --noEmit`。`tsconfig.json` 打开 `strict`，`checkJs` 保持关闭，因此只有显式改名的模块参与检查，未迁移的 `.jsx` 仍照常构建。
+- `task ui:typecheck`：对 Monitor TypeScript 源码执行 `tsc --noEmit`；`tsconfig.json` 启用 strict。
 - `task ui:test:unit`：`node --test tests-unit/**/*.test.js`。Node 直接执行 `.ts` 模块（原生类型剥离），所以单元测试可以 import 前端源码；`tests-unit/color-math.js` 是这些测试共用的 OKLCH/sRGB 与 WCAG 对比度换算。
-- `task ui:test`：依次跑 `tsc --noEmit`、单元测试与 mock 套件，类型错误会让该 target 失败。
+- `task ui:test`：依次跑 `tsc --noEmit`、`bun run lint`、单元测试与 mock 套件，类型错误会让该 target 失败。
 - `task ui:screenshots`：用真实 fixture server 重新生成 README 引用的截图（`images/` 与 `images/en/`）。
 
 Playwright 有两套套件：
@@ -158,7 +160,7 @@ go test ./internal/monitor
 task build:go
 ```
 
-`task ui:test` 覆盖类型检查、单元测试（含 `src/styles/tokens.css` 的 WCAG 对比度断言）与 mock 套件；改动样式、主题或共享组件后如果画面确实变化，用 `task ui:screenshots` 重新生成 README 截图，并在提交信息里说明。
+`task ui:test` 覆盖类型检查、lint、单元测试（含 `src/styles/tokens.css` 的 WCAG 对比度断言）与 mock 套件；改动样式、主题或共享组件后如果画面确实变化，用 `task ui:screenshots` 重新生成 README 截图，并在提交信息里说明。
 
 ## 构建产物（Go 二进制、UI dist 与 go:embed 的关系）
 
@@ -282,36 +284,9 @@ trajecta -c config/config.yaml --format json audit tool-calls --latest-by-call -
 - MCP unknown server：确认 descriptor 的 `server_label` / `server_url` 与 `tools.mcp.servers` 完全匹配；auth failure 时确认 `bearer_token_env` 指向的环境变量存在（日志与 audit 只显示 env 名，不显示值）。
 - TTFT 为 0：确认内部 upstream exchange 是否有响应 body；请求在连接阶段失败时 TTFT 为空是预期行为。
 
-## CI 跑什么
+## CI
 
-`.github/workflows/ci.yml` 的 `build` job（push 到 `main`、`v*` tag、以及指向 `main` 的 PR）在 `ubuntu-latest` 上依次执行：
-
-1. `actions/checkout@v4`。
-2. `oven-sh/setup-bun@v2`（bun `1.3.11`）。
-3. `actions/setup-go@v5`（Go `1.27.x`，开启 module cache）。
-4. `go mod download`。
-5. 在 `web/monitor-ui` 执行 `bun install --frozen-lockfile`。
-6. 在 `web/monitor-ui` 执行 `bun run build` 构建 Monitor UI。
-7. `go build -v -o server ./cmd/server` 与 `go build -v -o trajecta ./cmd/trajecta`（同时产出服务端与 CLI，供第 18 步上传）。
-8. gofmt 检查：对 `./cmd ./internal ./pkg ./tests ./unittest ./web/monitor-ui/test-fixtures` 跑 `gofmt -l`，有未格式化文件即失败。
-9. `go vet ./...`。
-10. golangci-lint：`golangci/golangci-lint-action@v8`，版本 `v2.15.0`（首个支持 Go 1.27 的系列为 v2.13+，此处与本地 `task lint` 使用同一版本）。
-11. `go test -v ./...`（`TestAllocGate*` 分配门禁是普通测试，随这一步执行）。
-12. Benchmark smoke：`go test -run '^$' -bench . -benchtime 1x ./pkg/xir ./pkg/session ./pkg/recordfile ./pkg/secretmask ./internal/gateway ./internal/router`，保证热路径基准可编译可运行、不腐烂；时间不做硬门禁。
-13. `actions/setup-python@v5`（Python `3.12`）。
-14. ATIF v1.8 校验：`python -m pip install -r scripts/atif-requirements.txt`、`python -m unittest discover -s scripts/atif_tests`、`ATIF_TEST_OUTPUT_DIR="$RUNNER_TEMP" go test ./internal/trajectory -run TestBuildCumulativeHistoryAndHumanCorrection -count=1`、`python scripts/validate_atif.py "$RUNNER_TEMP/session.jsonl"`。
-15. 在 `web/monitor-ui` 执行 `bunx playwright install --with-deps chromium`。
-16. 在 `web/monitor-ui` 执行 `bun run test:ui`（mock 套件）。
-17. 在 `web/monitor-ui` 执行 `bun run test:ui:real`（真实 Go Monitor fixture 套件）。
-18. `actions/upload-artifact@v4` 上传构建产物 `trajecta-linux-amd64`。
-
-另有 `postgres-integration` job（与 `build` 并行）：postgres:17-alpine 服务容器 + `TRAJECTA_TEST_POSTGRES_DSN`，以 `-p 1` 串行跑 DSN 门控的集成测试（见[集成测试分层](#集成测试分层)）。
-
-另有 `docker` job，仅在 push 事件运行、依赖 `build` job：登录 Docker Hub 后构建并推送 `linux/amd64` 与 `linux/arm64` 多架构镜像，tag 由 `docker/metadata-action` 生成（`latest`、`sha`、版本 tag），并启用 gha 构建缓存。
-
-`.github/workflows/live-smoke.yml` 独立于 ci.yml：手动 dispatch 与每晚定时触发，跑 `tests/live/run-live.sh` 整栈黑盒套件；未配置 `TRAJECTA_LIVE_API_KEY` 等 secrets 时打印 notice 并跳过，不产生失败。
-
-CI 与本地 task 的差异：CI 的 gofmt 范围额外包含 `./web/monitor-ui/test-fixtures`，与 `task fmt:check` 的覆盖范围相同；CI 跑 `go test -v ./...`（含 `TestAllocGate*` 分配门禁）加一步 `-benchtime 1x` 的 benchmark smoke（与 `task bench:smoke` 同范围），而不跑 `test:race`、`test:e2e` 和完整 `bench`；CI 也做 ATIF v1.8 校验，覆盖 `task test:atif` 的两半（`python -m unittest discover -s scripts/atif_tests` 与 `go test ./internal/trajectory`），但 Go 那半带 `ATIF_TEST_OUTPUT_DIR` 且用 `-run TestBuildCumulativeHistoryAndHumanCorrection` 只跑该用例、不跑 `./internal/monitor`，随后直接调用 `python scripts/validate_atif.py "$RUNNER_TEMP/session.jsonl"` 校验生成的 JSONL。
+CI 的执行契约见 [workflow](../.github/workflows/ci.yml)：ubuntu-24.04，UI typecheck/lint/unit、构建与 dist 一致性检查，Go build/gofmt/vet/lint/全量测试、定向 race、基准 smoke、ATIF 与 Playwright 检查。包列表与工具版本以 workflow 为准，避免在本文复制漂移。
 
 ## 给 AI Agent 的默认选择
 

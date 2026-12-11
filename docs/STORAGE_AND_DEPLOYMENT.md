@@ -264,7 +264,7 @@ trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 ## 明确不支持的生产能力
 
 - 公共多租户 relay、计费、订阅或配额转售平台：明确不做。
-- proxy 热路径的跨协议转换：默认关闭；显式开启 `router.selection.protocol_conversion` 后，仅在本轮没有可选原生候选时对非流式 chat/messages/gemini 请求兜底转换（见 [协议转换](./PROTOCOL_CONVERSION.md)）。`/v1/responses` 永不被转发路径转换，流式转换是非目标；默认行为仍是 protocol-aware pass-through + recording。
+- 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 - 对所有 upstream 的 native Responses 语义介入：未实现；当前本地 Responses runtime 以 OpenAI 兼容 Chat Completions 为后端。
 - 独立的 Postgres auth 迁移命名空间：未实现；auth 表仍共享应用迁移集，`auth migrate down` 被阻止。
 - SQLite 版本化应用迁移：未实现；SQLite 只在显式选择时作本地启动建表，生产唯一版本化路径是 Postgres。

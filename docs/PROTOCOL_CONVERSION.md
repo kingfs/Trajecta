@@ -1,4 +1,4 @@
-# 协议转换（pkg/protocolconvert）
+# 协议转换
 
 Trajecta 默认优先**模型直通**：客户端协议与上游原生协议一致时，请求字节原样转发，不做任何转换。协议转换默认开启（`router.selection.protocol_conversion: true`），但只在没有可被选中的原生候选时兜底：把请求/响应在四种协议之间翻译。需要恢复“仅直通”的历史行为时显式设置 `protocol_conversion: false`。
 
@@ -48,40 +48,15 @@ Trajecta 默认优先**模型直通**：客户端协议与上游原生协议一�
 
 上游能力由 `internal/upstream.ResolvedUpstream.ProtocolCapabilitiesForModel` 派生：Anthropic 渠道为 `messages`，Google/Vertex 渠道为 `gemini`，OpenAI 兼容渠道按 `SupportsChatCompletionsAPIForModel` / `SupportsResponsesAPIForModel` 声明（每模型 `supports_*` 覆盖优先）。通过本地 Responses runtime 服务 `/v1/responses` **不计入**原生 `responses` 能力——那本身就是一次转换。
 
-## 转换 API
+## 引擎与能力边界
 
-- `ConvertRequest` / `ConvertResponse`：非流式请求/响应转换，经由 `pkg/llm` 的 `LLMRequest` / `LLMResponse`。`model` 参数覆盖转换后 body 中的模型（上游 wire 名）；转到 Anthropic 时自动补 `max_tokens=4096`（Messages 必填）；Chat 的 `max_completion_tokens` 映射为 `max_tokens`；源 body 的 `stream:true` 直接拒绝。
-- `Protocol.RequestPath(model, stream, vertex) (string, error)`：转换后请求应发往的上游路径。Gemini 的模型在路径里，`ValidateModelName` 只接受字母/数字/`-_.@/`，拒绝 `:`、`..`、空段和前后空白，避免 action 后缀被改写或路径逃逸；其余协议模型在 body 里。
-- `DetectFromPath`：只从请求头（路径）判定客户端协议，不读 body。`/v1/messages/count_tokens` 明确不可转换（语义/响应形状不同）。
-- `Result.Warnings`：转换丢掉的信息。`Fatal` 表示“丢弃会改变答案”，热路径据此拒绝请求；`Result.FatalWarnings()` 可直接取出。
-- **没有 `ConvertStreamResponse`**：流式转换是明确的非目标，已从库中移除；调用方不得用聚合式重编码代替逐帧翻译。流式请求需要原生直通上游。`xir` 引擎同样显式拒绝：`pkg/xir/convert` 对 `Stream:true`、请求体 `stream:true` 与 SSE 响应返回 `ErrStreamingConversion`。保持非目标的原因：流式转换需要一套独立的逐帧状态机、协议事件映射、工具/推理/usage 终止语义与回退策略，塞进现有非流式 API 会引入静默截断与首字节延迟；若未来立项，必须是独立入口与独立开关，不得复用 `protocol_conversion` 直接打开。
+默认引擎为 `pkg/xir/convert`，生产调用使用 Strict 策略；`router.selection.protocol_conversion_engine: legacy` 选择 `pkg/protocolconvert` 回退路径。两者都拒绝流式转换，转发入口只开放 chat/messages/gemini，不能由库支持 Responses 推断 `/v1/responses` 参与转发转换。
 
-## 内容与字段映射
+XIR 的多模态、语义字段和工具支持取决于协议对；不能把 legacy 对 `image_url`、`input_audio`、`reasoning_effort`、`n>1` 等的拒绝一概当成 XIR 限制。Strict 策略拒绝无法保留的内容，不猜测 provider 私有语义。密封/签名内容必须保持协议要求的字节，不承诺跨协议完整等价。
 
-转换保证以下内容在四种协议之间语义等价：
+以 `internal/proxy/protocol_conversion_xir.go` 的生产调用、`pkg/xir/convert` 的转换测试及 `parity_divergence_test.go` 的逐协议对差异为依据。legacy API 和 IR 位于 `pkg/protocolconvert`；其限制仅适用于该引擎。
 
-- 文本消息，以及 `system`（Anthropic 的 string 和 block 数组都保留；Gemini 的 `systemInstruction` 无 role）。
-- 工具调用与工具结果：
-  - Chat：assistant `tool_calls`，每个结果一条 `role:"tool"` 消息；
-  - Messages：`tool_use` / `tool_result` block，结果在 `user` 消息里且排在正文之前；
-  - Responses：`function_call` / `function_call_output` item，assistant 历史用 `output_text`，user/system 用 `input_text`；
-  - Gemini：`functionCall` / `functionResponse` part，role 为 `model` / `user`，`functionResponse.name` 从对应的 `functionCall` 解析。
-- `tool_choice`：IR 统一为 `auto` / `none` / `required` / `tool(name)`，再按目标协议编码（Chat 字符串或嵌套对象、Messages 对象、Responses 扁平对象、Gemini `toolConfig.functionCallingConfig`）。
-- 工具声明：Chat 使用嵌套 `function`，Responses 使用扁平 `name`/`description`/`parameters`，Messages 使用 `input_schema`，Gemini 使用 `functionDeclarations`；`strict` 只在 Chat/Responses 间携带，转到 Messages/Gemini 时 `strict=true` 会拒绝（不静默放宽 schema）。
-- `stop_reason` / `finish_reason`：先归类为 `stop` / `length` / `tool_use` / `content_filter` / `refusal`，再按目标协议拼写（Chat `stop`/`length`/`tool_calls`/`content_filter`；Messages `end_turn`/`max_tokens`/`tool_use`/`refusal`；Gemini `STOP`/`MAX_TOKENS`/`SAFETY`）。存在工具调用时，`STOP`/`stop` 一律升级为工具结束原因。
-- role：`model` ↔ `assistant`，`tool`/`function` 在 Messages/Gemini 中落到 user 侧，Gemini 目标合并连续同 role 的 turns。
-- refusal：Chat 写回 assistant `refusal` 字段并给出 `content_filter`；Messages 以 `stop_reason:"refusal"` 返回拒绝文本；Gemini 以 `SAFETY` + 文本返回；Responses 输出 `refusal` content part。
-- usage（含 reasoning/cache token 字段可用的部分）与 Anthropic `metadata.user_id`。
-
-## IR 边界与硬失败
-
-`pkg/llm` 的 IR 只承载上述字段。以下内容**不能**忠实转换，默认**拒绝**而不是静默降级：
-
-- 多模态/不透明内容（按结构检查，不按字符串猜测）：Chat 的 `image_url` / `input_audio` / 非 `text` content part、Messages 的 `image` / `document` / `thinking` / `redacted_thinking`、Gemini 的 `inlineData` / `fileData` / `thought` / `thoughtSignature` / `functionCall` / `functionResponse` 源请求、Responses 的 `reasoning` / 托管工具 item / `previous_response_id`。
-- 改变答案的语义字段：`response_format`、`reasoning_effort`、`reasoning`、`seed`、非 0 的 `presence_penalty` / `frequency_penalty`、`logprobs=true`、`top_logprobs>0`、`parallel_tool_calls=false`、`functions` / `function_call`（旧字段）、非 text 的 `modalities`、`audio`、`web_search_options`、`prediction`、非空 `logit_bias`、`n>1` / `best_of>1`、Responses 的 `text.format`（非默认 `text`）/ `background=true` / `truncation`（非 `disabled`）/ `conversation` / `prompt` / `max_tool_calls>0`，以及非 Gemini 目标上的 `safety_settings`。
-- 压缩请求体（`Content-Encoding: gzip` 等）、Gemini `?alt=sse`、流式请求、`/v1/messages/count_tokens`。
-
-非致命 warning 仍会写进 cassette：`top_k` 转到 Chat/Responses 时不携带；响应里的 reasoning 内容不会带到目标协议。
+配置、代理接入和拒绝策略在本篇维护，其他文档只保留摘要与链接。
 
 ## 热路径接入
 
@@ -100,4 +75,4 @@ Trajecta 默认优先**模型直通**：客户端协议与上游原生协议一�
 
 **跨引擎 parity 语料**（`pkg/xir/convert/parity_test.go` + `testdata/parity/`）：168 个样本 × 16 个有序协议对 = 672 个对拍 cell，legacy 与 xir 引擎按生产配置（xir 用 Strict）对拍接受/拒绝决策与语义 JSON 等价。已收敛的 cell 是常驻 CI 断言；未收敛的分歧逐 cell 钉住复现（`t.Skip` 附根因），引擎修复后钉住测试会失败以强制把该 cell 晋升为常驻断言。全量分歧证据可用 `TRAJECTA_PARITY_DUMP=<path> go test -run TestParityDump ./pkg/xir/convert` 复现。
 
-默认切换（2026-11-16）前已消除全部“xir 拒绝、legacy 放行”的阻断项：Responses envelope 成员、Messages `max_tokens`、静默丢弃台账、流式拼写、Gemini 工具 id/多 candidate、响应侧 sealed。当前剩余分歧只有两类：一是 xir 放行而 legacy 拒绝的能力扩张（多模态、字段映射、hosted tool 等，均有 loss 台账），二是两套合法 wire 表示之间的 envelope/content 表示差。二者都不改变“legacy 能服务的请求 xir 也能服务”这一安全性质。
+默认引擎的 parity 回归已消除全部“xir 拒绝、legacy 放行”的阻断项：Responses envelope 成员、Messages `max_tokens`、静默丢弃台账、流式拼写、Gemini 工具 id/多 candidate、响应侧 sealed。当前剩余分歧只有两类：一是 xir 放行而 legacy 拒绝的能力扩张（多模态、字段映射、hosted tool 等，均有 loss 台账），二是两套合法 wire 表示之间的 envelope/content 表示差。二者都不改变“legacy 能服务的请求 xir 也能服务”这一安全性质。

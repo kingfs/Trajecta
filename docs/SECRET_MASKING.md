@@ -72,13 +72,15 @@ secret_masking:
 
 映射文件 `{{output_dir}}/secret_mask_mappings.db` 是一个嵌入式 [bbolt](https://github.com/etcd-io/bbolt) 文件，权限 `0600`。选它而不是 application DB 的原因：映射与渲染它的那个本机进程绑定，属于 cassette 同一侧的本地产物；bbolt 提供有序键、单次批量 fsync 与崩溃安全提交，不需要数据库迁移，也不要求生产环境的 Postgres 可写。
 
-文件里三个 bucket：
+文件里五个 bucket：
 
 | bucket | 键 | 值 |
 | --- | --- | --- |
 | `meta` | `version` / `next_seq` | 格式版本与下一个插入序号 |
 | `mappings` | 8 字节大端插入序号 | 加密后的 JSON `{real, fake}` |
 | `by_real` | `HMAC(本地密钥, 真值)` | 插入序号，用来去重与按真值查找 |
+| `suppressed` | 抑制项序号 | 密封的规则、真值、原因与创建时间 |
+| `suppressed_by_pair` | 规则与真值的索引 | 抑制项序号 |
 
 - **真值只存一条。** 去重键是真值本身（HMAC），不是 `(规则, 真值)`：同一个敏感值不管在哪个会话、哪一天、被哪条规则命中，永远只有一条转换关系。重复写入直接跳过，先记录的假值获胜。
 - **加密。** `real` / `fake` 用本地活动密钥（`trace_index.secret`，`store.SecretStorageMode()`）封成 `tlsec:v2:<key-id>` 信封；keyring（`trace_index.keys.json`）保留旧 key，历史 `tlsec:v1:` 也能读。`by_real` 用 HMAC 而不是裸 SHA-256，因为 11 位手机号的裸摘要可以被离线穷举。没有本地密钥时退化为明文（与 `credential_mask_audits` 的 `plaintext-local` 一致）。
@@ -316,7 +318,7 @@ chat-completions 是零成本：codec 不产生 sealed，body-only 模式不解�
 | `rule` / `vendor` / `kind` / `confidence` / `score` / `reasons` | 判定依据，与 prelude 事件同源 |
 | `start_offset` / `end_offset` / `value_length` | 在原始请求体中的位置与长度 |
 | `original_value` / `stand_in_value` | 真值与实际上游收到的保形假值 |
-| `storage_mode` | 该行写入时的落盘形态，与 `trajecta db secret status` 报告的一致；`encrypted-local` 表示列里是 `tlsec:v1:` 本地密钥信封 |
+当前密文使用 `tlsec:v2:<key-id>:` 信封，历史 v1 仅兼容读取；备份与轮换必须保留 `trace_index.keys.json` 和兼容文件 `trace_index.secret`。
 | `detected_at` | 改写时刻 |
 
 只有**真正执行了改写的那次请求**能写出这张表：假值由进程内 vault 生成，cassette 只记原始请求体，回填与重建索引的路径没有接入映射文件，所以它们**不写**这张表。因此写入发生在录制收尾（`internal/recorder` 的 finalize），而不是在后台同步里；脱离进程写入的记录一律没有 `original_value`，`UpsertCredentialMaskAudits` 会跳过它们而不是存一行空值。
@@ -346,7 +348,7 @@ API 的 trace 范围统一使用 query 参数，与 `GET /api/secret-masks?trace
 
 ## 已知边界
 
-- **审计表与映射文件都是凭据与个人数据存储。** 收起真值是为了给审计看，代价是 `credential_mask_audits` 里躺着真值（身份证号、手机号同样如此）：有本地密钥时是 `tlsec:v1:` 信封，没有时是明文（逐行记 `storage_mode`）。`secret_mask_mappings.db` 同样保存真值与假值，只是按真值去重、只存 `real`/`fake`，不含 trace、偏移与检测时间。两者都应当按 cassette 目录的级别对待，而不是按日志；`GET /api/secret-masks` 与 MCP `list_credential_masks` 会把审计表读出来，`GET /api/secret-mappings` 与 `GET /api/secret-suppressions` 会把映射文件和抑制名单读出来，任何能访问 Monitor 的账号都能看到。需要缩短留存时按 `detected_at` 手工删除；删行不影响 replay 与 trace 详情。
+当前密文使用 `tlsec:v2:<key-id>:` 信封，历史 v1 仅兼容读取；备份与轮换必须保留 `trace_index.keys.json` 和兼容文件 `trace_index.secret`。
 - **PEM 私钥块只在完整时改写。** 找不到同标签的 `-----END ...-----`（截断粘贴）、footer 与 header 标签不一致、或正文里出现 base64/空白/JSON 转义之外的字节时，块不成立，只剩头行上报、一个字节都不改。因此「只贴了一部分私钥」「header 与 END 被拼错」仍然会漏；老式 `Proc-Type: 4,ENCRYPTED` 头（正文前有 `:`/`,` 行）也不在块内，只上报头行。PuTTY `.ppk`、`---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----`（4 个横线）与 base64 套壳（kubeconfig `client-key-data`、K8s Secret）需要各自的规则，当前不覆盖。公钥与证书按设计不匹配。
 - **私钥假值不可用。** 块级假值的正文仍是 base64 形状，但解码后不是有效私钥（`ssh-keygen` 会报错）。依赖「模型先用假值解析/校验 key」的流程会失败；本地工具拿到的是还原后的真值（除 provider 托管工具）。
 - **升级前的旧假值不在文件里。** 首次启用持久化（或从没有映射文件的版本升级）时，之前进程渲染的假值没有记录；它们第一次回到请求里仍会被再遮蔽一次，之后该对关系才会被记录。要避免这一次，只能在升级时清空上游上下文或重新开始会话。

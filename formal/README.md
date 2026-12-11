@@ -13,7 +13,7 @@ curl -sSLo .tla/tla2tools.jar \
 ./formal/run.sh            # WORKERS=4 ./formal/run.sh 可并行
 ```
 
-`run.sh` 对每个模型断言预期结果：审计基线必须被 TLC 找到反例，修复后的设计必须穷举通过。反例日志落在 `formal/out/`（已 gitignore）。当前共 6 个规范、11 个反例配置：`RouterHealth`、`JobQueue`、`KeyRotation`、`PluginConfig`、`OutputIndices`、`LocalRetry`。
+`run.sh` 对每个模型断言预期结果：缺陷配置必须找到预期反例，受保护配置必须通过有界检查。反例日志落在 `formal/out/`（已 gitignore）。当前共 6 个规范、11 个反例配置：`RouterHealth`、`JobQueue`、`KeyRotation`、`PluginConfig`、`OutputIndices`、`LocalRetry`。
 
 ## 模型一览
 
@@ -31,7 +31,7 @@ curl -sSLo .tla/tla2tools.jar \
 - `ChannelProbationAdmission` / `ModelProbationAdmission`：probation 窗口最多只有一个在途探测；
 - `ProbationFailureNotHealthy` / `ModelProbationFailureNotHealthy`：失败的探测不能把状态带回 healthy。
 
-TLC 找到的三个反例（`formal/out/`）：
+缺陷配置覆盖的反例类型（日志输出到 `formal/out/`）：
 
 1. **准入竞态**：`RefreshFailure → RefreshSuccess` 让通道进入 probation，随后两个并发 `Select` 都看到 `inflight == 0`，两个请求都被准入。修复：`Target.tryStart` 在持有 `t.mu` 的同一步完成“重验门禁 + 计数器自增”，选择循环在失去名额时把该目标移出本轮候选并重新选择。
 2. **通道级探测失败被当成健康**：`Select → Start → RefreshFailure(open) → RefreshSuccess(probation) → Complete(FALSE)` 的终态是 `healthy`，而模型级同一事件是 `open`。修复：`Target.onFinish` 增加 `probation && healthFailure → open` 分支。
@@ -99,6 +99,6 @@ TLC 反例：
 
 TLA+ 模型是**有界抽象**：真实时间被离散成 `Tick`，数据库隔离级别、HTTP 字节流、磁盘写入顺序都被抽象掉。它证明的是“在这组交错下不变式是否可能被破坏”，不是“Go 代码逐行等价”。因此：
 
-- 本目录的反例都先在 Go 代码里复核（见 `docs/STATE_MACHINES.md` 的“证据”列）；
+- 本目录的反例都先在 Go 代码里复核（见 [状态机说明](../docs/STATE_MACHINES.md) 的实现与验证入口）；
 - 修复后仍可能有模型未覆盖的缺陷，模型不替代 race test 与集成测试；
 - 新增状态转换时，先改模型再改代码，避免模型与实现悄悄分叉。

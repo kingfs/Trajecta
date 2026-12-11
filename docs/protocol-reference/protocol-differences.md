@@ -14,7 +14,7 @@
 | Google Gemini GenerateContent | `contents[]`、`systemInstruction`、`tools[]`、生成与安全配置 | `candidates[]`，含 `content.parts[]` | 流式返回 GenerateContentResponse chunk | parts 中的 function declaration 与 function call／response | `usageMetadata` 的 token 字段 |
 | Vertex Native GenerateContent | 与 Gemini 相近的 schema，但使用 Vertex 的资源路径与认证 | 与 Gemini 相近的响应 schema | Vertex 的流式变体 | Vertex／Google 工具 schema | Vertex usage metadata |
 
-## 为什么是"识别"而不是"转换"
+## 协议识别与转换的边界
 
 Trajecta 能够识别并解析 Anthropic Messages、OpenAI Responses、OpenAI Chat Completions 与 Gemini GenerateContent。识别指：
 
@@ -33,7 +33,7 @@ Trajecta 能够识别并解析 Anthropic Messages、OpenAI Responses、OpenAI Ch
 - 在不丢失部分工具调用状态的前提下转换流式事件生命周期
 - 保留 provider 专有的错误与安全语义
 
-这些转换不属于当前代理热路径。
+原生直通优先；非流式兜底转换及引擎限制见 [协议转换](../PROTOCOL_CONVERSION.md)，不能由协议识别能力推断完整转换能力。
 
 ## OpenAI Chat Completions 与 Responses 的差异
 

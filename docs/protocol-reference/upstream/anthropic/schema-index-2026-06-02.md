@@ -21,4 +21,4 @@ Current Trajecta parser coverage targets:
 - content blocks including text, thinking/redacted thinking, tool use, and tool results
 - Anthropic usage fields including cache read/create token accounting
 
-The proxy forwards Anthropic Messages traffic as Anthropic Messages traffic. It does not translate Messages requests into OpenAI-compatible requests.
+This index describes the dated upstream snapshot, not current Trajecta routing behavior. For native-first forwarding and bounded conversion, see [protocol conversion](../../../PROTOCOL_CONVERSION.md).

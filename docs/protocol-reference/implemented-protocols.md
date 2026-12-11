@@ -10,7 +10,7 @@ Trajecta 目前做三件协议感知的事情：
 2. 在 `internal/upstream` 中把配置的上游解析为协议族、路由 profile、认证 header 与 URL 重写行为
 3. 透传原始 HTTP 字节，同时录制 cassette、抽取 usage／timeline 事件，并把 trace 解析为 Observation IR
 
-代理热路径**不做**跨协议的请求 schema 翻译。例如 Anthropic Messages 请求不会在转发前被转换成 OpenAI Chat Completions 或 OpenAI Responses 请求。
+原生覆盖与转换覆盖不同；默认非流式兜底转换规则见 [协议转换](../PROTOCOL_CONVERSION.md)。
 
 ## 协议族
 
@@ -62,11 +62,6 @@ Google Gemini 与 Vertex native 是独立的协议族，因为它们的 endpoint
 
 ## 当前代码的非目标
 
-以下能力当前未实现：
+以下能力不保证完整语义等价：provider 专有工具、reasoning、cache 控制、citations、safety 拦截与流式生命周期。非流式 chat/messages/gemini 转换已实现，具体协议对与拒绝边界以 [协议转换](../PROTOCOL_CONVERSION.md) 为准。
 
-- Anthropic Messages → OpenAI-compatible 的请求翻译
-- OpenAI Responses → Anthropic Messages 的请求翻译
-- Gemini GenerateContent → OpenAI-compatible 的请求翻译
-- provider 专有工具、reasoning、cache 控制、citations、safety 拦截、流式事件生命周期的完整语义等价
-
-`pkg/llm.Adapter` 为常见内部结构提供了 marshal 方法，但代理转发路径并不把它们当作跨协议转换层使用。
+`pkg/llm.Adapter` 的归一化不等于转发转换；默认生产转换使用 `pkg/xir/convert`。

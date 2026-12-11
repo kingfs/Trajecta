@@ -182,7 +182,7 @@ func TestChat(t *testing.T) {
 | Azure OpenAI | `azure`（v1 与 deployment 两种路由） | verified |
 | vLLM | `vllm` | verified |
 
-完整插件/preset 清单（23 个可见渠道插件，按厂商站点组织，官方描述、套餐与协议端点内置）、能力声明规则、路由 profile 组合与协议差异见 [docs/PROTOCOLS_AND_PROVIDERS.md](./docs/PROTOCOLS_AND_PROVIDERS.md)。官方目录由「插件」页的开关控制（默认全禁用）。代理是**协议感知的直通 + 录制/解析**，默认不在转发热路径上做跨协议翻译；开启 `router.selection.protocol_conversion` 后，只有在本轮没有可用原生候选时才对非流式 chat/messages/gemini 请求做协议转换（`/v1/responses` 始终由本地 runtime 承接，流式与多模态/thinking 不转换）。
+完整插件/preset 清单与能力声明见 [协议与渠道](./docs/PROTOCOLS_AND_PROVIDERS.md)。官方目录由插件开关控制，默认全禁用。协议转换默认开启、默认 XIR、原生候选优先；只对缺少可选原生候选的非流式 chat/messages/gemini 请求兜底转换。Responses 可原生直通或走本地运行时，详见 [协议转换](./docs/PROTOCOL_CONVERSION.md)。
 
 ## 架构一览
 
@@ -260,14 +260,14 @@ func TestChat(t *testing.T) {
 <img src="./images/monitor-providers.png" alt="服务商与渠道管理" width="70%">
 </div>
 
-trace 详情把一次交换拆成 Routing & Conversation、Protocol、Audit、Performance、Raw 五个视图；审计 findings、路由决策与原始协议都在同一页。
+trace 详情提供对话、协议、轨迹、统计、工具、审计、资源、请求、原始九个标签页；操作说明见 [Monitor 指南](./docs/MONITOR_GUIDE.md)。
 
 ## 项目状态与边界
 
-当前版本 `v3.3.6`，MIT 许可（以 [CHANGELOG](./CHANGELOG.md) 为准）。明确不做的事：
+版本与发布记录见 [GitHub Releases](https://github.com/kingfs/Trajecta/releases) 和 [CHANGELOG](./CHANGELOG.md)，MIT 许可。明确不做的事：
 
 - 公网多租户中转、计费 / 充值 / 订阅分发
-- 流式逐帧协议转换，以及多模态/thinking 的协议转换（原生直通与可选的文本/工具转换见 [协议转换](./docs/PROTOCOL_CONVERSION.md)）
+- 流式逐帧协议转换及无法无损承载的内容转换；多模态与语义字段的支持取决于引擎和协议对，见 [协议转换](./docs/PROTOCOL_CONVERSION.md)
 - hosted `file_search` / `code_interpreter` / `computer_use` 的真实执行 lifecycle 与容器级沙箱
 
 这些边界与当前实现的完整对照见 [docs/IMPLEMENTATION_STATUS.md](./docs/IMPLEMENTATION_STATUS.md)。
