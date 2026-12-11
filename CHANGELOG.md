@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Security
+- Bundle import validates cassette paths from both tar entries and database rows and confines filesystem operations to the output root, including temporary files and rollback; new cassette files and directories are private. Export reports manifest encoding errors before opening the output file instead of panicking.
+
+### Performance
+- Token verification coalesces best-effort `last_used_at` writes within one minute per tracked token per auth store (bounded to 4096 entries). Authentication still checks the database on every request; a failed usage write can retry on the next request.
+
 ### Added
 - OpenCode 渠道插件：新增 `opencode`（Zen，按量付费）与 `opencode_go`（Go 订阅）两个可见 preset，内置官方端点（`/inference` 与 `/inference/go` 的 OpenAI Chat/Responses、Anthropic Messages、Gemini generateContent）、Bearer 鉴权、模型发现与 OpenCode 客户端身份头。OpenCode 网关自 2026-09 起要求每个 chat/Responses/Messages 请求带 `x-opencode-session`（缺失时 400 `MissingSessionID`），并按该 id 路由与 prompt cache；`pkg/upstream/opencode.go` 在转发、本地 Responses runtime、模型探针与渠道探针四条路径上按请求派生该头（客户端已带则沿用），preset 的静态头携带 OpenCode 的 `User-Agent` 与 `x-opencode-client`。Zen 的免费 `-free` 对话模型只对 OpenCode 客户端开放，其他客户端应使用付费模型或 Go 套餐。
 - `docs/STATE_MACHINES.md`、`docs/FORMAL_AUDIT.md` 与 `formal/`：把项目里的隐式状态机（路由健康、probation 名额、sticky、限流、解析/分析任务、回填游标、流式还原、配置发布、探测、TLS、登录限流、导入）整理成状态/事件/不变式清单，并用 TLA+（`formal/tla/*.tla`）建模、用 TLC 穷举检查；审计结果逐条记录修复状态与残余风险，模型包含 `RouterHealth`、`JobQueue`、`KeyRotation`、`PluginConfig`、`OutputIndices`、`LocalRetry`。`formal/run.sh` 对修复前的缺陷模型断言必须找到反例、对修复后的设计断言必须穷举通过。

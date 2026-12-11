@@ -51,6 +51,10 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 
 两个命令都支持全局 `--format json`，报告走与其他命令相同的 JSON envelope。
 
+## 路径与错误边界
+
+导入仅导入普通 `.http` cassette 文件，其他 tar 文件类型仍被忽略；tar 条目和数据库行中的 cassette 相对路径都会校验，拒绝绝对路径、盘符、NUL 和 `..` 穿越，反斜杠按路径分隔符处理。文件检查、写入、覆盖备份和回滚通过 `os.Root` 限制在目标输出目录内，拒绝符号链接逃逸。新建 cassette 为 `0600`，目录为 `0700`；不会改写 cassette 内容。导出 manifest 编码失败返回错误，不创建残包，也不会因 `--force` 损坏已有文件。
+
 ## 导出内容
 
 导出的是「原始录制 + 不可重建的状态」；能由 cassette 重新解析出来的派生数据不导出。

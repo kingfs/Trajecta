@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/kingfs/Trajecta/internal/store"
@@ -20,6 +21,7 @@ type importState struct {
 	view      *store.Store
 	log       *Logger
 	outputDir string
+	root      *os.Root
 	apply     bool
 	result    *ImportResult
 
