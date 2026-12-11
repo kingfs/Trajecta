@@ -7,6 +7,7 @@ import { DetectorSandboxDialog } from "@/components/monitor/DetectorSandboxDialo
 import { DetectorStatsSection } from "@/components/monitor/DetectorStatsSection";
 import { InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -28,7 +29,6 @@ import type { DetectorPluginList, PluginConflict, PluginItem } from "./types";
 const MUTED = "m-0 text-xs leading-relaxed text-muted-foreground";
 const TOOLBAR = "plugins-toolbar mb-0 flex flex-wrap items-center justify-end gap-2";
 const SEARCH = "plugins-search w-full max-w-xs";
-const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "m-0 text-base font-semibold text-foreground";

@@ -5,12 +5,15 @@ import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL, deleteJSON, postJSON } from "@/lib/api";
+import { secretSuppressionInputSchema } from "@/lib/api/writeSchemas";
+import { z } from "@/lib/api/zod";
 import { useI18n } from "@/lib/i18n";
 import { setOrDeleteParam } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
@@ -18,7 +21,10 @@ import { formatBytes, formatCount } from "../system/format";
 
 const PAGE_SIZE = 25;
 
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
+// The row's seq is a UI concern; the suppression payload itself is the shared
+// named contract, extended only with the seq the caller needs for its spinner.
+const suppressionWithSeqSchema = secretSuppressionInputSchema.extend({ seq: z.number() });
+
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "text-base font-semibold text-foreground";
@@ -118,12 +124,9 @@ export function SecretMappingsPanel() {
     onSuccess: () => refresh(),
   });
   const suppressMapping = useWriteMutation({
-    mutationFn: (item: SecretMapping) =>
-      postJSON(apiPaths.secretSuppressions, {
-        rule: "",
-        real: item.real,
-        reason: t("quality.mappings.suppressReason"),
-      }),
+    mutationFn: ({ seq: _seq, ...payload }: { seq: number; rule: string; real: string; reason: string }) =>
+      postJSON(apiPaths.secretSuppressions, payload),
+    inputSchema: suppressionWithSeqSchema,
     success: "quality.mappings.suppressed",
     error: "quality.mappings.suppressError",
     onSuccess: () => refresh(),
@@ -161,7 +164,8 @@ export function SecretMappingsPanel() {
   };
   const confirmSuppress = async (item: SecretMapping) => {
     if (!(await confirm({ title: t("quality.mappings.suppressConfirm") }))) return;
-    suppressMapping.mutate(item);
+    if (!item.real) return;
+    suppressMapping.mutate({ seq: item.seq, rule: "", real: item.real, reason: t("quality.mappings.suppressReason") });
   };
 
   if (mappings.error) {

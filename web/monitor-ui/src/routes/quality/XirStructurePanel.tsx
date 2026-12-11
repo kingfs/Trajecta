@@ -7,6 +7,7 @@ import { XirStructureMap } from "@/components/monitor/XirStructureMap";
 import { InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
+import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useDetectorPluginToggle } from "@/hooks/useDetectorPluginToggle";
@@ -25,7 +26,6 @@ import {
 } from "@/lib/xirStructure";
 import type { PluginConflict, PluginItem } from "../plugins/types";
 
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const SUBHEAD = "text-sm font-semibold text-foreground";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";

@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { GitHubMark } from "@/components/patterns/github-mark";
 import { PageHeader } from "@/components/patterns/page-header";
+import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useJSON } from "@/hooks/useJSON";
@@ -27,7 +28,6 @@ import { SystemFact } from "./system/format";
  * utility because a link whose shape depends on the sheet would be an oval
  * today and a rectangle once the sheet is gone.
  */
-const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const MARK =

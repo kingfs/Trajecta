@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { apiPaths, patchJSON, postJSON, requestJSON } from "@/lib/api";
+import { type SettingsWriteInput, settingsWriteInputSchema } from "@/lib/api/writeSchemas";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime, formatRawNumber } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
@@ -115,7 +116,8 @@ export function AnalysisQueuePanel() {
   const update = <K extends keyof QueueForm>(key: K, value: QueueForm[K]) =>
     setForm((current) => (current ? { ...current, [key]: value } : current));
   const save = useWriteMutation({
-    mutationFn: () => patchJSON(apiPaths.settingsAnalysisQueue, payloadFromForm(form as QueueForm)),
+    mutationFn: (settings: SettingsWriteInput) => patchJSON(apiPaths.settingsAnalysisQueue, settings),
+    inputSchema: settingsWriteInputSchema,
     success: "system.queueSaved",
     error: "system.queueSaveFailed",
     onSuccess: (payload: QueueView | null) => {
@@ -196,7 +198,7 @@ export function AnalysisQueuePanel() {
         className={FORM}
         onSubmit={(event) => {
           event.preventDefault();
-          save.mutate();
+          save.mutate(payloadFromForm(form as QueueForm));
         }}
       >
         <h3 className={SECTION}>{t("system.queueFreshSection")}</h3>

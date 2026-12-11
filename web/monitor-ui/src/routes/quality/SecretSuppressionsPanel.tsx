@@ -7,6 +7,7 @@ import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { DataTable, type DataTableColumn } from "@/components/patterns/data-table";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { FilterBar, FilterField } from "@/components/patterns/filter-bar";
+import { PANEL } from "@/components/patterns/surface";
 import { FILTER_STATE_OPTIONS, parseAsInteger, parseAsString, useQueryStates } from "@/components/patterns/url-state";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,13 +15,13 @@ import { Input } from "@/components/ui/input";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL, deleteJSON, postJSON } from "@/lib/api";
+import { secretSuppressionInputSchema } from "@/lib/api/writeSchemas";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
 
 const PAGE_SIZE = 25;
 
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "text-base font-semibold text-foreground";
@@ -109,6 +110,7 @@ export function SecretSuppressionsPanel() {
 
   const add = useWriteMutation({
     mutationFn: (payload: { rule: string; real: string; reason: string }) => postJSON(apiPaths.secretSuppressions, payload),
+    inputSchema: secretSuppressionInputSchema,
     success: "quality.suppressions.added",
     error: "quality.suppressions.addError",
     onSuccess: () => {

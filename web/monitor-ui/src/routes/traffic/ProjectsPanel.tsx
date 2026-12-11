@@ -7,6 +7,7 @@ import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { FilterBar, FilterField } from "@/components/patterns/filter-bar";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
+import { PANEL } from "@/components/patterns/surface";
 import {
   FILTER_STATE_OPTIONS,
   parseAsInteger,
@@ -29,6 +30,7 @@ import {
   projectDetectionSchema,
   projectListSchema,
 } from "@/lib/api/schemas";
+import { projectAliasInputSchema } from "@/lib/api/writeSchemas";
 import { useI18n } from "@/lib/i18n";
 import { DEFAULT_WINDOW, formatDateTime, formatRawNumber, formatTokenCount, MONITOR_WINDOW_OPTIONS } from "@/lib/monitor";
 import { canOpenSystemPage } from "@/lib/nav";
@@ -41,7 +43,6 @@ const PAGE_SIZE = 50;
  * the smoke suite queries `panel-head` and the `project-*` rows, and the sibling
  * panels share these same strings.
  */
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "text-base font-semibold tracking-[-0.01em] text-foreground";
@@ -184,12 +185,17 @@ export function ProjectsPanel() {
     }
     setBusy(true);
     try {
-      await postJSON(apiPaths.projectAliases, {
+      const parsed = projectAliasInputSchema.safeParse({
         alias_key: mergeSource.root_key,
         canonical_key: target.root_key,
         canonical_root: target.root,
         note: "",
       });
+      if (!parsed.success) {
+        toast.error(parsed.error.issues[0]?.message || t("common.actionFailed"));
+        return;
+      }
+      await postJSON(apiPaths.projectAliases, parsed.data);
       toast.success(t("projects.mergeSuccess"));
       closeMerge();
       refresh();

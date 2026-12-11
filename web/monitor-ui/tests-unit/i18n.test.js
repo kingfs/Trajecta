@@ -10,8 +10,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import i18next from "i18next";
 
-import en from "../src/locales/en.js";
-import zhCN from "../src/locales/zh-CN.js";
+import en from "../src/locales/en.ts";
+import zhCN from "../src/locales/zh-CN.ts";
 import { baseOptions, languageOptions, normalizeLanguage, supportedLanguages } from "../src/lib/i18nOptions.ts";
 
 const messages = { en, "zh-CN": zhCN };

@@ -27,6 +27,7 @@ import {
   type UsageSummary,
   type UsageTrend,
 } from "../lib/api/schemas";
+import { type ModelDetectInput, modelDetectInputSchema, modelEnableInputSchema, modelProtocolsInputSchema } from "../lib/api/writeSchemas";
 import { useI18n } from "../lib/i18n";
 import {
   buildModelDetectPayload,
@@ -492,25 +493,28 @@ export function ProviderDetailPage() {
   // (`overwrite: false`): a model that was just switched on is usually one the
   // operator has not probed yet. The detection request carries no credential.
   const detectOnEnable = useWriteMutation({
-    mutationFn: ({ model }) =>
-      postJSON(apiPaths.providerModelDetect, buildModelDetectPayload({ channelID: effectiveProviderID, model, overwrite: false })),
+    mutationFn: ({ channel_id, model, overwrite }: ModelDetectInput) =>
+      postJSON(apiPaths.providerModelDetect, buildModelDetectPayload({ channelID: channel_id, model, overwrite })),
+    inputSchema: modelDetectInputSchema,
     error: "channels.detectFailed",
     onSuccess: reload,
   });
 
   const setModelEnabled = useWriteMutation({
     mutationFn: ({ model, enabled }) => patchJSON(apiPaths.providerModel(effectiveProviderID, model), { enabled }),
+    inputSchema: modelEnableInputSchema,
     error: "channelDetail.updateModelError",
     onSuccess: (_data, variables) => {
       reload();
       if (variables?.enabled && variables.model) {
-        detectOnEnable.mutate({ model: variables.model });
+        detectOnEnable.mutate({ channel_id: effectiveProviderID, model: variables.model, overwrite: false });
       }
     },
   });
 
   const saveModelProtocols = useWriteMutation({
     mutationFn: ({ model, protocols }) => patchJSON(apiPaths.providerModel(effectiveProviderID, model), { protocols }),
+    inputSchema: modelProtocolsInputSchema,
     success: "channelDetail.testSaved",
     error: "channelDetail.updateModelError",
     onSuccess: reload,
@@ -518,8 +522,9 @@ export function ProviderDetailPage() {
 
   // The explicit per-model detect button overwrites the stored interfaces.
   const detectModel = useWriteMutation({
-    mutationFn: ({ model }) =>
-      postJSON(apiPaths.providerModelDetect, buildModelDetectPayload({ channelID: effectiveProviderID, model, overwrite: true })),
+    mutationFn: ({ channel_id, model, overwrite }: ModelDetectInput) =>
+      postJSON(apiPaths.providerModelDetect, buildModelDetectPayload({ channelID: channel_id, model, overwrite })),
+    inputSchema: modelDetectInputSchema,
     success: (result) => t("channelDetail.detectApplied", { count: formatCount(summarizeDetectResult(result).appliedCount) }),
     error: "channels.detectFailed",
     onSuccess: (result, variables) => {
@@ -657,7 +662,7 @@ export function ProviderDetailPage() {
       return;
     }
     setDetectingModels((current) => ({ ...current, [model]: true }));
-    detectModel.mutate({ model });
+    detectModel.mutate({ channel_id: effectiveProviderID, model, overwrite: true });
   };
 
   const submitAddModel = (event: FormEvent<HTMLFormElement>) => {

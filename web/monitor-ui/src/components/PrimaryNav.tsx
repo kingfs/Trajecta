@@ -13,6 +13,7 @@ import { useJSON } from "@/hooks/useJSON";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useRealtimeStatus } from "@/hooks/useRealtimeStatus";
 import { apiPaths, apiURL } from "@/lib/api";
+import { type PasswordChangeInput, passwordChangeInputSchema } from "@/lib/api/writeSchemas";
 import { type AuthUser, useAuth } from "@/lib/auth";
 import { languageOptions, useI18n } from "@/lib/i18n";
 import { useWriteMutation } from "@/lib/mutations";
@@ -575,7 +576,8 @@ function PasswordDialog({ onClose, returnFocusTo }: { onClose: () => void; retur
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const change = useWriteMutation({
-    mutationFn: () => changePassword(currentPassword, newPassword),
+    mutationFn: ({ current_password, new_password }: PasswordChangeInput) => changePassword(current_password, new_password),
+    inputSchema: passwordChangeInputSchema,
     success: "password.updated",
     error: "password.failed",
     onSuccess: () => {
@@ -586,7 +588,7 @@ function PasswordDialog({ onClose, returnFocusTo }: { onClose: () => void; retur
 
   const submit = (event: MouseEvent<HTMLButtonElement> | React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    change.mutate();
+    change.mutate({ current_password: currentPassword, new_password: newPassword });
   };
 
   // The form sits inside the dialog rather than being the dialog element itself:

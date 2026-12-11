@@ -16,7 +16,6 @@ const NAMESPACES = [
   "traffic",
   "sessions",
   "trace",
-  "traceviz",
   "channels",
   "models",
   "quality",
@@ -32,14 +31,14 @@ const LANGUAGES = ["en", "zh-CN"];
 async function load(language) {
   const tables = {};
   for (const namespace of NAMESPACES) {
-    const module = await import(`../src/locales/${language}/${namespace}.js`);
+    const module = await import(`../src/locales/${language}/${namespace}.ts`);
     tables[namespace] = module.default;
   }
   return tables;
 }
 
 describe("locale namespaces", () => {
-  it("ships the same 15 namespaces in both languages", async () => {
+  it("ships the same 14 namespaces in both languages", async () => {
     for (const language of LANGUAGES) {
       const tables = await load(language);
       assert.deepEqual(Object.keys(tables).sort(), [...NAMESPACES].sort(), `${language} namespace set differs`);
@@ -73,7 +72,7 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
-      assert.equal(seen.size, 2525, `${language} flattened key count changed`);
+      assert.equal(seen.size, 2467, `${language} flattened key count changed`);
     }
   });
 });
