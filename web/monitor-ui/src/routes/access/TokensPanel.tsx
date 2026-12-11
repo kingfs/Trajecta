@@ -5,6 +5,7 @@ import { InlineTag, type InlineTagTone } from "@/components/patterns/badges";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
+import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -29,7 +30,6 @@ const TOKEN_SCOPE = "api";
  * class token stays on its element: the smoke suite queries `.token-table-head`,
  * `.token-row` and `.token-secret-value`, and those hooks are not utilities.
  */
-const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "m-0 text-base font-semibold text-foreground";

@@ -14,9 +14,9 @@ const payloads = {
   detectorPluginToggleInputSchema: { id: "secretmask", enabled: false, force: true },
   modelEnableInputSchema: { model: "gpt-5", enabled: true },
   modelDetectInputSchema: { channel_id: 3, model: "gpt-5", overwrite: false },
-  modelProtocolsInputSchema: { model: "gpt-5", protocols: ["chat_completions"] },
+  modelProtocolsInputSchema: { model: "gpt-5", protocols: { chat_completions: { enabled: true } } },
   secretSuppressionInputSchema: { rule: "cn-id", real: "110101199001011234", reason: "test fixture" },
-  projectAliasInputSchema: { alias_key: "/work/a", target_key: "/work/b", note: "rename" },
+  projectAliasInputSchema: { alias_key: "/work/a", canonical_key: "/work/b", canonical_root: "/work/b", note: "rename" },
   analysisBatchInputSchema: { mode: "async", limit: 1000, missing_usage: true },
   settingsWriteInputSchema: { queue: { fresh: { interval_ms: 500 } } },
 };

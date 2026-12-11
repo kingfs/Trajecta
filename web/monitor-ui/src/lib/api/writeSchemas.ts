@@ -15,7 +15,7 @@ import { z } from "./zod.ts";
 const idSchema = z.union([z.string(), z.number()]).transform(String);
 
 export const loginInputSchema = z.object({
-  username: z.string().min(1),
+  username: z.string().trim().min(1),
   password: z.string().min(1),
 });
 export type LoginInput = z.infer<typeof loginInputSchema>;
@@ -48,7 +48,9 @@ export type ModelDetectInput = z.infer<typeof modelDetectInputSchema>;
 
 export const modelProtocolsInputSchema = z.object({
   model: z.string().min(1),
-  protocols: z.union([z.array(z.string()), z.record(z.string(), z.boolean())]),
+  // The editor sends one override object per wire protocol, not a bare list of
+  // names or a boolean map.
+  protocols: z.record(z.string(), z.object({ enabled: z.boolean(), wire_model: z.string().optional() })),
 });
 export type ModelProtocolsInput = z.infer<typeof modelProtocolsInputSchema>;
 
@@ -61,7 +63,8 @@ export type SecretSuppressionInput = z.infer<typeof secretSuppressionInputSchema
 
 export const projectAliasInputSchema = z.object({
   alias_key: z.string().min(1),
-  target_key: z.string().min(1),
+  canonical_key: z.string().min(1),
+  canonical_root: z.string(),
   note: z.string().optional(),
 });
 export type ProjectAliasInput = z.infer<typeof projectAliasInputSchema>;

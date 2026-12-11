@@ -56,7 +56,7 @@ export function normalizeLanguage(value: unknown): string {
 }
 
 /**
- * Messages live in `src/locales/<language>.js` and are pulled in with a dynamic
+ * Messages live in `src/locales/<language>.ts` and are pulled in with a dynamic
  * import, so the browser downloads only the language in use. They used to be a
  * single object literal inside lib/i18n.jsx, which put every Chinese and English
  * string in the entry chunk: 130.6 kB minified, a third of the application code
@@ -69,7 +69,7 @@ export function loadMessages(language: string): Promise<Messages> {
   // matching module. TypeScript cannot resolve the template, so the assertion
   // says what the bundler guarantees: every supported language ships a default
   // export that is a Messages map.
-  return import(`../locales/${language}.js`).then((module) => (module as { default: Messages }).default);
+  return import(`../locales/${language}.ts`).then((module) => (module as { default: Messages }).default);
 }
 
 /** Everything except `lng`, which the caller decides. */

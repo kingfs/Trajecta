@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { notify } from "@/components/patterns/notify";
 import { apiPaths, clearLegacyMonitorToken, loginMonitor, logoutMonitor, postJSON, requestJSON, UNAUTHORIZED_EVENT } from "@/lib/api";
+import { loginInputSchema } from "@/lib/api/writeSchemas";
 import { useI18n } from "@/lib/i18n";
 
 /*
@@ -150,12 +151,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (username: string, password: string): Promise<boolean> => {
       const translate = tRef.current;
-      if (!username.trim() || !password) {
+      const parsed = loginInputSchema.safeParse({ username, password });
+      if (!parsed.success) {
         apply({ loading: false, required: true, authorized: false, error: translate("auth.enterCredentials"), user: null });
         return false;
       }
       try {
-        const user = await loginMonitor({ username, password });
+        const user = await loginMonitor(parsed.data);
         apply({ loading: false, required: true, authorized: true, error: "", user });
         return true;
       } catch {

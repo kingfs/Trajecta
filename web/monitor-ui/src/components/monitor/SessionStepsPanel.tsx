@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PANEL } from "@/components/patterns/surface";
 import { useSessionSteps } from "../../hooks/useSessionSteps";
 import { useI18n } from "../../lib/i18n";
 import { buildLedgerRows, hasEstimates, matchedTraceIDs } from "../../lib/sessionSteps";
@@ -16,7 +17,6 @@ import { TrajectoryTimeline } from "./TrajectoryTimeline";
  * Playwright suite queries `steps-panel`, `panel-head`, `trace-tag-group` and
  * the pager, and the sibling panels share these same strings.
  */
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "m-0 text-base font-semibold text-foreground";

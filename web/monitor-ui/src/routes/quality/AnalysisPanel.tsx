@@ -2,17 +2,19 @@ import { Link } from "react-router-dom";
 import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
 import { CodeBlock } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL, postJSON } from "@/lib/api";
 import { type AnalysisJobList, type AnalysisList, analysisJobListSchema, analysisListSchema } from "@/lib/api/schemas";
+import { type AnalysisBatchInput, analysisBatchInputSchema } from "@/lib/api/writeSchemas";
+import { z } from "@/lib/api/zod";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
 
-const PANEL = "rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const PANEL_BODY = "flex flex-col gap-4 p-5";
 const SECTION_TITLE = "text-base font-semibold text-foreground";
@@ -32,18 +34,17 @@ export function AnalysisPanel() {
   // The two batches share one busy flag because they disable both buttons while
   // either is in flight; each mutation owns its own pending state now.
   const runMissingUsageBatch = useWriteMutation({
-    mutationFn: () => postJSON(apiPaths.analysisBatchReanalyze, { mode: "async", missing_usage: true, limit: 1000, repair_usage: true }),
+    mutationFn: (payload: AnalysisBatchInput) => postJSON(apiPaths.analysisBatchReanalyze, payload),
+    inputSchema: analysisBatchInputSchema,
     success: (response: { job?: { id?: number | string } } | null) => t("analysis.queuedJob", { id: response?.job?.id || "-" }),
     error: "sessionDetail.requestFailed",
     onSuccess: () => refresh(),
   });
 
   const runAnalysisRepairBatch = useWriteMutation({
-    mutationFn: () =>
-      Promise.all([
-        postJSON(apiPaths.analysisBatchReanalyze, { mode: "async", observation: "failed", limit: 1000, reparse: true, scan: true }),
-        postJSON(apiPaths.analysisBatchReanalyze, { mode: "async", observation: "unparsed", limit: 1000, reparse: true, scan: true }),
-      ]),
+    mutationFn: ([failed, unparsed]: [AnalysisBatchInput, AnalysisBatchInput]) =>
+      Promise.all([postJSON(apiPaths.analysisBatchReanalyze, failed), postJSON(apiPaths.analysisBatchReanalyze, unparsed)]),
+    inputSchema: z.tuple([analysisBatchInputSchema, analysisBatchInputSchema]),
     success: (responses: unknown[]) => t("analysis.queuedJobs", { count: responses.length }),
     error: "sessionDetail.requestFailed",
     onSuccess: () => refresh(),
@@ -60,10 +61,25 @@ export function AnalysisPanel() {
           </div>
           <div className={`${TAG_ROW} panel-head-actions`} role="toolbar" aria-label={t("analysis.batchRepair")}>
             <InlineTag>{t("analysis.jobs", { count: jobs.data?.total ?? 0 })}</InlineTag>
-            <Button variant="primary" type="button" disabled={batchBusy} onClick={() => runAnalysisRepairBatch.mutate()}>
+            <Button
+              variant="primary"
+              type="button"
+              disabled={batchBusy}
+              onClick={() =>
+                runAnalysisRepairBatch.mutate([
+                  { mode: "async", observation: "failed", limit: 1000, reparse: true, scan: true },
+                  { mode: "async", observation: "unparsed", limit: 1000, reparse: true, scan: true },
+                ])
+              }
+            >
               {batchBusy ? t("analysis.queueing") : t("analysis.refreshProblemData")}
             </Button>
-            <Button variant="primary" type="button" disabled={batchBusy} onClick={() => runMissingUsageBatch.mutate()}>
+            <Button
+              variant="primary"
+              type="button"
+              disabled={batchBusy}
+              onClick={() => runMissingUsageBatch.mutate({ mode: "async", missing_usage: true, limit: 1000, repair_usage: true })}
+            >
               {batchBusy ? t("analysis.queueing") : t("analysis.repairMissingUsage")}
             </Button>
           </div>
