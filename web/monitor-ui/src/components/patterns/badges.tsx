@@ -19,6 +19,7 @@ import type React from "react";
 import { Badge, type badgeVariants } from "@/components/ui/badge";
 import { formatDuration, formatRawDuration, formatRawNumber, formatTokenCount } from "@/lib/monitor";
 import { cn } from "@/lib/utils";
+import { type InlineTagTone, inlineTagVariant } from "./badge-model";
 
 /*
  * The small read-only chips: a tag, a metric, a token count, a metadata pill.
@@ -33,19 +34,7 @@ import { cn } from "@/lib/utils";
 
 type BadgeVariant = NonNullable<VariantProps<typeof badgeVariants>["variant"]>;
 
-export type InlineTagTone =
-  | "default"
-  | "green"
-  | "danger"
-  | "gold"
-  | "accent"
-  | "blue"
-  | "user"
-  | "reasoning"
-  | "tool"
-  | "assistant"
-  | "mask"
-  | "live";
+export type { InlineTagTone } from "./badge-model";
 
 /*
  * The legacy tone names are the ones 150 call sites already pass, so they are
@@ -53,20 +42,6 @@ export type InlineTagTone =
  * the same chip - the legacy sheet styled them from one rule - and both land on
  * the brand tint.
  */
-const TAG_VARIANT: Record<InlineTagTone, BadgeVariant> = {
-  default: "default",
-  green: "success",
-  danger: "danger",
-  gold: "warning",
-  accent: "brand",
-  blue: "brand",
-  user: "agent-user",
-  reasoning: "agent-reasoning",
-  tool: "agent-tool",
-  assistant: "agent-assistant",
-  mask: "agent-mask",
-  live: "live",
-};
 
 export type InlineTagProps = {
   children?: React.ReactNode;
@@ -81,7 +56,7 @@ export type InlineTagProps = {
  */
 export function InlineTag({ children, tone = "default", title, className = "" }: InlineTagProps) {
   return (
-    <Badge variant={TAG_VARIANT[tone]} className={cn("inline-tag", className)} title={title}>
+    <Badge variant={inlineTagVariant(tone) as BadgeVariant} className={cn("inline-tag", className)} title={title}>
       {children}
     </Badge>
   );
@@ -141,9 +116,10 @@ const METRIC_TONE: Record<MetricTone, string> = {
 export function Metric({ icon = "total", label = "", value, raw = "", tone = "default", className = "" }: MetricProps) {
   const tooltip = [label, raw].filter((part) => part !== "" && part !== undefined && part !== null).join(" · ");
   return (
-    <span
+    <Badge
+      variant="default"
       className={cn(
-        "metric inline-flex min-h-[26px] items-center gap-2 rounded-pill border border-border-subtle bg-secondary px-3 font-sans text-xs leading-none font-medium whitespace-nowrap text-muted-foreground",
+        "metric h-auto min-h-[26px] items-center gap-2 rounded-pill border-border-subtle bg-secondary px-3 font-sans leading-none font-medium whitespace-nowrap text-muted-foreground",
         `metric-${tone}`,
         className,
       )}
@@ -153,7 +129,7 @@ export function Metric({ icon = "total", label = "", value, raw = "", tone = "de
         <MetricIcon type={icon} />
       </span>
       <strong className="font-sans text-sm tabular-nums text-foreground">{value}</strong>
-    </span>
+    </Badge>
   );
 }
 

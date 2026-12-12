@@ -68,7 +68,7 @@
   --text-2xl: 1.875rem;
   /* 08 §4.3 type scale. The older --text-* names above stay: pages still
      reference them, and renaming would break a rollback. */
-  --text-caption: 0.6875rem;
+  --text-caption: 0.75rem;
   --text-body-sm: 0.8125rem;
   --text-body: 0.875rem;
   --text-body-lg: 1rem;

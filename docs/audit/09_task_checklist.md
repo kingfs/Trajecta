@@ -1552,7 +1552,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "z-\[2[0-9][0-9]\]" src/components/ui src/components/patterns | wc -l` = 0。
     - `grep -rn "AlertDialog" src/routes | wc -l` = 0（页面只用三件套）。
 
-- [ ] [Task 2.6] `Badge` 唯一标签原语（`InlineTag` 迁移映射）
+- [x] [Task 2.6] `Badge` 唯一标签原语（`InlineTag` 迁移映射）
   - **执行模式**：串行
   - **前置依赖**：Task 1.39
   - **目录权限**：允许写入 `web/monitor-ui/src/components/ui/badge.tsx`、`patterns/badges.tsx`（`InlineTag` 转发 + `@deprecated`）、`badge.test.js`（新增）；严格只读 `src/routes/**`。
