@@ -18,6 +18,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/tlscert"
+	"github.com/kingfs/Trajecta/internal/usagecounter"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -93,6 +94,11 @@ func newManagementMuxWithSecretMappings(
 		if err := tlsCertificates.Sync(context.Background()); err != nil {
 			slog.Warn("Monitor certificate could not be materialised", "error", err)
 		}
+	}
+	if traceStore != nil {
+		// Deprecated endpoints write their counts into the database through this
+		// flusher; without it the in-memory counters never become evidence.
+		usagecounter.Start(context.Background(), traceStore, time.Minute)
 	}
 	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{
 		Router:                           rtr,

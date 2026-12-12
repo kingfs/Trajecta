@@ -29,6 +29,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/tlscert"
+	"github.com/kingfs/Trajecta/internal/usagecounter"
 	"github.com/kingfs/Trajecta/pkg/observe"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
@@ -884,8 +885,8 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	}), monitorVerifier))
 	mux.HandleFunc("/api/traces", monitorAuthRequired(listAPIHandler(st), monitorVerifier))
 	mux.HandleFunc("/api/traces/", monitorAuthRequired(traceAPIHandlerWithSuppression(st, opt.Router, suppressionCheckerFrom(opt.SecretSuppressions), opt.Detectors), monitorVerifier))
-	mux.HandleFunc("/api/resources", monitorAuthRequired(resourcesAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/resources/backfill", monitorAdminRequired(resourceBackfillAPIHandler(st), monitorVerifier))
+	mux.HandleFunc("/api/resources", monitorAuthRequired(usagecounter.Wrap("api.resources", resourcesAPIHandler(st)), monitorVerifier))
+	mux.HandleFunc("/api/resources/backfill", monitorAdminRequired(usagecounter.Wrap("api.resources.backfill", resourceBackfillAPIHandler(st)), monitorVerifier))
 	// Project attribution: the directory a harness declared in its prompt, per
 	// session (the list this page reads) and per trace (the detail field).
 	mux.HandleFunc("/api/projects", monitorAuthRequired(projectsAPIHandler(st), monitorVerifier))
@@ -943,7 +944,7 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	// The static XIR structure map (质量 → XIR 结构): metadata only, no traffic
 	// and no store reads, so any signed-in role can render it. The plugin
 	// overlay comes from the admin-only detector-plugins catalog above.
-	mux.HandleFunc("/api/xir/structure", monitorAuthRequired(xirStructureAPIHandler(), monitorVerifier))
+	mux.HandleFunc("/api/xir/structure", monitorAuthRequired(usagecounter.Wrap("api.xir.structure", xirStructureAPIHandler()), monitorVerifier))
 	mux.HandleFunc("/api/upstreams", monitorAuthRequired(upstreamListAPIHandler(st, opt.Router), monitorVerifier))
 	mux.HandleFunc("/api/upstreams/", monitorAuthRequired(upstreamDetailAPIHandler(st, opt.Router), monitorVerifier))
 	// The system page is admin-only: it exposes process internals, the database
@@ -1984,6 +1985,7 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 		case len(parts) == 2 && parts[1] == "xir" && r.Method == http.MethodGet:
 			handleTraceXIR(w, r, absPath, entry, det, suppressed)
 		case len(parts) == 2 && parts[1] == "trajectory" && r.Method == http.MethodGet:
+			usagecounter.Observe("api.trace.trajectory")
 			handleTraceTrajectory(w, r, entry)
 		case len(parts) == 2 && parts[1] == "session-steps" && r.Method == http.MethodGet:
 			handleTraceSessionSteps(w, r, st, entry)

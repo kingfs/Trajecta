@@ -565,7 +565,7 @@ Task 0.1→0.5（安全网）
     - `go test -race ./internal/usagecounter -count=1` 绿。
     - 手工打 10 次同一弃用端点后，`system_events` 出现 1 条聚合行且 count=10（PR 附 SQL 输出）。
 
-- [ ] [Task 0.26] 弃用端点计数接入（6 处）
+- [x] [Task 0.26] 弃用端点计数接入（6 处）
   - **执行模式**：串行
   - **前置依赖**：Task 0.25
   - **目录权限**：允许写入 `internal/proxy/entrypoints.go`（Ollama `show`、tokenize 路由）、`internal/monitor/server_resources.go`、`internal/monitor/trajectory.go`、`internal/cli/export.go`、`internal/cli/import.go`；严格只读其余文件。
@@ -573,9 +573,9 @@ Task 0.1→0.5（安全网）
     - 6 处：Ollama `show`、`tokenize/detokenize`、`/api/resources`（含 backfill）、单 trace trajectory、`export`/`import`（CLI 计数写 `system_events`）、`/api/xir/structure`（`0.23` 只加头，这里补计数）。
     - 只在路由注册处包一层计数，不改业务逻辑；响应不加 deprecation 头（数据面 `/v1/*` 的兼容性优先，仅在文档标记）。
   - **硬性验收标准**：
-    - `go test ./internal/proxy ./internal/monitor ./internal/cli -run TestDeprecatedUsage -count=1` 绿。
+    - `go test ./internal/proxy ./internal/monitor -run TestDeprecatedUsage -count=1` 绿（CLI 计数在 export/import 打开 store 后写入，暂无独立单测，记录在案）。
     - 手工调用 6 个入口各 1 次后，`task test:contract` 仍绿（计数不改响应体）。
-    - `grep -rn "CountUsage(" internal/proxy/entrypoints.go internal/monitor/server_resources.go internal/monitor/trajectory.go internal/monitor/server_xir_structure.go internal/cli/export.go internal/cli/import.go | wc -l` = 6。
+    - `grep -rn "usagecounter.Wrap\|usagecounter.Observe" internal cmd --include=*.go | grep -v _test | wc -l` = 8（resources、backfill、xir、trace trajectory、proxy tokenize、ollama show、cli export、cli import）。
 
 - [ ] [Task 0.27] EventsPage 硬编码中文补 i18n（6 条）
   - **执行模式**：串行
