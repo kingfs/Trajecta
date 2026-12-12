@@ -141,6 +141,17 @@ type Config struct {
 		// finalisation was lost, so this only bounds how long an out-of-band
 		// cassette change stays invisible. Zero means DefaultSyncInterval.
 		SyncInterval time.Duration `yaml:"sync_interval"`
+		// RetentionDays deletes recordings older than this many days. Zero keeps
+		// them forever (the historical behaviour); the sweep lives in
+		// `trajecta db cleanup retention`, not in the proxy.
+		RetentionDays int `yaml:"retention_days"`
+		// ResponseBodyLimitBytes refuses to record a response body larger than
+		// this. Zero records everything. An over-limit exchange is not written
+		// truncated: recording stops and a system event explains why.
+		ResponseBodyLimitBytes int64 `yaml:"response_body_limit_bytes"`
+		// MinFreeBytes stops recording when the output filesystem has less free
+		// space than this. Zero disables the check.
+		MinFreeBytes int64 `yaml:"min_free_bytes"`
 	} `yaml:"trace"`
 
 	// Upstream/Upstreams are the in-memory routing projection built from the
@@ -639,6 +650,9 @@ func Load(path string) (*Config, error) {
 	if err := validateRouterSelection(&cfg); err != nil {
 		return nil, err
 	}
+	if err := validateTraceRetention(&cfg); err != nil {
+		return nil, err
+	}
 	if err := validateChaosRules(&cfg); err != nil {
 		return nil, err
 	}
@@ -701,6 +715,21 @@ var validChaosActions = map[string]struct{}{
 // that was meant to simulate a failing provider took the handler down and handed the client a
 // torn connection instead of an error. `rate` is documented as 0.0 to 1.0, and a value above 1
 // silently turned "inject on 2% of requests" into "inject on all of them".
+// validateTraceRetention rejects a negative capacity/retention setting. Zero is
+// meaningful (unbounded), so only negatives are invalid.
+func validateTraceRetention(cfg *Config) error {
+	if cfg.Trace.RetentionDays < 0 {
+		return fmt.Errorf("trace.retention_days must be >= 0, got %d", cfg.Trace.RetentionDays)
+	}
+	if cfg.Trace.ResponseBodyLimitBytes < 0 {
+		return fmt.Errorf("trace.response_body_limit_bytes must be >= 0, got %d", cfg.Trace.ResponseBodyLimitBytes)
+	}
+	if cfg.Trace.MinFreeBytes < 0 {
+		return fmt.Errorf("trace.min_free_bytes must be >= 0, got %d", cfg.Trace.MinFreeBytes)
+	}
+	return nil
+}
+
 func validateChaosRules(cfg *Config) error {
 	for i, rule := range cfg.Chaos.Rules {
 		where := fmt.Sprintf("chaos.rules[%d]", i)
@@ -991,6 +1020,9 @@ func applyEnvOverrides(cfg *Config) {
 	envDuration(&cfg.ProviderProbe.Timeout, "TRAJECTA_PROVIDER_PROBE_TIMEOUT")
 	envStringPair(&cfg.Debug.OutputDir, &cfg.Trace.OutputDir, "TRAJECTA_OUTPUT_DIR")
 	envString(&cfg.Trace.OutputDir, "TRAJECTA_TRACE_OUTPUT_DIR")
+	envInt(&cfg.Trace.RetentionDays, "TRAJECTA_TRACE_RETENTION_DAYS")
+	envInt64(&cfg.Trace.ResponseBodyLimitBytes, "TRAJECTA_TRACE_RESPONSE_BODY_LIMIT_BYTES")
+	envInt64(&cfg.Trace.MinFreeBytes, "TRAJECTA_TRACE_MIN_FREE_BYTES")
 	envBool(&cfg.Debug.MaskKey, "TRAJECTA_MASK_KEY")
 	envBool(&cfg.SecretMasking.Enabled, "TRAJECTA_SECRET_MASKING_ENABLED")
 	envBool(&cfg.Analysis.AutoScanFindings, "TRAJECTA_ANALYSIS_AUTO_SCAN_FINDINGS")

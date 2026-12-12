@@ -755,7 +755,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/responses/... -count=1` 绿；`go test ./internal/cli -run TestAuditCommand -count=1` 绿。
     - `grep -rn "model_call_started"\|"auto_triggered" internal --include=*.go | grep -v _test | wc -l` = 0（只允许出现在常量映射表里，且带注释）。
 
-- [ ] [Task 0.41] X-04 容量/保留三键配置
+- [x] [Task 0.41] X-04 容量/保留三键配置
   - **执行模式**：串行
   - **前置依赖**：Task 0.10
   - **目录权限**：允许写入 `internal/config/config.go`、`config/config.yaml`、`config/examples/*.yaml`、`docs/ARCHITECTURE.md`（录制格式一节补键说明）；严格只读 `internal/recorder/**`（写前检查在 `0.42`）。

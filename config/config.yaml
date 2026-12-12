@@ -82,6 +82,12 @@ database:
 
 trace:
   output_dir: "./data/traces"
+  # 0 = 永久保留；正数由 `trajecta db cleanup retention` 清理。
+  retention_days: 0
+  # 0 = 不限制响应体大小；超限时停止录制并写事件，不写半截文件。
+  response_body_limit_bytes: 0
+  # 0 = 不检查磁盘余量；不足时停止录制并写事件，不截断。
+  min_free_bytes: 0
   # How often the background reconciliation walks the cassette directory. A
   # cassette is indexed when it is written, so this is a backstop for files that
   # appeared while the process was down; on a large install each pass re-reads
