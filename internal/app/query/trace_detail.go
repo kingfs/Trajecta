@@ -8,8 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
+	"github.com/kingfs/Trajecta/internal/app/dto"
 	"github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/llm"
@@ -19,80 +19,30 @@ import (
 // TraceDetail is the seven-block detail read model. The first screen renders
 // Header, Summary and Conversation; Usage, Tools, Resources and Audit may be
 // filled later without changing the shape.
-type TraceDetail struct {
-	Header       TraceHeader     `json:"header"`
-	Summary      TraceSummary    `json:"summary"`
-	Conversation []TraceMessage  `json:"conversation"`
-	Usage        TraceUsage      `json:"usage"`
-	Tools        []TraceTool     `json:"tools"`
-	Resources    []TraceResource `json:"resources"`
-	Audit        TraceAudit      `json:"audit"`
-}
-
-type TraceHeader struct {
-	ID         string    `json:"id"`
-	RecordedAt time.Time `json:"recorded_at"`
-	Method     string    `json:"method"`
-	URL        string    `json:"url"`
-	Provider   string    `json:"provider,omitempty"`
-	Model      string    `json:"model,omitempty"`
-	StatusCode int       `json:"status_code"`
-	Stream     bool      `json:"stream"`
-	SessionID  string    `json:"session_id,omitempty"`
-}
-
-type TraceSummary struct {
-	Parser       string    `json:"parser,omitempty"`
-	Operation    string    `json:"operation,omitempty"`
-	Status       string    `json:"status,omitempty"`
-	ProjectRoot  string    `json:"project_root,omitempty"`
-	ExchangeKind string    `json:"exchange_kind,omitempty"`
-	Warnings     []string  `json:"warnings,omitempty"`
-	UpdatedAt    time.Time `json:"updated_at,omitempty"`
-}
-
-type TraceMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content,omitempty"`
-	Name    string `json:"name,omitempty"`
-}
-
-type TraceUsage struct {
-	Prompt     int   `json:"prompt_tokens"`
-	Completion int   `json:"completion_tokens"`
-	Total      int   `json:"total_tokens"`
-	DurationMS int64 `json:"duration_ms"`
-	TTFTMS     int64 `json:"ttft_ms"`
-}
-
-type TraceTool struct {
-	Name string `json:"name"`
-}
-
-type TraceResource struct {
-	Kind  string `json:"kind"`
-	Value string `json:"value"`
-	Count int    `json:"count"`
-}
-
-type TraceAudit struct {
-	// Available reports whether the on-demand XIR projection can be built; the
-	// transport fills the projection itself (it is not part of the first
-	// screen). FindingsCount comes from the persisted scan.
-	Available     bool `json:"available"`
-	FindingsCount int  `json:"findings_count"`
-}
+// The DTO types live in internal/app/dto so the transport can import them
+// without depending on the store. These aliases keep the query package's
+// public surface unchanged.
+type (
+	TraceDetail   = dto.TraceDetail
+	TraceHeader   = dto.TraceHeader
+	TraceSummary  = dto.TraceSummary
+	TraceMessage  = dto.TraceMessage
+	TraceUsage    = dto.TraceUsage
+	TraceTool     = dto.TraceTool
+	TraceResource = dto.TraceResource
+	TraceAudit    = dto.TraceAudit
+)
 
 // LoadTraceDetail reads one trace. entry is the indexed row (the transport
 // already has it); reader supplies the cassette bytes with caching. st may be
 // nil in a unit test: the index-derived summary is then empty but the cassette
 // half still renders.
-func LoadTraceDetail(ctx context.Context, st *store.Store, reader *cassette.Reader, entry store.LogEntry) (TraceDetail, error) {
+func LoadTraceDetail(ctx context.Context, st *store.Store, reader *cassette.Reader, entry store.LogEntry) (dto.TraceDetail, error) {
 	if reader == nil {
 		reader = cassette.Shared()
 	}
-	detail := TraceDetail{
-		Header: TraceHeader{
+	detail := dto.TraceDetail{
+		Header: dto.TraceHeader{
 			ID:         entry.ID,
 			RecordedAt: entry.Header.Meta.Time,
 			Method:     entry.Header.Meta.Method,
@@ -103,7 +53,7 @@ func LoadTraceDetail(ctx context.Context, st *store.Store, reader *cassette.Read
 			Stream:     entry.Header.Layout.IsStream,
 			SessionID:  entry.SessionID,
 		},
-		Usage: TraceUsage{
+		Usage: dto.TraceUsage{
 			Prompt:     entry.Header.Usage.PromptTokens,
 			Completion: entry.Header.Usage.CompletionTokens,
 			Total:      entry.Header.Usage.TotalTokens,
@@ -147,7 +97,7 @@ func LoadTraceDetail(ctx context.Context, st *store.Store, reader *cassette.Read
 		}
 		if resources, err := st.ListTraceResources(entry.ID); err == nil {
 			for _, item := range resources {
-				detail.Resources = append(detail.Resources, TraceResource{Kind: item.Kind, Value: item.Value, Count: item.AccessCount})
+				detail.Resources = append(detail.Resources, dto.TraceResource{Kind: item.Kind, Value: item.Value, Count: item.AccessCount})
 			}
 		}
 	}

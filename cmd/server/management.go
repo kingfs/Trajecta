@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/app/dto"
+	"github.com/kingfs/Trajecta/internal/app/query"
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/detector"
+	"github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/mcpserver"
 	"github.com/kingfs/Trajecta/internal/monitor"
 	"github.com/kingfs/Trajecta/internal/observeworker"
@@ -19,6 +22,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/tlscert"
+	"github.com/kingfs/Trajecta/internal/transport/httpmonitor"
 	"github.com/kingfs/Trajecta/internal/usagecounter"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -133,6 +137,16 @@ func newManagementMuxWithSecretMappings(
 			UpdateCheckEnabled: cfg.UpdateCheckEnabled(),
 		},
 	})
+	// Task 1.15: the exact route is more specific than the legacy
+	// `/api/traces/` prefix dispatcher, so it wins for GET /api/traces/{id}.
+	// `?legacy=1` is forwarded to the old handler for one release.
+	if traceStore != nil {
+		provider := traceDetailProvider{store: traceStore}
+		mux.Handle("GET /api/traces/{id}", monitor.RequireMonitorAuth(
+			httpmonitor.NewTraceDetailHandler(provider, monitor.TraceDetailLegacy(traceStore, rtr)).ServeHTTP,
+			monitorVerifier,
+		))
+	}
 	return mux
 }
 
@@ -176,4 +190,19 @@ func logResolvedTargets(rtr *router.Router) {
 			"model_routing_hint", diagnostics.ModelRoutingHint,
 		)
 	}
+}
+
+// traceDetailProvider adapts the store + query package to the transport port.
+// It lives in cmd/server because that is the composition root: the transport
+// and the query package must not know about each other's wiring.
+type traceDetailProvider struct {
+	store *store.Store
+}
+
+func (p traceDetailProvider) TraceDetail(ctx context.Context, id string) (dto.TraceDetail, error) {
+	entry, err := p.store.GetByID(id)
+	if err != nil {
+		return dto.TraceDetail{}, err
+	}
+	return query.LoadTraceDetail(ctx, p.store, cassette.Shared(), entry)
 }

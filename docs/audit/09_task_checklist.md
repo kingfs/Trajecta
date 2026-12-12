@@ -1119,7 +1119,7 @@ Task 0.1→0.5（安全网）
     - `go list -deps ./internal/app/query | grep -c "internal/monitor"` = 0。
     - DTO 快照：`go test ./internal/app/query -run TestTraceDetailDTOShape -count=1` 绿。
 
-- [ ] [Task 1.15] `transport/httpmonitor/traces.go` + legacy flag
+- [x] [Task 1.15] `transport/httpmonitor/traces.go` + legacy flag
   - **执行模式**：串行
   - **前置依赖**：Task 1.14
   - **目录权限**：允许写入 `internal/transport/httpmonitor/router.go`（新增）、`internal/transport/httpmonitor/traces.go`（新增）、`cmd/server/management.go`（接线）；严格只读 `internal/monitor/server.go`。
