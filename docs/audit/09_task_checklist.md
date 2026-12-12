@@ -606,7 +606,7 @@ Task 0.1→0.5（安全网）
     - `go test -race ./internal/platform/httpx -count=1` 绿。
     - 100 MB body 用例 RSS 增量 <50 MB（`runtime.ReadMemStats` 断言，允许 2× 浮动）。
 
-- [ ] [Task 0.29] 解码点迁移 A（monitor 6 个写端点）
+- [x] [Task 0.29] 解码点迁移 A（monitor 6 个写端点）
   - **执行模式**：串行
   - **前置依赖**：Task 0.28
   - **目录权限**：允许写入 `internal/monitor/server_model_detect.go`、`server_configuration.go`、`server_channels.go`、`server_routing.go`、`server_projects.go`、`server_plugins.go`；严格只读 `internal/monitor/server.go` 与其他 handler、`internal/store/**`。
