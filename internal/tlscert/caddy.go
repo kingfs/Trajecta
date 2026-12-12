@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"io"
 	"net/http"
 	"net/url"
@@ -63,7 +64,7 @@ func Reload(ctx context.Context, adminURL, caddyfilePath string, client *http.Cl
 	request.Header.Set("Origin", parsed.Scheme+"://"+parsed.Host)
 
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		client = httpx.NewClient(httpx.ClientOptions{Timeout: 10 * time.Second, UserAgent: "trajecta-tls"}).HTTP()
 	}
 	response, err := client.Do(request)
 	if err != nil {

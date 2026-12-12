@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"os"
 	pathpkg "path"
@@ -19,6 +18,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/appdbmigrate"
 	"github.com/kingfs/Trajecta/internal/channel"
 	appconfig "github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/providerprobe"
 	"github.com/kingfs/Trajecta/internal/responses/tools/websearch"
 	"github.com/spf13/cobra"
@@ -1091,7 +1091,7 @@ func checkDoctorProviderProbe(cfg *appconfig.Config, probeProviders bool) doctor
 		}
 	}
 	defer func() { _ = st.Close() }()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := httpx.NewClient(httpx.ClientOptions{Timeout: 10 * time.Second, UserAgent: "trajecta-doctor"}).HTTP()
 	svc := channel.NewService(st).WithHTTPClient(client)
 	report, err := svc.ProviderProbeReport(context.Background(), channel.ProviderProbeReportOptions{})
 	if err != nil {

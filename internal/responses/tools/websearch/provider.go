@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"io"
 	"net/http"
 	"net/url"
@@ -120,10 +121,8 @@ func NewSearXNGProvider(opts Options) (*SearXNGProvider, error) {
 	}
 
 	return &SearXNGProvider{
-		baseURL: baseURL,
-		client: &http.Client{
-			Timeout: timeout,
-		},
+		baseURL:    baseURL,
+		client:     httpx.NewClient(httpx.ClientOptions{Timeout: timeout, UserAgent: userAgent}).HTTP(),
 		userAgent:  userAgent,
 		maxResults: normalizeMaxResults(opts.MaxResults, defaultMaxResults),
 	}, nil

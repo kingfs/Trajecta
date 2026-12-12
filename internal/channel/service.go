@@ -16,6 +16,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/modelprobe"
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/providerprobe"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/upstream"
@@ -813,7 +814,7 @@ func (s *Service) httpClientForChannel(channel store.ChannelConfigRecord) (*http
 	}
 	base := s.httpClient
 	if base == nil {
-		base = &http.Client{Timeout: 10 * time.Second}
+		base = httpx.NewClient(httpx.ClientOptions{Timeout: 10 * time.Second, UserAgent: "trajecta-channel"}).HTTP()
 	}
 	return netproxy.ClientWith(base, resolver), nil
 }

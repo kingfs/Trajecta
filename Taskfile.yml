@@ -142,6 +142,11 @@ tasks:
     cmds:
       - sh scripts/check-json-decoders.sh
 
+  lint:httpclients:
+    desc: Reject outbound HTTP clients that bypass platform/httpx
+    cmds:
+      - sh scripts/check-http-clients.sh
+
   test:
     desc: Run unit tests
     cmds:

@@ -3,6 +3,7 @@ package upstream
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"io"
 	"net/http"
 	"time"
@@ -51,9 +52,7 @@ func DiscoverModelsResolved(resolved ResolvedUpstream, client *http.Client) ([]s
 }
 
 func defaultConnectivityHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: 10 * time.Second,
-	}
+	return httpx.NewClient(httpx.ClientOptions{Timeout: 10 * time.Second, UserAgent: "trajecta-upstream-check"}).HTTP()
 }
 
 func extractModelNames(body []byte) ([]string, error) {

@@ -1031,7 +1031,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/modelprobe -count=1` 绿。
     - `go test ./internal/channel -count=1` 绿（probe 包装层不破）。
 
-- [ ] [Task 1.8] 非流式调用迁移：`providerprobe` + `upstream/checker`
+- [x] [Task 1.8] 非流式调用迁移：`providerprobe` + `upstream/checker`
   - **执行模式**：串行
   - **前置依赖**：Task 1.7
   - **目录权限**：允许写入 `internal/providerprobe/*.go`、`internal/upstream/checker*.go`（≤4 个文件）；严格只读 `internal/upstream/resolve*.go`。
@@ -1041,7 +1041,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/providerprobe ./internal/upstream -count=1` 绿。
     - `go test -race ./internal/upstream -count=1` 绿。
 
-- [ ] [Task 1.9] 非流式调用迁移：`tlscert` + `channel` 探测包装
+- [x] [Task 1.9] 非流式调用迁移：`tlscert` + `channel` 探测包装
   - **执行模式**：串行
   - **前置依赖**：Task 1.8
   - **目录权限**：允许写入 `internal/tlscert/*.go`、`internal/channel/service.go`（probe 包装部分）；严格只读 `internal/tlscert/caddy*` 的业务逻辑。
@@ -1051,7 +1051,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/tlscert ./internal/channel -count=1` 绿。
     - `grep -rn "must-revalidate" internal/tlscert | wc -l` ≥ 1。
 
-- [ ] [Task 1.10] 数据面豁免回归 + 裸 client 清零门禁
+- [x] [Task 1.10] 数据面豁免回归 + 裸 client 清零门禁
   - **执行模式**：串行
   - **前置依赖**：Task 1.9
   - **目录权限**：允许写入 `internal/proxy/httpx_exemption_test.go`（新增）、`scripts/check-http-clients.sh`（新增）、`Taskfile.yml`、`.github/workflows/ci.yml`；严格只读 `internal/proxy/handler.go`。

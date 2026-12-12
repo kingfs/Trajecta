@@ -89,6 +89,9 @@ jobs:
     - name: JSON decoder guard
       run: sh scripts/check-json-decoders.sh
 
+    - name: HTTP client guard
+      run: sh scripts/check-http-clients.sh
+
     - name: Test
       run: go test -v ./...
 
