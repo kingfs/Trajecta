@@ -1429,7 +1429,7 @@ Task 0.1→0.5（安全网）
 
 > 这两组是 07 §5.2 的 `UI-S1`/`UI-S2`。**页面重写开始前必须冻结**，否则会再造一代方言。
 
-- [ ] [Task 1.39] Design tokens 补齐（`tokens.css`）
+- [x] [Task 1.39] Design tokens 补齐（`tokens.css`）
   - **执行模式**：串行
   - **前置依赖**：Task 0.15（度量脚本可量化现状）
   - **目录权限**：允许写入 `web/monitor-ui/src/styles/tokens.css`；严格只读 `base.css`、`tailwind.css`、`src/routes/**`。
