@@ -465,7 +465,7 @@ Task 0.1→0.5（安全网）
     - `cd web/monitor-ui && bun install --frozen-lockfile && bun run typecheck && bun run build` 绿。
     - `git diff web/monitor-ui/bun.lock | grep -c '^[+-]\s*"'` 与实际移除项数量一致（在 PR 里说明）。
 
-- [ ] [Task 0.18] 删除 telemetry 配置与后端回显
+- [x] [Task 0.18] 删除 telemetry 配置与后端回显
   - **执行模式**：串行
   - **前置依赖**：Task 0.10
   - **目录权限**：允许写入 `internal/config/config.go`、`internal/monitor/server_about.go`、`internal/monitor/server.go`；严格只读 `web/monitor-ui/**`、`config/config.yaml`（前端与示例配置在 `0.19`）。
@@ -481,9 +481,9 @@ Task 0.1→0.5（安全网）
 - [ ] [Task 0.19] 删除 telemetry 的前端 schema、示例配置与文档
   - **执行模式**：串行
   - **前置依赖**：Task 0.18
-  - **目录权限**：允许写入 `web/monitor-ui/src/lib/api/schemas.ts`、`config/config.yaml`、`docs/MONITOR_GUIDE.md`；严格只读其余 `docs/**`。
+  - **目录权限**：允许写入 `web/monitor-ui/src/lib/api/schemas.ts`、`docs/MONITOR_GUIDE.md`；严格只读其余 `docs/**`（`config/config.yaml` 的 telemetry 段已在 `0.18` 移除，否则 shipped-config 测试会红）。
   - **改造要点**：
-    - 删除 `telemetrySchema`/`Telemetry` 类型及 `aboutSchema` 中的字段；删除示例配置里的 `telemetry:` 段；`MONITOR_GUIDE` 删除相关段落。
+    - 删除 `telemetrySchema`/`Telemetry` 类型及 `aboutSchema` 中的字段；`MONITOR_GUIDE` 删除相关段落。
     - 同步 `docs/` 里其他提及（`grep -rn "telemetry" docs`），但只改事实文档，不改 `docs/audit/**`。
   - **硬性验收标准**：
     - `grep -rn "telemetry" web/monitor-ui/src config/config.yaml docs/MONITOR_GUIDE.md | wc -l` = 0。

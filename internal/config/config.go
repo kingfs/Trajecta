@@ -94,36 +94,6 @@ type Config struct {
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"update_check"`
 
-	// Telemetry is the anonymous install ping the Monitor UI sends. It is off
-	// unless it is switched on here: with no endpoint configured the browser
-	// never contacts anything, which is the default a local-first proxy has to
-	// keep. When it is on, the page reports the version, the commit, the
-	// platform and a random install id that is generated in and never leaves
-	// the browser. It never reports what was proxied, which models were used,
-	// which URLs were recorded or who is signed in - see docs/MONITOR_GUIDE.md.
-	Telemetry struct {
-		Enabled bool `yaml:"enabled"`
-		// Provider selects the request shape and defaults to "custom":
-		//   custom - POST the Ping payload as JSON (navigator.sendBeacon)
-		//   ga4    - POST a Google Analytics 4 Measurement Protocol body, for
-		//            an endpoint that already carries measurement_id and
-		//            api_secret in its query string
-		//   pixel  - GET an image whose path carries the version, which is what
-		//            a GoatCounter-style counter needs
-		Provider string `yaml:"provider"`
-		// Endpoint is where the ping is sent. Empty keeps the feature off even
-		// when enabled is true, so a half-filled section cannot phone home.
-		Endpoint string `yaml:"endpoint"`
-		// PathPrefix is the path the pixel provider reports under. The version
-		// is appended to it, so one counter reports a per-version breakdown:
-		// "/trajecta/install" becomes "/trajecta/install/v3.3.1".
-		PathPrefix string `yaml:"path_prefix"`
-		// Interval is the shortest gap between two pings from one browser. It
-		// defaults to 24h, which is what keeps a reload from being counted as
-		// another installation.
-		Interval time.Duration `yaml:"interval"`
-	} `yaml:"telemetry"`
-
 	MCP struct {
 		Enabled bool   `yaml:"enabled"`
 		Path    string `yaml:"path"`
@@ -669,9 +639,6 @@ func Load(path string) (*Config, error) {
 	if err := validateRouterSelection(&cfg); err != nil {
 		return nil, err
 	}
-	if err := validateTelemetry(&cfg); err != nil {
-		return nil, err
-	}
 	if err := validateChaosRules(&cfg); err != nil {
 		return nil, err
 	}
@@ -1021,11 +988,6 @@ func applyEnvOverrides(cfg *Config) {
 	envBool(&cfg.Debug.PprofEnabled, "TRAJECTA_DEBUG_PPROF_ENABLED")
 	envDuration(&cfg.Debug.SlowQueryThreshold, "TRAJECTA_DEBUG_SLOW_QUERY_THRESHOLD")
 	envBool(&cfg.UpdateCheck.Enabled, "TRAJECTA_UPDATE_CHECK_ENABLED")
-	envBool(&cfg.Telemetry.Enabled, "TRAJECTA_TELEMETRY_ENABLED")
-	envString(&cfg.Telemetry.Provider, "TRAJECTA_TELEMETRY_PROVIDER")
-	envString(&cfg.Telemetry.Endpoint, "TRAJECTA_TELEMETRY_ENDPOINT")
-	envString(&cfg.Telemetry.PathPrefix, "TRAJECTA_TELEMETRY_PATH_PREFIX")
-	envDuration(&cfg.Telemetry.Interval, "TRAJECTA_TELEMETRY_INTERVAL")
 	envDuration(&cfg.ProviderProbe.Timeout, "TRAJECTA_PROVIDER_PROBE_TIMEOUT")
 	envStringPair(&cfg.Debug.OutputDir, &cfg.Trace.OutputDir, "TRAJECTA_OUTPUT_DIR")
 	envString(&cfg.Trace.OutputDir, "TRAJECTA_TRACE_OUTPUT_DIR")
@@ -1597,99 +1559,10 @@ func (c Config) TraceSyncInterval() time.Duration {
 // day rather than the container's, which is UTC.
 const DefaultMonitorTimezone = "Asia/Shanghai"
 
-// DefaultTelemetryInterval is the shortest gap between two install pings from
-// one browser. It is deliberately long: the number being counted is
-// installations, and a page reload is not a second installation.
-const DefaultTelemetryInterval = 24 * time.Hour
-
-// DefaultTelemetryPathPrefix is the pixel provider's path prefix. The version
-// is appended to it, so one counter answers both questions - how many
-// installations, and which version each of them runs.
-const DefaultTelemetryPathPrefix = "/trajecta/install"
-
-// TelemetryProvider values. A custom endpoint takes the Ping payload as JSON,
-// ga4 takes a Measurement Protocol body, and pixel is a GET image whose path
-// carries the version.
-const (
-	TelemetryProviderCustom = "custom"
-	TelemetryProviderGA4    = "ga4"
-	TelemetryProviderPixel  = "pixel"
-)
-
-// TelemetrySettings is the resolved telemetry section: the raw config with the
-// defaults filled in, and Enabled collapsed to false unless the section can
-// actually report somewhere.
-type TelemetrySettings struct {
-	Enabled    bool          `json:"enabled" yaml:"enabled"`
-	Provider   string        `json:"provider" yaml:"provider"`
-	Endpoint   string        `json:"endpoint" yaml:"endpoint"`
-	PathPrefix string        `json:"path_prefix" yaml:"path_prefix"`
-	Interval   time.Duration `json:"-" yaml:"interval"`
-}
-
 // UpdateCheckEnabled reports whether the About page may look up the newest
 // release. It defaults to true.
 func (c Config) UpdateCheckEnabled() bool {
 	return c.UpdateCheck.Enabled
-}
-
-// TelemetrySettings resolves the telemetry section.
-//
-// `enabled: true` with no endpoint stays off. A missing endpoint is the state a
-// half-filled configuration is in, and treating it as "on" would have the
-// Monitor UI build a request to nowhere on every page load; the About page
-// reports the same false, so the switch an operator sees is the switch that is
-// in effect.
-func (c Config) TelemetrySettings() TelemetrySettings {
-	settings := TelemetrySettings{
-		Enabled:    c.Telemetry.Enabled,
-		Provider:   strings.ToLower(strings.TrimSpace(c.Telemetry.Provider)),
-		Endpoint:   strings.TrimSpace(c.Telemetry.Endpoint),
-		PathPrefix: strings.TrimSpace(c.Telemetry.PathPrefix),
-		Interval:   c.Telemetry.Interval,
-	}
-	if settings.Provider == "" {
-		settings.Provider = TelemetryProviderCustom
-	}
-	if settings.PathPrefix == "" {
-		settings.PathPrefix = DefaultTelemetryPathPrefix
-	}
-	if settings.Interval <= 0 {
-		settings.Interval = DefaultTelemetryInterval
-	}
-	if settings.Endpoint == "" {
-		settings.Enabled = false
-	}
-	return settings
-}
-
-// validTelemetryProviders lists the request shapes the Monitor UI implements.
-// An unrecognised provider would fall through to the custom one and post a JSON
-// body at an endpoint that expected a pixel, which is a silent no-op at the
-// collector rather than a visible mistake, so Load rejects it.
-var validTelemetryProviders = map[string]struct{}{
-	TelemetryProviderCustom: {},
-	TelemetryProviderGA4:    {},
-	TelemetryProviderPixel:  {},
-}
-
-// validateTelemetry rejects a telemetry section that cannot do what it says.
-func validateTelemetry(cfg *Config) error {
-	if !cfg.Telemetry.Enabled {
-		return nil
-	}
-	provider := strings.ToLower(strings.TrimSpace(cfg.Telemetry.Provider))
-	if provider != "" {
-		if _, ok := validTelemetryProviders[provider]; !ok {
-			return fmt.Errorf("telemetry.provider %q is not supported; use one of custom, ga4, pixel", cfg.Telemetry.Provider)
-		}
-	}
-	// Deliberately not an error: `enabled: true` with no endpoint is off, and
-	// Validate() below reports it so a startup log line can say why.
-	if strings.TrimSpace(cfg.Telemetry.Endpoint) == "" {
-		slog.Warn("telemetry.enabled is true but telemetry.endpoint is empty; the anonymous install ping stays off until an endpoint is set")
-	}
-	return nil
 }
 
 // MonitorLocation resolves the configured Monitor timezone. An unset or

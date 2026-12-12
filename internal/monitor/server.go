@@ -599,24 +599,6 @@ type AboutOptions struct {
 	// button, so this default is about air gaps, not about privacy. The
 	// release feed URL itself is a project constant.
 	UpdateCheckEnabled bool
-	// Telemetry is reported to the page verbatim. See TelemetryOptions.
-	Telemetry TelemetryOptions
-}
-
-// TelemetryOptions is the install ping, as the browser is told about it.
-//
-// It is a struct rather than a set of booleans because the page has to build a
-// request, and the shape it builds depends on the provider: a JSON POST, a
-// Measurement Protocol body, or an image whose path carries the version.
-type TelemetryOptions struct {
-	Enabled    bool   `json:"enabled"`
-	Provider   string `json:"provider"`
-	Endpoint   string `json:"endpoint"`
-	PathPrefix string `json:"path_prefix"`
-	// IntervalSeconds is the shortest gap between two pings from one browser. It
-	// is seconds rather than a duration string so the page reads no layout of
-	// Go's Duration JSON.
-	IntervalSeconds int `json:"interval_seconds"`
 }
 
 // displayLocation anchors every day-based window ("today") and every calendar
