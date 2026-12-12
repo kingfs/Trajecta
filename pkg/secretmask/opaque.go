@@ -244,7 +244,7 @@ func opaqueJSONValueSpans(src []byte) []opaqueValueSpan {
 	if !mayContainOpaqueJSONValue(src) {
 		return nil
 	}
-	dec := json.NewDecoder(bytes.NewReader(src))
+	dec := json.NewDecoder(bytes.NewReader(src)) // httpx-allowlist: input is bounded before this decode (see scripts/check-json-decoders.sh)
 	var spans []opaqueValueSpan
 	if err := walkJSONValue(dec, src, &spans); err != nil {
 		return nil

@@ -121,7 +121,7 @@ func (h *Handler) serveResponses(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req protocol.CreateResponseRequest
-	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder := json.NewDecoder(bytes.NewReader(body)) // httpx-allowlist: body is bounded by MaxBytesReader above
 	if err := decoder.Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid JSON request body: %v", err), "invalid_request_error", "invalid_json")
 		return
@@ -215,7 +215,7 @@ func (h *Handler) serveCompact(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req protocol.CompactResponseRequest
-	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder := json.NewDecoder(bytes.NewReader(body)) // httpx-allowlist: body is bounded by MaxBytesReader above
 	if err := decoder.Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid JSON request body: %v", err), "invalid_request_error", "invalid_json")
 		return

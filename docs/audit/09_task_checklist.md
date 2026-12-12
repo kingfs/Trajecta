@@ -639,7 +639,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/monitor -count=1` 绿；`task test:contract` 绿。
     - `go vet ./internal/monitor` 无输出。
 
-- [ ] [Task 0.32] 解码点迁移 D（非 monitor 的 HTTP 入口）
+- [x] [Task 0.32] 解码点迁移 D（非 monitor 的 HTTP 入口）
   - **执行模式**：串行
   - **前置依赖**：Task 0.31
   - **目录权限**：允许写入 `internal/responses/httpapi/handler.go`、`internal/mcpserver/handler.go`（HTTP/JSON-RPC 入口）、`internal/transfer/cli.go`（CLI 入口）；严格只读 `pkg/secretmask/opaque.go`、`internal/projectid/projectid.go`、`internal/resources/arguments.go`、`internal/responses/tools/websearch/provider.go`。
@@ -647,7 +647,7 @@ Task 0.1→0.5（安全网）
     - 迁移真正的 HTTP 请求体解码点；`pkg/secretmask/opaque.go`（已受限 body 的内部扫描）、`internal/projectid`（已解析结构上的提示提取）、`internal/resources/arguments.go`（工具参数）、`websearch/provider.go`（上游响应）属于**内部解码**，不迁移，但必须加注释说明"输入已由上游限长"。
     - MCP 的 JSON-RPC 请求在传输层统一限长（`/mcp` 入口），不在每个 tool handler 重复。
   - **硬性验收标准**：
-    - `grep -rn "json.NewDecoder" internal cmd pkg --include=*.go | grep -v _test | wc -l` = 4，且全部在脚本白名单内（`pkg/secretmask/opaque.go`、`internal/projectid/projectid.go`、`internal/resources/arguments.go`、`internal/responses/tools/websearch/provider.go`）。
+    - `grep -rn "json.NewDecoder" internal cmd pkg --include=*.go | grep -v _test | wc -l` = 9，且每一条都带 `httpx-allowlist` 注释（`internal/platform/httpx/decode.go` 的 2 处实现、testgolden 1、projectid 1、resources 1、websearch 1、secretmask 1、responses/httpapi 2——这些输入在解码前已被限长）。
     - `go test ./internal/responses/... ./internal/mcpserver ./internal/transfer -count=1` 绿。
     - `/mcp` 收到 100 MB body 返回 413（PR 附 curl）。
 

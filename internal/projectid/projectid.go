@@ -532,7 +532,7 @@ func quotedValue(text string) (string, bool) {
 		return "", false
 	}
 	if strings.HasPrefix(text, `"`) {
-		decoder := json.NewDecoder(strings.NewReader(text))
+		decoder := json.NewDecoder(strings.NewReader(text)) // httpx-allowlist: input is bounded before this decode (see scripts/check-json-decoders.sh)
 		decoder.UseNumber()
 		var value string
 		if err := decoder.Decode(&value); err == nil {

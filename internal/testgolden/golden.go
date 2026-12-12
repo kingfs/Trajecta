@@ -198,7 +198,7 @@ func marshalNormalized(payload any, cfg config) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("marshal payload: %w", err)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder := json.NewDecoder(bytes.NewReader(raw)) // httpx-allowlist: input is bounded before this decode (see scripts/check-json-decoders.sh)
 	decoder.UseNumber()
 	var value any
 	if err := decoder.Decode(&value); err != nil {
