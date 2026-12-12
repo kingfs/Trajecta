@@ -1106,7 +1106,7 @@ Task 0.1→0.5（安全网）
 
 ### 4.4 读模型与查询契约（`1.14`~`1.19`）
 
-- [ ] [Task 1.14] `app/query` TraceDetailDTO
+- [x] [Task 1.14] `app/query` TraceDetailDTO
   - **执行模式**：串行
   - **前置依赖**：Task 1.13
   - **目录权限**：允许写入 `internal/app/query/trace_detail.go`、`internal/app/query/trace_detail_test.go`；严格只读 `internal/monitor/**`（旧实现保留到 `1.16`）。
