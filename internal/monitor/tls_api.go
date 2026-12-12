@@ -1,11 +1,11 @@
 package monitor
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/kingfs/Trajecta/internal/auth"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/tlscert"
 )
 
@@ -48,8 +48,7 @@ func tlsCertificateAPIHandler(service *tlscert.Service) http.HandlerFunc {
 				return
 			}
 			var request tlsCertificateRequest
-			r.Body = http.MaxBytesReader(w, r.Body, maxTLSUploadBytes)
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			if err := httpx.DecodeJSON(w, r, &request, maxTLSUploadBytes); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid certificate payload"})
 				return
 			}

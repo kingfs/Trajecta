@@ -629,7 +629,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/monitor -count=1` 绿。
     - 对 `/api/analysis-queue`、`/api/detector-plugins/{id}`、`/api/provider-model-probe` 的超限 POST 均返回 413（PR 附 curl）。
 
-- [ ] [Task 0.31] 解码点迁移 C（monitor 剩余 6 个）
+- [x] [Task 0.31] 解码点迁移 C（monitor 剩余 6 个）
   - **执行模式**：串行
   - **前置依赖**：Task 0.30
   - **目录权限**：允许写入 `internal/monitor/secret_suppression_api.go`、`tls_api.go`、`server_auth.go`、`rates_alerts.go`、`server_network_proxy.go`、`server_resources.go`；严格只读其余 `internal/monitor/**`。
