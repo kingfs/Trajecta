@@ -1224,7 +1224,7 @@ Task 0.1→0.5（安全网）
     - `grep -n "EXPLAIN" docs/POSTGRES_OPERATIONS.md` 命中且含三行摘要。
     - `TRAJECTA_TEST_POSTGRES_DSN=... go test ./internal/store -run TestExplainBaseline -count=1` 绿。
 
-- [ ] [Task 1.23] 迁移 parity 测试（SQLite DDL ↔ Postgres migrations）
+- [x] [Task 1.23] 迁移 parity 测试（SQLite DDL ↔ Postgres migrations）
   - **执行模式**：串行
   - **前置依赖**：Task 1.21
   - **目录权限**：允许写入 `internal/appdbmigrate/schema_parity_test.go`（新增）、`internal/store/schema_parity_test.go`（新增）；严格只读两套 schema 定义。
