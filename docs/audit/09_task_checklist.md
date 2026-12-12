@@ -965,7 +965,7 @@ Task 0.1→0.5（安全网）
     - golden：`internal/platform/apierr/testdata/*.json` 四份，`go test ./internal/platform/apierr -run TestRendererGolden -count=1` 绿。
     - `go vet ./internal/platform/apierr` 无输出。
 
-- [ ] [Task 1.3] Proxy 错误输出切到 `apierr`
+- [x] [Task 1.3] Proxy 错误输出切到 `apierr`
   - **执行模式**：串行
   - **前置依赖**：Task 1.2
   - **目录权限**：允许写入 `internal/proxy/errors.go`、`internal/proxy/entrypoints.go`、`internal/proxy/handler.go`（仅错误返回处）、`internal/proxy/errors_snapshot_test.go`；严格只读 `internal/proxy/responses_server.go`、`internal/gateway/**`。
@@ -1006,7 +1006,7 @@ Task 0.1→0.5（安全网）
 
 ### 4.2 唯一 HTTP client：`platform/httpx`（`1.6`~`1.10`）
 
-- [ ] [Task 1.6] `platform/httpx.Client`
+- [x] [Task 1.6] `platform/httpx.Client`
   - **执行模式**：串行
   - **前置依赖**：Task 0.28（同包 decode）
   - **目录权限**：允许写入 `internal/platform/httpx/client.go`、`options.go`、`client_test.go`；严格只读 `internal/proxy/**` 的数据面 transport、`internal/netproxy/**`。
