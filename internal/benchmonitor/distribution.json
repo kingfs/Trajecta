@@ -1,0 +1,16 @@
+{
+  "scale": 100,
+  "cassette": {
+    "count": 18000,
+    "p50_bytes": 1280,
+    "p95_bytes": 1294,
+    "max_bytes": 1296,
+    "total_bytes": 23051114
+  },
+  "steps_per_session": {
+    "sessions": 180,
+    "p50": 100,
+    "p99": 100,
+    "max": 100
+  }
+}

@@ -144,6 +144,7 @@ go test ./internal/benchmonitor -run TestBaselineBudget -count=1
 - 基线文件里的 `scale` 必须与生成器一致（`Scale = 100`）；改数据形状要同时改两者。
 - **只有接受一次有意为之的退化**时才重录基线：`task bench:monitor` 后把 `out/latest.json` 里的 p50/p95 抄进 `baseline.json`，在 PR 里写明原因与替代方案；否则先优化查询，不允许"调大基线糊过去"。
 - 数据由 `internal/benchmonitor.Seed` 用固定 seed 生成，同 seed 两次运行内容一致（trace id 是 store 生成的随机 UUID，不属于数据形状，不进内容哈希）。
+- `internal/benchmonitor/distribution.json` 记录同一份数据的形状（cassette 尺寸、每会话 step 数），用 `TRAJECTA_BENCH_FULL_SEED=1 go test ./internal/benchmonitor -run TestWriteDistribution` 重新生成；数据形状变了必须与 `baseline.json`、`scale` 一起更新。
 
 ## 前端开发与 UI 测试
 

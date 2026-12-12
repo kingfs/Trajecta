@@ -412,7 +412,7 @@ Task 0.1→0.5（安全网）
     - 手工把某路径 p95 调高 30% → 测试失败；恢复后绿（PR 附两次输出）。
     - `grep -n "bench:monitor" docs/DEVELOPMENT.md` 命中。
 
-- [ ] [Task 0.14] cassette 尺寸与 step 分布采集
+- [x] [Task 0.14] cassette 尺寸与 step 分布采集
   - **执行模式**：串行
   - **前置依赖**：Task 0.11
   - **目录权限**：允许写入 `internal/benchmonitor/distribution.go`、`internal/benchmonitor/distribution_test.go`、`docs/DEVELOPMENT.md`（追加分布表）；严格只读 `internal/recorder/**`。
