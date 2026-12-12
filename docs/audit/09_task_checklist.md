@@ -399,7 +399,7 @@ Task 0.1→0.5（安全网）
     - `jq -e '.scale == 100' internal/benchmonitor/out/latest.json`。
     - `go test ./internal/benchmonitor -run '^$' -bench . -benchtime 1x` 可编译可运行。
 
-- [ ] [Task 0.13] 基线快照与相对退化门禁
+- [x] [Task 0.13] 基线快照与相对退化门禁
   - **执行模式**：串行
   - **前置依赖**：Task 0.12
   - **目录权限**：允许写入 `internal/benchmonitor/baseline.json`、`internal/benchmonitor/baseline_test.go`、`docs/DEVELOPMENT.md`（追加一节）；严格只读 `internal/monitor/**`。

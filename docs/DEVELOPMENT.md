@@ -131,6 +131,20 @@ CI 在 `go test -v ./...` 之后另有一步 benchmark smoke（`-benchtime 1x`�
 3. 同步更新门禁注释里的基线、上限与测量日期。
 4. **提高上限必须在 PR 说明理由**（为什么新增分配是必要的、考虑过哪些替代方案）；优化降低了分配时则应主动下调上限，而不是留着旧余量。
 
+## Monitor 性能基线（`bench:monitor`）
+
+Monitor 的四个读端点（trace 列表、trace 详情、会话 steps、总览）用**相对基线**做门禁，不用绝对毫秒数：同一份 1/100 数据（18,000 trace / 180 会话）在开发机上跑出的 p95 与提交在 `internal/benchmonitor/baseline.json` 里的基线比较，**退化超过 20% 即失败**。
+
+```bash
+task bench:monitor   # 造 1/100 数据 + 写 internal/benchmonitor/out/latest.json（out/ 不入库）
+go test ./internal/benchmonitor -run TestBaselineBudget -count=1
+```
+
+- `out/latest.json` 不存在时门禁 **skip**，所以 `go test ./...` 与 CI 不会把共享跑分器的噪声当成退化。
+- 基线文件里的 `scale` 必须与生成器一致（`Scale = 100`）；改数据形状要同时改两者。
+- **只有接受一次有意为之的退化**时才重录基线：`task bench:monitor` 后把 `out/latest.json` 里的 p50/p95 抄进 `baseline.json`，在 PR 里写明原因与替代方案；否则先优化查询，不允许"调大基线糊过去"。
+- 数据由 `internal/benchmonitor.Seed` 用固定 seed 生成，同 seed 两次运行内容一致（trace id 是 store 生成的随机 UUID，不属于数据形状，不进内容哈希）。
+
 ## 前端开发与 UI 测试
 
 Monitor UI 位于 `web/monitor-ui`，使用 Bun 作为包管理器（`packageManager: bun@1.3.11`）。

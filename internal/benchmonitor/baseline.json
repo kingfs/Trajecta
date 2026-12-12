@@ -1,0 +1,22 @@
+{
+  "scale": 100,
+  "recorded_at": "2026-12-12",
+  "endpoints": {
+    "overview": {
+      "p50_ms": 21.469,
+      "p95_ms": 22.29
+    },
+    "session_steps": {
+      "p50_ms": 1.538,
+      "p95_ms": 2.197
+    },
+    "trace_detail": {
+      "p50_ms": 0.414,
+      "p95_ms": 0.544
+    },
+    "traces_list": {
+      "p50_ms": 0.271,
+      "p95_ms": 0.441
+    }
+  }
+}
