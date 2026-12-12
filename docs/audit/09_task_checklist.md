@@ -794,7 +794,7 @@ Task 0.1→0.5（安全网）
     - `go test -race ./internal/infra/cassette -count=1` 绿。
     - `grep -rn "os.ReadFile" internal/infra/cassette | wc -l` = 0（内部也只允许 `os.Open` + `io.LimitReader`）。
 
-- [ ] [Task 0.44] X-06 五个读点接入 Reader
+- [x] [Task 0.44] X-06 五个读点接入 Reader
   - **执行模式**：串行
   - **前置依赖**：Task 0.43
   - **目录权限**：允许写入 `internal/monitor/server.go`（2298/2408 两处）、`internal/monitor/trajectory.go`（169）、`internal/audit/inspect.go`（69）、`internal/sessionsteps/extract.go`（76）；严格只读 `internal/infra/cassette/**`。
@@ -807,7 +807,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/monitor ./internal/audit ./internal/sessionsteps ./internal/trajectory -count=1` 绿。
     - 构造 20 MiB cassette：`GET /api/traces/{id}` 返回 200 摘要而非 OOM；`GET /raw` 流式下载成功（PR 附 `curl -sI` 与内存曲线描述）。
 
-- [ ] [Task 0.45] X-06 超限响应契约（摘要 + 下载）
+- [x] [Task 0.45] X-06 超限响应契约（摘要 + 下载）
   - **执行模式**：串行
   - **前置依赖**：Task 0.44
   - **目录权限**：允许写入 `internal/monitor/server.go`、`internal/monitor/cassette_limits.go`（新增）、`internal/monitor/cassette_limits_test.go`（新增）；严格只读 `internal/infra/cassette/**`。

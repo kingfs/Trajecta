@@ -2234,11 +2234,17 @@ func TestHandlerResponsesServerModeAutoCompactsByHistoryThreshold(t *testing.T) 
 		t.Fatalf("compact response = %#v, want summary linked to first", compact)
 	}
 
-	events, err := st.EntClient().ExecutionEvent.Query().
-		Where(executionevent.EventTypeEQ("response.compact"), executionevent.StatusEQ("auto_triggered")).
+	allCompact, err := st.EntClient().ExecutionEvent.Query().
+		Where(executionevent.EventTypeEQ("response.compact"), executionevent.StatusEQ("started")).
 		All(context.Background())
 	if err != nil {
-		t.Fatalf("query auto compact events: %v", err)
+		t.Fatalf("query compact events: %v", err)
+	}
+	var events []*dao.ExecutionEvent
+	for _, event := range allCompact {
+		if event.DetailsJSON["auto_triggered"] == true {
+			events = append(events, event)
+		}
 	}
 	if len(events) != 1 || events[0].ResponseID != compact.ID {
 		t.Fatalf("auto compact events = %+v, want one event for compact response %q", events, compact.ID)
@@ -3090,7 +3096,7 @@ func TestHandlerResponsesServerModeStreamAutoCompactFunctionExecutorFailure(t *t
 	hasStreamFailed := false
 	for _, event := range events {
 		switch {
-		case event.EventType == "response.compact" && event.Status == "auto_triggered":
+		case event.EventType == "response.compact" && event.Status == "started" && event.DetailsJSON["auto_triggered"] == true:
 			hasCompact = true
 		case event.EventType == "response.tool_call" && event.Status == "failed" && event.DetailsJSON["tool_name"] == "lookup_fail" && event.DetailsJSON["stream"] == true:
 			hasToolFailed = true
@@ -3320,7 +3326,7 @@ func TestHandlerResponsesServerModeStreamAutoCompactForcedWebSearchFallsBackToDe
 			hasDeferredStarted = true
 		case event.EventType == "response.stream" && event.Status == "completed" && event.DetailsJSON["mode"] == "deferred":
 			hasDeferredCompleted = true
-		case event.EventType == "response.compact" && event.Status == "auto_triggered":
+		case event.EventType == "response.compact" && event.Status == "started" && event.DetailsJSON["auto_triggered"] == true:
 			hasCompact = true
 		case event.EventType == "response.tool_call" && event.Status == "completed" && event.DetailsJSON["tool_name"] == "web_search" && event.DetailsJSON["stream"] == false:
 			hasToolCompleted = true
