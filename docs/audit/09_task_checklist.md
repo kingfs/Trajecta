@@ -1145,7 +1145,7 @@ Task 0.1→0.5（安全网）
     - 手工删除 DTO 一个旧字段 → 测试失败并列出字段名；恢复后绿。
     - `go test ./internal/monitor -run TestAPIGolden -count=1` 绿。
 
-- [ ] [Task 1.17] `app/query` TraceListDTO + 列表查询下沉
+- [x] [Task 1.17] `app/query` TraceListDTO + 列表查询下沉
   - **执行模式**：串行
   - **前置依赖**：Task 1.16
   - **目录权限**：允许写入 `internal/app/query/trace_list.go`、`internal/store/trace_list_query.go`（新增）、对应测试；严格只读 `internal/monitor/server.go`。
