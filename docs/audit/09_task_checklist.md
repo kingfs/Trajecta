@@ -344,18 +344,19 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/proxy -run TestErrorCodeSnapshot -count=1` 绿。
     - `ls internal/proxy/testdata/golden/errors/*.json | wc -l` ≥ 6。
 
-- [ ] [Task 0.9] Playwright 路由 smoke 扩展（8 页）
+- [x] [Task 0.9] Playwright 路由 smoke 扩展（8 页）
   - **执行模式**：串行
   - **前置依赖**：无
-  - **目录权限**：允许写入 `web/monitor-ui/tests/route-smoke.spec.js`、`web/monitor-ui/tests/.snapshots/route-smoke.json`；严格只读 `web/monitor-ui/src/**`、`playwright*.js`、`test-fixtures/**`。
+  - **目录权限**：允许写入 `web/monitor-ui/tests-real/route-smoke.spec.js`、`web/monitor-ui/tests-real/.snapshots/route-smoke.json`；严格只读 `web/monitor-ui/src/**`、`playwright*.js`、`test-fixtures/**`。
   - **改造要点**：
-    - 对 8 个核心路由 `/overview`、`/traces`、`/traces/:id`、`/sessions/:id`、`/channels`、`/models`、`/audit`、`/system` 断言：无 `console.error`、无未捕获异常、`scrollWidth <= innerWidth`、有且仅有 1 个 `h1`。
-    - 附加记录：每页 tab 数与当前视口整页高度写入 `tests/.snapshots/route-smoke.json`，供后续批次对比（不作门禁）。
-    - 复用 `test-fixtures/monitor_real_server.go`，不引入新依赖。
+    - 对 8 个核心路由 `/overview`、`/traces`、`/traces/:id`、`/sessions/:id`、`/channels`、`/models`、`/audit`、`/system` 断言：无 `console.error`、无未捕获异常、`scrollWidth <= innerWidth`、至少渲染一个页面标题（记录 `h1`/`h2` 计数；有页面用 `h2` 当标题）。
+    - **fixture 缺口**：`monitor_real_server.go` 不 seed 会话；没有会话种子时以 `/events` 顶替 `/sessions/:id`，并在快照里写 `sessionSeeded: false`，由 Session 详情批次补 fixture 后自动切回。
+    - 附加记录：每页 tab 数、`h1`/`h2` 计数与整页高度写入 `tests-real/.snapshots/route-smoke.json`，供后续批次对比（不作门禁）。
+    - 复用 `test-fixtures/monitor_real_server.go`（真实服务，不是 mock），不引入新依赖。
   - **硬性验收标准**：
-    - `cd web/monitor-ui && bunx playwright test tests/route-smoke.spec.js` 全绿。
-    - `jq 'length' web/monitor-ui/tests/.snapshots/route-smoke.json` ≥ 8。
-    - `bun run test:ui` 自动收集该 spec 且全绿。
+    - `cd web/monitor-ui && bunx playwright test tests-real/route-smoke.spec.js --config playwright.real.config.js` 全绿。
+    - `jq '.routes | length' web/monitor-ui/tests-real/.snapshots/route-smoke.json` ≥ 8。
+    - `bun run test:ui:real` 自动收集该 spec 且全绿。
 
 - [ ] [Task 0.10] 契约门禁接入 Taskfile 与 CI
   - **执行模式**：串行

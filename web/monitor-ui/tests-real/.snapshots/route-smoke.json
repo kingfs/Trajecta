@@ -1,0 +1,85 @@
+{
+  "sessionSeeded": false,
+  "routes": [
+    {
+      "route": "overview",
+      "path": "/overview",
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "scrollHeight": 2068,
+      "h1": 1,
+      "h2": 3,
+      "tabs": 0
+    },
+    {
+      "route": "traces",
+      "path": "/traces",
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "scrollHeight": 1123,
+      "h1": 1,
+      "h2": 1,
+      "tabs": 3
+    },
+    {
+      "route": "trace-detail",
+      "path": "/traces/fde38253-60dc-49eb-a174-1329eff2b663",
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "scrollHeight": 1040,
+      "h1": 1,
+      "h2": 1,
+      "tabs": 9
+    },
+    {
+      "route": "events",
+      "path": "/events",
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "scrollHeight": 949,
+      "h1": 1,
+      "h2": 2,
+      "tabs": 0
+    },
+    {
+      "route": "channels",
+      "path": "/channels",
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "scrollHeight": 1482,
+      "h1": 1,
+      "h2": 4,
+      "tabs": 0
+    },
+    {
+      "route": "models",
+      "path": "/models",
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "scrollHeight": 1061,
+      "h1": 1,
+      "h2": 3,
+      "tabs": 2
+    },
+    {
+      "route": "quality",
+      "path": "/audit",
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "scrollHeight": 720,
+      "h1": 1,
+      "h2": 1,
+      "tabs": 7
+    },
+    {
+      "route": "system",
+      "path": "/system",
+      "innerWidth": 1280,
+      "scrollWidth": 1280,
+      "scrollHeight": 720,
+      "h1": 1,
+      "h2": 1,
+      "tabs": 8
+    }
+  ]
+}
