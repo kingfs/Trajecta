@@ -91,6 +91,14 @@ export type DataTableProps<T> = {
   error?: string | null;
   onRetry?: () => void;
   empty?: ReactNode;
+  /**
+   * Below the `md` breakpoint the table becomes these stacked cards instead of
+   * a horizontally scrolling grid. The hook is the row's whole content, so a
+   * page can choose the two lines it shows on a phone.
+   */
+  renderMobileRow?: (row: T) => ReactNode;
+  /** Footer pagination, composed by the page (`DataPagination`); the table owns the slot. */
+  pagination?: ReactNode;
   className?: string;
 };
 
@@ -185,6 +193,8 @@ export function DataTable<T extends RowData>({
   error,
   onRetry,
   empty,
+  renderMobileRow,
+  pagination,
   className,
 }: DataTableProps<T>) {
   const { t } = useI18n();
@@ -354,7 +364,19 @@ export function DataTable<T extends RowData>({
           </DropdownMenu>
         ) : null}
       </div>
-      <Table aria-label={label} className={cn(prefs.density === "compact" && "[&_td]:py-1.5 [&_th]:h-8")}>
+      {renderMobileRow ? (
+        <div data-slot="data-table-mobile" className="grid gap-2 p-3 md:hidden">
+          {tableRows.map((row) => (
+            <div key={row.id} data-slot="data-table-mobile-row">
+              {renderMobileRow(row.original)}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <Table
+        aria-label={label}
+        className={cn(prefs.density === "compact" && "[&_td]:py-1.5 [&_th]:h-8", renderMobileRow && "hidden md:table")}
+      >
         <TableHeader>
           <TableRow>
             {selection ? (
@@ -430,6 +452,7 @@ export function DataTable<T extends RowData>({
           ))}
         </TableBody>
       </Table>
+      {pagination ? <div data-slot="data-table-pagination">{pagination}</div> : null}
     </div>
   );
 }

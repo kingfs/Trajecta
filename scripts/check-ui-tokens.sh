@@ -43,3 +43,11 @@ if [ "$status" -ne 0 ]; then
 	exit 1
 fi
 printf '[ui-tokens] OK (z=%s rounded=%s text=%s)\n' "$z_count" "$rounded_count" "$text_count"
+
+# Task 2.3: ui/table is an internal primitive. Only DataTable may import it;
+# a page that needs a table adopts DataTable instead of its own <table>.
+table_imports="$(grep -rln '@/components/ui/table' web/monitor-ui/src | grep -v 'components/patterns/data-table.tsx' || true)"
+if [ -n "$table_imports" ]; then
+	printf '[ui-tokens] FAIL: ui/table imported outside DataTable:\n%s\n' "$table_imports"
+	exit 1
+fi

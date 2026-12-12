@@ -1514,7 +1514,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "columns={8}\|columns: 8" src | wc -l` = 0。
     - 概览页截图（此时尚未重写）KPI 数值对齐（PR 附前后对比图）。
 
-- [ ] [Task 2.3] `DataTable` 唯一公开表格 + `ui/table` 内部化
+- [x] [Task 2.3] `DataTable` 唯一公开表格 + `ui/table` 内部化
   - **执行模式**：串行
   - **前置依赖**：Task 2.1
   - **目录权限**：允许写入 `web/monitor-ui/src/components/patterns/data-table.tsx`、`ui/table.tsx`（改为内部原语 + 注释）、`data-table.test.js`（新增）；严格只读 `src/routes/**`、`components/monitor/StepsStatsTable.tsx`。
