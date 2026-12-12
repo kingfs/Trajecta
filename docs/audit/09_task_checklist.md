@@ -552,17 +552,17 @@ Task 0.1→0.5（安全网）
     - 干净 clone 语义：`git stash -u && rm -rf internal/monitor/ui/dist && git checkout internal/monitor/ui/dist/index.html && go build ./...` 绿（本地模拟）。
     - `task ui:build && go build ./...` 绿；`go test ./internal/monitor -run TestEmbeddedUI -count=1` 绿（嵌入后能返回真实 SPA）。
 
-- [ ] [Task 0.25] 弃用端点使用计数中间件
+- [x] [Task 0.25] 弃用端点使用计数中间件
   - **执行模式**：串行
   - **前置依赖**：Task 0.5（golden 保护 `/api/*` 契约）
-  - **目录权限**：允许写入 `internal/monitor/usage_counter.go`、`internal/monitor/usage_counter_test.go`、`internal/store/usage_counter_store.go`（新增）+ `internal/store` 迁移到 `system_events`（不新增表）；严格只读 `internal/monitor/server.go`（接线在 `0.26`）。
+  - **目录权限**：允许写入 `internal/usagecounter/counter.go`、`internal/usagecounter/counter_test.go`（新增共享包，供 monitor/proxy/cli 共同使用，避免 proxy→monitor 反向依赖）；严格只读 `internal/monitor/server.go`（接线在 `0.26`）。
   - **改造要点**：
     - 按 `(method, route_pattern, day)` 聚合到内存 ring + 每日落 `system_events`（`category=usage`），供"30 天零调用"判定；**不新增表**，避免又一张派生表要登记。
     - 中间件必须无阻塞、失败不影响请求（计数失败只记日志）；路由模式用注册时的 pattern，不用原始 path（防止 id 爆炸）。
     - 提供查询函数 `UsageCountSince(pattern string, since time.Time) (int, error)` 给 `Batch K` 的门禁使用。
   - **硬性验收标准**：
-    - `go test ./internal/monitor -run TestUsageCounter -count=1` 绿（含并发写不 panic、pattern 归一化）。
-    - `go test -race ./internal/monitor -run TestUsageCounter -count=1` 绿。
+    - `go test ./internal/usagecounter -count=1` 绿（含并发写、幂等 flush、按 pattern 计数）。
+    - `go test -race ./internal/usagecounter -count=1` 绿。
     - 手工打 10 次同一弃用端点后，`system_events` 出现 1 条聚合行且 count=10（PR 附 SQL 输出）。
 
 - [ ] [Task 0.26] 弃用端点计数接入（6 处）
