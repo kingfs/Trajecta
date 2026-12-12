@@ -69,6 +69,14 @@ tasks:
       - bun install --frozen-lockfile
       - bun run test:ui:real
 
+  ui:measure:
+    desc: Capture page measurements and the first-load budget from the fixture server (writes tools/ui_measure/out/latest.json)
+    dir: web/monitor-ui
+    # Dependencies come from `bun install` (CI does it once); running it from
+    # inside the task fails in sandboxes that deny bun its temp directory.
+    cmds:
+      - bunx playwright test --config playwright.ui-measure.config.js
+
   ui:screenshots:
     desc: Regenerate the README screenshots (images/ and images/en/) from the fixture server
     dir: web/monitor-ui

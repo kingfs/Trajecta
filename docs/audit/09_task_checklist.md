@@ -425,7 +425,7 @@ Task 0.1→0.5（安全网）
     - `jq -e '.cassette.p50 > 0 and .stepsPerSession.p99 > 0' internal/benchmonitor/distribution.json`。
     - `grep -n "distribution.json" docs/DEVELOPMENT.md` 命中。
 
-- [ ] [Task 0.15] UI 度量与首屏性能脚本（07 §5.6 可复现性前提）
+- [x] [Task 0.15] UI 度量与首屏性能脚本（07 §5.6 可复现性前提）
   - **执行模式**：串行
   - **前置依赖**：Task 0.9
   - **目录权限**：允许写入 `web/monitor-ui/tools/ui_measure/measure.capture.js`、`web/monitor-ui/tools/ui_measure/perf.capture.js`、`web/monitor-ui/playwright.ui-measure.config.js`、`Taskfile.yml`、`docs/DEVELOPMENT.md`；严格只读 `web/monitor-ui/src/**`、`tests/**`。

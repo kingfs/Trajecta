@@ -177,6 +177,16 @@ task build:go
 
 `task ui:test` 覆盖类型检查、lint、单元测试（含 `src/styles/tokens.css` 的 WCAG 对比度断言）与 mock 套件；改动样式、主题或共享组件后如果画面确实变化，用 `task ui:screenshots` 重新生成 README 截图，并在提交信息里说明。
 
+## UI 度量基线（`ui:measure`）
+
+07 §5.6 的页面高度目标只有在"脚本 + 固定数据 + 固定视口"入库后才算验收线。先 `cd web/monitor-ui && bun install`（任务本身不装依赖，避免在受限环境里碰 bun 的临时目录），然后 `task ui:measure` 起真实 fixture server，用 Chromium 在 1440×900 / 390×844 两个视口测量 8 条核心路由，输出 `web/monitor-ui/tools/ui_measure/out/latest.json`：
+
+- `viewports.desktop|mobile.pageHeight`、每条路由的 `tabs`、`rowHeight`、`touchTargetsUnder44`、`scrollWidth`；
+- `bundle.firstLoadJsGzipBytes`（入口 chunk）与 `totalJsGzipBytes`；
+- `perf.lcpMs`。
+
+`out/` 不入库：它是每次本地运行的结果，用于同一数据集前后对比（两次运行页面高度差应 ≤2%）。页面批次验收时把该 JSON 片段贴进 PR，不要手抄高度。
+
 ## 构建产物（Go 二进制、UI dist 与 go:embed 的关系）
 
 - Go 二进制：`task build:go` 在仓库根目录生成服务端 `server`（`./cmd/server`）与 CLI `trajecta`（`./cmd/trajecta`），都使用 `-trimpath`，并通过 ldflags 注入 `main.Version`、`main.Commit`、`main.Date`、`main.Branch`（分别来自 `git describe`、`git rev-parse --short=12 HEAD`、UTC 构建时间、当前分支）。两个 `package main` 各自声明这些变量，`task clean` 同时删除两个产物。命令分工：`server` 只保留 `serve`（以及 `version`、`completion`），其余不需要代理进程的运维命令组（`analyze`、`audit`、`auth`、`config`、`db`、`doctor`、`migrate`、`models`、`provider`、`schema`、`tools`）都挂在 `trajecta` 下，实现在 `internal/cli`；application database 的打开与迁移入口在 `internal/appdb`。
