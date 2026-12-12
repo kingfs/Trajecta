@@ -30,6 +30,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/internal/tlsutil"
 	"github.com/spf13/cobra"
 )
 
@@ -56,9 +57,22 @@ func runServeWithConfig(configPath string) int {
 		slog.Error("Invalid serve config", "error", err)
 		return 1
 	}
-	if cfg.ServerScheme() == "https://" {
-		if _, err := tls.LoadX509KeyPair(strings.TrimSpace(cfg.Server.TLSCert), strings.TrimSpace(cfg.Server.TLSKey)); err != nil {
-			slog.Error("Invalid listener TLS certificate/key", "error", err)
+	proxyCert, proxyKey := cfg.ProxyTLSPair()
+	monitorCert, monitorKey := cfg.MonitorTLSPair()
+	for _, pair := range [][2]string{{proxyCert, proxyKey}, {monitorCert, monitorKey}} {
+		if pair[0] == "" {
+			continue
+		}
+		created, err := tlsutil.EnsureSelfSigned(pair[0], pair[1])
+		if err != nil {
+			slog.Error("Listener TLS certificate is unusable", "cert", pair[0], "error", err)
+			return 1
+		}
+		if created {
+			slog.Warn("Generated a self-signed listener certificate; replace it with a trusted pair", "cert", pair[0], "key", pair[1])
+		}
+		if _, err := tls.LoadX509KeyPair(pair[0], pair[1]); err != nil {
+			slog.Error("Invalid listener TLS certificate/key", "cert", pair[0], "error", err)
 			return 1
 		}
 	}
@@ -253,13 +267,13 @@ func runServeWithConfig(configPath string) int {
 		}
 		mux := newManagementMuxWithSecretMappings(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, parseWorker.Settings(), authStore)
 		managementSrv = newManagementHTTPServer(cfg, httpsecurity.Monitor(mux))
-		go func(srv *http.Server) {
+		go func(srv *http.Server, certFile, keyFile string) {
 			addr := srv.Addr
-			slog.Info("Management server started", "addr", addr, "monitor_url", cfg.ServerScheme()+"localhost"+addr, "mcp_path", effectiveMCPPath(cfg))
-			if err := serveHTTP(srv, cfg); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Info("Management server started", "addr", addr, "monitor_url", cfg.MonitorScheme()+"localhost"+addr, "mcp_path", effectiveMCPPath(cfg))
+			if err := serveHTTP(srv, certFile, keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				slog.Error("Monitor server failed", "error", err)
 			}
-		}(managementSrv)
+		}(managementSrv, monitorCert, monitorKey)
 	}
 
 	// The periodic walk is a reconciliation backstop, not the normal path: a
@@ -307,7 +321,7 @@ func runServeWithConfig(configPath string) int {
 	warnRawCassetteStorage(cfg.TraceOutputDir())
 	warnInsecureListeners(cfg)
 	slog.Info("Server listening", "addr", addr, "trace_output_dir", cfg.TraceOutputDir(), "database_driver", cfg.DatabaseDriver())
-	if err := serveHTTP(srv, cfg); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := serveHTTP(srv, proxyCert, proxyKey); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("Server failed", "error", err)
 		return 1
 	}
@@ -359,19 +373,30 @@ func gracefulShutdown(timeout time.Duration, servers ...*http.Server) {
 	wg.Wait()
 }
 
-// serveHTTP starts srv with TLS when both a certificate and key are configured.
-// TLS is all-or-nothing: a certificate without a key is a configuration error
-// the operator must fix, not a silent downgrade to plaintext.
-func serveHTTP(srv *http.Server, cfg *config.Config) error {
-	if cfg != nil {
-		if err := cfg.ValidateTLS(); err != nil {
-			return err
-		}
+// serveHTTP starts srv, terminating TLS itself when a certificate pair is
+// supplied. The pair is re-read when its files change, so replacing a
+// certificate does not require a restart. A certificate without a key (or the
+// reverse) is a configuration error, not a silent downgrade to plaintext.
+func serveHTTP(srv *http.Server, certFile, keyFile string) error {
+	certFile, keyFile = strings.TrimSpace(certFile), strings.TrimSpace(keyFile)
+	if certFile == "" && keyFile == "" {
+		return srv.ListenAndServe()
 	}
-	if cfg != nil && strings.TrimSpace(cfg.Server.TLSCert) != "" && strings.TrimSpace(cfg.Server.TLSKey) != "" {
-		return srv.ListenAndServeTLS(strings.TrimSpace(cfg.Server.TLSCert), strings.TrimSpace(cfg.Server.TLSKey))
+	reloader, err := tlsutil.NewReloader(certFile, keyFile)
+	if err != nil {
+		return err
 	}
-	return srv.ListenAndServe()
+	srv.TLSConfig = &tls.Config{
+		MinVersion:     tls.VersionTLS12,
+		GetCertificate: reloader.GetCertificate,
+	}
+	listener, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		return err
+	}
+	// Empty file names keep net/http's HTTP/2 setup and make it use
+	// TLSConfig.GetCertificate instead of reading the files a second time.
+	return srv.ServeTLS(listener, "", "")
 }
 
 // isNonLoopbackListenAddress reports whether addr binds beyond loopback.
@@ -393,12 +418,12 @@ func warnInsecureListeners(cfg *config.Config) {
 	if cfg == nil {
 		return
 	}
-	if cfg.Server.Port != "" && isNonLoopbackListenAddress(":"+cfg.Server.Port) && cfg.ServerScheme() != "https://" {
-		slog.Warn("Proxy listener is bound to a non-loopback interface without TLS; set server.tls_cert/server.tls_key, use a TLS-terminating reverse proxy, or firewall the port",
+	if cfg.Server.Port != "" && isNonLoopbackListenAddress(":"+cfg.Server.Port) && cfg.ProxyScheme() != "https://" {
+		slog.Warn("Proxy listener is bound to a non-loopback interface without TLS; set server.tls_cert/server.tls_key or firewall the port",
 			"addr", ":"+cfg.Server.Port)
 	}
-	if cfg.Monitor.Port != "" && isNonLoopbackListenAddress(":"+cfg.Monitor.Port) && cfg.ServerScheme() != "https://" {
-		slog.Warn("Monitor listener is bound to a non-loopback interface without TLS; use HTTPS, a TLS-terminating reverse proxy, or firewall the port",
+	if cfg.Monitor.Port != "" && isNonLoopbackListenAddress(":"+cfg.Monitor.Port) && cfg.MonitorScheme() != "https://" {
+		slog.Warn("Monitor listener is bound to a non-loopback interface without TLS; set monitor.tls_cert/monitor.tls_key or firewall the port",
 			"addr", ":"+cfg.Monitor.Port)
 	}
 }

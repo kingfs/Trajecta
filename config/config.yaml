@@ -1,8 +1,8 @@
 server:
   port: "8080"
-  # Optional TLS for both the proxy and Monitor listeners. Set both to enable
-  # HTTPS; leaving them empty keeps plain HTTP, which is only appropriate for
-  # loopback development. A non-loopback bind without TLS logs a warning.
+  # Optional TLS for the LLM proxy listener. Set both to serve the proxy over
+  # HTTPS; leaving them empty keeps plain HTTP. The Monitor has its own pair
+  # under monitor.tls_cert/tls_key.
   tls_cert: ""
   tls_key: ""
 
@@ -18,16 +18,14 @@ analysis:
   # workers, `trajecta analyze`, and the Monitor/MCP on-demand reparse paths.
   parser_engine: xir
 
-# The Monitor certificate imported through the UI is written here for the Caddy
-# in front of it, and Caddy is asked to reload through its admin API. Leaving
-# caddy_admin_url empty keeps imports local to the database and the directory.
-tls:
-  cert_dir: "/certs"
-  caddy_admin_url: ""
-  caddyfile_path: ""
-
 monitor:
   port: "8081"
+  # Monitor TLS. Set both to serve the Monitor over HTTPS; when both are empty
+  # the Monitor inherits server.tls_cert/tls_key, and when those are empty too
+  # it stays on plain HTTP (loopback development only). The compose stack
+  # points these at /certs/active.crt and /certs/active.key.
+  tls_cert: ""
+  tls_key: ""
   # Timezone for the day-based windows ("today") and the calendar buckets in the
   # Monitor. It defaults to Asia/Shanghai; the API is unaffected, only how a
   # window is bounded and how its buckets are labelled.

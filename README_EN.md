@@ -61,12 +61,12 @@ docker compose -f docker-compose.yml exec trajecta /app/bin/trajecta \
   -c /app/config/config.yaml auth init-user --username admin --password 'change-me-123'
 ```
 
-- Monitor: <https://localhost:8443> (self-signed certificate; the browser will warn) or <http://localhost:8081> — log in with the credentials above
-- Proxy: <https://localhost:9443/v1> or <http://localhost:8080/v1> — point your SDK's `base_url` here
+- Monitor: <https://localhost:8443> (self-signed certificate; the browser will warn) — log in with the credentials above
+- Proxy: <http://localhost:8080/v1> — point your SDK's `base_url` here; set `TRAJECTA_SERVER_TLS_CERT` / `TRAJECTA_SERVER_TLS_KEY` in `.env` for HTTPS
 
-After signing in, configure upstream URLs and API keys on the `Channels` page, then create a personal token on the `Access -> API tokens` tab: use it as the SDK's `api_key` and your requests will be proxied and recorded. Host ports come from `TRAJECTA_HOST_SERVER_PORT` / `TRAJECTA_HOST_MONITOR_PORT` / `TRAJECTA_HOST_MONITOR_HTTPS_PORT` / `TRAJECTA_HOST_LLM_HTTPS_PORT` in `.env`.
+After signing in, configure upstream URLs and API keys on the `Channels` page, then create a personal token on the `Access -> API tokens` tab: use it as the SDK's `api_key` and your requests will be proxied and recorded. The two host ports come from `TRAJECTA_HOST_SERVER_PORT` (LLM proxy, default `8080`) and `TRAJECTA_HOST_MONITOR_PORT` (Monitor, default `8443`, HTTPS) in `.env`.
 
-The commands above use the published images; the explicit `-f docker-compose.yml` keeps the local override out. To build from the checkout instead, run `docker compose up --build -d` (or `task docker:up`) from the repository root: Compose automatically layers `docker-compose.override.yml` and builds `trajecta:local` plus `trajecta-caddy:local`.
+The commands above use the published images; the explicit `-f docker-compose.yml` keeps the local override out. To build from the checkout instead, run `docker compose up --build -d` (or `task docker:up`) from the repository root: Compose automatically layers `docker-compose.override.yml` and builds `trajecta:local`.
 
 ### Option 2: From source
 

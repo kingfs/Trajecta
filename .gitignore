@@ -37,8 +37,8 @@ __pycache__/
 
 # 本地性能趋势快照（不入库）
 bench-results/
-# Caddy's shared certificate directory (the imported pair is a local secret)
-caddy-certs/
+# The listener certificate pair is a local secret, never committed
+config/certs/
 
 # TLA+ toolchain jar (downloaded locally, never committed)
 .tla/

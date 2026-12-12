@@ -4,28 +4,41 @@
 
 ## 入站 TLS 与宿主机端口
 
-默认拓扑在最前面放了一个 Caddy 容器（`docker/caddy`），它同时是两个入口的 TLS 终点：`443` 反代 Monitor（`trajecta:8081`），`8443` 反代 LLM 代理（`trajecta:8080`），两个站点共用同一份证书。宿主端口分别是 `TRAJECTA_HOST_MONITOR_HTTPS_PORT`（默认 `8443`）与 `TRAJECTA_HOST_LLM_HTTPS_PORT`（默认 `9443`），绑定地址沿用 `TRAJECTA_HOST_BIND_ADDRESS`。Monitor 与代理自己的明文端口仍然保留，但默认只绑回环，用于同机 SDK 与排障。镜像内置一份构建期生成的自签名证书（`/etc/caddy/certs`，SAN 含 `trajecta.local`、`localhost`、`caddy`、`127.0.0.1`），容器首次启动时复制成 `/certs/active.crt|key`，因此整套服务开箱即 HTTPS；浏览器会提示自签名不可信，这是预期的，导入正式证书后消失。
+TLS 由 Trajecta 进程自己终止，compose 里没有反向代理。默认发布两个宿主端口：
 
-证书可以在 Monitor 的 **系统 → TLS 证书** 页导入（管理员）：服务端校验证书与私钥配对、未过期，把证书 PEM 与**用本地密钥加密**的私钥写进 `app_settings`（键 `tls.certificate`），同时原子写入共享卷 `/certs/active.crt|key`（私钥 0600），再调用 Caddy 的 `POST /load`（`Content-Type: text/caddyfile`、`Cache-Control: must-revalidate`，否则 Caddy 认为配置未变而跳过重载）完成热替换，无需重启任一容器。Caddy 的 admin 端点只监听容器网络的 `:2019`、不发布到宿主机，并开启 `enforce_origin`。Caddy 不可达时导入仍然成功（字节已落盘），错误显示在页面上，Caddy 下次启动或下次导入生效；`tls.caddy_admin_url` 为空可以完全关闭热加载。相关配置：`tls.cert_dir`（默认 `/certs`）、`tls.caddy_admin_url`、`tls.caddyfile_path`（默认 `<cert_dir>/Caddyfile`），对应环境变量 `TRAJECTA_TLS_CERT_DIR` / `TRAJECTA_TLS_CADDY_ADMIN_URL` / `TRAJECTA_TLS_CADDYFILE_PATH`。
+- Monitor：`TRAJECTA_HOST_MONITOR_PORT`（默认 `8443`）→ 容器 `8081`，始终 HTTPS；
+- LLM 代理：`TRAJECTA_HOST_SERVER_PORT`（默认 `8080`）→ 容器 `8080`，默认明文 HTTP，配置证书对后为 HTTPS。
 
-LLM 代理的 HTTPS 是 Caddy 的第二个常驻站点，不再需要叠加文件：`docker compose -f docker-compose.yml up -d` 之后它就和 Monitor 一起可用，证书导入、热加载与 Monitor 完全共用。代理进程本身仍然只监听明文 8080，不引入第二套 TLS 栈；`server.tls_cert`/`server.tls_key` 是给“不用 Caddy”的部署直接让进程终止 TLS 的另一种选择。
+两个监听器各自读取一对 PEM 文件：
 
-不想用 Caddy 的部署仍可直接在进程内终止 TLS：
+- `monitor.tls_cert` / `monitor.tls_key`（`TRAJECTA_MONITOR_TLS_CERT` / `TRAJECTA_MONITOR_TLS_KEY`）控制 Monitor；
+- `server.tls_cert` / `server.tls_key`（`TRAJECTA_SERVER_TLS_CERT` / `TRAJECTA_SERVER_TLS_KEY`）控制 LLM 代理；
+- 每个 pair 必须同时设置或同时留空；Monitor 的 pair 留空时继承 `server` 的 pair，因此只设置 `server.tls_*` 的旧部署仍然保持两个监听器都使用 HTTPS。
 
-`server.tls_cert` / `server.tls_key`（环境变量 `TRAJECTA_SERVER_TLS_CERT` / `TRAJECTA_SERVER_TLS_KEY`）必须同时设置或同时留空。设置后 proxy 与 Monitor/MCP 共用证书并使用 HTTPS；配置不成对或证书无法加载时，serve 在数据库迁移前退出，不降级到 HTTP。证书不自动续期，替换文件后需要重启服务。客户端必须信任签发 CA，且访问地址应匹配证书 SAN；生成的 Codex 默认地址为 `https://127.0.0.1:<port>/v1`，使用域名证书时需改成对应域名。
+compose 把宿主机 `./config/certs` 挂到容器 `/certs`，并默认把 Monitor 指向 `/certs/active.crt` 与 `/certs/active.key`。首次启动时若这对文件不存在，进程会生成一份自签名占位证书（SAN 含 `trajecta.local`、`localhost`、主机名与 `127.0.0.1`，私钥 0600），并打一条 warning；已存在的 pair 永远不会被覆盖。放入正式证书后无需重启：监听器在每次 TLS 握手前比较文件 mtime，变化后重新加载；重新加载失败时保留旧证书并记录 warning。证书不会自动续期，SAN 必须覆盖客户端实际访问的地址。
 
-Compose 的 proxy/Monitor（明文与 TLS）宿主机端口默认只绑定 `127.0.0.1`，远程客户端无法直接连接。确需外部访问时显式设置 `TRAJECTA_HOST_BIND_ADDRESS`（通常 `0.0.0.0`），并配置防火墙。此变量不控制 Postgres 与可选 searxng：Postgres 在生产文件里完全不发布宿主端口；searxng 使用单独的 `SEARXNG_BIND_ADDRESS`（默认 `127.0.0.1`）。
+从旧版本升级时注意：原来的证书放在 compose 的 `caddy-certs` 卷里，换成 `./config/certs` bind mount 后不会自动出现。如果之前在「系统 → TLS 证书」页导入过证书，先把卷里的 `active.crt` / `active.key` 复制到 `./config/certs` 再启动，否则进程会生成新的自签名占位（旧卷随后可以删除）。
 
-TLS 环境变量的值是**容器内路径**，不会自动挂载宿主机文件。例如在 `.env` 中将证书变量设为 `/app/tls/fullchain.pem`、私钥变量设为 `/app/tls/server.key`，使用以下 `docker-compose.tls.yml`，配合 `docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d`：
+Monitor 的会话 Cookie 默认带 `Secure`（`auth.cookie_secure: true`），所以 Monitor 只能用 HTTPS 访问；从局域网 IP 用明文 HTTP 登录时浏览器会丢弃会话 Cookie。
+
+宿主端口默认只绑定 `127.0.0.1`，远程客户端无法直接连接。确需外部访问时显式设置 `TRAJECTA_HOST_BIND_ADDRESS`（通常 `0.0.0.0`），并配置防火墙。此变量不控制 Postgres 与可选 searxng：Postgres 在生产文件里完全不发布宿主端口；searxng 使用单独的 `SEARXNG_BIND_ADDRESS`（默认 `127.0.0.1`）。
+
+TLS 环境变量的值是**容器内路径**，不会自动挂载宿主机文件。证书放在别处时，在 `.env` 中把变量指向容器内路径，并用一个叠加文件挂载它：
 
 ```yaml
+# docker-compose.tls.yml
 services:
   trajecta:
     volumes:
       - ./tls:/app/tls:ro
+    environment:
+      TRAJECTA_MONITOR_TLS_CERT: /app/tls/fullchain.pem
+      TRAJECTA_MONITOR_TLS_KEY: /certs/active.key
 ```
 
-非回环明文告警反映进程的监听地址，不识别宿主机端口映射或反向代理；即使 Compose 只发布回环端口，容器内全接口监听仍会告警。
+`docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d`。
+
+非回环明文告警反映进程的监听地址，不识别宿主机端口映射；即使 Compose 只发布回环端口，容器内全接口监听仍会告警。Monitor 与代理分别按各自的 scheme 判断。
 
 ## 存储分层（raw .http cassette 是事实源；应用数据库是派生的索引）
 
@@ -125,10 +138,9 @@ Raw cassette (.http, LLM_PROXY_V3)
 - `trajecta`：gateway、Monitor、MCP、recorder、本地 Responses runtime。
 - `postgres`：应用/认证数据库，保存用户、令牌、trace index、channel/model 状态、Responses 状态与 audit 表；`trajecta` 通过 `depends_on` 等待其 healthcheck 通过。
 - `searxng`：可选 hosted `web_search` provider 容器，不在基础文件里；叠加 `docker-compose.tools.yml` 时才启动（见“可选组件”）。
-- `caddy`：Monitor（`443`）与 LLM 代理（`8443`）共用的 TLS 入口，内置自签名默认证书，证书文件与 `trajecta` 共享 `caddy-certs` 卷。
-- 卷：`trajecta-data` 挂到 `/app/data`（cassette 与显式选择的 SQLite 库都在这里），`caddy-certs` 挂到 `/certs`，另有 `postgres-data`；`searxng-data` 只在叠加 tools 文件时创建。
+- 卷：`trajecta-data` 挂到 `/app/data`（cassette 与显式选择的 SQLite 库都在这里），宿主机 `./config/certs` 以 bind mount 挂到 `/certs`（监听器证书对），另有 `postgres-data`；`searxng-data` 只在叠加 tools 文件时创建。
 - 镜像自身声明 `VOLUME ["/app/data"]` 与 `EXPOSE 8080 8081`（gateway 与 Monitor）；`/app/config` 刻意不做 volume（匿名卷曾长期遮蔽镜像内配置，见 `Dockerfile` 注释），配置由 compose 以只读 bind mount 挂入；宿主端口由 compose 的 `TRAJECTA_HOST_SERVER_PORT` / `TRAJECTA_HOST_MONITOR_PORT` 映射。
-- `docker-compose.yml` 只引用已发布镜像（`TRAJECTA_IMAGE`、`TRAJECTA_CADDY_IMAGE`），**没有 `build:`**。本地开发用同目录的 `docker-compose.override.yml`：Compose 在未显式传 `-f` 时自动叠加它，从当前 checkout 构建 `trajecta:local` 与 `trajecta-caddy:local`，并在回环地址上发布 Postgres 端口。生产必须显式 `-f docker-compose.yml`，避免 checkout 里的 override 把发布镜像换成一次本地构建。
+- `docker-compose.yml` 只引用已发布镜像（`TRAJECTA_IMAGE`），**没有 `build:`**。本地开发用同目录的 `docker-compose.override.yml`：Compose 在未显式传 `-f` 时自动叠加它，从当前 checkout 构建 `trajecta:local`，并在回环地址上发布 Postgres 端口。生产必须显式 `-f docker-compose.yml`，避免 checkout 里的 override 把发布镜像换成一次本地构建。
 
 `trajecta` 的启动命令来自镜像 `CMD`，只有 `serve -c /app/config/config.yaml`，compose 不再重复声明，也**没有** `db migrate up` 步骤；迁移由进程内 `auto_migrate: true` 完成（签入的 `config/config.yaml` 即为该配置）。
 
@@ -146,8 +158,8 @@ docker compose -f docker-compose.yml up -d
 - `POSTGRES_PASSWORD` 没有默认值：Compose 的 `:?` 校验会在变量为空时直接拒绝启动，避免用公开的弱口令把库跑起来。默认 DSN 由 `POSTGRES_*` 与口令拼成；口令含 `@ : / ? # %` 时改用显式的 `TRAJECTA_DATABASE_DSN` 并做百分号编码。
 - `TRAJECTA_DATABASE_DSN` 在 Postgres 下必填：签入的 `config/config.yaml` 设置了 `database.driver: postgres` 但 `database.dsn: ""`，值由 compose 注入；指向外部托管 Postgres 时用 `sslmode=require`（或 `verify-full`）。
 - Postgres 服务本身读取 `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD`。生产文件不发布它的宿主端口：运维统一用 `docker compose exec postgres psql` 或 `scripts/postgres/` 里的脚本；只有本地 override 才把它映射到 `127.0.0.1:${TRAJECTA_POSTGRES_PORT}`。
-- 明文与 TLS 的宿主端口由 `TRAJECTA_HOST_SERVER_PORT`（默认 `8080`）、`TRAJECTA_HOST_MONITOR_PORT`（默认 `8081`）、`TRAJECTA_HOST_MONITOR_HTTPS_PORT`（默认 `8443`）、`TRAJECTA_HOST_LLM_HTTPS_PORT`（默认 `9443`）控制，统一绑定 `TRAJECTA_HOST_BIND_ADDRESS`（默认 `127.0.0.1`）。
-- 生产建议把 `TRAJECTA_IMAGE` / `TRAJECTA_CADDY_IMAGE` 固定到具体 release tag，而不是 `latest`。`.env.example` 只保留部署级 patch（DSN、TLS、时区、少量开关），其余 `TRAJECTA_*` 配置项都在 `config/config.yaml`；确实需要按环境覆盖时，在 `.env` 里设值并把该项加进 compose 的 `environment:` 列表。
+- 两个宿主端口由 `TRAJECTA_HOST_SERVER_PORT`（LLM 代理，默认 `8080`）与 `TRAJECTA_HOST_MONITOR_PORT`（Monitor，默认 `8443`）控制，统一绑定 `TRAJECTA_HOST_BIND_ADDRESS`（默认 `127.0.0.1`）。
+- 生产建议把 `TRAJECTA_IMAGE` 固定到具体 release tag，而不是 `latest`。`.env.example` 只保留部署级 patch（DSN、TLS、时区、少量开关），其余 `TRAJECTA_*` 配置项都在 `config/config.yaml`；确实需要按环境覆盖时，在 `.env` 里设值并把该项加进 compose 的 `environment:` 列表。
 - provider 只来自应用数据库：启动后登录 Monitor Web 配置渠道、凭据与模型。`TRAJECTA_BOOTSTRAP_UPSTREAM_*` 与 `TRAJECTA_UPSTREAM_*` 已移除，YAML 的 `upstream` / `upstreams` 会被明确拒绝。
 - 配置文件路径由 `TRAJECTA_CONFIG` 决定（CLI 的 viper 实例使用 `TRAJECTA` 前缀并开启 `AutomaticEnv`，`internal/cli/root.go`）；镜像 `Dockerfile` 把它设为 `/app/config/config.yaml`，compose 把同一路径以只读方式挂入，未设置且未传 `-c` 时回退到 `config.yaml`。
 - 输出目录：`TRAJECTA_OUTPUT_DIR` 同时覆盖 `debug.output_dir` 与 `trace.output_dir`，`TRAJECTA_TRACE_OUTPUT_DIR` 只覆盖 `trace.output_dir` 且在两者都设置时后者生效（`internal/config/config.go`）；镜像把两者都设为 `/app/data/traces`，compose 不再重复注入。解析优先级是 `trace.output_dir` → `debug.output_dir`（`Config.TraceOutputDir()`），**录制器、store、默认 SQLite 路径与启动日志共用这一个解析结果**；两者都为空不报错，但 `Load` 会打一条 warning，此时 cassette 与默认 SQLite 文件写在进程工作目录下。

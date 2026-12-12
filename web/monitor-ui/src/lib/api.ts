@@ -42,9 +42,6 @@ export const apiPaths = {
   systemHost: "/api/system/host",
   systemDatabase: "/api/system/db",
   systemSlowQueries: "/api/system/slow-queries",
-  // The Monitor certificate: the read describes what is being served, the PUT
-  // replaces it (admin only) and asks Caddy to reload.
-  tlsCertificate: "/api/tls/certificate",
   events: "/api/events",
   eventsSummary: "/api/events/summary",
   eventsSocket: "/api/events/ws",

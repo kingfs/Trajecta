@@ -46,7 +46,7 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `internal/resources`：从 Observation IR 的模型工具调用中提取本地路径与 URL（不含文件内容），由解析 worker 写入 `resources` / `trace_resources` 资源索引；工具结果、消息正文与代码内容不参与。
 - `internal/projectid`：从请求 prompt 里提取客户端**声明**的项目目录（DeepSeek Harness 运行时上下文的 `Current working directory:`、Claude Code 的 `<env>` 块、Codex 的 `<environment_context>`），不读工具调用路径、不做推断。被拒收的候选会带原因返回（占位符/相对路径/系统目录/`~/`/声明块无可读值），用于「识别健康」的格式漂移告警。解析 worker 与重分析路径把它写入 `trace_projects`（每 trace 一条，含 `declared`/`rejected` 状态与拒收原因）与 `session_projects`（会话回滚：首个声明为主项目，另记最新声明与切换次数）；操作员可用 `project_aliases` 把多个路径合并成一个项目，合并只影响读取。详见 [Monitor 使用指南](MONITOR_GUIDE.md) 的流量 → 项目一节。
 - `internal/observeworker`：从 cassette 解析 Observation IR 并落库的后台 worker。
-- `internal/tlscert`：Monitor 证书的解析/校验/落盘/重载。证书与私钥持久化在 `app_settings`（私钥用本地密钥加密），同时写入 Caddy 读取的共享目录 `/certs`；换证后通过 Caddy admin API 热加载，不重启容器。入口是「系统 → TLS 证书」页与 `GET|PUT /api/tls/certificate`。
+- `internal/tlsutil`：两个监听器的原生 TLS 支撑。`Reloader` 在每次握手前比较证书/私钥的 mtime，文件替换后自动重载；`EnsureSelfSigned` 只在证书目录已存在且 cert/key 都缺失时生成一份自签名占位。Monitor 与代理分别读 `monitor.tls_*` 与 `server.tls_*`，没有反向代理。
 - `internal/reanalysis`：trace/session/batch 重分析任务（service 与 worker）。
 - `internal/audit`：按需从 cassette 构造 XIR 并调用 `pkg/xir/audit` 生成审计投影，供 `GET /api/traces/<id>/xir` 使用；节点文本再经 `pkg/detect` 输出不含明文值的 `detections`，检测引擎由 `internal/detector` 快照提供（`Inspector.Detectors`，缺省回退内置 secretmask 扫描器）。不写 DB、不替代 `pkg/observe` 的详情视图。
 - `internal/sessionanalysis`：session 级聚合分析。

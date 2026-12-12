@@ -68,5 +68,8 @@ func (c Config) ValidateTLS() error {
 	if (strings.TrimSpace(c.Server.TLSCert) == "") != (strings.TrimSpace(c.Server.TLSKey) == "") {
 		return errors.New("server.tls_cert and server.tls_key must be configured together")
 	}
+	if (strings.TrimSpace(c.Monitor.TLSCert) == "") != (strings.TrimSpace(c.Monitor.TLSKey) == "") {
+		return errors.New("monitor.tls_cert and monitor.tls_key must be configured together")
+	}
 	return nil
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/sha256"
 	"log/slog"
 	"net/http"
@@ -17,7 +16,6 @@ import (
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
-	"github.com/kingfs/Trajecta/internal/tlscert"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -82,20 +80,6 @@ func newManagementMuxWithSecretMappings(
 	// read there. The install ping is reported to the page verbatim: the browser
 	// is what sends it, and the page has to be able to say whether it will.
 	telemetry := cfg.TelemetrySettings()
-	// The imported Monitor certificate is persisted in the database and also
-	// materialised for the Caddy in front of it. Materialising at startup means
-	// a fresh certificate volume (or a restarted Caddy) serves the imported pair
-	// without waiting for another upload.
-	tlsCertificates := tlscert.NewService(traceStore, tlscert.Options{
-		CertDir:       cfg.TLSCertDir(),
-		CaddyAdminURL: cfg.TLSCaddyAdminURL(),
-		CaddyfilePath: cfg.TLSCaddyfilePath(),
-	})
-	if traceStore != nil {
-		if err := tlsCertificates.Sync(context.Background()); err != nil {
-			slog.Warn("Monitor certificate could not be materialised", "error", err)
-		}
-	}
 	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{
 		Router:                           rtr,
 		ParserEngine:                     cfg.Analysis.ParserEngine,
@@ -106,7 +90,6 @@ func newManagementMuxWithSecretMappings(
 		AuthStore:                        authStorePtr,
 		SessionTTL:                       cfg.AuthSessionTTL(),
 		SecureMonitorCookie:              cfg.AuthCookieSecure(),
-		TLSCertificates:                  tlsCertificates,
 		ResponsesFunctionExecutors:       functionExecutorConfig,
 		ResponsesFunctionExecutorStore:   traceStore,
 		ResponsesFunctionExecutorManager: functionExecutorManager,
