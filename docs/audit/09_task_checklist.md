@@ -1186,7 +1186,7 @@ Task 0.1→0.5（安全网）
 
 ### 4.5 索引、慢查询与契约门禁（`1.20`~`1.24`）
 
-- [ ] [Task 1.20] 索引审计与零使用索引清单
+- [x] [Task 1.20] 索引审计与零使用索引清单
   - **执行模式**：串行
   - **前置依赖**：Task 1.18
   - **目录权限**：允许写入 `scripts/postgres/index-audit.sql`（新增）、`docs/POSTGRES_OPERATIONS.md`（追加审计节）、`internal/store/index_audit_test.go`（新增）；严格只读 `ent/postgres-migrations/**`。

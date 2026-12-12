@@ -619,3 +619,15 @@ SELECT pg_stat_statements_reset();
 - [ ] 回填问题：按记录的范围和幂等键撤销派生字段或重建 summary。
 - [ ] schema dirty 或数据破坏：停止写入，按备份/PITR/审阅过的手工计划恢复。
 - [ ] 不使用 `db migrate down` 作为生产快速回滚。
+
+
+## 索引审计（Task 1.20）
+
+用 `psql -f scripts/postgres/index-audit.sql` 采集。报告必须同时给出**统计窗口、采样日期、实例规模**（连接数、库大小、表数），否则"零使用"不构成删除依据：
+
+- `safe_drop`：`pg_stat_user_indexes.idx_scan = 0` 且既非唯一也非主键；
+- `needs_review`：零使用但唯一/主键，或可能服务低频报表，需人工确认。
+
+`logs` 索引基线：Postgres 9 条、SQLite 6 条（SQLite 侧由 `internal/store/index_audit_test.go` 的 `TestIndexCountBaseline` 守护）。增删索引时必须同步更新该基线，并在本文件记录当次统计窗口。
+
+注意：统计窗口取自 `pg_stat_database.stats_reset`；实例刚重启或刚建索引时 `idx_scan=0` 不代表未使用。
