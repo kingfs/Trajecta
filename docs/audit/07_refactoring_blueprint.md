@@ -1,23 +1,37 @@
 # 07 务实重构蓝图与目标规范
 
 > **输入**：`01_inventory_and_stack.md` ~ `05_debt_and_bottlenecks.md`、`06_product_and_design_critique.md` 的校准结论，以及 `08_ui_ux_and_components_audit.md` 的前端诊断；UI 任务见 §5。
+> **事实核验**：见 `12_fact_check_06_08.md`（v3 修正见其 §9）；本文的现状引用已按 v2 基线对齐，目标态以“建议/新增/改为”标注。
 > **业务前提**：个人/小团队工作台；公司内网 2~5 人共用，全部 admin；约 5,000 请求/天、每请求约 100 步 trajectory、已运行近一年；代理转发稳定，痛点是统计页卡、前端布局粗糙/信息冗余；老 V2 cassette 可读、Postgres 原地升级、对外 HTTP API/MCP/CLI 有外部消费者、`credential_mask_audits` 明文必须保留。
 > **一句话策略**：**数据面冻结、Monitor 换芯、前端换皮、契约不动、数据库只做加法。**
 >
 > **反过度设计声明**：本文不引入微服务、消息队列、事件溯源、CQRS 框架、新 ORM、图数据库、Kubernetes、多租户、完整 RBAC。所有方案优先"模块化单体 + 清晰边界 + 行业标准范式"。任何新增抽象必须满足"至少 3 个真实调用方"。
+>
+> **v3 修订（2026-12-12，架构红队复审）**：v2 的读模型核心表 `trace_timeline` 存在**粒度错误**（把会话步骤乘到 trace 行上），且解析事务、回填成本、性能门禁、依赖方向条款各有硬伤。本版做了 9 处修正，并在每个被改的位置标注 **v3 修正**：
+> 1. `trace_timeline`（一行一 trace）→ **`session_timeline`（一行一会话）+ `trace_preview` 两列窄表**；
+> 2. “5 张表一个事务” → **两段式**（observation+派生索引一个事务；findings 独立、失败可见；时间线只在表存在时才并入第一段）；
+> 3. 回填从“重读 180 万个 cassette” → **首访问懒构建 + 按会话补空（上限约 1.8 万次）**；
+> 4. **先基线，后预算**：`bench:monitor` 进 Phase 0，性能门禁改用“相对基线退化 >20%”；
+> 5. “14 个裸 JSON 解码点”由 P0 一次收敛（原方案只修 1 个）；
+> 6. 预览**落库前必须遮蔽**，并禁止把它当作“派生数据可随意删除”；
+> 7. 新增派生表**登记义务**（`db cleanup` 硬编码清单会漏）；
+> 8. `CREATE INDEX CONCURRENTLY` 改走既有 `db migrate optimize-indexes` 通道（带版本迁移里会失败并留 dirty）；
+> 9. 修掉三处自相矛盾：依赖方向、三条互斥的弃用窗口、`httpx` 统一客户端对数据面的误伤。
+>
+> **文档性质**：本文是**一次性决策记录（ADR）**，不是持续维护的事实文档。仓库的长期事实源仍是 `docs/*.md` 与 `AGENTS.md`；`06`/`07`/`08`/`12` 记录的是 2026-12-12 这一天的判断，**改代码后不要求同步**（见 `00_INDEX.md` §6）。
 
 ---
 
 ## 0. 先看结论：六个决定
 
 1. **不重写数据面。** `internal/proxy`、`pkg/recordfile`、`pkg/replay`、`pkg/secretmask`、`internal/router` 的核心逻辑保留；只做契约测试、错误码、少量配置化。
-2. **重写 Monitor 的"读模型"，而不是重写 Monitor 的全部代码。** 新增 `app/query` + `trace_timeline` + 一个 cassette reader；旧 handler 通过 facade 逐步切换，路由/URL/JSON 契约保持不变。
+2. **重写 Monitor 的"读模型"，而不是重写 Monitor 的全部代码。** 顺序是：先给读路径加大小上限、让同一次请求只读一遍 → 统计页**先把数字返回**（数字本来就在 `logs` 索引里，见 §2.5）→ 只有在基线证明仍不够时，才按**会话**物化（`session_timeline`，口述量级约 1.8 万行），**不按 trace 物化**。`app/query` 的 DTO 与旧 handler 通过 facade 逐步切换，路由/URL/JSON 契约保持不变。
 3. **前端按页面"绞杀"，不整体重写。** 保留 React Router / TanStack Query / Radix / Tailwind；新增 `features/*`，一个页面一个页面替换，旧页面在 flag 后保留一个版本。
 4. **数据库只做 expand/contract。** 先加表/加列/双写/回填，再切读，最后才删；`logs` 57 列（DDL 55 + 运行时 2）**不拆**，只冻结。
-5. **把"性能"变成可验收的预算，不是口号。** 在 180 万 trace / 100 步会话下，列表 P95 <300ms、详情摘要 <500ms、统计 <800ms、总览 <1.5s；达不到就不算完成。
+5. **把"性能"变成可验收的预算，但先有基线，再有预算。** 列表 <300ms、详情摘要 <500ms、统计 <800ms、总览 <1.5s 这些绝对数字，现阶段一律标注为**待基线确认的目标**：Phase 0 先落 `bench:monitor`（种子数据 + 真实快照），此后门禁按"相对基线退化 >20%"判定。没有基线的绝对阈值不得进 DoD（原方案把门禁写进了 DoD，却没在任何 Phase 排期做这个门禁）。
 6. **前端先冻结设计底座，再换页面。** tokens/原语未冻结就改页面，只会再造一代方言；UI 任务与验收见 §5。
 
-> 口径：180 万 ≈ 5,000 请求/天 × 365 天；1.8 亿 step ≈ 180 万 trace × 100 step。所有容量估算按这个量级，不用"未来可能 10 倍"做设计依据；真有 10 倍，再按 Phase 3 的 `overview_daily`/分区扩展。
+> 口径（v3 修正）：180 万 ≈ 5,000 请求/天 × 365 天。**一个 trace 就是一个 step**（`internal/sessionsteps/types.go:146` 的定义是 "one client-visible model exchange"），所以 "100 step" 是**会话**的属性：约 100 step/会话 ⇒ 约 **1.8 万个会话**。v2 的 "1.8 亿 step = 180 万 trace × 100 step" 把会话步骤乘到了 trace 行数上，该数字已作废；所有容量估算以 "180 万 trace / 1.8 万会话" 为口径。
 
 ---
 
@@ -33,6 +47,7 @@
 | **一个模块一个 PR** | 可回滚、可对比、可测试 | 一次性搬 41 个包 |
 | **3 次调用才抽象** | KISS/YAGNI | 先建"通用框架"再找场景 |
 | **删除优先于兼容** | 死代码/死表/死依赖先清 | 为不存在的用户保留三套入口 |
+| **先量后建** | 新表/新缓存/新包必须有一只实测基线与一条 `EXPLAIN` 或一个真实 p95 作为依据 | 先建"性能表"再找场景（v2 对 `trace_timeline` 就犯过这一条） |
 
 ### 1.2 模块级策略矩阵
 
@@ -52,7 +67,7 @@
 | 本地 Responses `internal/responses` | 8 子包，功能多 | **修补 + 边界** | 是 must-keep；但不应继续膨胀 | 入口/状态表契约不变 | P1/P2 |
 | Monitor API `internal/monitor` | 3,322 行 + 17k 包；79 路由 | **绞杀** | handler 里混 SQL/文件/SPA；读模型现场拼 | `/api/*` JSON 只增不减 | P1/P2 |
 | Monitor 视图模型 `monitor/parser.go` | 1,681 行，自建 ChatMessage/AIBlocks（解析复用 `pkg/llm`） | **删除** | 与 `observe`/`xir` 语义模型重叠，且是独立视图层 | 新 DTO 由 `app/query` 产出 | P1 |
-| 会话步骤 `internal/sessionsteps` | 4s/4 并发按需解析 | **合并重写** | 与 `trajectory` 重复；是最大性能债 | URL/JSON 兼容；旧实现保留一版 | P1/P2 |
+| 会话步骤 `internal/sessionsteps` | 4s/4 并发按需解析 | **先拆响应，再按会话物化** | 慢在"数字与内容同步返回"，不在 SQL；按会话物化行数少两个数量级 | URL/JSON 兼容；旧实现保留一版 | P1/P2 |
 | 轨迹 `internal/trajectory` | ATIF-v1.8，稳定 | **保留 + 共享 timeline** | 导出格式是外部契约 | 不改 ATIF schema | P2 |
 | 存储 `internal/store` | 20k 包；store.go 3,976 行 | **原地拆分** | 不搬包，按聚合拆文件；风险低 | 不改表/事务语义 | P1 |
 | ent | 140k 生成行；生产引用 13 个实体 | **冻结/收缩** | 新代码 raw SQL；不再新增实体 | 已用实体保持 | P1 |
@@ -82,7 +97,7 @@
 
 以 trace 详情为例：
 
-1. **新建** `internal/app/query/trace_detail.go`，产出 `TraceDetailDTO`；数据来自 `logs` + `trace_timeline` + 一个 `infra/cassette` reader。
+1. **新建** `internal/app/query/trace_detail.go`，产出 `TraceDetailDTO`；数据来自 `logs` + `session_timeline`/`trace_preview` + 一个 `infra/cassette` reader。
 2. **新建** `internal/transport/httpmonitor/trace_detail.go`，注册到同一个 `/api/traces/{id}`；旧 handler 保留在 `?legacy=1` 或 feature flag 后。
 3. **对比**：同一批 100 个 trace，新旧 JSON 字段逐一比对；前端先切一个页面。
 4. **切换**：默认走新实现；旧实现保留一个 release。
@@ -233,7 +248,7 @@ web/monitor-ui/src/
 
 | 能力 | 唯一标准 | 禁止 | 落地方式 |
 |---|---|---|---|
-| **网络请求（Go）** | `platform/httpx.Client`：统一 timeout、代理、重试、UA、`DoJSON` | 各处 `&http.Client{Timeout:10*time.Second}`（现在 6 份，05 D-04） | 所有 probe/upstream/tlscert 改用；timeout 从配置注入 |
+| **网络请求（Go）** | `platform/httpx.Client`：统一 timeout、代理、重试、UA、`DoJSON` | 各处 `&http.Client{Timeout:10*time.Second}`（现在 6 份，05 D-04） | probe/探测/证书等**非流式**调用改用；**数据面转发热路径豁免**：SSE 不得设整体 timeout、不得自动重试，且必须读取 `internal/netproxy` 的 request-context 代理覆盖（否则渠道级出站策略被静默绕过） |
 | **网络请求（Web）** | `shared/api/client.ts`：唯一 `fetch`，统一 base URL、credentials、错误解析 | 页面直接 `fetch`/axios | `useJSON`/`useMutation` 只依赖它 |
 | **错误码与异常** | `platform/apierr`：`Code` 常量 + `HTTPStatus` + `Message` + `Write()`；同一注册表，协议 renderer 分开（OpenAI/Anthropic/Gemini/Monitor JSON） | 各处 `http.Error`/裸字符串；Monitor 错误格式与 Proxy 不一致 | 所有 handler 返回 `*apierr.Error`；前端 `ApiError` 映射 |
 | **校验** | `platform/httpx.DecodeJSON`（含 `MaxBytesReader`）+ `platform/validate` 领域校验；前端 zod 只在 API 边界 | 每个 handler 自己 `json.Decoder`；zod 重复业务规则 | 统一 decode；`server_model_detect.go` 等补上限 |
@@ -241,8 +256,8 @@ web/monitor-ui/src/
 | **鉴权** | `transport` 中间件链：`RequireSession` → `RequireAdmin`/`RequireScope` → `Principal` 入 context | handler 内手写 `role == admin` | 一个 `authz` 包；`/mcp`/proxy 复用 `ScopedVerifier` |
 | **配置** | YAML/env 管进程配置；`app_settings` 管运行时；`config.Service` 提供 typed getter | 第三套配置；`os.Getenv` 散落 | 新键必须登记 + 校验 + 文档 |
 | **数据库访问** | `infra/store` 的仓储方法；raw SQL；`store.Tx` 统一事务 | 新代码用 ent；handler 里写 SQL | 按聚合拆文件；ent 冻结在 13 实体 |
-| **协议模型** | `pkg/xir` 是唯一 Exchange IR；`pkg/observe` 是投影；`pkg/llm` 只留 usage/适配 | 第四套 parser/视图模型 | 删除 `monitor/parser.go` |
-| **cassette 读取** | `infra/cassette.Reader`：`ReadMeta`/`ReadBounded`/`Stream`；LRU 按 `(path,mtime,size)` | 各处 `os.ReadFile` | 详情/timeline/audit/trajectory 全走它 |
+| **协议模型** | `pkg/xir` 是唯一 Exchange IR；`pkg/observe` 是投影；`pkg/llm` 只留 usage/适配 | 第 3 套解析器之外，再建一套独立视图模型（`monitor/parser.go`） | 删除 `monitor/parser.go`；不再新增解析器或视图层 |
+| **cassette 读取** | `infra/cassette.Reader`：`ReadMeta`/`ReadBounded`/`Stream`；**只缓存已 finalize 的文件**，键含 `inode+size+mtime`，缓存必须有显式字节配额（建议 64 MiB） | 各处 `os.ReadFile`；无上限 LRU 会把 P-01 的内存问题换个地方复现 | 详情/timeline/audit/trajectory 全走它；同一次 HTTP 请求内只读一次（request-scoped singleflight） |
 | **读模型** | `app/query` 每个页面一个 DTO；SQL 在 `infra/store` | handler 里拼页面对象 | 先 trace 详情/列表，再会话/模型 |
 | **日志/事件** | `platform/obs` 结构化日志；`system_events` 统一事件词汇 | 各处 `slog` 字段不一致；静默 warn | 统一 `source/category/severity` 常量 |
 
@@ -251,10 +266,10 @@ web/monitor-ui/src/
 | 契约 | 规则 | 违约后果 | 保障 |
 |---|---|---|---|
 | `/v1/*` 数据面 | 请求/响应字节、SSE 顺序、cassette 内容不变 | replay 失败、客户端解析失败 | golden cassette + replay 测试 |
-| `/api/*` 控制面 | **只增不减**；字段删除需两个 release；错误信封稳定 | 外部脚本/agent 断 | OpenAPI/JSON golden + 契约测试 |
+| `/api/*` 控制面 | **只增不减**；字段删除走 §4 的"对外契约"统一窗口（两个 release 且 ≥30 天计数）；错误信封稳定 | 外部脚本/agent 断 | OpenAPI/JSON golden + 契约测试 |
 | `/mcp` | 工具名、参数 schema、返回结构不变 | agent 工具调用失败 | MCP schema 快照 |
 | CLI | 命令/flag/退出码/JSON envelope 不变；新增命令可加 | 运维脚本断 | `--help` 快照 + 退出码测试 |
-| 弃用 | `Deprecation: true` + `Sunset: <date>` + 文档 + 30 天使用计数 | 静默删除导致事故 | 统一 deprecation 中间件 |
+| 弃用 | `Deprecation: true` + `Sunset: <date>` + 文档 + 使用计数；窗口按 §4 的两类定义执行 | 静默删除导致事故 | 统一 deprecation 中间件 |
 
 **契约测试清单（P0 就要建）**：
 1. 10 条高频 API 的 JSON golden（`/api/traces`、`/api/traces/{id}`、`/api/sessions`、`/api/models`、`/api/model-square`、`/api/channels`、`/api/findings`、`/api/overview`、`/api/settings/routing`、`/api/events`）。
@@ -269,89 +284,112 @@ web/monitor-ui/src/
 
 - **只做加法**：新表/新列/新索引先上；旧列保留。
 - **双写 + 回填 + 切读 + 停写 + 删除**，五步分离。
-- 所有迁移必须能在**现有 180 万行**上执行，不锁表长时间；大表索引用 `CREATE INDEX CONCURRENTLY`（Postgres）。
+- 所有迁移必须能在**现有 180 万行**上执行，不锁表长时间。大表索引**不要写进带版本号的迁移**：golang-migrate 给每条迁移套事务，`CREATE INDEX CONCURRENTLY` 在事务里会直接失败，且 dirty 标记要人工修（`internal/appdbmigrate/migrate.go` 明说本二进制不提供 Force，见其 ErrDirty 分支）。正确通道是既有的非事务入口 `trajecta db migrate optimize-indexes`（`PostgresIndexOptimizationAuthority`）。
+- **新增派生表必须先登记**（见 §2.4.2.3），否则 `db cleanup` 会留下孤儿行。
 - SQLite 只保证开发/测试；生产以 Postgres 为准。
 - 任何 destructive 操作先 `pg_dump` 或至少 rename 为 `_deprecated_*`，一个 release 后再 drop。
 
-#### 2.4.2 新增：`trace_timeline`（核心性能表）
+#### 2.4.2 新增：`session_timeline`（读模型缓存，不是核心性能表）
 
-**为什么是一行一 trace，而不是一行一 step**：180 万 trace × 100 step = 1.8 亿行；对小团队是运维负担。把 step 元数据压进一行 JSONB，平均 <20KB（全量约 20~40GB，随 retention 清理）；内容预览只留首尾，详情仍从 cassette 取。
+> **v3 修正**：v2 设计成"一行一 trace，`steps_json` 存 100 个 step"。代码事实是 `Step is one client-visible model exchange`（`internal/sessionsteps/types.go:146-147`）——**一个 trace 就等于一个 step**。按 trace 存整段会话步骤只有两种结局：
+> - 每行只装 1 个 step：`steps_json` 是纯开销，表退化成 `logs` 的 1:1 卫星表；
+> - 每行装 100 个 step：同一会话的 100 行互相重复，写入放大 100×，v2 的"1.8 亿 step"容量推算也随之失真。
+>
+> **结论：物化粒度改成会话。** 会话才是 step/turn 的聚合单位，也是查询落点（`GET /api/sessions/{id}/steps`）；口述量级下会话数约 1.8 万，比按 trace 少两个数量级。
+
+**表结构**（Postgres；SQLite 用 TEXT/INTEGER 等价类型，启动 schema 同步建表）：
 
 ```sql
--- Postgres（SQLite 用 TEXT/INTEGER 等价类型；启动 schema 同步建表）
-CREATE TABLE IF NOT EXISTS trace_timeline (
-    trace_id              TEXT PRIMARY KEY,
-    session_id            TEXT NOT NULL DEFAULT '',
-    recorded_at           TIMESTAMPTZ NOT NULL,
-    builder_version       INTEGER NOT NULL,
-    step_count            INTEGER NOT NULL DEFAULT 0,
-    turn_count            INTEGER NOT NULL DEFAULT 0,
-    total_duration_ms     BIGINT NOT NULL DEFAULT 0,
-    ttft_ms               BIGINT NOT NULL DEFAULT 0,
-    prompt_tokens         BIGINT NOT NULL DEFAULT 0,
-    completion_tokens     BIGINT NOT NULL DEFAULT 0,
-    cached_tokens         BIGINT NOT NULL DEFAULT 0,
-    first_user_preview    TEXT NOT NULL DEFAULT '',
-    last_assistant_preview TEXT NOT NULL DEFAULT '',
-    steps_json            JSONB NOT NULL DEFAULT '[]'::jsonb,
-    truncated             BOOLEAN NOT NULL DEFAULT false,
-    updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
+CREATE TABLE IF NOT EXISTS session_timeline (
+    session_id          TEXT PRIMARY KEY,
+    builder_version     INTEGER NOT NULL,
+    first_recorded_at   TIMESTAMPTZ NOT NULL,
+    last_recorded_at    TIMESTAMPTZ NOT NULL,
+    step_count          INTEGER NOT NULL DEFAULT 0,
+    turn_count          INTEGER NOT NULL DEFAULT 0,
+    total_duration_ms   BIGINT NOT NULL DEFAULT 0,
+    ttft_ms             BIGINT NOT NULL DEFAULT 0,
+    prompt_tokens       BIGINT NOT NULL DEFAULT 0,
+    completion_tokens   BIGINT NOT NULL DEFAULT 0,
+    cached_tokens       BIGINT NOT NULL DEFAULT 0,
+    steps_json          JSONB NOT NULL DEFAULT '[]'::jsonb,
+    truncated           BOOLEAN NOT NULL DEFAULT false,
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
-CREATE INDEX IF NOT EXISTS trace_timeline_session_recorded
-    ON trace_timeline (session_id, recorded_at DESC)
-    WHERE session_id <> '';
-CREATE INDEX IF NOT EXISTS trace_timeline_builder
-    ON trace_timeline (builder_version);
 ```
 
-**`steps_json` 形状**（只存元数据，不存正文）：
+- 无会话的 trace 不进这张表（`session_id = ''` 的行只影响列表预览，见 §2.4.2.1），因此不需要 `session_id <> ''` 的部分索引。
+- `steps_json` 只存**元数据**：角色、时刻、时长、模型、token、状态、工具名、截断后的预览。单行上限 **128 KiB**，超限丢预览、保留计数，置 `truncated=true`，该会话改走按需解析（等于今天的行为，不是新故障）。
+- 读取：会话列表/统计用聚合列；时间线用 `steps_json`；**任何列表路径禁止 `SELECT *`**（JSONB 超 2KB 走 TOAST，`SELECT *` 等于把大字段拖进列表）。
 
-```json
-{
-  "v": 1,
-  "steps": [
-    {"i":0,"k":"user","t":"2026-12-12T10:00:00Z","d":0,"p":"首条用户消息预览…"},
-    {"i":1,"k":"llm","t":"2026-12-12T10:00:01Z","d":842,"m":"gpt-4o","it":120,"ot":45,"s":"ok"},
-    {"i":2,"k":"tool","t":"2026-12-12T10:00:02Z","d":120,"tool":"read_file","s":"ok"}
-  ],
-  "truncated": false
-}
+**写入护栏（v3 新增）**：`builder_version` 不只是缓存键，必须参与冲突更新，旧版本不得覆盖新版本：
+
+```sql
+INSERT INTO session_timeline (...) VALUES (...)
+ON CONFLICT (session_id) DO UPDATE SET ...
+WHERE session_timeline.builder_version <= EXCLUDED.builder_version;
 ```
 
-- 上限：`steps_json` 超过 **128 KiB** 时，丢弃 `p` 预览、保留计数/时长/工具名，置 `truncated=true`；该 trace 的时间线详情改为按需从 cassette 构建。
-- 写入时机：解析 worker 成功解析后，与 observation/findings/resources/project **同一事务**写入。
-- `BuilderVersion`：任何派生字段变化必须 bump；缓存/回填/比对都靠它。
-- 读取：列表用 `first_user_preview`/`last_assistant_preview`；统计用聚合列；时间线用 `steps_json`。
-- 隐私：**提案**用 `trace.preview_bytes`（默认 200 字符）限制 preview，可关闭为只存角色/长度；该键当前代码/配置零命中，属 `[目标态提案]`，不改变 cassette 证据。
+**为什么必须有这条护栏**：这张表有三个写者——fresh 解析、backfill、`internal/reanalysis`（它今天就在独立写 `SaveObservation`/`SaveFindings`，`reanalysis/service.go:587/618`）。没有版本比较，一次旧 builder 的回填就能整行覆盖新数据，表现为"统计数字随机变化"。
+
+##### 2.4.2.1 列表预览：一张两列窄表，不塞进时间线
+
+列表要的是"每条 trace 前 80 字"，与 step 元数据无关；塞进 `steps_json` 只会让列表查询拖 JSONB。
+
+```sql
+CREATE TABLE IF NOT EXISTS trace_preview (
+    trace_id   TEXT PRIMARY KEY,
+    preview    TEXT NOT NULL,
+    built_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+- 写入时机：录制 finalize 之后（复用 `internal/monitor/trace_preview.go` 的解析逻辑），不是查询时。
+- **隐私硬约束（v3 新增）**：预览取自 cassette 原文，落库前必须过遮蔽（`pkg/secretmask` 的扫描/保形路径），或只存角色与长度。**禁止把未遮蔽原文写进应用库**——那会绕过 cassette 的访问边界（文件权限、TLS、备份策略），产生第二个明文副本，并随 `pg_dump` 进备份。
+- 开关：`trace.preview_bytes = 0` 时只存角色/长度。
+- 兜底：未命中时走现有 `trace_preview.go`（4 MiB 上限、8 worker、2s 预算、进程级 8 槽），不要现场重解析整份会话。
+
+##### 2.4.2.2 保留一致性：这两张表不是"随时可丢"的派生数据
+
+cassette 被 retention 删除后，`session_timeline` 与 `trace_preview` **无法重建**。因此：
+
+- retention 必须把两张表与 cassette 一并清理，不能只删文件；
+- §2.4.3 里"`DROP TABLE` 可逆（派生数据）"对它们**不成立**，删表等于删唯一副本。
+
+##### 2.4.2.3 派生表登记义务（v3 新增）
+
+`internal/store/cleanup.go:29-32` 是一份**硬编码**清单（`trace_observations`/`trace_findings`/`trace_resources`/`trace_projects`）。新增任何按 trace/session 派生的表，必须同时改这份清单，并把"`db cleanup` 后新表行数归零"写进验收；否则删除 trace 之后残留行会让**已删除、且 cassette 已删的记录在列表里复活**。
 
 #### 2.4.3 表级对比与迁移
 
 | 表 | 现状 | 目标 | 迁移方式 | 回滚 |
 |---|---|---|---|---|
-| `logs` | 57 列（DDL 55 + 运行时 2）；索引偏多；身份/路由/分组/派生存一起 | **冻结**：不再加列；保留现有列 | 不改结构；新增查询走 `trace_timeline`/卫星表 | 无需 |
-| `trace_timeline` | 不存在 | 一行一 trace 的 step/preview 聚合 | 新建表；解析 worker 双写；历史回填 | `DROP TABLE` 可逆（派生数据） |
+| `logs` | 57 列（DDL 55 + 运行时 2）；索引偏多；身份/路由/分组/派生存一起 | **冻结**：不再加列；保留现有列 | 不改结构；新增查询走 `session_timeline`/卫星表 | 无需 |
+| `session_timeline` | 不存在 | 一行一会话的 step/turn 聚合（§2.4.2） | 新建表；首访问懒构建 + 解析 worker 双写；带 `builder_version` 护栏 | 未删 cassette 前可 `DROP`；retention 之后不可逆（§2.4.2.2） |
+| `trace_preview` | 不存在 | 一行一 trace 的 80 字预览（§2.4.2.1） | 新建表；finalize 后写入；落库前遮蔽 | 同上 |
 | `execution_events.status` | 混用 `model_call_started`/`auto_triggered`/`started` | 封闭词汇 `started/in_progress/completed/failed/skipped`；动作名放 `event_type`/`phase` | 代码先双写新词汇；旧行保留；不需要改 `responses.status` | 旧值仍可读 |
 | `analysis_jobs.status` | 内联字符串 | 常量 + CHECK | 先确认/清洗现有值，再加 CHECK；不清洗历史值就不加约束 | 可删 CHECK |
 | `trace_projects.reason` | 无 CHECK | 6 值封闭枚举 | 加 CHECK；先清洗非法值 | 可删 CHECK |
 | `upstream_targets` / `upstream_models` | 死表，但 `schema_bootstrap.go`/`legacymigrate`/CLI 仍有兼容引用 | 删除 | 先清理兼容引用；Phase 3 再 rename `_deprecated_*`，一个 release 后 drop | rename 可回滚 |
 | `channel_configs.allow_unknown_models` | deprecated；仅 transfer 读写 | 删除 | 先停止 transfer 传输；一个 release 后 drop | 列可加回（默认 false） |
-| `credential_mask_audits` | 明文；无 TTL/访问审计 | 保留明文；列表打码；reveal 事件；保留策略 | 加 `reveal` 事件（写 `system_events`）；加清理命令；不加密/不拆表 | 无 |
+| `credential_mask_audits` | 明文；无 TTL/访问审计 | 保留明文；列表打码；reveal 事件；保留策略 | reveal 写**不可改状态**的审计记录（不要写进可被同一 admin 标 resolved 的 `system_events`）；加清理命令；不加密/不拆表 | 无 |
 | `session_summaries` | 派生；model/q 过滤回 logs | 保留；如实测慢再加 `session_models` | 先不改；Phase 3 用 `EXPLAIN` 决定 | 无需 |
-| `logs` 索引 | 全库索引偏多（05 P-09 口径：`logs` 6 条 `CREATE INDEX`，其中 5 条普通 + 1 条 `trace_id` unique；另有主键） | 只留实证需要的 | `pg_stat_user_indexes` 找零使用；`CONCURRENTLY` 删/加 | 可重建 |
+| `logs` 索引 | 索引偏多（05 P-09：SQLite `logs` 6 条 `CREATE INDEX`（5 普通 + 1 `trace_id` unique）；Postgres `logs` 9 条；全库 SQLite 79 / Postgres up 103） | 只留实证需要的 | `pg_stat_user_indexes` 找零使用；增删都走 `db migrate optimize-indexes`（非事务通道），不写进带版本迁移 | 可重建 |
 | `app_settings` | 11 键（10 功能性 + 1 快照），无版本 | 每键 `version` + 校验 | 读时兼容无版本；写时补 version | 兼容 |
 
 **明确不改**：`responses.status` 的六态枚举、`logs` 的 57 列结构、`recordfile` V3 字节布局、bbolt 映射文件格式。这些不是当前问题，改动风险高。
 
 #### 2.4.4 历史回填策略
 
-- 新增命令：`trajecta analyze backfill-timeline --since --until --batch --rate`（**并入 P2-S2 排期**，不单独列 ID）。
-- 复用 `parse_jobs` 的 `backfill` 车道；与 fresh 车道隔离，避免拖慢新 trace。
+> **v3 修正**：v2 要"重读 180 万个 cassette、跑 2~4 天机器时间"。按会话物化后，回填上限约 1.8 万次解析，而且**默认不需要全量回填**——时间线只在有人访问某个会话时才值得算。
+
+- **默认懒构建**：`GET /api/sessions/{id}/steps` 未命中 `session_timeline` 时，同步构建一次并落库（一次会话 ≤100 个 cassette，复用现有 4s/4 worker 预算），命中后直接读库。
+- **后台只补热点**：后台补空限定"最近 N 天且无行"的会话，并复用 `parse_jobs` 的 `backfill` 车道；**fresh 与 backfill 必须各自一个 goroutine**——现在 `Worker.Run` 在同一个 goroutine 里先跑 fresh 再跑 backfill（`observeworker/worker.go:154-176`），批内一个大 cassette 就能把新 trace 推后数十秒，`03 §6.1` 写的"历史积压不可能延迟新 trace"在执行层并不成立。
 - 可恢复：游标存 `app_settings`（如 `analysis.timeline_backfill`），进程重启继续。
 - 进度：写 `system_events`/`analysis_jobs`，Monitor 的 System → Analysis 可见。
-- 限速：默认 5~10 trace/s；1.8M 约 2~4 天。不要阻塞代理。
-- 回填期间 UI 行为：列表缺 timeline 时显示"解析中"占位，不现场解析；详情统计走旧 `sessionsteps` 兜底并标 `legacy`。
-- 完成标准：`fresh` 100% 有 timeline；`backfill` ≥95%；剩余长尾可手动重试。
+- 限速按**会话/s** 计，不按 trace/s；真实成本先量 `sum(cassette_size)` 与 IOPS，不要用行数估（1.8 万个会话 × 平均文件大小才是真实读放大）。
+- 回填期间 UI 行为：缺时间线时显示"解析中"占位，不现场解析；详情统计走旧 `sessionsteps` 兜底并标 `legacy`。
+- 完成标准：fresh 100%；访问过的会话 100%；后台补空 ≥95%；`truncated` 长会话允许按需解析。
 
 #### 2.4.5 删除顺序（Contract 阶段）
 
@@ -360,14 +398,15 @@ CREATE INDEX IF NOT EXISTS trace_timeline_builder
 3. `pg_dump` 备份（或确认可重建）。
 4. `DROP TABLE`/`DROP COLUMN`；down migration 只重建空结构，不恢复数据（与现有 `semantic_nodes` 的做法一致）。
 5. 更新 `manifest.go`/transfer 白名单，避免老 bundle 导入报错。
+6. 更新 §2.4.2.3 的派生表清单与 `db cleanup` 测试，确认删除后新表行数归零。
 
 ### 2.5 慢功能根治方案
 
 | 功能 | 现状 | 根因 | 方案 | 目标（P95） |
 |---|---|---|---|---|
-| 统计/轨迹页 | 4s/4 并发，按需解析 100 步 | 每次打开都重读 cassette、重解析（05 P-06） | 解析时写 `trace_timeline`；页面读聚合；内容按需 | <800ms |
-| Trace 详情 | 4 个端点（detail/raw/observation/findings）各自 `os.ReadFile` | 无共享缓存、无大小上限（05 P-01） | 一个 `TraceDetailDTO` + `cassette.Reader` LRU + 流式 raw | 摘要 <500ms |
-| 请求列表 | 200 次随机读盘预览（05 P-02） | 列表没有 preview 字段 | 读 `trace_timeline` 的 preview；禁止列表读盘 | <300ms |
+| 统计/轨迹页 | 4s/4 并发，按需解析 100 步 | **数字与内容同步返回**：数字来自索引（已就绪），内容要扫 cassette，两者被塞进一个响应（05 P-06） | ① 数字半部分**立即返回**；② 内容半部分异步/懒加载；③ 基线证明仍不够时，按会话写 `session_timeline` | 数字 <300ms；内容 <800ms |
+| Trace 详情 | 4 个端点（detail/raw/observation/findings）各自 `os.ReadFile` | 无大小上限、同请求重复读（05 P-01） | 4 个读点加 16 MiB 上限 + 同请求 singleflight；仅 raw 走流式；缓存只对已 finalize 的文件 | 摘要 <500ms |
+| 请求列表 | 200 次随机读盘预览（05 P-02） | 列表没有 preview 字段 | 读 `trace_preview` 窄表；未命中回落到现有 2s/8 worker 预算 | <300ms |
 | 总览 | 冷 30 天 14s（config 注释） | 宽表聚合 + 会话去重 | 先用 `session_summaries`；仍慢则加 `overview_daily` 日粒度 rollup | <1.5s |
 | 模型广场 | 全库模型加载到内存聚合（05 P-03） | 无分页/缓存 | SQL `GROUP BY` + 分页 + 30s 缓存 | <500ms |
 | 会话列表 | `session_summaries` 与 logs 双路径 | model/q 过滤回 logs | 保留 summary；实测慢再加 `session_models` | <500ms |
@@ -375,24 +414,28 @@ CREATE INDEX IF NOT EXISTS trace_timeline_builder
 | 路由锁 | `expectedCost()` 每候选写锁（05 P-07） | 写锁竞争 | 改成 `RLock` + 快照副本；5,000/天优先级低 | 不退化 |
 | 前端长列表 | 无虚拟滚动（05 P-08） | 全量 DOM | 请求/会话/资源树用 `@tanstack/react-virtual` | 1,000 行不卡 |
 | 前端详情 | 2,992 行、9 tab 全渲染 | 页面级状态导致整页重渲染 | 路由级 code split；每 tab 独立 query；`memo` | INP <200ms |
+| JSON 解码 | 14 个文件裸 `json.NewDecoder(r.Body)`（v3 实测，05 R-04 只记了 1 个） | 鉴权后仍可用超大 body 打穿内存 | 一个 `DecodeJSON(MaxBytesReader)` 铺全部解码点 + CI grep | 100MB body → 413，RSS 增量 <50MB |
 
-**总览的"先修查询，再加表"原则**：不要一上来恢复 `overview_metric_buckets`（已删）。先用 `EXPLAIN (ANALYZE, BUFFERS)` 看 30 天查询；如果是 `logs` 宽表扫描，加复合索引/改 `session_summaries`；只有当查询已经合理但仍 >2s，才加 `overview_daily`。这是反过度设计。
+**"先修查询，再加表"适用于本文件里的每一张表**，不只是总览：不要一上来恢复 `overview_metric_buckets`（已删）。先用 `EXPLAIN (ANALYZE, BUFFERS)` 看 30 天查询；如果是 `logs` 宽表扫描，加复合索引/改 `session_summaries`；只有当查询已经合理但仍 >2s，才加 `overview_daily`。v2 对 `trace_timeline` 违反了自己这条原则（阶段 0 第 2 天就建表，没有任何基线），v3 把它拉回流程：**先做 §3.1 的 P0-16 基线，再决定要不要建 §2.4.2 的表**。
 
 ### 2.6 性能预算（验收线，不是营销承诺）
 
-| 场景 | 数据量假设 | P95 目标 | 失败判定 |
+> **前置条件（v3 修正）**：下表的绝对数字在拿到基线前一律视为**待确认目标**，不是 DoD。Phase 0 必须先产出：`task bench:monitor`（种子数据 = 180 万 trace / 1.8 万会话语义等价的最小集合无法本地造，按 1/100 缩放并记录缩放比）、cassette 尺寸分布（p50/p95/max）、每会话 step 数分布（p50/p99）、以及一次真实部署的四端点 p95。**没有这四个数，本表的阈值不具备判定力**，v2 把它们直接写进退出标准是自欺。
+
+| 场景 | 数据量假设 | P95 目标（待基线确认） | 失败判定 |
 |---|---|---:|---|
-| `GET /api/traces?window=7d` | 180 万 trace，50 渠道，500 模型 | <300ms | 连续 3 次 >600ms |
-| `GET /api/traces/{id}`（摘要） | 100 步 trace，cassette <2MiB | <500ms | >1s |
-| `GET /api/traces/{id}/timeline` | 100 步，timeline 命中 | <800ms | >1.5s |
-| `GET /api/sessions` | 10 万会话 | <500ms | >1s |
-| `GET /api/overview?window=30d` | 180 万 trace | <1.5s | >3s |
+| `GET /api/traces?window=7d` | 7 天窗口（约 3.5 万行），180 万行总量 | <300ms | 连续 3 次 >600ms，或相对基线退化 >20% |
+| `GET /api/traces/{id}`（摘要） | cassette <2MiB | <500ms | >1s |
+| `GET /api/sessions/{id}/steps`（数字） | 100 step 会话 | <300ms | 相对基线退化 >20% |
+| `GET /api/sessions/{id}/steps`（内容） | 100 step 会话，会话时间线命中 | <800ms | >1.5s |
+| `GET /api/sessions` | 1.8 万会话 | <500ms | >1s |
+| `GET /api/overview?window=30d` | 约 15 万行 | <1.5s | >3s |
 | `GET /api/model-square` | 500 模型 | <500ms | >1s |
 | 进程内存 | 20 并发 + 后台解析 | <512MB RSS | >1GB |
 | 前端首屏 JS | gzip | <300KB | >400KB |
 | 前端 LCP | 内网 | <2.5s | >4s |
 
-**门禁**：新增 `task bench:monitor`（Go HTTP 基准 + 种子数据）与 Playwright smoke；每次 PR 对比基线，退化 >20% 阻止合并。5,000/天不需要压测到 10 万 QPS，但需要保证"打开统计页不卡"。
+**门禁（v3 修正）**：`task bench:monitor`（Go HTTP 基准 + 种子数据）**是 Phase 0 的交付物**（P0-16），不是"以后加"；Playwright smoke 同批。每次 PR 与该基线比较，**相对退化 >20% 阻止合并**；绝对阈值只在基线确认后启用。5,000/天不需要压测到 10 万 QPS，但需要保证"打开统计页不卡在同步解析上"。
 
 ### 2.7 测试与质量门禁
 
@@ -417,12 +460,12 @@ CREATE INDEX IF NOT EXISTS trace_timeline_builder
 
 | Phase | 主题 | 周期 | 串行底座（必须先行） | 正交并行模块 | 退出标准 |
 |---|---|---|---:|---|---|
-| **0** | 减法止血 | 2~2.5 人周 | 契约基线、DB 迁移骨架、`trace_timeline` 建表 + fresh 双写、错误码清单 | 死代码/死依赖、仓库卫生、i18n、XIR 页下线、使用计数 | X-01~X-06 修完；fresh timeline 100%；死代码清零；契约测试绿 |
-| **1** | 统一底座与契约 | 4~5 人周 | `platform/*`、`app/query` trace DTO、`cassette.Reader`、`trace_timeline` 读模型 + 回填、**设计 tokens/原语冻结**、索引审计 | 前端 `Panel/format/URL/Modal/AsyncState` 落地、渠道/模型 IA、质量合并、系统 IA | 一个 API client/错误信封/trace DTO；统计读 timeline <1s；backfill ≥95%；tokens/原语冻结 |
+| **0** | 止血 + 量基线 | **3~4 人周**（v3 修正：v2 的 2~2.5 人周不含调试、评审与测试） | 契约基线、读路径上限、统计页"数字先返回"、解码类收敛、两段式解析事务、`bench:monitor` 基线 | 死代码/死依赖、仓库卫生、i18n、XIR 页下线、使用计数 | X-01~X-06 修完；统计页数字 <300ms；解码点 grep 归零；基线入库；死代码清零 |
+| **1** | 统一底座与契约（**需决策门**） | 4~5 人周 | `platform/*`、`app/query` trace DTO、`cassette.Reader`、**`session_timeline`（仅当 P0-16 基线证明必要）**、设计 tokens/原语冻结、索引审计 | 前端 `Panel/format/URL/Modal/AsyncState` 落地、渠道/模型 IA、质量合并、系统 IA | 一个 API client/错误信封/trace DTO；统计内容 <800ms；tokens/原语冻结 |
 | **2** | 逐模块替换 | 6~8 人周 | 导航壳 + queryKeys、trace/session 读模型、页面路由切换 | Trace 详情、Session 详情、Quality、Channels/Models/Routing、Overview+Live、System | 前 5 条路由新实现上线；旧组件删除；bundle -20% |
 | **3** | 性能与细节 | 持续 | 性能基准/加载测试 | keyset、overview_daily、session_models、虚拟滚动、缓存、i18n、a11y、视觉打磨 | 2.6 预算达标；retention 运行；无 P1 性能回退 |
 
-### 3.1 Phase 0：减法止血（2~2.5 人周）
+### 3.1 Phase 0：止血 + 量基线（3~4 人周）
 
 **目标**：先让系统"不再流血"，不引入新架构。
 
@@ -432,8 +475,8 @@ CREATE INDEX IF NOT EXISTS trace_timeline_builder
 | P0-2 | 删死组件/死 Hook/死依赖：`ui/avatar`、`ui/form`、`ui/scroll-area`、`patterns/copy-button`、`useDebouncedValue`、`react-hook-form` | 并行 | 01 §6.2、05 D-07 | 0.5d | 并行 |
 | P0-3 | 删死配置：`telemetry.*`；清理 `upstream_targets`/`upstream_models` 的兼容引用（`schema_bootstrap.go`/`legacymigrate`），**不直接 rename** | 串行（DB） | 02 §12、05 D-07 | 1d | 串行 |
 | P0-4 | 下线 XIR 结构页；内容移到 `docs/`；`/api/xir/structure` 标 deprecated | 并行 | 02 §5、05 D-03 | 0.5d | 并行 |
-| P0-5 | 修 X-01：`processJob` 一个事务写 observation/findings/resources/project；findings 失败写事件（`trace_timeline` 由 P0-14 加入同一事务） | 串行（存储） | 05 R-01/R-02 | 2d | 串行 |
-| P0-6 | 修 X-02：`server_model_detect` 加 `MaxBytesReader`；统一 decode | 并行 | 05 R-04 | 0.5d | 并行 |
+| P0-5 | 修 X-01（**两段式，v3 修正**）：① observation + resources/project 一个事务；② findings 独立写，失败写 `system_events` 并把该 trace 标 `degraded`（可重分析修复），不让一个检测器 bug 回滚已可用的观察结果。同时给 running job 加租约，避免长事务被 5 分钟回收后由第二个 worker 重复解析 | 串行（存储） | 05 R-01/R-02 | **3~4d** | 串行 |
+| P0-6 | 修 X-02（**按类修，v3 修正**）：`server_model_detect` 只是 14 个裸解码点之一；抽一个 `DecodeJSON(MaxBytesReader)` 铺全部解码点，并加 CI grep 防回潮 | 并行 | 05 R-04、§2.5 | 1d | 并行 |
 | P0-7 | 修 X-05：模型别名语义二选一（只支持一跳并拒绝链，或支持链 + 全环检测） | 并行 | 03 §8-4 | 0.5d | 并行 |
 | P0-8 | 修 X-06：`cassette.Reader` 雏形 + 详情/审计/轨迹读上限（先不缓存） | 串行（基础） | 05 P-01 | 1.5d | 串行 |
 | P0-9 | 补 X-04：`trace.retention_days` / `response_body_limit_bytes` / `min_free_bytes` 配置 + 写前检查 + 告警 | 串行（配置） | 05 R-06 | 1d | 串行 |
@@ -441,12 +484,31 @@ CREATE INDEX IF NOT EXISTS trace_timeline_builder
 | P0-11 | 加使用计数：Ollama `show`、tokenize、`/api/resources`、trace trajectory、export/import | 并行 | 06 §2.2/§2.5、07 §2.10 | 0.5d | 并行 |
 | P0-12 | EventsPage 6 条硬编码中文补 i18n | 并行 | 05 D-08 | 0.2d | 并行 |
 | P0-13 | 修 X-03：`execution_events.status` 统一为封闭词汇（`started/in_progress/completed/failed/skipped`），动作名进 `event_type`/`phase` | 并行 | 03 §8-1 | 1d | 并行 |
-| P0-14 | `trace_timeline` 建表 + 解析 worker fresh 双写（只写不读，先不改页面） | 串行（存储） | 07 §2.4.2 | 2d | 串行 |
+| P0-14 | **（决策门通过后才做）** `session_timeline` + `trace_preview` 建表；解析 worker 写数字与**已遮蔽**预览（只写不读）；时间线写入并入 P0-5 的第一段事务；登记进 `cleanup.go` 清单并补 `db cleanup` 测试 | 串行（存储，条件项） | 07 §2.4.2/§2.4.2.3 | 2~3d | 串行 |
+| P0-15 | 统计页**数字先返回**：`/api/sessions/{id}/steps` 拆成"数字立即可用 + 内容异步/懒加载"；前端两段渲染 | 串行（读模型） | 07 §2.5 | 2d | 串行 |
+| P0-16 | **基线与门禁**：`task bench:monitor`（种子数据 + p50/p95 快照）、cassette 尺寸分布、steps/会话分布，写入 `docs/` 并作为后续唯一比较基准 | 串行（门禁） | 07 §2.6 | 2d | 串行 |
 
-**Phase 0 串行链**：P0-3 → P0-5 → P0-14 → P0-8 → P0-9 → P0-10。其余可并行。
+**Phase 0 串行链（v3 修正）**：P0-16（先量）→ P0-3 → P0-5 → P0-8 → P0-9 → P0-15 → **决策门** →（通过才做）P0-14 → P0-10。其余可并行。
+
+> **决策门（v2 缺失，v3 补上）**：P0-15 完成后，用 P0-16 的口径重测 `/api/sessions/{id}/steps`——
+> - 若数字 <300ms、内容 <800ms，则 **P0-14 不做**，`session_timeline` 留在本文作为备选方案（省下 2~3 天与一张永久维护的表）；
+> - 若内容仍 >800ms，才建表，且**只建会话粒度**，不回到 per-trace。
+>
+> 这是本文"先量后建"原则唯一的执行点；跳过它，v2 的过度设计就会原样复现。
+
+> **决策结论（2026-12-12，Task 0.49）**：**SKIP**，不建 `session_timeline` / `trace_preview`。
+> 口径：`internal/benchmonitor` 的 1/100 数据（18,000 trace / 180 会话 / 每会话 100 step），`TRAJECTA_DECISION_GATE=1 go test ./internal/benchmonitor -run TestDecisionGateMeasurements -count=1 -v`：
+> - `GET /api/sessions/bench-session-000/steps`（数字段）p50 1.239ms / p95 1.645ms；
+> - `GET ...?section=content`（内容段，100 条 cassette）p50 1.727ms / p95 1.924ms。
+> 均远低于"数字 <300ms、内容 <800ms"的门槛，因此 `0.50`~`0.52` 标为 ⏭️ 不执行，`session_timeline` 仅作为 07 的备选方案保留。
+> 说明：种子 cassette 约 1.3 KiB，真实部署的大 cassette 内容段会更慢；本结论只对 P0-16 的固定夹具成立，若生产体感仍差，按 §2.5 先查 EXPLAIN/解析预算，再重新触发本决策门。
+
+
 **退出标准**：
 - X-01~X-06 全部修复；X-07 在 Phase 1 完成；
-- fresh trace 100% 有 `trace_timeline`（只写不读，页面仍走旧路径）；
+- 统计页**数字** <300ms；**内容** <800ms，或已按决策门执行 P0-14、且命中会话时间线时 <800ms（用 P0-16 的实测快照判定）；
+- 全部 JSON 解码点有大小上限（CI grep 为 0）；
+- 若执行了 P0-14：`db cleanup` 后 `session_timeline`/`trace_preview` 行数归零；未执行则本项不适用；
 - 死代码/死依赖清零；
 - 契约测试在 CI 中运行；
 - 代理转发/cassette 字节/replay 无回归。
@@ -461,9 +523,9 @@ CREATE INDEX IF NOT EXISTS trace_timeline_builder
 |---|---|---|---|
 | P1-S1 | `platform/apierr` + 统一 decode/validate | 06 §3.5 | 错误码注册表；Proxy/Monitor 共用；前端 `ApiError` |
 | P1-S2 | `platform/httpx` 唯一 HTTP client | 05 D-04 | 6 处 `10s` 收敛；probe/upstream/tlscert 改用 |
-| P1-S3 | `infra/cassette.Reader`（大小上限 + LRU + `ReadBounded`/`Stream`） | 05 P-01 | 详情/审计/轨迹/ATIF 共用 |
+| P1-S3 | `infra/cassette.Reader`（大小上限 + `ReadBounded`/`Stream`；LRU **只缓存已 finalize 文件**、带字节配额、request-scoped singleflight） | 05 P-01 | 详情/审计/轨迹/ATIF 共用；不再有"缓存住半截文件"与"缓存即内存黑洞" |
 | P1-S4 | `app/query` trace DTO + `transport/httpmonitor/traces.go` | 06 §3.6 | 一个 `/api/traces/{id}` 新实现，旧 handler 可回退 |
-| P1-S5 | `trace_timeline` 读模型 + 统计页切换 + 历史回填 | 07 §2.4.2/§2.4.4 | 统计读 timeline；backfill ≥95%；`BuilderVersion=1` |
+| P1-S5 | `session_timeline` 读模型 + 统计页切换 + 懒构建（**仅当 P0-15 后仍不达标**） | 07 §2.4.2/§2.4.4 | 会话时间线命中即读库；`builder_version` 护栏生效；懒构建覆盖率 ≥95% |
 | P1-S6 | 索引审计 + 慢查询清单（`pg_stat_user_indexes`/`EXPLAIN`） | 05 P-04/P-09 | 只留实证索引；总览/列表查询基线 |
 | P1-S7 | 契约测试接 CI；迁移 parity 测试 | 07 §2.3/§2.7 | 破坏即失败 |
 | P1-S8 | 设计 tokens + 唯一原语冻结（08 §3/§4） | 08 UI-S1/S2 | tokens 表、组件矩阵、CI regex；页面不得再写任意 z/圆角/字号 |
@@ -487,7 +549,7 @@ CREATE INDEX IF NOT EXISTS trace_timeline_builder
 **退出标准**：
 - 所有新 handler 走 `apierr` + `httpx` + `cassette.Reader`；
 - `/api/traces/{id}` 新 DTO 与旧 JSON 字段对齐（只增不减）；
-- fresh trace 100% 有 timeline；统计页读 timeline，P95 <1s；
+- 统计页内容 P95 <800ms（会话时间线命中或懒构建后命中）；`session_timeline` 的 `builder_version` 不降级；
 - 前端 format/URL/Panel 三件事完成，旧实现标记 deprecated。
 - X-07 完成：明文列表默认打码，reveal 可追溯。
 
@@ -500,9 +562,9 @@ CREATE INDEX IF NOT EXISTS trace_timeline_builder
 | ID | 事项 | 依据 | 产出 |
 |---|---|---|---|
 | P2-S1 | 导航壳：3 组 11 项 → 5 组（Overview/Traces/Quality/Configure/System） | 06 §1.3 | 新导航 + 重定向 |
-| P2-S2 | `app/query` 会话 DTO + `trace_timeline` 聚合；`sessionsteps`/`sessionanalysis`/`trajectory` 收敛到同一 timeline 读模型 | 06 §3.6 | 会话统计不再现场解析；三套读模型合并 |
+| P2-S2 | `app/query` 会话 DTO + `session_timeline` 聚合；`sessionsteps`/`sessionanalysis`/`trajectory` 收敛到同一 timeline 读模型 | 06 §3.6 | 会话统计不再现场解析；三套读模型合并 |
 | P2-S3 | 页面切换机制（feature flag + 旧页面保留） | 07 §1.3B | 可回滚 |
-| P2-S4 | 删除 `monitor/parser.go`，统一走 XIR/DTO | 06 §1.4-1 | 第四套视图模型消失 |
+| P2-S4 | 删除 `monitor/parser.go`，统一走 XIR/DTO | 06 §1.4-1 | 独立视图层消失；只剩 XIR/observe 语义模型 |
 
 #### 正交并行模块（每块 1~2 周）
 
@@ -516,7 +578,7 @@ CREATE INDEX IF NOT EXISTS trace_timeline_builder
 | P2-P6 | Routing | 独立 Routing 页：策略/限流/别名/Inspector | P1-P7 | 从 Channels 移出 |
 | P2-P7 | Overview+Live | 一个 dashboard + live 开关；8 KPI→4、4 图→2、"需要复查"上移 | P1-S6 | 首屏 <1.5s；移动 <2,000px；首屏见复查 |
 | P2-P8 | System | About/Update/Queue/Health/Projects 回填合并；8 tab→6 | P1-P9 | 入口收敛；移动 tab 可滚动且有提示 |
-| P2-P9 | 删除 | 协议视图、工具 tab、三个修复按钮、单 trace 轨迹 API、全局资源、插件目录、上游详情 | P0-11 计数 | 30 天零调用 |
+| P2-P9 | 删除 | 协议视图、工具 tab、重复的修复动作（repair/reparse 收进资源面板或 CLI；详情只留 reanalyze）、单 trace 轨迹 API、全局资源、插件目录、上游详情 | P0-11 计数 | 30 天零调用 |
 | P2-P10 | 流量列表 | keyset 分页 + preview 预计算 + 虚拟滚动；筛选走 URL | P2-S2 | 首屏 <300ms；1,000 行不卡 |
 
 **Phase 2 串行链**：S1 → S2 → S3 → S4；P2-P1~P9 在 S3 后并行，但**P2-P1/P2-P2 必须先做**（用户最痛），其余可交错。
@@ -553,7 +615,7 @@ flowchart LR
     C --> E["platform/apierr<br/>+ httpx + validate"]
     C --> R["app/query<br/>Trace DTO"]
     E --> P1["Phase 1<br/>统一底座"]
-    R --> T["trace_timeline<br/>+ 解析事务"]
+    R --> T["session_timeline<br/>+ 两段式解析事务"]
     T --> P2["Phase 2<br/>逐模块替换"]
     P1 --> P2
     P2 --> P3["Phase 3<br/>性能与细节"]
@@ -581,25 +643,33 @@ flowchart LR
 | 风险 | 触发条件 | 缓解 | 回滚 |
 |---|---|---|---|
 | 契约破坏 | 新 DTO 删字段/改类型 | 契约测试；只增不减 | feature flag 切旧 handler |
-| 迁移锁表 | 180 万行 `ALTER`/建索引 | `CONCURRENTLY`；低峰执行；先 dry-run | down migration / rename 回滚 |
-| 回填拖慢代理 | backfill 占满解析 worker | 独立 backfill 车道 + 限速 + 游标 | 暂停 backfill；fresh 不受影响 |
+| 迁移锁表 | 180 万行 `ALTER`/建索引 | 走 `db migrate optimize-indexes`（非事务）；低峰执行；先 dry-run | rename 回滚；**不依赖 down migration** |
+| 迁移失败卡死 | 带版本迁移里写了 `CONCURRENTLY`，或迁移中断 | 禁止在迁移文件里写 `CONCURRENTLY`；先在测试库跑满 30 分钟 | 手工修 `schema_migrations.dirty`（工具不提供 Force） |
+| 派生表行版本降级 | backfill/reanalysis 用旧 `builder_version` 覆盖新行 | `ON CONFLICT ... WHERE builder_version <= EXCLUDED` + 单写者或租约 | 重跑该会话的构建 |
+| 长事务被回收 | 单 job 超过 `staleJobAfter=5min` | 事务内租约心跳；`staleJobAfter` 高于事务预算 | 由 reclaim 重排，可重入 |
+| 缓存住半截文件 | record-first 期间读到未 finalize 的文件 | 只缓存已 finalize 的文件；键含 `inode+size+mtime` | 清缓存；按 path 回源 |
+| 回填拖慢代理 | backfill 占满解析 worker | fresh/backfill 各自 goroutine + 限速 + 游标 | 暂停 backfill；fresh 不受影响 |
 | 前端回归 | 新页面替换后交互缺失 | 旧页面保留一版；Playwright smoke | flag 回退 |
 | AI agent 漂移 | 新 AI 又加一套实现 | `AGENTS.md` 宪法 + PR 检查 | 拒绝合并；删除新方言 |
 | 性能回退 | 新查询未走索引 | `bench:monitor` + `EXPLAIN` 门禁 | 回退查询/加索引 |
+| 明文二次副本 | 预览/摘要未遮蔽就落库 | 落库前过 `pkg/secretmask`；`preview_bytes=0` 可关 | 清表 + 轮换受影响凭据 |
 
 **停止线（stop the line）**：
 - 契约测试失败；
 - `bench:monitor` 退化 >20%；
 - 迁移在测试库无法在 30 分钟内完成；
 - 任何 cassette/replay golden 变化；
-- 新代码新增第二套 HTTP client/错误格式/状态库。
+- 新代码新增第二套 HTTP client/错误格式/状态库；
+- 新增派生表未登记进 `cleanup.go`（孤儿行）；
+- 新增的 `ON CONFLICT` 写法缺少 `builder_version` 护栏。
 
 ---
 
 ## 4. "项目宪法"草案
 
-> 下面这段可直接作为 `AGENTS.md` 的 §0（或独立 `CLAUDE.md` / 置顶 `.cursorrules`）。它不替代现有 `AGENTS.md` 的代码地图与不变量，只约束**架构决策**。冲突时：用户明确指令 > 本宪法 > 现有代码习惯。
-> 建议放在根目录并让 CI 检查关键条目（如"新增依赖需说明""新增 parser 禁止"）。
+> **v3 定性（重要）**：这一段是**提案文本**，不是仓库制度。它**不进入** `AGENTS.md`、不置顶 `.cursorrules`、也不该被 CI 强制——一个 2~5 人、单人维护的工具仓库承受不起一层宪法加 CI 正则的维护税，而且它已经与代码现实有摩擦（v2 版本自相矛盾，见 §1.1 与文首 v3 修订第 9 条）。
+> 正确的落地方式：**只把其中 3~5 条真正发生的教训写进 `AGENTS.md` 的现有条目**（例如"新增派生表必须登记"、"解码必须限长"、"预览落库前必须遮蔽"），其余留作评审时的检查清单。
+> 下面保留全文，仅作为**讨论材料**；若将来采用，必须先以 ADR 形式单独决策。
 
 ```markdown
 # Trajecta 项目宪法（AI 开发者必读）
@@ -607,9 +677,8 @@ flowchart LR
 ## 0. 先读什么
 改代码前按顺序读：
 1. `AGENTS.md`（项目地图 + 不变量）
-2. `docs/audit/06_product_and_design_critique.md`（产品/架构诊断）
-3. `docs/audit/07_refactoring_blueprint.md`（目标规范 + 路线图）
-4. 你要改的那个包附近的 `docs/` 事实文档
+2. 你要改的那个包附近的 `docs/` 事实文档
+3. （可选）`docs/audit/06`/`07` 的历史判断——它们是 2026-12-12 的决策记录，不是当前事实
 禁止只读一个文件就开始改。
 
 ## 1. 产品边界
@@ -621,34 +690,42 @@ Trajecta 是一个本地优先的 LLM 工作台，三条线：
 非目标：多租户、计费、完整 RBAC、数据集/实验平台、微服务、Kubernetes。
 
 ## 2. 架构铁律
-依赖方向：`transport → app → domain → infra`。
+依赖方向：`transport → app → domain ← infra`。端口接口定义在 `domain`，由 `infra` 实现、在装配处注入（依赖倒置）。
 - `transport` 只做 HTTP/鉴权/DTO/错误映射；禁止写 SQL、禁止直接读文件、禁止 import `infra/store`。
 - `app` 做用例编排/事务边界/读模型；禁止 import `transport`。
-- `domain` 放业务规则；禁止 import `infra`、HTTP 类型、SQL。
-- `infra` 实现仓储/文件/网络；禁止写业务规则。
+- `domain` 放业务规则与端口接口；**禁止 import `infra`**、HTTP 类型、SQL。
+- `infra` 实现 `domain` 的端口；禁止写业务规则。
 - `platform` 只放横切基础（错误/HTTP/校验/ID/时钟/日志）。
+- 装配（把 `infra` 实现注入 `app`/`domain`）只发生在 `cmd/*` 与启动代码里。
 一个进程、两个监听；模块化单体。禁止引入微服务/消息队列/事件溯源。
 
 ## 3. 唯一底座（禁止第二套）
-- 网络请求：Go 用 `platform/httpx.Client`；Web 用 `shared/api/client.ts`。禁止新 `&http.Client{}`、禁止页面直接 `fetch`。
+- 网络请求：Go 用 `platform/httpx.Client`；Web 用 `shared/api/client.ts`。禁止新 `&http.Client{}`、禁止页面直接 `fetch`。**例外只有一处**：数据面转发的 SSE 客户端不设整体 timeout、不自动重试，且必须读 `internal/netproxy` 的 request-context 代理覆盖；任何"统一客户端"改造都要先证明它不切断流、不绕过代理。
 - 错误：`platform/apierr` 是唯一错误码/注册表；协议信封（OpenAI/Anthropic/Gemini/Monitor）由 renderer 决定。禁止 `http.Error`、禁止自定义 JSON 错误格式。
 - 校验：`platform/httpx.DecodeJSON`（含 MaxBytesReader）+ `platform/validate`。禁止裸 `json.Decoder`。
 - 状态：TanStack Query（服务端）+ nuqs（URL）+ `useState`（本地）。禁止新增 Redux/Zustand/Jotai。
 - 鉴权：中间件链 `RequireSession/RequireAdmin/RequireScope`。禁止 handler 内手写角色判断。
 - 配置：YAML/env（进程）+ `app_settings`（运行时）。禁止第三套配置、禁止散落 `os.Getenv`。
 - 存储：新代码 raw SQL + `infra/store` 仓储；ent 冻结在现有 13 实体，不新增。
-- 协议：`pkg/xir` 是唯一 Exchange IR；`pkg/observe` 只是投影。禁止新增第四套 parser/视图模型。
+- 协议：`pkg/xir` 是唯一 Exchange IR；`pkg/observe` 只是投影。解析器只有 3 套（llm/observe/xir），禁止新增第 4 套解析器或第 2 套独立视图模型。
 - cassette：`infra/cassette.Reader` 是唯一读取入口（带大小上限 + 缓存）。禁止 `os.ReadFile(cassette)`。
 - 读模型：`app/query` 每页一个 DTO；禁止在 handler 里拼页面对象。
 
 ## 4. 数据与契约
-- `logs` 57 列冻结：不再加列；新事实进 `trace_timeline` 或卫星表。
-- 数据库只做 expand/contract：加表/加列 → 双写 → 回填 → 切读 → 停写 → 删除；大表索引 `CONCURRENTLY`。
-- 禁止 destructive 迁移（DROP/TRUNCATE）除非：30 天无读取 + `_deprecated_*` 观察一个 release + 备份。
+- `logs` 57 列冻结：不再加列；新事实进 `session_timeline`/`trace_preview` 或卫星表。
+- 数据库只做 expand/contract：加表/加列 → 双写 → 回填 → 切读 → 停写 → 删除。
+- 大表索引只走 `trajecta db migrate optimize-indexes`（非事务）；禁止在带版本迁移里写 `CONCURRENTLY`（会失败并留 `dirty`）。
+- **新增派生表必须登记**进 `cleanup.go` 的清单，并补"`db cleanup` 后行数归零"的测试。
+- 弃用窗口按对象分两类，**不存在第三种**：
+  - **对外契约**（HTTP API / MCP / CLI / bundle）：两个 release **且** ≥30 天使用计数，取更长；
+  - **内部实现与数据库对象**（表/列/页面 flag/旧 handler）：一个 release，且必须可回滚（`_deprecated_*` + flag）；
+  - 涉及明文/证据（`credential_mask_audits`、cassette）的删除，两类取更严者。
+- 禁止 destructive 迁移（DROP/TRUNCATE）除非：上述窗口已满足 + `_deprecated_*` 观察 + 备份。
 - cassette V3 字节布局冻结；V2 继续可读；`pkg/replay` 必须始终通过。
 - `/v1/*` 字节/SSE 顺序不变；`/api/*` 只增不减；`/mcp` 工具名/schema 不变；CLI flag/退出码不变。
-- 任何破坏性 API/CLI 变更必须：`Deprecation` + `Sunset` + 两个 release + 使用计数。
+- 任何破坏性 API/CLI 变更必须：`Deprecation` + `Sunset` + 上述窗口 + 使用计数。
 - `credential_mask_audits` 明文保留；但列表默认打码，reveal 写审计，加保留策略。
+- 写入应用库的任何"原文预览/摘要"必须先后过遮蔽引擎（`pkg/secretmask`）；禁止制造第二个明文副本。
 
 ## 5. 前端规范
 - 一个 feature 一个目录；禁止跨 feature 深引用（通过 `entities`/`shared`）。
@@ -667,20 +744,20 @@ Trajecta 是一个本地优先的 LLM 工作台，三条线：
 - 颜色/间距/字号/圆角/z-index 只用 `tokens.css`/Tailwind 语义类；禁止新增 `z-[...]`/`rounded-[...]`/`text-[...]` 任意值。
 
 ## 6. 性能预算
-- 列表 P95 <300ms；trace 摘要 <500ms；统计 <800ms；总览 <1.5s；模型广场 <500ms。
+- 基线优先：没有 `bench:monitor` 快照就没有绝对阈值。当前目标（基线确认后生效）：列表 <300ms、trace 摘要 <500ms、统计内容 <800ms、总览 <1.5s、模型广场 <500ms。
 - 进程 RSS <512MB（20 并发 + 后台解析）；前端首屏 JS <300KB gzip；LCP <2.5s。
 - 新增查询必须 `EXPLAIN`；新增列表必须分页；新增页面必须懒加载重内容。
 - 退化 >20% 阻止合并。
 
 ## 7. 安全与隐私
 - 不把明文密钥/真值写日志、写事件、写前端 console。
-- 明文审计只在 admin 显式 reveal 时返回；reveal 写 `system_events`。
+- 明文审计只在 admin 显式 reveal 时返回；reveal 写**不可改状态**的审计记录（不是可被同一 admin 标 resolved 的 `system_events`），且只在 TLS 下可用。承认现实：2~5 人全 admin 时，这层是绊线，不是隔离。
 - cassette 是证据源：不截断、不加密、不改写；容量/保留靠显式配置。
-- 新增外部输入必须 `MaxBytesReader` + 校验；新增出站请求必须走 `httpx`（含代理策略）。
+- 新增外部输入必须 `MaxBytesReader` + 校验（统一走共享 `DecodeJSON`，禁止裸 `json.NewDecoder`）；新增出站请求必须走 `httpx`（含代理策略），数据面例外见 §3。
 - 不引入未经审计的第三方 SDK；新依赖需说明用途/大小/许可证。
 
 ## 8. 反过度设计
-- KISS/YAGNI：没有 3 个真实调用方，不抽象。
+- KISS/YAGNI：没有 3 个真实调用点，不抽象；`platform/*` 这类横切基础按"≥3 处真实调用点"验收，不按包计数凑数。
 - 不引入：微服务、消息队列、事件溯源、CQRS 框架、新 ORM、图数据库、K8s、多租户、完整 RBAC。
 - 不新建"通用框架"；先写两次，第三次再抽。
 - 不为了"整洁"拆 `logs`；不为了"未来"加配置；不为了"可能"加兼容层。
@@ -693,13 +770,13 @@ Trajecta 是一个本地优先的 LLM 工作台，三条线：
 - 不新增依赖/不新增包，除非在 PR 中说明并得到确认。
 - 不修改生成文件（`*_ragel.go`、`ent/` 生成代码）；改源文件 + 重新生成。
 - 改完必须跑：`task fmt:check`、`task lint`、相关 `go test`、`task test`（或 `check:quick`）。
-- 文档与代码同步：改契约/表/配置，必须更新 `docs/` 对应事实文档。
+- 文档与代码同步：改契约/表/配置，必须更新 `docs/` 对应**事实文档**；`docs/audit/` 是一次性决策记录，改代码后不要求回填（见 `00_INDEX.md` §6）。
 
 ## 10. Definition of Done
 - [ ] 契约测试通过（API/MCP/CLI/replay/cassette）
 - [ ] 迁移在测试库通过（旧 schema → 新 schema → parity）
 - [ ] 性能预算达标或未退化
-- [ ] 桌面 + 移动截图、tab 数、行高、触控目标、空/错/载三态通过 08 §5.6
+- [ ] 桌面 + 移动截图、tab 数、行高、触控目标、空/错/载三态通过 07 §5.6（诊断依据见 08 §2）
 - [ ] 无新增第二套底座
 - [ ] 文档更新
 - [ ] 回滚方案明确（flag/迁移/旧 handler）
@@ -711,7 +788,7 @@ Trajecta 是一个本地优先的 LLM 工作台，三条线：
 你是 Trajecta 的 AI 开发者。先读 AGENTS.md 和 docs/audit/06、07。
 铁律：
 1) 只改一个模块；先测试后实现；不跨阶段。
-2) 依赖方向 transport→app→domain→infra；transport 不写 SQL/不读文件。
+2) 依赖方向 transport→app→domain←infra（端口在 domain，实现在 infra）；transport 不写 SQL/不读文件。
 3) 唯一底座：platform/httpx（HTTP）、platform/apierr（错误）、platform/validate（校验）、
    TanStack Query+nuqs+useState（状态）、infra/cassette.Reader（cassette）、pkg/xir（协议）。
    禁止第二套；禁止新增 Redux/Zustand/ORM/微服务/消息队列。
@@ -719,7 +796,7 @@ Trajecta 是一个本地优先的 LLM 工作台，三条线：
    /mcp 工具名不变；CLI flag 不变；credential_mask_audits 明文保留但默认打码。
 5) 性能预算：列表<300ms、摘要<500ms、统计<800ms、总览<1.5s；退化>20% 阻止合并。
 6) 不新增依赖/不新增包/不改生成文件；改完跑 fmt/lint/test。
-7) 删除优先于兼容；需要兼容的加使用计数 + Deprecation/Sunset 两个 release。
+7) 删除优先于兼容；需要兼容的加使用计数 + Deprecation/Sunset，窗口 = 两个 release 且 ≥30 天，取更长。
 8) 前端：tab≤4、一屏一个主按钮、行高≤56/120、移动触控≥44、加载骨架/空态动作/错误重试；
    只用 tokens，禁止新增任意 z/圆角/字号；每个页面 PR 附桌面+移动截图。
 ```
@@ -777,7 +854,7 @@ Trajecta 是一个本地优先的 LLM 工作台，三条线：
 | UI-C1 | Modal/Drawer 收敛 | `PluginDetailDrawer`/`DetectorPluginDrawer` → `Sheet`；页面 Dialog 用统一尺寸 sm/md/lg/xl；只有 `Dialog/Sheet/useConfirm` | 弹层宽高/z 只来自 token；无 raw Radix drawer |
 | UI-C2 | Badge 收敛 | `InlineTag`（45）→ `Badge`；`MiniToken`/`LatencyMetric` 内部用 Badge | `InlineTag` 引用 0；视觉回归通过 |
 | UI-C3 | 状态收敛 | 20+ 页面 `EmptyState("加载中")` → `AsyncBoundary`；错误统一 `ErrorState` + 重试；空态 `action` | 首屏骨架；错误可重试；Requests/Models/Findings/Sessions 空态有下一步 |
-| UI-C4 | URL 状态收敛 | 裸 `useSearchParams`(20) / `setOrDeleteParam`(19) → `useUrlFilters`（nuqs） | 同一筛选只有一个写入口；刷新还原 |
+| UI-C4 | URL 状态收敛 | 裸 `useSearchParams`(20) / `setOrDeleteParam`(19) / nuqs（2 页面）→ `useUrlFilters`（nuqs） | 同一筛选只有一个写入口；刷新还原 |
 | UI-C5 | 表格收敛 | `DataTable` 唯一公开；手写表用 `ui/table` 原语；`StepsStatsTable` 保留专用时间条 | 列表 80% 走 DataTable；无第二套表格 CSS |
 | UI-C6 | 视觉一致性 | Panel/圆角/z/字号/触控；22 份 `PANEL_HEAD` 清零 | 任意值 <20；移动触控 ≥44；`z` 只剩 token |
 | UI-C7 | 空态动作 | Requests/Models/Findings/Sessions 加"清除筛选/去配置/去重分析" | 4 个空态可继续操作 |
@@ -806,6 +883,8 @@ Trajecta 是一个本地优先的 LLM 工作台，三条线：
 | 系统 | 498 / 844 | <700 / <1,000 | 6 tab、移动可滚动 |
 
 > 高度是"同内容"的目标，不是死数字；生产数据更多时按行数/分页核算。验收必须附桌面 + 移动截图。
+>
+> **v3 修正（可复现性）**：v2 的这些高度来自 2026-12-12 本地 Playwright 实测，`08`/`12` 已声明"不可从仓库复现"。**不可复现的验收线等于没有验收线**：本表转为正式验收条件的前提，是把测量脚本、mock 数据集与视口参数一并提交到 `scripts/ui_measure/`（Playwright + 固定 seed），否则只作为设计目标参考，不得写进 DoD。
 
 ### 5.7 与 Phase 1/2 的映射
 
@@ -837,10 +916,10 @@ Trajecta 是一个本地优先的 LLM 工作台，三条线：
 
 | 06 结论 | 07 落地 |
 |---|---|
-| 统计/轨迹慢（06 §0/§2.5） | `trace_timeline` + 解析事务（07 §2.4.2/§2.5） |
+| 统计/轨迹慢（06 §0/§2.5） | 先拆"数字/内容"两段（07 §2.5），再按会话物化（07 §2.4.2） |
 | 9 tab / 7 tab IA（06 §1.3） | Trace/Session 详情重写（07 §3.3 P2-P1/P2-P2） |
-| 4 解析器/4 探测/3 路由（06 §1.4） | 删除/收敛矩阵（07 §1.2） |
-| 前端三套 URL/格式/22 Panel（06 §3.3） | 唯一底座（07 §2.2）+ Phase 1 并行 |
+| 3 解析器 + 1 视图层 / 2 探测核心 + 发现 + 包装 / 3 路由（06 §1.4） | 删除/收敛矩阵（07 §1.2） |
+| 前端 2 种 URL 机制 + 1 写辅助 / 3 处格式化 / 22 Panel（06 §3.3） | 唯一底座（07 §2.2）+ Phase 1 并行 |
 | `logs` 57 列/死表（06 §3.1） | 冻结 + expand/contract（07 §2.4） |
 | UI 诊断（08 §2） | Phase 1 `UI-S1~S3` + Phase 2 `UI-P1~P8`（07 §5） |
 | 7 个横切 ❌（06 §2.12） | Phase 0 修复 X-01~X-06，Phase 1 完成 X-07（07 §3.1/§3.2） |

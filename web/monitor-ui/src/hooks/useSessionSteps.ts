@@ -29,6 +29,11 @@ export function useSessionSteps({ traceID, sessionID }: JSONPayload) {
     return null;
   }, [traceID, sessionID]);
   const { data: firstPage, loading, error } = useJSON(baseURL, [traceID, sessionID]);
+  // The index half paints the numbers immediately; the cassette half is the
+  // second request. Keeping them separate is what makes the statistics tab
+  // respond while a long session is still being parsed.
+  const contentURL = useMemo(() => (baseURL ? `${baseURL}&section=content` : null), [baseURL]);
+  const { data: contentPage } = useJSON(contentURL, [traceID, sessionID]);
 
   // `older` is ordered oldest first, `newer` newest last, so the concatenation
   // below reads as one session.
@@ -53,14 +58,15 @@ export function useSessionSteps({ traceID, sessionID }: JSONPayload) {
     if (!firstPage) return [];
     return [...older, firstPage, ...newer];
   }, [older, firstPage, newer]);
-  const view = useMemo(() => mergeViews(views), [views]);
+  const content = mergeViews(contentPage ? [contentPage] : []);
+  const view = content || mergeViews(views);
 
   const fetchPage = useCallback(
     async (cursor: JSONPayload) => {
       const path = traceID
         ? apiPaths.traceSessionSteps(traceID, { limit: STEP_PAGE_SIZE, ...cursor })
         : apiPaths.sessionSteps(sessionID, { limit: STEP_PAGE_SIZE, ...cursor });
-      return requestJSON(path);
+      return requestJSON(`${path}&section=content`);
     },
     [traceID, sessionID],
   );
@@ -99,11 +105,14 @@ export function useSessionSteps({ traceID, sessionID }: JSONPayload) {
 
   return {
     view,
+    // Numbers may be on screen while content is still loading.
+    contentLoading: Boolean(baseURL) && !content,
     loading: loading && !view,
     error: error || pageError,
     // The first page is a prefetch; a failed prefetch leaves nothing to show.
-    canLoadOlder: Boolean(view?.window?.has_before) && pending !== "older",
-    canLoadNewer: Boolean(view?.window?.has_after) && pending !== "newer",
+    // Paging walks turns, so it waits for the content half.
+    canLoadOlder: Boolean(content?.window?.has_before) && pending !== "older",
+    canLoadNewer: Boolean(content?.window?.has_after) && pending !== "newer",
     loadingOlder: pending === "older",
     loadingNewer: pending === "newer",
     loadOlder,

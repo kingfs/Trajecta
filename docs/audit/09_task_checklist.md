@@ -848,7 +848,7 @@ Task 0.1→0.5（安全网）
     - `task test:contract` 绿（旧字段仍在）。
     - `time curl .../steps` 与 `time curl .../steps?section=content` 的耗时差 ≥5×（PR 附输出）。
 
-- [ ] [Task 0.48] 前端两段渲染（统计 tab）
+- [x] [Task 0.48] 前端两段渲染（统计 tab）
   - **执行模式**：串行
   - **前置依赖**：Task 0.47
   - **目录权限**：允许写入 `web/monitor-ui/src/routes/SessionDetailPage.tsx`、`web/monitor-ui/src/lib/sessionSteps.ts`、`web/monitor-ui/src/components/monitor/SessionStepsPanel.tsx`；严格只读 `src/lib/useJSON.ts`、`src/components/patterns/**`。
@@ -861,7 +861,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/trace-steps.spec.js` 绿。
     - 截图：数字段先出现（首帧）与 content 到达后（PR 附两张图 + `performance.now()` 差值）。
 
-- [ ] [Task 0.49] 决策门复测与结论记录
+- [x] [Task 0.49] 决策门复测与结论记录
   - **执行模式**：串行
   - **前置依赖**：Task 0.46、Task 0.47
   - **目录权限**：允许写入 `internal/benchmonitor/decision_gate_test.go`（新增）、`docs/audit/07_refactoring_blueprint.md`（**唯一允许的例外**：只在 §3.1"决策门"下追加"决策结论"段落，不改其他内容）；严格只读其余 `docs/audit/**`。
@@ -878,7 +878,7 @@ Task 0.1→0.5（安全网）
 
 > **这三条任务默认不执行**。`Task 0.49` 结论为 `SKIP` 时整体跳过，`session_timeline` 仅作为 07 的备选方案保留。
 
-- [ ] [Task 0.50] 建表：`session_timeline` + `trace_preview` + 派生表登记
+- [x] [Task 0.50]（决策门 SKIP，未执行） 建表：`session_timeline` + `trace_preview` + 派生表登记
   - **执行模式**：串行（条件项）
   - **前置依赖**：Task 0.49（结论 = BUILD）
   - **目录权限**：允许写入 `ent/postgres-migrations/<new>_session_timeline.up.sql`、`..._down.sql`、`internal/store/schema_bootstrap.go`（SQLite 等价 DDL）、`internal/store/cleanup.go`（登记）、`internal/store/cleanup_test.go`；严格只读 `logs` 表结构、`ent/schema/**`（**不新增 ent 实体**）。
@@ -891,7 +891,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/store -run TestCleanupCoversDerivedTables -count=1` 绿（新增表在清单里）。
     - `task migrate:db:up` 在空库成功；`\d session_timeline` 与 `\d trace_preview` 输出符合 07 表结构（PR 附）。
 
-- [ ] [Task 0.51] `session_timeline` 写入：`builder_version` 护栏
+- [x] [Task 0.51]（决策门 SKIP，未执行） `session_timeline` 写入：`builder_version` 护栏
   - **执行模式**：串行（条件项）
   - **前置依赖**：Task 0.50
   - **目录权限**：允许写入 `internal/store/session_timeline_store.go`（新增）、`internal/store/session_timeline_store_test.go`（新增）；严格只读 `internal/store/observation_tx.go`（并入事务在 `0.52`）。
@@ -904,7 +904,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/store -run TestSessionTimelineTruncation -count=1` 绿（>128 KiB 时 truncated=true 且聚合列正确）。
     - `grep -rn "SELECT \* FROM session_timeline" internal | wc -l` = 0。
 
-- [ ] [Task 0.52] worker 双写：数字并入第一段事务 + 遮蔽预览
+- [x] [Task 0.52]（决策门 SKIP，未执行） worker 双写：数字并入第一段事务 + 遮蔽预览
   - **执行模式**：串行（条件项）
   - **前置依赖**：Task 0.51、Task 0.35
   - **目录权限**：允许写入 `internal/store/observation_tx.go`、`internal/observeworker/worker.go`、`internal/observeworker/trace_preview.go`（新增）、对应 `_test.go`；严格只读 `pkg/secretmask/**`（只调用其公开 API，不改规则）。
