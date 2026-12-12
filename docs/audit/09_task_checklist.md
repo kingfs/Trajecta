@@ -822,7 +822,7 @@ Task 0.1→0.5（安全网）
 
 ### 3.5 统计页"数字先返回"与决策门（`0.46`~`0.49`）
 
-- [ ] [Task 0.46] `/api/sessions/{id}/steps` 拆出数字段
+- [x] [Task 0.46] `/api/sessions/{id}/steps` 拆出数字段
   - **执行模式**：串行
   - **前置依赖**：Task 0.44
   - **目录权限**：允许写入 `internal/sessionsteps/types.go`、`internal/sessionsteps/build.go`、`internal/monitor/session_steps.go`；严格只读 `internal/store/**`、前端（`0.48`）。
@@ -835,7 +835,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/sessionsteps ./internal/monitor -count=1` 绿。
     - `task bench:monitor` 中 `/steps` 数字段 p95 <300ms（PR 附 `out/latest.json` 片段）。
 
-- [ ] [Task 0.47] `/api/sessions/{id}/steps` 内容段独立端点
+- [x] [Task 0.47] `/api/sessions/{id}/steps` 内容段独立端点
   - **执行模式**：串行
   - **前置依赖**：Task 0.46
   - **目录权限**：允许写入 `internal/monitor/session_steps.go`、`internal/monitor/server.go`（仅路由注册）、`internal/sessionsteps/build.go`；严格只读 `internal/infra/cassette/**`。

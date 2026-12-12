@@ -43,6 +43,14 @@ func sessionStepsOptions(r *http.Request, focus string) sessionsteps.Options {
 			options.Limit = parsed
 		}
 	}
+	// The default is the index half so the page paints numbers immediately;
+	// section=content is the second request that reads cassettes.
+	switch strings.TrimSpace(query.Get("section")) {
+	case "", "numbers":
+		options.SkipContent = true
+	case "content":
+		options.SkipContent = false
+	}
 	options.BeforeTraceID = strings.TrimSpace(query.Get("before"))
 	options.AfterTraceID = strings.TrimSpace(query.Get("after"))
 	if value := strings.TrimSpace(query.Get("budget_ms")); value != "" {
