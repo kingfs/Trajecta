@@ -44,3 +44,4 @@ caddy-certs/
 .tla/
 formal/out/
 formal/tla/*_TTrace_*
+.worktrees/
