@@ -1171,7 +1171,7 @@ Task 0.1→0.5（安全网）
     - `TRAJECTA_TEST_POSTGRES_DSN=... go test ./internal/store -run TestKeysetExplain -count=1` 绿（计划无 `OFFSET` 全表扫描）。
     - `go test ./internal/monitor -run TestAPIGolden -count=1` 绿（旧字段仍在）。
 
-- [ ] [Task 1.19] `app/query` ModelInventoryDTO + SQL 聚合
+- [x] [Task 1.19] `app/query` ModelInventoryDTO + SQL 聚合
   - **执行模式**：串行
   - **前置依赖**：Task 1.17
   - **目录权限**：允许写入 `internal/app/query/model_inventory.go`、`internal/store/model_inventory_query.go`（新增）、对应测试；严格只读 `internal/modelinfo/**`。
