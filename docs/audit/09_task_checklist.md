@@ -664,7 +664,7 @@ Task 0.1→0.5（安全网）
     - `task check:quick` 绿。
     - `grep -n "lint:decoders" .github/workflows/ci.yml` 命中。
 
-- [ ] [Task 0.34] X-01 第一段：store 事务方法（observation + 派生索引）
+- [x] [Task 0.34] X-01 第一段：store 事务方法（observation + 派生索引）
   - **执行模式**：串行
   - **前置依赖**：Task 0.20、Task 0.5
   - **目录权限**：允许写入 `internal/store/observation_store.go`、`internal/store/derived_refresh.go`、`internal/store/observation_tx.go`（新增）、`observation_tx_test.go`（新增）；严格只读 `internal/store/store.go` 的其他聚合。

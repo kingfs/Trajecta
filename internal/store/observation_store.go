@@ -192,6 +192,22 @@ func (s *Store) LoadObservationMetadata(traceIDs []string) (map[string]Observati
 
 func (s *Store) SaveObservation(obs observe.TraceObservation) error {
 	s.notifyChange(ChangeTraffic)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.saveObservationTx(tx, obs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// saveObservationTx is the body of SaveObservation without the transaction
+// boundary, so a caller that must also write derived indexes can commit one
+// atomic unit (see SaveObservationAndDerived).
+func (s *Store) saveObservationTx(tx *sql.Tx, obs observe.TraceObservation) error {
+	s.notifyChange(ChangeTraffic)
 	if obs.TraceID == "" {
 		return errors.New("save observation: trace id is required")
 	}
@@ -205,11 +221,9 @@ func (s *Store) SaveObservation(obs observe.TraceObservation) error {
 		return err
 	}
 
-	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
 
 	if _, err := s.execTx(tx, `
 		INSERT INTO parser_versions (parser, version, created_at)
@@ -276,7 +290,7 @@ func (s *Store) SaveObservation(obs observe.TraceObservation) error {
 	`, obs.TraceID, "parsed", now, now); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) GetObservationSummary(traceID string) (ObservationSummary, error) {
