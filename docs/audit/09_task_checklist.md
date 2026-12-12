@@ -1301,7 +1301,7 @@ Task 0.1→0.5（安全网）
     - `TRAJECTA_TEST_POSTGRES_DSN=... go test ./internal/store -run TestAppSettingsVersion -count=1` 绿。
     - `grep -c "appSetting" internal/config/app_settings_versions.go` ≥ 10。
 
-- [ ] [Task 1.29] 派生表登记表（替换硬编码 cleanup 清单）
+- [x] [Task 1.29] 派生表登记表（替换硬编码 cleanup 清单）
   - **执行模式**：串行
   - **前置依赖**：Task 0.50（若执行了条件项，两张新表已进清单）
   - **目录权限**：允许写入 `internal/store/cleanup.go`、`internal/store/derived_registry.go`（新增）、`internal/store/derived_registry_test.go`（新增）；严格只读 `ent/postgres-migrations/**`。
