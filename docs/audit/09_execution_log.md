@@ -21,7 +21,7 @@
 | B0.3 减法 | `0.16`–`0.20` | 5 | ✅ | `b0706022` | 死组件/依赖/telemetry/死表引用清零 |
 | B0.4 弃用与计数 | `0.21`–`0.27` | 7 | ✅ | `be0eebe3` | 8 处计数、XIR 页下线、dist 出库 |
 | B0.5 解码收敛 | `0.28`–`0.33` | 6 | ✅ | `cc767cfa` | 请求体解码 0 处裸用 |
-| B0.6 两段式事务 | `0.34`–`0.38` | 5 | ⏳ | — | — |
+| B0.6 两段式事务 | `0.34`–`0.38` | 5 | ✅ | `04013f79` | 单事务、degraded、租约、双 lane |
 | B0.7 语义/容量/读上限 | `0.39`–`0.45` | 7 | ⏳ | — | — |
 | B0.8 数字先行 + 决策门 | `0.46`–`0.49` | 4 | ⏳ | — | — |
 | B0.9 条件项 | `0.50`–`0.52` | 3 | ⏳ | — | 决策门 SKIP 则跳过 |
@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：32 / 183 完成（Phase 0：32 / 52）。剩余 151。
+**累计**：37 / 183 完成（Phase 0：37 / 52）。剩余 146。
 
 
 ## 剩余 156 个任务的执行计划
@@ -144,6 +144,16 @@
 | 0.32 | ✅ | `929a671f` | `go build ./...`；`internal/responses/httpapi` 测试绿；9 处内部解码全部标记/放行 | 偏差 D7 |
 | 0.33 | ✅ | `cc767cfa` | `task lint:decoders` 绿；注入裸 decoder 后退出码 1，删除后恢复 | CI + Taskfile 双接入 |
 
+## B0.6 两段式事务与租约（`0.34`–`0.38`）✅
+
+| Task | 状态 | 提交 | 验收证据 | 备注 |
+|---|---|---|---|---|
+| 0.34 | ✅ | `f9374d41` | `go test ./internal/store -count=1` 通过；提交/派生失败整体回滚/ctx 取消三例 | 旧 SaveObservation 等保留为单写入口 |
+| 0.35 | ✅ | `8d9ab1a0` | worker 用单事务写 observation+资源+项目；`TestProcessJobAtomic` 校验 observation 与 parsed 状态 | 会话 rollup 失败只告警 |
+| 0.36 | ✅ | `8d9ab1a0` | findings 失败写 `system_events` 并置 `parse_jobs=degraded`；SaveFindings 成功恢复 | 事件 fingerprint 按 trace 去重 |
+| 0.37 | ✅ | `8d9ab1a0` | `TestHeartbeatDuringParse`：10ms 心跳刷新 updated_at | 生产 60s，远低于 5min 回收线 |
+| 0.38 | ✅ | `8d9ab1a0` | `TestFreshLaneNotBlockedByBackfill`（40 条 backfill 在队时 fresh <2s 完成）；`TestLanesShutdown` 取消后退出 | planner/reclaim 独立循环 |
+
 ## 偏差登记
 
 | # | 任务 | 偏差 | 原因 | 处置 |
@@ -155,6 +165,8 @@
 | D5 | 0.25 | 计数器落在新包 `internal/usagecounter/`，不是 `internal/monitor/` | `internal/proxy` 也要计数，而 proxy 不能 import monitor（依赖方向） | 已回改清单 0.25 路径与验收命令；monitor/proxy/cli 共用 |
 | D6 | 0.26 | CLI `export`/`import` 的计数无独立单测 | 跑通命令需要完整 config+store，单测成本高 | 代码路径已接（打开 store 后 Observe+Flush）；由 B0.8 的集成验证覆盖，记录在案 |
 | D7 | 0.32 | 白名单实际 9 处（原计划 4） | `testgolden`、`httpx` 自身与 `responses/httpapi`（先 ReadAll(MaxBytesReader) 再解码）也属于内部解码 | 已回改清单 0.32 验收；脚本按"注释或实现文件"放行 |
+| D8 | 0.35–0.38 | 四个任务合并为一个提交 | 改动集中在 `observeworker/worker.go`，拆开会留下不可编译的中间态 | 清单已逐项勾选；提交信息按任务分条说明 |
+| D9 | 0.34 | 0.20 的连带影响：channel/router 两条测试查询已退役表 | 新 SQLite 不再建 `upstream_targets/upstream_models` | 测试改为把 `no such table` 视为零写入（`04013f79`） |
 
 ## 环境与阻塞（持续更新）
 
@@ -168,5 +180,5 @@
 
 ## 下一步
 
-- **B0.5 已完成**（0.28–0.33）。下一批次：**B0.6 两段式事务与租约（0.34–0.38）**。
+- **B0.6 已完成**（0.34–0.38）。下一批次：**B0.7 语义/容量/读上限（0.39–0.45）**。
 - **B0.5（`0.28`–`0.33`）**：全量解码点收敛（X-02），随后进入 X-01 两段式事务（`0.34`–`0.38`）。
