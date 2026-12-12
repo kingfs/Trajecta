@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/kingfs/Trajecta/internal/app/dto"
@@ -15,11 +16,17 @@ import (
 // The list is a first screen; a large cassette must not delay it.
 const previewBudget int64 = 64 << 10
 
-// TraceListQuery is the app-level list request.
+// ErrCursorOffsetConflict is returned when a caller asks for both a keyset
+// cursor and a deep offset page; the two paging models cannot be mixed.
+var ErrCursorOffsetConflict = errors.New("cursor and page>1 are mutually exclusive")
+
+// TraceListQuery is the app-level list request. Cursor is the opaque
+// next_cursor from the previous page; Page is the transitional offset path.
 type TraceListQuery struct {
 	Page     int
 	PageSize int
 	Filter   store.ListFilter
+	Cursor   string
 }
 
 // LoadTraceList builds one page of the traffic list. The columns come from the
@@ -29,10 +36,18 @@ func LoadTraceList(ctx context.Context, st *store.Store, reader *cassette.Reader
 	if reader == nil {
 		reader = cassette.Shared()
 	}
+	cursor, err := store.DecodeCursor(query.Cursor)
+	if err != nil {
+		return dto.TraceList{}, err
+	}
+	if !cursor.RecordedAt.IsZero() && query.Page > 1 {
+		return dto.TraceList{}, ErrCursorOffsetConflict
+	}
 	page, err := st.QueryTraceListRows(ctx, store.TraceListQuery{
 		Page:     query.Page,
 		PageSize: query.PageSize,
 		Filter:   query.Filter,
+		Cursor:   cursor,
 	})
 	if err != nil {
 		return dto.TraceList{}, err
@@ -59,6 +74,10 @@ func LoadTraceList(ctx context.Context, st *store.Store, reader *cassette.Reader
 			SessionID:        row.SessionID,
 			Preview:          previewFor(ctx, reader, row.Path),
 		})
+	}
+	if len(result.Items) > 0 && len(result.Items) == page.PageSize {
+		last := result.Items[len(result.Items)-1]
+		result.NextCursor = store.EncodeCursor(store.TraceCursor{RecordedAt: last.RecordedAt, TraceID: last.TraceID})
 	}
 	return result, nil
 }

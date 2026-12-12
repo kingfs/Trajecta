@@ -34,6 +34,9 @@ type TraceListQuery struct {
 	Page     int
 	PageSize int
 	Filter   ListFilter
+	// Cursor selects the keyset path. It is mutually exclusive with Page > 1;
+	// the caller enforces that so the store has one meaning per request.
+	Cursor TraceCursor
 }
 
 // TraceListPage is the projection page.
@@ -56,12 +59,29 @@ func (s *Store) QueryTraceListRows(ctx context.Context, query TraceListQuery) (T
 	}
 	predicates := buildTraceLogPredicates(query.Filter)
 	predicates = append(predicates, clientVisibleTraceLogPredicate())
+	keyset := !query.Cursor.RecordedAt.IsZero()
+	if keyset {
+		// recorded_at is stored as an RFC3339 string; ent's time parameter is
+		// formatted differently by the SQLite driver, so compare the canonical
+		// string form the column actually holds.
+		stamp := query.Cursor.RecordedAt.UTC().Format(time.RFC3339Nano)
+		traceID := query.Cursor.TraceID
+		predicates = append(predicates, func(selector *sql.Selector) {
+			selector.Where(sql.Or(
+				sql.ExprP(tracelog.FieldRecordedAt+" < ?", stamp),
+				sql.And(
+					sql.ExprP(tracelog.FieldRecordedAt+" = ?", stamp),
+					sql.ExprP(tracelog.FieldTraceID+" < ?", traceID),
+				),
+			))
+		})
+	}
 
 	total, err := s.client.TraceLog.Query().Where(predicates...).Count(ctx)
 	if err != nil {
 		return TraceListPage{}, err
 	}
-	rows, err := s.client.TraceLog.Query().
+	listQuery := s.client.TraceLog.Query().
 		Where(predicates...).
 		Select(
 			tracelog.FieldTraceID,
@@ -78,10 +98,12 @@ func (s *Store) QueryTraceListRows(ctx context.Context, query TraceListQuery) (T
 			tracelog.FieldTotalTokens,
 			tracelog.FieldSessionID,
 		).
-		Order(tracelog.ByRecordedAt(sql.OrderDesc())).
-		Limit(pageSize).
-		Offset((page - 1) * pageSize).
-		All(ctx)
+		Order(tracelog.ByRecordedAt(sql.OrderDesc()), tracelog.ByTraceID(sql.OrderDesc())).
+		Limit(pageSize)
+	if !keyset {
+		listQuery = listQuery.Offset((page - 1) * pageSize)
+	}
+	rows, err := listQuery.All(ctx)
 	if err != nil {
 		return TraceListPage{}, err
 	}

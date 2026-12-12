@@ -1158,7 +1158,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "SELECT \*" internal/store/trace_list_query.go | wc -l` = 0。
     - `go test ./internal/monitor -run TestAPIGolden -count=1` 绿。
 
-- [ ] [Task 1.18] Keyset 分页（traces / sessions）
+- [x] [Task 1.18] Keyset 分页（traces / sessions）
   - **执行模式**：串行
   - **前置依赖**：Task 1.17、Task 0.14（分布数据决定页大小）
   - **目录权限**：允许写入 `internal/store/keyset.go`（新增）、`internal/store/trace_list_query.go`、`internal/store/session_list_query.go`、`internal/app/query/trace_list.go`、`internal/monitor/server.go`（参数解析）；严格只读 `logs` 索引定义（新增索引走 `1.21`）。

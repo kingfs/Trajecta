@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -77,5 +78,61 @@ func TestLoadTraceList(t *testing.T) {
 	}
 	if previews != 1 {
 		t.Fatalf("previews = %d, want exactly one readable cassette", previews)
+	}
+}
+
+func TestLoadTraceListKeyset(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.NewWithDatabase(dir, "sqlite", filepath.Join(dir, "trace_index.sqlite3"), 4, 4)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	for index := 0; index < 5; index++ {
+		seedListTrace(t, dir, st, index, false)
+	}
+	reader := cassette.NewReader(cassette.ReaderOptions{})
+
+	seen := map[string]bool{}
+	cursor := ""
+	for pageIndex := 0; pageIndex < 5; pageIndex++ {
+		page, err := LoadTraceList(context.Background(), st, reader, TraceListQuery{PageSize: 2, Cursor: cursor})
+		if err != nil {
+			t.Fatalf("page %d: %v", pageIndex, err)
+		}
+		for _, item := range page.Items {
+			if seen[item.TraceID] {
+				t.Fatalf("duplicate trace %s across cursor pages", item.TraceID)
+			}
+			seen[item.TraceID] = true
+		}
+		if page.NextCursor == "" {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	if len(seen) != 5 {
+		t.Fatalf("cursor walk saw %d traces, want 5", len(seen))
+	}
+}
+
+func TestLoadTraceListRejectsCursorAndOffset(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.NewWithDatabase(dir, "sqlite", filepath.Join(dir, "trace_index.sqlite3"), 4, 4)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	seedListTrace(t, dir, st, 0, false)
+
+	_, err = LoadTraceList(context.Background(), st, cassette.NewReader(cassette.ReaderOptions{}), TraceListQuery{
+		Page:   2,
+		Cursor: store.EncodeCursor(store.TraceCursor{RecordedAt: time.Now().UTC(), TraceID: "x"}),
+	})
+	if !errors.Is(err, ErrCursorOffsetConflict) {
+		t.Fatalf("error = %v, want ErrCursorOffsetConflict", err)
+	}
+	if _, err := LoadTraceList(context.Background(), st, cassette.NewReader(cassette.ReaderOptions{}), TraceListQuery{Cursor: "not-a-cursor"}); err == nil {
+		t.Fatal("invalid cursor was accepted")
 	}
 }
