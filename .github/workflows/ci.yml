@@ -64,15 +64,6 @@ jobs:
       working-directory: web/monitor-ui
       run: bun run build
 
-    - name: Verify generated Monitor bundle is current
-      run: |
-        bundle_status="$(git status --porcelain --untracked-files=all -- internal/monitor/ui/dist)"
-        if [ -n "$bundle_status" ]; then
-          echo "::error::Monitor bundle is stale. Rebuild with bun run build in web/monitor-ui and commit internal/monitor/ui/dist."
-          printf '%s\n' "$bundle_status"
-          exit 1
-        fi
-
     - name: Build
       run: |
         go build -v -o server ./cmd/server

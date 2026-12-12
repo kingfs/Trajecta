@@ -47,6 +47,7 @@ func testJWTManager(t *testing.T, ttl time.Duration) *auth.JWTManager {
 }
 
 func TestEmbeddedMonitorUISmoke(t *testing.T) {
+	requireBuiltUI(t)
 	t.Parallel()
 
 	handler := appHandler()

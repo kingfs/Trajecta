@@ -539,7 +539,7 @@ Task 0.1→0.5（安全网）
     - `curl -si localhost:<port>/api/xir/structure -H "Authorization: ..." | grep -i "deprecation: true"` 命中（PR 附输出）。
     - `grep -n "XIR_STRUCTURE" docs/README.md` 命中。
 
-- [ ] [Task 0.24] `internal/monitor/ui/dist` 移出版本库
+- [x] [Task 0.24] `internal/monitor/ui/dist` 移出版本库
   - **执行模式**：串行
   - **前置依赖**：Task 0.10
   - **目录权限**：允许写入 `.gitignore`、`.github/workflows/ci.yml`、`internal/monitor/server.go`（`go:embed` 指令）、`internal/monitor/ui/dist/index.html`（改为占位）、`Taskfile.yml`；严格只读 `web/monitor-ui/src/**`。
