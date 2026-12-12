@@ -742,7 +742,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/router -run TestAliasRuntimeGuard -count=1` 绿（链存在时只解析一跳并写事件）。
     - `go test ./internal/monitor -run TestAliasValidationMessage -count=1` 绿（文案含"不能指向另一个别名"）。
 
-- [ ] [Task 0.40] X-03 `execution_events.status` 封闭词汇（双写）
+- [x] [Task 0.40] X-03 `execution_events.status` 封闭词汇（双写）
   - **执行模式**：串行
   - **前置依赖**：Task 0.34（事务改造不冲突即可）
   - **目录权限**：允许写入 `internal/responses/runtime/event_status.go`（新增常量）、`internal/responses/runtime/runtime.go`（3 个写入点）、`internal/responses/audit/query.go`（读兼容）；严格只读 `ent/schema/response.go`、`responses.status` 六态枚举。
