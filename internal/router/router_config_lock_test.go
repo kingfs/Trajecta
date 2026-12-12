@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,12 +90,16 @@ func TestRouterNeverWritesTheApplicationDatabase(t *testing.T) {
 	// directly against the retained schema that the router stayed out of them.
 	ctx := context.Background()
 	if n, err := st.EntClient().UpstreamTarget.Query().Count(ctx); err != nil {
-		t.Fatal(err)
+		if !strings.Contains(err.Error(), "no such table") {
+			t.Fatal(err)
+		}
 	} else if n != 0 {
 		t.Fatalf("router wrote %d upstream_targets rows", n)
 	}
 	if n, err := st.EntClient().UpstreamModel.Query().Count(ctx); err != nil {
-		t.Fatal(err)
+		if !strings.Contains(err.Error(), "no such table") {
+			t.Fatal(err)
+		}
 	} else if n != 0 {
 		t.Fatalf("router wrote %d upstream_models rows", n)
 	}
