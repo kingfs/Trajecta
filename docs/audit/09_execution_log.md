@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：75 / 183 已决（72 执行 + 3 跳过）；P1-C 4/5。剩余 108。
+**累计**：76 / 183 已决（73 执行 + 3 跳过）；P1-C 完成。剩余 107。
 
 
 ## 剩余 156 个任务的执行计划
@@ -215,7 +215,7 @@
 | 1.21 | ✅ | `3b33d5ae` | 版本化迁移 CONCURRENTLY=0；keyset 索引 CONCURRENTLY+IF NOT EXISTS；幂等测试（无 DSN skip）；SQLite 基线 6→7 | keyset 索引复用已有 PG 语句 |
 | 1.22 | ✅ | `3b1b2b7a` | 三条 EXPLAIN 脚本 + 文档表；TestExplainBaseline 无 DSN 时 skip | 有 DSN 时执行三条并校验非空 |
 | 1.24 | ✅ | `a30d3d5c` | `task test:contract` 8 行全绿；v2 与 legacy=1 同一 fixture 字段一致 | 旧字段缺失即失败 |
-| 1.23 | ⏳ | — | — | SQLite↔Postgres schema parity |
+| 1.23 | ✅ | `5be9f8c5` | 静态表集合 parity 绿；深比有 DSN 时执行、无 DSN skip | Store.DB() 供 schema 检查 |
 
 ## 偏差登记
 
@@ -249,5 +249,5 @@
 
 ## 下一步
 
-- **P1-C 4/5**。仅余 1.23（schema parity）；随后 D14 sessions keyset 收口并进入 1.25+。
+- **P1-C 完成**。下一批：收口 D14 sessions keyset，然后 1.25（execution_events 清洗 + CHECK）。
 - **B0.5（`0.28`–`0.33`）**：全量解码点收敛（X-02），随后进入 X-01 两段式事务（`0.34`–`0.38`）。
