@@ -3,6 +3,7 @@
 > 每条链路按 `[触发] → [UI/Hook] → [路由/中间件] → [Service] → [存储/三方] → [异步副作用] → [返回与状态更新]` 展开。
 > 每条末尾单列 **数据结构转换节点** 与 **模块间隐性耦合点**（改 A 会意外影响 B 的地方）。
 > 实线=同步，虚线=异步/后台。
+> **路径约定**：前端路径省略 `web/monitor-ui/` 前缀（例如 `src/lib/api.ts` = `web/monitor-ui/src/lib/api.ts`）；后端路径相对仓库根。
 
 ---
 
@@ -18,7 +19,7 @@ sequenceDiagram
     participant L as limit.Limiter
     participant R as router.Router
     participant T as gateway.RequestTransform
-    participant SM as secretmask.Vault
+    participant SM as detector.Masker → secretmask.Vault
     participant REC as recorder.Recorder
     participant UP as 上游 Provider
     participant GW as gateway.ResponsePipeline
@@ -36,7 +37,7 @@ sequenceDiagram
         H->>L: postSelectionLimitDecision + Acquire
         H->>H: Gemini 路径模型重写（如适用）
         H->>T: Apply(body) — alias → record → 转换 → 遮蔽 → wire
-        T->>SM: MaskCandidates / MaskWithProtocol
+        T->>SM: Mask()/MaskWithProtocol()（gateway.Masker；生产为 internal/detector.Masker，内部调 Vault.MaskCandidates）
         T-->>H: {RecordBody, Body.Wire, PathOverride, MaskEvents}
         H->>REC: PrepareLogFileWithOptionsAndBody(recordBody)
         REC-->>H: LogInfo{File, Header, Events}
@@ -87,7 +88,7 @@ sequenceDiagram
 
 | # | 位置 | 从 | 到 |
 |---|---|---|---|
-| C1 | `router/extractRequestFeatures()`（经 `xir.ParseEnvelope`） | 原始 JSON | `RequestFeatures` |
+| C1 | `internal/router/router.go:2890 -> extractRequestFeatures()`（经 `xir.ParseEnvelope`） | 原始 JSON | `RequestFeatures` |
 | C2 | `RequestTransform.Apply()` | 客户端 JSON | 别名后 JSON（`xir.RewriteModel` 无重编码） |
 | C3 | 同上 | 别名后 JSON | 目标协议 JSON |
 | C4 | 同上 | 转换后 JSON | 遮蔽后 JSON（等长） |
@@ -181,12 +182,12 @@ sequenceDiagram
 
 ### 状态变更
 
-`responses.status`：`queued → in_progress → completed/failed`；`execution_events` 追加；`upstream_exchanges`（child，含 `cassette_path`、`exchange_role=model`、`sequence_index`）；`tool_call_audits`；路由目标健康与 sticky（内部调用同样影响）。
+`responses.status`：`queued → in_progress → completed/failed`；`execution_events` 追加；`upstream_exchanges`（child，含 `cassette_path`、`exchange_kind=model`、`exchange_role=primary_model_call\|tool_followup_model_call\|compact_model_call`、`sequence_index`）；`tool_call_audits`；路由目标健康与 sticky（内部调用同样影响）。
 
 ### ⚠ 模块间隐性耦合
 
 1. **`routeplan.DecideResponses()` 是 Inspector 与热路径的共享决策**：改它会让 Monitor 的 dry-run 与真实请求同时变化——这是刻意的，但改错时两边一起错。
-2. **双层限流**：入口在 proxy 层限一次，内部 chat 调用再按 channel/route_target 限一次；调整 `limits.max_concurrent` 会同时作用于两层。
+2. **只有入口一次限流**：`acquirePreSelectionLimit`/`postSelectionLimitDecision` 在 proxy 层执行；`responses_server.go` 的内部 chat 调用**不再经过 limiter**（已核实无 limiter 引用）。调小 `limits.max_concurrent` 只压入口，不压内部编排。
 3. **entry cassette 与 child cassette 是两条记录**：`upstream_exchanges.trace_id` 关联二者；改动 `PrepareOptions` 字段会同时影响两种记录的索引列。
 4. **`applyAutoCompact` 改写历史**：压缩阈值（`compact_history_item_threshold`）影响 prompt 内容，进而影响上游计费与 sticky 成本估算。
 
@@ -254,7 +255,7 @@ sequenceDiagram
 
 ### 数据格式转换
 
-`LogInfo` → prelude 文本 → V3 cassette 字节 → `RecordHeader` → `logs` 55 列；cassette → `pkg/xir.Exchange` → Observation IR → `summary_json` + findings 行；工具参数 → `resources.value/value_hash`；`logs` 聚合 → `session_summaries`。
+`LogInfo` → prelude 文本 → V3 cassette 字节 → `RecordHeader` → `logs` **57 列**（DDL 55 + `request_audit_id`/`response_id` 运行时补列）；cassette → `pkg/xir.Exchange` → Observation IR → `summary_json` + findings 行；工具参数 → `resources.value/value_hash`；`logs` 聚合 → `session_summaries`。
 
 ### 状态变更
 
@@ -296,7 +297,7 @@ sequenceDiagram
     J-->>M: token
     M-->>API: Set-Cookie(HttpOnly,SameSite=Lax,Secure) + {ok:true}
     API-->>Auth: 成功
-    Auth->>Auth: refresh() → /api/auth/check + /me
+    Auth->>Auth: resolve() → /api/auth/status → (required?) /api/auth/check → /me
     Auth-->>App: authorized=true, user
     Note over U,SV: 之后每个 /api/* 请求
     App->>API: useJSON(...)（credentials: same-origin）
@@ -330,7 +331,7 @@ sequenceDiagram
 | 10 | `SessionVerifier.VerifyToken()` | 每请求读 `SessionState`；删/禁/改密/空指纹→拒绝 |
 | 11 | `monitorAdminRequired()` | 非 admin→403 |
 | 12 | `useJSON()` | zod 校验响应；失败进入错误态（`retry:false`） |
-| 13 | `requestJSON()` | 401 时派发 `trajecta:unauthorized` 事件（全局登出） |
+| 13 | `requestJSON()` | 401 时派发 `trajecta:unauthorized`（全局登出）；`UNAUTHORIZED_SILENT_PATHS` 排除 `authLogin/authStatus/authCheck` 三条握手路径 |
 
 ### 数据格式转换
 
@@ -461,7 +462,7 @@ sequenceDiagram
     API->>ST: GetTraceProject / traceResponsesAuditReference / ListChildExchangesForEntries
     API-->>Q: detailResponse
     U->>P: 切到 audit tab
-    P->>Q: GET /api/traces/{id}/xir
+    P->>Q: GET /api/traces/{id}/findings（audit tab 用 findings + detail.audit，无 xir 请求）
     API->>FS: 再读一次 + 构造 XIR
     API->>AU: 审计投影 + detections
     API-->>Q: 结构视图
@@ -481,7 +482,7 @@ sequenceDiagram
 | 8 | `handleTraceDetail()` | `os.ReadFile` → `ParseLogFile` → `detailResponse` |
 | 9 | `fillHeaderFromIndex()` | minimal cassette 时用索引补 timing/usage |
 | 10 | 关联查询 | 项目、上游健康、Responses 审计引用、子交换 |
-| 11 | `handleTraceObservation()` | 先读存储摘要，缺则现场解析（**不写库**） |
+| 11 | `handleTraceObservation()` | **总是先现场重解析**（`reparseTraceWithConfiguredEngine`），再用 `GetObservationSummary()` 覆盖摘要字段；全程不写库 |
 | 12 | `handleTraceXIR()` | `internal/audit.Inspector`，detections 省略匹配值 |
 | 13 | `handleTraceSessionSteps()` | `sessionsteps.Build()`（4s/4 并发/可删缓存） |
 | 14 | WS 失效 | 根路径前缀匹配 → 重取 |
@@ -496,11 +497,11 @@ sequenceDiagram
 
 ### ⚠ 模块间隐性耦合
 
-1. **同一 trace 有 4 个 tab 各自重解析同一个文件**（conversation/observation/xir/session-steps）：任何一次 tab 切换都是一次整文件读 + 解析，且**无共享缓存**；文件大小没有上限（见 05 P-01）。
+1. **详情页一次加载并发 6 个请求**（detail / raw / observation / findings / resources / performance），其中 **4 个**（detail / raw / observation / findings）会整文件读 cassette（`findings` 经 `xirFindings → Inspector.InspectFile`；`resources`/`performance` 只读索引行）；9 个 tab 复用这些结果，**没有 xir tab、也没有 `/xir` 请求**。切换 tab 不重新请求（Query 缓存），但任一请求命中缓存失效后会重读；文件大小无上限（见 05 P-01）。
 2. **`Stats()` 走 raw SQL 而 `ListPage()` 走 ent**：两者对同一 filter 的谓词构造必须保持等价，否则总数与列表会不一致（`log_status_alias_test.go` 等守护）。
 3. **`attachTracePreviews` 与详情解析是两套读取实现**：预览有 4 MiB 上限，详情没有；改其中一套不会同步。
-4. **WS 失效靠"路径前缀白名单"**：新增端点若不在 5 个根内，页面不会自动刷新（前端会静默显示旧数据）。
-5. **URL 三套方言**：同一 filter 可能同时被 `useSearchParams`、nuqs 与 `setOrDeleteParam` 读写；改动其一会导致"刷新后筛选丢失"。
+4. **WS 失效靠 topic 前缀表**：新增端点若前缀未登记，页面不会自动刷新（前端会静默显示旧数据）；`/{id}` 详情被 `REALTIME_SNAPSHOT_ROOTS` 规则显式排除，这是设计而非遗漏。
+5. **URL 两套机制 + 一个写辅助**：同一 filter 可能同时被 `useSearchParams` 与 nuqs 读写（`setOrDeleteParam` 只是前者的写辅助）；改动其一会导致「刷新后筛选丢失」。
 
 ---
 
@@ -521,7 +522,7 @@ sequenceDiagram
     TR->>TR: normalizeWindow / checkOutPath
     TR->>ST: TransferReadTx → collectPrepass（表计数 + cassette 引用）
     TR->>TR: 生成 manifest.json
-    TR->>FS: tar(gzip(scrypt+AES-GCM(file))) 逐表写 db/<table>.jsonl
+    TR->>FS: file → encryptedWriter(scrypt+AES-GCM) → gzip → tar，逐表写 db/<table>.jsonl
     TR->>FS: cassettes/*.http（可选孤儿）
     TR-->>CLI: {bundle, password, counts}
     Note over CLI,PEER: 传输后
@@ -540,11 +541,11 @@ sequenceDiagram
 
 | 步 | 位置 | 行为 |
 |---|---|---|
-| 1 | `cli/export.go` → `transfer.Export()` | 要求 serve 停止（bbolt 锁、录制路径） |
+| 1 | `cli/export.go` → `transfer.Export()` | 帮助文本要求先停 `serve`（避免索引与 cassette 在导出中变动），**代码不强制** |
 | 2 | `normalizeWindow()` | `--since/--until/--all` 互斥 |
 | 3 | `TransferReadTx` + `collectPrepass()` | 一个读快照内拿计数与 cassette 引用 |
 | 4 | 密码 | 未给则生成；`--allow-plaintext` 显式降级并告警 |
-| 5 | 写入链 | `tar → gzip → encryptedWriter → file` |
+| 5 | 写入链 | tar 写入 gzip，gzip 写入 `encryptedWriter`，最终写入 file（读时反向） |
 | 6 | 表序列化 | `db/<name>.jsonl`，时间 RFC3339Nano，NULL 为 `null` |
 | 7 | cassette 复制 | 只复制被引用的；`--all` 才含孤儿 |
 | 8 | `Import()` | 解密 → gunzip → tar 流；**整段一个事务** |
@@ -593,7 +594,7 @@ sequenceDiagram
     M->>CS: GetChannelConfig / ListChannelModels
     M->>M: selectProviderModelDetectModels（单模型/全部）
     M->>CS: ModelProbeTarget(channelID, model)（含 proxy/凭据）
-    M->>MP: Run(ctx, target, protocol, service.HTTPClient())
+    M->>MP: RunForced(ctx, target, protocols, service.HTTPClient())
     MP->>UP: 最小 chat / responses / messages / generateContent
     UP-->>MP: 状态码 + 响应特征
     MP-->>M: Report[{status,http_status,...}]
@@ -614,11 +615,11 @@ sequenceDiagram
 | 2 | 存在性校验 | `GetChannelConfig` + `ListChannelModels(id,false)` |
 | 3 | `selectProviderModelDetectModels()` | 大小写不敏感；未命中 404 |
 | 4 | `probeProviderModelDetect()` | 逐模型逐协议；用渠道 HTTP client（含 proxy/凭据） |
-| 5 | `modelprobe.Run()` | 协议感知最小请求；状态分类见 03 §6.1(6) |
+| 5 | `modelprobe.RunForced()`（`channel/service.go:1292`） | 协议感知最小请求；强制探测未声明的协议面；状态分类见 03 §6.1(6) |
 | 6 | `applyProviderModelDetect()` | **事务内重读**模型行，防探测期间被改 |
 | 7 | 覆盖语义 | `overwrite=true` 强制；否则只填 `NULL`（保留人工决策） |
 | 8 | 协议族限制 | 非 `openai_compatible` 只有 report-only → 跳过并说明 |
-| 9 | `UpdateChannelModelProfile()` | 写三态 + `protocols_json` + `profile_source` |
+| 9 | `UpdateChannelModelProfile()` | 写 `supports_chat_completions` / `supports_responses` 两个三态列 **+ `last_seen_at`**；不写 `protocols_json`/`profile_source`/`last_probe_at`（后者属渠道 probe） |
 | 10 | `ReloadWithCommit()` | 能力变化改变候选集（决定 native Responses 是否可选） |
 
 ### 数据格式转换
@@ -627,7 +628,7 @@ HTTP body → `providerModelDetectRequest`；`channel_models` → `modelprobe.Ta
 
 ### 状态变更
 
-`channel_models.supports_*`（事务内，可能保持 NULL）、`last_probe_at`、路由候选集（重发布后生效）。
+`channel_models.supports_*`（事务内，可能保持 NULL）、`last_seen_at`、路由候选集（重发布后生效）。
 
 ### ⚠ 模块间隐性耦合
 
@@ -663,7 +664,7 @@ flowchart LR
 | `gateway.RequestTransform` 顺序 | 1、2 | cassette 字节、审计、上游内容 |
 | `routeplan.DecideResponses` | 1、2、5、8 | 决策与 Inspector 一致性 |
 | `store.ConfigurationTransaction` | 5、8、7 | 全局串行锁 |
-| `logs` 表（55 列） | 3、6、7 | 写入/读取/迁移三处 |
+| `logs` 表（**57 列**） | 3、6、7 | 写入/读取/迁移三处 |
 | `recordfile` prelude | 3、6、7 | 写入/解析/导入 |
 | `QueryClient` 失效白名单 | 4、5、6、8 | 前端所有页面的实时性 |
 | URL 状态三方言 | 6 | 列表/会话/项目筛选 |

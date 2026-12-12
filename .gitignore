@@ -45,3 +45,4 @@ caddy-certs/
 formal/out/
 formal/tla/*_TTrace_*
 .worktrees/
+docs/audit/assets/*.png

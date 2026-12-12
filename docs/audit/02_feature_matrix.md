@@ -7,6 +7,7 @@
 > - `无入口死代码`：代码/表/组件存在，但无任何 UI/CLI/MCP 调用者。
 >
 > 表内 `前端` 列给到页面/组件文件，`后端` 列给到文件与函数。
+> **路径约定**：前端路径省略 `web/monitor-ui/src/` 前缀；`routes/…` = `web/monitor-ui/src/routes/…`，`lib/…` = `web/monitor-ui/src/lib/…`；后端路径相对仓库根。
 
 ---
 
@@ -28,7 +29,7 @@
 | 数据面 | 协议转换（兜底） | 非流式 chat/messages/gemini 且无原生候选 | 无 | `internal/proxy/protocol_conversion.go`、`protocol_conversion_xir.go` | 正常活跃 | 默认 `engine=xir`，`legacy` 回退；流式不支持 |
 | 数据面 | 重试与故障转移 | 上游 404/402/429/5xx | 无 | `ServeHTTP()` 重试循环、`retryDelay()`、`retryBackoffWithJitter()` | 正常活跃 | 30s 预算；每轮必须试完全部候选 |
 | 数据面 | 上游健康与熔断 | 自动 | 无 | `internal/router/router.go -> Target.canSelect()`、`expectedCost()` | 正常活跃 | channel + model 两级 probation |
-| 数据面 | 请求限流 | `limits` 配置 | 无 | `internal/limit`、`acquirePreSelectionLimit()`、`postSelectionLimitDecision()` | 正常活跃 | 4 种 scope |
+| 数据面 | 请求限流 | `limits` 配置 | 无 | `internal/limit`、`acquirePreSelectionLimit()`、`postSelectionLimitDecision()` | 正常活跃 | **5 种 scope**：`global`/`header`/`channel`/`route_target`/`credential`（`config.go -> validLimitScopes`） |
 | 数据面 | Session 亲和 | 自动 | 无 | `internal/router/sticky.go`、`pkg/session` | 正常活跃 | 指纹 sha256；spill/hold/rebalance |
 | 数据面 | 凭据/PII 遮蔽与还原 | 自动（默认开） | 无 | `internal/gateway/transform.go -> RequestTransform.Apply()`、`pkg/secretmask/vault.go` | 正常活跃 | cassette 存原值、上游收假值 |
 | 数据面 | 故障注入 | `chaos.enabled` | 无 | `internal/chaos`、`syntheticChaosResponse()` | 正常活跃（默认关） | delay/error，注入也落 cassette |
@@ -47,7 +48,7 @@
 | 回放 | 测试回放 transport | Go 测试 | 无 | `pkg/replay` | 正常活跃 | `unittest/go-openai_replay_test.go` 用官方 SDK 验证 |
 | 迁移 | V2→V3 cassette 改写 | `trajecta migrate` | 无 | `internal/migrate`、`internal/cli/migrate.go` | 正常活跃（低频） | `--rewrite-v2`/`--rebuild-index`/`--dry-run` |
 | 迁移 | 旧部署整体升级 | `trajecta upgrade [env\|db\|cassettes\|sqlite]` | 无 | `cmd/trajecta/run.go -> execRun()` | 正常活跃 | 4 步；默认 dry-run |
-| 运维 | cassette 普查/改写/校验 | `trajecta cassettes {census,rewrite,check}` | 无 | `cmd/trajecta/cassettes.go` | 正常活跃 | `census` 无 `Short` 描述（半成品迹象） |
+| 运维 | cassette 普查/改写/校验 | `trajecta cassettes {census,rewrite,check}` | 无 | `cmd/trajecta/cassettes.go` | 正常活跃 | `census` 有 `Short`（`cassettes.go:63`），只读只扫前导字节 |
 | 运维 | 仓库重排 | `trajecta layout plan\|apply` | 无 | `cmd/trajecta/layout*.go`、`internal/legacymigrate` | 正常活跃 | 每文件一事务重指路径列 |
 | 运维 | SQLite 归档 | `trajecta sqlite {list,archive}` | 无 | `cmd/trajecta/sqlite.go` | 正常活跃 | 行已验证才改名 |
 | 运维 | 目录对账 Sync | 后台/启动 | 无 | `internal/store/store.go -> Sync()` | 正常活跃 | `trace.sync_interval` 30m |
@@ -56,14 +57,14 @@
 
 | 所属模块 | 功能名称 | 触发入口 | 核心前端 | 核心后端 | 状态 | 简要说明 |
 |---|---|---|---|---|---|---|
-| 监控 | 总览 | `/overview` | `routes/OverviewPage.tsx`（4 区块：活动量/Top 分布/需复核/趋势） | `monitor/server.go -> overviewAPIHandler()` → `GET /api/overview` | 正常活跃 | 需复核含失败/慢请求/高风险 finding/路由失败四面板 |
-| 监控 | 实时大盘 | `/live` | `routes/LivePage.tsx`（实时指标 + 队列 + 渠道健康） | `GET /api/traces`、`/api/upstreams`、`/api/settings/analysis-queue` + WS | 正常活跃 | 5s 采样（`LIVE_SAMPLE_MS`） |
-| 监控 | 实时推送 | 全站 | `components/RealtimeProvider.tsx`、`lib/realtime.ts` | `monitor/realtime.go`、`GET /api/events/ws` | 正常活跃 | 失效域：traces/sessions/models/channels/upstreams |
+| 监控 | 总览 | `/overview` | `routes/OverviewPage.tsx`（3 个区块：活动量 / Top 分布 / 需复核；需复核内含 4 个 AttentionPanel） | `monitor/server.go -> overviewAPIHandler()` → `GET /api/overview` | 正常活跃 | 需复核含失败/慢请求/高风险 finding/路由失败四面板 |
+| 监控 | 实时大盘 | `/live` | `routes/LivePage.tsx`（实时指标 + 队列 + 渠道健康） | `GET /api/overview?sections=traffic`、`/api/events/summary`、`/api/traces`、`/api/upstreams`、`/api/settings/analysis-queue` + WS | 正常活跃 | 5s 采样（`LIVE_SAMPLE_MS`）；Overview 两端点是其子集 |
+| 监控 | 实时推送 | 全站 | `components/RealtimeProvider.tsx`、`lib/realtime.ts` | `monitor/realtime.go`、`GET /api/events/ws` | 正常活跃 | 失效由 `REALTIME_TOPIC_PREFIXES` 驱动（traffic 11 条前缀）；`REALTIME_SNAPSHOT_ROOTS` 的 5 条仅用于排除 `/{id}` 详情 |
 | 监控 | 事件流（SSE） | `GET /api/events/stream` | 无（前端用 WS） | `systemEventStreamAPIHandler()` | 正常活跃（**仅 API**） | 供外部集成 |
 | 监控 | 事件收件箱 | `/events` | `routes/EventsPage.tsx`（unread/all + 严重度过滤 + 运行期异常） | `GET /api/events`、`/summary`、`/read-all` | 正常活跃 | 过滤标签硬编码中文（见 05） |
 | 监控 | 事件读/解决/忽略 | 事件详情 | `EventsPage.tsx` | `POST /api/events/{id}/{read\|resolve\|ignore}`（`server_timeline.go`） | 正常活跃 | 遮蔽事件走 `SetCredentialMaskEventStatus` |
 | 监控 | 关于与版本检查 | `/about` | `routes/AboutPage.tsx`、`about/UpdateCheckDialog.tsx` | `GET /api/about`、`/api/version/latest` | 正常活跃 | 仅按钮触发，不轮询 |
-| 监控 | 匿名装机上报 | 配置 `telemetry.*` | 无 | `config.Load()` 校验 + `/api/about` 回显 | **无入口死代码** | 发送端已移除，仅兼容键 |
+| 监控 | 匿名装机上报 | 配置 `telemetry.*` | 无 | `config.Load()` 校验 + `/api/about` 回显 | **疑似半成品** | 发送端已移除，仅保留兼容键（全文统一此判定） |
 
 ## 4. 监控：流量（列表 / 详情 / 会话 / 项目）
 
@@ -89,7 +90,7 @@
 | 流量 | 项目归属 | `/traces?tab=projects` | `traffic/ProjectsPanel.tsx` | `GET /api/projects` | 正常活跃 | `internal/projectid` 只读 prompt 声明块 |
 | 流量 | 项目识别健康 | 同 tab | `ProjectsPanel.tsx` | `GET /api/projects/detection` | 正常活跃 | declared vs rejected 告警 |
 | 流量 | 项目别名合并 | 同 tab | `ProjectsPanel.tsx` | `GET\|POST /api/project-aliases`、`DELETE ?alias_key=` | 正常活跃 | 只影响读取 |
-| 流量 | 历史项目回填 | 同 tab / 导入后 | `ProjectsPanel.tsx` | `POST /api/projects/backfill` | 正常活跃 | 也由 `planBackfill()` 持续补 |
+| 流量 | 历史项目回填 | 同 tab / 导入后 | `ProjectsPanel.tsx` | UI 实际调 `POST /api/settings/analysis-queue/reset-backfill`（`ProjectsPanel.tsx:230`）；后端 `POST /api/projects/backfill` **无 UI 调用** | 正常活跃（UI 走另一端点） | 也由 `observeworker.planBackfill()` 持续补 |
 | 流量 | 全局资源目录 | `GET /api/resources` | 无 | `monitor/server_resources.go` | **无入口死代码（API 保留）** | 前端只调 trace 级 |
 
 ## 5. 质量、分析与安全审计
@@ -98,7 +99,7 @@
 |---|---|---|---|---|---|---|
 | 质量 | Findings 列表 | `/audit?tab=findings` | `quality/FindingsPanel.tsx`、`lib/findingGroups.ts` | `GET /api/findings` | 正常活跃 | 分组/指纹/严重度 |
 | 质量 | Finding 定位 | 点击 finding | `lib/findingLocate.ts` | `GET /api/traces/{id}/findings/{fid}/locate` | 正常活跃 | `server_finding_locate.go` |
-| 质量 | 遮蔽审计表 | 质量页/详情 | `monitor/CredentialMasks.tsx`、`lib/credentialMasks.ts` | `GET /api/secret-masks`、`/{id}` | 正常活跃 | 唯一同时返回明文与假值 |
+| 质量 | 遮蔽审计表 | 质量页/详情 | `monitor/CredentialMasks.tsx`、`lib/credentialMasks.ts` | `GET /api/secret-masks`、`/{id}` | 正常活跃 | 返回真值/假值（按 trace 分组）；全局映射表也会返回真值/假值 |
 | 质量 | 遮蔽定位 | 详情 | `lib/maskLocate.ts` | `GET /api/traces/{id}/secret-masks/{mid}/locate` | 正常活跃 | — |
 | 质量 | 遮蔽映射（全局） | `/audit?tab=mappings` | `quality/SecretMappingsPanel.tsx` | `GET /api/secret-mappings`、`DELETE /{seq}` | 正常活跃 | bbolt；删除同步忘掉内存 Vault |
 | 质量 | 抑制名单 | `/audit?tab=suppressions` | `quality/SecretSuppressionsPanel.tsx` | `GET\|POST /api/secret-suppressions`、`DELETE /{id}` | 正常活跃 | `(rule, real)` 维度 |
@@ -151,7 +152,7 @@
 | 所属模块 | 功能名称 | 触发入口 | 核心前端 | 核心后端 | 状态 | 简要说明 |
 |---|---|---|---|---|---|---|
 | 认证 | 登录/登出 | `/api/auth/login`、`/logout` | `App.tsx -> AuthScreen`、`lib/auth.tsx` | `monitor/server_auth.go -> authLoginAPIHandler()` | 正常活跃 | bcrypt → 自研 JWT → HttpOnly cookie + 限流 |
-| 认证 | 会话状态 | `/api/auth/status`、`/check`、`/me` | `lib/auth.tsx` | `authStatusAPIHandler()`、`authCheckAPIHandler()` | 正常活跃 | 无认证部署返回 `local` 伪用户 |
+| 认证 | 会话状态 | `/api/auth/status`、`/check`、`/me` | `lib/auth.tsx` | `authStatusAPIHandler()`、`authCheckAPIHandler()` | 正常活跃 | 后端只返回 `auth_required`（未配置 verifier 时 503）；`local` 伪用户是**前端**分支（`auth.tsx`），不是后端返回 |
 | 认证 | 修改密码 | `/api/auth/password` | `PrimaryNav.tsx` 密码弹窗 | `authChangePasswordAPIHandler()` | 正常活跃 | 改密后旧 JWT 失效 |
 | 认证 | API 令牌管理 | `/connect?tab=tokens` | `access/TokensPanel.tsx` | `GET\|POST /api/auth/tokens`、`DELETE /{id}` | 正常活跃 | `sk-` 前缀；SHA-256 哈希；作用域 |
 | 接入 | 客户端接入速查 | `/connect?tab=clients` | `access/ConnectPanel.tsx` | 无（纯前端） | 正常活跃 | 各协议 base URL 示例 |
@@ -164,7 +165,7 @@
 | 插件 | 渠道插件 | `/plugins?tab=channels` | `plugins/ChannelPluginsPanel.tsx`、`monitor/PluginDetailDrawer.tsx` | `GET /api/plugins`、`PATCH /{id}` | 正常活跃 | 禁用只影响官方目录，不影响路由 |
 | 插件 | 检测插件 | `/plugins?tab=detection` | `plugins/DetectorPluginsPanel.tsx`、`DetectorPluginSwitch/Drawer` | `GET /api/detector-plugins`、`PATCH /{id}`、`/stats` | 正常活跃 | `AlwaysOn` 不可禁；409 `plugin_in_use` |
 | 插件 | 检测规则沙箱 | 质量页 | `monitor/DetectorSandboxDialog.tsx` | `POST /api/detector-plugins/secretmask/test` | 正常活跃 | 无副作用 |
-| 导入导出 | bundle 导出/导入 | `trajecta export`、`import` | 无 | `internal/transfer/{export,import}.go` | 正常活跃 | 要求 `serve` 停止；scrypt+AES-GCM |
+| 导入导出 | bundle 导出/导入 | `trajecta export`、`import` | 无 | `internal/transfer/{export,import}.go` | 正常活跃 | 帮助文本要求先停 `serve`，**代码不强制校验**；scrypt+AES-GCM |
 
 ## 10. CLI（55 节点）与 MCP（22 工具）
 
@@ -172,9 +173,9 @@
 |---|---|---|---|
 | CLI-分析 | `analyze {reparse,scan,repair-usage,backfill-exchanges,reanalyze,batch,refresh,session,regroup-findings}` | `internal/cli/analyze.go`(1,242) | 正常活跃 |
 | CLI-审计 | `audit {query,tool-calls}` | `cli/audit.go` | 正常活跃 |
-| CLI-认证 | `auth {migrate,status,init-user,set-role,reset-password,create-token}` | `cli/auth.go` | 正常活跃 |
+| CLI-认证 | `auth {migrate,init-user,set-role,disable-user,enable-user,reset-password,create-token}`（6 个直接子命令 + migrate 子组，共 7 次 AddCommand） | `cli/auth.go:74-80` | 正常活跃 |
 | CLI-配置 | `config inspect` | `cli/config.go` | 正常活跃 |
-| CLI-数据库 | `db {migrate,summary,optimize-indexes,status,secret,cleanup}` | `cli/db.go`、`db_cleanup.go`、`db_secret_mapping.go` | 正常活跃 |
+| CLI-数据库 | `db {migrate{up,down,status,optimize-indexes},summary{rebuild{sessions}},secret{status,export,rotate},secret-mapping{stats,list,delete,prune,compact},cleanup{requests}}` | `cli/db.go`、`db_cleanup.go`、`db_secret_mapping.go` | 正常活跃 |
 | CLI-诊断 | `doctor` | `cli/doctor.go`(1,202) | 正常活跃 |
 | CLI-导入导出 | `export`、`import <bundle>` | `cli/export.go`、`import.go` | 正常活跃 |
 | CLI-迁移 | `migrate` | `cli/migrate.go` | 正常活跃 |
@@ -203,7 +204,7 @@
 | 7 | `internal/sessionanalysis` | `sessionsteps` 的 stats tab | 会话级聚合指标重叠 | `sessionanalysis.Build()` vs `sessionsteps/usage.go` | 明确分工 |
 | 8 | `GET /api/upstreams` | `GET /api/channels` | 都回答"渠道状态" | `upstreamListAPIHandler()` vs `channelListCreateAPIHandler()` | 文档化：配置 vs 运行时 |
 | 9 | `GET /api/secret-masks` | `GET /api/secret-mappings` | 都暴露真值，同权限 | `mask_audit_store.go` vs `secret_mapping_admin.go` | 保留，但统一审计 |
-| 10 | `trajecta migrate` | `trajecta upgrade` 第 2 步 / `cassettes rewrite` | 三处改写 cassette 前置头 | `cli/migrate.go`、`run.go`、`cassettes.go` | 已共用 `RewriteCassetteMagic()`，入口仍三套 |
+| 10 | `trajecta migrate`（V2→V3，走 `internal/migrate`） | `trajecta upgrade` 第 2 步 / `cassettes rewrite`（后两者共用 `legacymigrate.RewriteCassetteMagic()`） | 三处改写 cassette 前置头 | 调用点：`run.go:119`、`cassettes.go:123`；`cli/migrate.go` 走另一实现 | 两个实现、三个入口 |
 | 11 | `trajecta upgrade db` | `trajecta db migrate` | **同名不同义** | `cmd/trajecta/db.go:newDBCommand` vs `internal/cli/db.go:newDBCommand` | 必须重命名 |
 | 12 | `trajecta analyze reparse` | `POST /api/traces/{id}/reparse` | 同一 Service 两入口 | `cli/analyze.go` vs `monitor/server.go` | 可接受，参数已分叉 |
 
@@ -211,15 +212,15 @@
 
 | # | 功能 A | 功能 B | 重叠性质 | 证据 | 建议 |
 |---|---|---|---|---|---|
-| 13 | `lib/monitor.ts` 的 23 个 `format*` | `routes/system/format.tsx` 的 9 个 `format*` | **重复实现同一语义** | `formatCount`/`formatBytes`/`formatRate`/`formatMs`/`formatPercent` 两处都有 | 合并到 `lib/format.ts` |
+| 13 | `lib/monitor.ts` 的 23 个 `format*` | `routes/system/format.tsx` 的 9 个 `format*` | **重复实现同一语义**：同名 2 个（`formatCount`/`formatRate`），同义 3 组（`formatMs`≈`formatDuration`、`formatPercent`≈`formatRatio`、`formatBytes` 无对应） | 全仓 37 个唯一 `format*` 导出函数（分布在 6 个文件） | 新建 `lib/format.ts` 收敛（提案） |
 | 14 | `lib/sessionSteps.ts` 的 4 个 `format*` | 同上 | 空值包装层（第 3 方言） | `formatTokens/formatMillis/formatRatioPercent/formatThroughput` | 统一空值语义 |
-| 15 | 裸 `useSearchParams`（20 文件） | `patterns/url-state.ts`（nuqs，3 文件） | URL 状态两套读写 | 官方注释已承认"two sources of truth" | 统一到 nuqs |
+| 15 | 裸 `useSearchParams`（20 文件） | `patterns/url-state.ts`（nuqs：1 直接 import + 1 adapter） | URL 状态两套读写 | 官方注释已承认"two sources of truth" | 统一到 nuqs |
 | 16 | `patterns/data-table` | 3 处手写 `<table>` + 闲置 `ui/table` | 表格三套 | `DetectorStatsSection`、`DetectorSandboxDialog`、`StepsStatsTable` | 保留 data-table，删 ui/table |
 | 17 | `ui/states.tsx` | `patterns/{empty-state,error-state,async-boundary}` + 2 套 skeleton + `LoadingOverlay` | 状态/空态/骨架 5 层 | `error-state` 仅 2 调用；`empty-state` 46 调用 | 收敛为 `ui/states` 一代 |
 | 18 | `patterns/notify.ts`（1 调用） | 直接 `import { toast } from "sonner"`（10 文件） | 通知双入口 | `ui/sonner.tsx` 是 Toaster | 统一走 `notify.ts` |
 | 19 | `ui/dialog` | `ui/alert-dialog`/`ui/sheet`/`confirm-dialog` + 5 定制弹层 | 弹层 9 种 | 见 01 §5.2 | 定义 `<Modal>` 统一 API |
 | 20 | `Sidebar 导航` | `CommandPalette`（cmdk） | 两条跳转入口 | `PrimaryNav.tsx`(673) vs `CommandPalette.tsx` | 可接受（互补） |
-| 21 | `OverviewPage` | `LivePage` | 指标高度重合，仅刷新方式不同 | 均读 `/api/traces`/`/api/upstreams` | 合并为同页两模式 |
+| 21 | `OverviewPage` | `LivePage` | 指标语义高度重合，仅刷新方式不同 | Overview 读 `GET /api/overview?sections=traffic` + `GET /api/events/summary`；Live 读 `GET /api/traces` + `/api/upstreams` + `/api/settings/analysis-queue` | 合并为同页两模式 |
 | 22 | `lib/api.ts` | `lib/monitor.ts` | 两个 API 路径/封装入口 | 35 vs 32 文件引用 | 合并为一个 client |
 
 ---
@@ -228,21 +229,20 @@
 
 | 项 | 类型 | 证据 | 处理建议 |
 |---|---|---|---|
-| `upstream_targets` / `upstream_models` 表 | **无入口死代码（Schema 保留）** | `store/sqlite_schema.go:146-168`，无生产读写 | 下一次 migration 删除 |
+| `upstream_targets` / `upstream_models` 表 | **无入口死代码（Schema 保留）** | 无功能性读写；仅 `store/schema_bootstrap.go` 在旧库升级时搬运/重建，`legacymigrate` 仍把它们列入迁移表说明 | 下一次 migration 删除 |
 | `/api/resources`、`/api/resources/backfill` | **无入口死代码（API 保留）** | `server.go:905-906`，前端无调用 | 删除或补 UI |
-| `/api/traces/{id}/trajectory` | **无入口死代码（API 保留）** | `apiPaths.traceTrajectory` 0 引用 | 删除或补 UI |
+| `/api/traces/{id}/trajectory` | **无入口死代码（API 保留）** | `api.ts` 中只定义了 `sessionTrajectory`，**没有 `traceTrajectory` 键**；也无人直接拼该 URL | 删除或补 UI |
 | `telemetry.*` 配置 | **疑似半成品** | 校验并回显，发送端已移除 | 删除配置或补发送端 |
-| `trajecta cassettes census` | **疑似半成品** | 无 `Short` 描述 | 补描述或合并 |
 | `ui/avatar.tsx`、`ui/form.tsx`、`ui/scroll-area.tsx` | **无入口死代码（组件）** | 外部引用 0（`form` 连带 `react-hook-form` 失效） | 删除 + 卸依赖 |
 | `patterns/copy-button.tsx` | **无入口死代码（组件）** | 外部引用 0 | 删除 |
 | `hooks/useDebouncedValue.ts` | **无入口死代码（Hook）** | 导入 0 | 删除 |
 | `@tanstack/react-virtual` | **未使用依赖** | `src` 内 0 引用 | 卸载 |
 | `react-hook-form` | **事实未使用依赖** | 仅被死文件 `ui/form.tsx` 引用，`useForm` 0 调用 | 卸载 |
-| `src/routes/RoutingPage.tsx` | 命名/职责不符 | 无 `/routing` 路由，仅导出 4 个 panel | 移入 `components/routing/` |
+| `src/routes/RoutingPage.tsx` | 命名/职责不符 | `/routing` 只是 `App.tsx` 的 `LegacyRedirect` 到 `/channels`，无独立页面；该文件仅导出 4 个 panel | 移入 `components/routing/` |
 | `src/components/common/ChartsImpl.tsx` | 技术债（1 行垫片） | 为保住 chunk 名而保留 | 与 smoke 正则一并清理 |
-| 11 个隐藏 legacy preset + `github` 预设 | 兼容层 | `pkg/upstream/presets.go -> Replacement` | 老渠道清空后删 |
+| 11 个隐藏 legacy preset + `github` 预设 | 兼容层 | `pkg/upstream/preset.go -> Preset.Replacement`（`presets.go` 是数据） | 老渠道清空后删 |
 | legacy eval 表 | 兼容层 | `transfer/manifest.go -> legacyEvalImportTables` | 导入跳过，勿恢复 |
-| `EventsPage.tsx:398-406` 硬编码中文 | i18n 违规 | 8 条标签未走 `t()` | 补 key |
+| `EventsPage.tsx:398-406` 硬编码中文 | i18n 违规 | **6 条**标签未走 `t()`（全部/未读/已读/已解决/已忽略/信息） | 补 key |
 
 ---
 
@@ -250,14 +250,15 @@
 
 | 维度 | 数量 |
 |---|---|
-| 代理数据面入口路径 | 12 类（含 4 条别名） |
+| 代理数据面入口路径 | 12 类；`canonicalClientPath()` 共 **7 条**别名映射 |
 | Monitor API 端点 | 79 条 `HandleFunc`（+1 SPA） |
-| 前端页面 / 路由 / tab | 16 / 25 / 40 |
+| 前端页面 / 路由 / tab | 16 / 25 / **42**（含模型详情 2 个） |
 | 前端 panel 组件 | 26（`routes/*/*.tsx`） |
 | 前端通用组件 | 80 tsx（ui 29 / patterns 21 / monitor 23 / common 2 / 顶层 5） |
-| CLI 命令节点 / 叶子 | 55 / ≈42 |
+| CLI 命令节点 / 叶子 | 55 / ≈42（`internal/cli` 口径） |
 | MCP 工具 | 22 |
-| 无 UI 入口的 API | 3 |
-| 功能性死代码 | 7 项（表 2、API 3、配置 1、命令 1） |
-| 前端死组件/Hook/依赖 | 6 项（组件 4、Hook 1、依赖 2） |
+| 无 UI 调用的 API | **5**（`/api/resources`、`/api/resources/backfill`、`/api/traces/{id}/trajectory`、`/api/projects/backfill`、`/api/settings/channels`） |
+| 功能性死代码/未用依赖 | 9 项（表 1、API 2、配置 1、组件 2 组共 4 个、Hook 1、依赖 2） |
+| 命名/兼容/规范问题 | 5 项（`RoutingPage` 命名、`ChartsImpl` 垫片、legacy preset、eval 表、i18n 硬编码） |
+| 前端死组件/Hook/依赖 | 7 项（组件 4 + Hook 1 + 依赖 2） |
 | 重复建设对照 | 22 组（后端 12 + 前端 10） |

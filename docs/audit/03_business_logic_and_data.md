@@ -1,8 +1,9 @@
 # 03 核心业务逻辑、数据模型与不变量
 
-> 事实来源：`internal/store/sqlite_schema.go`（31 表 DDL）、`ent/schema/*.go`（23 实体）、`internal/store/secret_mapping_store.go`（bbolt）、`internal/router/router.go`（评分/健康）、`pkg/secretmask/*`、`internal/transfer/*`、`src/lib/{auth.tsx,queryClient.ts,realtime.ts,monitor.ts}`、`src/components/patterns/url-state.ts`。
+> 事实来源：`internal/store/sqlite_schema.go`（31 表 DDL）、`ent/schema/*.go`（23 实体）、`internal/store/secret_mapping_store.go`（bbolt）、`internal/router/router.go`（评分/健康）、`pkg/secretmask/*`、`internal/transfer/*`、`web/monitor-ui/src/lib/{auth.tsx,queryClient.ts,realtime.ts,monitor.ts}`、`web/monitor-ui/src/components/patterns/url-state.ts`。
 >
 > 本章的「不变量」是**重构时不允许改变的行为契约**，逐条给出行号/符号级证据。
+> **路径约定**：前端路径省略 `web/monitor-ui/src/` 前缀；`routes/…` = `web/monitor-ui/src/routes/…`；后端路径相对仓库根。
 
 ---
 
@@ -12,7 +13,7 @@
 |---|---|---|---|
 | 原始证据 | 文件系统 `.http` cassette | 完整 HTTP 交换（含凭据，按设计不脱敏） | 回放与详情页的事实源 |
 | 应用库 | Postgres（默认）/ SQLite | 索引、派生、配置、审计（31 表） | 列表/聚合/路由配置 |
-| ORM 子集 | ent（同库） | 10 实体：user/api_token/response/response_item/execution_event/channel_config/channel_model/channel_probe_run/model_catalog/trace_log | 与 raw SQL 双轨 |
+| ORM 子集 | ent（同库） | **23 schema，生产引用 13 实体**（见 §2）：user/api_token/response/response_item/execution_event/request_audit/tool_call_audit/upstream_exchange/channel_config/channel_model/channel_probe_run/model_catalog/trace_log | 与 raw SQL 双轨 |
 | 本地键值 | bbolt `secret_mask_mappings.db` | 遮蔽映射 + 抑制名单 | 单进程独占锁 |
 | 前端缓存 | 浏览器 | QueryClient 缓存 + 4 Context + URL 参数 | 非持久 |
 
@@ -24,7 +25,7 @@
 
 | 表 | 主键 | 关键列 | 说明 |
 |---|---|---|---|
-| `logs` | `path`（**cassette 路径**） | **55 列**：`trace_id`、`recorded_at`、`model`、`endpoint`、`status_code`、`duration_ms`、`ttft_ms`、四类 token、`session_id/session_source/window_id`、`exchange_id/kind/role/parent_exchange_id/sequence_index`、`selected_upstream_id/base_url/provider_preset`、`routing_policy/score/candidate_count/failure_reason`、`route_target_id`、`channel_id`、`credential_id`、`sticky_status/previous_upstream_id`、`client_harness*`(6) | 一条 cassette 一行；路径作主键 ⇒ 重排仓库必须同步改本表 |
+| `logs` | `path`（**cassette 路径**） | **DDL 55 列 + 运行时 2 列 = 57**（`request_audit_id`/`response_id` 由 `ensureColumn("logs",…)` 补）：`trace_id`、`recorded_at`、`model`、`endpoint`、`status_code`、`duration_ms`、`ttft_ms`、四类 token、`session_id/session_source/window_id`、`exchange_id/kind/role/parent_exchange_id/sequence_index`、`selected_upstream_id/base_url/provider_preset`、`routing_policy/score/candidate_count/failure_reason`、`route_target_id`、`channel_id`、`credential_id`、`sticky_status/previous_upstream_id`、`client_harness*`(6) | 一条 cassette 一行；路径作主键 ⇒ 重排仓库必须同步改本表 |
 | `upstream_exchanges` | `id` | `response_id`、`request_audit_id`、`trace_id`、`exchange_id`、`cassette_path`、`upstream_id`、`route_target`、`status_code`、`started/completed_at` | 本地 Responses 子调用；`cassette_path` 是重排第二处 |
 | `resources` | `id` 自增 | `kind`、`value`、`value_hash`、`last_trace_id`、`first/last_seen_at`；唯一 `(kind, value_hash)` | 全局去重，不存文件内容 |
 | `trace_resources` | `(trace_id, resource_id)` | `access_count`、`first_position` | 关系表 |
@@ -58,7 +59,7 @@
 | `channel_probe_runs` | `id` | `status`、`duration_ms`、`discovered/enabled_count`、`request_meta_json`、`response_sample_json` | probe 诊断 |
 | `model_aliases` | `id` | `alias`、`target_model`、`channel_id`、`enabled`、`source` | `channel_id=''` 为全局 |
 | `model_catalog` | `model` | `display_name`、`family`、`vendor`、`tags_json`、`last_used_at` | 见过的模型 |
-| `upstream_targets` / `upstream_models` | `id` | 旧投影 | **死表（无生产读写）** |
+| `upstream_targets` / `upstream_models` | `id` | 旧投影 | **死表**：无功能性读写；`schema_bootstrap.go` 仅在旧库升级时搬运，`legacymigrate` 仍把两张表列入迁移清单 |
 
 ### 1.5 Responses 运行时（ent）
 
@@ -74,7 +75,7 @@
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `system_events` | 唯一 `fingerprint`、`source`、`category`、`severity`（默认 `error`）、`status`、`title`、`message`、`details_json`、`trace/session/job/upstream/model`、`occurrence_count`、`first/last_seen_at`、`read_at/resolved_at` | 同 fingerprint 折叠计数 |
+| `system_events` | 唯一 `fingerprint`、`source`、`category`、`severity`（默认 `error`）、`status`、`title`、`message`、`details_json`、`trace/session/job/upstream/model`、`occurrence_count`、`first/last_seen_at`、`read_at/resolved_at` | 列 **无 DEFAULT**；`error` 是 Go 侧 `UpsertSystemEvent()` 的默认值 | 同 fingerprint 折叠计数 |
 | `credential_mask_audits` | 唯一 `(trace_id, event_index)`、`rule`、`vendor`、`kind`、`confidence`、`score`、`reasons`、`start/end_offset`、`value_length`、`original_value`、`stand_in_value`、`storage_mode`、`detected_at` | **唯一存明文真值对** |
 | `credential_mask_event_states` | `(trace_id, rule)`、`status`、`read_at`、`resolved_at` | 复用 `SystemEventStatus*` 常量 |
 
@@ -84,7 +85,7 @@
 
 ---
 
-## 2. ent 实体（23 schema，运行时使用 10 个）
+## 2. ent 实体（23 schema，生产代码引用 **13 个**）
 
 | 实体 | 使用方 |
 |---|---|
@@ -92,9 +93,10 @@
 | `APIToken`（User 的边 `tokens`） | 同上 |
 | `Response` / `ResponseItem` | `responses/runtime/ent_store.go` |
 | `ExecutionEvent` | `responses/audit/query.go` |
+| `RequestAudit` / `ToolCallAudit` / `UpstreamExchange` | `responses/audit/query.go`、`responses/audit/ent.go`（**活跃**，不是仅生成） |
 | `ChannelConfig` / `ChannelModel` / `ChannelProbeRun` / `ModelCatalog` | `internal/store/channel_store.go`（整文件 ent） |
 | `TraceLog` | `internal/store/store.go -> listPage()`（分页用 ent，`Stats()` 用 raw） |
-| 其余 13 个（`trace_finding`、`parse_job`、`analysis_*`、`system_event`、`credential_mask_audit`、`upstream_*`、`request_audit`、`tool_call_audit`、`parser_version`） | 仅参与生成与 `migrate.Tables`，**无运行时引用** |
+| 其余 **10** 个（`trace_finding`、`trace_observation`、`parse_job`、`analysis_job`、`analysis_run`、`system_event`、`credential_mask_audit`、`upstream_target`、`upstream_model`、`parser_version`） | 仅参与生成与 `migrate.Tables`，**无生产引用** |
 
 **不变量**：`store.txView()` 必须让 ent 与 raw SQL 共用同一个 `*sql.Tx`（`ent/dao` 的 driver 绑定 `entsql.Conn{ExecQuerier: tx}`）；任何绕过它直连 `s.db` 的写都会脱离 `ConfigurationTransaction`。
 
@@ -104,9 +106,11 @@
 
 | bucket | key | value | 语义 |
 |---|---|---|---|
-| `mappings` | 真值 | 假值 | 安装级、跨会话/跨 trace；不是审计日志 |
-| `suppressed` | `(rule, real)` | `{reason, created_at}` | 抑制名单；空 rule = 所有规则 |
-| `suppressed_by_pair` | 同上 | 同上 | 按对查询索引 |
+| `meta` | `version`/`mapping_seq`/`suppression_seq` | 版本号与自增序列 | 存储版本与计数器 |
+| `mappings` | 8 字节 seq | 加密后的 `secretmask.Mapping` | **主记录**，按 seq 递增 |
+| `by_real` | `HMAC(真值)` | 8 字节 seq | 反查索引；真值不以明文作键 |
+| `suppressed` | `(rule, real)` 派生键 | `{reason, created_at}` | 抑制名单；空 rule = 所有规则 |
+| `suppressed_by_pair` | 同上 | 同上 | 按对查询辅助索引 |
 
 - 加密：本地 keyring（`{{output_dir}}/trace_index.keys.json`，`trace_index.secret` 活动密钥）。
 - 生命周期：`serve` 独占打开；CLI `db secret-mapping` 必须停服。
@@ -154,18 +158,18 @@ erDiagram
 
 | 层 | 载体 | 内容 | 文件 |
 |---|---|---|---|
-| 认证 | `AuthContext` | `loading/required/authorized/error/user` + `login/logout/refresh/changePassword`；401 事件 `trajecta:unauthorized` | `src/lib/auth.tsx` |
-| 服务端缓存 | `QueryClient` | `retry:false`、`refetchOnWindowFocus:false`、`staleTime:5s`、`gcTime:5min` | `src/lib/queryClient.ts` |
-| 实时 | `RealtimeProvider` + WS | 失效域 `["/api/traces","/api/sessions","/api/models","/api/channels","/api/upstreams"]` | `src/components/RealtimeProvider.tsx`、`src/lib/realtime.ts` |
-| URL | 3 套方言 | 裸 `useSearchParams`(20 文件) / nuqs `url-state.ts`(3) / `setOrDeleteParam`(19) | `src/lib/monitor.ts`、`src/components/patterns/url-state.ts` |
-| 国际化 | `I18nContext` | 14 命名空间 × 2 语言（5,141 行） | `src/lib/i18n.tsx`、`src/locales/*` |
+| 认证 | `AuthContext` | `loading/required/authorized/error/user` + `login/logout/refresh/changePassword`；401 事件 `trajecta:unauthorized`（`requestJSON` 排除 login/status/check 三条握手路径） | `web/monitor-ui/src/lib/auth.tsx` |
+| 服务端缓存 | `QueryClient` | `retry:false`、`refetchOnWindowFocus:false`、`staleTime:5s`、`gcTime:5min` | `web/monitor-ui/src/lib/queryClient.ts` |
+| 实时 | `RealtimeProvider` + WS | topic 前缀表驱动；集合查询失效，**详情 URL 被 `REALTIME_SNAPSHOT_ROOTS` 显式排除**（trace/session/model/channel/upstream 的 `/{id}` 视为快照，不随新流量重取） | `web/monitor-ui/src/components/RealtimeProvider.tsx`、`web/monitor-ui/src/lib/realtime.ts` |
+| URL | 2 种机制 + 1 个写辅助 | 裸 `useSearchParams`(20 文件) / nuqs `url-state.ts`(1 直接 import + 1 adapter)；`setOrDeleteParam`(19 文件) 是前者的写辅助，不是独立机制 | `web/monitor-ui/src/lib/monitor.ts`、`web/monitor-ui/src/components/patterns/url-state.ts` |
+| 国际化 | `I18nContext` | 14 命名空间 × 2 语言（5,141 行） | `web/monitor-ui/src/lib/i18n.tsx`、`web/monitor-ui/src/locales/*` |
 
 **组件内状态**：普遍 `useState` + 受控输入；`useEffect` 只用于"URL → 本地草稿"同步（如 `RequestsPanel.tsx:84-86`）与订阅。
 
 **不变量（前端）**：
 - URL 是过滤/分页/tab/窗口的**唯一持久状态**；刷新页面必须还原同样的查询。
 - `QueryClient` 默认 `retry:false`：首个失败即渲染错误态，**不允许**改成默认重试（会破坏错误态测试与本地 down 场景的体验）。
-- WS 失效按**根路径前缀**匹配；新增页面若不在 5 个根内，不会自动刷新。
+- WS 失效由 `REALTIME_TOPIC_PREFIXES`（traffic 11 条 + events + system）按**最长前缀**匹配；`REALTIME_SNAPSHOT_ROOTS` 的 5 条是**排除表**，用于让 `/{id}` 详情不随新流量重取。新增端点若前缀未登记，页面不会自动刷新。
 - `staleTime:5s` 是"同屏多组件同 URL 去重"的唯一机制，改动会影响事件页/侧栏的双读。
 
 ---
@@ -194,14 +198,11 @@ stateDiagram-v2
 
 `queued → running → completed`；失败写 `last_error` 并保留 `attempts`。`mode=sync` 不建 job、直接返回结果。
 
-#### (3) `responses.status`
+#### (3) `responses.status`（ent 枚举，干净）
 
-```
-queued → in_progress → completed
-                     ↘ failed
-```
+`queued → in_progress → completed`，另有终态 `failed` / `incomplete` / `cancelled`（`ent/schema/response.go:27` 六态枚举）。
 
-- 事件侧另有动词型状态：`model_call_started`、`started`、`auto_triggered`（`runtime.go:1151/1350/1599`）——同一列混用生命周期与动作名（见 §8-1）。
+- **注意区分**：`model_call_started`、`started`、`auto_triggered` 写在 **`execution_events.status`**（`runtime.go:1151/1350/1599`），不在 `responses.status`。事件表的 `status` 混用了生命周期与动作名（见 §8-1）。
 
 #### (4) `system_events` / `credential_mask_event_states`
 
@@ -374,9 +375,24 @@ cost = (queuePressure*prefillCost + decodePressure*decodeCost + occupancy + heal
 
 ### 6.13 清理与保留
 
-- `trajecta db cleanup requests --status 404`：删 `logs` + 8 张派生表 + 重建 `session_summaries`。
-- store **永不删 cassette 文件**，只报告已从索引移除的路径。
+- `trajecta db cleanup requests --status 404`：删 `logs`、`upstream_exchanges`、8 张按 trace 派生表（`trace_observations`/`trace_findings`/`trace_resources`/`trace_projects`/`credential_mask_audits`/`credential_mask_event_states`/`analysis_runs`/`parse_jobs`），**默认同时删除对应 cassette**（`--keep-cassettes` 可只清库），最后重建 `session_summaries`。
+- **store 包本身**不删文件，只报告从索引移除的路径；删除 `.http` 的是 CLI 层（`cleanupCassetteFiles`），且受 `--keep-cassettes` 与 `--dry-run` 控制。
 - **不变量缺口**：`AGENTS.md` 承诺的 `trace.response_body_limit_bytes`/`retention_days`/`min_free_bytes` 在代码与 `config.yaml` 中**不存在**；`warnRawCassetteStorage()` 只检查目录权限。容量保护目前没有任何实现（见 §8-10）。
+
+### 6.13b 补充不变量（此前遗漏，重构必须保留）
+
+| # | 不变量 | 证据 |
+|---|---|---|
+| 1 | **probation 准入按对象计**：channel 级看该渠道总 inflight，model 级只看该模型自己的 `modelInflight`；忙的兄弟模型不能饿死恢复中的模型 | `router.Target.tryStart()`、`modelInflight` |
+| 2 | **默认「先提交后发布」**：`ReloadWithCommit(targets, commit)` 先 `tx.Commit()`，成功后原子替换运行时快照；禁止先发布后提交 | `store/config_transaction.go`、`router.ReloadWithCommit()` |
+| 3 | **回填必须能终止**：`analysis.backfill.ProjectThrough/ProjectThroughTrace` 是游标，`CompletedAt` 非零即停止；"没声明工作目录"的 trace 不会产生 project 行，所以不能按"缺什么补什么"无限排队 | `store.analysis_queue.go`、`observeworker.planBackfill()` |
+| 4 | **密钥轮换顺序**：先把含新旧两把钥的 keyring 落盘，再重加密行；中途崩溃仍可读（旧钥在环上） | `store.RotateLocalSecretKey()`（注释明确该顺序就是修复点） |
+| 5 | **TLS 证书**：私钥用本地密钥加密后存 `app_settings`，同时写 `/certs/active.{crt,key}` 并 POST Caddy `/load`；重载失败不回滚已落盘的字节 | `internal/tlscert`、`monitor/tls_api.go` |
+| 6 | **回放兼容**：V2（`LLM_PROXY_V2` 2KB 头）必须可读；pre-rename 的 `# llm-tracelab/v3` 也按 V3 处理；writer 只写 `# trajecta/v3` | `pkg/recordfile`、AGENTS 录制格式约束 |
+| 7 | **生成物禁令**：`pkg/secretmask/rules_ragel.go`、`indicator_ragel.go` 由 `task generate:secretmask` 生成，禁止手改；改 `rules.rl`/`rule.go` 后同提交重新生成 | AGENTS.md 工程约束 |
+| 8 | **假值的"故意错位"语义**：身份证假值用真实省份码 + 非真实生日 + 重算校验位；手机号保留真实三段头、重写后 8 位。下游若跨字段核对生日/后四位会不一致——这是设计选择，不是 bug | `pkg/secretmask/vault.go`、AGENTS.md |
+| 9 | **映射文件是安装级单例**：`secret_mask_mappings.db` 按真值全局去重，不按 session/trace 分区；每 trace 的配对另存 `credential_mask_audits` | `store/secret_mapping_store.go`、`credential_mask_audits` |
+| 10 | **限流 lease 每请求一个**：不是每次上游尝试一个；重试复用同一 lease，否则自缚并发槽 | `proxy/handler.go -> releaseAttemptLease` |
 
 ### 6.14 错误映射
 
@@ -416,9 +432,9 @@ cost = (queuePressure*prefillCost + decodePressure*decodeCost + occupancy + heal
 
 | # | 项 | 证据 | 疑点 |
 |---|---|---|---|
-| 1 | `responses.status` 混用生命周期与动作名 | `runtime.go:1151` `"model_call_started"`、`:1599` `"started"`、`:1350` `"auto_triggered"` | 同一列被动作名污染，按 status 过滤会漏/多 |
+| 1 | **`execution_events.status`** 混用生命周期与动作名（`responses.status` 本身是干净六态枚举） | `runtime.go:1151` `"model_call_started"`、`:1599` `"started"`、`:1350` `"auto_triggered"` 均赋给 `audit.ExecutionEvent{Status:…}` | 按事件状态过滤会漏/多；建议动作名归 `event_type`/`phase` |
 | 2 | `upstream_targets`/`upstream_models` 死表 | `sqlite_schema.go:146-168` | 是否还有老部署在读？删除前确认 |
-| 3 | `allow_unknown_models` 列保留 | DDL 注释 `-- deprecated` | 写入路径是否仍写？需核对 `channel_store.go` |
+| 3 | `allow_unknown_models` 列保留且**仍被写入** | DDL 注释 `-- deprecated`；`internal/transfer/rows_import.go:235` 的导入 INSERT 仍带该列 | 运行时不读该列，但导入会写；删除列前需改 transfer |
 | 4 | 别名环只查一跳 | `ensureNoDirectAliasCycle()` | A→B→C→A 不会被拒；运行期是否死循环待确认 |
 | 5 | `analysis_jobs.status` 无集中常量 | `reanalysis/service.go` 内联 `"completed"` | 与前端枚举漂移风险（`schemas.ts` 是否校验该字段需核对） |
 | 6 | `trace_projects.reason` 无 CHECK | `projectid.go:83-98` 定义 6 个 | DB 可写入历史值 |
