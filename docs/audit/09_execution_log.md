@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：90 / 183 已决（87 执行 + 3 跳过）；P2-A 2/6。剩余 93。
+**累计**：91 / 183 已决（88 执行 + 3 跳过）；P2-A 3/6。剩余 92。
 
 
 ## 剩余 156 个任务的执行计划
@@ -246,7 +246,8 @@
 |---|---|---|---|---|
 | 2.1 | ✅ | `27cd1427` | panel 5 单测；typecheck/lint/unit/build 绿；`export const PANEL_HEAD`=0 | 偏差 D19：类名独立文件便于 node 单测 |
 | 2.2 | ✅ | `03a77a72` | 8→6 警告、spark/emphasis、MetricTile 转发；columns={8} grep=0；四件套绿 | 截图验收未附（D20） |
-| 2.3–2.6 | ⏳ | — | — | DataTable/FilterBar/Dialog/Badge |
+| 2.3 | ✅ | `e4156caf` | 移动端卡片/分页槽/三态；ui/table 门禁注入违规退回 1 | StepsStatsTable 未动 |
+| 2.4–2.6 | ⏳ | — | — | FilterBar/Dialog/Badge |
 
 ## 偏差登记
 
