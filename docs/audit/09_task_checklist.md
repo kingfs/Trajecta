@@ -333,7 +333,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/cli -run TestCLIContractSnapshot -count=1` 绿。
     - `go test ./internal/cli -count=1` 绿。
 
-- [ ] [Task 0.8] Proxy 错误码与信封快照
+- [x] [Task 0.8] Proxy 错误码与信封快照
   - **执行模式**：串行
   - **前置依赖**：Task 0.1
   - **目录权限**：允许写入 `internal/proxy/errors_snapshot_test.go`、`internal/proxy/testdata/golden/errors/**`；严格只读 `internal/proxy/**` 生产文件。

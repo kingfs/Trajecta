@@ -1,0 +1,12 @@
+{
+  "body": {
+    "error": {
+      "code": 429,
+      "message": "Rate limit exceeded.",
+      "status": "RESOURCE_EXHAUSTED"
+    }
+  },
+  "content_type": "application/json",
+  "status": 429,
+  "x_trajecta_error_source": "proxy"
+}
