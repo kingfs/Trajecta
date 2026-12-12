@@ -768,7 +768,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/config -count=1` 绿。
     - `grep -n "retention_days" config/config.yaml docs/ARCHITECTURE.md` 均命中。
 
-- [ ] [Task 0.42] X-04 写前检查与显式告警（不截断）
+- [x] [Task 0.42] X-04 写前检查与显式告警（不截断）
   - **执行模式**：串行
   - **前置依赖**：Task 0.41
   - **目录权限**：允许写入 `internal/recorder/recorder.go`、`internal/recorder/finalize_queue.go`、`internal/recorder/guard.go`（新增）、`internal/recorder/guard_test.go`（新增）；严格只读 `pkg/recordfile/**`。

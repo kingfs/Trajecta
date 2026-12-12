@@ -1,0 +1,98 @@
+package recorder
+
+import (
+	"bytes"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/kingfs/Trajecta/internal/store"
+)
+
+func TestGuardStopsInsteadOfTruncating(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newTestStore(dir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	t.Run("low disk refuses the recording and writes an event", func(t *testing.T) {
+		SetCapacityLimits(1<<62, 0)
+		t.Cleanup(func() { SetCapacityLimits(0, 0) })
+
+		recordDir := t.TempDir()
+		recorder := New(recordDir, false, st)
+		request, err := http.NewRequest(http.MethodPost, "http://proxy.local/v1/chat/completions",
+			bytes.NewReader([]byte(`{"model":"gpt-4o","messages":[]}`)))
+		if err != nil {
+			t.Fatalf("NewRequest() error = %v", err)
+		}
+		if _, err := recorder.PrepareLogFileWithOptionsAndBody(request, PrepareOptions{SiteURL: "https://api.openai.com"}, []byte(`{"model":"gpt-4o","messages":[]}`)); err == nil {
+			t.Fatal("PrepareLogFile accepted a recording under the free-space budget")
+		}
+		var cassettes int
+		_ = filepath.Walk(recordDir, func(path string, info os.FileInfo, err error) error {
+			if err == nil && !info.IsDir() && filepath.Ext(path) == ".http" {
+				cassettes++
+			}
+			return nil
+		})
+		if cassettes != 0 {
+			t.Fatalf("found %d cassettes after a refused recording", cassettes)
+		}
+		page, err := st.ListSystemEvents(store.SystemEventFilter{Category: "capacity", Page: 1, PageSize: 10})
+		if err != nil {
+			t.Fatalf("ListSystemEvents() error = %v", err)
+		}
+		if len(page.Items) == 0 {
+			t.Fatal("low-disk refusal did not write a system event")
+		}
+	})
+
+	t.Run("response over the byte budget is removed, not truncated", func(t *testing.T) {
+		SetCapacityLimits(0, 10)
+		t.Cleanup(func() { SetCapacityLimits(0, 0) })
+
+		recordDir := t.TempDir()
+		path := filepath.Join(recordDir, "trace.http")
+		if err := os.WriteFile(path, []byte("payload"), 0o600); err != nil {
+			t.Fatalf("stage record: %v", err)
+		}
+		file, err := os.OpenFile(path, os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatalf("open staged record: %v", err)
+		}
+		recorder := New(recordDir, false, st)
+		err = recorder.UpdateLogFile(&LogInfo{
+			File: file,
+			Path: path,
+			Header: RecordHeader{
+				Version: "LLM_PROXY_V3",
+				Meta:    MetaData{RequestID: "req-guard", Time: time.Now().UTC(), Method: http.MethodPost},
+				Layout:  LayoutInfo{ResBodyLen: 100},
+			},
+		})
+		if err == nil {
+			t.Fatal("UpdateLogFile accepted a response over the byte budget")
+		}
+		if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+			t.Fatalf("over-limit recording was not removed (stat err = %v)", statErr)
+		}
+		page, err := st.ListSystemEvents(store.SystemEventFilter{Category: "capacity", Page: 1, PageSize: 20})
+		if err != nil {
+			t.Fatalf("ListSystemEvents() error = %v", err)
+		}
+		found := false
+		for _, event := range page.Items {
+			if event.Title == "Recording stopped: response_body_too_large" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("over-limit refusal event missing: %+v", page.Items)
+		}
+	})
+}

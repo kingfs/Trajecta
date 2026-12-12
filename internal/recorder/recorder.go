@@ -261,6 +261,10 @@ func (r *Recorder) PrepareLogFileWithOptionsAndBody(req *http.Request, opts Prep
 	if err := os.MkdirAll(dirPath, 0o700); err != nil {
 		return nil, err
 	}
+	if err := r.ensureFreeSpace(dirPath); err != nil {
+		r.recordCapacityEvent("", err)
+		return nil, err
+	}
 
 	fileName := fmt.Sprintf("%s_%d.http", now.Format("20060102_150405"), now.Nanosecond())
 	logPath := filepath.Join(dirPath, fileName)
@@ -561,6 +565,10 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 	if info.MinimalCassette {
 		preludeHeader = minimalCassetteHeader(info.Header)
 		preludeEvents = nil
+	}
+	if err := r.ensureResponseBodyWithinLimit(info); err != nil {
+		r.recordCapacityEvent(info.Header.Meta.TraceID, err)
+		return err
 	}
 	prelude, err := recordfile.MarshalPrelude(preludeHeader, preludeEvents)
 	if err != nil {

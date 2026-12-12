@@ -14,6 +14,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/mcpserver"
 	"github.com/kingfs/Trajecta/internal/monitor"
 	"github.com/kingfs/Trajecta/internal/observeworker"
+	"github.com/kingfs/Trajecta/internal/recorder"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -95,6 +96,7 @@ func newManagementMuxWithSecretMappings(
 			slog.Warn("Monitor certificate could not be materialised", "error", err)
 		}
 	}
+	recorder.SetCapacityLimits(cfg.Trace.MinFreeBytes, cfg.Trace.ResponseBodyLimitBytes)
 	if traceStore != nil {
 		// Deprecated endpoints write their counts into the database through this
 		// flusher; without it the in-memory counters never become evidence.
