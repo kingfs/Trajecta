@@ -143,29 +143,6 @@ var sqliteSchemaStatements = []string{
 			client_harness_confidence TEXT NOT NULL DEFAULT '',
 			client_harness_tags_json TEXT NOT NULL DEFAULT '[]'
 		);`,
-	`CREATE TABLE IF NOT EXISTS upstream_targets (
-			id TEXT PRIMARY KEY,
-			base_url TEXT NOT NULL,
-			provider_preset TEXT NOT NULL,
-			protocol_family TEXT NOT NULL,
-			routing_profile TEXT NOT NULL,
-			enabled bool NOT NULL DEFAULT true,
-			priority INTEGER NOT NULL,
-			weight REAL NOT NULL,
-			capacity_hint REAL NOT NULL,
-			last_refresh_at datetime NULL,
-			last_refresh_status TEXT NOT NULL DEFAULT '',
-			last_refresh_error TEXT NOT NULL DEFAULT ''
-		);`,
-	`CREATE TABLE IF NOT EXISTS upstream_models (
-			id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-			upstream_id TEXT NOT NULL,
-			model TEXT NOT NULL,
-			source TEXT NOT NULL,
-			seen_at datetime NOT NULL
-		);`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS upstreammodel_upstream_id_model ON upstream_models(upstream_id, model);`,
-	`CREATE INDEX IF NOT EXISTS idx_upstream_models_model ON upstream_models(model);`,
 	`CREATE TABLE IF NOT EXISTS channel_configs (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL,
@@ -806,9 +783,6 @@ func (s *Store) applySQLiteSchemaUpgrades() error {
 		if _, err := s.db.Exec(stmt); err != nil {
 			return err
 		}
-	}
-	if err := s.ensureEntCompatibleTables(); err != nil {
-		return err
 	}
 	if err := s.backfillSemantics(); err != nil {
 		return err

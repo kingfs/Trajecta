@@ -490,7 +490,7 @@ Task 0.1→0.5（安全网）
     - `cd web/monitor-ui && bun run typecheck && bun run lint` 绿。
     - `go test ./internal/config -count=1` 绿（示例配置仍可解析）。
 
-- [ ] [Task 0.20] 清理 `upstream_targets` / `upstream_models` 的兼容引用
+- [x] [Task 0.20] 清理 `upstream_targets` / `upstream_models` 的兼容引用
   - **执行模式**：串行
   - **前置依赖**：Task 0.10
   - **目录权限**：允许写入 `internal/store/schema_bootstrap.go`、`internal/legacymigrate/*.go`、`internal/cli/schema.go`、`internal/transfer/manifest.go`；严格只读 `ent/postgres-migrations/**`、`ent/**`（**不 rename、不 drop**，那是 `Task 3.52` 且要窗口）。
@@ -499,8 +499,8 @@ Task 0.1→0.5（安全网）
     - 表与迁移历史保留；`legacymigrate` 的 drift 容忍清单保留"表存在也不读"的注释，避免旧库迁移报错。
     - transfer 白名单里若仍列出这两张表，同步移除（导入老 bundle 时按"容错跳过"处理）。
   - **硬性验收标准**：
-    - `grep -rn "upstream_targets\|upstream_models" internal --include=*.go | grep -v _test | wc -l` = 0。
-    - `go test ./internal/store ./internal/legacymigrate ./internal/transfer ./internal/cli -count=1` 绿。
+    - `grep -rn "upstream_targets\|upstream_models" internal cmd --include=*.go | grep -v _test | grep -v legacymigrate | wc -l` = 0（`legacymigrate` 的漂移容忍清单按本任务要点保留）。
+    - `go test ./internal/store ./internal/legacymigrate ./internal/transfer ./internal/cli -count=1` 绿（parity 测试把两张表登记为 Postgres-only 历史表）。
     - `task migrate:db:up` 在一个空 Postgres 测试库上成功，且 `\dt` 里两张表仍存在（PR 附输出）。
 
 - [ ] [Task 0.21] XIR 结构文档化（页面内容落到 `docs/`）

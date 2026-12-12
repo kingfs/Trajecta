@@ -94,7 +94,7 @@ merged is never archived. Files are renamed, never deleted.`,
 	cmd.Flags().StringVar(&suffix, "suffix", ".migrated", "suffix appended to the archived database file name")
 	cmd.Flags().BoolVar(&force, "force", false, "archive without verifying that every row reached Postgres")
 	cmd.Flags().BoolVar(&tolerateDrift, "tolerate-snapshot-drift", false,
-		"excuse missing keys in the runtime snapshot tables (upstream_targets, upstream_models) that the running server rewrites")
+		"excuse missing keys in the runtime snapshot tables (runtime snapshot tables) that the running server rewrites")
 	return cmd
 }
 

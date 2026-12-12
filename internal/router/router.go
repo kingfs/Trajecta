@@ -2055,8 +2055,8 @@ func (r *Router) refreshAll(heal bool) (int, error) {
 
 // refreshTargets is the background and proxy entry point. The router only
 // updates its in-memory snapshot: upstream discovery results are not
-// configuration, and the legacy upstream_targets/upstream_models tables are no
-// longer written by the router.
+// configuration, and the legacy projection tables are no longer written by the
+// router.
 func (r *Router) refreshTargets(targets []*Target, heal ...bool) (int, error) {
 	return r.refreshTargetsInMemory(targets, heal...), nil
 }

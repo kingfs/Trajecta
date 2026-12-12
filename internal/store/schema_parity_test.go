@@ -204,8 +204,10 @@ func TestSQLiteAndPostgresSchemasAgree(t *testing.T) {
 	// still describe a difference that exists: a stale entry fails the test, so
 	// this list cannot rot into a blanket exemption.
 	postgresOnlyTables := map[string]string{
-		"api_tokens": "owned by internal/auth, which keeps its own database on SQLite (auth.database_path) and its own Postgres schema",
-		"users":      "owned by internal/auth, which keeps its own database on SQLite (auth.database_path) and its own Postgres schema",
+		"api_tokens":       "owned by internal/auth, which keeps its own database on SQLite (auth.database_path) and its own Postgres schema",
+		"users":            "owned by internal/auth, which keeps its own database on SQLite (auth.database_path) and its own Postgres schema",
+		"upstream_targets": "retired projection table: historical Postgres migrations still create it for old deployments, new SQLite databases no longer do, and no code reads or writes it",
+		"upstream_models":  "retired projection table: historical Postgres migrations still create it for old deployments, new SQLite databases no longer do, and no code reads or writes it",
 	}
 	postgresOnlyColumns := map[string]string{
 		"parser_versions.id": "Postgres keys parser_versions on an ent surrogate id plus a unique index on (parser, version); SQLite keys it on PRIMARY KEY(parser, version). Equivalent uniqueness, and the application never reads the surrogate.",

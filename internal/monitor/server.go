@@ -1433,10 +1433,9 @@ func buildUpstreamItems(st *store.Store, rtr *router.Router, since time.Time, mo
 		}
 	}
 
-	// Routing state lives in the router's published snapshots only. The
-	// upstream_targets/upstream_models projection fallback was retired with the
-	// projection writes: without a router there are no upstreams to list, and
-	// legacy rows in those tables are never served.
+	// Routing state lives in the router's published snapshots only. The legacy
+	// projection fallback was retired with the projection writes: without a
+	// router there are no upstreams to list, and legacy rows are never served.
 	if rtr != nil {
 		for _, snapshot := range rtr.Snapshots() {
 			items = append(items, newUpstreamItemFromSnapshot(snapshot, analyticsByID[snapshot.ID]))

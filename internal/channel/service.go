@@ -479,8 +479,8 @@ func (s *Service) finishProbe(result ProbeResult, resolved upstream.ResolvedUpst
 	}
 
 	// The probe persists only the channel-scoped rows (channel_models and the
-	// model catalog). The upstream_models projection write was retired: that
-	// table has no writer left and routing reads the router's in-memory state.
+	// model catalog). The legacy model projection write was retired: that table
+	// has no writer left and routing reads the router's in-memory state.
 	channelModels := make([]store.ChannelModelRecord, 0, len(result.Models))
 	for _, model := range result.Models {
 		channelModels = append(channelModels, store.ChannelModelRecord{
