@@ -26,7 +26,7 @@
 | B0.8 数字先行 + 决策门 | `0.46`–`0.49` | 4 | ✅ | `b5e5328d` | 数字/内容两段 + 决策 SKIP |
 | B0.9 条件项 | `0.50`–`0.52` | 3 | ⏭️ | — | 决策门 SKIP，不建表 |
 | P1-A 错误/HTTP 底座 | `1.1`–`1.10` | 10 | ✅ | `33b87c5e` | 注册表/renderer/接入/httpx/豁免全闭环 |
-| P1-B cassette/读模型 | `1.11`–`1.19` | 9 | 🚧 | `404914e2` | 4/9；余 1.15–1.19 |
+| P1-B cassette/读模型 | `1.11`–`1.19` | 9 | 🚧 | `7be84507` | 5/9；余 1.16–1.19 |
 | P1-C 索引/契约/Schema | `1.20`–`1.31` | 12 | ⏳ | — | 需 Postgres DSN |
 | P1-D 架构收敛 | `1.32`–`1.38` | 7 | ⏳ | — | — |
 | P1-E Tokens | `1.39`–`1.41` | 3 | ⏳ | — | — |
@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：66 / 183 已决（63 执行 + 3 跳过）；P1-B 4/9。剩余 117。
+**累计**：67 / 183 已决（64 执行 + 3 跳过）；P1-B 5/9。剩余 116。
 
 
 ## 剩余 156 个任务的执行计划
@@ -201,7 +201,8 @@
 | 1.12 | ✅ | `3a0979a5` | `TestReaderByteQuotaEviction`、`TestRequestScopeSharesOneRead` | 64 MiB 默认配额 |
 | 1.13 | ✅ | `3a0979a5` | monitor 详情/raw、audit、sessionsteps、trajectory 全部 `Shared()`；相关包绿 | 详情与 raw 共享请求作用域 |
 | 1.14 | ✅ | `404914e2` | `go test ./internal/app/query -race`：七块、会话、usage、缺失 cassette | 未接线，monitor 旧实现保留 |
-| 1.15–1.19 | ⏳ | — | — | transport 接管、diff 测试、list/keyset/inventory |
+| 1.15 | ✅ | `7be84507` | transport 测试 4 例；精确路由优先；`go list -deps` 中 database/sql=0；cmd/server 测试绿 | DTO 拆到 app/dto |
+| 1.16–1.19 | ⏳ | — | — | diff 测试、list/keyset/inventory |
 
 ## 偏差登记
 
@@ -233,5 +234,5 @@
 
 ## 下一步
 
-- **P1-B 4/9**。下一批：1.15 transport 接管（需给 RegisterRoutes 加 detail 跳过/分发选项）→ 1.16 字段 diff → 1.17/1.18 → 1.19。
+- **P1-B 5/9**。下一批：1.16 字段 diff（旧 golden vs 新 DTO）→ 1.17 列表 DTO → 1.18 keyset → 1.19 ModelInventory。
 - **B0.5（`0.28`–`0.33`）**：全量解码点收敛（X-02），随后进入 X-01 两段式事务（`0.34`–`0.38`）。
