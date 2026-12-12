@@ -26,7 +26,7 @@
 | B0.8 数字先行 + 决策门 | `0.46`–`0.49` | 4 | ✅ | `b5e5328d` | 数字/内容两段 + 决策 SKIP |
 | B0.9 条件项 | `0.50`–`0.52` | 3 | ⏭️ | — | 决策门 SKIP，不建表 |
 | P1-A 错误/HTTP 底座 | `1.1`–`1.10` | 10 | ✅ | `33b87c5e` | 注册表/renderer/接入/httpx/豁免全闭环 |
-| P1-B cassette/读模型 | `1.11`–`1.19` | 9 | 🚧 | `7d01c40c` | 7/9；余 1.18–1.19 |
+| P1-B cassette/读模型 | `1.11`–`1.19` | 9 | 🚧 | `f4f0e68c` | 8/9；余 1.19 |
 | P1-C 索引/契约/Schema | `1.20`–`1.31` | 12 | ⏳ | — | 需 Postgres DSN |
 | P1-D 架构收敛 | `1.32`–`1.38` | 7 | ⏳ | — | — |
 | P1-E Tokens | `1.39`–`1.41` | 3 | ⏳ | — | — |
@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：69 / 183 已决（66 执行 + 3 跳过）；P1-B 7/9。剩余 114。
+**累计**：70 / 183 已决（67 执行 + 3 跳过）；P1-B 8/9。剩余 113。
 
 
 ## 剩余 156 个任务的执行计划
@@ -204,7 +204,8 @@
 | 1.15 | ✅ | `7be84507` | transport 测试 4 例；精确路由优先；`go list -deps` 中 database/sql=0；cmd/server 测试绿 | DTO 拆到 app/dto |
 | 1.16 | ✅ | `0ef35690` | `TestTraceDetailNoFieldLoss` 100 条：missing/type_changed=0、extra>0；删字段变异可复现 | v2 = 旧 payload + `v2` 命名空间 |
 | 1.17 | ✅ | `7d01c40c` | 投影 13 列/过滤/分页测试；无 SELECT *；preview 与缺失 cassette 降级 | 未接线旧 /api/traces |
-| 1.18–1.19 | ⏳ | — | — | keyset/inventory |
+| 1.18 | ✅ | `f4f0e68c` | keyset 走查 6 条含并列时间无重复；Explain 无 OFFSET（无 DSN 时 skip）；APIGolden 绿 | 偏差 D14：sessions keyset 顺延到 1.21 |
+| 1.19 | ⏳ | — | — | ModelInventory |
 
 ## 偏差登记
 
@@ -221,6 +222,7 @@
 | D9 | 0.34 | 0.20 的连带影响：channel/router 两条测试查询已退役表 | 新 SQLite 不再建 `upstream_targets/upstream_models` | 测试改为把 `no such table` 视为零写入（`04013f79`） |
 | D10 | 0.39 | 链截断方向：丢弃"把已作目标的别名再当别名"的那一行 | 保留 A->B、丢弃 B->C，才符合"目标不能是别名" | 测试固定该方向；FIFO 之外的历史数据读取行为一致 |
 | D11 | 0.44–0.45 | 两个任务合为一个提交 | `monitor/server.go` 的同两处读点同时承载"限长读取"与"超限摘要"，拆开会留不可编译中间态 | 清单逐项勾选，提交信息分条 |
+| D14 | 1.18 | sessions 列表仍走 offset（traces 已 keyset） | 会话聚合读模型与索引改动属于 1.21 范围，单独改会与 summary 重建冲突 | 1.21 加索引时一并给 sessions 加 cursor，并在 3.15 前端一起切 |
 | D13 | 1.4 | Monitor 错误体采用"追加 code"而非嵌套 `{error:{...}}` | 清单同时要求"保留现有 error 字符串字段，新字段追加"；嵌套会破坏现有 UI 与脚本 | 前端 ApiError 同时读嵌套与顶层 code；后续可在一个 release 后切嵌套 |
 | D12 | 0.40 连带 | proxy 3 处、runtime 5 处测试按旧 status 断言 | 状态词汇收敛后动作名在 details | 测试改为按 `details.auto_triggered` 匹配，语义不变 |
 
@@ -236,5 +238,5 @@
 
 ## 下一步
 
-- **P1-B 7/9**。下一批：1.18 keyset → 1.19 ModelInventory。
+- **P1-B 8/9**。下一批：1.19 ModelInventory；sessions keyset 与索引一起在 1.21 收口（D14）。
 - **B0.5（`0.28`–`0.33`）**：全量解码点收敛（X-02），随后进入 X-01 两段式事务（`0.34`–`0.38`）。
