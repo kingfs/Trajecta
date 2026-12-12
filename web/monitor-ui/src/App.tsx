@@ -1,5 +1,6 @@
 import { type FormEvent, lazy, type ReactNode, Suspense, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { pickUi, useUiVariant } from "@/app/featureFlags";
 import { AppShell } from "@/components/AppShell";
 import { MonitorErrorBoundary } from "@/components/MonitorErrorBoundary";
 import { RealtimeProvider } from "@/components/RealtimeProvider";
@@ -68,6 +69,8 @@ function BrandHeader() {
 }
 
 export default function App() {
+  const ui = useUiVariant();
+
   const { t } = useI18n();
   const location = useLocation();
   const auth = useAuth();
@@ -165,27 +168,27 @@ export default function App() {
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<Navigate to="/overview" replace />} />
-              <Route path="/overview" element={<OverviewPage />} />
-              <Route path="/live" element={<LivePage />} />
+              <Route path="/overview" element={pickUi(ui, <OverviewPage />, <OverviewPage />)} />
+              <Route path="/live" element={pickUi(ui, <LivePage />, <LivePage />)} />
 
-              <Route path="/traces" element={<TrafficPage />} />
-              <Route path="/traces/:traceID" element={<TraceDetailPage />} />
-              <Route path="/sessions/:sessionID" element={<SessionDetailPage />} />
-              <Route path="/events" element={<EventsPage />} />
-              <Route path="/audit" element={<QualityPage />} />
+              <Route path="/traces" element={pickUi(ui, <TrafficPage />, <TrafficPage />)} />
+              <Route path="/traces/:traceID" element={pickUi(ui, <TraceDetailPage />, <TraceDetailPage />)} />
+              <Route path="/sessions/:sessionID" element={pickUi(ui, <SessionDetailPage />, <SessionDetailPage />)} />
+              <Route path="/events" element={pickUi(ui, <EventsPage />, <EventsPage />)} />
+              <Route path="/audit" element={pickUi(ui, <QualityPage />, <QualityPage />)} />
 
               {/* /channels is canonical. The page component is still named after the
                 stored record (a channel is the provider) and so is its module. */}
-              <Route path="/channels" element={<ProvidersPage />} />
-              <Route path="/channels/:channelID" element={<ProviderDetailPage />} />
-              <Route path="/models" element={<ModelsPage />} />
-              <Route path="/models/:model" element={<ModelDetailPage />} />
-              <Route path="/plugins" element={<PluginsPage />} />
-              <Route path="/connect" element={<AccessPage />} />
+              <Route path="/channels" element={pickUi(ui, <ProvidersPage />, <ProvidersPage />)} />
+              <Route path="/channels/:channelID" element={pickUi(ui, <ProviderDetailPage />, <ProviderDetailPage />)} />
+              <Route path="/models" element={pickUi(ui, <ModelsPage />, <ModelsPage />)} />
+              <Route path="/models/:model" element={pickUi(ui, <ModelDetailPage />, <ModelDetailPage />)} />
+              <Route path="/plugins" element={pickUi(ui, <PluginsPage />, <PluginsPage />)} />
+              <Route path="/connect" element={pickUi(ui, <AccessPage />, <AccessPage />)} />
 
-              <Route path="/system" element={<SystemPage />} />
-              <Route path="/about" element={<AboutPage />} />
-              <Route path="/upstreams/:upstreamID" element={<UpstreamDetailPage />} />
+              <Route path="/system" element={pickUi(ui, <SystemPage />, <SystemPage />)} />
+              <Route path="/about" element={pickUi(ui, <AboutPage />, <AboutPage />)} />
+              <Route path="/upstreams/:upstreamID" element={pickUi(ui, <UpstreamDetailPage />, <UpstreamDetailPage />)} />
 
               {/* Pre-redesign addresses. Everything below redirects, preserving the
                 query string, so bookmarks, external links and the trace detail

@@ -1695,7 +1695,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿（8 条路由仍可达）。
     - 桌面 + 移动导航截图（PR 附），组数 = 5。
 
-- [ ] [Task 2.17] 页面切换机制（feature flag + 旧页保留）
+- [x] [Task 2.17] 页面切换机制（feature flag + 旧页保留）
   - **执行模式**：串行
   - **前置依赖**：Task 2.16
   - **目录权限**：允许写入 `web/monitor-ui/src/app/featureFlags.ts`（新增）、`src/App.tsx`（路由切换）、`src/app/featureFlags.test.js`（新增）；严格只读 `src/routes/**`（新页面在批次内创建）。
