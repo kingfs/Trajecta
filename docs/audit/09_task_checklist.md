@@ -386,7 +386,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/benchmonitor -run TestSeedCounts -count=1` 绿（行数与 `SeedScale` 一致）。
     - `TRAJECTA_TEST_POSTGRES_DSN=... go test ./internal/benchmonitor -run TestSeedPostgres -count=1` 绿（无 DSN 时 `t.Skip`）。
 
-- [ ] [Task 0.12] `task bench:monitor` HTTP 基准
+- [x] [Task 0.12] `task bench:monitor` HTTP 基准
   - **执行模式**：串行
   - **前置依赖**：Task 0.11
   - **目录权限**：允许写入 `internal/benchmonitor/http_bench_test.go`、`internal/benchmonitor/report.go`、`Taskfile.yml`；严格只读 `internal/monitor/**`。

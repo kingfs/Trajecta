@@ -222,6 +222,11 @@ tasks:
     cmds:
       - go test -count=1 -run '^$' -bench=. -benchmem ./pkg/secretmask
 
+  bench:monitor:
+    desc: Seed the 1/100 dataset and measure the four Monitor read endpoints (writes internal/benchmonitor/out/latest.json)
+    cmds:
+      - go test ./internal/benchmonitor -run TestBenchMonitorReport -count=1 -v
+
   bench:gate:
     desc: Run hot-path allocation gates (TestAllocGate* ordinary tests, also run by go test ./...)
     cmds:
