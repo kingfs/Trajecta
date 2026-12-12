@@ -23,7 +23,7 @@
     },
     {
       "route": "trace-detail",
-      "path": "/traces/fde38253-60dc-49eb-a174-1329eff2b663",
+      "path": "/traces/0bc1a480-f2d6-4fd6-bcc4-076d7ec14fc9",
       "innerWidth": 1280,
       "scrollWidth": 1280,
       "scrollHeight": 1040,
@@ -69,7 +69,7 @@
       "scrollHeight": 720,
       "h1": 1,
       "h2": 1,
-      "tabs": 7
+      "tabs": 6
     },
     {
       "route": "system",

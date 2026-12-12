@@ -514,7 +514,7 @@ Task 0.1→0.5（安全网）
     - `go test ./pkg/xir/schema -run TestStructureDoc -count=1` 绿（文档与代码不一致时失败）。
     - `docs/XIR_STRUCTURE.md` 为中文且含至少 3 个表格；`grep -c "hook.Point" docs/XIR_STRUCTURE.md` ≥ 1。
 
-- [ ] [Task 0.22] 下线 XIR 结构页（前端）
+- [x] [Task 0.22] 下线 XIR 结构页（前端）
   - **执行模式**：串行
   - **前置依赖**：Task 0.21
   - **目录权限**：允许写入/删除 `web/monitor-ui/src/routes/quality/XirStructurePanel.tsx`、`web/monitor-ui/src/components/monitor/XirStructureMap.tsx`、`web/monitor-ui/src/routes/QualityPage.tsx`；严格只读其余 `src/**`。

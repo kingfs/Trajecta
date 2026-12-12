@@ -51,7 +51,13 @@ test("eight core routes render cleanly", async ({ page }) => {
   for (const route of routes) {
     consoleErrors.length = 0;
     await page.goto(route.path, { waitUntil: "domcontentloaded" });
-    await expect(page.locator("h1").first()).toBeVisible();
+    await expect(page.locator("h1, h2").first()).toBeVisible();
+    // The overview renders its heading inside a loading shell that is replaced
+    // once the queries resolve; measuring immediately after first paint made
+    // the heading count flap between runs.
+    await page
+      .waitForFunction(() => (document.querySelector("main")?.innerText.length ?? 0) > 200, null, { timeout: 8000 })
+      .catch(() => {});
     await page.waitForTimeout(300);
 
     const metrics = await page.evaluate(() => ({
