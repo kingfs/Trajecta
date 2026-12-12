@@ -2,6 +2,8 @@
  * Query parameters accepted by `apiURL`: `URLSearchParams` passes through, a
  * plain object covers the string/number/boolean flags the pages build.
  */
+import { apiErrorFromResponse } from "./api/errors.ts";
+
 export type QueryParams = Record<string, string | number | boolean | null | undefined> | URLSearchParams | null;
 
 /** Options accepted by the low-level JSON request helpers. */
@@ -275,13 +277,7 @@ export async function requestJSON<T = JSONPayload>(
     ) {
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
     }
-    const err = new Error(payload.error || payload.error_text || `request failed: ${response.status}`) as Error & {
-      payload: JSONPayload;
-      status: number;
-    };
-    err.payload = payload;
-    err.status = response.status;
-    throw err;
+    throw apiErrorFromResponse(response.status, payload);
   }
   return payload as T;
 }

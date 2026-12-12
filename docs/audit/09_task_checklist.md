@@ -939,7 +939,7 @@ Task 0.1→0.5（安全网）
 
 ### 4.1 唯一错误底座：`platform/apierr`（`1.1`~`1.5`）
 
-- [ ] [Task 1.1] `platform/apierr` 错误码注册表
+- [x] [Task 1.1] `platform/apierr` 错误码注册表
   - **执行模式**：串行
   - **前置依赖**：Task 0.8（错误码快照）
   - **目录权限**：允许写入 `internal/platform/apierr/code.go`、`error.go`、`apierr_test.go`；严格只读 `internal/proxy/**`（接入在 `1.3`）。
@@ -952,7 +952,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/platform/apierr -run TestCodeTableComplete -count=1` 绿（proxy 现有码全覆盖）。
     - `go test ./internal/proxy -run TestErrorCodeSnapshot -count=1` 绿（未接入也不该变）。
 
-- [ ] [Task 1.2] `platform/apierr` 协议 renderer（四套信封）
+- [x] [Task 1.2] `platform/apierr` 协议 renderer（四套信封）
   - **执行模式**：串行
   - **前置依赖**：Task 1.1
   - **目录权限**：允许写入 `internal/platform/apierr/render_openai.go`、`render_anthropic.go`、`render_gemini.go`、`render_monitor.go`、`render_test.go`；严格只读 `internal/proxy/**`。
@@ -991,7 +991,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/monitor -run TestAPIGolden -count=1` 绿。
     - `grep -rn "http.Error(" internal/monitor --include=*.go | grep -v _test | wc -l` = 0。
 
-- [ ] [Task 1.5] 前端 `ApiError` 统一映射
+- [x] [Task 1.5] 前端 `ApiError` 统一映射
   - **执行模式**：串行
   - **前置依赖**：Task 1.4
   - **目录权限**：允许写入 `web/monitor-ui/src/lib/api.ts`、`web/monitor-ui/src/lib/api/errors.ts`（新增）、对应单测；严格只读 `src/components/**`、`src/routes/**`。
