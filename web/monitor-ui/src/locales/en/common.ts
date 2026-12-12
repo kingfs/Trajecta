@@ -111,6 +111,8 @@ export default {
   "common.sortAsc": "Sort ascending",
   "common.sortDesc": "Sort descending",
   "common.sortPageHint": "Sorts the current page only",
+  "common.filters": "Filters",
+  "common.filtersCount": "Filters ({count})",
   "common.clearFilters": "Clear filters",
   "common.selectedCount": "{count} selected",
   "common.refreshing": "Refreshing",

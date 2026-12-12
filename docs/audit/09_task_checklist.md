@@ -1527,7 +1527,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn 'from "@/components/ui/table"' src | grep -v "components/patterns/data-table" | wc -l` = 0。
     - `grep -rn "onRowClick" src/components/patterns/data-table.tsx` 命中。
 
-- [ ] [Task 2.4] `FilterBar` / `FilterField` 收敛
+- [x] [Task 2.4] `FilterBar` / `FilterField` 收敛
   - **执行模式**：串行
   - **前置依赖**：Task 2.1（`useUrlFilters` 的接线在 `2.10`，本任务只做受控组件）
   - **目录权限**：允许写入 `web/monitor-ui/src/components/patterns/filter-bar.tsx`、`filter-bar.test.js`（新增）；严格只读 `src/routes/**`。

@@ -72,9 +72,9 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
-      // 2473: 0.27 moved the six EventsPage status/severity labels into
-      // events.*, replacing the hardcoded Chinese map.
-      assert.equal(seen.size, 2473, `${language} flattened key count changed`);
+      // 2475: 2.4 added common.filters / common.filtersCount for the collapsed
+      // FilterBar toggle (2473 after 0.27's EventsPage labels).
+      assert.equal(seen.size, 2475, `${language} flattened key count changed`);
     }
   });
 });
