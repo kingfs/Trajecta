@@ -577,7 +577,7 @@ Task 0.1→0.5（安全网）
     - 手工调用 6 个入口各 1 次后，`task test:contract` 仍绿（计数不改响应体）。
     - `grep -rn "usagecounter.Wrap\|usagecounter.Observe" internal cmd --include=*.go | grep -v _test | wc -l` = 8（resources、backfill、xir、trace trajectory、proxy tokenize、ollama show、cli export、cli import）。
 
-- [ ] [Task 0.27] EventsPage 硬编码中文补 i18n（6 条）
+- [x] [Task 0.27] EventsPage 硬编码中文补 i18n（6 条）
   - **执行模式**：串行
   - **前置依赖**：无
   - **目录权限**：允许写入 `web/monitor-ui/src/routes/EventsPage.tsx`、`web/monitor-ui/src/locales/zh-CN/events.ts`、`web/monitor-ui/src/locales/en/events.ts`；严格只读 `src/lib/i18n.tsx`、其余 locales。

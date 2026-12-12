@@ -51,4 +51,10 @@ export default {
   "events.emptyPageDetail": "Page {page} has no events; change the filters or go back to the first page.",
   "events.firstPage": "Back to first page",
   "events.summaryError": "The event summary could not be loaded",
+  "events.statusAll": "All",
+  "events.statusUnread": "Unread",
+  "events.statusRead": "Read",
+  "events.statusResolved": "Resolved",
+  "events.statusIgnored": "Ignored",
+  "events.severityInfo": "Info",
 };

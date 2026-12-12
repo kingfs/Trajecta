@@ -395,15 +395,15 @@ function formatEventOption(option: string, t: Translate, language: string): stri
     return option;
   }
   const map: Record<string, string> = {
-    all: "全部",
-    unread: "未读",
-    read: "已读",
-    resolved: "已解决",
-    ignored: "已忽略",
+    all: t("events.statusAll"),
+    unread: t("events.statusUnread"),
+    read: t("events.statusRead"),
+    resolved: t("events.statusResolved"),
+    ignored: t("events.statusIgnored"),
     critical: t("events.critical"),
     error: t("events.error"),
     warning: t("events.warning"),
-    info: "信息",
+    info: t("events.severityInfo"),
     secretmask: t("masks.source"),
   };
   return map[option] || option;
