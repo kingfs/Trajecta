@@ -628,6 +628,6 @@ SELECT pg_stat_statements_reset();
 - `safe_drop`：`pg_stat_user_indexes.idx_scan = 0` 且既非唯一也非主键；
 - `needs_review`：零使用但唯一/主键，或可能服务低频报表，需人工确认。
 
-`logs` 索引基线：Postgres 9 条、SQLite 6 条（SQLite 侧由 `internal/store/index_audit_test.go` 的 `TestIndexCountBaseline` 守护）。增删索引时必须同步更新该基线，并在本文件记录当次统计窗口。
+`logs` 索引基线：Postgres 9 条、SQLite 7 条（1.21 增加 keyset 复合索引）（SQLite 侧由 `internal/store/index_audit_test.go` 的 `TestIndexCountBaseline` 守护）。增删索引时必须同步更新该基线，并在本文件记录当次统计窗口。
 
 注意：统计窗口取自 `pg_stat_database.stats_reset`；实例刚重启或刚建索引时 `idx_scan=0` 不代表未使用。

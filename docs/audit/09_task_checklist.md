@@ -1199,7 +1199,7 @@ Task 0.1→0.5（安全网）
     - `grep -n "index-audit" docs/POSTGRES_OPERATIONS.md` 命中。
     - `go test ./internal/store -run TestIndexCountBaseline -count=1` 绿。
 
-- [ ] [Task 1.21] 索引增删只走 `db migrate optimize-indexes`
+- [x] [Task 1.21] 索引增删只走 `db migrate optimize-indexes`
   - **执行模式**：串行
   - **前置依赖**：Task 1.20
   - **目录权限**：允许写入 `internal/appdbmigrate/index_optimization.go`（新增）、`index_optimization_test.go`（新增）、`internal/cli/db.go`（仅输出字段）；严格只读 `ent/postgres-migrations/**`。

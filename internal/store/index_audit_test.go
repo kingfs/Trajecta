@@ -33,7 +33,7 @@ func TestIndexCountBaseline(t *testing.T) {
 		name := strings.TrimSpace(strings.Fields(rest)[0])
 		names = append(names, name)
 	}
-	if len(names) != 6 {
-		t.Fatalf("logs index count = %d (%v), want the 6-index baseline; update docs/POSTGRES_OPERATIONS.md and this test together", len(names), names)
+	if len(names) != 7 {
+		t.Fatalf("logs index count = %d (%v), want the 7-index baseline; update docs/POSTGRES_OPERATIONS.md and this test together", len(names), names)
 	}
 }
