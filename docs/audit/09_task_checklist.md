@@ -1539,7 +1539,7 @@ Task 0.1→0.5（安全网）
     - `bun run typecheck && bun run lint` 绿。
     - 移动截图：筛选折叠后首屏内容上移（PR 附）。
 
-- [ ] [Task 2.5] `Dialog` / `Sheet` / `useConfirm` 三件套
+- [x] [Task 2.5] `Dialog` / `Sheet` / `useConfirm` 三件套
   - **执行模式**：串行
   - **前置依赖**：Task 1.39（z/尺寸 token）
   - **目录权限**：允许写入 `web/monitor-ui/src/components/ui/dialog.tsx`、`ui/sheet.tsx`、`patterns/confirm-dialog.tsx`、`dialog.test.js`（新增）；严格只读 `components/monitor/PluginDetailDrawer.tsx`、`DetectorPluginDrawer.tsx`（改在 `Task 2.24` 后或页面批次）。

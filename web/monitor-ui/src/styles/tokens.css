@@ -96,6 +96,8 @@
   /* Row heights for dense lists. */
   --row-compact: 32px;
   --row: 40px;
+  /* Width of a side sheet (Task 2.5); pages never pass a width. */
+  --sheet-width: 28rem;
   /* One focus ring for every interactive element. */
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
   --weight-normal: 400;

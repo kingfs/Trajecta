@@ -4,6 +4,7 @@ import type React from "react";
 import { useI18n } from "../../lib/i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "./button";
+import { type DialogSize, dialogWidth } from "./dialog-model";
 
 /*
  * Replaces the hand-rolled `.nav-modal-backdrop` + `role="dialog"` markup that
@@ -31,16 +32,22 @@ type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> &
   /** Render the corner close button the legacy modals all had. */
   showClose?: boolean;
   closeLabel?: string;
+  /** Fixed width; a page passes a size, never a pixel width. */
+  size?: DialogSize;
 };
 
-export function DialogContent({ className, children, showClose = false, closeLabel, ...props }: DialogContentProps) {
+export function DialogContent({ className, children, showClose = false, closeLabel, size = "md", style, ...props }: DialogContentProps) {
   const { t } = useI18n();
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="nav-modal-backdrop fixed inset-0 z-[200] bg-[var(--scrim)] backdrop-blur-sm data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none" />
+      <DialogPrimitive.Overlay
+        style={{ zIndex: "var(--z-overlay)" }}
+        className="nav-modal-backdrop fixed inset-0 bg-[var(--scrim)] backdrop-blur-sm data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none"
+      />
       <DialogPrimitive.Content
+        style={{ zIndex: "var(--z-modal)", width: dialogWidth(size), ...style }}
         className={cn(
-          "nav-modal fixed top-1/2 left-1/2 z-[201] flex max-h-[85vh] w-[min(560px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 shadow-[var(--shadow-lg)] outline-none",
+          "nav-modal fixed top-1/2 left-1/2 flex max-h-[85vh] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 shadow-[var(--shadow-lg)] outline-none",
           "data-[state=closed]:animate-trajecta-content-out data-[state=open]:animate-trajecta-content-in motion-reduce:animate-none",
           className,
         )}

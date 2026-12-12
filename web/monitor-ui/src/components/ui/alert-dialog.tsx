@@ -2,6 +2,7 @@ import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
 import type React from "react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
+import { dialogWidth } from "./dialog-model";
 
 /*
  * The confirmation for an action that cannot be undone: delete a channel,
@@ -20,8 +21,9 @@ export const AlertDialogPortal = AlertDialogPrimitive.Portal;
 export function AlertDialogOverlay({ className, ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Overlay>) {
   return (
     <AlertDialogPrimitive.Overlay
+      style={{ zIndex: "var(--z-overlay)" }}
       className={cn(
-        "fixed inset-0 z-[200] bg-[color:var(--scrim)] backdrop-blur-[3px] data-[state=open]:animate-trajecta-overlay-in data-[state=closed]:animate-trajecta-overlay-out motion-reduce:animate-none",
+        "fixed inset-0 bg-[color:var(--scrim)] backdrop-blur-[3px] data-[state=open]:animate-trajecta-overlay-in data-[state=closed]:animate-trajecta-overlay-out motion-reduce:animate-none",
         className,
       )}
       {...props}
@@ -34,8 +36,9 @@ export function AlertDialogContent({ className, ...props }: React.ComponentProps
     <AlertDialogPrimitive.Portal>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
+        style={{ zIndex: "var(--z-modal)", width: dialogWidth("sm") }}
         className={cn(
-          "fixed top-1/2 left-1/2 z-[201] w-[min(480px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-card p-5 font-sans text-foreground shadow-[var(--shadow-lg)] outline-none",
+          "fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-card p-5 font-sans text-foreground shadow-[var(--shadow-lg)] outline-none",
           "data-[state=open]:animate-trajecta-content-in data-[state=closed]:animate-trajecta-content-out motion-reduce:animate-none",
           className,
         )}
