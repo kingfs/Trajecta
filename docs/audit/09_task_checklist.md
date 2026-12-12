@@ -322,7 +322,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/mcpserver -run TestToolSchemaSnapshot -count=1` 绿。
     - `jq '.tools | length' internal/mcpserver/testdata/tools.json` = 22。
 
-- [ ] [Task 0.7] CLI `--help` 与 JSON envelope 快照
+- [x] [Task 0.7] CLI `--help` 与 JSON envelope 快照
   - **执行模式**：串行
   - **前置依赖**：Task 0.1
   - **目录权限**：允许写入 `internal/cli/contract_snapshot_test.go`、`internal/cli/testdata/**`；严格只读 `internal/cli/**` 生产文件、`cmd/**`。
