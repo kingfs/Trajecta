@@ -729,7 +729,7 @@ Task 0.1→0.5（安全网）
     - `go test -race ./internal/observeworker -count=1` 绿。
     - `go test ./internal/observeworker -run TestLanesShutdown -count=1` 绿（ctx 取消后无 goroutine 泄漏）。
 
-- [ ] [Task 0.39] X-05 模型别名语义定案：只支持一跳并拒绝链
+- [x] [Task 0.39] X-05 模型别名语义定案：只支持一跳并拒绝链
   - **执行模式**：串行
   - **前置依赖**：Task 0.10
   - **目录权限**：允许写入 `internal/store/store.go`（`ValidateModelAlias`/`ensureNoDirectAliasCycle`）、`internal/monitor/server_configuration.go`（错误文案与请求校验）、`internal/router/router.go`（运行期 guard）、对应 `_test.go`；严格只读 `pkg/xir/**`、`internal/channel/service.go`。
