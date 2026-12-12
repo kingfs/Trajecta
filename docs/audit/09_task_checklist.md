@@ -1252,7 +1252,7 @@ Task 0.1→0.5（安全网）
 
 > 只做加法：加常量、加 CHECK（先清洗）、加版本、加登记；**不 drop、不 rename**（drop/rename 在 `Task 3.52` 且要窗口）。
 
-- [ ] [Task 1.25] `execution_events.status` 清洗 + CHECK
+- [x] [Task 1.25] `execution_events.status` 清洗 + CHECK
   - **执行模式**：串行
   - **前置依赖**：Task 0.40
   - **目录权限**：允许写入 `ent/postgres-migrations/<new>_execution_events_status_check.up.sql`/`down.sql`、`internal/store/execution_events_migration.go`（清洗）、`internal/store/execution_events_check_test.go`（新增）；严格只读 `responses.status` 枚举。
