@@ -167,6 +167,11 @@ tasks:
     cmds:
       - go test -short ./...
 
+  test:contract:
+    desc: Run the contract golden suites (replay / cassette / SSE / API / MCP / CLI / error codes)
+    cmds:
+      - sh scripts/run-contract-tests.sh
+
   verify:state-machines:
     desc: Exhaustively model-check the implicit state machines with TLC (needs .tla/tla2tools.jar)
     cmds:

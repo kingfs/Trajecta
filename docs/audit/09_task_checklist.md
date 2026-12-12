@@ -358,7 +358,7 @@ Task 0.1→0.5（安全网）
     - `jq '.routes | length' web/monitor-ui/tests-real/.snapshots/route-smoke.json` ≥ 8。
     - `bun run test:ui:real` 自动收集该 spec 且全绿。
 
-- [ ] [Task 0.10] 契约门禁接入 Taskfile 与 CI
+- [x] [Task 0.10] 契约门禁接入 Taskfile 与 CI
   - **执行模式**：串行
   - **前置依赖**：Task 0.2 ~ Task 0.8
   - **目录权限**：允许写入 `Taskfile.yml`、`.github/workflows/ci.yml`、`scripts/run-contract-tests.sh`（新增）；严格只读 `docs/audit/**`。

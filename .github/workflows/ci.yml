@@ -98,6 +98,13 @@ jobs:
     - name: Test
       run: go test -v ./...
 
+    # The golden suites are the contract net every later phase relies on:
+    # replay bytes, V3 cassette layout, SSE order, the ten public JSON
+    # endpoints, the MCP tool schemas, the CLI surface and the proxy error
+    # envelopes. They run as their own step so a failure names the surface.
+    - name: Contract tests
+      run: sh scripts/run-contract-tests.sh
+
     - name: Race tests (hot packages)
       run: |
         go test -race -count=1 \
