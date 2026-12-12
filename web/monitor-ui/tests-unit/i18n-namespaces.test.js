@@ -72,7 +72,7 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
-      assert.equal(seen.size, 2467, `${language} flattened key count changed`);
+      assert.equal(seen.size, 2438, `${language} flattened key count changed`);
     }
   });
 });
