@@ -1,0 +1,6 @@
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"type":"reasoning","id":"rs_golden","encrypted_content":"gAAA-golden-encrypted-blob-0123456789"}}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_golden","status":"completed"}}
+

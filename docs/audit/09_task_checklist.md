@@ -285,7 +285,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/recorder -run TestCassetteBytesGolden -count=20` 稳定（无 flake）。
     - `task test:short` 绿。
 
-- [ ] [Task 0.4] SSE 事件顺序 golden
+- [x] [Task 0.4] SSE 事件顺序 golden
   - **执行模式**：串行
   - **前置依赖**：Task 0.1
   - **目录权限**：允许写入 `internal/proxy/sse_order_golden_test.go`、`internal/proxy/testdata/golden/**`；严格只读 `internal/proxy/**` 生产文件、`internal/gateway/**`。
