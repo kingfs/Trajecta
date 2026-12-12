@@ -677,7 +677,7 @@ Task 0.1→0.5（安全网）
     - `TRAJECTA_TEST_POSTGRES_DSN=... go test ./internal/store -run TestSaveObservationAndDerived -count=1` 绿。
     - `go test ./internal/store -count=1` 绿。
 
-- [ ] [Task 0.35] X-01 第二段：worker 改为两段式调用
+- [x] [Task 0.35] X-01 第二段：worker 改为两段式调用
   - **执行模式**：串行
   - **前置依赖**：Task 0.34
   - **目录权限**：允许写入 `internal/observeworker/worker.go`、`internal/observeworker/derivations.go`；严格只读 `internal/store/**`、`internal/observeworker/reparse*.go`。
@@ -690,7 +690,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/observeworker -run TestProcessJobAtomic -count=1` 绿（派生写失败时 observation 不落库、job 被 requeue）。
     - `go test -race ./internal/observeworker -count=1` 绿。
 
-- [ ] [Task 0.36] X-01/R-02 第二段：findings 失败可见（事件 + degraded）
+- [x] [Task 0.36] X-01/R-02 第二段：findings 失败可见（事件 + degraded）
   - **执行模式**：串行
   - **前置依赖**：Task 0.35
   - **目录权限**：允许写入 `internal/observeworker/worker.go`、`internal/store/job_store.go`、`internal/observeworker/findings_visibility_test.go`（新增）；严格只读 `logs` 表结构（**不新增列**）。
@@ -703,7 +703,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/store ./internal/reanalysis -count=1` 绿。
     - `grep -rn "ParseJobStatusDegraded" internal --include=*.go | wc -l` ≥ 2 且生产文件无裸 `"degraded"`。
 
-- [ ] [Task 0.37] X-01：running job 租约心跳
+- [x] [Task 0.37] X-01：running job 租约心跳
   - **执行模式**：串行
   - **前置依赖**：Task 0.36
   - **目录权限**：允许写入 `internal/store/job_store.go`、`internal/observeworker/worker.go`、`internal/store/job_lease_test.go`（新增）；严格只读 `internal/store/parse_jobs_test.go`。
@@ -716,7 +716,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/observeworker -run TestHeartbeatDuringParse -count=1` 绿。
     - `go test -race ./internal/observeworker ./internal/store -count=1` 绿。
 
-- [ ] [Task 0.38] fresh / backfill 双 goroutine（03 §6.1 执行层修正）
+- [x] [Task 0.38] fresh / backfill 双 goroutine（03 §6.1 执行层修正）
   - **执行模式**：串行
   - **前置依赖**：Task 0.37
   - **目录权限**：允许写入 `internal/observeworker/worker.go`、`internal/observeworker/worker_lanes.go`（新增）、`internal/observeworker/lane_test.go`（新增）；严格只读 `internal/store/analysis_queue.go`。

@@ -426,7 +426,19 @@ func (s *Store) SaveFindings(traceID string, findings []observe.Finding) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// A findings pass that failed earlier left the job degraded; a successful
+	// rewrite (typically a reanalysis) is the repair, so clear the flag.
+	if _, err := s.db.Exec(`
+		UPDATE parse_jobs
+		SET status = 'parsed', last_error = '', updated_at = ?
+		WHERE trace_id = ? AND status = 'degraded'
+	`, time.Now().UTC(), strings.TrimSpace(traceID)); err != nil {
+		return err
+	}
+	return nil
 }
 
 // dedupeFindingsByKey folds findings that share the (trace_id, finding_id)

@@ -3,6 +3,8 @@ package observeworker
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"sync/atomic"
 
 	"log/slog"
@@ -145,32 +147,79 @@ func (w *Worker) Run(ctx context.Context) {
 		return
 	}
 	w.reclaimStale(ctx)
-	// One pass immediately, so a restart drains before the first tick.
-	w.runOnce(ctx)
-	lastFresh := time.Now()
-	lastBackfill := time.Now()
-	lastPlan := time.Now()
-	lastReclaim := time.Now()
+	// The fresh and backfill lanes each get their own goroutine. They used to
+	// share one tick: a large backfill batch delayed the trace the proxy had
+	// just recorded by however long that batch took, even though the claims
+	// themselves were already separate.
+	var lanes sync.WaitGroup
+	lanes.Add(2)
+	go func() {
+		defer lanes.Done()
+		w.runLaneLoop(ctx, true)
+	}()
+	go func() {
+		defer lanes.Done()
+		w.runLaneLoop(ctx, false)
+	}()
+	go w.runMaintenanceLoop(ctx)
+
+	<-ctx.Done()
+	lanes.Wait()
+}
+
+// runLaneLoop drains one lane on its own ticker. The first pass runs
+// immediately so a restart drains what the proxy already queued.
+func (w *Worker) runLaneLoop(ctx context.Context, fresh bool) {
+	w.runLaneOnce(ctx, fresh)
 	ticker := time.NewTicker(workerTick)
 	defer ticker.Stop()
+	last := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if ctx.Err() != nil {
-				return
+			settings := w.settings.Get()
+			if !fresh && !settings.BackfillEnabled {
+				continue
 			}
+			interval := time.Duration(settings.BackfillIntervalMs) * time.Millisecond
+			if fresh {
+				interval = time.Duration(settings.ParseIntervalMs) * time.Millisecond
+			}
+			if interval > 0 && time.Since(last) < interval {
+				continue
+			}
+			w.runLaneOnce(ctx, fresh)
+			last = time.Now()
+		}
+	}
+}
+
+func (w *Worker) runLaneOnce(ctx context.Context, fresh bool) {
+	settings := w.settings.Get()
+	if fresh {
+		w.runLane(ctx, settings.ParseBatchSize, w.store.ClaimParseJobs, settings)
+		return
+	}
+	if settings.BackfillEnabled {
+		w.runLane(ctx, settings.BackfillBatchSize, w.store.ClaimBackfillParseJobs, settings)
+	}
+}
+
+// runMaintenanceLoop keeps planning backfill work and reclaiming interrupted
+// jobs off the lanes' critical path.
+func (w *Worker) runMaintenanceLoop(ctx context.Context) {
+	ticker := time.NewTicker(workerTick)
+	defer ticker.Stop()
+	lastPlan, lastReclaim := time.Now(), time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 			settings := w.settings.Get()
 			now := time.Now()
-			if now.Sub(lastFresh) >= time.Duration(settings.ParseIntervalMs)*time.Millisecond {
-				w.runLane(ctx, settings.ParseBatchSize, w.store.ClaimParseJobs, settings)
-				lastFresh = now
-			}
-			if settings.BackfillEnabled && now.Sub(lastBackfill) >= time.Duration(settings.BackfillIntervalMs)*time.Millisecond {
-				w.runLane(ctx, settings.BackfillBatchSize, w.store.ClaimBackfillParseJobs, settings)
-				lastBackfill = now
-			}
 			if now.Sub(lastPlan) >= plannerInterval {
 				w.planBackfill(ctx, settings)
 				lastPlan = now
@@ -347,34 +396,64 @@ func (w *Worker) processJob(ctx context.Context, job store.ParseJobRecord, maxAt
 		}
 		return err
 	}
+	heartbeatCtx, stopHeartbeat := context.WithCancel(ctx)
+	defer stopHeartbeat()
+	go w.heartbeatParseJob(heartbeatCtx, job)
+
 	obs, err := ReparseTraceWithEngine(ctx, w.store, w.registry, w.parserEngine, job.TraceID)
 	if err != nil {
 		return fail(err)
 	}
-	if err := w.store.SaveObservation(obs); err != nil {
+	sessionID, err := w.store.SessionIDForTrace(job.TraceID)
+	if err != nil {
 		return fail(err)
 	}
-	// The derived indexes are part of parsing, not a detector: the resource
-	// index answers which paths and URLs the exchange carried, the project index
-	// answers which project the client said it was working in, and the trace
-	// detail and list pages read both. Saving them here is what makes them
-	// automatic - an audit that only ran behind `analyze scan` would be empty
-	// for every normally recorded trace.
-	if err := PersistTraceDerivations(w.store, job.TraceID, obs); err != nil {
+	// The observation and the two indexes derived from it are one unit: a crash
+	// between them used to leave a trace that looked parsed but had no resources
+	// and no project, with nothing that would retry it. Findings stay outside
+	// this transaction; a detector failure must not roll the observation back.
+	if err := w.store.SaveObservationAndDerived(ctx, obs, StoreResourceAccesses(obs), sessionID, projectRecordFor(obs)); err != nil {
 		return fail(err)
 	}
-	w.scanFindings(ctx, job.TraceID, obs)
+	// The session rollup is derived from the rows just committed; a failure is a
+	// read-model gap, not a reason to reparse the cassette.
+	if err := w.store.RebuildSessionProject(sessionID); err != nil {
+		slog.Warn("Session project rollup failed", "trace_id", job.TraceID, "session_id", sessionID, "error", err)
+	}
+	w.scanFindings(ctx, job, obs)
 	if err := w.store.MarkParseJobDone(job.ID, job.Attempts); err != nil {
 		return err
 	}
 	return nil
 }
 
+// parseHeartbeatInterval is a variable so tests can shorten it; production
+// must stay well below staleJobAfter (5 minutes).
+var parseHeartbeatInterval = 60 * time.Second
+
+// heartbeatParseJob keeps the running claim fresh while a cassette is parsed,
+// so the stale-job reclaimer cannot hand a job that is still being processed to
+// a second worker.
+func (w *Worker) heartbeatParseJob(ctx context.Context, job store.ParseJobRecord) {
+	ticker := time.NewTicker(parseHeartbeatInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := w.store.HeartbeatParseJob(job.ID, job.Attempts); err != nil {
+				slog.Warn("Parse job heartbeat failed", "job_id", job.ID, "error", err)
+			}
+		}
+	}
+}
+
 // scanFindings runs the observation detectors over a freshly parsed exchange.
 // A failure here is logged rather than failing the parse job: the observation
 // and resource index are already stored, and a reanalysis can recompute the
 // findings without re-reading the cassette from a failed job.
-func (w *Worker) scanFindings(ctx context.Context, traceID string, obs observe.TraceObservation) {
+func (w *Worker) scanFindings(ctx context.Context, job store.ParseJobRecord, obs observe.TraceObservation) {
 	if !w.autoScan || w.detectors == nil {
 		return
 	}
@@ -383,15 +462,58 @@ func (w *Worker) scanFindings(ctx context.Context, traceID string, obs observe.T
 		return
 	}
 	findings, err := snap.Runner().Analyze(ctx, obs)
+	if err == nil {
+		err = w.store.SaveFindings(obs.TraceID, findings)
+	}
 	if err != nil {
-		slog.Warn("Auto findings scan failed", "trace_id", traceID, "error", err)
-		return
+		w.recordFindingsFailure(job, err)
 	}
-	if len(findings) == 0 {
-		return
+}
+
+// recordFindingsFailure keeps the "parsed" trace honest. The observation is
+// already committed, so the job is not requeued: the job is marked degraded
+// instead, and an operator-visible event says which detector run failed.
+func (w *Worker) recordFindingsFailure(job store.ParseJobRecord, cause error) {
+	slog.Warn("Auto findings scan failed", "trace_id", job.TraceID, "job_id", job.ID, "error", cause)
+	if _, err := w.store.UpsertSystemEvent(store.SystemEvent{
+		Fingerprint: "parse:findings_failed:" + job.TraceID,
+		Source:      "parse_worker",
+		Category:    "analysis",
+		Severity:    "warning",
+		Title:       "Findings scan failed",
+		Message:     cause.Error(),
+		TraceID:     job.TraceID,
+		JobID:       fmt.Sprintf("%d", job.ID),
+	}); err != nil {
+		slog.Warn("Record findings failure event failed", "trace_id", job.TraceID, "error", err)
 	}
-	if err := w.store.SaveFindings(traceID, findings); err != nil {
-		slog.Warn("Save auto findings failed", "trace_id", traceID, "error", err)
+	if err := w.store.MarkParseJobDegraded(job.ID, job.Attempts, cause.Error()); err != nil {
+		slog.Warn("Mark parse job degraded failed", "job_id", job.ID, "error", err)
+	}
+}
+
+// projectRecordFor adapts the project declaration to the write shape without
+// making the store depend on projectid.
+func projectRecordFor(obs observe.TraceObservation) *store.ProjectRecord {
+	outcome := projectid.Extract(obs)
+	switch {
+	case outcome.Declaration != nil:
+		return &store.ProjectRecord{
+			Root:          outcome.Declaration.Root,
+			RootKey:       outcome.Declaration.Key,
+			Source:        string(outcome.Declaration.Source),
+			MultipleRoots: outcome.Declaration.MultipleRoots,
+		}
+	case len(outcome.Rejections) > 0:
+		rejection := outcome.Rejections[0]
+		return &store.ProjectRecord{
+			Rejected: true,
+			Source:   string(rejection.Source),
+			Reason:   string(rejection.Reason),
+			Evidence: rejection.Evidence,
+		}
+	default:
+		return nil
 	}
 }
 
