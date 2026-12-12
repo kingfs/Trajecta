@@ -20,6 +20,12 @@ describe("apiErrorFromResponse", () => {
     assert.deepEqual(error.details, { limit_bytes: 10 });
   });
 
+  it("reads the transitional top-level code", () => {
+    const error = apiErrorFromResponse(404, { error: "no such trace", code: "not_found" });
+    assert.equal(error.code, "not_found");
+    assert.equal(error.message, "no such trace");
+  });
+
   it("falls back to error_text", () => {
     const error = apiErrorFromResponse(500, { error_text: "boom" });
     assert.equal(error.message, "boom");

@@ -24,6 +24,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/detector"
 	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/observeworker"
+	"github.com/kingfs/Trajecta/internal/platform/apierr"
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
@@ -3266,7 +3267,73 @@ func cachedTokens(entry store.LogEntry) int {
 func writeJSON(w http.ResponseWriter, status int, payload interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
+	if status >= 400 {
+		payload = withErrorCode(status, payload)
+	}
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+// withErrorCode adds the stable `code` field to a map-shaped error body. The
+// existing `error` string stays exactly as it was (screens and external scripts
+// read it); `code` is the machine-readable addition. Non-map payloads are left
+// alone: a typed response is not an error envelope.
+func withErrorCode(status int, payload interface{}) interface{} {
+	code := errorCodeForStatus(status)
+	switch typed := payload.(type) {
+	case map[string]string:
+		out := make(map[string]any, len(typed)+1)
+		for key, value := range typed {
+			out[key] = value
+		}
+		if _, ok := out["code"]; !ok {
+			out["code"] = code
+		}
+		return out
+	case map[string]any:
+		if _, ok := typed["code"]; ok {
+			return typed
+		}
+		out := make(map[string]any, len(typed)+1)
+		for key, value := range typed {
+			out[key] = value
+		}
+		out["code"] = code
+		return out
+	default:
+		return payload
+	}
+}
+
+// errorCodeForStatus is the status-to-code table for handlers that still write
+// a plain `{"error": "..."}` body. New code uses apierr and keeps the same
+// values, so a client can branch on `code` regardless of which writer answered.
+func errorCodeForStatus(status int) string {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return string(apierr.CodeInvalidRequest)
+	case http.StatusUnauthorized:
+		return "unauthorized"
+	case http.StatusForbidden:
+		return string(apierr.CodeForbidden)
+	case http.StatusNotFound:
+		return string(apierr.CodeNotFound)
+	case http.StatusMethodNotAllowed:
+		return "method_not_allowed"
+	case http.StatusConflict:
+		return string(apierr.CodeConflict)
+	case http.StatusRequestEntityTooLarge:
+		return string(apierr.CodeRequestTooLarge)
+	case http.StatusTooManyRequests:
+		return string(apierr.CodeRateLimited)
+	case http.StatusBadGateway:
+		return "bad_gateway"
+	case http.StatusServiceUnavailable:
+		return string(apierr.CodeUnavailable)
+	case http.StatusGatewayTimeout:
+		return "gateway_timeout"
+	default:
+		return string(apierr.CodeInternal)
+	}
 }
 
 // Page-size bounds for every list endpoint. They are exported because the MCP

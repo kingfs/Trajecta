@@ -46,7 +46,9 @@ function messageFromPayload(payload: JSONPayload): string {
 export function apiErrorFromResponse(status: number, payload: JSONPayload): ApiError {
   const error = payload?.error;
   const structured = error && typeof error === "object" ? (error as JSONPayload) : null;
-  const code = typeof structured?.code === "string" ? structured.code : "";
+  // New envelopes nest the code; the transitional Monitor envelope appends it
+  // beside the legacy `error` string.
+  const code = typeof structured?.code === "string" ? structured.code : typeof payload?.code === "string" ? payload.code : "";
   const details = structured?.details && typeof structured.details === "object" ? structured.details : {};
   const message = messageFromPayload(payload) || `request failed: ${status}`;
   return new ApiError(message, { code, status, details, payload });

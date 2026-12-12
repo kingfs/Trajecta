@@ -978,7 +978,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/proxy -count=1` 绿；`go test -race ./internal/proxy -count=1` 绿。
     - `grep -rn "http.Error(" internal/proxy --include=*.go | grep -v _test | wc -l` = 0。
 
-- [ ] [Task 1.4] Monitor 错误输出切到 `apierr`
+- [x] [Task 1.4] Monitor 错误输出切到 `apierr`
   - **执行模式**：串行
   - **前置依赖**：Task 1.2
   - **目录权限**：允许写入 `internal/monitor/errors.go`（新增）、`internal/monitor/server.go`（错误路径）、`internal/monitor/errors_test.go`（新增）；严格只读其余 handler 的业务逻辑。
