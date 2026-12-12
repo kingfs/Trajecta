@@ -25,5 +25,6 @@ suite api-json     go test ./internal/monitor -run TestAPIGolden -count=1
 suite mcp-schema   go test ./internal/mcpserver -run TestToolSchemaSnapshot -count=1
 suite cli          go test ./internal/cli -run TestCLIContractSnapshot -count=1
 suite error-codes  go test ./internal/proxy -run TestErrorCodeSnapshot -count=1
+suite transport     go test ./internal/transport/httpmonitor -run TestContractGolden -count=1
 
 printf '[contract] all suites OK\n'

@@ -1236,7 +1236,7 @@ Task 0.1→0.5（安全网）
     - `TRAJECTA_TEST_POSTGRES_DSN=... go test ./internal/appdbmigrate -run TestSchemaParity -count=1` 绿。
     - 手工在 SQLite bootstrap 加一列 → 测试失败；撤销后绿。
 
-- [ ] [Task 1.24] 契约门禁扩展到新 DTO 与回退路径
+- [x] [Task 1.24] 契约门禁扩展到新 DTO 与回退路径
   - **执行模式**：串行
   - **前置依赖**：Task 1.16、Task 1.17、Task 1.19
   - **目录权限**：允许写入 `internal/transport/httpmonitor/contract_golden_test.go`（新增）、`internal/monitor/testdata/golden/api/*.json`（仅新增 DTO 样本）；严格只读生产实现。
