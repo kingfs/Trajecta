@@ -10,6 +10,11 @@ import { cn } from "@/lib/utils";
  * an optional header row). Neither draws a shadow: on a near-black canvas a
  * shadow is invisible, and the border is the separation.
  */
+/**
+ * @deprecated A page is a stack of regions, not boxes; use `Panel` when the
+ * region has a header and `Card` for an independent content block. `Surface` is
+ * removed in Task 2.22 after the pages stop importing it.
+ */
 export function Surface({ className, as, ...props }: React.ComponentProps<"div"> & { as?: React.ElementType }) {
   const Tag: React.ElementType = as || "div";
   return <Tag data-slot="surface" className={cn("rounded-lg border border-border-subtle bg-card", className)} {...props} />;

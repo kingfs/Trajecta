@@ -1455,7 +1455,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "max-\[7\|min-\[7\|min-\[9" web/monitor-ui/src | wc -l` = 0。
     - `task check:quick && task ui:lint` 绿。
 
-- [ ] [Task 1.41] 唯一原语裁决矩阵 + 旧原语标 deprecated
+- [x] [Task 1.41] 唯一原语裁决矩阵 + 旧原语标 deprecated
   - **执行模式**：串行
   - **前置依赖**：Task 1.39
   - **目录权限**：允许写入 `web/monitor-ui/src/components/DESIGN_MATRIX.md`（新增）、`web/monitor-ui/src/components/ui/surface.tsx`（加 `@deprecated`）、`ui/card.tsx`、`patterns/badges.tsx`、`patterns/stat-strip.tsx`、`patterns/data-table.tsx`（仅加 JSDoc，不改实现）；严格只读 `src/routes/**`。

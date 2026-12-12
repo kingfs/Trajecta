@@ -75,6 +75,10 @@ export type InlineTagProps = {
   className?: string;
 };
 
+/**
+ * @deprecated Use `Badge` from `@/components/ui/badge`; `InlineTag` only
+ * survives until the pages are migrated (Task 2.23).
+ */
 export function InlineTag({ children, tone = "default", title, className = "" }: InlineTagProps) {
   return (
     <Badge variant={TAG_VARIANT[tone]} className={cn("inline-tag", className)} title={title}>
@@ -130,6 +134,10 @@ const METRIC_TONE: Record<MetricTone, string> = {
   danger: "text-danger",
 };
 
+/**
+ * @deprecated Use `StatStrip`/`MetricTile`; a single metric tile carries the
+ * same tone vocabulary and the same accessibility label.
+ */
 export function Metric({ icon = "total", label = "", value, raw = "", tone = "default", className = "" }: MetricProps) {
   const tooltip = [label, raw].filter((part) => part !== "" && part !== undefined && part !== null).join(" · ");
   return (
@@ -158,6 +166,7 @@ export type MiniTokenProps = {
   icon?: MetricIcon;
 };
 
+/** @deprecated Use `StatStrip`; removed with the inline-tag cleanup (Task 2.23). */
 export function MiniToken({ metric, value, raw = "", tone = "default", icon = "total" }: MiniTokenProps) {
   const displayValue = typeof value === "number" ? formatTokenCount(value) : value || 0;
   const rawValue = raw || (typeof value === "number" ? formatRawNumber(value) : "");
@@ -174,6 +183,7 @@ export type TokenBadgeProps = {
   format?: "count" | "duration" | "text";
 };
 
+/** @deprecated Use `Badge` plus a value; removed in Task 2.23. */
 export function TokenBadge({ label, value, raw = "", accent = "", icon = "total", format = "count" }: TokenBadgeProps) {
   // The caller states what kind of number this is: `count` and `duration` are
   // formatted here, while `text` is already formatted by the caller because its
