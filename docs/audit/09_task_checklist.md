@@ -1488,7 +1488,7 @@ Task 0.1→0.5（安全网）
 
 ### 5.1 组件库落地（`2.1`~`2.13`）
 
-- [ ] [Task 2.1] `Panel` / `PanelHead`（替换 22 份本地常量）
+- [x] [Task 2.1] `Panel` / `PanelHead`（替换 22 份本地常量）
   - **执行模式**：串行
   - **前置依赖**：Task 1.41
   - **目录权限**：允许写入 `web/monitor-ui/src/components/patterns/panel.tsx`（新增）、`panel.test.js`（新增）、`patterns/surface.ts`（改为 re-export + `@deprecated`）；严格只读 `src/routes/**`（替换在 `2.21`）。

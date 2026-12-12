@@ -1,25 +1,22 @@
 /*
- * The shared panel recipe.
+ * Legacy panel recipe. The canonical component is `panel.tsx`; these exports
+ * stay as aliases for one release so the pages build unchanged.
  *
- * A panel is one frame with a header/body split, not a card of cards. These
- * strings used to be re-declared in every page with small differences (a stray
- * `mb-0` here, a missing Playwright hook there), so a future panel redesign
- * meant editing twenty files. Keep the geometry here: a component imports the
- * piece it needs and adds only its own class hooks.
- *
- * The `panel-head`, `trace-tag-group` and similar names are DOM hooks the
- * smoke suite queries. They stay even though no stylesheet targets them.
+ * @deprecated Import `Panel`/`PanelHead` from `./panel` instead. Removed in
+ * Task 2.24 after the page migration.
  */
+export { legacyPanelHeadClass as PANEL_HEAD } from "./panel-classes";
 
+/** @deprecated Use `Panel` from `./panel`; this string is kept for one release. */
 export const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 
-export const PANEL_HEAD = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-
-export const PANEL_BODY = "flex flex-col gap-4 p-5";
-
+/** @deprecated Use `Panel` from `./panel`. */
 export const PANEL_ACTIONS = "panel-head-actions flex flex-wrap items-center gap-2";
 
+/** @deprecated Use `PanelHead` from `./panel`. */
 export const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
+
+export const PANEL_BODY = "flex flex-col gap-4 p-5";
 
 /** Uppercase micro-label. Uses the 12px token so CJK stays legible. */
 export const LABEL = "text-label font-semibold tracking-[0.08em] uppercase text-faint";
