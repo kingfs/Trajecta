@@ -141,6 +141,13 @@ func AssertBytes(t *testing.T, name string, data []byte) {
 	assertFile(t, goldenDir, name, data)
 }
 
+// Updating reports whether the test binary runs with -update. Tests that own
+// their fixtures (rather than only their expected JSON) use it to decide
+// between writing and comparing.
+func Updating() bool {
+	return update != nil && *update
+}
+
 func assertJSONAt(tb helper, root, name string, payload any, cfg config) {
 	tb.Helper()
 	encoded, err := marshalNormalized(payload, cfg)

@@ -258,7 +258,7 @@ Task 0.1→0.5（安全网）
     - `task fmt:check` 与 `task lint` 绿。
     - 自测覆盖 `-update`：`go test ./internal/testgolden -run TestGoldenUpdate -count=1` 通过，且 `-update` 后 `git status internal/testgolden/testdata` 仅 golden 文件变化。
 
-- [ ] [Task 0.2] `pkg/replay` golden（V3 5 条 + V2 5 条）
+- [x] [Task 0.2] `pkg/replay` golden（V3 5 条 + V2 5 条）
   - **执行模式**：串行
   - **前置依赖**：Task 0.1
   - **目录权限**：允许写入 `pkg/replay/golden_test.go`、`pkg/replay/testdata/golden/**`；严格只读 `pkg/replay/replay.go` 与其余生产文件、`pkg/recordfile/**`。

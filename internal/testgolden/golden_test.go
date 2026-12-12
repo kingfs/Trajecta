@@ -112,6 +112,17 @@ func TestOptionsExtendDefaultsWithoutMutatingThem(t *testing.T) {
 	}
 }
 
+func TestUpdatingReflectsTheFlag(t *testing.T) {
+	setUpdate(t, true)
+	if !Updating() {
+		t.Fatal("Updating() = false with -update enabled")
+	}
+	setUpdate(t, false)
+	if Updating() {
+		t.Fatal("Updating() = true without -update")
+	}
+}
+
 func TestGoldenUpdate(t *testing.T) {
 	dir := t.TempDir()
 	setUpdate(t, true)
