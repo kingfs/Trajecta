@@ -1,3 +1,8 @@
+/**
+ * @deprecated The presentational part is now `entities/breakdown/BreakdownTable` (Task 2.15). This file
+ * keeps the legacy wiring until the page batch adopts the entity; it is
+ * deleted in Task 2.24.
+ */
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n";

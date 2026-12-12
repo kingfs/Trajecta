@@ -1667,7 +1667,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "fetch\|useJSON\|useSearchParams" src/entities/trace/TraceRow.tsx src/entities/session/SessionRow.tsx | wc -l` = 0（纯展示）。
     - `bun run typecheck && bun run lint` 绿。
 
-- [ ] [Task 2.15] `entities/breakdown/BreakdownTable` + `entities/session/StepsPanel` + `entities/mask/CredentialMaskTable`
+- [x] [Task 2.15] `entities/breakdown/BreakdownTable` + `entities/session/StepsPanel` + `entities/mask/CredentialMaskTable`
   - **执行模式**：串行
   - **前置依赖**：Task 2.14
   - **目录权限**：允许写入 `web/monitor-ui/src/entities/breakdown/BreakdownTable.tsx`、`entities/session/StepsPanel.tsx`、`entities/mask/CredentialMaskTable.tsx`（均新增）、`components/monitor/BreakdownList.tsx`、`SessionStepsPanel.tsx`、`CredentialMasks.tsx`（改为 shim + `@deprecated`）、对应测试；严格只读 `src/routes/**`。

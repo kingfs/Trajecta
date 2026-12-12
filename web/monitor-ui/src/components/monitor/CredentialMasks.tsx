@@ -1,3 +1,8 @@
+/**
+ * @deprecated The presentational part is now `entities/mask/CredentialMaskTable` (Task 2.15). This file
+ * keeps the legacy wiring until the page batch adopts the entity; it is
+ * deleted in Task 2.24.
+ */
 import { Crosshair } from "lucide-react";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { useJSON } from "../../hooks/useJSON";

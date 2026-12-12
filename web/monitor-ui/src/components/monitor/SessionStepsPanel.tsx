@@ -1,3 +1,8 @@
+/**
+ * @deprecated The presentational part is now `entities/session/StepsPanel` (Task 2.15). This file
+ * keeps the legacy wiring until the page batch adopts the entity; it is
+ * deleted in Task 2.24.
+ */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PANEL } from "@/components/patterns/surface";
 import { useSessionSteps } from "../../hooks/useSessionSteps";
