@@ -1353,7 +1353,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/router ./internal/routeplan -count=1` 绿；`go test -race ./internal/router -count=1` 绿。
     - `go test ./internal/router -run TestExplainMatchesHotPath -count=1` 绿（Explain 与热路径同源）。
 
-- [ ] [Task 1.33] 探测核心收敛 A：单一 `infra/probe` 核心
+- [x] [Task 1.33] 探测核心收敛 A：单一 `infra/probe` 核心
   - **执行模式**：串行
   - **前置依赖**：Task 1.10
   - **目录权限**：允许写入 `internal/infra/probe/probe.go`（新增）、`probe_test.go`（新增）、`internal/infra/probe/classify.go`（新增）；严格只读 `internal/modelprobe/**`、`internal/providerprobe/**`（适配在 `1.34`）。
