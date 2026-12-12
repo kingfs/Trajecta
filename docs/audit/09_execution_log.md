@@ -25,7 +25,7 @@
 | B0.7 语义/容量/读上限 | `0.39`–`0.45` | 7 | ✅ | `b1df30d4` | 别名/事件/容量/Reader/读点/超限全闭环 |
 | B0.8 数字先行 + 决策门 | `0.46`–`0.49` | 4 | ✅ | `b5e5328d` | 数字/内容两段 + 决策 SKIP |
 | B0.9 条件项 | `0.50`–`0.52` | 3 | ⏭️ | — | 决策门 SKIP，不建表 |
-| P1-A 错误/HTTP 底座 | `1.1`–`1.10` | 10 | 🚧 | `75670587` | 9/10；仅余 1.4 |
+| P1-A 错误/HTTP 底座 | `1.1`–`1.10` | 10 | ✅ | `33b87c5e` | 注册表/renderer/接入/httpx/豁免全闭环 |
 | P1-B cassette/读模型 | `1.11`–`1.19` | 9 | ⏳ | — | — |
 | P1-C 索引/契约/Schema | `1.20`–`1.31` | 12 | ⏳ | — | 需 Postgres DSN |
 | P1-D 架构收敛 | `1.32`–`1.38` | 7 | ⏳ | — | — |
@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：61 / 183 已决（58 执行 + 3 跳过）；P1-A 9/10。剩余 122。
+**累计**：62 / 183 已决（59 执行 + 3 跳过）；P1-A 完成。剩余 121。
 
 
 ## 剩余 156 个任务的执行计划
@@ -186,7 +186,7 @@
 | 1.2 | ✅ | `c0246a20` | 5 份 renderer golden（OpenAI 404/429、Anthropic 400、Gemini 429、Ollama 404）+ header 契约 | 与 proxy 现有形状一致 |
 | 1.5 | ✅ | `c0246a20` | 前端 `apiErrorFromResponse` 5 例；typecheck/lint/unit/build 绿 | 兼容旧字符串错误 |
 | 1.3 | ✅ | `422af717` | `TestErrorCodeSnapshot`（8 份）与 `TestClientVisibleErrorCodesAreDocumented` 绿 | 删除三份重复映射 |
-| 1.4 | ⏳ | — | — | Monitor 统一信封（面广，单批处理） |
+| 1.4 | ✅ | `33b87c5e` | `TestErrorEnvelope` 十个状态 + 成功响应不变；monitor 整包绿 | 偏差 D13：code 追加而非嵌套 |
 | 1.6 | ✅ | `422af717` | `httpx` 5 例（超时/503 重试/4xx 不重试/POST 不重试/代理 resolver） | 数据面显式不用 |
 | 1.7 | ✅ | `3bc8c8c8` | modelprobe 测试绿；`http.Client{` 字面量 0 | 保留 CheckRedirect 语义 |
 | 1.8 | ✅ | `75670587` | providerprobe/upstream 迁移；相关包测试绿 | 同批迁移 CLI/websearch/release |
@@ -208,6 +208,7 @@
 | D9 | 0.34 | 0.20 的连带影响：channel/router 两条测试查询已退役表 | 新 SQLite 不再建 `upstream_targets/upstream_models` | 测试改为把 `no such table` 视为零写入（`04013f79`） |
 | D10 | 0.39 | 链截断方向：丢弃"把已作目标的别名再当别名"的那一行 | 保留 A->B、丢弃 B->C，才符合"目标不能是别名" | 测试固定该方向；FIFO 之外的历史数据读取行为一致 |
 | D11 | 0.44–0.45 | 两个任务合为一个提交 | `monitor/server.go` 的同两处读点同时承载"限长读取"与"超限摘要"，拆开会留不可编译中间态 | 清单逐项勾选，提交信息分条 |
+| D13 | 1.4 | Monitor 错误体采用"追加 code"而非嵌套 `{error:{...}}` | 清单同时要求"保留现有 error 字符串字段，新字段追加"；嵌套会破坏现有 UI 与脚本 | 前端 ApiError 同时读嵌套与顶层 code；后续可在一个 release 后切嵌套 |
 | D12 | 0.40 连带 | proxy 3 处、runtime 5 处测试按旧 status 断言 | 状态词汇收敛后动作名在 details | 测试改为按 `details.auto_triggered` 匹配，语义不变 |
 
 ## 环境与阻塞（持续更新）
@@ -222,5 +223,5 @@
 
 ## 下一步
 
-- **P1-A 9/10**。仅余 1.4（Monitor 统一错误信封，需同步前端/测试，单批完成），随后进入 P1-B（1.11–1.19）。
+- **P1-A 完成**（10/10）。下一批次：**P1-B（1.11–1.19）**：Reader 完整版、trace DTO、keyset、ModelInventory。
 - **B0.5（`0.28`–`0.33`）**：全量解码点收敛（X-02），随后进入 X-01 两段式事务（`0.34`–`0.38`）。
