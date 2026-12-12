@@ -1637,7 +1637,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "REALTIME_SNAPSHOT_ROOTS" src | wc -l` = 0。
     - `bunx playwright test tests/live.spec.js` 绿（WS 到达后列表刷新、详情刷新）。
 
-- [ ] [Task 2.13] `queryClient` 默认策略（重试、staleTime、错误边界）
+- [x] [Task 2.13] `queryClient` 默认策略（重试、staleTime、错误边界）
   - **执行模式**：串行
   - **前置依赖**：Task 2.12
   - **目录权限**：允许写入 `web/monitor-ui/src/lib/queryClient.ts`、`queryClient.test.js`（新增）；严格只读 `src/lib/useJSON.ts`。
