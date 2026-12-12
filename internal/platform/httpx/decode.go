@@ -30,6 +30,16 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any, limit int64) er
 	return decoder.Decode(dst)
 }
 
+// NewDecoder returns a bounded JSON decoder for callers that need decoder
+// options (DisallowUnknownFields) or more than one Decode call. Prefer
+// DecodeJSON for a single value.
+func NewDecoder(w http.ResponseWriter, r *http.Request, limit int64) *json.Decoder {
+	if limit <= 0 {
+		limit = DefaultMaxBodyBytes
+	}
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+}
+
 // StatusForError maps a decode failure to the status a handler should answer.
 // Only an oversized body is a 413; everything else is a malformed request.
 func StatusForError(err error) int {

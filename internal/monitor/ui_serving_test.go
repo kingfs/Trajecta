@@ -14,8 +14,9 @@ import (
 // it with `cd web/monitor-ui && bun run build`.
 func requireBuiltUI(t *testing.T) {
 	t.Helper()
-	if _, err := fs.Stat(uiFS, "ui/dist/assets"); err != nil {
-		t.Skip("embedded Monitor assets are absent (placeholder build); run `cd web/monitor-ui && bun run build`")
+	index, err := fs.ReadFile(uiFS, "ui/dist/index.html")
+	if err != nil || !strings.Contains(string(index), `id="root"`) {
+		t.Skip("embedded Monitor UI is the placeholder build; run `cd web/monitor-ui && bun run build`")
 	}
 }
 

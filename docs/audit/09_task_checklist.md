@@ -619,7 +619,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/monitor -count=1` 绿；`go test ./internal/monitor -run TestAPIGolden -count=1` 绿。
     - 手工 POST 100 MB body 到 `/api/provider-model-detect` 返回 413（PR 附 curl 输出）。
 
-- [ ] [Task 0.30] 解码点迁移 B（monitor 6 个管理端点）
+- [x] [Task 0.30] 解码点迁移 B（monitor 6 个管理端点）
   - **执行模式**：串行
   - **前置依赖**：Task 0.29
   - **目录权限**：允许写入 `internal/monitor/server_detector_plugins.go`、`server_detector_stats.go`、`server_responses.go`、`server_analysis.go`、`server_analysis_queue.go`、`server_model_probe.go`；严格只读其余 `internal/monitor/**`。
