@@ -1289,7 +1289,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/store -run TestProjectStore -count=1` 绿。
     - `grep -c "TraceProjectReason" internal/store/project_store.go` ≥ 6。
 
-- [ ] [Task 1.28] `app_settings` 每键 `version` + 校验
+- [x] [Task 1.28] `app_settings` 每键 `version` + 校验
   - **执行模式**：串行
   - **前置依赖**：Task 1.24
   - **目录权限**：允许写入 `internal/store/app_settings.go`、`internal/config/app_settings_versions.go`（新增）、`internal/store/app_settings_version_test.go`（新增）；严格只读 `internal/config/config.go` 的 YAML 键。
