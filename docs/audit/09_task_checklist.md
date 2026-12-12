@@ -440,7 +440,7 @@ Task 0.1→0.5（安全网）
 
 ### 3.3 删冗余：死代码、死配置、死入口（`0.16`~`0.27`）
 
-- [ ] [Task 0.16] 删除 5 个死前端组件
+- [x] [Task 0.16] 删除 5 个死前端组件
   - **执行模式**：串行
   - **前置依赖**：Task 0.9（smoke 已覆盖，删完可验证无回归）
   - **目录权限**：允许删除 `web/monitor-ui/src/components/ui/avatar.tsx`、`ui/form.tsx`、`ui/scroll-area.tsx`、`patterns/copy-button.tsx`、`hooks/useDebouncedValue.ts`；严格只读其余 `src/**`、`package.json`、`bun.lock`。
