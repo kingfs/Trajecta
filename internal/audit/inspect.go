@@ -66,7 +66,7 @@ func (i *Inspector) detectEngine() engineResolver {
 
 // InspectFile reads one cassette and returns its audit projection.
 func (i *Inspector) InspectFile(ctx context.Context, path string) (*Result, error) {
-	content, err := cassette.ReadBounded(path, cassette.DefaultMaxBytes)
+	content, err := cassette.Shared().ReadBounded(context.Background(), path)
 	if err != nil {
 		return nil, err
 	}

@@ -1066,7 +1066,7 @@ Task 0.1→0.5（安全网）
 
 ### 4.3 唯一 cassette 读取入口：`infra/cassette.Reader`（`1.11`~`1.13`）
 
-- [ ] [Task 1.11] Reader 完整版：只缓存已 finalize 的文件
+- [x] [Task 1.11] Reader 完整版：只缓存已 finalize 的文件
   - **执行模式**：串行
   - **前置依赖**：Task 0.43
   - **目录权限**：允许写入 `internal/infra/cassette/reader.go`、`internal/infra/cassette/finalized.go`、`reader_test.go`；严格只读 `internal/recorder/finalize_queue.go`（只读其判据）。
@@ -1078,7 +1078,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/infra/cassette -run TestCacheKeyInvalidation -count=1` 绿（inode/size/mtime 变化即失效）。
     - `go test -race ./internal/infra/cassette -count=1` 绿。
 
-- [ ] [Task 1.12] Reader：字节配额 LRU + request-scoped singleflight
+- [x] [Task 1.12] Reader：字节配额 LRU + request-scoped singleflight
   - **执行模式**：串行
   - **前置依赖**：Task 1.11
   - **目录权限**：允许写入 `internal/infra/cassette/cache.go`（新增）、`internal/infra/cassette/singleflight.go`（新增）、`cache_test.go`（新增）；严格只读 `reader.go` 的公开签名。
@@ -1090,7 +1090,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/infra/cassette -run TestRequestScopeOnce -count=1` 绿（同 ctx 2 次调用只读 1 次）。
     - `go test -race ./internal/infra/cassette -count=1` 绿。
 
-- [ ] [Task 1.13] 读点切换到完整 Reader（缓存 + request scope）
+- [x] [Task 1.13] 读点切换到完整 Reader（缓存 + request scope）
   - **执行模式**：串行
   - **前置依赖**：Task 1.12、Task 0.44（雏形已接入 5 个直读点）
   - **目录权限**：允许写入 `internal/trajectory/*.go`、`internal/audit/inspect.go`、`internal/monitor/trace_preview.go`、`internal/monitor/server.go`（详情 4 端点接线）；严格只读 `internal/infra/cassette/**` 的公开签名。
