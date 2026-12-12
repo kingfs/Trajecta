@@ -503,7 +503,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/store ./internal/legacymigrate ./internal/transfer ./internal/cli -count=1` 绿（parity 测试把两张表登记为 Postgres-only 历史表）。
     - `task migrate:db:up` 在一个空 Postgres 测试库上成功，且 `\dt` 里两张表仍存在（PR 附输出）。
 
-- [ ] [Task 0.21] XIR 结构文档化（页面内容落到 `docs/`）
+- [x] [Task 0.21] XIR 结构文档化（页面内容落到 `docs/`）
   - **执行模式**：串行
   - **前置依赖**：无
   - **目录权限**：允许写入 `docs/XIR_STRUCTURE.md`（新增）、`pkg/xir/schema/doc_test.go`（新增）；严格只读 `pkg/xir/schema/*.go` 生产文件、`docs/README.md`（`0.23` 再挂链接）。
