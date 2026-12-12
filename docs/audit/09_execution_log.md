@@ -19,10 +19,10 @@
 | B0.1 安全网 | `0.1`–`0.10` | 10 | ✅ | `768f844d` | 契约套件 7 组进 CI，可继续 |
 | B0.2 基线 | `0.11`–`0.15` | 5 | ✅ | `328ea0f4` | 数据/性能/UI 度量基线入库，可继续 |
 | B0.3 减法 | `0.16`–`0.20` | 5 | ✅ | `b0706022` | 死组件/死依赖/telemetry/死表引用清零 |
-| B0.4 弃用与计数 | `0.21`–`0.27` | 7 | 🚧 | — | 进行中 |
+| B0.4 弃用与计数 | `0.21`–`0.27` | 7 | 🚧 | `a3ac7a5e` | 5/7；余 0.26、0.27 |
 | B0.5 解码收敛 | `0.28`–`0.33` | 6 | ⏳ | — | 待 B0.4 |
 
-**累计**：20 / 183 完成（Phase 0：20 / 52）。
+**累计**：25 / 183 完成（Phase 0：25 / 52）。
 
 ## B0.1 安全网（`0.1`–`0.10`）✅
 
@@ -59,6 +59,18 @@
 | 0.19 | ✅ | `fe2d545e` | 前端 typecheck/lint/unit/build 全绿；docs 仅剩"已移除"事实描述 | — |
 | 0.20 | ✅ | `b0706022` | `go test ./internal/store ./internal/legacymigrate ./internal/transfer ./internal/cli` 绿；parity 白名单登记两表；非 legacymigrate 引用 0 | Postgres 历史迁移保留 |
 
+## B0.4 弃用与计数（`0.21`–`0.27`）🚧
+
+| Task | 状态 | 提交 | 验收证据 | 备注 |
+|---|---|---|---|---|
+| 0.21 | ✅ | `a47d1552` | `go test ./pkg/xir/schema -run TestStructureDoc -count=1`；生成 43 节点/18 挂点/4 张表的 `docs/XIR_STRUCTURE.md` | 文档与代码同测，手改会红 |
+| 0.22 | ✅ | `d7ae0f3c` | 前端 typecheck/lint/unit/build 全绿；route-smoke 8/8，`/audit` tabs 7→6 | 同步删除 `lib/xirStructure.ts` 与它的单测 |
+| 0.23 | ✅ | `9bc6756f` | `go test ./internal/monitor -run TestXIRStructure -count=1`；断言 Deprecation/Sunset/Link 与原 JSON 形状 | 窗口 `2027-06-30` |
+| 0.24 | ✅ | `9d40a7bd` | 占位 dist 下 `go build ./...` 通过、monitor 包测试通过（embed 测试 skip）；`bun run build` 后同批测试 PASS；`git ls-files dist` 仅 index.html | CI 移除 bundle 校验，构建前置已存在 |
+| 0.25 | ✅ | `a3ac7a5e` | `go test ./internal/usagecounter -count=1` 与 `-race`；flush 幂等、pattern 求和、并发 50 正确 | 偏差 D5 |
+| 0.26 | ⏳ | — | — | 6 个弃用端点接入计数 |
+| 0.27 | ⏳ | — | — | EventsPage 6 条中文补 i18n |
+
 ## 偏差登记
 
 | # | 任务 | 偏差 | 原因 | 处置 |
@@ -67,6 +79,7 @@
 | D2 | 0.17 | `bun.lock` 除移除三项外，同范围 `@radix-ui/*` 补丁版本重新去重 | bun 重新解析 | 清单改为"禁止无关版本范围变更"，PR 说明逐条列出 |
 | D3 | 0.15 | `ui:measure` 任务内不跑 `bun install` | 受限环境下 bun 写临时目录被拒 | 文档写明先 `bun install`；CI 已单独安装 |
 | D4 | 0.18 | `config/config.yaml` 的 telemetry 段并入 0.18 | `TestShippedConfigsHaveNoUnknownKeys` 要求同批移除，否则批次不可绿 | 清单 0.19 范围改为仅前端 schema + 文档 |
+| D5 | 0.25 | 计数器落在新包 `internal/usagecounter/`，不是 `internal/monitor/` | `internal/proxy` 也要计数，而 proxy 不能 import monitor（依赖方向） | 已回改清单 0.25 路径与验收命令；monitor/proxy/cli 共用 |
 
 ## 环境与阻塞（持续更新）
 
@@ -80,5 +93,5 @@
 
 ## 下一步
 
-- **B0.4（`0.21`–`0.27`）**：XIR 结构文档化 → XIR 页面下线 → `/api/xir/structure` deprecated + 计数 → `dist` 移出版本库 → 计数中间件 → 6 个弃用端点接入 → EventsPage i18n。
+- **B0.4 收尾**：`0.26` 把 6 个弃用端点接到 `internal/usagecounter`（proxy 的 Ollama show/tokenize、monitor 的 resources 与 xir、CLI export/import），`0.27` 补 EventsPage i18n。
 - **B0.5（`0.28`–`0.33`）**：全量解码点收敛（X-02），随后进入 X-01 两段式事务（`0.34`–`0.38`）。
