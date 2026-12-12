@@ -373,7 +373,7 @@ Task 0.1→0.5（安全网）
 
 ### 3.2 基线与门禁（`0.11`~`0.15`）
 
-- [ ] [Task 0.11] `bench:monitor` 种子数据生成器
+- [x] [Task 0.11] `bench:monitor` 种子数据生成器
   - **执行模式**：串行
   - **前置依赖**：Task 0.5
   - **目录权限**：允许写入 `internal/benchmonitor/seed.go`、`internal/benchmonitor/seed_test.go`；严格只读 `internal/store/**`、`internal/monitor/**`、`Taskfile.yml`。
