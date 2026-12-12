@@ -1132,7 +1132,7 @@ Task 0.1→0.5（安全网）
     - `go list -deps ./internal/transport/httpmonitor | grep -c "database/sql"` = 0。
     - `curl .../api/traces/1` 与 `curl .../api/traces/1?legacy=1` 都 200（PR 附输出）。
 
-- [ ] [Task 1.16] 新旧 JSON 字段 diff 测试（只增不减）
+- [x] [Task 1.16] 新旧 JSON 字段 diff 测试（只增不减）
   - **执行模式**：串行
   - **前置依赖**：Task 1.15
   - **目录权限**：允许写入 `internal/transport/httpmonitor/traces_diff_test.go`（新增）、`internal/monitor/testdata/golden/api/trace-detail.json`（只读比较，不覆盖）；严格只读两个实现的业务代码。

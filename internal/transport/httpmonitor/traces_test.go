@@ -14,17 +14,21 @@ import (
 
 type fakeProvider struct {
 	detail dto.TraceDetail
+	legacy map[string]any
 	err    error
 	seen   string
 }
 
-func (p *fakeProvider) TraceDetail(_ context.Context, id string) (dto.TraceDetail, error) {
+func (p *fakeProvider) TraceDetail(_ context.Context, id string) (map[string]any, dto.TraceDetail, error) {
 	p.seen = id
-	return p.detail, p.err
+	return p.legacy, p.detail, p.err
 }
 
 func TestTraceDetailHandler(t *testing.T) {
-	provider := &fakeProvider{detail: dto.TraceDetail{Header: dto.TraceHeader{ID: "t1", Model: "gpt-4o"}}}
+	provider := &fakeProvider{
+		detail: dto.TraceDetail{Header: dto.TraceHeader{ID: "t1", Model: "gpt-4o"}},
+		legacy: map[string]any{"id": "t1", "ai_content": "hello"},
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/traces/{id}", NewTraceDetailHandler(provider, nil))
 
@@ -33,11 +37,15 @@ func TestTraceDetailHandler(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	var body dto.TraceDetail
+	var body struct {
+		ID     string          `json:"id"`
+		AICont string          `json:"ai_content"`
+		V2     dto.TraceDetail `json:"v2"`
+	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if body.Header.ID != "t1" || provider.seen != "t1" {
+	if body.ID != "t1" || body.AICont != "hello" || body.V2.Header.ID != "t1" || provider.seen != "t1" {
 		t.Fatalf("body = %+v, provider saw %q", body, provider.seen)
 	}
 }

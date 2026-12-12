@@ -1,7 +1,9 @@
 package monitor
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -35,4 +37,42 @@ func TraceDetailLegacy(st *store.Store, rtr *router.Router) http.HandlerFunc {
 // route it registers outside RegisterRoutes.
 func RequireMonitorAuth(handler http.HandlerFunc, verifier auth.TokenVerifier) http.HandlerFunc {
 	return monitorAuthRequired(handler, verifier)
+}
+
+// TraceDetailJSON renders the legacy detail payload for the transitional v2
+// transport. It exists only while the new DTO has not reached field parity
+// (Task 1.16); remove it with TraceDetailLegacy.
+func TraceDetailJSON(st *store.Store, rtr *router.Router, id string) ([]byte, error) {
+	request, err := http.NewRequest(http.MethodGet, "/api/traces/"+id, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.SetPathValue("id", id)
+	writer := &captureResponseWriter{header: http.Header{}}
+	TraceDetailLegacy(st, rtr)(writer, request)
+	if writer.status != http.StatusOK {
+		return nil, fmt.Errorf("legacy trace detail answered %d", writer.status)
+	}
+	return writer.body.Bytes(), nil
+}
+
+type captureResponseWriter struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func (w *captureResponseWriter) Header() http.Header { return w.header }
+
+func (w *captureResponseWriter) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.body.Write(data)
+}
+
+func (w *captureResponseWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
 }

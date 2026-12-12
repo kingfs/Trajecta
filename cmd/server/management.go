@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"time"
@@ -141,7 +142,7 @@ func newManagementMuxWithSecretMappings(
 	// `/api/traces/` prefix dispatcher, so it wins for GET /api/traces/{id}.
 	// `?legacy=1` is forwarded to the old handler for one release.
 	if traceStore != nil {
-		provider := traceDetailProvider{store: traceStore}
+		provider := traceDetailProvider{store: traceStore, router: rtr}
 		mux.Handle("GET /api/traces/{id}", monitor.RequireMonitorAuth(
 			httpmonitor.NewTraceDetailHandler(provider, monitor.TraceDetailLegacy(traceStore, rtr)).ServeHTTP,
 			monitorVerifier,
@@ -196,13 +197,28 @@ func logResolvedTargets(rtr *router.Router) {
 // It lives in cmd/server because that is the composition root: the transport
 // and the query package must not know about each other's wiring.
 type traceDetailProvider struct {
-	store *store.Store
+	store  *store.Store
+	router *router.Router
 }
 
-func (p traceDetailProvider) TraceDetail(ctx context.Context, id string) (dto.TraceDetail, error) {
+func (p traceDetailProvider) TraceDetail(ctx context.Context, id string) (map[string]any, dto.TraceDetail, error) {
 	entry, err := p.store.GetByID(id)
 	if err != nil {
-		return dto.TraceDetail{}, err
+		return nil, dto.TraceDetail{}, err
 	}
-	return query.LoadTraceDetail(ctx, p.store, cassette.Shared(), entry)
+	detail, err := query.LoadTraceDetail(ctx, p.store, cassette.Shared(), entry)
+	if err != nil {
+		return nil, dto.TraceDetail{}, err
+	}
+	// Transitional: merge the legacy payload so every existing field (and the UI
+	// built on it) survives until the DTO reaches parity (Task 1.16).
+	legacyJSON, err := monitor.TraceDetailJSON(p.store, p.router, id)
+	if err != nil {
+		return nil, dto.TraceDetail{}, err
+	}
+	var legacy map[string]any
+	if err := json.Unmarshal(legacyJSON, &legacy); err != nil {
+		return nil, dto.TraceDetail{}, err
+	}
+	return legacy, detail, nil
 }

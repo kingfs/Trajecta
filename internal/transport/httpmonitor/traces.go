@@ -17,7 +17,11 @@ import (
 // TraceDetailProvider is the narrow port the transport needs. cmd/server wires
 // the app/query implementation; tests use a fake.
 type TraceDetailProvider interface {
-	TraceDetail(ctx context.Context, id string) (dto.TraceDetail, error)
+	// TraceDetail returns the legacy JSON object (nil when the caller has no
+	// legacy payload) and the additive v2 view. The handler merges them so every
+	// legacy field survives byte-for-byte; the v2 blocks land under "v2" and
+	// cannot collide with a legacy key.
+	TraceDetail(ctx context.Context, id string) (map[string]any, dto.TraceDetail, error)
 }
 
 // NewTraceDetailHandler serves GET /api/traces/{id}. legacy, when non-nil,
@@ -34,7 +38,7 @@ func NewTraceDetailHandler(provider TraceDetailProvider, legacy http.HandlerFunc
 			writeError(w, http.StatusNotFound, "trace not found")
 			return
 		}
-		detail, err := provider.TraceDetail(r.Context(), id)
+		legacyPayload, detail, err := provider.TraceDetail(r.Context(), id)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				writeError(w, http.StatusNotFound, "trace not found")
@@ -43,9 +47,14 @@ func NewTraceDetailHandler(provider TraceDetailProvider, legacy http.HandlerFunc
 			writeError(w, http.StatusInternalServerError, "failed to load trace")
 			return
 		}
+		body := make(map[string]any, len(legacyPayload)+1)
+		for key, value := range legacyPayload {
+			body[key] = value
+		}
+		body["v2"] = detail
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(detail)
+		_ = json.NewEncoder(w).Encode(body)
 	})
 }
 
