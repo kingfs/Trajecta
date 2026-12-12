@@ -1,3 +1,8 @@
+/**
+ * @deprecated The row is now `entities/trace/TraceRow` (Task 2.14). This list
+ * keeps rendering the legacy grid until the pages adopt the entity in their
+ * batch; it is deleted in Task 2.24.
+ */
 import { Download, Eye, Layers } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";

@@ -1654,7 +1654,7 @@ Task 0.1→0.5（安全网）
 
 > **为什么要先做**：`RequestList`（4 个页面用）、`BreakdownList`（4 个）、`SessionStepsPanel`（2 个）、`CredentialMasks`（2 个）是并行批次最容易互相覆盖的文件（`08 §3.2`）。先把它们冻结成 `entities/**` 的稳定 API，Phase 3 各批次只消费、不修改。
 
-- [ ] [Task 2.14] `entities/trace/TraceRow` + `entities/session/SessionRow`
+- [x] [Task 2.14] `entities/trace/TraceRow` + `entities/session/SessionRow`
   - **执行模式**：串行
   - **前置依赖**：Task 2.3、Task 2.6、Task 2.9
   - **目录权限**：允许写入 `web/monitor-ui/src/entities/trace/TraceRow.tsx`（新增）、`entities/session/SessionRow.tsx`（新增）、`components/monitor/RequestList.tsx`（改为 re-export shim + `@deprecated`）、`components/monitor/SessionList.tsx`（同上）、`entities/*/*.test.js`（新增）；严格只读 `src/routes/**`。

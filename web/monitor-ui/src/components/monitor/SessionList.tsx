@@ -1,3 +1,7 @@
+/**
+ * @deprecated The row is now `entities/session/SessionRow` (Task 2.14). Kept
+ * as the legacy list until the page batch swaps it; deleted in Task 2.24.
+ */
 import { Layers } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { SessionListItem } from "../../lib/api/schemas";
