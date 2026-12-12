@@ -93,3 +93,24 @@ func TestSQLiteTableSetMatchesPostgresMigrations(t *testing.T) {
 		t.Fatalf("schema drift (add the table to both schemas or whitelist it with a reason): %v", drift)
 	}
 }
+
+// TestNewDatabaseHasNoRetiredProjectionTables pins Task 1.31: a fresh SQLite
+// database no longer creates the retired upstream projections. Old databases
+// keep the tables (nothing drops them); the Postgres migration history still
+// names them, which is why they are whitelisted in the parity test above.
+func TestNewDatabaseHasNoRetiredProjectionTables(t *testing.T) {
+	dir := t.TempDir()
+	st, err := NewWithDatabase(dir, "sqlite", filepath.Join(dir, "trace_index.sqlite3"), 2, 2)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+	for _, table := range []string{"upstream_targets", "upstream_models"} {
+		var name string
+		err := st.db.QueryRowContext(context.Background(),
+			`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&name)
+		if err == nil {
+			t.Fatalf("new database still creates %s", table)
+		}
+	}
+}

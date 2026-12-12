@@ -1326,7 +1326,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/transfer -count=1` 绿。
     - `grep -rn "allow_unknown_models" internal/transfer | wc -l` = 1（仅忽略分支 + 注释）。
 
-- [ ] [Task 1.31] 死表移除建表语句（旧库保留）
+- [x] [Task 1.31] 死表移除建表语句（旧库保留）
   - **执行模式**：串行
   - **前置依赖**：Task 0.20、Task 1.23
   - **目录权限**：允许写入 `internal/store/schema_bootstrap.go`、`docs/ARCHITECTURE.md`、`internal/store/schema_parity_test.go`（白名单）；严格只读 `ent/postgres-migrations/**`（历史迁移不改）。
