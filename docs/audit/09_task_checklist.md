@@ -526,7 +526,7 @@ Task 0.1→0.5（安全网）
     - `cd web/monitor-ui && bun run typecheck && bun run lint && bun run build` 绿。
     - `bunx playwright test tests/route-smoke.spec.js` 绿，且快照里 `/audit` 的 tab 数从 7 变 6。
 
-- [ ] [Task 0.23] `/api/xir/structure` 标记 deprecated（计数在 `0.26` 接入）
+- [x] [Task 0.23] `/api/xir/structure` 标记 deprecated（计数在 `0.26` 接入）
   - **执行模式**：串行
   - **前置依赖**：Task 0.22
   - **目录权限**：允许写入 `internal/monitor/server_xir_structure.go`、`internal/monitor/server.go`、`docs/README.md`（挂 `XIR_STRUCTURE.md` 链接）；严格只读其余 `internal/monitor/**`。
