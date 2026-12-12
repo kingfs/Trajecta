@@ -1588,7 +1588,7 @@ Task 0.1→0.5（安全网）
     - `bun run test:unit` 绿（success/error 调用）。
     - `grep -rn 'from "sonner"' src --include=*.tsx | grep -v "ui/sonner.tsx" | wc -l` ≤ 1（只允许 `ui/sonner.tsx`）。
 
-- [ ] [Task 2.9] `lib/format.ts` 唯一格式化入口
+- [x] [Task 2.9] `lib/format.ts` 唯一格式化入口
   - **执行模式**：串行
   - **前置依赖**：Task 1.41
   - **目录权限**：允许写入 `web/monitor-ui/src/lib/format.ts`（新增）、`format.test.js`（新增）、`web/monitor-ui/src/lib/FORMAT_MIGRATION.md`（新增迁移表）；严格只读 `lib/monitor.ts`、`lib/sessionSteps.ts`、`routes/system/format.tsx`（三个旧实现保留到页面迁移完成，删除在 `2.24`）。
