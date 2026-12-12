@@ -631,3 +631,16 @@ SELECT pg_stat_statements_reset();
 `logs` 索引基线：Postgres 9 条、SQLite 7 条（1.21 增加 keyset 复合索引）（SQLite 侧由 `internal/store/index_audit_test.go` 的 `TestIndexCountBaseline` 守护）。增删索引时必须同步更新该基线，并在本文件记录当次统计窗口。
 
 注意：统计窗口取自 `pg_stat_database.stats_reset`；实例刚重启或刚建索引时 `idx_scan=0` 不代表未使用。
+
+
+## EXPLAIN 基线（Task 1.22）
+
+用 `psql -f scripts/postgres/explain-baseline.sql` 在 Task 0.11 种子库上采集 `EXPLAIN (ANALYZE, BUFFERS)`。三条查询对应：
+
+| 查询 | 用途 | 决定 |
+|---|---|---|
+| 总览近 30 天聚合 | 首页总览 | 是否值得加 `overview_daily`（3.40） |
+| trace 列表近 7 天 keyset 页 | 流量列表 | 索引是否足够，或需覆盖索引 |
+| 会话 steps 数字段 | 轨迹/统计首屏 | 是否值得加 `session_models`（3.41） |
+
+每次采集记录扫描方式、行数、buffers、执行时间。**先看计划，再加表**；没有 EXPLAIN 数据就新增汇总表属于违反 07 §2.5。

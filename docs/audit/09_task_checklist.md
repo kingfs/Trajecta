@@ -1212,7 +1212,7 @@ Task 0.1→0.5（安全网）
     - `TRAJECTA_TEST_POSTGRES_DSN=... go test ./internal/appdbmigrate -run TestOptimizeIndexesIdempotent -count=1` 绿（连跑两次）。
     - `grep -rn "CONCURRENTLY" ent/postgres-migrations | wc -l` = 0。
 
-- [ ] [Task 1.22] 慢查询 EXPLAIN 基线（总览/列表/会话）
+- [x] [Task 1.22] 慢查询 EXPLAIN 基线（总览/列表/会话）
   - **执行模式**：串行
   - **前置依赖**：Task 1.17、Task 1.19
   - **目录权限**：允许写入 `scripts/postgres/explain-baseline.sql`（新增）、`docs/POSTGRES_OPERATIONS.md`（追加基线表）、`internal/store/explain_baseline_test.go`（新增）；严格只读 `internal/store/*.go` 的生产查询（优化在 `3.40`/`3.45`）。
