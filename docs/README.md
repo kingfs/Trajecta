@@ -32,6 +32,7 @@
 | [本地 Responses Runtime](./RESPONSES_RUNTIME.md) | `/v1/responses` 怎么处理、Codex 兼容面、hosted tools |
 | [协议转换](./PROTOCOL_CONVERSION.md) | 直通优先与协议转换怎么决策、转换 API 与 IR 边界 |
 | [语义解析、Observation IR 与审计](./OBSERVATION_AND_AUDIT.md) | 录制怎么变成 Observation IR、findings 与重分析怎么工作 |
+| [XIR 逻辑结构](./XIR_STRUCTURE.md) | Exchange IR 的静态节点树与 hook.Point 词表（由 `pkg/xir/schema` 生成） |
 | [存储与部署](./STORAGE_AND_DEPLOYMENT.md) | 数据放在哪、怎么迁移、怎么部署 |
 | [导入与导出](./IMPORT_EXPORT.md) | 怎么把另一套部署的数据合并进来、bundle 里有什么、冲突怎么处理 |
 | [隐式状态机清单](./STATE_MACHINES.md) | 代码里有哪些隐藏的状态机、迁移与不变式是什么、并发/崩溃边界是什么 |
