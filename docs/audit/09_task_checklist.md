@@ -311,7 +311,7 @@ Task 0.1→0.5（安全网）
     - `ls internal/monitor/testdata/golden/api/*.json | wc -l` = 10。
     - `go test ./internal/monitor -count=1` 绿。
 
-- [ ] [Task 0.6] MCP 22 工具 schema 快照
+- [x] [Task 0.6] MCP 22 工具 schema 快照
   - **执行模式**：串行
   - **前置依赖**：Task 0.1
   - **目录权限**：允许写入 `internal/mcpserver/schema_snapshot_test.go`、`internal/mcpserver/testdata/tools.json`；严格只读 `internal/mcpserver/**` 生产文件。
