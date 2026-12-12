@@ -72,9 +72,9 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
-      // 2478: 2.11 added the three ErrorBoundary strings (2475 after 2.4's
-      // FilterBar labels, 2473 after 0.27's EventsPage labels).
-      assert.equal(seen.size, 2478, `${language} flattened key count changed`);
+      // 2484: 2.16 added the five group labels and three destination labels
+      // (2478 after 2.11's ErrorBoundary strings).
+      assert.equal(seen.size, 2484, `${language} flattened key count changed`);
     }
   });
 });

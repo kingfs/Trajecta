@@ -192,6 +192,7 @@ export default function App() {
                 "back" links keep working. */}
               <Route path="/requests" element={<LegacyRedirect to="/traces" />} />
               <Route path="/sessions" element={<LegacyRedirect to="/traces" tab="sessions" />} />
+              <Route path="/projects" element={<LegacyRedirect to="/traces" tab="projects" />} />
               <Route path="/analysis" element={<LegacyRedirect to="/audit" tab="analysis" />} />
               <Route path="/tokens" element={<LegacyRedirect to="/connect" tab="tokens" />} />
               {/* The channel page used to be /providers, and the routing settings

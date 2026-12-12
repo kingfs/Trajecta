@@ -1682,7 +1682,7 @@ Task 0.1→0.5（安全网）
 
 ### 5.3 壳层与旧视图层删除（`2.16`~`2.19`）
 
-- [ ] [Task 2.16] 导航壳：11 项 → 5 组
+- [x] [Task 2.16] 导航壳：11 项 → 5 组
   - **执行模式**：串行
   - **前置依赖**：Task 2.13
   - **目录权限**：允许写入 `web/monitor-ui/src/components/PrimaryNav.tsx`、`web/monitor-ui/src/lib/nav.ts`、`web/monitor-ui/src/App.tsx`（redirects）、`nav.test.js`（新增）；严格只读 `src/routes/**`。

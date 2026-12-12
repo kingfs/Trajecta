@@ -22,29 +22,40 @@ import type { JSONPayload } from "./api";
  */
 export const NAV_GROUPS = [
   {
-    id: "observe",
-    labelKey: "nav.group.observe",
+    id: "overview",
+    labelKey: "nav.group.overview",
     items: [
       { to: "/overview", labelKey: "nav.overview", icon: "grid" },
+      // 实时 keeps its URL; it is the "watch it land" face of the overview.
       { to: "/live", labelKey: "live.title", icon: "radio" },
+    ],
+  },
+  {
+    id: "traces",
+    labelKey: "nav.group.traces",
+    items: [
       { to: "/traces", labelKey: "nav.traffic", icon: "activity" },
-      { to: "/events", labelKey: "nav.events", icon: "bell", badge: "events" },
+      // Sessions and Projects are tabs of the traffic page; the addresses are
+      // redirects so an old bookmark (and the palette) still lands on the tab.
+      { to: "/sessions", labelKey: "nav.sessions", icon: "activity", legacyPaths: ["/requests"] },
+      { to: "/projects", labelKey: "nav.projects", icon: "grid", legacyPaths: [] },
+    ],
+  },
+  {
+    id: "quality",
+    labelKey: "nav.group.quality",
+    items: [
       { to: "/audit", labelKey: "nav.quality", icon: "shield" },
+      { to: "/events", labelKey: "nav.events", icon: "bell", badge: "events" },
     ],
   },
   {
     id: "configure",
     labelKey: "nav.group.configure",
     items: [
-      // /channels is the canonical address. /providers is only a redirect kept
-      // for bookmarks, and /routing was the page whose controls now live inside
-      // this one; both are listed as legacy paths so the entry keeps lighting up
-      // while the redirect is in flight and the palette never offers a dead
-      // destination.
       { to: "/channels", labelKey: "nav.providers", icon: "plug", legacyPaths: ["/providers", "/routing"] },
       { to: "/models", labelKey: "nav.models", icon: "box" },
-      // Channel plugins gate the official provider catalog. The page is
-      // admin-only like the other configuration switches it resembles.
+      { to: "/routing", labelKey: "nav.routing", icon: "route", legacyPaths: [] },
       { to: "/plugins", labelKey: "nav.plugins", icon: "puzzle", adminOnly: true },
       { to: "/connect", labelKey: "nav.access", icon: "terminal" },
     ],
@@ -54,9 +65,6 @@ export const NAV_GROUPS = [
     labelKey: "nav.group.system",
     items: [
       { to: "/system", labelKey: "nav.system", icon: "settings", adminOnly: true },
-      // The About page sits beside the system page but is not part of it: it
-      // reports the build rather than the machine, so it draws no admin-only
-      // data and every signed-in role may open it.
       { to: "/about", labelKey: "nav.about", icon: "info" },
     ],
   },
