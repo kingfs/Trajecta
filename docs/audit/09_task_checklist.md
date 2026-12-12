@@ -272,7 +272,7 @@ Task 0.1→0.5（安全网）
     - `grep -l "LLM_PROXY_V2" pkg/replay/testdata/golden/v2-*.http | wc -l` = 5。
     - `task test:short` 绿。
 
-- [ ] [Task 0.3] cassette 字节 golden（V3 布局冻结证明）
+- [x] [Task 0.3] cassette 字节 golden（V3 布局冻结证明）
   - **执行模式**：串行
   - **前置依赖**：Task 0.1
   - **目录权限**：允许写入 `internal/recorder/cassette_bytes_golden_test.go`、`internal/recorder/testdata/golden/**`；严格只读 `internal/recorder/recorder.go`、`pkg/recordfile/**`。
