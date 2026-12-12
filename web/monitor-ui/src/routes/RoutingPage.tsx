@@ -34,7 +34,6 @@ type RoutingSettings = {
   responses_strategy: string;
   selection_policy: string;
   priority_mode: string;
-  plan_engine: string;
 };
 
 type RatesSettings = {
@@ -119,7 +118,6 @@ export function RoutingSettingsPanel() {
     responses_strategy: "auto",
     selection_policy: "p2c",
     priority_mode: "compat",
-    plan_engine: "legacy",
   });
   const [loadError, setLoadError] = useState("");
 
@@ -199,18 +197,6 @@ export function RoutingSettingsPanel() {
             <SelectContent>
               <SelectItem value="compat">{t("routing.priorityCompat")}</SelectItem>
               <SelectItem value="strict">{t("routing.priorityStrict")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex flex-col gap-1.5 text-label font-semibold tracking-[0.08em] text-faint uppercase filter-label">
-          {t("routing.planEngine")}
-          <Select value={settings.plan_engine || "legacy"} onValueChange={(next) => update("plan_engine", next)}>
-            <SelectTrigger aria-label={t("routing.planEngine")} className="min-w-[180px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="legacy">{t("routing.planLegacy")}</SelectItem>
-              <SelectItem value="route">{t("routing.planRoute")}</SelectItem>
             </SelectContent>
           </Select>
         </div>

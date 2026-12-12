@@ -224,13 +224,12 @@ Responses audit 属于部分实现，职责边界如下：
 - `pkg/usage`：canonical usage 与 Merge/Add/Normalize；
 - `pkg/detect`：通用 span scanner 框架，`pkg/detect/secretmask` 适配凭据/PII detector；
 - `pkg/upstream`：23 个可见渠道插件（厂商站点 preset，双语短名/区域/官方描述）、11 个隐藏历史 preset 与已退役的 github、每协议 endpoint、auth spec、PlanVariant 套餐（key 前缀/模型源覆盖）、OAuth 预留类型、模型发现；插件启用状态在 `app_settings` 键 `plugins.channels`，默认全禁用，仅过滤官方目录；
-- `pkg/route`：纯 route planner，支持 native/local/convert、compat/strict priority、affinity 与候选解释；
 - `pkg/session`：session 信号解析与 fingerprint；
 - `pkg/harness`：客户端 harness 只读分类。
 
 已接入的 core 路径：
 
-- router：`xir.ParseEnvelope` 读取请求 envelope；`pkg/session` 解析 sticky；`pkg/route` 可通过 `router.selection.plan_engine=route` 参与最终排序（默认 `legacy`，`priority_mode=compat` 不变）；
+- router：`xir.ParseEnvelope` 读取请求 envelope；`pkg/session` 解析 sticky；
 - proxy/gateway：`Body{Client,Wire}`、`RequestTransform`、`ResponseBody`、`UsageSniffer`（canonical `pkg/usage` + recorder 投影）、`ResponsePipeline`、`ResponseTransform`；
 - upstream：`capabilities.endpoints` 按协议选择 base URL，`BuildURLForProtocol` 在 conversion 后显式选择；
 - audit：cassette → `pkg/xir/audit` → `GET /api/traces/<id>/xir`，Chat SSE 装配，`pkg/detect` advisory `detections`（不含明文值），单 trace ATIF；
@@ -242,6 +241,5 @@ Responses audit 属于部分实现，职责边界如下：
 - 跨协议 streaming conversion 仍是 non-goal；只有非流式 conversion；边界与原因见 [协议转换](./PROTOCOL_CONVERSION.md)；
 - OAuth 只有类型/接口预留，没有网络流程与凭据表；
 - per-model 多协议 wire name 尚未建模；
-- `plan_engine=route` 尚未设为默认，需继续对比后再决定。
 
 - `internal/upstream` 的鉴权头构造已委托 `pkg/upstream.ApplyAuth`；普通 OpenAI-compatible URL/path 构造委托 `pkg/upstream.Resolved.BuildURL`，Azure/Vertex 与 tokenize 特例保留。

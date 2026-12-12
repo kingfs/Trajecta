@@ -134,14 +134,11 @@ type Router struct {
 	// tie-breaker. Off by default: existing installations keep the historical
 	// cost-first behaviour (priority_mode=compat).
 	strictPriority bool
-	// planEngine selects the final candidate ranking implementation: legacy
-	// (router cost) or route (pkg/route.Plan). Empty is legacy.
-	planEngine  string
-	stopCh      chan struct{}
-	stopOnce    sync.Once
-	refreshMu   sync.Mutex
-	refreshCond *sync.Cond
-	refreshing  bool
+	stopCh         chan struct{}
+	stopOnce       sync.Once
+	refreshMu      sync.Mutex
+	refreshCond    *sync.Cond
+	refreshing     bool
 }
 
 func (r *Router) HealthThresholds() HealthThresholds {
@@ -451,7 +448,6 @@ func New(cfg *config.Config) (*Router, error) {
 		stickyMaxCostRatio: defaultStickyMaxCostRatio,
 		conversionEnabled:  cfg.Router.Selection.ProtocolConversion,
 		strictPriority:     normalizePriorityMode(cfg.Router.Selection.PriorityMode) == "strict",
-		planEngine:         normalizePlanEngine(cfg.Router.Selection.PlanEngine),
 		stopCh:             make(chan struct{}),
 	}
 	r.refreshCond = sync.NewCond(&r.refreshMu)
@@ -1579,37 +1575,6 @@ func (r *Router) SetPriorityMode(mode string) error {
 	return nil
 }
 
-// SetPlanEngine hot-applies the candidate ranking engine.
-func (r *Router) SetPlanEngine(engine string) error {
-	if r == nil {
-		return errors.New("router is nil")
-	}
-	raw := strings.ToLower(strings.TrimSpace(engine))
-	switch raw {
-	case "", "legacy":
-		raw = "legacy"
-	case "route":
-	default:
-		return fmt.Errorf("unsupported plan_engine %q; use legacy or route", engine)
-	}
-	r.mu.Lock()
-	r.planEngine = raw
-	r.mu.Unlock()
-	return nil
-}
-
-// normalizePriorityMode maps an empty or unknown value to the historical
-// compat behaviour. Config validation rejects unknown values at load time;
-// this helper keeps programmatic construction safe.
-func normalizePriorityMode(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "strict":
-		return "strict"
-	default:
-		return "compat"
-	}
-}
-
 // stickyRebalanceTarget reports whether the session's bound target is so much
 // slower than the best alternative that keeping the binding is worse than
 // losing the upstream prompt cache. It answers nil when the check is disabled,
@@ -1845,11 +1810,6 @@ func (r *Router) Release(selection *Selection) {
 }
 
 func (r *Router) pick(candidates []*Target, req RequestFeatures) (*Target, float64) {
-	if r.planEngine == "route" {
-		if picked, score, ok := r.pickRoute(candidates, req); ok {
-			return picked, score
-		}
-	}
 	if len(candidates) == 1 || r.policy == PolicyFirstAvailable {
 		best := candidates[0]
 		bestScore := r.expectedCost(best, req)
@@ -3067,6 +3027,16 @@ func slugID(value string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
+}
+
+// normalizePriorityMode maps an empty or unknown value to the historical
+// compat behaviour. Config validation rejects unknown values at load time;
+// this helper keeps programmatic construction safe.
+func normalizePriorityMode(value string) string {
+	if strings.ToLower(strings.TrimSpace(value)) == "strict" {
+		return "strict"
+	}
+	return "compat"
 }
 
 func normalizePolicy(policy string) string {

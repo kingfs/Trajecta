@@ -106,10 +106,6 @@ func routingSettingsAPIHandler(st *store.Store, rtr *router.Router) http.Handler
 					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 					return
 				}
-				if err := rtr.SetPlanEngine(settings.PlanEngine); err != nil {
-					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-					return
-				}
 			}
 			writeJSON(w, http.StatusOK, settings)
 		default:
@@ -281,9 +277,9 @@ func validateRoutingSettings(settings routingSettingsView) error {
 		return fmt.Errorf("unsupported priority_mode %q", settings.PriorityMode)
 	}
 	switch settings.PlanEngine {
-	case "", "legacy", "route":
+	case "", "legacy":
 	default:
-		return fmt.Errorf("unsupported plan_engine %q", settings.PlanEngine)
+		return fmt.Errorf("unsupported plan_engine %q; the route engine was removed, use legacy", settings.PlanEngine)
 	}
 	switch settings.RoutePlanLogLevel {
 	case "", "normal", "verbose":

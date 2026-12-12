@@ -68,7 +68,6 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `pkg/usage`：协议中立的 usage 模型与非零合并规则；供 XIR 与后续 Hook 使用。
 - `pkg/detect`：通用 span 扫描框架（Scanner/Match/Engine），不包含具体凭据规则；`pkg/detect/secretmask` 把 `pkg/secretmask` 适配成 Scanner。
 - `pkg/upstream`：可复用的 provider preset/endpoint/auth/模型发现包；当前 `internal/upstream` 仍是运行时事实源。
-- `pkg/route`：纯路由决策包（native/local/convert、compat/strict priority、亲和、失败分类）；当前 `internal/router` 仍是热路径事实源。
 - `pkg/session`：会话信号解析与 fingerprint，已用于 `internal/router` 的 sticky key。
 - `pkg/secretmask`：凭据与个人数据（当前为中国居民身份证号与手机号）形状识别与保形假值遮蔽——Ragel 编译的 DFA（`rules.rl` 是唯一模式来源）、规则元数据表、离线校验器、上下文评分与可逆假值 vault；生成的 `rules_ragel.go` 已提交且不手工编辑。数字类形状共用一条粗规则 `digit_run`，由 `scan.go` 的 `digitClasses` 细分类；PEM 私钥块由 `pem.go` 从 DFA 命中的头行原生扩展到配对 footer（标签必须一致，反向引用无法用 DFA 表达），不新增 DFA 状态。vault 的 `real -> fake` 映射由 `internal/store` 的 bbolt 文件持久化（默认开启），启动默认加载全部、首次遇到未知真值时回查，因此假值跨重启与上下文压缩保持稳定；正数 `load_limit` 可限制启动内存并形成识别窗口。
 - `ent/schema` 与 `ent/postgres-migrations`：ent 表结构定义与 checked-in Postgres migration。

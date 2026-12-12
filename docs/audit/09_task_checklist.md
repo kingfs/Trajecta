@@ -1340,7 +1340,7 @@ Task 0.1→0.5（安全网）
 
 ### 4.7 架构收敛：删第二套、拆大文件、绞杀 Monitor（`1.32`~`1.38`）
 
-- [ ] [Task 1.32] 删除 `pkg/route`（只留 `internal/router` + `routeplan.DecideResponses`）
+- [x] [Task 1.32] 删除 `pkg/route`（只留 `internal/router` + `routeplan.DecideResponses`）
   - **执行模式**：串行
   - **前置依赖**：Task 1.24
   - **目录权限**：允许写入 `internal/router/route_engine.go`、`internal/router/route_engine_test.go`、`internal/config/config.go`（删除路由引擎选项的文档注释）、删除 `pkg/route/**`；严格只读 `internal/routeplan/**`。
