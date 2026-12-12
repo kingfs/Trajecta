@@ -478,7 +478,7 @@ Task 0.1→0.5（安全网）
     - `go build ./... && go test ./internal/config ./internal/monitor -count=1` 绿。
     - 用含 `telemetry:` 的旧配置启动一次 `go run ./cmd/server --config <tmp>`，进程正常起且日志有弃用提示（PR 附日志片段）。
 
-- [ ] [Task 0.19] 删除 telemetry 的前端 schema、示例配置与文档
+- [x] [Task 0.19] 删除 telemetry 的前端 schema、示例配置与文档
   - **执行模式**：串行
   - **前置依赖**：Task 0.18
   - **目录权限**：允许写入 `web/monitor-ui/src/lib/api/schemas.ts`、`docs/MONITOR_GUIDE.md`；严格只读其余 `docs/**`（`config/config.yaml` 的 telemetry 段已在 `0.18` 移除，否则 shipped-config 测试会红）。
