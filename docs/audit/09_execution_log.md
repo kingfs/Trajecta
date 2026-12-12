@@ -20,7 +20,7 @@
 | B0.2 基线 | `0.11`–`0.15` | 5 | ✅ | `328ea0f4` | 数据/性能/UI 度量基线入库 |
 | B0.3 减法 | `0.16`–`0.20` | 5 | ✅ | `b0706022` | 死组件/依赖/telemetry/死表引用清零 |
 | B0.4 弃用与计数 | `0.21`–`0.27` | 7 | ✅ | `be0eebe3` | 8 处计数、XIR 页下线、dist 出库 |
-| B0.5 解码收敛 | `0.28`–`0.33` | 6 | ⏳ | — | — |
+| B0.5 解码收敛 | `0.28`–`0.33` | 6 | ✅ | `cc767cfa` | 请求体解码 0 处裸用 |
 | B0.6 两段式事务 | `0.34`–`0.38` | 5 | ⏳ | — | — |
 | B0.7 语义/容量/读上限 | `0.39`–`0.45` | 7 | ⏳ | — | — |
 | B0.8 数字先行 + 决策门 | `0.46`–`0.49` | 4 | ⏳ | — | — |
@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：27 / 183 完成（Phase 0：27 / 52）。剩余 156。
+**累计**：32 / 183 完成（Phase 0：32 / 52）。剩余 151。
 
 
 ## 剩余 156 个任务的执行计划
@@ -133,6 +133,17 @@
 | 0.26 | ✅ | `80f7d23f` | `go test ./internal/proxy ./internal/monitor -run TestDeprecatedUsage` 绿；`usagecounter.Wrap\|Observe` 8 处；serve 每分钟 flush | 偏差 D6（CLI 无独立单测） |
 | 0.27 | ✅ | `be0eebe3` | EventsPage 中文行 0；typecheck/lint/unit/build 绿；i18n 键数 2473 | 更新了 key 数 canary |
 
+## B0.5 解码收敛（`0.28`–`0.33`）✅
+
+| Task | 状态 | 提交 | 验收证据 | 备注 |
+|---|---|---|---|---|
+| 0.28 | ✅ | `53381ce7` | `go test ./internal/platform/httpx -count=1 -race` 通过：有效、超限 413、畸形 400、空 body、流式不越界 | 含 `NewDecoder` 供 DisallowUnknownFields/多值场景 |
+| 0.29 | ✅ | `418fd90e` | `TestOversizedManagementBodyIsRejected` 返 413；`TestAPIGolden` 绿；6 文件裸 decoder=0 | 既有 400 文案保留 |
+| 0.30 | ✅ | `99288847` | `go test ./internal/monitor -count=1` 绿；sandbox 保留原上限 | 附带修正 `requireBuiltUI` 识别占位 index |
+| 0.31 | ✅ | `8e58ef3f` | monitor 包裸 decoder=0；整包测试绿 | 保留 64KiB/TLS/login 原上限 |
+| 0.32 | ✅ | `929a671f` | `go build ./...`；`internal/responses/httpapi` 测试绿；9 处内部解码全部标记/放行 | 偏差 D7 |
+| 0.33 | ✅ | `cc767cfa` | `task lint:decoders` 绿；注入裸 decoder 后退出码 1，删除后恢复 | CI + Taskfile 双接入 |
+
 ## 偏差登记
 
 | # | 任务 | 偏差 | 原因 | 处置 |
@@ -143,6 +154,7 @@
 | D4 | 0.18 | `config/config.yaml` 的 telemetry 段并入 0.18 | `TestShippedConfigsHaveNoUnknownKeys` 要求同批移除，否则批次不可绿 | 清单 0.19 范围改为仅前端 schema + 文档 |
 | D5 | 0.25 | 计数器落在新包 `internal/usagecounter/`，不是 `internal/monitor/` | `internal/proxy` 也要计数，而 proxy 不能 import monitor（依赖方向） | 已回改清单 0.25 路径与验收命令；monitor/proxy/cli 共用 |
 | D6 | 0.26 | CLI `export`/`import` 的计数无独立单测 | 跑通命令需要完整 config+store，单测成本高 | 代码路径已接（打开 store 后 Observe+Flush）；由 B0.8 的集成验证覆盖，记录在案 |
+| D7 | 0.32 | 白名单实际 9 处（原计划 4） | `testgolden`、`httpx` 自身与 `responses/httpapi`（先 ReadAll(MaxBytesReader) 再解码）也属于内部解码 | 已回改清单 0.32 验收；脚本按"注释或实现文件"放行 |
 
 ## 环境与阻塞（持续更新）
 
@@ -156,5 +168,5 @@
 
 ## 下一步
 
-- **B0.4 已完成**（0.21–0.27）。下一批次：**B0.5 解码收敛（0.28–0.33）**。
+- **B0.5 已完成**（0.28–0.33）。下一批次：**B0.6 两段式事务与租约（0.34–0.38）**。
 - **B0.5（`0.28`–`0.33`）**：全量解码点收敛（X-02），随后进入 X-01 两段式事务（`0.34`–`0.38`）。
