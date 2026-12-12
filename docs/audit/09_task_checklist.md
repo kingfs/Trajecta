@@ -1019,7 +1019,7 @@ Task 0.1→0.5（安全网）
     - `go test -race ./internal/platform/httpx -count=1` 绿。
     - `grep -rn "&http.Client{" internal --include=*.go | grep -v _test | wc -l` ≤ 现有数量且逐条有注释（`1.10` 清零）。
 
-- [ ] [Task 1.7] 非流式调用迁移：`modelprobe`
+- [x] [Task 1.7] 非流式调用迁移：`modelprobe`
   - **执行模式**：串行
   - **前置依赖**：Task 1.6
   - **目录权限**：允许写入 `internal/modelprobe/*.go`（≤3 个文件）；严格只读 `internal/channel/**`、`pkg/upstream/**`。

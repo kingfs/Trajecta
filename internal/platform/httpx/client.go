@@ -25,6 +25,9 @@ type ClientOptions struct {
 	MaxRetries int
 	// RetryBackoff is the base delay; zero means 100ms.
 	RetryBackoff time.Duration
+	// CheckRedirect is passed through to http.Client; probes use it to report a
+	// 3xx instead of following it.
+	CheckRedirect func(*http.Request, []*http.Request) error
 }
 
 // Client is the single non-streaming HTTP client for probes, discovery,
@@ -57,7 +60,7 @@ func NewClient(options ClientOptions) *Client {
 		backoff = 100 * time.Millisecond
 	}
 	return &Client{
-		http:         &http.Client{Timeout: timeout, Transport: transport},
+		http:         &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: options.CheckRedirect},
 		userAgent:    options.UserAgent,
 		maxRetries:   retries,
 		retryBackoff: backoff,
@@ -72,6 +75,10 @@ func ProxyTransport(proxy func(*http.Request) (*url.URL, error)) *http.Transport
 	transport.Proxy = proxy
 	return transport
 }
+
+// HTTP exposes the underlying *http.Client for callers whose signature already
+// takes one. Prefer Do/GetJSON so retry and timeout policy stay in one place.
+func (c *Client) HTTP() *http.Client { return c.http }
 
 // Do sends one request, retrying only when the request is idempotent
 // (GET/HEAD) and the failure is a transport error or 502/503/504. A 4xx is
