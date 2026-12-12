@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：91 / 183 已决（88 执行 + 3 跳过）；P2-A 3/6。剩余 92。
+**累计**：92 / 183 已决（89 执行 + 3 跳过）；P2-A 4/6。剩余 91。
 
 
 ## 剩余 156 个任务的执行计划
@@ -247,7 +247,8 @@
 | 2.1 | ✅ | `27cd1427` | panel 5 单测；typecheck/lint/unit/build 绿；`export const PANEL_HEAD`=0 | 偏差 D19：类名独立文件便于 node 单测 |
 | 2.2 | ✅ | `03a77a72` | 8→6 警告、spark/emphasis、MetricTile 转发；columns={8} grep=0；四件套绿 | 截图验收未附（D20） |
 | 2.3 | ✅ | `e4156caf` | 移动端卡片/分页槽/三态；ui/table 门禁注入违规退回 1 | StepsStatsTable 未动 |
-| 2.4–2.6 | ⏳ | — | — | FilterBar/Dialog/Badge |
+| 2.4 | ✅ | `21c1fd3a` | chip 计数/单删/折叠测试；i18n 2475；四件套绿 | 移动截图验收未附（D21） |
+| 2.5–2.6 | ⏳ | — | — | Dialog/Badge |
 
 ## 偏差登记
 
@@ -265,6 +266,7 @@
 | D10 | 0.39 | 链截断方向：丢弃"把已作目标的别名再当别名"的那一行 | 保留 A->B、丢弃 B->C，才符合"目标不能是别名" | 测试固定该方向；FIFO 之外的历史数据读取行为一致 |
 | D11 | 0.44–0.45 | 两个任务合为一个提交 | `monitor/server.go` 的同两处读点同时承载"限长读取"与"超限摘要"，拆开会留不可编译中间态 | 清单逐项勾选，提交信息分条 |
 | D15 | 1.19 | `/api/models`、`/api/model-square` 仍用旧装配 | 这两个端点的响应形状大，直接切会影响 UI；任务硬验收只要求测试与 golden 不变 | Batch F（3.39 前后）以 DTO 适配层切换，响应字段保持不变 |
+| D21 | 2.4 | FilterBar 移动折叠截图未附 | 本会话无截图流程 | 同 D20，在 2.21 后用 Playwright 快照补 |
 | D20 | 2.2 | 概览页 KPI 对齐的"前后截图"未附带 | 本会话无浏览器截图工作流；对齐由 tabular-nums + leading token 与单测保证 | 页面重写（2.21）后用 Playwright 快照补齐 |
 | D19 | 2.1 | 新增 `patterns/panel-classes.ts` 承载类名，panel.test.js 因此无需 JSX 变换 | node --test 不能直接 import `.tsx`；组件仍只从 panel.tsx 导出 | 若后续引入 vitest/bun test，可合并回单文件 |
 | D18 | 1.32 | Monitor `plan_engine` 响应字段保留为 "legacy"，配置项与 route 引擎已删除 | 删除响应字段会破坏 API golden 与"只增不减"契约 | PATCH 只接受 legacy，传 route 返回 400；字段可在一个 release 后随 v2 移除 |
