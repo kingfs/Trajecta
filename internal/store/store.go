@@ -1483,23 +1483,6 @@ func (s *Store) applyRotatedSecrets(items []rotatedChannelSecret, previous, next
 			cleared = n
 		}
 	}
-	// The imported Monitor certificate's private key is sealed with the same
-	// local secret. Re-seal it here or the next rotation leaves a row that no
-	// reader can decrypt, and the Monitor silently falls back to the default.
-	certificate, err := s.resealedTLSCertificate(context.Background(), tx, previous, next)
-	if err != nil {
-		return 0, fmt.Errorf("reseal monitor certificate: %w", err)
-	}
-	if certificate != nil {
-		payload, err := json.Marshal(certificate)
-		if err != nil {
-			return 0, err
-		}
-		if _, err := s.execTx(tx, `UPDATE app_settings SET value_json = ?, updated_at = ? WHERE setting_key = ?`,
-			string(payload), time.Now().UTC().Format(timeLayout), tlsCertificateSettingKey); err != nil {
-			return 0, err
-		}
-	}
 	return cleared, tx.Commit()
 }
 

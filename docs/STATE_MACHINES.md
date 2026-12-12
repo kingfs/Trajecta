@@ -129,13 +129,13 @@
 - 不变式：编译失败不替换快照；`AlwaysOn` 不可禁用；热路径插件仍有映射时返回 409。
 - 实现：PATCH 的读改写放进 `ConfigurationTransaction`，与渠道写共用配置锁；检测插件先编译候选快照，提交后原子安装，消除了“写库成功但发布失败”的中间态。
 
-## 16. TLS 证书（`internal/tlscert`）
+## 16. 监听器 TLS（`internal/tlsutil`）
 
-- 状态：DB 中的 `tls.certificate`（私钥密封）、`/certs/active.crt|key`、`lastReloadAt/Error`。
-- 事件：导入、启动 Sync、Caddy `/load` 成功/失败。
-- 不变式：上传的证书先通过校验；reload 失败被记录且旧字节仍可用；并发导入不交叉写 cert/key。
-- 实现：`writeMu` 串行化 Import/Sync 的“写文件—写库—reload”。
-- 已知边界：`active.crt` 与 `active.key` 是两次 rename，进程在两次 rename 之间崩溃仍可能留下不匹配的一对；恢复靠重新上传或备份。
+- 状态：磁盘上的一对证书/私钥路径（Monitor 用 `monitor.tls_cert|tls_key`，代理用 `server.tls_cert|tls_key`），以及监听器上一次成功加载时的 mtime。
+- 事件：启动加载、文件替换后下一次握手的 mtime 变化、重载失败。
+- 不变式：一个监听器的 cert/key 必须同时设置或同时留空；`GetCertificate` 重载失败时保留旧证书继续服务；自签名占位只在目录已存在且两个文件都缺失时写入。
+- 实现：`Reloader` 在 `GetCertificate` 中比较 mtime 并调用 `tls.LoadX509KeyPair`；`serveHTTP` 用 `tls.Config.GetCertificate` + `ServeTLS`，保留 net/http 的 HTTP/2 自动配置。
+- 已知边界：证书不自动续期；`active.crt` 与 `active.key` 是两个文件，手工替换时必须一起更新，否则下一次加载失败并继续使用旧证书。
 
 ## 17. 本地密钥轮换（`store.RotateLocalSecretKey`）
 

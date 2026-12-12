@@ -39,27 +39,19 @@ func TestIsNonLoopbackListenAddress(t *testing.T) {
 }
 
 func TestServeHTTPRejectsPartialTLS(t *testing.T) {
-	for _, keyOnly := range []bool{false, true} {
-		cfg := &config.Config{}
-		if keyOnly {
-			cfg.Server.TLSKey = "key.pem"
-		} else {
-			cfg.Server.TLSCert = "cert.pem"
-		}
+	for _, tc := range []struct{ cert, key string }{{"cert.pem", ""}, {"", "key.pem"}} {
 		server := &http.Server{Addr: "invalid address"}
-		if err := serveHTTP(server, cfg); err == nil || !strings.Contains(err.Error(), "must be configured together") {
-			t.Fatalf("serveHTTP error = %v", err)
+		if err := serveHTTP(server, tc.cert, tc.key); err == nil || !strings.Contains(err.Error(), "both a certificate and a private key are required") {
+			t.Fatalf("cert=%q key=%q: error = %v", tc.cert, tc.key, err)
 		}
 	}
 }
 
 func TestServeHTTPInvalidCertificateDoesNotFallback(t *testing.T) {
-	cfg := &config.Config{}
-	cfg.Server.TLSCert = filepath.Join(t.TempDir(), "missing.pem")
-	cfg.Server.TLSKey = filepath.Join(t.TempDir(), "missing.key")
+	dir := t.TempDir()
 	server := &http.Server{Addr: "127.0.0.1:0"}
 	defer server.Close()
-	if err := serveHTTP(server, cfg); err == nil {
+	if err := serveHTTP(server, filepath.Join(dir, "missing.crt"), filepath.Join(dir, "missing.key")); err == nil {
 		t.Fatal("invalid certificate was accepted")
 	}
 }
@@ -80,22 +72,27 @@ func TestServeHTTPTransport(t *testing.T) {
 		certPath: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Certificate[0]}),
 		keyPath:  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}),
 	} {
-		if err := os.WriteFile(path, data, 0600); err != nil {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, useTLS := range []bool{false, true} {
-		cfg := &config.Config{}
-		if useTLS {
-			cfg.Server.TLSCert, cfg.Server.TLSKey = " "+certPath+" ", " "+keyPath+" "
-		}
-		t.Run(cfg.ServerScheme(), func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		cert   string
+		key    string
+		useTLS bool
+		scheme string
+	}{
+		{name: "http", scheme: "http://"},
+		{name: "https", cert: " " + certPath + " ", key: " " + keyPath + " ", useTLS: true, scheme: "https://"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			addresses := make(chan string, 1)
 			done := make(chan error, 1)
 			server := &http.Server{
 				Addr: "127.0.0.1:0",
 				Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-					if (request.TLS != nil) != useTLS {
+					if (request.TLS != nil) != tc.useTLS {
 						t.Error("unexpected request transport")
 					}
 					_, _ = io.WriteString(writer, "ok")
@@ -105,7 +102,7 @@ func TestServeHTTPTransport(t *testing.T) {
 					return context.Background()
 				},
 			}
-			go func() { done <- serveHTTP(server, cfg) }()
+			go func() { done <- serveHTTP(server, tc.cert, tc.key) }()
 			t.Cleanup(func() {
 				_ = server.Close()
 				select {
@@ -120,7 +117,7 @@ func TestServeHTTPTransport(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("server did not start")
 			}
-			response, err := client.Get(cfg.ServerScheme() + address)
+			response, err := client.Get(tc.scheme + address)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,8 +141,19 @@ func TestWarnInsecureListenersTLS(t *testing.T) {
 	if strings.Count(output.String(), "level=WARN") != 2 {
 		t.Fatalf("warnings = %s", output.String())
 	}
+
+	// A Monitor pair alone silences the Monitor warning but leaves the proxy one.
 	output.Reset()
-	cfg.Server.TLSCert, cfg.Server.TLSKey = "cert.pem", "key.pem"
+	cfg.Monitor.TLSCert, cfg.Monitor.TLSKey = "monitor.crt", "monitor.key"
+	warnInsecureListeners(cfg)
+	if got := strings.Count(output.String(), "level=WARN"); got != 1 || !strings.Contains(output.String(), "Proxy listener") {
+		t.Fatalf("warnings = %s", output.String())
+	}
+
+	// A server pair makes both listeners HTTPS: the Monitor inherits it.
+	output.Reset()
+	cfg.Monitor.TLSCert, cfg.Monitor.TLSKey = "", ""
+	cfg.Server.TLSCert, cfg.Server.TLSKey = "server.crt", "server.key"
 	warnInsecureListeners(cfg)
 	if output.Len() != 0 {
 		t.Fatalf("TLS warnings = %s", output.String())

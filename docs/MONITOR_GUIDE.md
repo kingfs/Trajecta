@@ -8,7 +8,7 @@ Monitor 是 Trajecta 的本地 Web 工作台，由 `internal/monitor` 提供 API
 
 ## 启动与登录
 
-配置 `monitor.port` 后，`serve` 启动时会同时挂载管理端口。生产环境可同时配置 `server.tls_cert` 和 `server.tls_key` 启用原生 HTTPS，或通过 HTTPS 反向代理访问；未配置 TLS 时服务端监听 HTTP。本机纯 HTTP 开发需显式设置 `auth.cookie_secure: false` 或 `TRAJECTA_AUTH_COOKIE_SECURE=false`，再打开 `http://localhost:<monitor.port>`。默认 `Secure` cookie 不支持普通 HTTP 的局域网域名/IP；会话加固不替代 TLS 部署。
+配置 `monitor.port` 后，`serve` 启动时会同时挂载管理端口。生产环境用 `monitor.tls_cert`/`monitor.tls_key` 让 Monitor 监听器原生 HTTPS（compose 默认指向挂载在 `/certs` 的 `active.crt`/`active.key`，缺失时生成自签名占位）；LLM 代理默认明文，需要 HTTPS 时另配 `server.tls_cert`/`server.tls_key`。未配置 TLS 时服务端监听 HTTP。本机纯 HTTP 开发需显式设置 `auth.cookie_secure: false` 或 `TRAJECTA_AUTH_COOKIE_SECURE=false`，再打开 `http://localhost:<monitor.port>`。默认 `Secure` cookie 不支持普通 HTTP 的局域网域名/IP；会话加固不替代 TLS 部署。
 
 首次部署需要创建用户。tracked 默认配置 `config/config.yaml` 使用 Postgres 且 `database.dsn` 为空，运行前需导出 `TRAJECTA_DATABASE_DSN`；纯本地运行可改用 `config/examples/local-sqlite.yaml`：
 
@@ -315,7 +315,7 @@ Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET 
 
 #### 系统 `/system`
 
-管理员专属页面：导航项只对 `role=admin` 的登录用户显示；生产运行始终启用认证；后端对未认证请求返回 401、对已认证的非管理员返回 403。`auth init-user --role viewer` 创建只读用户，`auth set-role` 修改现有用户角色；角色变化在下一个请求生效。开启 `debug.pprof_enabled` 时 `/debug/pprof/*` 也走同一 admin gate（未认证 401、非管理员 403）。页面分八个标签页，各标签页只读取自己需要的接口；`运行时` 曾经一个标签页同时装主机与进程，长度是其它标签页的两倍，也是这一页读起来像把同一件事说了好几遍的原因——主机指标来自 `/proc`，在没有 `/proc` 的平台上会失败，Go 运行时与连接池来自进程本身、不会失败，两者是两个问题，因此拆成 `系统信息` 与服务端（主机标签页沿用 `runtime` 这个 id，旧链接仍落在原处）。「TLS 证书」标签页显示 Monitor 现在生效的证书（主题、签发者、SAN、有效期、SHA-256 指纹、来源是"已导入"还是"内置自签名"），并提供导入表单：粘贴或选择证书与私钥后提交，服务端校验配对与有效期、把证书持久化到数据库（私钥用本地密钥加密）、写入 Caddy 读取的共享目录并调用其管理接口热加载，页面随后刷新为导入后的证书；Caddy 暂不可达时导入仍成功，错误显示在同一页。写入需要管理员角色。这一页是唯一由服务端定时的数据：只要还有一个标签页停在系统页，服务端就每 5 秒推送一次 `system` 主题（见「实时推送」一节），系统信息、服务端、数据库与慢查询共用这一份采样：
+管理员专属页面：导航项只对 `role=admin` 的登录用户显示；生产运行始终启用认证；后端对未认证请求返回 401、对已认证的非管理员返回 403。`auth init-user --role viewer` 创建只读用户，`auth set-role` 修改现有用户角色；角色变化在下一个请求生效。开启 `debug.pprof_enabled` 时 `/debug/pprof/*` 也走同一 admin gate（未认证 401、非管理员 403）。页面分七个标签页，各标签页只读取自己需要的接口；`运行时` 曾经一个标签页同时装主机与进程，长度是其它标签页的两倍，也是这一页读起来像把同一件事说了好几遍的原因——主机指标来自 `/proc`，在没有 `/proc` 的平台上会失败，Go 运行时与连接池来自进程本身、不会失败，两者是两个问题，因此拆成 `系统信息` 与服务端（主机标签页沿用 `runtime` 这个 id，旧链接仍落在原处）。这一页是唯一由服务端定时的数据：只要还有一个标签页停在系统页，服务端就每 5 秒推送一次 `system` 主题（见「实时推送」一节），系统信息、服务端、数据库与慢查询共用这一份采样：
 
 - **系统信息**：`GET /api/system/host`。
 - **服务端**：`GET /api/system/runtime` + `GET /api/system/host`（只取其中的进程段）。

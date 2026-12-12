@@ -6,7 +6,6 @@ import { HostPanel } from "./system/HostPanel";
 import { NetworkProxyPanel } from "./system/NetworkProxyPanel";
 import { ServerPanel } from "./system/ServerPanel";
 import { SlowQueryPanel } from "./system/SlowQueryPanel";
-import { TLSPanel } from "./system/TLSPanel";
 import { ToolsPanel } from "./system/ToolsPanel";
 
 // The system page is admin-only and reads three independent snapshots - host and
@@ -35,7 +34,6 @@ export function SystemPage() {
         { id: "slow", label: t("system.tabSlowQueries"), element: <SlowQueryPanel /> },
         { id: "queue", label: t("system.tabQueue"), element: <AnalysisQueuePanel /> },
         { id: "tools", label: t("system.tabTools"), element: <ToolsPanel /> },
-        { id: "tls", label: t("system.tabTLS"), element: <TLSPanel /> },
       ]}
     />
   );

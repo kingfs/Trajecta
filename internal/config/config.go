@@ -32,8 +32,9 @@ type Config struct {
 		// headers of a forwarded request. Zero means no bound; see
 		// Config.UpstreamResponseHeaderTimeout.
 		UpstreamResponseHeaderTimeout time.Duration `yaml:"upstream_response_header_timeout"`
-		// TLSCert and TLSKey enable HTTPS on both listeners. Both must be set;
-		// leaving them empty keeps plain HTTP (local development only).
+		// TLSCert and TLSKey make the proxy listener serve HTTPS. Both must be
+		// set; leaving them empty keeps the proxy on plain HTTP. The Monitor
+		// has its own pair under monitor.tls_cert/tls_key.
 		TLSCert string `yaml:"tls_cert"`
 		TLSKey  string `yaml:"tls_key"`
 	} `yaml:"server"`
@@ -55,23 +56,14 @@ type Config struct {
 		ParserEngine string `yaml:"parser_engine"`
 	} `yaml:"analysis"`
 
-	// TLS wires the Monitor certificate import page to the reverse proxy that
-	// terminates TLS. The certificate itself lives in the application database;
-	// these are the paths and the admin endpoint the running process uses.
-	TLS struct {
-		// CertDir is the directory Caddy reads its certificate from. The Monitor
-		// writes active.crt / active.key there on import.
-		CertDir string `yaml:"cert_dir"`
-		// CaddyAdminURL is Caddy's admin endpoint. Empty disables the reload:
-		// imports are still stored and written for Caddy's next start.
-		CaddyAdminURL string `yaml:"caddy_admin_url"`
-		// CaddyfilePath is the configuration document Caddy runs, posted back to
-		// the admin endpoint after a certificate change.
-		CaddyfilePath string `yaml:"caddyfile_path"`
-	} `yaml:"tls"`
-
 	Monitor struct {
 		Port string `yaml:"port"`
+		// TLSCert and TLSKey make the Monitor listener serve HTTPS; both must
+		// be set together. When both are empty the Monitor inherits the server
+		// pair, so a deployment that only set server.tls_cert/tls_key keeps
+		// serving both listeners over HTTPS.
+		TLSCert string `yaml:"tls_cert"`
+		TLSKey  string `yaml:"tls_key"`
 		// Timezone names the IANA zone the Monitor's day-based windows
 		// ("today") and bucket boundaries are computed in. Recorded timestamps
 		// stay UTC; this only moves the window edges and the bucket edges, so a
@@ -988,7 +980,7 @@ func validateRouterEnums(cfg *Config) error {
 // startup. Order is load-bearing where two variables write the same field, so the
 // calls are in the order the blocks were written: TRAJECTA_OUTPUT_DIR seeds both
 // output directories and TRAJECTA_TRACE_OUTPUT_DIR then overrides the trace one,
-// and the bootstrap-upstream variables extend one entry in turn. The surface is 58
+// and the bootstrap-upstream variables extend one entry in turn. The surface is 57
 // variables, so each is one call rather than a near-identical block; the typed
 // helpers that follow hold the parsing rules.
 func applyEnvOverrides(cfg *Config) {
@@ -998,10 +990,9 @@ func applyEnvOverrides(cfg *Config) {
 	envDuration(&cfg.Server.ReadTimeout, "TRAJECTA_SERVER_READ_TIMEOUT")
 	envDuration(&cfg.Server.WriteTimeout, "TRAJECTA_SERVER_WRITE_TIMEOUT")
 	envDuration(&cfg.Server.UpstreamResponseHeaderTimeout, "TRAJECTA_SERVER_UPSTREAM_RESPONSE_HEADER_TIMEOUT")
-	envString(&cfg.TLS.CertDir, "TRAJECTA_TLS_CERT_DIR")
-	envString(&cfg.TLS.CaddyAdminURL, "TRAJECTA_TLS_CADDY_ADMIN_URL")
-	envString(&cfg.TLS.CaddyfilePath, "TRAJECTA_TLS_CADDYFILE_PATH")
 	envString(&cfg.Monitor.Port, "TRAJECTA_MONITOR_PORT")
+	envString(&cfg.Monitor.TLSCert, "TRAJECTA_MONITOR_TLS_CERT")
+	envString(&cfg.Monitor.TLSKey, "TRAJECTA_MONITOR_TLS_KEY")
 	envBool(&cfg.MCP.Enabled, "TRAJECTA_MCP_ENABLED")
 	envString(&cfg.MCP.Path, "TRAJECTA_MCP_PATH")
 	envString(&cfg.Auth.DatabasePath, "TRAJECTA_AUTH_DATABASE_PATH")
@@ -1268,32 +1259,37 @@ func (c Config) AuthCookieSecure() bool {
 	return *c.Auth.CookieSecure
 }
 
-// TLSCertDir is where the Monitor writes the certificate Caddy serves.
-func (c Config) TLSCertDir() string {
-	if dir := strings.TrimSpace(c.TLS.CertDir); dir != "" {
-		return dir
+// ProxyTLSPair returns the certificate and key the LLM proxy listener serves
+// with, or two empty strings when the proxy stays on plain HTTP.
+func (c Config) ProxyTLSPair() (string, string) {
+	return strings.TrimSpace(c.Server.TLSCert), strings.TrimSpace(c.Server.TLSKey)
+}
+
+// MonitorTLSPair returns the certificate and key the Monitor listener serves
+// with. A Monitor without a pair of its own inherits the proxy pair: before the
+// two listeners had separate settings, server.tls_cert/tls_key made both of
+// them HTTPS, and that configuration must keep working.
+func (c Config) MonitorTLSPair() (string, string) {
+	cert := strings.TrimSpace(c.Monitor.TLSCert)
+	key := strings.TrimSpace(c.Monitor.TLSKey)
+	if cert != "" || key != "" {
+		return cert, key
 	}
-	return "/certs"
+	return c.ProxyTLSPair()
 }
 
-// TLSCaddyAdminURL is Caddy's admin endpoint, or "" when no reload is wanted.
-func (c Config) TLSCaddyAdminURL() string {
-	return strings.TrimSpace(c.TLS.CaddyAdminURL)
-}
-
-// TLSCaddyfilePath is the Caddyfile posted back to Caddy after a certificate
-// change. It defaults to the copy Caddy seeds next to the certificate.
-func (c Config) TLSCaddyfilePath() string {
-	if path := strings.TrimSpace(c.TLS.CaddyfilePath); path != "" {
-		return path
+// ProxyScheme and MonitorScheme report the scheme of each listener, for log
+// lines and generated client configuration.
+func (c Config) ProxyScheme() string {
+	if cert, key := c.ProxyTLSPair(); cert != "" && key != "" {
+		return "https://"
 	}
-	return filepath.Join(c.TLSCertDir(), "Caddyfile")
+	return "http://"
 }
 
-// ServerScheme reports the scheme both listeners use. TLS is all-or-nothing:
-// a certificate without a key (or the reverse) is a configuration error.
-func (c Config) ServerScheme() string {
-	if strings.TrimSpace(c.Server.TLSCert) != "" && strings.TrimSpace(c.Server.TLSKey) != "" {
+// MonitorScheme is the scheme the Monitor listener serves.
+func (c Config) MonitorScheme() string {
+	if cert, key := c.MonitorTLSPair(); cert != "" && key != "" {
 		return "https://"
 	}
 	return "http://"

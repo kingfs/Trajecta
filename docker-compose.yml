@@ -5,7 +5,7 @@
 #
 # This file deliberately contains no `build:` section. Local development adds
 # docker-compose.override.yml (Compose loads it automatically when no -f is
-# given), which builds both images from this checkout instead of pulling them.
+# given), which builds the image from this checkout instead of pulling it.
 # Always pass -f docker-compose.yml on a production host so an accidental
 # override in the checkout cannot replace a released image with a local build.
 #
@@ -14,9 +14,9 @@
 # what lets an operator edit a deployment's settings.
 #
 # Layout:
-#   caddy     TLS front door for the Monitor (443 -> trajecta:8081) and the LLM
-#             proxy (8443 -> trajecta:8080), one imported certificate for both.
-#   trajecta  gateway, Monitor, MCP and recorder.
+#   trajecta  gateway, Monitor, MCP and recorder. The process terminates TLS
+#             itself: the Monitor always serves HTTPS, the LLM proxy serves
+#             HTTPS when a pair is configured and plain HTTP otherwise.
 #   postgres  application/auth database. Not published to the host: operators
 #             reach it through `docker compose exec postgres psql` or the
 #             scripts under scripts/postgres.
@@ -42,17 +42,22 @@ services:
       TRAJECTA_DATABASE_DRIVER: postgres
       TRAJECTA_DATABASE_DSN: ${TRAJECTA_DATABASE_DSN:-postgres://${POSTGRES_USER:-trajecta}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-trajecta}?sslmode=disable}
 
-      # The Monitor certificate is imported through the UI, persisted in the
-      # database, and materialised for Caddy in the shared /certs volume. The
-      # admin URL is what makes a replacement take effect without a restart.
-      TRAJECTA_TLS_CADDY_ADMIN_URL: http://caddy:2019
+      # The Monitor terminates TLS itself from the pair mounted at /certs. The
+      # listener re-reads the files, so replacing them takes effect on the next
+      # handshake without a restart. A missing pair is generated as a
+      # self-signed placeholder on first start; an existing pair is never
+      # overwritten.
+      TRAJECTA_MONITOR_TLS_CERT: ${TRAJECTA_MONITOR_TLS_CERT:-/certs/active.crt}
+      TRAJECTA_MONITOR_TLS_KEY: ${TRAJECTA_MONITOR_TLS_KEY:-/certs/active.key}
+      # The LLM proxy stays on plain HTTP by default. Set both to the mounted
+      # pair to serve it over HTTPS too.
+      TRAJECTA_SERVER_TLS_CERT: ${TRAJECTA_SERVER_TLS_CERT:-}
+      TRAJECTA_SERVER_TLS_KEY: ${TRAJECTA_SERVER_TLS_KEY:-}
 
       # Everything below is a deployment-level patch with a default in
       # config/config.yaml; leave it unset unless this host differs from that
       # file. The rest of the application configuration lives in the mounted
       # config/config.yaml, not in this file.
-      TRAJECTA_SERVER_TLS_CERT: ${TRAJECTA_SERVER_TLS_CERT:-}
-      TRAJECTA_SERVER_TLS_KEY: ${TRAJECTA_SERVER_TLS_KEY:-}
       TRAJECTA_MONITOR_TIMEZONE: ${TRAJECTA_MONITOR_TIMEZONE:-}
       TRAJECTA_MCP_ENABLED: ${TRAJECTA_MCP_ENABLED:-}
       TRAJECTA_AUTH_COOKIE_SECURE: ${TRAJECTA_AUTH_COOKIE_SECURE:-}
@@ -65,10 +70,10 @@ services:
       TRAJECTA_TOOLS_WEB_SEARCH_ENABLED: ${TRAJECTA_TOOLS_WEB_SEARCH_ENABLED:-false}
       TRAJECTA_TOOLS_WEB_SEARCH_BASE_URL: ${TRAJECTA_TOOLS_WEB_SEARCH_BASE_URL:-}
     ports:
-      # Plain HTTP stays on loopback for same-host SDKs and troubleshooting.
-      # Remote clients should use the Caddy TLS ports below.
+      # Exactly two published ports: the Monitor is HTTPS, the LLM proxy is
+      # plain HTTP unless TRAJECTA_SERVER_TLS_CERT/KEY turn TLS on.
+      - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_MONITOR_PORT:-8443}:8081"
       - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_SERVER_PORT:-8080}:8080"
-      - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_MONITOR_PORT:-8081}:8081"
     volumes:
       # The tracked config is the production default and is edited in place.
       # Mounting it explicitly (rather than relying on the image copy) keeps a
@@ -76,41 +81,26 @@ services:
       # why /app/config itself is not a VOLUME.
       - ./config/config.yaml:/app/config/config.yaml:ro
       - trajecta-data:/app/data
-      - caddy-certs:/certs
+      # The TLS pair the listeners serve. Keep the host directory next to the
+      # compose file so a certificate survives `docker compose down -v`, and
+      # restrict it: active.key is a private key.
+      - ./config/certs:/certs
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # serve drains in-flight requests (30 s) and then the recorder finalize
     # queue (30 s); give it room before Docker sends SIGKILL.
     stop_grace_period: 70s
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/healthz || exit 1"]
+      # The Monitor listener is TLS-only, and BusyBox wget cannot skip
+      # certificate verification, so this is a TCP liveness probe on the
+      # listener rather than an HTTP GET.
+      test: ["CMD-SHELL", "nc -z -w 3 127.0.0.1 8081 || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10
       start_period: 60s
     security_opt:
       - no-new-privileges:true
-    logging: *default-logging
-
-  # TLS front door for the Monitor (:443) and the LLM proxy (:8443). It reads
-  # the certificate pair Trajecta writes into the shared caddy-certs volume and
-  # is reloaded through its admin API when a new pair is imported. The image is
-  # published next to the application image (docker/caddy is its source) so a
-  # production host never builds it.
-  caddy:
-    image: ${TRAJECTA_CADDY_IMAGE:-kingfs/trajecta-caddy:latest}
-    restart: unless-stopped
-    depends_on:
-      trajecta:
-        condition: service_started
-    environment:
-      TRAJECTA_MONITOR_UPSTREAM: trajecta:8081
-      TRAJECTA_LLM_UPSTREAM: trajecta:8080
-    ports:
-      - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_MONITOR_HTTPS_PORT:-8443}:443"
-      - "${TRAJECTA_HOST_BIND_ADDRESS:-127.0.0.1}:${TRAJECTA_HOST_LLM_HTTPS_PORT:-9443}:8443"
-    volumes:
-      - caddy-certs:/certs
     logging: *default-logging
 
   postgres:
@@ -139,4 +129,3 @@ services:
 volumes:
   trajecta-data:
   postgres-data:
-  caddy-certs:

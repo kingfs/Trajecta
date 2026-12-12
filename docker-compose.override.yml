@@ -1,6 +1,6 @@
 # Local development overlay. Compose loads this file automatically when it is
 # invoked without `-f`, so plain `docker compose up --build -d` in this checkout
-# builds both images locally instead of pulling the released ones.
+# builds the application image locally instead of pulling the released one.
 #
 # Production must ignore it:
 #
@@ -22,11 +22,6 @@ services:
         http_proxy: ${DOCKER_BUILD_http_proxy:-${http_proxy:-}}
         https_proxy: ${DOCKER_BUILD_https_proxy:-${https_proxy:-}}
         no_proxy: ${DOCKER_BUILD_no_proxy:-${no_proxy:-}}
-
-  caddy:
-    image: trajecta-caddy:local
-    build:
-      context: ./docker/caddy
 
   postgres:
     # Published on loopback only: psql and GUI clients on the developer host

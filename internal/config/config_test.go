@@ -1172,7 +1172,7 @@ func TestEnvOverridesIgnoreUnparsableValues(t *testing.T) {
 // TestApplyEnvOverridesKeepsItsSurfaceInOnePlace is a structural gate over the
 // override table.
 //
-// applyEnvOverrides is 58 variables. They used to be 58 near-identical blocks, and
+// applyEnvOverrides is 57 variables. They used to be 57 near-identical blocks, and
 // the parsing rule for each type lived inside its own block, so a new variable
 // could invent a slightly different rule. Every read now goes through a typed
 // helper, and this asserts it stays that way, that no variable is applied twice,

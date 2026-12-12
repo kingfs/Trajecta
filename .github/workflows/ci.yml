@@ -220,26 +220,3 @@ jobs:
         labels: ${{ steps.meta.outputs.labels }}
         cache-from: type=gha
         cache-to: type=gha,mode=max
-
-    # The TLS front door is a separate image. It is published here so
-    # docker-compose.yml can pull it and stay build-free on a production host.
-    - name: Docker metadata (Caddy)
-      id: meta-caddy
-      uses: docker/metadata-action@v5
-      with:
-        images: ${{ secrets.DOCKERHUB_USERNAME }}/trajecta-caddy
-        tags: |
-          type=raw,value=latest,enable={{is_default_branch}}
-          type=sha
-          type=ref,event=tag
-
-    - name: Build and push Caddy TLS front end
-      uses: docker/build-push-action@v6
-      with:
-        context: docker/caddy
-        platforms: linux/amd64,linux/arm64
-        push: true
-        tags: ${{ steps.meta-caddy.outputs.tags }}
-        labels: ${{ steps.meta-caddy.outputs.labels }}
-        cache-from: type=gha,scope=trajecta-caddy
-        cache-to: type=gha,mode=max,scope=trajecta-caddy
