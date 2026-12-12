@@ -72,9 +72,9 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
-      // 2475: 2.4 added common.filters / common.filtersCount for the collapsed
-      // FilterBar toggle (2473 after 0.27's EventsPage labels).
-      assert.equal(seen.size, 2475, `${language} flattened key count changed`);
+      // 2478: 2.11 added the three ErrorBoundary strings (2475 after 2.4's
+      // FilterBar labels, 2473 after 0.27's EventsPage labels).
+      assert.equal(seen.size, 2478, `${language} flattened key count changed`);
     }
   });
 });

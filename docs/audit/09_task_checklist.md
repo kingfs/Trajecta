@@ -1613,7 +1613,7 @@ Task 0.1→0.5（安全网）
     - `bun run test:unit` 绿（hook 单测：默认值、数组、clearAll、刷新还原）。
     - `grep -c "@deprecated" web/monitor-ui/src/lib/monitor.ts` ≥ 1，且 lint 对新增使用报错（手工验证一次，PR 附）。
 
-- [ ] [Task 2.11] 全局 ErrorBoundary（i18n + 重试 + 返回）
+- [x] [Task 2.11] 全局 ErrorBoundary（i18n + 重试 + 返回）
   - **执行模式**：串行
   - **前置依赖**：Task 2.8
   - **目录权限**：允许写入 `web/monitor-ui/src/App.tsx`、`web/monitor-ui/src/components/MonitorErrorBoundary.tsx`（新增）、`locales/zh-CN/common.ts`、`locales/en/common.ts`；严格只读 `src/routes/**`。
