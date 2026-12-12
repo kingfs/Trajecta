@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：71 / 183 已决（68 执行 + 3 跳过）；P1-B 完成。剩余 112。
+**累计**：73 / 183 已决（70 执行 + 3 跳过）；P1-C 2/5。剩余 110。
 
 
 ## 剩余 156 个任务的执行计划
@@ -207,6 +207,14 @@
 | 1.18 | ✅ | `f4f0e68c` | keyset 走查 6 条含并列时间无重复；Explain 无 OFFSET（无 DSN 时 skip）；APIGolden 绿 | 偏差 D14：sessions keyset 顺延到 1.21 |
 | 1.19 | ✅ | `d3ff7625` | `TestModelInventory`、`TestModelInventoryExplain`、`TestAPIGolden` 绿 | 偏差 D15：两个端点仍用旧装配，待 Batch F 切换 |
 
+## P1-C 索引/慢查询/门禁（`1.20`–`1.24`）🚧
+
+| Task | 状态 | 提交 | 验收证据 | 备注 |
+|---|---|---|---|---|
+| 1.20 | ✅ | `636c9e88` | `TestIndexCountBaseline`；`grep index-audit` 命中；脚本含采样时间/stats_reset/实例规模 | psql 执行受限于无 Postgres 实例 |
+| 1.21 | ✅ | `3b33d5ae` | 版本化迁移 CONCURRENTLY=0；keyset 索引 CONCURRENTLY+IF NOT EXISTS；幂等测试（无 DSN skip）；SQLite 基线 6→7 | keyset 索引复用已有 PG 语句 |
+| 1.22–1.24 | ⏳ | — | — | EXPLAIN 基线、parity、契约门禁 |
+
 ## 偏差登记
 
 | # | 任务 | 偏差 | 原因 | 处置 |
@@ -239,5 +247,5 @@
 
 ## 下一步
 
-- **P1-B 完成**（9/9）。下一批：**P1-C 索引/慢查询/契约门禁（1.20–1.24）**；sessions keyset 与索引一起在 1.21 收口（D14）。
+- **P1-C 2/5**。下一批：1.22 EXPLAIN 基线（无 DSN 时脚本+文档+skip 测试）→ 1.23 parity → 1.24 契约门禁。sessions keyset 仍待 1.21 索引后收口（D14）。
 - **B0.5（`0.28`–`0.33`）**：全量解码点收敛（X-02），随后进入 X-01 两段式事务（`0.34`–`0.38`）。
