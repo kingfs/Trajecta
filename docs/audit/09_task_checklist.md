@@ -1601,7 +1601,7 @@ Task 0.1→0.5（安全网）
     - `grep -c "^export function format" web/monitor-ui/src/lib/format.ts` ≤ 8。
     - `FORMAT_MIGRATION.md` 行数 ≥ 37。
 
-- [ ] [Task 2.10] `useUrlFilters`（nuqs）唯一 URL 状态
+- [x] [Task 2.10] `useUrlFilters`（nuqs）唯一 URL 状态
   - **执行模式**：串行
   - **前置依赖**：Task 1.41
   - **目录权限**：允许写入 `web/monitor-ui/src/lib/url/useUrlFilters.ts`（新增）、`lib/url/index.ts`（新增）、`patterns/url-state.ts`（适配）、`lib/monitor.ts`（给 `setOrDeleteParam` 加 `@deprecated`）、`web/monitor-ui/biome.jsonc`（禁止新增 import）、测试；严格只读 `src/routes/**`（页面迁移在批次内）。

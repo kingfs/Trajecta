@@ -152,6 +152,11 @@ tasks:
     cmds:
       - sh scripts/check-ui-tokens.sh
 
+  lint:url-state:
+    desc: Reject new setOrDeleteParam call sites
+    cmds:
+      - sh scripts/check-url-state.sh
+
   test:
     desc: Run unit tests
     cmds:

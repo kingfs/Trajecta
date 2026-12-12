@@ -313,6 +313,11 @@ export function normalizeTraceTab(value = "") {
   }
 }
 
+/**
+ * @deprecated Use `useUrlFilters` from `@/lib/url` (Task 2.10). This helper
+ * keeps working for the pages that have not migrated; new call sites are
+ * rejected by `scripts/check-url-state.sh`.
+ */
 export function setOrDeleteParam(params: JSONPayload, key: JSONPayload, value: JSONPayload) {
   if (value && String(value).trim()) {
     params.set(key, String(value).trim());

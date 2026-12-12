@@ -95,6 +95,9 @@ jobs:
     - name: UI token guard
       run: sh scripts/check-ui-tokens.sh
 
+    - name: URL state guard
+      run: sh scripts/check-url-state.sh
+
     - name: Test
       run: go test -v ./...
 
