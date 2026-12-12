@@ -40,6 +40,17 @@ type ParseJobRecord struct {
 	UpdatedAt time.Time
 }
 
+// Analysis job lifecycle values. The SQL below still spells them inline (the
+// statements are static text); these constants are the single definition used
+// by the service layer, the migration test and the checker.
+const (
+	AnalysisJobStatusQueued    = "queued"
+	AnalysisJobStatusRunning   = "running"
+	AnalysisJobStatusCompleted = "completed"
+	AnalysisJobStatusFailed    = "failed"
+	AnalysisJobStatusCanceled  = "canceled"
+)
+
 func (s *Store) EnqueueParseJob(traceID string) error {
 	return s.EnqueueParseJobInLane(traceID, ParsePriorityFresh)
 }

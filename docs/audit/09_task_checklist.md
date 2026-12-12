@@ -1265,7 +1265,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/store -run TestSchemaParity -count=1` 绿。
     - 迁移在 `Task 0.11` 种子库上计时 <30min（PR 附耗时）。
 
-- [ ] [Task 1.26] `analysis_jobs.status` 常量 + CHECK
+- [x] [Task 1.26] `analysis_jobs.status` 常量 + CHECK
   - **执行模式**：串行
   - **前置依赖**：Task 1.25
   - **目录权限**：允许写入 `internal/store/job_store.go`（常量）、`ent/postgres-migrations/<new>_analysis_jobs_status_check.up.sql`/`down.sql`、`internal/store/analysis_jobs_check_test.go`（新增）；严格只读前后端其它 status 字符串。
@@ -1277,7 +1277,7 @@ Task 0.1→0.5（安全网）
     - `TRAJECTA_TEST_POSTGRES_DSN=... go test ./internal/store -run TestAnalysisJobsStatusCheck -count=1` 绿。
     - `go test ./internal/observeworker ./internal/reanalysis -count=1` 绿。
 
-- [ ] [Task 1.27] `trace_projects.reason` 封闭枚举 + CHECK
+- [x] [Task 1.27] `trace_projects.reason` 封闭枚举 + CHECK
   - **执行模式**：串行
   - **前置依赖**：Task 1.25
   - **目录权限**：允许写入 `internal/store/project_store.go`（常量）、`ent/postgres-migrations/<new>_trace_projects_reason_check.up.sql`/`down.sql`、`internal/store/project_reason_check_test.go`（新增）；严格只读 `internal/projectid/**` 的判定逻辑。
