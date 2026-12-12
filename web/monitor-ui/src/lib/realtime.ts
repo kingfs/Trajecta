@@ -2,6 +2,7 @@ import type { JSONPayload } from "./api";
 // The explicit extension is what lets the unit tests import this module in
 // node, which does not resolve extensionless specifiers.
 import { apiPaths } from "./api.ts";
+import { queryKeys } from "./queryKeys.ts";
 
 /*
  * The realtime socket, from the browser's side.
@@ -68,11 +69,17 @@ export const REALTIME_TOPIC_PREFIXES = {
  * URL below it is a snapshot. Keep this next to the topic table because it is
  * the other half of the same URL rule.
  */
-const REALTIME_SNAPSHOT_ROOTS = ["/api/traces", "/api/sessions", "/api/models", "/api/channels", "/api/upstreams"];
+/*
+ * The resources whose single-record reads are snapshots. Derived from the key
+ * factory so a new resource is added in one place (Task 2.12).
+ */
+const SNAPSHOT_ROOTS = [queryKeys.traces, queryKeys.sessions, queryKeys.models, queryKeys.channels].map(
+  (resource) => `/api/${resource.all[0]}`,
+);
 
 function isSnapshotURL(url: JSONPayload) {
   const path = url.split("?")[0].replace(/\/+$/, "");
-  return REALTIME_SNAPSHOT_ROOTS.some((root) => path.startsWith(`${root}/`));
+  return SNAPSHOT_ROOTS.some((root) => path.startsWith(`${root}/`)) || path.startsWith("/api/upstreams/");
 }
 
 /** The topic a request URL belongs to, or "" for a read nothing pushes for. */
