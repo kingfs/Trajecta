@@ -92,6 +92,9 @@ jobs:
     - name: HTTP client guard
       run: sh scripts/check-http-clients.sh
 
+    - name: UI token guard
+      run: sh scripts/check-ui-tokens.sh
+
     - name: Test
       run: go test -v ./...
 

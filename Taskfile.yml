@@ -147,6 +147,11 @@ tasks:
     cmds:
       - sh scripts/check-http-clients.sh
 
+  lint:ui-tokens:
+    desc: Reject new arbitrary UI utilities or breakpoints
+    cmds:
+      - sh scripts/check-ui-tokens.sh
+
   test:
     desc: Run unit tests
     cmds:

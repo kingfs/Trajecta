@@ -1227,7 +1227,7 @@ export function TraceConversation({
     <div
       className={cn(
         "grid grid-cols-[minmax(0,1fr)] items-start gap-3 conversation-layout",
-        railVisible && "min-[721px]:grid-cols-[minmax(0,1fr)_30px] conversation-layout-railed",
+        railVisible && "md:grid-cols-[minmax(0,1fr)_30px] conversation-layout-railed",
       )}
     >
       <Card as="section" className={`${PANEL_UTIL} conversation-panel`}>
@@ -1321,7 +1321,7 @@ export function TraceConversation({
               <Button
                 variant="ghost"
                 size="sm"
-                className="inline-flex min-[721px]:hidden conversation-jump"
+                className="inline-flex md:hidden conversation-jump"
                 title={t("conversation.jumpTop")}
                 aria-label={t("conversation.jumpTop")}
                 onClick={jumpTop}
@@ -1332,7 +1332,7 @@ export function TraceConversation({
               <Button
                 variant="ghost"
                 size="sm"
-                className="inline-flex min-[721px]:hidden conversation-jump"
+                className="inline-flex md:hidden conversation-jump"
                 title={t("conversation.jumpBottom")}
                 aria-label={t("conversation.jumpBottom")}
                 onClick={jumpBottom}
@@ -1399,7 +1399,7 @@ export function TraceConversation({
       </Card>
       {railVisible ? (
         <nav
-          className="sticky top-[calc(var(--sticky-chrome-h,0px)_+_1rem)] hidden h-[min(60vh,460px)] flex-col items-center gap-1 self-start rounded-full border border-border-subtle bg-card px-1 py-1 shadow-sm min-[721px]:flex conversation-rail"
+          className="sticky top-[calc(var(--sticky-chrome-h,0px)_+_1rem)] hidden h-[min(60vh,460px)] flex-col items-center gap-1 self-start rounded-full border border-border-subtle bg-card px-1 py-1 shadow-sm md:flex conversation-rail"
           aria-label={t("conversation.railLabel")}
         >
           <button

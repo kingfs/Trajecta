@@ -920,7 +920,7 @@ export function ProviderDetailPage() {
                     })}
                   </p>
                 ) : null}
-                <div className="provider-model-card-grid grid grid-cols-1 gap-3 min-[1100px]:grid-cols-2">
+                <div className="provider-model-card-grid grid grid-cols-1 gap-3 min-lg:grid-cols-2">
                   {modelsUsage.length ? (
                     modelsUsage.map((model) => (
                       <ProviderModelRow
@@ -979,7 +979,7 @@ export function ProviderDetailPage() {
               </div>
               <div className={PANEL_BODY}>
                 {failures.length ? (
-                  <div className="upstream-failure-list upstream-failure-list-detail grid grid-cols-1 gap-2.5 min-[1100px]:grid-cols-2">
+                  <div className="upstream-failure-list upstream-failure-list-detail grid grid-cols-1 gap-2.5 min-lg:grid-cols-2">
                     {failures.map((failure) => (
                       <Link
                         key={failure.trace_id}
@@ -1342,7 +1342,7 @@ function ProviderModelRow({
       ) : testResult ? (
         <ModelTestResult result={testResult} disabling={disablingResponses} onDisableResponses={onDisableResponses} />
       ) : null}
-      <div className="model-market-metrics model-market-metrics-compact grid grid-cols-3 gap-2.5 max-[720px]:grid-cols-1">
+      <div className="model-market-metrics model-market-metrics-compact grid grid-cols-3 gap-2.5 max-md:grid-cols-1">
         <Metric label="req" value={formatCount(summary.request_count)} />
         <Metric label="err" value={formatCount(summary.failed_request)} danger={Number(summary.failed_request || 0) > 0} />
         <Metric label="tok" value={formatCount(summary.total_tokens)} detail={usageCoverageDetail(summary.missing_usage_request, t)} />

@@ -29,7 +29,7 @@ const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const SUPPRESSION_FORM =
-  "suppression-form-grid grid grid-cols-1 items-end gap-3 min-[900px]:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_minmax(0,1fr)_auto]";
+  "suppression-form-grid grid grid-cols-1 items-end gap-3 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_minmax(0,1fr)_auto]";
 const SUPPRESSION_FIELD = "suppression-field grid min-w-0 gap-1";
 
 type Suppression = {

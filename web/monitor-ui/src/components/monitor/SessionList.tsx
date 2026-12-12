@@ -25,10 +25,10 @@ export type SessionListProps = {
  */
 const LIST = "session-table @container grid min-w-0 overflow-hidden rounded-xl border border-border-subtle bg-card";
 const LIST_HEAD =
-  "session-table-head hidden grid-cols-[minmax(0,1.9fr)_minmax(78px,0.5fr)_minmax(120px,0.8fr)_minmax(140px,0.9fr)_118px] items-center gap-2.5 border-b border-border-subtle bg-secondary px-4 py-3 text-label font-semibold tracking-[0.08em] uppercase text-faint @min-[760px]:grid";
+  "session-table-head hidden grid-cols-[minmax(0,1.9fr)_minmax(78px,0.5fr)_minmax(120px,0.8fr)_minmax(140px,0.9fr)_118px] items-center gap-2.5 border-b border-border-subtle bg-secondary px-4 py-3 text-label font-semibold tracking-[0.08em] uppercase text-faint @sm:grid";
 const ROW =
-  "session-row grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-t-0 border-b border-border-subtle px-4 py-3 last:border-b-0 hover:bg-accent/40 @min-[760px]:grid-cols-[minmax(0,1.9fr)_minmax(78px,0.5fr)_minmax(120px,0.8fr)_minmax(140px,0.9fr)_118px] @min-[760px]:items-center @min-[760px]:gap-2.5";
-const IDENTITY = "min-w-0 [grid-column:1/-1] @min-[760px]:[grid-column:auto]";
+  "session-row grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-t-0 border-b border-border-subtle px-4 py-3 last:border-b-0 hover:bg-accent/40 @sm:grid-cols-[minmax(0,1.9fr)_minmax(78px,0.5fr)_minmax(120px,0.8fr)_minmax(140px,0.9fr)_118px] @sm:items-center @sm:gap-2.5";
+const IDENTITY = "min-w-0 [grid-column:1/-1] @sm:[grid-column:auto]";
 const TITLE_ROW = "trace-title-row flex min-w-0 flex-wrap items-center gap-2";
 const MODEL_NAME = "trace-model-name block max-w-full min-w-0 truncate text-sm font-semibold text-foreground";
 const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";

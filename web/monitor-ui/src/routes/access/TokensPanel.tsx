@@ -55,17 +55,16 @@ const TOKEN_SECRET_VALUE =
  * used. The columns are all `minmax(0, …)` so a long date or prefix wraps
  * instead of widening the panel.
  */
-const TOKEN_COLUMNS =
-  "min-[901px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]";
+const TOKEN_COLUMNS = "md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]";
 const TOKEN_TABLE =
-  "token-table grid overflow-hidden rounded-xl border border-border-subtle bg-card max-[900px]:gap-2.5 max-[900px]:rounded-none max-[900px]:border-0 max-[900px]:bg-transparent";
+  "token-table grid overflow-hidden rounded-xl border border-border-subtle bg-card max-md:gap-2.5 max-md:rounded-none max-md:border-0 max-md:bg-transparent";
 const TOKEN_HEAD = cn(
-  "token-table-head hidden items-center gap-3 border-b border-border-subtle bg-secondary px-4 py-3 font-sans text-label leading-none font-semibold tracking-[0.08em] uppercase text-faint min-[901px]:grid",
+  "token-table-head hidden items-center gap-3 border-b border-border-subtle bg-secondary px-4 py-3 font-sans text-label leading-none font-semibold tracking-[0.08em] uppercase text-faint md:grid",
   TOKEN_COLUMNS,
 );
 const TOKEN_ROW = cn(
-  "token-row grid min-w-0 items-center gap-3 border-b border-border-subtle px-4 py-3 transition-colors hover:bg-accent/40 min-[901px]:last:border-b-0",
-  "max-[900px]:rounded-xl max-[900px]:border max-[900px]:border-border-subtle max-[900px]:bg-card",
+  "token-row grid min-w-0 items-center gap-3 border-b border-border-subtle px-4 py-3 transition-colors hover:bg-accent/40 md:last:border-b-0",
+  "max-md:rounded-xl max-md:border max-md:border-border-subtle max-md:bg-card",
   TOKEN_COLUMNS,
 );
 const TOKEN_CELL = "min-w-0 text-xs leading-relaxed break-words text-muted-foreground";
@@ -356,7 +355,7 @@ function TokenTable({
           <span className={TOKEN_CELL}>{formatDateTime(item.created_at)}</span>
           <span className={TOKEN_CELL}>{item.expires_at ? formatDateTime(item.expires_at) : t("common.never")}</span>
           <span className={TOKEN_CELL}>{item.last_used_at ? formatDateTime(item.last_used_at) : t("common.never")}</span>
-          <div className="action-group flex flex-wrap items-center gap-2 max-[900px]:justify-start min-[901px]:justify-end">
+          <div className="action-group flex flex-wrap items-center gap-2 max-md:justify-start md:justify-end">
             <Button
               variant="ghost"
               type="button"

@@ -110,7 +110,7 @@ const SECTION_HEAD = "resource-tree-section-head flex flex-wrap items-center gap
 const SECTION_TITLE = "m-0 font-sans text-sm font-semibold text-foreground";
 const LIST = "resource-tree-list m-0 grid list-none gap-px p-0";
 const NESTED_LIST =
-  "resource-tree-list m-0 ml-4.5 grid list-none gap-px border-l border-border-subtle p-0 pl-2 max-[720px]:ml-2.5 max-[720px]:pl-1.5";
+  "resource-tree-list m-0 ml-4.5 grid list-none gap-px border-l border-border-subtle p-0 pl-2 max-md:ml-2.5 max-md:pl-1.5";
 const ROW = "resource-tree-row group flex min-w-0 items-center rounded-sm pr-1 hover:bg-secondary";
 const ROW_BUTTON =
   "resource-tree-row-button flex min-w-0 items-center gap-1.5 rounded-sm border-0 bg-transparent px-1.5 py-1 text-left font-sans text-sm text-inherit";
@@ -120,9 +120,9 @@ const NAME = "resource-tree-name min-w-0 break-words text-sm";
 const COUNT =
   "resource-tree-count ml-auto min-w-[3ch] flex-none rounded-pill bg-secondary px-1.5 text-center font-mono text-label leading-6 text-muted-foreground";
 const OPEN_LABEL =
-  "resource-tree-open flex-none font-sans text-label whitespace-nowrap text-brand opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-[720px]:hidden";
+  "resource-tree-open flex-none font-sans text-label whitespace-nowrap text-brand opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-md:hidden";
 const LOCATE =
-  "resource-tree-locate inline-flex size-6 flex-none cursor-pointer items-center justify-center rounded-sm border border-transparent bg-transparent text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 hover:border-border hover:bg-secondary hover:text-brand focus-visible:opacity-100 disabled:cursor-progress disabled:opacity-100 max-[720px]:opacity-100";
+  "resource-tree-locate inline-flex size-6 flex-none cursor-pointer items-center justify-center rounded-sm border border-transparent bg-transparent text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 hover:border-border hover:bg-secondary hover:text-brand focus-visible:opacity-100 disabled:cursor-progress disabled:opacity-100 max-md:opacity-100";
 const LOCATE_BUSY = "resource-tree-locate-busy [&_svg]:animate-spin";
 
 export function ResourceTree<T extends ResourceTreeItem = ResourceTreeItem>({

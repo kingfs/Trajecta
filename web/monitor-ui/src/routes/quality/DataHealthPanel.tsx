@@ -16,7 +16,7 @@ const SECTION_TITLE = "text-base font-semibold text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const STAT_CELL =
-  "stat-card relative flex min-w-0 flex-col gap-0.5 border-0 border-r border-border-subtle bg-transparent px-4 py-3 shadow-none last:border-r-0 max-[900px]:border-b max-[900px]:border-border-subtle max-[900px]:even:border-r-0 max-[900px]:nth-last-[-n+2]:border-b-0 max-[720px]:px-3 max-[720px]:py-2.5 [[data-slot=card]_&]:py-2.5 [[data-slot=card]_&]:first:pl-0 [[data-slot=card]_&]:last:pr-0";
+  "stat-card relative flex min-w-0 flex-col gap-0.5 border-0 border-r border-border-subtle bg-transparent px-4 py-3 shadow-none last:border-r-0 max-md:border-b max-md:border-border-subtle max-md:even:border-r-0 max-md:nth-last-[-n+2]:border-b-0 max-md:px-3 max-md:py-2.5 [[data-slot=card]_&]:py-2.5 [[data-slot=card]_&]:first:pl-0 [[data-slot=card]_&]:last:pr-0";
 const STAT_LABEL = "font-sans text-label font-medium tracking-[0.06em] uppercase text-faint";
 const STAT_VALUE = "font-sans text-xl leading-[1.15] font-semibold tracking-[-0.02em] break-words tabular-nums text-foreground";
 const STAT_DETAIL = "stat-detail font-sans text-xs leading-[1.4] text-faint";

@@ -940,7 +940,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                     ) : null}
                   </div>
                   <div className="max-h-[320px] overflow-y-auto pr-0.5 provider-catalog-scroll">
-                    <div className="grid grid-cols-2 items-start gap-2 p-0.5 max-[420px]:grid-cols-1 provider-catalog-grid">
+                    <div className="grid grid-cols-2 items-start gap-2 p-0.5 max-sm:grid-cols-1 provider-catalog-grid">
                       {filteredCatalog.map((item) => (
                         <button
                           key={item.id}

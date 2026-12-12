@@ -82,8 +82,7 @@ const FILTER_BAR = "filter-bar responses-audit-query mb-0 flex flex-wrap items-e
 const INNER_HEAD = "flex flex-wrap items-center justify-between gap-3";
 const RECORD = "finding-card responses-audit-record grid gap-3 rounded-xl border border-border-subtle bg-secondary p-4";
 const FINDING_HEAD = "flex flex-wrap items-start justify-between gap-3";
-const EXCHANGE_GRID =
-  "grid grid-cols-[0.9fr_1fr_0.9fr_0.42fr_0.9fr_1.2fr_0.85fr] items-center gap-3 max-[1100px]:grid-cols-1 max-[1100px]:gap-2";
+const EXCHANGE_GRID = "grid grid-cols-[0.9fr_1fr_0.9fr_0.42fr_0.9fr_1.2fr_0.85fr] items-center gap-3 max-lg:grid-cols-1 max-lg:gap-2";
 const ERROR_PRE =
   "timeline-message responses-audit-error m-0 block whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-danger";
 const TIMELINE_DOT = "timeline-dot size-[11px] rounded-full";
@@ -230,7 +229,7 @@ function ResponsesAuditTrace({ trace }: { trace: ResponsesTrace }) {
           <DetailMetaPill label={t("lineage.bodySha256")} value={audit.body_sha256 || "-"} mono />
         </div>
         {audit.error_text ? <pre className={ERROR_PRE}>{audit.error_text}</pre> : null}
-        <div className="responses-audit-json-grid grid grid-cols-1 items-start gap-3 min-[900px]:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+        <div className="responses-audit-json-grid grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
           <div className="min-w-0">
             <div className={`${LABEL} breakdown-title mb-3`}>{t("audit.bodyPreview")}</div>
             <CodeBlock value={audit.body_preview || t("lineage.empty")} />
@@ -338,9 +337,9 @@ function ResponsesEntryExchangeSummary({ exchange }: { exchange: Exchange }) {
 function ResponsesExchangeTable({ exchanges }: { exchanges: Exchange[] }) {
   const { t } = useI18n();
   return (
-    <div className="responses-exchange-table grid overflow-hidden rounded-xl border border-border-subtle bg-card max-[1100px]:rounded-none max-[1100px]:border-0 max-[1100px]:bg-transparent">
+    <div className="responses-exchange-table grid overflow-hidden rounded-xl border border-border-subtle bg-card max-lg:rounded-none max-lg:border-0 max-lg:bg-transparent">
       <div
-        className={`responses-exchange-head ${EXCHANGE_GRID} bg-secondary px-3 py-2.5 font-sans text-label font-semibold uppercase tracking-[0.08em] text-faint max-[1100px]:hidden`}
+        className={`responses-exchange-head ${EXCHANGE_GRID} bg-secondary px-3 py-2.5 font-sans text-label font-semibold uppercase tracking-[0.08em] text-faint max-lg:hidden`}
       >
         <span>{t("lineage.exchange")}</span>
         <span>{t("lineage.modelProvider")}</span>
@@ -352,7 +351,7 @@ function ResponsesExchangeTable({ exchanges }: { exchanges: Exchange[] }) {
       </div>
       {exchanges.map((exchange) => (
         <div
-          className={`responses-exchange-row ${EXCHANGE_GRID} border-t border-border-subtle px-3 py-3 text-xs max-[1100px]:mb-2.5 max-[1100px]:rounded-xl max-[1100px]:border max-[1100px]:border-border-subtle`}
+          className={`responses-exchange-row ${EXCHANGE_GRID} border-t border-border-subtle px-3 py-3 text-xs max-lg:mb-2.5 max-lg:rounded-xl max-lg:border max-lg:border-border-subtle`}
           key={exchange.id || exchange.trace_id || `${exchange.exchange_role || "exchange"}-${exchange.sequence_index || 0}`}
         >
           <span className="min-w-0 break-words">

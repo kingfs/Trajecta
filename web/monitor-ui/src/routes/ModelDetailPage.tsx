@@ -58,12 +58,12 @@ const TABLE = "channel-model-table grid gap-0 overflow-x-auto rounded-lg border 
 const ROW =
   "grid items-center gap-3 rounded-none border-x-0 border-t-0 border-b border-border-subtle bg-transparent px-4 py-3 last:border-0 hover:bg-accent/40";
 const SUPPORT_COLUMNS =
-  "grid-cols-1 min-[640px]:grid-cols-[minmax(0,1.6fr)_auto] min-[1100px]:grid-cols-[minmax(0,1.4fr)_auto_minmax(0,1fr)_minmax(0,1fr)_auto]";
+  "grid-cols-1 sm:grid-cols-[minmax(0,1.6fr)_auto] min-lg:grid-cols-[minmax(0,1.4fr)_auto_minmax(0,1fr)_minmax(0,1fr)_auto]";
 const USAGE_COLUMNS =
-  "grid-cols-1 min-[640px]:grid-cols-[minmax(0,1.6fr)_auto] min-[1100px]:grid-cols-[minmax(0,1.4fr)_auto_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_minmax(0,1.3fr)]";
+  "grid-cols-1 sm:grid-cols-[minmax(0,1.6fr)_auto] min-lg:grid-cols-[minmax(0,1.4fr)_auto_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_minmax(0,1.3fr)]";
 const ROW_NAME = "grid min-w-0 gap-1";
 const ROW_CELL = "min-w-0 text-xs leading-relaxed text-muted-foreground";
-const CONFIG_GRID = "model-config-grid grid grid-cols-1 gap-3.5 min-[1100px]:grid-cols-2";
+const CONFIG_GRID = "model-config-grid grid grid-cols-1 gap-3.5 min-lg:grid-cols-2";
 const CONFIG_CARD = "model-config-card grid min-w-0 gap-3.5 rounded-lg border border-border-subtle bg-secondary p-4";
 const CONFIG_HEAD = "model-config-card-head flex min-w-0 flex-wrap items-start justify-between gap-3";
 const CONFIG_FIELDS = "model-config-fields grid grid-cols-1 gap-2.5 sm:grid-cols-2";

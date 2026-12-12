@@ -59,8 +59,8 @@ const TONE_VALUE: Record<StatTone, string> = {
  */
 const CELL = cn(
   "stat-card relative flex min-w-0 flex-col gap-0.5 border-0 border-r border-border-subtle bg-transparent px-4 py-3 shadow-none last:border-r-0",
-  "max-[900px]:border-b max-[900px]:border-border-subtle max-[900px]:even:border-r-0 max-[900px]:nth-last-[-n+2]:border-b-0",
-  "max-[720px]:px-3 max-[720px]:py-2.5",
+  "max-md:border-b max-md:border-border-subtle max-md:even:border-r-0 max-md:nth-last-[-n+2]:border-b-0",
+  "max-md:px-3 max-md:py-2.5",
   "[[data-slot=card]_&]:py-2.5 [[data-slot=card]_&]:first:pl-0 [[data-slot=card]_&]:last:pr-0",
 );
 
@@ -71,7 +71,7 @@ export function Stat({ label, value, detail, tone = "default", title, className 
       <strong
         className={cn(
           "font-sans text-xl leading-[1.15] font-semibold tracking-[-0.02em] break-words tabular-nums",
-          "max-[720px]:text-[1.375rem]",
+          "max-md:text-[1.375rem]",
           TONE_VALUE[tone],
         )}
       >
@@ -98,13 +98,13 @@ export type StatColumns = 4 | 5 | 6 | 8;
  * the source text to decide which utilities exist, so a template literal would
  * emit classes the stylesheet never heard of. Each entry also carries the
  * narrow-screen override, because `data-[columns=4]:grid-cols-4` outranks a bare
- * `max-[900px]:grid-cols-2` on specificity and the strip would stop wrapping.
+ * `max-md:grid-cols-2` on specificity and the strip would stop wrapping.
  */
 const COLUMNS: Record<StatColumns, string> = {
-  4: "data-[columns=4]:grid-flow-row data-[columns=4]:grid-cols-4 data-[columns=4]:max-[900px]:grid-cols-2",
-  5: "data-[columns=5]:grid-flow-row data-[columns=5]:grid-cols-5 data-[columns=5]:max-[900px]:grid-cols-2",
-  6: "data-[columns=6]:grid-flow-row data-[columns=6]:grid-cols-6 data-[columns=6]:max-[900px]:grid-cols-2",
-  8: "data-[columns=8]:grid-flow-row data-[columns=8]:grid-cols-8 data-[columns=8]:max-[900px]:grid-cols-2",
+  4: "data-[columns=4]:grid-flow-row data-[columns=4]:grid-cols-4 data-[columns=4]:max-md:grid-cols-2",
+  5: "data-[columns=5]:grid-flow-row data-[columns=5]:grid-cols-5 data-[columns=5]:max-md:grid-cols-2",
+  6: "data-[columns=6]:grid-flow-row data-[columns=6]:grid-cols-6 data-[columns=6]:max-md:grid-cols-2",
+  8: "data-[columns=8]:grid-flow-row data-[columns=8]:grid-cols-8 data-[columns=8]:max-md:grid-cols-2",
 };
 
 export type StatStripProps = React.ComponentProps<"section"> & {
@@ -130,7 +130,7 @@ export function StatStrip({ children, columns, className, ...props }: StatStripP
       data-columns={columns}
       className={cn(
         "hero-grid mb-4 grid grid-flow-col auto-cols-[minmax(0,1fr)] gap-0 overflow-hidden rounded-lg border border-border-subtle bg-card",
-        "max-[900px]:grid-flow-row max-[900px]:grid-cols-2",
+        "max-md:grid-flow-row max-md:grid-cols-2",
         "[[data-slot=card]_&]:mb-0 [[data-slot=card]_&]:overflow-visible [[data-slot=card]_&]:rounded-none [[data-slot=card]_&]:border-0 [[data-slot=card]_&]:bg-transparent",
         columns ? COLUMNS[columns] : null,
         className,

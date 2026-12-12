@@ -121,8 +121,8 @@ const STAT_CARD = cn(
   "[.hero-grid_&]:gap-0.5 [.hero-grid_&]:rounded-none [.hero-grid_&]:border-0 [.hero-grid_&]:border-r [.hero-grid_&]:border-border-subtle",
   "[.hero-grid_&]:bg-transparent [.hero-grid_&]:px-4 [.hero-grid_&]:py-3 [.hero-grid_&]:shadow-none [.hero-grid_&]:last:border-r-0",
   "[[data-slot=card]_.hero-grid_&]:px-4 [[data-slot=card]_.hero-grid_&]:py-2.5 [[data-slot=card]_.hero-grid_&]:first:pl-0 [[data-slot=card]_.hero-grid_&]:last:pr-0",
-  "[.hero-grid_&]:max-[900px]:border-b [.hero-grid_&]:max-[900px]:border-border-subtle [.hero-grid_&]:max-[900px]:even:border-r-0",
-  "[.hero-grid_&]:max-[900px]:nth-last-[-n+2]:border-b-0 [.hero-grid_&]:max-[720px]:px-3 [.hero-grid_&]:max-[720px]:py-2.5",
+  "[.hero-grid_&]:max-md:border-b [.hero-grid_&]:max-md:border-border-subtle [.hero-grid_&]:max-md:even:border-r-0",
+  "[.hero-grid_&]:max-md:nth-last-[-n+2]:border-b-0 [.hero-grid_&]:max-md:px-3 [.hero-grid_&]:max-md:py-2.5",
 );
 
 const STAT_LABEL = "font-sans text-label font-medium tracking-[0.06em] uppercase text-faint";
@@ -135,7 +135,7 @@ const STAT_LABEL = "font-sans text-label font-medium tracking-[0.06em] uppercase
  */
 const STAT_VALUE = cn(
   "font-sans text-[1.625rem] leading-[1.15] font-semibold tracking-[-0.02em] [word-break:break-word] tabular-nums",
-  "[.hero-grid_.stat-card_&]:text-[1.5rem] [.hero-grid_.stat-card_&]:max-[720px]:text-[1.375rem]",
+  "[.hero-grid_.stat-card_&]:text-[1.5rem] [.hero-grid_.stat-card_&]:max-md:text-[1.375rem]",
 );
 
 const STAT_VALUE_MONO = cn("font-mono text-[1.25rem]", "[.hero-grid_.stat-card_&]:[&.mono]:text-[1.125rem]");

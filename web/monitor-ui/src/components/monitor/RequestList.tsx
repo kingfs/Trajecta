@@ -41,9 +41,9 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  */
 const LIST = "trace-table @container grid min-w-0 gap-0 overflow-hidden rounded-xl border border-border-subtle bg-card";
 const LIST_HEAD =
-  "trace-table-head hidden grid-cols-[minmax(0,1.5fr)_72px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(110px,0.6fr)] items-center gap-2.5 border-b border-border-subtle bg-secondary px-4 py-3 text-label font-semibold tracking-[0.08em] uppercase text-faint @min-[760px]:grid";
+  "trace-table-head hidden grid-cols-[minmax(0,1.5fr)_72px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(110px,0.6fr)] items-center gap-2.5 border-b border-border-subtle bg-secondary px-4 py-3 text-label font-semibold tracking-[0.08em] uppercase text-faint @sm:grid";
 const ROW =
-  "trace-row grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-t-0 border-b border-border-subtle px-4 py-3 last:border-b-0 hover:bg-accent/40 [grid-template-areas:'main_status'_'metrics_metrics'_'tokens_actions'] @min-[760px]:grid-cols-[minmax(0,1.5fr)_72px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(110px,0.6fr)] @min-[760px]:items-center @min-[760px]:gap-2.5 @min-[760px]:[grid-template-areas:none]";
+  "trace-row grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-t-0 border-b border-border-subtle px-4 py-3 last:border-b-0 hover:bg-accent/40 [grid-template-areas:'main_status'_'metrics_metrics'_'tokens_actions'] @sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(110px,0.6fr)] @sm:items-center @sm:gap-2.5 @sm:[grid-template-areas:none]";
 const ROW_FAILED = "trace-row-failed bg-danger-soft/30";
 /*
  * A grouped child is indented behind its parent and marked with a rail, the
@@ -51,24 +51,23 @@ const ROW_FAILED = "trace-row-failed bg-danger-soft/30";
  */
 const ROW_GROUPED =
   "trace-row-grouped-child relative pl-10 before:absolute before:inset-y-0 before:left-4 before:w-0.5 before:bg-warning-border before:content-['']";
-const MAIN = "trace-main min-w-0 [grid-area:main] @min-[760px]:[grid-area:auto]";
+const MAIN = "trace-main min-w-0 [grid-area:main] @sm:[grid-area:auto]";
 const TITLE_ROW = "trace-title-row flex min-w-0 flex-wrap items-center gap-2";
 const MODEL_NAME = "trace-model-name block max-w-full min-w-0 truncate text-sm font-semibold text-foreground";
 const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
 const SUBLINE_GROUP = "trace-subline-group flex flex-wrap items-center gap-2.5";
 const SUBLINE = "trace-subline inline-block text-xs leading-relaxed text-muted-foreground";
 const SUBLINE_MONO = `${SUBLINE} mono font-mono`;
-const PREVIEW = "trace-preview line-clamp-2 max-w-full overflow-hidden text-xs leading-relaxed text-faint @min-[760px]:line-clamp-1";
+const PREVIEW = "trace-preview line-clamp-2 max-w-full overflow-hidden text-xs leading-relaxed text-faint @sm:line-clamp-1";
 const METRIC_STACK =
-  "trace-metric-stack flex flex-col items-end gap-0.5 text-right [grid-area:status] @min-[760px]:items-start @min-[760px]:text-left @min-[760px]:[grid-area:auto]";
+  "trace-metric-stack flex flex-col items-end gap-0.5 text-right [grid-area:status] @sm:items-start @sm:text-left @sm:[grid-area:auto]";
 const METRIC_VALUE = "text-sm font-semibold tabular-nums";
 const METRIC_CAPTION = "text-xs text-faint";
 const LATENCY_STACK =
-  "latency-metric-stack flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1.5 [grid-area:metrics] @min-[760px]:[grid-area:auto]";
-const TOKEN_STACK = "trace-token-stack min-w-0 [grid-area:tokens] @min-[760px]:[grid-area:auto]";
+  "latency-metric-stack flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1.5 [grid-area:metrics] @sm:[grid-area:auto]";
+const TOKEN_STACK = "trace-token-stack min-w-0 [grid-area:tokens] @sm:[grid-area:auto]";
 const TOKEN_ROW = "token-inline-row flex min-w-0 flex-wrap items-center gap-1.5";
-const ACTIONS =
-  "action-group trace-row-actions flex flex-wrap items-center justify-end gap-2 [grid-area:actions] @min-[760px]:[grid-area:auto]";
+const ACTIONS = "action-group trace-row-actions flex flex-wrap items-center justify-end gap-2 [grid-area:actions] @sm:[grid-area:auto]";
 const CHILD_RAIL = "trace-child-rail h-3.5 w-3.5 shrink-0 rounded-bl-[5px] border-b-2 border-l-2 border-warning-border";
 
 /**

@@ -1442,7 +1442,7 @@ Task 0.1→0.5（安全网）
     - `cd web/monitor-ui && bun run build` 绿；`bun run test:unit`（含 `tokens.test.js`）绿。
     - 明暗两主题对比度测试仍绿（`tests-unit/tokens.test.js`）。
 
-- [ ] [Task 1.40] Tokens CI 门禁 + 断点统一（12 种 → 3 种）
+- [x] [Task 1.40] Tokens CI 门禁 + 断点统一（12 种 → 3 种）
   - **执行模式**：串行
   - **前置依赖**：Task 1.39
   - **目录权限**：允许写入 `scripts/check-ui-tokens.sh`（新增）、`web/monitor-ui/tailwind.config.*`（或 `styles/tailwind.css` 的 `@theme`）、`Taskfile.yml`、`.github/workflows/ci.yml`；严格只读 `src/routes/**`（页面违规在 `2.22`/`2.23` 清）。

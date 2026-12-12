@@ -36,20 +36,20 @@ const TOGGLE =
 const COUNT = "text-xs text-faint ledger-count";
 const LIST = "flex flex-col overflow-hidden rounded-md border border-border-subtle ledger-list";
 const TURN =
-  "flex w-full cursor-pointer items-center gap-2 border-x-0 border-t-0 border-b border-solid border-border-subtle bg-secondary px-3 py-2 text-left text-foreground hover:bg-accent/40 max-[720px]:flex-wrap ledger-turn";
+  "flex w-full cursor-pointer items-center gap-2 border-x-0 border-t-0 border-b border-solid border-border-subtle bg-secondary px-3 py-2 text-left text-foreground hover:bg-accent/40 max-md:flex-wrap ledger-turn";
 const CARET = "inline-block text-faint transition-transform ledger-caret";
 const CARET_OPEN = "rotate-90 ledger-caret-open";
 const TURN_TRIGGER =
-  "min-w-0 flex-1 truncate text-muted-foreground max-[720px]:order-3 max-[720px]:basis-full max-[720px]:whitespace-normal ledger-turn-trigger";
+  "min-w-0 flex-1 truncate text-muted-foreground max-md:order-3 max-md:basis-full max-md:whitespace-normal ledger-turn-trigger";
 const TURN_META = "inline-flex items-center gap-2 text-xs text-faint tabular-nums ledger-turn-meta";
 const TURN_RANGE = "text-xs text-faint tabular-nums ledger-turn-range";
 const ROW =
-  "flex items-start gap-2 border-b border-border-subtle bg-background px-3 py-2 text-sm last:border-0 max-[720px]:flex-wrap ledger-row";
+  "flex items-start gap-2 border-b border-border-subtle bg-background px-3 py-2 text-sm last:border-0 max-md:flex-wrap ledger-row";
 const ROW_CLICKABLE =
   "w-full cursor-pointer border-x-0 border-t-0 border-b border-solid border-border-subtle text-left text-inherit hover:bg-accent/40 ledger-row-clickable";
 const ROW_ACTIVE = "bg-brand-soft shadow-[inset_2px_0_0_var(--accent)] ledger-row-active";
-const ROW_STEP = "pl-6 max-[720px]:pl-4 ledger-row-step";
-const ROW_INDENTED = "pl-8 max-[720px]:pl-6";
+const ROW_STEP = "pl-6 max-md:pl-4 ledger-row-step";
+const ROW_INDENTED = "pl-8 max-md:pl-6";
 const KIND = "min-w-12 flex-none text-xs text-faint ledger-kind";
 const KIND_STEP = "text-brand ledger-kind-step";
 const KIND_ANSWER = "text-muted-foreground ledger-kind-answer";
@@ -57,8 +57,7 @@ const KIND_TOOL = "text-warning ledger-kind-tool";
 const STEP_INDEX = "text-faint tabular-nums ledger-step-index";
 const STEP_MODEL = "min-w-0 flex-1 truncate ledger-step-model";
 const STEP_TAGS = "inline-flex gap-1 ledger-step-tags";
-const STEP_USAGE =
-  "inline-flex gap-3 text-xs text-muted-foreground tabular-nums max-[720px]:basis-full max-[720px]:pl-14 ledger-step-usage";
+const STEP_USAGE = "inline-flex gap-3 text-xs text-muted-foreground tabular-nums max-md:basis-full max-md:pl-14 ledger-step-usage";
 const TEXT = "min-w-0 flex-1 whitespace-pre-wrap break-words text-muted-foreground ledger-text";
 const TOOL_BODY = "min-w-0 flex-1 ledger-tool-body";
 const TOOL_HEAD = "flex min-w-0 items-baseline gap-2 ledger-tool-head";
