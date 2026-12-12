@@ -1,0 +1,314 @@
+{
+  "analysis": {
+    "failed": 0,
+    "total": 0
+  },
+  "attention": {
+    "high_risk_findings": [
+      {
+        "category": "credential",
+        "confidence": 0.9,
+        "created_at": "<volatile>",
+        "description": "A sk- value was found in the user message.",
+        "detector": "",
+        "detector_version": "",
+        "evidence_path": "request.body.messages[0].content",
+        "id": "<volatile>",
+        "node_id": "node-1",
+        "severity": "high",
+        "source": "analyzer",
+        "title": "Credential-shaped value in the request",
+        "trace_id": "<volatile>"
+      }
+    ],
+    "recent_failures": [],
+    "routing_failures": [],
+    "slow_traces": [
+      {
+        "cached_tokens": 0,
+        "completion_tokens": 2,
+        "duration_ms": "<volatile>",
+        "endpoint": "/v1/chat/completions",
+        "id": "<volatile>",
+        "is_stream": false,
+        "method": "POST",
+        "model": "gpt-4o",
+        "observation": {
+          "status": "unparsed",
+          "updated_at": "<volatile>"
+        },
+        "operation": "chat_completions",
+        "prompt_tokens": 3,
+        "provider": "openai",
+        "recorded_at": "<volatile>",
+        "request_preview": "hi",
+        "session_id": "session-golden-2",
+        "session_source": "header",
+        "status_code": 200,
+        "total_tokens": 5,
+        "ttft_ms": "<volatile>",
+        "url": "http://proxy.local/v1/chat/completions"
+      },
+      {
+        "cached_tokens": 0,
+        "completion_tokens": 2,
+        "duration_ms": "<volatile>",
+        "endpoint": "/v1/chat/completions",
+        "id": "<volatile>",
+        "is_stream": false,
+        "method": "POST",
+        "model": "gpt-4o",
+        "observation": {
+          "status": "unparsed",
+          "updated_at": "<volatile>"
+        },
+        "operation": "chat_completions",
+        "prompt_tokens": 3,
+        "provider": "openai",
+        "recorded_at": "<volatile>",
+        "request_preview": "hi",
+        "session_id": "session-golden-1",
+        "session_source": "header",
+        "status_code": 200,
+        "total_tokens": 5,
+        "ttft_ms": "<volatile>",
+        "url": "http://proxy.local/v1/chat/completions"
+      },
+      {
+        "audit": {
+          "credential": 0,
+          "findings": 1,
+          "masked": 0,
+          "other": 1,
+          "pii": 0,
+          "sensitive": 0,
+          "total": 1
+        },
+        "cached_tokens": 0,
+        "completion_tokens": 2,
+        "duration_ms": "<volatile>",
+        "endpoint": "/v1/chat/completions",
+        "id": "<volatile>",
+        "is_stream": false,
+        "method": "POST",
+        "model": "gpt-4o",
+        "observation": {
+          "status": "unparsed",
+          "updated_at": "<volatile>"
+        },
+        "operation": "chat_completions",
+        "prompt_tokens": 3,
+        "provider": "openai",
+        "recorded_at": "<volatile>",
+        "request_preview": "hi",
+        "session_id": "session-golden-1",
+        "session_source": "header",
+        "status_code": 200,
+        "total_tokens": 5,
+        "ttft_ms": "<volatile>",
+        "url": "http://proxy.local/v1/chat/completions"
+      }
+    ]
+  },
+  "breakdown": {
+    "endpoints": [
+      {
+        "count": 3,
+        "label": "/v1/chat/completions"
+      }
+    ],
+    "finding_categories": [
+      {
+        "count": 1,
+        "label": "credential"
+      }
+    ],
+    "models": [
+      {
+        "count": 3,
+        "label": "gpt-4o"
+      }
+    ],
+    "providers": [
+      {
+        "count": 3,
+        "label": "openai"
+      }
+    ],
+    "routing_failure_reasons": [],
+    "upstreams": []
+  },
+  "observation": {
+    "failed": 0,
+    "parsed": 0,
+    "queued": 0,
+    "recent_failures": [],
+    "running": 0,
+    "total_observations": 0,
+    "unparsed": 0
+  },
+  "refreshed_at": "<volatile>",
+  "summary": {
+    "avg_duration_ms": "<volatile>",
+    "avg_rpm": "<volatile>",
+    "avg_tpm": "<volatile>",
+    "avg_ttft_ms": "<volatile>",
+    "current_rpm": 0,
+    "current_tpm": 0,
+    "failed_request": 0,
+    "p95_duration_ms": "<volatile>",
+    "p95_ttft_ms": "<volatile>",
+    "peak_rpm": 1,
+    "peak_tpm": 5,
+    "rates_sampled_at": "<volatile>",
+    "request_count": 3,
+    "session_count": 2,
+    "stream_count": 0,
+    "success_rate": 100,
+    "success_request": 3,
+    "total_tokens": 15
+  },
+  "timeline": [
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 0,
+      "tpm": "<volatile>"
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 3,
+      "rpm": "<volatile>",
+      "time": "<volatile>",
+      "total_tokens": 15,
+      "tpm": "<volatile>"
+    }
+  ],
+  "window": "7d"
+}

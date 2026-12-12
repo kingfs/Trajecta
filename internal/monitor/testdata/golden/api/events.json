@@ -1,0 +1,27 @@
+{
+  "items": [
+    {
+      "category": "analysis",
+      "created_at": "<volatile>",
+      "details_json": {},
+      "fingerprint": "fingerprint-golden-1",
+      "first_seen_at": "<volatile>",
+      "id": "<volatile>",
+      "last_seen_at": "<volatile>",
+      "message": "A detector failed; the observation is still available.",
+      "occurrence_count": 1,
+      "severity": "warning",
+      "source": "parse_worker",
+      "status": "open",
+      "title": "Parse degraded",
+      "trace_id": "<volatile>",
+      "updated_at": "<volatile>"
+    }
+  ],
+  "page": 1,
+  "page_size": 50,
+  "refreshed_at": "<volatile>",
+  "total": 1,
+  "total_pages": 1,
+  "window": "today"
+}

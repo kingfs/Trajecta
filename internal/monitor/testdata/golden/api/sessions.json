@@ -1,0 +1,45 @@
+{
+  "items": [
+    {
+      "avg_ttft": 40,
+      "failed_request": 0,
+      "first_seen": "<volatile>",
+      "last_model": "gpt-4o",
+      "last_seen": "<volatile>",
+      "providers": [
+        "openai"
+      ],
+      "request_count": 1,
+      "session_id": "session-golden-2",
+      "session_source": "header",
+      "stream_count": 0,
+      "success_rate": 100,
+      "success_request": 1,
+      "total_duration_ms": "<volatile>",
+      "total_tokens": 5
+    },
+    {
+      "avg_ttft": 40,
+      "failed_request": 0,
+      "first_seen": "<volatile>",
+      "last_model": "gpt-4o",
+      "last_seen": "<volatile>",
+      "providers": [
+        "openai"
+      ],
+      "request_count": 2,
+      "session_id": "session-golden-1",
+      "session_source": "header",
+      "stream_count": 0,
+      "success_rate": 100,
+      "success_request": 2,
+      "total_duration_ms": "<volatile>",
+      "total_tokens": 10
+    }
+  ],
+  "page": 1,
+  "page_size": 50,
+  "refreshed_at": "<volatile>",
+  "total": 2,
+  "total_pages": 1
+}

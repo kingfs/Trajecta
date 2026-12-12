@@ -298,7 +298,7 @@ Task 0.1→0.5（安全网）
     - `go test -race ./internal/proxy -run TestSSEOrderGolden -count=1` 绿。
     - `task test:short` 绿。
 
-- [ ] [Task 0.5] 10 条高频 API 的 JSON golden
+- [x] [Task 0.5] 10 条高频 API 的 JSON golden
   - **执行模式**：串行
   - **前置依赖**：Task 0.1
   - **目录权限**：允许写入 `internal/monitor/api_golden_test.go`、`internal/monitor/api_golden_seed_test.go`、`internal/monitor/testdata/golden/api/*.json`；严格只读 `internal/monitor/**` 生产文件、`internal/store/**`。
