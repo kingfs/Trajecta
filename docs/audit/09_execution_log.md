@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：88 / 183 已决（85 执行 + 3 跳过）；P1-F 完成、P1-E 2/7。剩余 95。
+**累计**：89 / 183 已决（86 执行 + 3 跳过）；P2-A 1/6。剩余 94。
 
 
 ## 剩余 156 个任务的执行计划
@@ -240,6 +240,13 @@
 | 1.40 | ✅ | `91acf9d2` | 任意断点=0；z/rounded/text 只减不增；新增 z-[9999] 退出码 1；typecheck/lint/unit/build 绿 | md=900/lg=1280 |
 | 1.41 | ✅ | `b440db02` | 矩阵 11 类；@deprecated=5；typecheck/lint 绿 | 只加注释 |
 
+## P2-A 原语（`2.1`–`2.6`）🚧
+
+| Task | 状态 | 提交 | 验收证据 | 备注 |
+|---|---|---|---|---|
+| 2.1 | ✅ | `27cd1427` | panel 5 单测；typecheck/lint/unit/build 绿；`export const PANEL_HEAD`=0 | 偏差 D19：类名独立文件便于 node 单测 |
+| 2.2–2.6 | ⏳ | — | — | Stat/DataTable/FilterBar/Dialog/Badge |
+
 ## 偏差登记
 
 | # | 任务 | 偏差 | 原因 | 处置 |
@@ -256,6 +263,7 @@
 | D10 | 0.39 | 链截断方向：丢弃"把已作目标的别名再当别名"的那一行 | 保留 A->B、丢弃 B->C，才符合"目标不能是别名" | 测试固定该方向；FIFO 之外的历史数据读取行为一致 |
 | D11 | 0.44–0.45 | 两个任务合为一个提交 | `monitor/server.go` 的同两处读点同时承载"限长读取"与"超限摘要"，拆开会留不可编译中间态 | 清单逐项勾选，提交信息分条 |
 | D15 | 1.19 | `/api/models`、`/api/model-square` 仍用旧装配 | 这两个端点的响应形状大，直接切会影响 UI；任务硬验收只要求测试与 golden 不变 | Batch F（3.39 前后）以 DTO 适配层切换，响应字段保持不变 |
+| D19 | 2.1 | 新增 `patterns/panel-classes.ts` 承载类名，panel.test.js 因此无需 JSX 变换 | node --test 不能直接 import `.tsx`；组件仍只从 panel.tsx 导出 | 若后续引入 vitest/bun test，可合并回单文件 |
 | D18 | 1.32 | Monitor `plan_engine` 响应字段保留为 "legacy"，配置项与 route 引擎已删除 | 删除响应字段会破坏 API golden 与"只增不减"契约 | PATCH 只接受 legacy，传 route 返回 400；字段可在一个 release 后随 v2 移除 |
 | D17 | 1.28 | 登记 13 个 app_settings 键（清单写 11） | 代码事实多出两个 `system_events.credential_mask_*` 一次性修复标记 | 已按实际登记；额外两键同样受版本与校验保护 |
 | D16 | 1.26 | `job_store.go` 的 UPDATE 仍内联 status 字面量，未全部替换为常量 | 这些是静态 SQL 文本，改成拼接会降低可读性；常量与迁移 CHECK 已有测试对齐 | 若后续做 SQL 生成器再收敛；当前 grep 门禁未启用 |
