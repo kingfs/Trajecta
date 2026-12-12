@@ -137,6 +137,11 @@ tasks:
     cmds:
       - go vet ./...
 
+  lint:decoders:
+    desc: Reject JSON request-body decoders that bypass platform/httpx
+    cmds:
+      - sh scripts/check-json-decoders.sh
+
   test:
     desc: Run unit tests
     cmds:

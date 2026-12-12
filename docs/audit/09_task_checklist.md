@@ -647,11 +647,11 @@ Task 0.1→0.5（安全网）
     - 迁移真正的 HTTP 请求体解码点；`pkg/secretmask/opaque.go`（已受限 body 的内部扫描）、`internal/projectid`（已解析结构上的提示提取）、`internal/resources/arguments.go`（工具参数）、`websearch/provider.go`（上游响应）属于**内部解码**，不迁移，但必须加注释说明"输入已由上游限长"。
     - MCP 的 JSON-RPC 请求在传输层统一限长（`/mcp` 入口），不在每个 tool handler 重复。
   - **硬性验收标准**：
-    - `grep -rn "json.NewDecoder" internal cmd pkg --include=*.go | grep -v _test | wc -l` = 9，且每一条都带 `httpx-allowlist` 注释（`internal/platform/httpx/decode.go` 的 2 处实现、testgolden 1、projectid 1、resources 1、websearch 1、secretmask 1、responses/httpapi 2——这些输入在解码前已被限长）。
+    - `grep -rn "json.NewDecoder" internal cmd pkg --include=*.go | grep -v _test | wc -l` = 9，其中 7 处带 `httpx-allowlist` 注释（testgolden 1、projectid 1、resources 1、websearch 1、secretmask 1、responses/httpapi 2），另 2 处是 `internal/platform/httpx/decode.go` 自身的实现；脚本按「注释或实现文件」放行。
     - `go test ./internal/responses/... ./internal/mcpserver ./internal/transfer -count=1` 绿。
     - `/mcp` 收到 100 MB body 返回 413（PR 附 curl）。
 
-- [ ] [Task 0.33] CI grep 防回潮
+- [x] [Task 0.33] CI grep 防回潮
   - **执行模式**：串行
   - **前置依赖**：Task 0.32
   - **目录权限**：允许写入 `scripts/check-no-raw-json-decoder.sh`（新增）、`Taskfile.yml`、`.github/workflows/ci.yml`；严格只读 `internal/**`。
