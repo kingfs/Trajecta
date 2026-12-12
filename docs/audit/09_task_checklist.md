@@ -593,7 +593,7 @@ Task 0.1→0.5（安全网）
 
 > 顺序原则：**先收输入口（X-02）→ 再修事务（X-01）→ 再修语义（X-03/X-05）→ 再修资源上限（X-04/X-06）**。反过来做会出现"事务已改、输入仍可打爆内存"的半成品。
 
-- [ ] [Task 0.28] `platform/httpx.DecodeJSON`（含 `MaxBytesReader`）
+- [x] [Task 0.28] `platform/httpx.DecodeJSON`（含 `MaxBytesReader`）
   - **执行模式**：串行
   - **前置依赖**：Task 0.10
   - **目录权限**：允许写入 `internal/platform/httpx/decode.go`、`decode_test.go`、`limits.go`；严格只读 `internal/monitor/**`、`internal/proxy/**`。
