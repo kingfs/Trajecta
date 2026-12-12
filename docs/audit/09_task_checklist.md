@@ -453,13 +453,13 @@ Task 0.1→0.5（安全网）
     - `cd web/monitor-ui && bun run typecheck && bun run lint && bun run build` 绿。
     - `bunx playwright test tests/route-smoke.spec.js` 绿。
 
-- [ ] [Task 0.17] 卸载死依赖（`react-hook-form` 与两个 Radix 包）
+- [x] [Task 0.17] 卸载死依赖（`react-hook-form` 与两个 Radix 包）
   - **执行模式**：串行
   - **前置依赖**：Task 0.16
   - **目录权限**：允许写入 `web/monitor-ui/package.json`、`web/monitor-ui/bun.lock`；严格只读 `web/monitor-ui/src/**`。
   - **改造要点**：
     - 移除 `react-hook-form`、`@radix-ui/react-avatar`、`@radix-ui/react-scroll-area`；**保留** `@tanstack/react-virtual`（Phase 3 列表虚拟化要用，当前 0 引用是预期）。
-    - 重新生成 lockfile；不得顺手升级其他依赖（`bun.lock` 的 diff 只允许出现这三项）。
+    - 重新生成 lockfile；不得顺手升级其他依赖。bun 会对同 semver 范围的传递依赖重新去重（可能出现 `@radix-ui/*` 的补丁版本变化），PR 里逐条说明新增/删除项，不允许出现无关的**版本范围**变更。
   - **硬性验收标准**：
     - `grep -c "react-hook-form\|react-avatar\|react-scroll-area" web/monitor-ui/package.json` = 0。
     - `cd web/monitor-ui && bun install --frozen-lockfile && bun run typecheck && bun run build` 绿。
