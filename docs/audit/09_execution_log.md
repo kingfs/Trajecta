@@ -26,7 +26,7 @@
 | B0.8 数字先行 + 决策门 | `0.46`–`0.49` | 4 | ✅ | `b5e5328d` | 数字/内容两段 + 决策 SKIP |
 | B0.9 条件项 | `0.50`–`0.52` | 3 | ⏭️ | — | 决策门 SKIP，不建表 |
 | P1-A 错误/HTTP 底座 | `1.1`–`1.10` | 10 | ✅ | `33b87c5e` | 注册表/renderer/接入/httpx/豁免全闭环 |
-| P1-B cassette/读模型 | `1.11`–`1.19` | 9 | ⏳ | — | — |
+| P1-B cassette/读模型 | `1.11`–`1.19` | 9 | 🚧 | `3a0979a5` | 3/9；余 1.14–1.19 |
 | P1-C 索引/契约/Schema | `1.20`–`1.31` | 12 | ⏳ | — | 需 Postgres DSN |
 | P1-D 架构收敛 | `1.32`–`1.38` | 7 | ⏳ | — | — |
 | P1-E Tokens | `1.39`–`1.41` | 3 | ⏳ | — | — |
@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：62 / 183 已决（59 执行 + 3 跳过）；P1-A 完成。剩余 121。
+**累计**：65 / 183 已决（62 执行 + 3 跳过）；P1-B 3/9。剩余 118。
 
 
 ## 剩余 156 个任务的执行计划
@@ -193,6 +193,15 @@
 | 1.9 | ✅ | `75670587` | tlscert/channel 迁移；channel 测试绿 | Caddy 头保留 |
 | 1.10 | ✅ | `75670587` | `TestDataPlaneExemption`（无 httpx import、400 一次）+ `task lint:httpclients` 绿、注入裸 client 变红 | CI 双门禁 |
 
+## P1-B cassette/读模型（`1.11`–`1.19`）🚧
+
+| Task | 状态 | 提交 | 验收证据 | 备注 |
+|---|---|---|---|---|
+| 1.11 | ✅ | `3a0979a5` | `TestReaderCachesFinalizedOnly`、`TestReaderCacheKeyInvalidation`、越界拒绝 | finalized 判定用 prelude 前缀 |
+| 1.12 | ✅ | `3a0979a5` | `TestReaderByteQuotaEviction`、`TestRequestScopeSharesOneRead` | 64 MiB 默认配额 |
+| 1.13 | ✅ | `3a0979a5` | monitor 详情/raw、audit、sessionsteps、trajectory 全部 `Shared()`；相关包绿 | 详情与 raw 共享请求作用域 |
+| 1.14–1.19 | ⏳ | — | — | trace DTO/transport、diff 测试、list/keyset/inventory |
+
 ## 偏差登记
 
 | # | 任务 | 偏差 | 原因 | 处置 |
@@ -223,5 +232,5 @@
 
 ## 下一步
 
-- **P1-A 完成**（10/10）。下一批次：**P1-B（1.11–1.19）**：Reader 完整版、trace DTO、keyset、ModelInventory。
+- **P1-B 3/9**。下一批：1.14 TraceDetailDTO → 1.15 transport 接管 → 1.16 字段 diff → 1.17/1.18 列表/keyset → 1.19 ModelInventory。
 - **B0.5（`0.28`–`0.33`）**：全量解码点收敛（X-02），随后进入 X-01 两段式事务（`0.34`–`0.38`）。
