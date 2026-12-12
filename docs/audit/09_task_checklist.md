@@ -1501,7 +1501,7 @@ Task 0.1→0.5（安全网）
     - `bun run typecheck && bun run lint` 绿。
     - `grep -rn "export const PANEL_HEAD" src/components | wc -l` = 0（组件层不再定义）。
 
-- [ ] [Task 2.2] `Stat` / `StatStrip` 收敛（最多 6 列）
+- [x] [Task 2.2] `Stat` / `StatStrip` 收敛（最多 6 列）
   - **执行模式**：串行
   - **前置依赖**：Task 2.1
   - **目录权限**：允许写入 `web/monitor-ui/src/components/patterns/stat-strip.tsx`、`ui/metric-tile.tsx`（`@deprecated` + 转发到 `Stat`）、`stat-strip.test.js`（新增）；严格只读 `src/routes/**`。

@@ -1,6 +1,7 @@
 import type React from "react";
 import { formatRawNumber } from "@/lib/monitor";
 import { cn } from "@/lib/utils";
+import { MAX_STAT_COLUMNS, normalizeStatColumns, type StatColumns, statCellClass } from "./stat-strip-model";
 
 /*
  * The readout strip: every group of stat cells is one frame, one row of equal
@@ -34,6 +35,10 @@ export type StatProps = {
   tone?: StatTone;
   title?: string;
   className?: string;
+  /** A sparkline under the value (absorbed from the retired MetricTile). */
+  spark?: React.ReactNode;
+  /** Brand tint for the cell that carries the page's headline number. */
+  emphasis?: boolean;
 };
 
 /*
@@ -64,10 +69,15 @@ const CELL = cn(
   "[[data-slot=card]_&]:py-2.5 [[data-slot=card]_&]:first:pl-0 [[data-slot=card]_&]:last:pr-0",
 );
 
-export function Stat({ label, value, detail, tone = "default", title, className }: StatProps) {
+export function Stat({ label, value, detail, tone = "default", title, className, spark, emphasis = false }: StatProps) {
   return (
-    <article data-slot="stat" className={cn(CELL, className)} title={title || rawValueTitle(value)}>
-      <span className="font-sans text-label font-medium tracking-[0.06em] uppercase text-faint">{label}</span>
+    <article data-slot="stat" className={cn(CELL, statCellClass(emphasis), className)} title={title || rawValueTitle(value)}>
+      <span
+        className="truncate font-sans text-label font-medium tracking-[0.06em] uppercase text-faint"
+        title={typeof label === "string" ? label : undefined}
+      >
+        {label}
+      </span>
       <strong
         className={cn(
           "font-sans text-xl leading-[1.15] font-semibold tracking-[-0.02em] break-words tabular-nums",
@@ -78,6 +88,7 @@ export function Stat({ label, value, detail, tone = "default", title, className 
         {value}
       </strong>
       {detail ? <small className="stat-detail font-sans text-xs leading-[1.4] text-faint">{detail}</small> : null}
+      {spark ? <span className="mt-1 block h-5 w-full">{spark}</span> : null}
     </article>
   );
 }
@@ -91,7 +102,7 @@ function rawValueTitle(value: React.ReactNode): string {
   return typeof value === "number" ? formatRawNumber(value) : "";
 }
 
-export type StatColumns = 4 | 5 | 6 | 8;
+export type { StatColumns };
 
 /*
  * The column classes are written out rather than interpolated: Tailwind reads
@@ -104,7 +115,6 @@ const COLUMNS: Record<StatColumns, string> = {
   4: "data-[columns=4]:grid-flow-row data-[columns=4]:grid-cols-4 data-[columns=4]:max-md:grid-cols-2",
   5: "data-[columns=5]:grid-flow-row data-[columns=5]:grid-cols-5 data-[columns=5]:max-md:grid-cols-2",
   6: "data-[columns=6]:grid-flow-row data-[columns=6]:grid-cols-6 data-[columns=6]:max-md:grid-cols-2",
-  8: "data-[columns=8]:grid-flow-row data-[columns=8]:grid-cols-8 data-[columns=8]:max-md:grid-cols-2",
 };
 
 export type StatStripProps = React.ComponentProps<"section"> & {
@@ -124,15 +134,19 @@ export type StatStripProps = React.ComponentProps<"section"> & {
  * `hero-grid-compact` class is a stylesheet rule and cannot outrank a utility.
  */
 export function StatStrip({ children, columns, className, ...props }: StatStripProps) {
+  if (columns && columns > MAX_STAT_COLUMNS) {
+    console.warn(`StatStrip supports at most ${MAX_STAT_COLUMNS} columns; got ${columns}`);
+  }
+  const effectiveColumns = columns ? normalizeStatColumns(columns, (message) => console.warn(message)) : undefined;
   return (
     <section
       data-slot="stat-strip"
-      data-columns={columns}
+      data-columns={effectiveColumns}
       className={cn(
         "hero-grid mb-4 grid grid-flow-col auto-cols-[minmax(0,1fr)] gap-0 overflow-hidden rounded-lg border border-border-subtle bg-card",
         "max-md:grid-flow-row max-md:grid-cols-2",
         "[[data-slot=card]_&]:mb-0 [[data-slot=card]_&]:overflow-visible [[data-slot=card]_&]:rounded-none [[data-slot=card]_&]:border-0 [[data-slot=card]_&]:bg-transparent",
-        columns ? COLUMNS[columns] : null,
+        effectiveColumns ? COLUMNS[effectiveColumns] : null,
         className,
       )}
       {...props}
