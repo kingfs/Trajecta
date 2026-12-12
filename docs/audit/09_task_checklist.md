@@ -781,7 +781,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/recorder -count=1` 绿；`go test ./internal/recorder -run TestCassetteBytesGolden -count=1` 绿。
     - `grep -n "retention_days" internal/recorder/guard.go` 命中（只做指标，不删除）。
 
-- [ ] [Task 0.43] X-06 `internal/infra/cassette` Reader 雏形
+- [x] [Task 0.43] X-06 `internal/infra/cassette` Reader 雏形
   - **执行模式**：串行
   - **前置依赖**：Task 0.10
   - **目录权限**：允许写入 `internal/infra/cassette/reader.go`、`internal/infra/cassette/limits.go`、`internal/infra/cassette/reader_test.go`；严格只读 `pkg/recordfile/**`、`internal/monitor/**`（接入在 `0.44`）。
