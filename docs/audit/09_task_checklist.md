@@ -1314,7 +1314,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/store -run TestCleanupZeroesDerivedTables -count=1` 绿。
     - `grep -n "requestCleanupDerivedTables = \[\]string" internal/store/cleanup.go` 不再命中。
 
-- [ ] [Task 1.30] `channel_configs.allow_unknown_models` 停止 transfer 传输
+- [x] [Task 1.30] `channel_configs.allow_unknown_models` 停止 transfer 传输
   - **执行模式**：串行
   - **前置依赖**：Task 0.20
   - **目录权限**：允许写入 `internal/transfer/export.go`、`internal/transfer/import.go`、`internal/transfer/manifest.go`、对应测试；严格只读 `internal/store/channel_store.go`（列保留到 `3.52`）。
