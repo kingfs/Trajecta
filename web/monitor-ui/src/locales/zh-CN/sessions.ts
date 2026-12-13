@@ -14,6 +14,8 @@ export default {
   "sessionDetail.requestFailed": "请求失败",
   "sessionDetail.exportWarnings": "已下载，包含 {count} 条数据警告。请检查文件中的 extra.warnings，了解缺失结果、不完整流或不支持的记录。",
   "sessionDetail.exportDone": "轨迹已下载。每行 JSONL 对应一个完整会话。",
+  "sessionDetail.exportAtif": "导出 ATIF",
+  "sessionDetail.exportFull": "完整导出",
   "sessionDetail.exportTruncated": "默认只导出最早的 {included} / {total} 条 trace；如需完整会话，请使用“完整导出 (NDJSON 流)”。",
   "sessionDetail.exportFullDone": "完整轨迹已按 NDJSON 流下载：每行一条记录（header / trace / final）。",
   "sessionDetail.exportError": "无法导出轨迹",

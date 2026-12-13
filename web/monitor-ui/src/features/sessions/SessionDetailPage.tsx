@@ -11,6 +11,7 @@ import { apiPaths } from "@/lib/api";
 import { type SessionDetail, sessionDetailSchema } from "@/lib/api/schemas";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { SessionActions } from "./SessionActions";
 import { SessionHeader } from "./SessionHeader";
 
 const LegacySessionDetail = lazy(() =>

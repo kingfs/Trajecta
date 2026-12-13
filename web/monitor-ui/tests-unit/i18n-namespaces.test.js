@@ -72,13 +72,14 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
+      // 2492: 3.12 added sessionDetail.exportAtif/exportFull;
       // 2490: 3.11 added sessionDetail.noUsage/goToChannels;
       // 2488: 3.6 added resources.noResources;
       // 2487: 3.5 added common.search and traceDetail.rawClipped;
       // 2485: 3.2 added the truncated-cassette hint;
       // 2484: 2.16 added the five group labels and three destination labels
       // (2478 after 2.11's ErrorBoundary strings).
-      assert.equal(seen.size, 2490, `${language} flattened key count changed`);
+      assert.equal(seen.size, 2492, `${language} flattened key count changed`);
     }
   });
 });

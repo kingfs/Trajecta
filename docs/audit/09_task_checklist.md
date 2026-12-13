@@ -1970,7 +1970,7 @@ Task 0.1→0.5（安全网）
     - `task ui:measure`：移动端 Timeline 首屏可见 ≥1 个 turn。
     - `grep -rn "EmptyState(" features/sessions | wc -l` 每个都带 action（PR 附）。
 
-- [ ] [Task 3.12] 导出 ATIF 单主操作 + 旧 tab 退役
+- [x] [Task 3.12] 导出 ATIF 单主操作 + 旧 tab 退役
   - **执行模式**：并行 Batch B
   - **前置依赖**：Task 3.11
   - **目录权限**：允许删除 `components/monitor/SessionTrajectory.tsx`；允许写入 `features/sessions/SessionActions.tsx`、`src/app/featureFlags.ts`（仅 session 项）；严格只读：Batch B 只读边界。

@@ -15,6 +15,8 @@ export default {
   "sessionDetail.exportWarnings":
     "Downloaded with {count} data warnings. Review extra.warnings in the file for missing results, incomplete streams, or unsupported records.",
   "sessionDetail.exportDone": "Trajectory downloaded. One complete session per JSONL line.",
+  "sessionDetail.exportAtif": "Export ATIF",
+  "sessionDetail.exportFull": "Full export",
   "sessionDetail.exportTruncated":
     "The default export only contains the oldest {included} of {total} traces. Use “Export full (NDJSON stream)” for the complete session.",
   "sessionDetail.exportFullDone": "Full trajectory downloaded as an NDJSON stream: one record per line (header, trace, final).",
