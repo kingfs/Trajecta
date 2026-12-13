@@ -409,3 +409,16 @@
 **未完成的 16 项全部有明确原因**：1.34 仅完成 timeout 收敛（适配层未重构、TestProbeApply 缺失）；1.35–1.38 为 store/transport 大重构；3.46–3.52 需 30 天零调用计数；3.8 需迁移 59 个旧断言；2.12 需 WS 协议携带资源 id；2.24 旧 shim 仍被引用；3.66 依赖 3.8 与首屏基线。
 
 **验证基线**：`go test -short ./...` exit 0；`go vet`/`task test:contract`/四个 UI 门禁绿；UI typecheck/lint/unit 绿；mock Playwright 257 passed/59 failed（D83）；`tests-real` route-smoke 绿。
+
+### 交接：下一会话的起点（Round 99）
+
+1. **先读**：本文件顶部批次表 → `09_task_checklist.md` 未勾选的 16 项 → 偏差 D1–D83。
+2. **不要重复**：167 项已完成，均有独立 commit；不要重建页面/重复修门禁。
+3. **可安全继续**（无需用户决策）：
+   - 1.35–1.38：`internal/store/store.go` 按聚合拆分（纯搬移，`TestAPIGolden` + store 全包守护）；transport 接管需先补 golden。
+4. **必须用户决策/外部数据**：
+   - 3.46–3.52：需要生产 30 天 `UsageCountSince` 计数与两个 release 窗口；
+   - 2.12：WS 事件需携带资源 id（协议扩展）；
+   - 3.8 / 2.24 / 3.66：需先迁移 59 个旧断言（D83），再翻转默认并删除 shim。
+5. **风险提示**：D83 表示默认 legacy 页被中途改动（图表/路由面板/重定向），回退路径被削弱；若要发布旧页，先 `git revert` 3.21/3.22/3.26/3.37 对应 UI 提交或补 ui variant 分支。
+6. **验证命令**：`go test -short ./...`；`task test:contract`；四个 `scripts/check-*.sh`；`cd web/monitor-ui && bun run typecheck && bun run lint && bun run test:unit`；`tests-real` route-smoke 需先 `bun run build` 并还原 `internal/monitor/ui/dist/index.html`。
