@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：108 / 183 已决（105 执行 + 3 跳过）；P2-C 6 项（2.7/2.18/2.19/2.21/2.22/2.23）。剩余 75。
+**累计**：109 / 183 已决（106 执行 + 3 跳过）；P2-C 7 项。剩余 74。
 
 
 ## 剩余 156 个任务的执行计划
@@ -279,7 +279,7 @@
 | 2.24 | ⏸ | — | 旧 shim 仍被 routes 引用（RequestList 等） | 页面批次改用 entities 后才能删（D30） |
 | 2.18 | ✅ | `2571c7f0` | 4 协议 golden + 8 例 Timeline 测试；`grep ParsedData`=0；go build/test/vet 绿 | D31：Gemini tool 轮更丰富；server.go 调用点 2 行越界已接受 |
 | 2.19 | ✅ | `5249dca0` | parser.go 删除；`grep ParseLogFile\|ParsedData`(非测试)=0；monitor/app-query/unittest/transport 绿；build/vet 绿 | D32：legacy detail 与 timeline 短暂并存 |
-| 2.20 | ⏳ | — | — | 三个会话读模型收敛到同一 timeline |
+| 2.20 | ✅ | `6853fc15` | 第二次 steps 解析增量=0；四包绿；ATIF golden 绿；bench steps p95=1.43ms | 偏差 D33：trajectory/sessionanalysis 未共享 DTO |
 
 ## 偏差登记
 
