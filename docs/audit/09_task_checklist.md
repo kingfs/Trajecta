@@ -1764,7 +1764,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "ui/surface\|ui/states" web/monitor-ui/src | wc -l` = 0。
     - `bun run typecheck && bun run lint && bunx playwright test tests/route-smoke.spec.js` 全绿。
 
-- [ ] [Task 2.22] 任意 z-index 清零（29 处 → token）
+- [x] [Task 2.22] 任意 z-index 清零（29 处 → token）
   - **执行模式**：串行
   - **前置依赖**：Task 2.5、Task 2.21
   - **目录权限**：允许写入 `web/monitor-ui/src/**`（仅 `z-[...]` 与 `zIndex` 替换）；严格只读 `styles/tokens.css`。

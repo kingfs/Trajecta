@@ -25,7 +25,8 @@ import type { SessionStepsTurn } from "./SessionStepsPanel";
  * `timeline-span-model`/`-input`, `timeline-span-match`/`-dimmed` and the
  * tooltip, and the ledger below it shares these strings.
  */
-const TIMELINE = "sticky top-[var(--sticky-chrome-h,0px)] z-[3] flex flex-col gap-2 border-b border-border-subtle bg-card py-2 timeline";
+const TIMELINE =
+  "sticky top-[var(--sticky-chrome-h,0px)] z-(--z-sticky) flex flex-col gap-2 border-b border-border-subtle bg-card py-2 timeline";
 const HEAD = "flex flex-wrap items-center justify-between gap-2 timeline-head";
 const HINT = "m-0 text-xs text-faint timeline-hint";
 const ACTIONS = "flex gap-1 timeline-actions";
@@ -51,9 +52,9 @@ const SPAN_ACTIVE = "outline-2 outline-offset-1 outline-brand timeline-span-acti
 const SPAN_DIMMED = "opacity-[0.22] timeline-span-dimmed";
 const SPAN_MATCH = "shadow-[0_0_0_2px_var(--warning)] timeline-span-match";
 const TTFT = "pointer-events-none absolute top-0 bottom-0 w-px bg-[var(--accent-deep)] timeline-ttft";
-const SELECTION = "pointer-events-none absolute top-0 bottom-0 z-[2] border-x border-brand bg-brand/15 timeline-selection";
+const SELECTION = "pointer-events-none absolute top-0 bottom-0 z-(--z-base) border-x border-brand bg-brand/15 timeline-selection";
 const TOOLTIP =
-  "pointer-events-none absolute z-[5] flex max-w-[22rem] -translate-y-[105%] translate-x-2.5 flex-col gap-0.5 rounded-sm border border-border bg-card px-2 py-1 text-xs whitespace-nowrap text-muted-foreground shadow-md timeline-tooltip";
+  "pointer-events-none absolute z-(--z-dropdown) flex max-w-[22rem] -translate-y-[105%] translate-x-2.5 flex-col gap-0.5 rounded-sm border border-border bg-card px-2 py-1 text-xs whitespace-nowrap text-muted-foreground shadow-md timeline-tooltip";
 const LEGEND = "flex flex-wrap items-center gap-3 text-xs text-faint timeline-legend";
 const LEGEND_ITEM = "inline-flex items-center gap-1 timeline-legend-item";
 const SWATCH = "inline-block h-2 w-3.5 rounded-[2px] timeline-swatch";

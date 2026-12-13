@@ -162,7 +162,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* First in the document on purpose: nine destinations and an account menu
               sit above the content on every page. */}
           <a
-            className="skip-link absolute top-2 left-2 z-[100] rounded-md border border-brand-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-md"
+            className="skip-link absolute top-2 left-2 z-(--z-dropdown) rounded-md border border-brand-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-md"
             href="#main-content"
           >
             {t("nav.skipToContent")}

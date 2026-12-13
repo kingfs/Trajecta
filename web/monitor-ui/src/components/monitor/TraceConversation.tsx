@@ -1428,7 +1428,7 @@ export function TraceConversation({
                 key={`find-${tick.index}`}
                 type="button"
                 className={cn(
-                  "absolute right-0 z-[1] -mt-[3px] size-1.5 cursor-pointer rounded-full border-0 p-0 shadow-[0_0_0_2px_var(--color-card)] transition",
+                  "absolute right-0 z-(--z-base) -mt-[3px] size-1.5 cursor-pointer rounded-full border-0 p-0 shadow-[0_0_0_2px_var(--color-card)] transition",
                   tick.index === activeMatch
                     ? "scale-150 bg-brand conversation-rail-hit-active"
                     : "bg-warning hover:scale-150 hover:bg-brand",

@@ -40,14 +40,11 @@ export function DialogContent({ className, children, showClose = false, closeLab
   const { t } = useI18n();
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay
-        style={{ zIndex: "var(--z-overlay)" }}
-        className="nav-modal-backdrop fixed inset-0 bg-[var(--scrim)] backdrop-blur-sm data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none"
-      />
+      <DialogPrimitive.Overlay className="nav-modal-backdrop z-(--z-overlay) fixed inset-0 bg-[var(--scrim)] backdrop-blur-sm data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none" />
       <DialogPrimitive.Content
-        style={{ zIndex: "var(--z-modal)", width: dialogWidth(size), ...style }}
+        style={{ width: dialogWidth(size), ...style }}
         className={cn(
-          "nav-modal fixed top-1/2 left-1/2 flex max-h-[85vh] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 shadow-[var(--shadow-lg)] outline-none",
+          "nav-modal z-(--z-modal) fixed top-1/2 left-1/2 flex max-h-[85vh] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 shadow-[var(--shadow-lg)] outline-none",
           "data-[state=closed]:animate-trajecta-content-out data-[state=open]:animate-trajecta-content-in motion-reduce:animate-none",
           className,
         )}

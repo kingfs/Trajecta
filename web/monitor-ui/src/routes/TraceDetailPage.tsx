@@ -820,7 +820,7 @@ export function TraceDetailPage() {
             `data-sticky-chrome` row and hands it the offset to pin at.
           */}
           <div
-            className="sticky top-[var(--sticky-offset,0px)] z-[15] -mx-6 border-b border-border-subtle bg-background px-6 pt-1 pb-2 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] trace-tabs [&_[role=tablist]]:mb-0"
+            className="sticky top-[var(--sticky-offset,0px)] z-(--z-sticky) -mx-6 border-b border-border-subtle bg-background px-6 pt-1 pb-2 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] trace-tabs [&_[role=tablist]]:mb-0"
             data-sticky-chrome
           >
             <TabStrip tabs={traceTabs} activeId={tab} onSelect={setTraceTab} label={t("common.pageSections")} />

@@ -65,9 +65,9 @@ type EndpointPair = [protocol: string, url: string];
  * drawer reuses the same chrome.
  */
 const BACKDROP =
-  "nav-modal-backdrop plugin-drawer-backdrop fixed inset-0 z-[200] bg-[color:var(--scrim)] backdrop-blur-[3px] data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none";
+  "nav-modal-backdrop plugin-drawer-backdrop fixed inset-0 z-(--z-overlay) bg-[color:var(--scrim)] backdrop-blur-[3px] data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none";
 const DRAWER =
-  "plugin-drawer fixed inset-y-0 right-0 z-[201] flex h-[100dvh] w-[min(460px,94vw)] flex-col border-l border-border bg-card text-foreground shadow-[var(--shadow-lg)] outline-none data-[state=closed]:animate-trajecta-content-out data-[state=open]:animate-trajecta-content-in motion-reduce:animate-none";
+  "plugin-drawer fixed inset-y-0 right-0 z-(--z-modal) flex h-[100dvh] w-[min(460px,94vw)] flex-col border-l border-border bg-card text-foreground shadow-[var(--shadow-lg)] outline-none data-[state=closed]:animate-trajecta-content-out data-[state=open]:animate-trajecta-content-in motion-reduce:animate-none";
 const HEAD = "plugin-drawer-head flex items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const HEAD_NAME = "plugin-drawer-head-name min-w-0";
 const EYEBROW = "eyebrow m-0 text-label font-semibold tracking-[0.08em] uppercase text-faint";

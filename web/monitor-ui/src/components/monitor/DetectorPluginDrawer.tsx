@@ -54,9 +54,9 @@ const SECRETMASK_ID = "secretmask";
  * the header. The fact rows and the rule rows share the inset surface the
  * console uses for a labelled value on a card.
  */
-const BACKDROP = "nav-modal-backdrop plugin-drawer-backdrop fixed inset-0 z-[200] bg-[var(--scrim)] backdrop-blur-[3px]";
+const BACKDROP = "nav-modal-backdrop plugin-drawer-backdrop fixed inset-0 z-(--z-overlay) bg-[var(--scrim)] backdrop-blur-[3px]";
 const DRAWER =
-  "plugin-drawer fixed inset-y-0 right-0 z-[201] flex w-[min(94vw,28rem)] flex-col border-l border-border bg-card shadow-[var(--shadow-lg)] outline-none";
+  "plugin-drawer fixed inset-y-0 right-0 z-(--z-modal) flex w-[min(94vw,28rem)] flex-col border-l border-border bg-card shadow-[var(--shadow-lg)] outline-none";
 const HEAD = "plugin-drawer-head flex items-start justify-between gap-3 border-b border-border-subtle px-5 py-3.5";
 const HEAD_ACTIONS = "plugin-drawer-head-actions flex flex-none items-center gap-2.5";
 const TITLE = "plugin-drawer-title mt-0.5 flex flex-wrap items-center gap-2 font-sans text-base font-semibold break-words text-foreground";
