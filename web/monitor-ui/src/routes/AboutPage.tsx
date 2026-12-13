@@ -28,7 +28,7 @@ import { SystemFact } from "./system/format";
  */
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const MARK =
-  "about-mark grid size-14 flex-none place-items-center rounded-[18px] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-xl font-semibold tracking-[0.02em] text-primary-foreground";
+  "about-mark grid size-14 flex-none place-items-center rounded-(--radius-xl) bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-xl font-semibold tracking-[0.02em] text-primary-foreground";
 const HEADER_LINK =
   "about-header-link inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-secondary px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:border-border-strong hover:bg-accent hover:text-foreground";
 const LINK =

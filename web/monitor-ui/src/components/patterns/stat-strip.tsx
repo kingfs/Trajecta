@@ -81,7 +81,7 @@ export function Stat({ label, value, detail, tone = "default", title, className,
       <strong
         className={cn(
           "font-sans text-xl leading-[1.15] font-semibold tracking-[-0.02em] break-words tabular-nums",
-          "max-md:text-[1.375rem]",
+          "max-md:text-xl",
           TONE_VALUE[tone],
         )}
       >

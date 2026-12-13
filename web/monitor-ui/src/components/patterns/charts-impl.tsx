@@ -105,12 +105,12 @@ export function MultiLineChart({
           <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
           <XAxis
             dataKey="label"
-            tick={{ fill: "var(--text-tertiary)", fontSize: 11 }}
+            tick={{ fill: "var(--text-tertiary)", fontSize: 12 }}
             tickLine={false}
             axisLine={{ stroke: "var(--border)" }}
           />
           <YAxis
-            tick={{ fill: "var(--text-tertiary)", fontSize: 11 }}
+            tick={{ fill: "var(--text-tertiary)", fontSize: 12 }}
             tickLine={false}
             axisLine={false}
             tickFormatter={yTickFormatter}
@@ -240,7 +240,7 @@ export function UsageDonut({ slices = [], centerValue = "", centerDetail = "", h
           against the hole the ring leaves and the pointer passes through to the
           arcs underneath. */}
       <div className="usage-donut-center pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-[2px]">
-        <strong className="text-[1.35rem] font-semibold text-foreground">{centerValue}</strong>
+        <strong className="text-2xl font-semibold text-foreground">{centerValue}</strong>
         <span className="text-label text-faint">{centerDetail}</span>
       </div>
     </div>
@@ -348,7 +348,7 @@ function ChartTooltip({ active, payload, label, format = formatCount }: ChartToo
       <strong className="text-xs/[inherit] font-semibold text-foreground">{label}</strong>
       {payload.map((item) => (
         <span key={item.dataKey}>
-          <i className="mr-[6px] inline-block size-2 rounded-[2px]" style={{ background: item.color }} />
+          <i className="mr-[6px] inline-block size-2 rounded-(--radius-xs)" style={{ background: item.color }} />
           {item.name}: {format(item.value)}
         </span>
       ))}

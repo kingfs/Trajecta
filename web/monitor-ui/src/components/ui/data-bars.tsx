@@ -115,7 +115,7 @@ export function GroupedBars({ groups, series, max, height = 64, ariaLabel, class
                 />
               ))}
             </div>
-            <span className="truncate text-center text-[10px] text-faint">{group.label}</span>
+            <span className="truncate text-center text-xs text-faint">{group.label}</span>
           </div>
         ))}
       </div>

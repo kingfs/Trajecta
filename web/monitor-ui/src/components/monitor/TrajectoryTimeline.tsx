@@ -41,9 +41,9 @@ const TRACK =
 const LANE = "relative h-[22px] timeline-lane";
 const LANE_TRACK = "absolute inset-0 timeline-lane-track";
 const TURN = "pointer-events-none absolute top-0 bottom-0 w-px bg-border-subtle timeline-turn";
-const SPAN = "pointer-events-auto absolute top-1/2 min-w-0.5 -translate-y-1/2 rounded-[2px] timeline-span";
+const SPAN = "pointer-events-auto absolute top-1/2 min-w-0.5 -translate-y-1/2 rounded-(--radius-xs) timeline-span";
 const SPAN_LANE: Record<TimelineLane, string> = {
-  input: "h-2.5 rounded-[1px] bg-agent-user-solid timeline-span-input",
+  input: "h-2.5 rounded-(--radius-xs) bg-agent-user-solid timeline-span-input",
   model: "h-3.5 bg-agent-assistant-solid timeline-span-model",
   tools: "h-[9px] bg-agent-tool-solid opacity-85 timeline-span-tools",
 };
@@ -57,7 +57,7 @@ const TOOLTIP =
   "pointer-events-none absolute z-(--z-dropdown) flex max-w-[22rem] -translate-y-[105%] translate-x-2.5 flex-col gap-0.5 rounded-sm border border-border bg-card px-2 py-1 text-xs whitespace-nowrap text-muted-foreground shadow-md timeline-tooltip";
 const LEGEND = "flex flex-wrap items-center gap-3 text-xs text-faint timeline-legend";
 const LEGEND_ITEM = "inline-flex items-center gap-1 timeline-legend-item";
-const SWATCH = "inline-block h-2 w-3.5 rounded-[2px] timeline-swatch";
+const SWATCH = "inline-block h-2 w-3.5 rounded-(--radius-xs) timeline-swatch";
 const SWATCH_INPUT = "bg-agent-user-solid timeline-swatch-input";
 const SWATCH_MODEL = "bg-agent-assistant-solid timeline-swatch-model";
 const SWATCH_TOOLS = "bg-agent-tool-solid timeline-swatch-tools";

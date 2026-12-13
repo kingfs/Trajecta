@@ -1776,7 +1776,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "zIndex" web/monitor-ui/src --include=*.tsx | wc -l` ≤ 3 且每处有注释。
     - `task lint:ui-tokens` 绿。
 
-- [ ] [Task 2.23] 任意圆角/字号/控件高度清零
+- [x] [Task 2.23] 任意圆角/字号/控件高度清零
   - **执行模式**：串行
   - **前置依赖**：Task 2.22
   - **目录权限**：允许写入 `web/monitor-ui/src/**`（仅 `rounded-[...]`/`text-[...]`/控件高度类替换）；严格只读 `styles/tokens.css`。

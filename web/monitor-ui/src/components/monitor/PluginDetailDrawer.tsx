@@ -87,12 +87,12 @@ const ENDPOINT_ROW =
 const ENDPOINT_PROTOCOL = "plugin-endpoint-protocol text-label font-semibold tracking-[0.08em] uppercase text-faint whitespace-nowrap";
 const ENDPOINT_URL = "plugin-endpoint-url truncate font-mono text-xs text-muted-foreground";
 const COPY =
-  "plugin-copy inline-flex size-[22px] items-center justify-center rounded-[5px] border-0 bg-transparent text-faint transition-colors hover:bg-card hover:text-brand";
+  "plugin-copy inline-flex size-[22px] items-center justify-center rounded-(--radius-sm) border-0 bg-transparent text-faint transition-colors hover:bg-card hover:text-brand";
 const PLAN_LIST = "plugin-plan-list grid gap-2.5";
 const PLAN_CARD = "plugin-plan-card grid gap-2 rounded-xl border border-border-subtle bg-secondary p-3";
 const PLAN_HEAD = "plugin-plan-head flex flex-wrap items-center gap-2";
 const PLAN_NAME = "text-sm font-semibold text-foreground";
-const KEY_PREFIX = "plugin-key-prefix rounded-[5px] bg-card px-1.5 py-px font-mono text-label text-muted-foreground";
+const KEY_PREFIX = "plugin-key-prefix rounded-(--radius-sm) bg-card px-1.5 py-px font-mono text-label text-muted-foreground";
 const PLAN_DESC = "trace-subline m-0 text-xs leading-relaxed text-muted-foreground";
 
 const PROTOCOL_LABEL_KEYS: Record<string, string> = {

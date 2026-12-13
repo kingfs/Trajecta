@@ -56,7 +56,7 @@ function BrandHeader() {
     <div className="mb-6 flex items-center gap-3">
       <span
         aria-hidden="true"
-        className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-sm font-semibold text-primary-foreground shadow-sm"
+        className="grid size-9 place-items-center rounded-(--radius-md) bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-sm font-semibold text-primary-foreground shadow-sm"
       >
         T
       </span>

@@ -117,7 +117,7 @@ export function PrimaryNav({
       >
         <div className={cn("nav-brand-copy flex min-w-0 items-center gap-2", iconOnly && collapsed && "hidden")}>
           <span
-            className="nav-brand-mark grid size-7 flex-none place-items-center rounded-[9px] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-xs font-semibold tracking-[0.02em] text-primary-foreground shadow-[0_4px_12px_-4px_color-mix(in_srgb,var(--accent-solid)_70%,transparent)]"
+            className="nav-brand-mark grid size-7 flex-none place-items-center rounded-(--radius-md) bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-xs font-semibold tracking-[0.02em] text-primary-foreground shadow-[0_4px_12px_-4px_color-mix(in_srgb,var(--accent-solid)_70%,transparent)]"
             aria-hidden="true"
           >
             T
@@ -166,7 +166,7 @@ export function PrimaryNav({
         <span className={cn("nav-search-label min-w-0 flex-1 truncate", iconOnly && "hidden")}>{t("palette.title")}</span>
         <kbd
           className={cn(
-            "nav-search-kbd inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] border border-border-subtle bg-secondary px-[5px] font-mono text-label leading-none text-faint",
+            "nav-search-kbd inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-(--radius-sm) border border-border-subtle bg-secondary px-[5px] font-mono text-label leading-none text-faint",
             iconOnly && "hidden",
           )}
         >
@@ -225,7 +225,7 @@ export function PrimaryNav({
                     <span
                       className={cn(
                         "nav-item-badge ml-auto min-w-[18px] rounded-pill bg-accent px-[5px] text-center text-label font-semibold leading-4 text-muted-foreground",
-                        iconOnly && "absolute top-0.5 right-0.5 m-0 px-[3px] text-[9px] leading-[13px]",
+                        iconOnly && "absolute top-0.5 right-0.5 m-0 px-[3px] text-xs leading-[13px]",
                       )}
                     >
                       {formatBadgeCount(eventSummary?.unread)}
