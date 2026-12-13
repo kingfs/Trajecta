@@ -17,8 +17,9 @@ import { apiPaths, apiURL, postJSON } from "@/lib/api";
 import { type EventList, type EventSummary, eventListSchema, eventSummarySchema, type SystemEvent } from "@/lib/api/schemas";
 import { isCredentialMaskedEvent, scopedEventActionPath } from "@/lib/credentialMasks";
 import { useI18n } from "@/lib/i18n";
-import { buildTraceLink, formatDateTime, setOrDeleteParam } from "@/lib/monitor";
+import { buildTraceLink, formatDateTime } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
+import { setUrlParam } from "@/lib/url/param";
 import { cn } from "@/lib/utils";
 
 const DEFAULT_EVENT_WINDOW = "all";
@@ -87,7 +88,7 @@ export function EventsPage() {
     // URL because it is a different filter from the default.
     const shouldDelete =
       key === "window" ? value === DEFAULT_EVENT_WINDOW : key === "status" ? value === DEFAULT_EVENT_STATUS : value === "all";
-    setOrDeleteParam(next, key, shouldDelete ? "" : value);
+    setUrlParam(next, key, shouldDelete ? "" : value);
     if (key !== "page") {
       next.delete("page");
     }

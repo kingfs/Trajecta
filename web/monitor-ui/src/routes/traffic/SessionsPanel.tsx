@@ -13,7 +13,9 @@ import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type SessionList as SessionListData, sessionListSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { formatRawNumber, formatTokenCount, normalizeListWindow, setOrDeleteParam, summarizeSessionItems } from "@/lib/monitor";
+import { formatRawNumber, formatTokenCount, normalizeListWindow, summarizeSessionItems } from "@/lib/monitor";
+
+import { setUrlParam } from "@/lib/url/param";
 
 const PAGE_SIZE = 50;
 
@@ -84,9 +86,9 @@ export function SessionsPanel() {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     next.set("page", "1");
-    setOrDeleteParam(next, "q", filters.query);
-    setOrDeleteParam(next, "provider", filters.provider);
-    setOrDeleteParam(next, "model", filters.model);
+    setUrlParam(next, "q", filters.query);
+    setUrlParam(next, "provider", filters.provider);
+    setUrlParam(next, "model", filters.model);
     setSearchParams(next);
   };
   const clearProject = () => {

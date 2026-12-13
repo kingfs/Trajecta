@@ -39,8 +39,8 @@ import {
   formatTokenCount,
   normalizeAnalyticsWindow,
   normalizeUpstreamWindow,
-  setOrDeleteParam,
 } from "@/lib/monitor";
+import { setUrlParam } from "@/lib/url/param";
 import { cn } from "@/lib/utils";
 
 /*
@@ -134,7 +134,7 @@ export function OverviewLegacy() {
 
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setUrlParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
 

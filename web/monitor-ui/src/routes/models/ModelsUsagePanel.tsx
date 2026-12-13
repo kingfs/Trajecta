@@ -11,7 +11,9 @@ import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type ModelList, type ModelListItem, modelListSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { buildModelLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
+import { buildModelLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow } from "@/lib/monitor";
+
+import { setUrlParam } from "@/lib/url/param";
 
 const PAGE_SIZE = 18;
 
@@ -90,7 +92,7 @@ export function ModelsUsagePanel() {
   const applySearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "q", queryDraft);
+    setUrlParam(next, "q", queryDraft);
     next.delete("page");
     setSearchParams(next);
   };

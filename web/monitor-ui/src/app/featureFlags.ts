@@ -15,7 +15,7 @@ export const UI_VARIANT_PARAM = "ui";
 /**
  * Per-route cutover defaults. A page batch flips its entry once its replacement
  * and its e2e assertions are both ready; the legacy page stays reachable with
- * `?ui=legacy` until the release that deletes it.
+ * the legacy query parameter until the release that deletes it.
  */
 export const ROUTE_UI_DEFAULTS = {
   traceDetail: "next",

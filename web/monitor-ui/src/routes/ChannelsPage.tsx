@@ -12,6 +12,8 @@ import { WindowToggle } from "@/components/patterns/window-toggle";
 import { toast } from "@/components/ui/sonner";
 import { ChannelsFilters } from "@/features/channels/ChannelsFilters";
 import { ChannelsTable } from "@/features/channels/ChannelsTable";
+import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow } from "@/lib/monitor";
+import { setUrlParam } from "@/lib/url/param";
 import { PluginDetailDrawer } from "../components/monitor/PluginDetailDrawer";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
@@ -22,7 +24,6 @@ import { useRefresh } from "../hooks/useRefresh";
 import { apiPaths, apiURL, deleteJSON, patchJSON, postJSON } from "../lib/api";
 import { type Channel, type ChannelProxy, channelListSchema, type UsageSummary, type UsageTrend } from "../lib/api/schemas";
 import { useI18n } from "../lib/i18n";
-import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow, setOrDeleteParam } from "../lib/monitor";
 import { useWriteMutation } from "../lib/mutations";
 import { localizedName, planDisplayName, planKeyPlaceholder, pluginDrawerFacts, projectPlan } from "../lib/plugins";
 import { cn } from "../lib/utils";
@@ -387,7 +388,7 @@ export function ProvidersPage() {
 
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setUrlParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
 

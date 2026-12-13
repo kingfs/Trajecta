@@ -1,5 +1,6 @@
 import { Trash2, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
+import { Switch } from "@/components/patterns/switch-control";
 import { Button } from "@/components/ui/button";
 import type { Channel } from "@/lib/api/schemas";
 import { formatDateTime } from "@/lib/format";
@@ -15,10 +16,12 @@ export function ChannelRow({
   channel,
   onProbe,
   onDelete,
+  onToggle,
 }: {
   channel: Channel;
   onProbe?: (channel: Channel) => void;
   onDelete?: (channel: Channel) => void;
+  onToggle?: (channel: Channel, enabled: boolean) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -33,7 +36,12 @@ export function ChannelRow({
       <span className="text-xs tabular-nums text-muted-foreground">
         {channel.enabled_model_count}/{channel.model_count}
       </span>
-      <ChannelStatus channel={channel} />
+      <div className="flex min-w-0 items-center gap-2">
+        <ChannelStatus channel={channel} />
+        {onToggle ? (
+          <Switch checked={channel.enabled} onChange={(enabled) => onToggle(channel, enabled)} label={t("providers.enabled")} />
+        ) : null}
+      </div>
       <span className="hidden truncate text-xs text-muted-foreground md:block">
         {probeAtLabel(channel, (value) => formatDateTime(value), t("providers.notProbed"))}
       </span>

@@ -19,16 +19,10 @@ import { type ModelDetail, type ModelFacts, type ModelListItem, modelDetailSchem
 import { useI18n } from "@/lib/i18n";
 import { buildModelDetectPayload, detectAppliedLabels, interfaceChipsOrUnknown, summarizeDetectResult } from "@/lib/interfaces";
 import { modelCapabilityChips, modelContextWindow, modelDescription, modelMaxOutput, safeExternalURL } from "@/lib/modelFacts";
-import {
-  buildProviderLink,
-  formatCount,
-  formatDateTime,
-  formatRateAvg,
-  formatTokenCount,
-  normalizeAnalyticsWindow,
-  setOrDeleteParam,
-} from "@/lib/monitor";
+import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, formatTokenCount, normalizeAnalyticsWindow } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
+
+import { setUrlParam } from "@/lib/url/param";
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -124,7 +118,7 @@ export function ModelDetailLegacy() {
 
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setUrlParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
   const setTab = (nextTab: string) => {

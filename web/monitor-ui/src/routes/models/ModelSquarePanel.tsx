@@ -22,7 +22,8 @@ import {
   modelMaxOutput,
   safeExternalURL,
 } from "@/lib/modelFacts";
-import { buildModelLink, formatCount, formatTokenCount, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
+import { buildModelLink, formatCount, formatTokenCount, normalizeAnalyticsWindow } from "@/lib/monitor";
+import { setUrlParam } from "@/lib/url/param";
 import { ModelAliasesPanel } from "../RoutingPage";
 
 const PAGE_SIZE = 24;
@@ -137,14 +138,14 @@ export function ModelSquarePanel() {
   const applySearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "square_q", queryDraft);
+    setUrlParam(next, "square_q", queryDraft);
     next.delete("square_page");
     setSearchParams(next);
   };
 
   const selectScope = (nextScope: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "scope", nextScope === "all" ? "all" : "");
+    setUrlParam(next, "scope", nextScope === "all" ? "all" : "");
     next.delete("square_page");
     setSearchParams(next);
   };

@@ -12,11 +12,11 @@ import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type Overview, overviewSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { formatDateTime, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
+import { formatDateTime, normalizeAnalyticsWindow } from "@/lib/monitor";
+import { setUrlParam } from "@/lib/url/param";
 import { BreakdownSection } from "./BreakdownSection";
 import { KpiRow } from "./KpiRow";
 import { OverviewSkeleton } from "./OverviewSkeleton";
-
 /*
  * The overview, rebuilt around four KPIs, two charts and the review queue
  * (Task 3.19). The review queue moved to the right column on desktop and
@@ -38,7 +38,7 @@ export function OverviewPage() {
   // address clean, the same rule every other windowed page follows.
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setUrlParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
 

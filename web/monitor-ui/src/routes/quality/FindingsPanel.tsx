@@ -12,7 +12,9 @@ import { apiPaths, apiURL } from "@/lib/api";
 import { type FindingList, findingListSchema } from "@/lib/api/schemas";
 import { formatEvidenceTarget } from "@/lib/conversation";
 import { useI18n } from "@/lib/i18n";
-import { buildTraceLink, setOrDeleteParam } from "@/lib/monitor";
+import { buildTraceLink } from "@/lib/monitor";
+
+import { setUrlParam } from "@/lib/url/param";
 
 const PAGE_SIZE = 25;
 
@@ -51,7 +53,7 @@ export function FindingsPanel() {
 
   const setFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, key, value);
+    setUrlParam(next, key, value);
     next.delete("page");
     setSearchParams(next);
   };

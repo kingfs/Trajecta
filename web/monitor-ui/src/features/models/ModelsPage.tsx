@@ -7,11 +7,11 @@ import { useJSON } from "@/hooks/useJSON";
 import { apiPaths } from "@/lib/api";
 import { type ModelSquare, modelSquareSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
+import { normalizeAnalyticsWindow } from "@/lib/monitor";
+import { setUrlParam } from "@/lib/url/param";
 import { ModelsUsagePanel } from "@/routes/models/ModelsUsagePanel";
 import { ModelAliasesPanel } from "./ModelAliasesPanel";
 import { ModelInventoryTable } from "./ModelInventoryTable";
-
 /*
  * One Models page, three tabs (Task 3.27): Inventory (the aggregate square read
  * rendered as a table), Usage (the traffic list) and Aliases. The separate live
@@ -47,7 +47,7 @@ function UsageWindowControl() {
   const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setUrlParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     next.delete("page");
     setSearchParams(next);
   };

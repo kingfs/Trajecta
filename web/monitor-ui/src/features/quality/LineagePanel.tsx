@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiPaths, apiURL, requestJSON } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { formatDateTime, setOrDeleteParam } from "@/lib/monitor";
+import { formatDateTime } from "@/lib/monitor";
+
+import { setUrlParam } from "@/lib/url/param";
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -133,8 +135,8 @@ export function LineagePanel() {
   const applyTraceQuery = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "response_id", traceForm.responseID.trim());
-    setOrDeleteParam(next, "request_audit_id", traceForm.requestAuditID.trim());
+    setUrlParam(next, "response_id", traceForm.responseID.trim());
+    setUrlParam(next, "request_audit_id", traceForm.requestAuditID.trim());
     setSearchParams(next);
   };
   const resetTraceQuery = () => {

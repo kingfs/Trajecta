@@ -18,7 +18,9 @@ import { apiPaths, apiURL } from "@/lib/api";
 import { type TraceList, traceListSchema } from "@/lib/api/schemas";
 import { KNOWN_HARNESS_IDS } from "@/lib/harness";
 import { useI18n } from "@/lib/i18n";
-import { formatDuration, formatTokenCount, normalizeListWindow, setOrDeleteParam } from "@/lib/monitor";
+import { formatDuration, formatTokenCount, normalizeListWindow } from "@/lib/monitor";
+
+import { setUrlParam } from "@/lib/url/param";
 
 const PAGE_SIZE = 50;
 
@@ -112,11 +114,11 @@ export function RequestsPanel() {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     next.set("page", "1");
-    setOrDeleteParam(next, "q", filters.query);
-    setOrDeleteParam(next, "provider", filters.provider);
-    setOrDeleteParam(next, "model", filters.model);
-    setOrDeleteParam(next, "harness", filters.harness);
-    setOrDeleteParam(next, "observation", filters.observation);
+    setUrlParam(next, "q", filters.query);
+    setUrlParam(next, "provider", filters.provider);
+    setUrlParam(next, "model", filters.model);
+    setUrlParam(next, "harness", filters.harness);
+    setUrlParam(next, "observation", filters.observation);
     setSearchParams(next);
   };
   const resetFilters = () => {

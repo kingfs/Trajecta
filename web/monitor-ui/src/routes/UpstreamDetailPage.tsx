@@ -31,8 +31,9 @@ import {
   metricThresholdTone,
   normalizeUpstreamWindow,
   resolveThresholdState,
-  setOrDeleteParam,
 } from "@/lib/monitor";
+
+import { setUrlParam } from "@/lib/url/param";
 
 type UpstreamTarget = {
   id?: string;
@@ -130,13 +131,13 @@ export function UpstreamDetailPage() {
 
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setUrlParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
   const applyModel = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "model", modelDraft);
+    setUrlParam(next, "model", modelDraft);
     setSearchParams(next);
   };
 

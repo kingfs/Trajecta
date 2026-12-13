@@ -12,6 +12,7 @@ import { ProtocolTree } from "@/features/traces/ProtocolTree";
 import { ToolSchemaForm } from "@/features/traces/ToolSchemaForm";
 import { TraceConversation } from "@/features/traces/TraceConversation";
 import { TraceResources } from "@/features/traces/TraceResources";
+import { setUrlParam } from "@/lib/url/param";
 import type { CredentialMaskItem } from "../../components/monitor/CredentialMasks";
 import { CredentialMaskSection } from "../../components/monitor/CredentialMasks";
 import { SessionStepsPanel } from "../../components/monitor/SessionStepsPanel";
@@ -65,7 +66,6 @@ import {
   normalizeTraceTab,
   projectName,
   resolveThresholdState,
-  setOrDeleteParam,
   summarizeTraceFailure,
 } from "../../lib/monitor";
 import { useWriteMutation } from "../../lib/mutations";
@@ -453,10 +453,10 @@ export function LegacyTraceDetail() {
 
   const applyTraceFocus = (nextTab: string, nextFocus = "", nextAnchor: string = anchor, nextHighlight = "") => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "tab", nextTab === "conversation" ? "" : nextTab);
-    setOrDeleteParam(next, "focus", nextFocus);
-    setOrDeleteParam(next, "node", nextAnchor);
-    setOrDeleteParam(next, "hl", nextHighlight);
+    setUrlParam(next, "tab", nextTab === "conversation" ? "" : nextTab);
+    setUrlParam(next, "focus", nextFocus);
+    setUrlParam(next, "node", nextAnchor);
+    setUrlParam(next, "hl", nextHighlight);
     setSearchParams(next, { replace: true });
   };
 
@@ -482,7 +482,7 @@ export function LegacyTraceDetail() {
   // so the sentence a finding was about can be shared.
   const setTraceAnchor = (value: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "node", value);
+    setUrlParam(next, "node", value);
     // A finding link names its own location; a resource highlight left over
     // from an earlier locate must not mark an unrelated sentence.
     next.delete("hl");

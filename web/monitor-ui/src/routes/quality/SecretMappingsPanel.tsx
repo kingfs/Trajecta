@@ -14,8 +14,9 @@ import { apiPaths, apiURL, deleteJSON, postJSON } from "@/lib/api";
 import { secretSuppressionInputSchema } from "@/lib/api/writeSchemas";
 import { z } from "@/lib/api/zod";
 import { useI18n } from "@/lib/i18n";
-import { setOrDeleteParam } from "@/lib/monitor";
+
 import { useWriteMutation } from "@/lib/mutations";
+import { setUrlParam } from "@/lib/url/param";
 import { formatBytes, formatCount } from "../system/format";
 
 const PAGE_SIZE = 25;
@@ -134,7 +135,7 @@ export function SecretMappingsPanel() {
   const applySearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "q", query.trim());
+    setUrlParam(next, "q", query.trim());
     next.delete("page");
     setSearchParams(next);
   };

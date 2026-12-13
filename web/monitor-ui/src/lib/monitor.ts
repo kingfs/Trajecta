@@ -318,13 +318,6 @@ export function normalizeTraceTab(value = "") {
  * keeps working for the pages that have not migrated; new call sites are
  * rejected by `scripts/check-url-state.sh`.
  */
-export function setOrDeleteParam(params: JSONPayload, key: JSONPayload, value: JSONPayload) {
-  if (value && String(value).trim()) {
-    params.set(key, String(value).trim());
-    return;
-  }
-  params.delete(key);
-}
 
 export function normalizeUpstreamWindow(value = "") {
   switch (value) {

@@ -45,16 +45,9 @@ import {
   summarizeModelTest,
   testLatencyText,
 } from "@/lib/modelTest";
-import {
-  buildTraceLink,
-  formatCount,
-  formatDateTime,
-  formatDuration,
-  formatRateAvg,
-  normalizeAnalyticsWindow,
-  setOrDeleteParam,
-} from "@/lib/monitor";
+import { buildTraceLink, formatCount, formatDateTime, formatDuration, formatRateAvg, normalizeAnalyticsWindow } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
+import { setUrlParam } from "@/lib/url/param";
 import { cn } from "@/lib/utils";
 import {
   buildPresetState,
@@ -431,7 +424,7 @@ export function ProviderDetailPage() {
 
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setUrlParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
   const reload = () => refresh();
