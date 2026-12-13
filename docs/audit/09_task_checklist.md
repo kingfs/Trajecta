@@ -2024,7 +2024,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿；手工制造 500 → 页面显示重试且点击后恢复（PR 附）。
     - `grep -rn "EmptyState("没有找到请求")" features/traffic | wc -l` = 0（必须带 action）。
 
-- [ ] [Task 3.16] 列表预览走 `trace_preview`（未命中才回退）
+- [x] [Task 3.16] 列表预览走 `trace_preview`（未命中才回退）
   - **执行模式**：并行 Batch C
   - **前置依赖**：Task 0.52（若条件项 SKIP，则依赖 `0.47` 的 numbers 路径）
   - **目录权限**：允许写入 `features/traffic/RequestsTable.tsx`（预览列）、`features/traffic/preview.ts`（新增）；严格只读：Batch C 只读边界 + `internal/**`。

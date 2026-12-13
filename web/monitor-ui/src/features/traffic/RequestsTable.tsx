@@ -4,6 +4,7 @@ import { TraceRow } from "@/entities/trace/TraceRow";
 import { TRACE_COLUMNS, type TraceRowItem } from "@/entities/trace/traceRowModel";
 import type { TraceListItem } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
+import { previewText } from "./preview";
 
 /*
  * Requests as a table (Task 3.13): the seven columns are the shared
@@ -50,21 +51,27 @@ export function RequestsTable({
       </div>
       <div className="[&>[data-slot=trace-row]]:min-h-12">
         {items.map((item) => (
-          <TraceRow
-            key={item.id}
-            item={{
-              trace_id: item.id,
-              recorded_at: item.recorded_at,
-              model: item.model,
-              status_code: item.status_code,
-              session_id: item.session_id,
-              duration_ms: item.duration_ms,
-              ttft_ms: item.ttft_ms,
-              total_tokens: item.total_tokens,
-              selected_upstream_id: item.selected_upstream_id,
-            }}
-            onOpen={open}
-          />
+          <div key={item.id} className="border-b border-border-subtle last:border-b-0">
+            <TraceRow
+              item={{
+                trace_id: item.id,
+                recorded_at: item.recorded_at,
+                model: item.model,
+                status_code: item.status_code,
+                session_id: item.session_id,
+                duration_ms: item.duration_ms,
+                ttft_ms: item.ttft_ms,
+                total_tokens: item.total_tokens,
+                selected_upstream_id: item.selected_upstream_id,
+              }}
+              onOpen={open}
+            />
+            {previewText(item) ? (
+              <p className="m-0 line-clamp-1 px-4 pb-2 text-xs text-faint" title={previewText(item, 400)}>
+                {previewText(item)}
+              </p>
+            ) : null}
+          </div>
         ))}
       </div>
       {!loading && items.length === 0 ? (
