@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：109 / 183 已决（106 执行 + 3 跳过）；P2-C 7 项。剩余 74。
+**累计**：110 / 183 已决（107 执行 + 3 跳过）；Phase 3 首项完成（3.58）。剩余 73。
 
 
 ## 剩余 156 个任务的执行计划
@@ -280,6 +280,13 @@
 | 2.18 | ✅ | `2571c7f0` | 4 协议 golden + 8 例 Timeline 测试；`grep ParsedData`=0；go build/test/vet 绿 | D31：Gemini tool 轮更丰富；server.go 调用点 2 行越界已接受 |
 | 2.19 | ✅ | `5249dca0` | parser.go 删除；`grep ParseLogFile\|ParsedData`(非测试)=0；monitor/app-query/unittest/transport 绿；build/vet 绿 | D32：legacy detail 与 timeline 短暂并存 |
 | 2.20 | ✅ | `6853fc15` | 第二次 steps 解析增量=0；四包绿；ATIF golden 绿；bench steps p95=1.43ms | 偏差 D33：trajectory/sessionanalysis 未共享 DTO |
+
+## Phase 3 并行批次（`3.1`–`3.66`）🚧
+
+| Task | 状态 | 提交 | 验收证据 | 备注 |
+|---|---|---|---|---|
+| 3.58 | ✅ | `3c750fd4` | 新增 20 例（url 10/table 5/async 5）；test:unit 绿；typecheck/lint 绿 | 顺带修正 2.22 后 dialog 测试断言 |
+| 3.1–3.57、3.59–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
 
 ## 偏差登记
 
