@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
 import type { ModelSquareItem } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
 import { formatTokenCount } from "@/lib/monitor";
@@ -12,7 +13,17 @@ import { formatTokenCount } from "@/lib/monitor";
 export function ModelInventoryTable({ items }: { items: readonly ModelSquareItem[] }) {
   const { t } = useI18n();
   if (items.length === 0) {
-    return <EmptyState title={t("models.none")} />;
+    return (
+      <EmptyState
+        title={t("models.none")}
+        detail={t("models.noneDetail")}
+        action={
+          <Button asChild variant="primary" className="min-h-11">
+            <Link to="/channels">{t("models.goToChannels")}</Link>
+          </Button>
+        }
+      />
+    );
   }
   return (
     <div data-slot="model-inventory" className="grid overflow-hidden rounded-lg border border-border-subtle bg-card">

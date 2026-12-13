@@ -153,4 +153,6 @@ export default {
   "models.unavailable": "Unavailable",
   "models.facts": "Facts and description",
   "models.channelsCount": "{count} channels",
+  "models.noneDetail": "Enable models on a channel first; inventory updates automatically.",
+  "models.goToChannels": "Go to channels",
 };

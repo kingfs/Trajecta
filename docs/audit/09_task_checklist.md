@@ -2199,7 +2199,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿。
     - 同一事实不重复：`grep -c "supplier" features/models/ModelFacts.tsx` ≤1。
 
-- [ ] [Task 3.29] 别名 tab + 空态下一步 + 分页
+- [x] [Task 3.29] 别名 tab + 空态下一步 + 分页
   - **执行模式**：并行 Batch F
   - **前置依赖**：Task 3.27、Task 0.39
   - **目录权限**：允许写入 `features/models/ModelAliasesPanel.tsx`（新增）、`features/models/ModelsPage.tsx`；严格只读：Batch F 只读边界 + `internal/store/**`（别名 API 不变）。

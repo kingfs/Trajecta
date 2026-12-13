@@ -9,7 +9,7 @@ import { type ModelSquare, modelSquareSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
 import { normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
 import { ModelsUsagePanel } from "@/routes/models/ModelsUsagePanel";
-import { ModelAliasesPanel } from "@/routes/RoutingPage";
+import { ModelAliasesPanel } from "./ModelAliasesPanel";
 import { ModelInventoryTable } from "./ModelInventoryTable";
 
 /*

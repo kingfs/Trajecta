@@ -152,4 +152,6 @@ export default {
   "models.unavailable": "不可用",
   "models.facts": "事实与描述",
   "models.channelsCount": "{count} 个渠道",
+  "models.noneDetail": "先在渠道页启用模型，清单会自动出现。",
+  "models.goToChannels": "去渠道页",
 };
