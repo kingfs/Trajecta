@@ -1905,7 +1905,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "/xir" web/monitor-ui/src/features/traces | wc -l` = 0。
     - 1,000 节点资源树滚动不卡（`task ui:measure` 记录）。
 
-- [ ] [Task 3.7] 移动端 4 tab 全可见 + 触控 + 三态
+- [x] [Task 3.7] 移动端 4 tab 全可见 + 触控 + 三态
   - **执行模式**：并行 Batch A
   - **前置依赖**：Task 3.1 ~ Task 3.6
   - **目录权限**：允许写入 `features/traces/**`（响应式与状态）；严格只读：Batch A 只读边界。

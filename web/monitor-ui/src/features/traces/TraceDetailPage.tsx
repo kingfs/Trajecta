@@ -1,7 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentType, type LazyExoticComponent, lazy, Suspense } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useUiVariant } from "@/app/featureFlags";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { ErrorState } from "@/components/patterns/error-state";
 import { PageHeader } from "@/components/patterns/page-header";
 import { SkeletonText } from "@/components/patterns/skeleton";
 import { TabStrip, Tabs, TabsContent } from "@/components/patterns/tabbed-page";
@@ -44,6 +46,8 @@ const LegacyTraceDetail = lazy(() => import("../legacy/TraceDetailLegacy").then(
 export type TraceTabProps = {
   traceID: string;
   detail: TraceDetail | null;
+  /** Shown as the empty-state recovery when a tab has no parse yet. */
+  onReanalyze?: () => void;
 };
 
 type TraceTabValue = "conversation" | "timeline" | "usage" | "raw";
@@ -135,6 +139,7 @@ function TraceDetailNext() {
   // of the key and is not read by any tab, so switching panels leaves this
   // response and its header on screen.
   const detail = useJSON<TraceDetail>(apiPaths.trace(traceID), [traceID], { schema: traceDetailSchema });
+  const queryClient = useQueryClient();
 
   const activeTab = normalizeTab(searchParams.get("tab"));
   const activeDefinition = traceTabs.find((tab) => tab.value === activeTab) ?? conversationTab;
@@ -206,7 +211,15 @@ function TraceDetailNext() {
     <div className="shell shell-detail flex w-full flex-col gap-4 px-6 pt-2 pb-12">
       <PageHeader title={header?.model || t("traceDetail.traceFallback")} actions={actions} />
 
-      {detail.error ? <EmptyState title={t("traceDetail.loadError")} detail={detail.error} tone="danger" /> : null}
+      {detail.error ? (
+        <ErrorState
+          title={t("traceDetail.loadError")}
+          message={detail.error}
+          onRetry={() => {
+            void queryClient.invalidateQueries({ queryKey: ["GET", apiPaths.trace(traceID)] });
+          }}
+        />
+      ) : null}
       {detail.loading && !detail.data ? (
         <div className="rounded-lg border border-border-subtle bg-card p-4">
           <SkeletonText lines={6} />
@@ -219,7 +232,7 @@ function TraceDetailNext() {
 
           <Tabs value={activeTab} onValueChange={selectTab}>
             <div
-              className="sticky top-[var(--sticky-offset,0px)] z-(--z-sticky) -mx-6 border-b border-border-subtle bg-background px-6 pt-1 pb-2 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] trace-tabs [&_[role=tablist]]:mb-0"
+              className="sticky top-[var(--sticky-offset,0px)] z-(--z-sticky) -mx-6 border-b border-border-subtle bg-background px-6 pt-1 pb-2 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] trace-tabs [&_[role=tablist]]:mb-0 max-md:[&_[role=tablist]]:grid max-md:[&_[role=tablist]]:grid-cols-4 max-md:[&_[role=tablist]]:overflow-visible max-md:[&_[role=tab]]:min-w-0 max-md:[&_[role=tab]]:justify-center max-md:[&_[role=tab]]:px-1 [&_[role=tab]]:min-h-11"
               data-sticky-chrome
             >
               <TabStrip
@@ -233,11 +246,11 @@ function TraceDetailNext() {
               <Suspense
                 fallback={
                   <div className="rounded-lg border border-border-subtle bg-card p-4">
-                    <SkeletonText lines={4} />
+                    <SkeletonText lines={3} />
                   </div>
                 }
               >
-                <ActiveTab traceID={traceID} detail={detail.data} />
+                <ActiveTab traceID={traceID} detail={detail.data} onReanalyze={() => reanalyze.mutate()} />
               </Suspense>
             </TabsContent>
           </Tabs>

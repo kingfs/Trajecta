@@ -25,13 +25,13 @@ export function TraceActions({
   const { t } = useI18n();
   return (
     <div className="flex items-center gap-2">
-      <Button variant="primary" onClick={onReanalyze} disabled={disabled || pending}>
+      <Button variant="primary" onClick={onReanalyze} disabled={disabled || pending} className="min-h-11">
         <RefreshCw size={15} aria-hidden="true" className={pending ? "animate-spin" : undefined} />
         {pending ? t("traceDetail.reanalyzing") : t("traceDetail.reanalyze")}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="default" size="icon" aria-label={t("common.actions")} title={t("common.actions")}>
+          <Button variant="default" size="icon" className="min-h-11 min-w-11" aria-label={t("common.actions")} title={t("common.actions")}>
             <MoreHorizontal size={16} aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>

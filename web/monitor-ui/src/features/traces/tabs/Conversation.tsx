@@ -5,6 +5,7 @@ import { CollapsibleCard, MessageContent } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Panel } from "@/components/patterns/panel";
 import { SkeletonText } from "@/components/patterns/skeleton";
+import { Button } from "@/components/ui/button";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths } from "@/lib/api";
 import type { TraceDetail } from "@/lib/api/schemas";
@@ -47,7 +48,7 @@ type TraceAudit = NonNullable<TraceDetail["audit"]>;
 type TraceResourcePayload = { items: Array<{ kind: string; value: string; count: number }> };
 type RequestTool = NonNullable<TraceDetail["tools"]>[number];
 
-export default function ConversationTab({ traceID, detail }: TraceTabProps) {
+export default function ConversationTab({ traceID, detail, onReanalyze }: TraceTabProps) {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const [renderMarkdown, setRenderMarkdown] = useState(true);
@@ -91,6 +92,13 @@ export default function ConversationTab({ traceID, detail }: TraceTabProps) {
             <EmptyState
               title={observation.loading ? t("traceDetail.loading") : t("traceDetail.noProtocolObservation")}
               detail={observation.loading ? t("conversation.loadingObservation") : t("traceDetail.noProtocolObservationDetail")}
+              action={
+                observation.loading || !onReanalyze ? undefined : (
+                  <Button variant="primary" className="min-h-11" onClick={onReanalyze}>
+                    {t("traceDetail.reanalyze")}
+                  </Button>
+                )
+              }
             />
           )
         }
