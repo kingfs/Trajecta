@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：114 / 183 已决（111 执行 + 3 跳过）；Phase 3 5 项完成（3.54/3.55/3.56/3.58/3.59）。剩余 69。
+**累计**：116 / 183 已决（113 执行 + 3 跳过）；Phase 3 7 项完成（3.43/3.53/3.54/3.55/3.56/3.58/3.59）。剩余 67。
 
 
 ## 剩余 156 个任务的执行计划
@@ -290,6 +290,8 @@
 | 3.55 | ✅ | `868b097f` | 老 bundle（allow_unknown_models + semantic_nodes）导入成功且跳过可见；二次导入 0 写入；transfer 整包绿 | 生产改动：容忍 semantic_nodes、报表补行 |
 | 3.54 | ✅ | `37e3900f` | finish-reason 映射、AST 状态字面量词表、事件状态一致；runtime -race 绿 | 只扫 Response 形状字面量（tool audit 的 rejected 不混入） |
 | 3.56 | ✅ | `ea39fcaf` | channel 成功/失败回归；infra/probe 四协议 + 5 类失败 + 超时；channel 整包绿 | 健康惩罚在 router 内存，不在 channel 断言范围 |
+| 3.43 | ✅ | `655f87b8` | Target.mu→RWMutex；expectedCost 单次 RLock 快照；-race 绿；BenchmarkSelect 123.8ns/op | 源码约束测试 + 并发读写测试 |
+| 3.53 | ✅ | `111c943e` | 1,000 组随机候选属性测试；退化空池不 panic；-race 绿 | 依赖 3.43 已满足 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
 
 ## 偏差登记
