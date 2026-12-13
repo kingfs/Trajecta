@@ -1829,7 +1829,7 @@ Task 0.1→0.5（安全网）
 **允许写入**：`web/monitor-ui/src/features/traces/**`（新增）、`web/monitor-ui/src/routes/TraceDetailPage.tsx`、`components/monitor/{TraceConversation,ProtocolTree,ToolSchemaForm,TraceResources,ResourceTree,StepsStatsTable,RoutingFailureTimeline,TrajectoryTimeline,TrajectoryLedger}.tsx`。
 **严格只读边界**：§6.0 全局冻结清单 + `src/features/{sessions,traffic,overview,channels,models,routing,quality,system}/**` + 其余全部 `src/routes/**` + `components/monitor/{SessionTrajectory,ChannelRoutingPanels,PluginDetailDrawer,DetectorPluginDrawer,DetectorPluginSwitch,DetectorSandboxDialog,DetectorStatsSection,DetectorPluginConflictDialog,BreakdownList,RequestList,SessionList,SessionStepsPanel,CredentialMasks}.tsx`。
 
-- [ ] [Task 3.1] Trace 详情页壳 + 4 主 tab 骨架
+- [x] [Task 3.1] Trace 详情页壳 + 4 主 tab 骨架
   - **执行模式**：并行 Batch A
   - **前置依赖**：Task 2.17、Task 1.15
   - **目录权限**：允许写入 `web/monitor-ui/src/features/traces/TraceDetailPage.tsx`（新增）、`features/traces/tabs/{Conversation,Timeline,Usage,Raw}.tsx`（新增）、`routes/TraceDetailPage.tsx`（改为 re-export 壳）；严格只读：Batch A 只读边界 + 本批其他任务目录。
