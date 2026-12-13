@@ -285,4 +285,10 @@ export default {
   "system.queueFailedDetail": "失败 {count}",
   "system.toolsExecutors": "执行器",
   "system.toolsAvailable": "可用执行器",
+  "system.tabRuntime": "运行时",
+  "system.statusProcess": "进程",
+  "system.statusDatabase": "数据库",
+  "system.statusQueue": "队列",
+  "system.statusTLS": "TLS",
+  "system.statusSummary": "状态摘要",
 };

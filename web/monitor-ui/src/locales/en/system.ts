@@ -295,4 +295,10 @@ export default {
   "system.queueFailedDetail": "Failed {count}",
   "system.toolsExecutors": "Executors",
   "system.toolsAvailable": "Available executors",
+  "system.tabRuntime": "Runtime",
+  "system.statusProcess": "Process",
+  "system.statusDatabase": "Database",
+  "system.statusQueue": "Queue",
+  "system.statusTLS": "TLS",
+  "system.statusSummary": "Status summary",
 };

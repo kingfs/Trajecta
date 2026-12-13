@@ -2298,7 +2298,7 @@ Task 0.1→0.5（安全网）
 **允许写入**：`web/monitor-ui/src/features/system/**`（新增）、`web/monitor-ui/src/routes/SystemPage.tsx`、`web/monitor-ui/src/routes/AboutPage.tsx`、`web/monitor-ui/src/routes/system/**`、`web/monitor-ui/src/routes/about/**`。
 **严格只读边界**：§6.0 全局冻结清单 + 其余 `src/features/**` + 其余 `src/routes/**` + `internal/monitor/server_about.go`。
 
-- [ ] [Task 3.36] System 6 tab + 状态摘要
+- [x] [Task 3.36] System 6 tab + 状态摘要
   - **执行模式**：并行 Batch I
   - **前置依赖**：Task 2.16
   - **目录权限**：允许写入 `features/system/SystemPage.tsx`（新增）、`features/system/StatusSummary.tsx`（新增）、`routes/SystemPage.tsx`（壳）；严格只读：Batch I 只读边界。
