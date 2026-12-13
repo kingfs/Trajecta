@@ -935,8 +935,8 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	mux.HandleFunc("/api/provider-model-detect", monitorAdminRequired(providerModelDetectAPIHandler(st, opt.ChannelService, opt.Router), monitorVerifier))
 	mux.HandleFunc("/api/channels", monitorAdminRequired(channelListCreateAPIHandler(st, opt.Router, opt.ChannelService), monitorVerifier))
 	mux.HandleFunc("/api/channels/", monitorAdminRequired(channelDetailAPIHandler(st, opt.Router, opt.ChannelService), monitorVerifier))
-	mux.HandleFunc("/api/provider-presets", monitorAuthRequired(providerPresetAPIHandler(), monitorVerifier))
-	mux.HandleFunc("/api/catalog/providers", monitorAuthRequired(providerCatalogAPIHandler(st), monitorVerifier))
+	mux.HandleFunc("/api/provider-presets", monitorAuthRequired(usagecounter.Wrap("api.provider_presets", providerPresetAPIHandler()), monitorVerifier))
+	mux.HandleFunc("/api/catalog/providers", monitorAuthRequired(usagecounter.Wrap("api.catalog.providers", providerCatalogAPIHandler(st)), monitorVerifier))
 	// Channel plugins gate the official catalog only; routing never depends on
 	// them. The management surface is admin-only like the other settings.
 	mux.HandleFunc("/api/plugins", monitorAdminRequired(pluginsAPIHandler(st), monitorVerifier))
@@ -951,8 +951,8 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	// and no store reads, so any signed-in role can render it. The plugin
 	// overlay comes from the admin-only detector-plugins catalog above.
 	mux.HandleFunc("/api/xir/structure", monitorAuthRequired(usagecounter.Wrap("api.xir.structure", xirStructureAPIHandler()), monitorVerifier))
-	mux.HandleFunc("/api/upstreams", monitorAuthRequired(upstreamListAPIHandler(st, opt.Router), monitorVerifier))
-	mux.HandleFunc("/api/upstreams/", monitorAuthRequired(upstreamDetailAPIHandler(st, opt.Router), monitorVerifier))
+	mux.HandleFunc("/api/upstreams", monitorAuthRequired(usagecounter.Wrap("api.upstreams", upstreamListAPIHandler(st, opt.Router)), monitorVerifier))
+	mux.HandleFunc("/api/upstreams/", monitorAuthRequired(usagecounter.Wrap("api.upstreams.detail", upstreamDetailAPIHandler(st, opt.Router)), monitorVerifier))
 	// The system page is admin-only: it exposes process internals, the database
 	// statistics and (when armed) statement text.
 	mux.HandleFunc("/api/system/runtime", monitorAdminRequired(systemRuntimeAPIHandler(st), monitorVerifier))
@@ -1797,6 +1797,7 @@ func sessionDetailAPIHandler(st *store.Store) http.HandlerFunc {
 				return
 			}
 			if parts[1] == "reanalyze" && r.Method == http.MethodPost {
+				usagecounter.Observe("api.session.reanalyze")
 				handleSessionReanalyze(w, r, st, sessionID)
 				return
 			}
@@ -2013,12 +2014,15 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 		case len(parts) == 2 && parts[1] == "download" && r.Method == http.MethodGet:
 			serveTraceDownload(w, r, absPath)
 		case len(parts) == 2 && parts[1] == "reparse" && r.Method == http.MethodPost:
+			usagecounter.Observe("api.trace.reparse")
 			handleTraceReparse(w, r, st, entry)
 		// The "scan" action was retired (P3): CLI `analyze scan` and the MCP
 		// reanalyze tool call the reanalysis service directly.
 		case len(parts) == 2 && parts[1] == "repair-usage" && r.Method == http.MethodPost:
+			usagecounter.Observe("api.trace.repair_usage")
 			handleTraceRepairUsage(w, r, st, entry)
 		case len(parts) == 2 && parts[1] == "reanalyze" && r.Method == http.MethodPost:
+			usagecounter.Observe("api.trace.reanalyze")
 			handleTraceReanalyze(w, r, st, entry)
 		default:
 			http.NotFound(w, r)
