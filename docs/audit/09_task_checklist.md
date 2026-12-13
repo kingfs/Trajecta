@@ -2626,7 +2626,7 @@ Task 0.1→0.5（安全网）
     - `go test -race ./internal/infra/cassette -count=1` 绿。
     - 进程 RSS 在 20 并发 + 后台解析下 <512MB（`task bench:monitor` 记录）。
 
-- [ ] [Task 3.62] a11y：键盘/焦点/对比度/aria
+- [x] [Task 3.62] a11y：键盘/焦点/对比度/aria
   - **执行模式**：并行 Batch M
   - **前置依赖**：Task 3.1 ~ Task 3.38（全部页面）
   - **目录权限**：允许写入 `web/monitor-ui/src/**`（仅 a11y 属性与焦点样式）；严格只读：`styles/tokens.css` 现有值（新增只允许 `--focus-ring` 使用）。

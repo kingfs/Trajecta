@@ -732,7 +732,7 @@ export function ProviderDetailPage() {
                 onClick={() => detectAll.mutate()}
                 disabled={detectAll.isPending || !provider.enabled_model_count}
                 title={detectAll.isPending ? t("channels.detectingAll") : t("channels.detectAll")}
-                aria-label={t("channels.detectAll")}
+                aria-label={detectAll.isPending ? t("channels.detectingAll") : t("channels.detectAll")}
               >
                 {detectAll.isPending ? (
                   <span

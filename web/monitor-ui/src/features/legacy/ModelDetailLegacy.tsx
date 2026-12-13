@@ -588,7 +588,7 @@ function ModelConfigCard({
             onClick={() => detect.mutate()}
             disabled={detect.isPending}
             title={detect.isPending ? t("channels.autoDetecting") : t("channels.detectReDetect")}
-            aria-label={`${t("channels.detectReDetect")} ${item.channel_id}`}
+            aria-label={`${detect.isPending ? t("channels.autoDetecting") : t("channels.detectReDetect")} ${item.channel_id}`}
           >
             {detect.isPending ? <span className={SPINNER} aria-hidden="true" /> : <ScanSearch size={16} aria-hidden="true" />}
           </Button>
