@@ -440,4 +440,5 @@ export default {
   "providers.status": "Status",
   "providers.lastProbe": "Last probe",
   "providers.notProbed": "Not probed",
+  "providers.allStatuses": "All statuses",
 };

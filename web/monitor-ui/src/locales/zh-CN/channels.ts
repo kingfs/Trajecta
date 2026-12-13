@@ -433,4 +433,5 @@ export default {
   "providers.status": "状态",
   "providers.lastProbe": "最近探测",
   "providers.notProbed": "未探测",
+  "providers.allStatuses": "全部状态",
 };

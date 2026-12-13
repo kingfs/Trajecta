@@ -2133,7 +2133,7 @@ Task 0.1→0.5（安全网）
     - 未探测渠道显示"未探测"（截图 + 断言）。
     - `bunx playwright test tests/channels-auto.spec.js` 绿。
 
-- [ ] [Task 3.24] 搜索/筛选 + 空态"新增渠道"
+- [x] [Task 3.24] 搜索/筛选 + 空态"新增渠道"
   - **执行模式**：并行 Batch E
   - **前置依赖**：Task 3.23、Task 2.4
   - **目录权限**：允许写入 `features/channels/ChannelsFilters.tsx`（新增）、`features/channels/ChannelsTable.tsx`；严格只读：Batch E 只读边界 + `lib/url/useUrlFilters`。

@@ -72,6 +72,7 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
+      // 2517: 3.24 added providers.allStatuses;
       // 2516: 3.23 added common.delete;
       // 2515: 3.22 added providers.status/lastProbe/notProbed and common.open;
       // 2511: 3.21 added overview.liveMode;
@@ -86,7 +87,7 @@ describe("locale namespaces", () => {
       // 2485: 3.2 added the truncated-cassette hint;
       // 2484: 2.16 added the five group labels and three destination labels
       // (2478 after 2.11's ErrorBoundary strings).
-      assert.equal(seen.size, 2516, `${language} flattened key count changed`);
+      assert.equal(seen.size, 2517, `${language} flattened key count changed`);
     }
   });
 });

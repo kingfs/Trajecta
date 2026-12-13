@@ -10,6 +10,7 @@ import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Switch } from "@/components/patterns/switch-control";
 import { WindowToggle } from "@/components/patterns/window-toggle";
+import { ChannelsFilters } from "@/features/channels/ChannelsFilters";
 import { ChannelsTable } from "@/features/channels/ChannelsTable";
 import { ChannelRoutingPanels } from "../components/monitor/ChannelRoutingPanels";
 import { PluginDetailDrawer } from "../components/monitor/PluginDetailDrawer";
@@ -369,6 +370,20 @@ export function ProvidersPage() {
   const presets = useJSON<ProviderPresetPayload>(apiPaths.providerPresets, []);
   const catalog = useJSON<ProviderCatalogPayload>(apiPaths.providerCatalog, []);
   const items = providers.data?.items || [];
+  const query = (searchParams.get("q") || "").trim().toLowerCase();
+  const statusFilter = searchParams.get("status") || "";
+  const filteredItems = items.filter((item) => {
+    if (statusFilter === "enabled" && !item.enabled) return false;
+    if (statusFilter === "disabled" && item.enabled) return false;
+    if (!query) return true;
+    return [item.name, item.base_url, item.provider_preset].filter(Boolean).join(" ").toLowerCase().includes(query);
+  });
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setSearchParams(next, { replace: true });
+  };
   const totals = useMemo(() => summarizeProviders(items), [items]);
 
   const setWindow = (nextWindow: string) => {
@@ -394,6 +409,14 @@ export function ProvidersPage() {
       {providers.error ? <EmptyState title={t("providers.loadError")} detail={providers.error} tone="danger" /> : null}
       {providers.loading && !providers.data ? <EmptyState title={t("providers.loading")} detail={t("providers.loadingDetail")} /> : null}
       {providers.data ? (
+        <ChannelsFilters
+          query={searchParams.get("q") || ""}
+          status={statusFilter}
+          onQuery={(value) => setParam("q", value)}
+          onStatus={(value) => setParam("status", value)}
+        />
+      ) : null}
+      {providers.data ? (
         <Panel
           className="overflow-hidden"
           title={<h2 className="m-0 text-base font-semibold text-foreground">{t("providers.cards")}</h2>}
@@ -407,7 +430,15 @@ export function ProvidersPage() {
           }
           bodyClassName="gap-0 p-0"
         >
-          <ChannelsTable items={items} />
+          <ChannelsTable
+            items={filteredItems}
+            emptyAction={
+              <Button variant="primary" className="min-h-11" type="button" onClick={() => setFormOpen(true)}>
+                <Plus size={16} aria-hidden="true" />
+                {t("providers.new")}
+              </Button>
+            }
+          />
         </Panel>
       ) : null}
       {formOpen ? (

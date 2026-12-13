@@ -8,10 +8,10 @@ import { ChannelRow } from "./ChannelRow";
  * / actions. The two trend charts moved off the list page; the first row is the
  * first channel now, not a 535x327 chart.
  */
-export function ChannelsTable({ items }: { items: readonly Channel[] }) {
+export function ChannelsTable({ items, emptyAction }: { items: readonly Channel[]; emptyAction?: React.ReactNode }) {
   const { t } = useI18n();
   if (items.length === 0) {
-    return <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} className="m-5" />;
+    return <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} className="m-5" action={emptyAction} />;
   }
   return (
     <div data-slot="channels-table" className="grid">
