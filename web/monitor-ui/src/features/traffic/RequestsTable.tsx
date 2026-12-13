@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import { EmptyState } from "@/components/patterns/empty-state";
 import { TraceRow } from "@/entities/trace/TraceRow";
 import { TRACE_COLUMNS, type TraceRowItem } from "@/entities/trace/traceRowModel";
 import type { TraceListItem } from "@/lib/api/schemas";
@@ -20,7 +21,15 @@ const columnLabels: Record<(typeof TRACE_COLUMNS)[number], string> = {
   actions: "common.actions",
 };
 
-export function RequestsTable({ items, loading }: { items: readonly TraceListItem[]; loading?: boolean }) {
+export function RequestsTable({
+  items,
+  loading,
+  emptyAction,
+}: {
+  items: readonly TraceListItem[];
+  loading?: boolean;
+  emptyAction?: React.ReactNode;
+}) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const open = (item: TraceRowItem) => {

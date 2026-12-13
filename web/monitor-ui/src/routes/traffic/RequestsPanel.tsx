@@ -1,14 +1,17 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useUiVariant } from "@/app/featureFlags";
 import { RequestList } from "@/components/monitor/RequestList";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { ErrorState } from "@/components/patterns/error-state";
 import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RequestsFilters } from "@/features/traffic/RequestsFilters";
+import { RequestsPager } from "@/features/traffic/RequestsPager";
 import { RequestsTable } from "@/features/traffic/RequestsTable";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
@@ -43,6 +46,7 @@ type FilterState = {
 
 export function RequestsPanel() {
   const uiVariant = useUiVariant();
+  const queryClient = useQueryClient();
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
@@ -207,7 +211,34 @@ export function RequestsPanel() {
         {loading && !data ? <EmptyState title={t("requests.loading")} detail={t("requests.loadingDetail")} /> : null}
 
         {uiVariant === "next" ? <RequestsFilters filters={activeFilters} onRemove={removeFilter} onClear={clearFilters} /> : null}
-        {uiVariant === "next" ? <RequestsTable items={items} loading={loading} /> : <RequestList items={items} fromView="requests" />}
+        {uiVariant === "next" ? (
+          <>
+            {error ? (
+              <ErrorState
+                title={t("traceDetail.loadError")}
+                message={error}
+                onRetry={() => {
+                  void queryClient.invalidateQueries({ queryKey: ["GET", apiURL(apiPaths.traces, requestParams)] });
+                }}
+              />
+            ) : (
+              <RequestsTable
+                items={items}
+                loading={loading}
+                emptyAction={
+                  activeFilters.length > 0 ? (
+                    <Button variant="primary" className="min-h-11" onClick={clearFilters}>
+                      {t("common.clearAll")}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            )}
+            <RequestsPager page={data?.page ?? page} pageSize={PAGE_SIZE} total={data?.total ?? 0} onPage={goToPage} />
+          </>
+        ) : (
+          <RequestList items={items} fromView="requests" />
+        )}
       </Panel>
     </>
   );

@@ -2012,7 +2012,7 @@ Task 0.1→0.5（安全网）
     - 刷新后筛选保持（URL 单一来源；Playwright 断言）。
     - `grep -rn "useSearchParams" features/traffic | wc -l` = 0。
 
-- [ ] [Task 3.15] 顶/底分页 + 空态清除筛选 + 错误重试
+- [x] [Task 3.15] 顶/底分页 + 空态清除筛选 + 错误重试
   - **执行模式**：并行 Batch C
   - **前置依赖**：Task 3.14、Task 1.18
   - **目录权限**：允许写入 `features/traffic/RequestsPager.tsx`（新增）、`routes/traffic/RequestsPanel.tsx`、`features/traffic/RequestsTable.tsx`（状态插槽）；严格只读：Batch C 只读边界。
