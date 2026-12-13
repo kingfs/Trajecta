@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：119 / 183 已决（116 执行 + 3 跳过）；Phase 3 10 项完成（3.43/3.53–3.61）。剩余 64。
+**累计**：120 / 183 已决（117 执行 + 3 跳过）；Phase 3 11 项完成（3.43/3.44/3.53–3.61）。剩余 63。
 
 
 ## 剩余 156 个任务的执行计划
@@ -295,6 +295,7 @@
 | 3.57 | ✅ | `8d0d92bc` | 7 份 help 快照（验收 >=7）；-update 可重写；TestCLIHelpSnapshots 绿 | D34：cassettes 已退役，用 analyze 代替 |
 | 3.60 | ✅ | `9875280e` | 级联删除 + cassette 删除；dry-run 计数；near-threshold warning；临时 sqlite 实跑退出码 0 | 时间线/预览表未建（0.49 SKIP），级联自动跳过不存在表 |
 | 3.61 | ✅ | `47261422` | hit_rate=0.9875（≥80%）、heap=10.1MB（<512MB）；-race cassette 绿 | 失效靠 inode/size/mtime；WS 显式失效留批次（D35） |
+| 3.44 | ✅ | `1c8b3cd8` | 新增 channel/db app/db legacy；旧名全保留（migrate/analyze/provider --help 退出码 0）；CLI 整包绿 | D36：db legacy 子命令暂定 import/export |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
 
 ## 偏差登记
