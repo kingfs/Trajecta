@@ -2174,7 +2174,7 @@ Task 0.1→0.5（安全网）
 **允许写入**：`web/monitor-ui/src/features/models/**`（新增）、`web/monitor-ui/src/routes/ModelsPage.tsx`、`web/monitor-ui/src/routes/ModelDetailPage.tsx`、`web/monitor-ui/src/routes/models/**`。
 **严格只读边界**：§6.0 全局冻结清单 + 其余 `src/features/**` + 其余 `src/routes/**` + `internal/modelinfo/**`。
 
-- [ ] [Task 3.27] Models 三入口合一 + Inventory 表格
+- [x] [Task 3.27] Models 三入口合一 + Inventory 表格
   - **执行模式**：并行 Batch F
   - **前置依赖**：Task 2.3、Task 1.19
   - **目录权限**：允许写入 `features/models/ModelsPage.tsx`（新增）、`features/models/ModelInventoryTable.tsx`（新增）、`routes/ModelsPage.tsx`（壳）、`routes/models/ModelSquarePanel.tsx`（改为薄壳或删除）；严格只读：Batch F 只读边界。

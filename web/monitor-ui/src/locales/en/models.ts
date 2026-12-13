@@ -145,4 +145,10 @@ export default {
   "models.rpmTpm": "RPM / TPM",
   "models.rateAvg": "window avg {avg}",
   "models.thenAddChannel": "Add a channel",
+  "models.tabInventory": "Inventory",
+  "models.none": "No models",
+  "models.context": "Context",
+  "models.protocols": "Protocols",
+  "models.available": "Available",
+  "models.unavailable": "Unavailable",
 };

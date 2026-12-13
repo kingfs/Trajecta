@@ -144,4 +144,10 @@ export default {
   "models.rpmTpm": "RPM / TPM",
   "models.rateAvg": "窗口平均 {avg}",
   "models.thenAddChannel": "添加渠道",
+  "models.tabInventory": "清单",
+  "models.none": "暂无模型",
+  "models.context": "上下文",
+  "models.protocols": "协议",
+  "models.available": "可用",
+  "models.unavailable": "不可用",
 };
