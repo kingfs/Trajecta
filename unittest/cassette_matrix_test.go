@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/kingfs/Trajecta/internal/monitor"
+	"github.com/kingfs/Trajecta/internal/app/query"
 	"github.com/kingfs/Trajecta/pkg/llm"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 	"github.com/kingfs/Trajecta/pkg/replay"
@@ -172,116 +172,116 @@ func TestCassetteMatrixReplayAndParse(t *testing.T) {
 				}
 			}
 
-			parsedMonitor, err := monitor.ParseLogFile(content)
+			parsedDetail, err := query.LoadDetailDocument(content)
 			if err != nil {
-				t.Fatalf("monitor.ParseLogFile() error = %v", err)
+				t.Fatalf("query.LoadDetailDocument() error = %v", err)
 			}
-			if len(parsedMonitor.ChatMessages) == 0 {
-				t.Fatalf("monitor chat messages should not be empty")
+			if len(parsedDetail.ChatMessages) == 0 {
+				t.Fatalf("detail chat messages should not be empty")
 			}
-			if tt.want.messageCount > 0 && len(parsedMonitor.ChatMessages) != tt.want.messageCount {
-				t.Fatalf("monitor chat messages = %d, want %d", len(parsedMonitor.ChatMessages), tt.want.messageCount)
+			if tt.want.messageCount > 0 && len(parsedDetail.ChatMessages) != tt.want.messageCount {
+				t.Fatalf("detail chat messages = %d, want %d", len(parsedDetail.ChatMessages), tt.want.messageCount)
 			}
-			if parsedMonitor.Header.Usage.PromptTokens != tt.want.promptTokens {
-				t.Fatalf("prompt tokens = %d, want %d", parsedMonitor.Header.Usage.PromptTokens, tt.want.promptTokens)
+			if parsedDetail.Header.Usage.PromptTokens != tt.want.promptTokens {
+				t.Fatalf("prompt tokens = %d, want %d", parsedDetail.Header.Usage.PromptTokens, tt.want.promptTokens)
 			}
-			if parsedMonitor.Header.Usage.CompletionTokens != tt.want.completionTokens {
-				t.Fatalf("completion tokens = %d, want %d", parsedMonitor.Header.Usage.CompletionTokens, tt.want.completionTokens)
+			if parsedDetail.Header.Usage.CompletionTokens != tt.want.completionTokens {
+				t.Fatalf("completion tokens = %d, want %d", parsedDetail.Header.Usage.CompletionTokens, tt.want.completionTokens)
 			}
-			if tt.want.statusCode > 0 && parsedMonitor.Header.Meta.StatusCode != tt.want.statusCode {
-				t.Fatalf("monitor status code = %d, want %d", parsedMonitor.Header.Meta.StatusCode, tt.want.statusCode)
+			if tt.want.statusCode > 0 && parsedDetail.Header.Meta.StatusCode != tt.want.statusCode {
+				t.Fatalf("detail status code = %d, want %d", parsedDetail.Header.Meta.StatusCode, tt.want.statusCode)
 			}
-			if parsedMonitor.AIContent != tt.want.aiContent {
-				t.Fatalf("monitor AIContent = %q, want %q", parsedMonitor.AIContent, tt.want.aiContent)
+			if parsedDetail.AIContent != tt.want.aiContent {
+				t.Fatalf("detail AIContent = %q, want %q", parsedDetail.AIContent, tt.want.aiContent)
 			}
-			if tt.want.aiBlockCount > 0 && len(parsedMonitor.AIBlocks) != tt.want.aiBlockCount {
-				t.Fatalf("monitor AIBlocks = %d, want %d", len(parsedMonitor.AIBlocks), tt.want.aiBlockCount)
+			if tt.want.aiBlockCount > 0 && len(parsedDetail.AIBlocks) != tt.want.aiBlockCount {
+				t.Fatalf("detail AIBlocks = %d, want %d", len(parsedDetail.AIBlocks), tt.want.aiBlockCount)
 			}
-			if parsedMonitor.AIReasoning != tt.want.aiReasoning {
-				t.Fatalf("monitor AIReasoning = %q, want %q", parsedMonitor.AIReasoning, tt.want.aiReasoning)
+			if parsedDetail.AIReasoning != tt.want.aiReasoning {
+				t.Fatalf("detail AIReasoning = %q, want %q", parsedDetail.AIReasoning, tt.want.aiReasoning)
 			}
 			if tt.want.toolCallName != "" {
-				if len(parsedMonitor.ResponseToolCalls) == 0 {
-					t.Fatalf("expected monitor tool call %q, got none", tt.want.toolCallName)
+				if len(parsedDetail.ResponseToolCalls) == 0 {
+					t.Fatalf("expected detail tool call %q, got none", tt.want.toolCallName)
 				}
-				if parsedMonitor.ResponseToolCalls[0].Function.Name != tt.want.toolCallName {
-					t.Fatalf("monitor tool call = %q, want %q", parsedMonitor.ResponseToolCalls[0].Function.Name, tt.want.toolCallName)
+				if parsedDetail.ResponseToolCalls[0].Function.Name != tt.want.toolCallName {
+					t.Fatalf("detail tool call = %q, want %q", parsedDetail.ResponseToolCalls[0].Function.Name, tt.want.toolCallName)
 				}
-				if tt.want.toolCallType != "" && parsedMonitor.ResponseToolCalls[0].Type != tt.want.toolCallType {
-					t.Fatalf("monitor tool call type = %q, want %q", parsedMonitor.ResponseToolCalls[0].Type, tt.want.toolCallType)
+				if tt.want.toolCallType != "" && parsedDetail.ResponseToolCalls[0].Type != tt.want.toolCallType {
+					t.Fatalf("detail tool call type = %q, want %q", parsedDetail.ResponseToolCalls[0].Type, tt.want.toolCallType)
 				}
-				if tt.want.toolCallArgs != "" && parsedMonitor.ResponseToolCalls[0].Function.Arguments != tt.want.toolCallArgs {
-					t.Fatalf("monitor tool call args = %q, want %q", parsedMonitor.ResponseToolCalls[0].Function.Arguments, tt.want.toolCallArgs)
+				if tt.want.toolCallArgs != "" && parsedDetail.ResponseToolCalls[0].Function.Arguments != tt.want.toolCallArgs {
+					t.Fatalf("detail tool call args = %q, want %q", parsedDetail.ResponseToolCalls[0].Function.Arguments, tt.want.toolCallArgs)
 				}
 			}
 			foundMessage := false
-			for _, message := range parsedMonitor.ChatMessages {
+			for _, message := range parsedDetail.ChatMessages {
 				if bytes.Contains([]byte(message.Content), []byte(tt.want.messageContains)) {
 					foundMessage = true
 					break
 				}
 			}
 			if !foundMessage {
-				t.Fatalf("chat messages do not contain %q: %+v", tt.want.messageContains, parsedMonitor.ChatMessages)
+				t.Fatalf("chat messages do not contain %q: %+v", tt.want.messageContains, parsedDetail.ChatMessages)
 			}
 			for _, expected := range tt.want.historyContains {
 				foundHistory := false
-				for _, message := range parsedMonitor.ChatMessages {
+				for _, message := range parsedDetail.ChatMessages {
 					if bytes.Contains([]byte(message.Content), []byte(expected)) {
 						foundHistory = true
 						break
 					}
 				}
 				if !foundHistory {
-					t.Fatalf("chat history does not contain %q: %+v", expected, parsedMonitor.ChatMessages)
+					t.Fatalf("chat history does not contain %q: %+v", expected, parsedDetail.ChatMessages)
 				}
 			}
 			if tt.want.blockContains != "" {
 				foundBlock := false
-				for _, block := range parsedMonitor.AIBlocks {
+				for _, block := range parsedDetail.AIBlocks {
 					if bytes.Contains([]byte(block.Text), []byte(tt.want.blockContains)) {
 						foundBlock = true
 						break
 					}
 				}
 				if !foundBlock {
-					t.Fatalf("ai blocks do not contain %q: %+v", tt.want.blockContains, parsedMonitor.AIBlocks)
+					t.Fatalf("ai blocks do not contain %q: %+v", tt.want.blockContains, parsedDetail.AIBlocks)
 				}
 			}
 			for _, title := range tt.want.aiBlockTitles {
 				foundTitle := false
-				for _, block := range parsedMonitor.AIBlocks {
+				for _, block := range parsedDetail.AIBlocks {
 					if block.Title == title {
 						foundTitle = true
 						break
 					}
 				}
 				if !foundTitle {
-					t.Fatalf("ai block title %q not found: %+v", title, parsedMonitor.AIBlocks)
+					t.Fatalf("ai block title %q not found: %+v", title, parsedDetail.AIBlocks)
 				}
 			}
 			if tt.want.errorContent != "" {
 				foundError := false
-				for _, message := range parsedMonitor.ChatMessages {
+				for _, message := range parsedDetail.ChatMessages {
 					if message.IsError && bytes.Contains([]byte(message.Content), []byte(tt.want.errorContent)) {
 						foundError = true
 						break
 					}
 				}
 				if !foundError {
-					t.Fatalf("error chat message not found for %q: %+v", tt.want.errorContent, parsedMonitor.ChatMessages)
+					t.Fatalf("error chat message not found for %q: %+v", tt.want.errorContent, parsedDetail.ChatMessages)
 				}
 			}
 			if tt.want.toolResultType != "" {
 				foundToolResult := false
-				for _, message := range parsedMonitor.ChatMessages {
+				for _, message := range parsedDetail.ChatMessages {
 					if message.MessageType == tt.want.toolResultType && bytes.Contains([]byte(message.Content), []byte(tt.want.toolResultText)) {
 						foundToolResult = true
 						break
 					}
 				}
 				if !foundToolResult {
-					t.Fatalf("tool result message not found for %q/%q: %+v", tt.want.toolResultType, tt.want.toolResultText, parsedMonitor.ChatMessages)
+					t.Fatalf("tool result message not found for %q/%q: %+v", tt.want.toolResultType, tt.want.toolResultText, parsedDetail.ChatMessages)
 				}
 			}
 		})

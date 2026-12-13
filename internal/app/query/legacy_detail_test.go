@@ -1,6 +1,7 @@
-package monitor
+package query
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -8,7 +9,7 @@ import (
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
-func TestParseLogFileResponsesRendersConversationAndToolCalls(t *testing.T) {
+func TestLoadDetailDocumentResponsesRendersConversationAndToolCalls(t *testing.T) {
 	reqBody := `{"input":[{"type":"message","role":"system","content":[{"type":"input_text","text":"You are helpful."}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"why failed?"}]},{"type":"function_call","call_id":"call_hist","name":"exec_command","arguments":"{\"cmd\":\"pwd\"}"},{"type":"function_call_output","call_id":"call_hist","output":"{\"cwd\":\"/tmp\"}"}]}`
 	resBody := strings.Join([]string{
 		"event: response.reasoning_summary_text.delta",
@@ -26,9 +27,9 @@ func TestParseLogFileResponsesRendersConversationAndToolCalls(t *testing.T) {
 	}, "\n")
 
 	content := buildRecordFixture(t, "/v1/responses", true, reqBody, resBody)
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 
 	if len(parsed.ChatMessages) != 4 {
@@ -66,7 +67,7 @@ func TestParseLogFileResponsesRendersConversationAndToolCalls(t *testing.T) {
 	}
 }
 
-func TestParseLogFileResponsesStreamDoesNotDuplicateCompletedAddedMessage(t *testing.T) {
+func TestLoadDetailDocumentResponsesStreamDoesNotDuplicateCompletedAddedMessage(t *testing.T) {
 	reqBody := `{"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}]}`
 	resBody := strings.Join([]string{
 		`data: {"type":"response.output_item.added","item":{"id":"msg_1","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"final answer"}]}}`,
@@ -75,22 +76,22 @@ func TestParseLogFileResponsesStreamDoesNotDuplicateCompletedAddedMessage(t *tes
 	}, "\n")
 
 	content := buildRecordFixture(t, "/v1/responses", true, reqBody, resBody)
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if parsed.AIContent != "final answer" {
 		t.Fatalf("AIContent = %q, want final answer", parsed.AIContent)
 	}
 }
 
-func TestParseLogFileResponsesRequestFallbackDoesNotLookLikeEmbedding(t *testing.T) {
+func TestLoadDetailDocumentResponsesRequestFallbackDoesNotLookLikeEmbedding(t *testing.T) {
 	reqBody := `{"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello from responses"}]}]}`
 	content := buildRecordFixture(t, "/v1/responses", false, reqBody, `{"output":[]}`)
 
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if len(parsed.ChatMessages) != 1 {
 		t.Fatalf("len(ChatMessages) = %d, want 1", len(parsed.ChatMessages))
@@ -100,13 +101,13 @@ func TestParseLogFileResponsesRequestFallbackDoesNotLookLikeEmbedding(t *testing
 	}
 }
 
-func TestParseLogFileChatCompletionsRequestRendersStructuredMessages(t *testing.T) {
+func TestLoadDetailDocumentChatCompletionsRequestRendersStructuredMessages(t *testing.T) {
 	reqBody := `{"messages":[{"role":"system","content":"You are a personal assistant."},{"role":"user","content":[{"type":"text","text":"A new session "}]}],"tools":[{"type":"function","function":{"name":"read","description":"Read the contents of a file.","parameters":{"type":"object","properties":{"file_path":{"type":"string"}}}}}]}`
 	content := buildRecordFixture(t, "/v1/chat/completions", false, reqBody, `{"choices":[{"message":{"content":"hello"}}]}`)
 
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if len(parsed.ChatMessages) != 2 {
 		t.Fatalf("len(ChatMessages) = %d, want 2", len(parsed.ChatMessages))
@@ -149,7 +150,7 @@ func TestParseRequestToolsViaAdapterFallsBackWhenToolNameIsMissing(t *testing.T)
 	}
 }
 
-func TestParseLogFileAnthropicMessagesRendersConversationAndStreamOutput(t *testing.T) {
+func TestLoadDetailDocumentAnthropicMessagesRendersConversationAndStreamOutput(t *testing.T) {
 	reqBody := `{"system":"You are helpful.","messages":[{"role":"user","content":[{"type":"text","text":"inspect this repo"}]},{"role":"assistant","content":[{"type":"text","text":"Reading files."},{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"/tmp/README.md"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"# read ok"}]}]}`
 	resBody := strings.Join([]string{
 		"event: message_start",
@@ -179,9 +180,9 @@ func TestParseLogFileAnthropicMessagesRendersConversationAndStreamOutput(t *test
 	}, "\n")
 
 	content := buildRecordFixture(t, "/v1/messages?beta=true", true, reqBody, resBody)
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 
 	if len(parsed.ChatMessages) != 4 {
@@ -219,13 +220,13 @@ func TestParseLogFileAnthropicMessagesRendersConversationAndStreamOutput(t *test
 	}
 }
 
-func TestParseLogFileAnthropicRequestRendersToolDefinitions(t *testing.T) {
+func TestLoadDetailDocumentAnthropicRequestRendersToolDefinitions(t *testing.T) {
 	reqBody := `{"system":"You are helpful.","tools":[{"name":"read","description":"Read the contents of a file.","input_schema":{"type":"object","properties":{"file_path":{"type":"string"}}}}],"messages":[{"role":"user","content":[{"type":"text","text":"inspect this repo"}]}]}`
 	content := buildRecordFixture(t, "/v1/messages", false, reqBody, `{"content":[{"type":"text","text":"done"}]}`)
 
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if len(parsed.RequestTools) != 1 {
 		t.Fatalf("len(RequestTools) = %d, want 1", len(parsed.RequestTools))
@@ -244,13 +245,13 @@ func TestParseLogFileAnthropicRequestRendersToolDefinitions(t *testing.T) {
 	}
 }
 
-func TestParseLogFileAnthropicDecoratesThinkingAndToolErrors(t *testing.T) {
+func TestLoadDetailDocumentAnthropicDecoratesThinkingAndToolErrors(t *testing.T) {
 	reqBody := `{"messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"step through the stack"},{"type":"tool_use","id":"toolu_err","name":"Bash","input":{"command":"exit 1"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_err","is_error":true,"content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"stacktrace"}}]}]}]}`
 	content := buildRecordFixture(t, "/v1/messages", false, reqBody, `{"content":[{"type":"text","text":"done"}]}`)
 
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if len(parsed.ChatMessages) != 2 {
 		t.Fatalf("len(ChatMessages) = %d, want 2", len(parsed.ChatMessages))
@@ -269,14 +270,14 @@ func TestParseLogFileAnthropicDecoratesThinkingAndToolErrors(t *testing.T) {
 	}
 }
 
-func TestParseLogFileGoogleDecoratesPromptFeedbackAndSafety(t *testing.T) {
+func TestLoadDetailDocumentGoogleDecoratesPromptFeedbackAndSafety(t *testing.T) {
 	reqBody := `{"systemInstruction":{"role":"system","parts":[{"text":"Be safe"}]},"contents":[{"role":"user","parts":[{"text":"unsafe request"}]}]}`
 	resBody := `{"candidates":[{"content":{"role":"model","parts":[{"text":"partial"}]},"finishReason":"SAFETY","safetyRatings":[{"category":"HARM_CATEGORY_HATE_SPEECH","probability":"HIGH","blocked":true}]}],"promptFeedback":{"blockReason":"SAFETY"},"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":1,"totalTokenCount":3}}`
 
 	content := buildRecordFixture(t, "/v1beta/models/gemini-2.5-flash:generateContent", false, reqBody, resBody)
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if parsed.AIContent != "partial" {
 		t.Fatalf("AIContent = %q, want partial", parsed.AIContent)
@@ -289,14 +290,14 @@ func TestParseLogFileGoogleDecoratesPromptFeedbackAndSafety(t *testing.T) {
 	assertBlockByTitleContains(t, parsed.AIBlocks, "Safety Ratings", "HARM_CATEGORY_HATE_SPEECH")
 }
 
-func TestParseLogFileVertexDecoratesPromptFeedbackSafetyAndFinishReason(t *testing.T) {
+func TestLoadDetailDocumentVertexDecoratesPromptFeedbackSafetyAndFinishReason(t *testing.T) {
 	reqBody := `{"systemInstruction":{"role":"system","parts":[{"text":"Be safe"}]},"contents":[{"role":"user","parts":[{"text":"unsafe request"}]}]}`
 	resBody := `{"candidates":[{"content":{"role":"model","parts":[{"text":"vertex partial"}]},"finishReason":"SAFETY","safetyRatings":[{"category":"HARM_CATEGORY_HATE_SPEECH","probability":"HIGH","blocked":true}]}],"promptFeedback":{"blockReason":"SAFETY"},"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":1,"totalTokenCount":3}}`
 
 	content := buildRecordFixture(t, "/v1/projects/demo/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent", false, reqBody, resBody)
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if parsed.AIContent != "vertex partial" {
 		t.Fatalf("AIContent = %q, want vertex partial", parsed.AIContent)
@@ -309,14 +310,14 @@ func TestParseLogFileVertexDecoratesPromptFeedbackSafetyAndFinishReason(t *testi
 	assertBlockByTitleContains(t, parsed.AIBlocks, "Safety Ratings", "HARM_CATEGORY_HATE_SPEECH")
 }
 
-func TestParseLogFileProviderErrorDecoratesErrorBlock(t *testing.T) {
+func TestLoadDetailDocumentProviderErrorDecoratesErrorBlock(t *testing.T) {
 	reqBody := `{"model":"gpt-5","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"trigger rate limit"}]}]}`
 	resBody := `{"error":{"message":"Rate limit exceeded","type":"rate_limit_error","code":"rate_limit_exceeded"}}`
 
 	content := buildRecordFixtureWithStatus(t, "/v1/responses", false, "429 Too Many Requests", reqBody, resBody)
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if parsed.Header.Meta.StatusCode != 429 {
 		t.Fatalf("status code = %d, want 429", parsed.Header.Meta.StatusCode)
@@ -332,7 +333,7 @@ func TestParseLogFileProviderErrorDecoratesErrorBlock(t *testing.T) {
 	}
 }
 
-func TestParseLogFileStreamProviderErrorDecoratesErrorBlock(t *testing.T) {
+func TestLoadDetailDocumentStreamProviderErrorDecoratesErrorBlock(t *testing.T) {
 	reqBody := `{"model":"gpt-5","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"stream failure"}]}]}`
 	resBody := strings.Join([]string{
 		`data: {"type":"response.output_text.delta","delta":"partial"}`,
@@ -340,9 +341,9 @@ func TestParseLogFileStreamProviderErrorDecoratesErrorBlock(t *testing.T) {
 	}, "\n")
 
 	content := buildRecordFixture(t, "/v1/responses", true, reqBody, resBody)
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if parsed.AIContent != "partial" {
 		t.Fatalf("AIContent = %q, want partial", parsed.AIContent)
@@ -355,7 +356,7 @@ func TestParseLogFileStreamProviderErrorDecoratesErrorBlock(t *testing.T) {
 	}
 }
 
-func TestParseLogFileResponsesStreamRefusalDecoratesRefusalBlock(t *testing.T) {
+func TestLoadDetailDocumentResponsesStreamRefusalDecoratesRefusalBlock(t *testing.T) {
 	reqBody := `{"model":"gpt-5","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"give disallowed instructions"}]}]}`
 	resBody := strings.Join([]string{
 		`data: {"type":"response.reasoning_summary_text.delta","delta":"checking safety"}`,
@@ -363,9 +364,9 @@ func TestParseLogFileResponsesStreamRefusalDecoratesRefusalBlock(t *testing.T) {
 	}, "\n")
 
 	content := buildRecordFixture(t, "/v1/responses", true, reqBody, resBody)
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if parsed.AIReasoning != "checking safety" {
 		t.Fatalf("AIReasoning = %q, want checking safety", parsed.AIReasoning)
@@ -381,14 +382,14 @@ func TestParseLogFileResponsesStreamRefusalDecoratesRefusalBlock(t *testing.T) {
 	}
 }
 
-func TestParseLogFileModelListDecoratesModelListBlock(t *testing.T) {
+func TestLoadDetailDocumentModelListDecoratesModelListBlock(t *testing.T) {
 	reqBody := `{}`
 	resBody := `{"data":[{"id":"gpt-5","object":"model"},{"id":"gpt-4.1-mini","object":"model"}]}`
 
 	content := buildRecordFixture(t, "/v1/models", false, reqBody, resBody)
-	parsed, err := ParseLogFile(content)
+	parsed, err := LoadDetailDocument(content)
 	if err != nil {
-		t.Fatalf("ParseLogFile() error = %v", err)
+		t.Fatalf("LoadDetailDocument() error = %v", err)
 	}
 	if len(parsed.ChatMessages) != 1 {
 		t.Fatalf("len(ChatMessages) = %d, want 1", len(parsed.ChatMessages))
@@ -482,4 +483,85 @@ func assertBlockByTitleContains(t *testing.T, blocks []ContentBlock, title strin
 		}
 	}
 	t.Fatalf("block title %q containing %q not found: %+v", title, needle, blocks)
+}
+
+// TestDetailStreamParsersKeepLargeFrames pins the detail view's side of the
+// recording bound: a frame the recorder accepted has to be parsed here too.
+//
+// All three stream parsers used a 1 MiB bufio.Scanner cap without checking
+// scanner.Err(), so a larger single-line `data:` frame (a large tool-call
+// argument delta, a base64 content delta) made the parser return the frames
+// before it and silently drop everything from that line on - the trace detail
+// and the Observation IR showed partial content for a cassette that was
+// complete on disk. Each parser gets its real event shape: the Anthropic parser
+// only maps a delta after content_block_start.
+func TestDetailStreamParsersKeepLargeFrames(t *testing.T) {
+	large := strings.Repeat("y", 2*1024*1024)
+
+	t.Run("anthropic", func(t *testing.T) {
+		body := "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"content\":[]}}\n" +
+			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n" +
+			fmt.Sprintf("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":%q}}\n", large)
+		content, _, _, _ := parseAnthropicStreamOutput([]byte(body))
+		if len(content) != len(large) {
+			t.Fatalf("parseAnthropicStreamOutput content = %d bytes, want %d", len(content), len(large))
+		}
+	})
+
+	t.Run("chat completions", func(t *testing.T) {
+		body := fmt.Sprintf("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%q}}]}\n", large)
+		content, _, _ := parseChatCompletionsOutput([]byte(body), true)
+		if len(content) != len(large) {
+			t.Fatalf("parseChatCompletionsOutput content = %d bytes, want %d", len(content), len(large))
+		}
+	})
+
+	t.Run("responses", func(t *testing.T) {
+		body := fmt.Sprintf("data: {\"type\":\"response.output_text.delta\",\"delta\":%q}\n", large)
+		content, _, _, _ := parseResponsesStreamOutput([]byte(body))
+		if len(content) != len(large) {
+			t.Fatalf("parseResponsesStreamOutput content = %d bytes, want %d", len(content), len(large))
+		}
+	})
+}
+
+// TestDetailDocumentKeepsBothReasoningSpellings pins the detail view's half of
+// the reasoning-field fix.
+//
+// The detail view renders the recorded response itself, and its
+// chat-completions reader only looked at `reasoning_content` while the
+// observation parser (pkg/observe) accepted `reasoning` too. A trace from an
+// OpenRouter-style upstream therefore showed an empty thinking block in the UI
+// even though the semantic observation derived from the same bytes carried the
+// text.
+func TestDetailDocumentKeepsBothReasoningSpellings(t *testing.T) {
+	nonStream := []byte(`{"choices":[{"message":{"role":"assistant","content":"answer","reasoning":"router"}}]}`)
+	content, reasoning, toolCalls := parseChatCompletionsOutput(nonStream, false)
+	if content != "answer" {
+		t.Fatalf("non-stream content = %q, want %q", content, "answer")
+	}
+	if reasoning != "router" {
+		t.Fatalf("non-stream reasoning = %q, want %q from the `reasoning` field", reasoning, "router")
+	}
+	if len(toolCalls) != 0 {
+		t.Fatalf("non-stream tool calls = %d, want 0", len(toolCalls))
+	}
+
+	stream := []byte("data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"deep\"}}]}\n" +
+		"data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning\":\"router\"}}]}\n" +
+		"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"answer\"}}]}\n" +
+		"data: [DONE]\n")
+	content, reasoning, _ = parseChatCompletionsOutput(stream, true)
+	if content != "answer" {
+		t.Fatalf("stream content = %q, want %q", content, "answer")
+	}
+	if reasoning != "deeprouter" {
+		t.Fatalf("stream reasoning = %q, want %q: both spellings must reach the detail view", reasoning, "deeprouter")
+	}
+
+	// `reasoning_content` still wins when both are present, which is what pkg/observe does as well.
+	both := []byte(`{"choices":[{"message":{"content":"answer","reasoning_content":"deep","reasoning":"router"}}]}`)
+	if _, reasoning, _ = parseChatCompletionsOutput(both, false); reasoning != "deep" {
+		t.Fatalf("reasoning with both spellings present = %q, want the `reasoning_content` value", reasoning)
+	}
 }

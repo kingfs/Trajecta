@@ -1720,7 +1720,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/monitor -run TestAPIGolden -count=1` 绿。
     - `grep -c "ParsedData" internal/monitor/server_timeline.go` = 0。
 
-- [ ] [Task 2.19] 删除 `internal/monitor/parser.go`（1,681 行视图层）
+- [x] [Task 2.19] 删除 `internal/monitor/parser.go`（1,681 行视图层）
   - **执行模式**：串行
   - **前置依赖**：Task 2.18、Task 1.14
   - **目录权限**：允许删除 `internal/monitor/parser.go` 及其 `_test.go`（`parser_test.go`、`parser_large_frame_test.go`、`parser_reasoning_spelling_test.go`）、修改 `internal/monitor/server.go`（两处 `ParseLogFile` 调用改走 `app/query`）；严格只读 `pkg/llm/**`、`pkg/observe/**`。

@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	appquery "github.com/kingfs/Trajecta/internal/app/query"
 	auditpkg "github.com/kingfs/Trajecta/internal/audit"
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/channel"
@@ -263,12 +264,12 @@ type detailResponse struct {
 	Session                *traceSessionView        `json:"session,omitempty"`
 	Header                 recordHeaderView         `json:"header"`
 	Events                 []recordEventView        `json:"events"`
-	Messages               []ChatMessage            `json:"messages"`
-	Tools                  []RequestTool            `json:"tools"`
+	Messages               []appquery.ChatMessage   `json:"messages"`
+	Tools                  []appquery.RequestTool   `json:"tools"`
 	AIContent              string                   `json:"ai_content"`
 	AIReasoning            string                   `json:"ai_reasoning"`
-	AIBlocks               []ContentBlock           `json:"ai_blocks"`
-	ToolCalls              []ToolCall               `json:"tool_calls"`
+	AIBlocks               []appquery.ContentBlock  `json:"ai_blocks"`
+	ToolCalls              []appquery.ToolCall      `json:"tool_calls"`
 	UpstreamCalls          []traceListItem          `json:"upstream_calls,omitempty"`
 	SelectedUpstreamHealth *traceUpstreamHealthView `json:"selected_upstream_health,omitempty"`
 	Performance            performanceView          `json:"performance"`
@@ -2314,7 +2315,7 @@ func handleTraceDetail(w http.ResponseWriter, r *http.Request, st *store.Store, 
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
 		return
 	}
-	parsed, err := ParseLogFile(content)
+	parsed, err := appquery.LoadDetailDocument(content)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: " + err.Error()})
 		return
@@ -2428,7 +2429,7 @@ func handleTraceRaw(w http.ResponseWriter, r *http.Request, absPath string, entr
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
 		return
 	}
-	parsed, err := ParseLogFile(content)
+	parsed, err := appquery.LoadDetailDocument(content)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: " + err.Error()})
 		return
@@ -3199,7 +3200,7 @@ func parseListFilter(r *http.Request) store.ListFilter {
 		SelectedUpstream:  strings.TrimSpace(query.Get("upstream")),
 		Harness:           strings.TrimSpace(query.Get("harness")),
 		Status:            strings.TrimSpace(query.Get("status")),
-		ObservationStatus: strings.TrimSpace(firstNonEmptyLocal(query.Get("observation"), query.Get("observation_status"))),
+		ObservationStatus: strings.TrimSpace(firstNonEmpty(query.Get("observation"), query.Get("observation_status"))),
 		MissingUsage:      parseBool(query.Get("missing_usage")),
 		MinDurationMs:     int64(parseInt(query.Get("min_duration_ms"), 0)),
 		MaxDurationMs:     int64(parseInt(query.Get("max_duration_ms"), 0)),
@@ -3383,15 +3384,6 @@ func parseBool(v string) bool {
 	default:
 		return false
 	}
-}
-
-func firstNonEmptyLocal(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func pathClean(v string) string {

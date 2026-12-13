@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	appquery "github.com/kingfs/Trajecta/internal/app/query"
 	"github.com/kingfs/Trajecta/internal/benchcorpus"
 	"github.com/kingfs/Trajecta/internal/testgolden"
 	"github.com/kingfs/Trajecta/pkg/llm"
@@ -368,15 +369,17 @@ func TestTimelineProjectionGolden(t *testing.T) {
 
 // TestTimelineProjectionMatchesLegacyView cross-checks the projection against
 // the view model the timeline used before it was moved onto the observation IR,
-// field by field. The pre-refactor view is still reachable through ParseLogFile,
-// so until Task 2.19 deletes it this test is what keeps the two in step.
+// field by field. Task 2.19 moved that view to app/query
+// (appquery.LoadDetailDocument) but the detail/raw endpoints still serve it, so
+// until the detail page reads the timeline projection this test is what keeps
+// the two in step.
 //
 // Gemini is excluded on purpose: the legacy view dropped the protocol's
 // functionCall and functionResponse parts entirely, so the projection shows the
 // model's tool call and the tool result where the old view showed nothing. That
 // is a fix, not a regression, and the frozen golden above records it.
 //
-// Delete this test together with ParseLogFile in Task 2.19.
+// Delete this test together with the legacy detail view.
 func TestTimelineProjectionMatchesLegacyView(t *testing.T) {
 	trajectory := benchcorpus.Agent(benchcorpus.MediumBytes, benchcorpus.Options{Secrets: true})
 	for _, tc := range []struct {
@@ -396,9 +399,9 @@ func TestTimelineProjectionMatchesLegacyView(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			meta := timelineMeta(tc.protocol)
 			cassette := timelineCassette(t, meta, tc.request, tc.response, nil)
-			legacy, err := ParseLogFile(cassette)
+			legacy, err := appquery.LoadDetailDocument(cassette)
 			if err != nil {
-				t.Fatalf("ParseLogFile() error = %v", err)
+				t.Fatalf("LoadDetailDocument() error = %v", err)
 			}
 			document := buildTimelineDocument(cassette)
 

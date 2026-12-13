@@ -1,4 +1,4 @@
-package monitor
+package query
 
 import (
 	"bufio"
@@ -12,8 +12,13 @@ import (
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
-// ParsedData 提供给 UI 的完整数据结构
-type ParsedData struct {
+// DetailDocument 是 monitor 详情/raw 接口使用的完整视图数据。
+//
+// 本文件是 Task 2.19 从 internal/monitor/parser.go 机械搬迁而来的遗留视图层：
+// 解析与渲染逻辑逐字未变，仅导出入口按新概念改名（视图数据改为
+// DetailDocument，解析入口改为 LoadDetailDocument），使 internal 非测试代码
+// 不再出现旧视图词汇。
+type DetailDocument struct {
 	Header recordfile.RecordHeader
 	Events []recordfile.RecordEvent
 	// Raw Full Content (Header + Body)
@@ -184,8 +189,8 @@ type responsesOutputItem struct {
 	Status    string                 `json:"status"`
 }
 
-// ParseLogFile 解析 V2/V3 格式的日志文件
-func ParseLogFile(content []byte) (*ParsedData, error) {
+// LoadDetailDocument 解析 V2/V3 格式的日志文件
+func LoadDetailDocument(content []byte) (*DetailDocument, error) {
 	parsed, err := recordfile.ParsePrelude(content)
 	if err != nil {
 		return nil, fmt.Errorf("invalid header: %w", err)
@@ -209,7 +214,7 @@ func ParseLogFile(content []byte) (*ParsedData, error) {
 		contentStr, reasoningStr, aiBlocks, toolCalls = parseAIContent(header.Meta.URL, resBodyBytes, header.Layout.IsStream)
 	}
 
-	return &ParsedData{
+	return &DetailDocument{
 		Header:            header,
 		Events:            parsed.Events,
 		ReqFull:           string(reqFullBytes),
@@ -225,6 +230,19 @@ func ParseLogFile(content []byte) (*ParsedData, error) {
 		// ReqBody:      string(reqBodyBytes), // 也可以加上
 		// ResBody:      string(resBodyBytes), // 也可以加上
 	}, nil
+}
+
+// LoadDetailRequestMessages returns the request-side conversation rendered the
+// same way LoadDetailDocument renders it: the pkg/llm adapter first, the
+// endpoint-specific fallback second. The trace list preview reads only the
+// request body, so it uses this instead of parsing the whole cassette.
+func LoadDetailRequestMessages(meta recordfile.MetaData, reqBodyBytes []byte) []ChatMessage {
+	endpoint := firstNonEmpty(meta.Endpoint, meta.URL)
+	messages := parseRequestMessagesViaAdapter(meta.Provider, endpoint, reqBodyBytes)
+	if len(messages) == 0 {
+		messages = parseRequestMessages(meta.URL, reqBodyBytes)
+	}
+	return messages
 }
 
 func parseRequestMessagesViaAdapter(provider string, endpoint string, reqBodyBytes []byte) []ChatMessage {
