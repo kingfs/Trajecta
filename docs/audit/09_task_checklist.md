@@ -2120,7 +2120,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "overview-chart-grid\|Chart" routes/ChannelsPage.tsx | wc -l` = 0。
     - `bunx playwright test tests/channels-auto.spec.js` 绿。
 
-- [ ] [Task 3.23] 拆嵌套交互 + 零值"未探测" + 状态收敛
+- [x] [Task 3.23] 拆嵌套交互 + 零值"未探测" + 状态收敛
   - **执行模式**：并行 Batch E
   - **前置依赖**：Task 3.22
   - **目录权限**：允许写入 `features/channels/ChannelRow.tsx`（新增）、`features/channels/ChannelStatus.tsx`（新增）；严格只读：Batch E 只读边界。

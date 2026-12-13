@@ -128,4 +128,5 @@ export default {
   "traceList.empty": "No requests",
   "common.clearAll": "Clear all",
   "common.open": "Open",
+  "common.delete": "Delete",
 };
