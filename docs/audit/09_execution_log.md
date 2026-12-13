@@ -448,7 +448,7 @@
 | 1.37 | 允许写 `internal/transport/httpmonitor/**` + `cmd/server`；但 `internal/app/query` 的 TraceList DTO 缺 legacy 的 stats/observation/audit/harness/routing 字段，而 `app/query` 在本任务只读；直接接管会破坏前端 JSON 契约 |
 | 1.38 | 同上：models/channels 的 app/query DTO 与 legacy JSON 不同；写路径按任务要求留在旧 handler |
 | 3.50 | `pkg/protocolconvert` 仍被 `router`/`upstream` 用于 `DetectFromPath`/`PlanForRequest`（planner，不是转换引擎）；任务只允许删转换分支与包，需先获授权把 planner 迁到 `xir/routeplan` |
-| 3.52 | 需要 Postgres DSN 执行并验证 `_deprecated_*` 重命名迁移；当前环境无 DSN（长期环境阻塞） |
-| 3.66 | 首屏 20.6KB vs 0.15 基线 19KB，未达 -20%；剩余可拆的只有 React/i18n/导航底座，属于架构级拆分，需确认是否接受“<300KB 目标已远达标”的替代结论 |
+| 3.52 | ⛔ 用户确认无 DSN，按阻塞记录；迁移脚本可先写不执行 |
+| 3.66 | ✅ 用户 2026-12-13 确认：以“首屏 <300KB 目标已远达标（20.6KB）”结案；-20% 相对 19KB 基线不适用，已登记 D87 |
 
 **当前可交付状态**：177/183（96.7%）；`go test -short ./...` exit 0；contract 8 组；mock Playwright 270/0；route-smoke 8 路由；typecheck/lint/unit/build 绿；无未提交改动。
