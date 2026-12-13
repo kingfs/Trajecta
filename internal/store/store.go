@@ -96,7 +96,7 @@ type storeShared struct {
 	eventSeq   uint64
 	eventSubs  map[chan SystemEventNotification]struct{}
 	changeMu   sync.Mutex
-	changeSubs map[chan string]struct{}
+	changeSubs map[chan Change]struct{}
 
 	// claimMu serializes the SQLite task claims. Postgres takes its rows with
 	// FOR UPDATE SKIP LOCKED, so two claimers cannot overlap there; SQLite has no
@@ -2050,6 +2050,7 @@ func (s *Store) upsertLogWithGroupingTraceID(path string, header recordfile.Reco
 	if err := s.upsertSystemEventsForLog(traceID, header, grouping); err != nil {
 		return "", err
 	}
+	s.notifyChangeResource(ChangeTraffic, "trace", traceID)
 	return traceID, nil
 }
 
@@ -2060,7 +2061,7 @@ func (s *Store) upsertLogWithGrouping(path string, header recordfile.RecordHeade
 }
 
 func (s *Store) UpdateLogUsage(traceID string, usage recordfile.UsageInfo) error {
-	s.notifyChange(ChangeTraffic)
+	s.notifyChangeResource(ChangeTraffic, "trace", traceID)
 	traceID = strings.TrimSpace(traceID)
 	if traceID == "" {
 		return errors.New("update log usage: trace id is required")

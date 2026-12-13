@@ -103,6 +103,43 @@ export function realtimeTopicForURL(url: JSONPayload) {
   return match;
 }
 
+/*
+ * A record-scoped change (Task 2.12): the server names the kind and the id so a
+ * detail read can be invalidated without refetching the whole collection.
+ * `matchingResourceKeys` is pure so the rule is testable without a socket.
+ */
+const RESOURCE_PATHS: Record<string, string> = {
+  trace: "traces",
+  session: "sessions",
+  model: "models",
+  channel: "channels",
+};
+
+export type RealtimeChange = { topic?: string; kind?: string; id?: string };
+
+/** URL prefix of a single record, or "" when the change is not record-scoped. */
+export function resourceURLPrefix(kind?: string, id?: string): string {
+  if (!kind || !id) {
+    return "";
+  }
+  const path = RESOURCE_PATHS[kind];
+  if (!path) {
+    return "";
+  }
+  return `/api/${path}/${encodeURIComponent(id)}`;
+}
+
+/** The registered keys a record-scoped change must invalidate. */
+export function matchingResourceKeys(keys: readonly (readonly unknown[])[], kind?: string, id?: string): (readonly unknown[])[] {
+  const prefix = resourceURLPrefix(kind, id);
+  if (!prefix) {
+    return [];
+  }
+  return keys.filter(
+    (key) => key[0] === "GET" && typeof key[1] === "string" && (String(key[1]).split("?")[0] ?? "").replace(/\/+$/, "") === prefix,
+  );
+}
+
 /** The socket URL. The HttpOnly session cookie authenticates the upgrade. */
 export function realtimeSocketURL(location = window.location) {
   const url = new URL(apiPaths.eventsSocket, location.href);

@@ -24,17 +24,27 @@ const (
 	ChangeEvents = "events"
 )
 
+// Change is one notification. Topic is the coarse fan-out unit the browser
+// subscribes to; Kind and ID name the single record that moved, when the writer
+// knows it. A detail page can then invalidate exactly `/api/traces/<id>`
+// instead of refetching every detail the browser has open (Task 2.12).
+type Change struct {
+	Topic string
+	Kind  string
+	ID    string
+}
+
 // SubscribeChanges returns the topics published from now on, plus the function
 // that stops the subscription. The unsubscribe function closes the channel, so
 // a reader can range over it and a blocked reader wakes up.
-func (s *Store) SubscribeChanges(buffer int) (<-chan string, func()) {
+func (s *Store) SubscribeChanges(buffer int) (<-chan Change, func()) {
 	if buffer <= 0 {
 		buffer = 8
 	}
-	ch := make(chan string, buffer)
+	ch := make(chan Change, buffer)
 	s.shared.changeMu.Lock()
 	if s.shared.changeSubs == nil {
-		s.shared.changeSubs = map[chan string]struct{}{}
+		s.shared.changeSubs = map[chan Change]struct{}{}
 	}
 	s.shared.changeSubs[ch] = struct{}{}
 	s.shared.changeMu.Unlock()
@@ -54,13 +64,27 @@ func (s *Store) SubscribeChanges(buffer int) (<-chan string, func()) {
 // on notifySystemEventChanged for why the mutex is held across the loop instead
 // of publishing from a snapshot.
 func (s *Store) notifyChange(topic string) {
+	s.notifyChangeWith(Change{Topic: topic})
+}
+
+// notifyChangeResource publishes one record-scoped change in addition to its
+// topic, so a detail read can be refreshed without refetching the collection.
+func (s *Store) notifyChangeResource(topic, kind, id string) {
+	if kind == "" || id == "" {
+		s.notifyChange(topic)
+		return
+	}
+	s.notifyChangeWith(Change{Topic: topic, Kind: kind, ID: id})
+}
+
+func (s *Store) notifyChangeWith(change Change) {
 	if s == nil || s.shared == nil {
 		return
 	}
 	s.shared.changeMu.Lock()
 	for ch := range s.shared.changeSubs {
 		select {
-		case ch <- topic:
+		case ch <- change:
 		default:
 		}
 	}

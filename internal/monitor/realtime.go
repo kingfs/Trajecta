@@ -127,22 +127,20 @@ func newRealtimeHub(st *store.Store) *realtimeHub {
 	return &realtimeHub{store: st, clients: map[*realtimeClient]struct{}{}, sampleInterval: realtimeSystemSampleInterval}
 }
 
-// publish fans one topic out to every client that subscribed to it.
-func (h *realtimeHub) publish(topics ...string) {
+// publish fans one change out to every client subscribed to its topic. The
+// change carries the record id when the writer knew it, so a detail page can
+// invalidate one read instead of all of them (Task 2.12).
+func (h *realtimeHub) publish(change store.Change) {
 	h.mu.Lock()
-	targets := make(map[*realtimeClient][]string, len(h.clients))
+	targets := make([]*realtimeClient, 0, len(h.clients))
 	for client := range h.clients {
-		for _, topic := range topics {
-			if client.topics[topic] {
-				targets[client] = append(targets[client], topic)
-			}
+		if client.topics[change.Topic] {
+			targets = append(targets, client)
 		}
 	}
 	h.mu.Unlock()
-	for client, matched := range targets {
-		for _, topic := range matched {
-			client.send(topic)
-		}
+	for _, client := range targets {
+		client.send(change)
 	}
 }
 
@@ -170,8 +168,8 @@ func (h *realtimeHub) syncForwardingLocked() {
 		changes, unsubscribe := h.store.SubscribeChanges(64)
 		h.unsubscribe = unsubscribe
 		go func() {
-			for topic := range changes {
-				h.publish(topic)
+			for change := range changes {
+				h.publish(change)
 			}
 		}()
 		return
@@ -212,7 +210,7 @@ func (h *realtimeHub) setTopics(client *realtimeClient, topics []string) {
 	}
 	h.mu.Unlock()
 	for _, topic := range subscribed {
-		client.send(topic)
+		client.send(store.Change{Topic: topic})
 	}
 }
 
@@ -253,7 +251,7 @@ func (h *realtimeHub) sampleLoop() {
 		// page draws the same series, and it is the reason the series exists at
 		// all when the reader has only just opened the page.
 		buildSystemHost(time.Now())
-		h.publish(realtimeTopicSystem)
+		h.publish(store.Change{Topic: realtimeTopicSystem})
 	}
 }
 
@@ -266,7 +264,7 @@ type realtimeClient struct {
 	// concurrent writer - and the closed flag is what makes a publish racing
 	// with a disconnect impossible rather than merely unlikely.
 	mu     sync.Mutex
-	out    chan string
+	out    chan store.Change
 	closed bool
 
 	// topics is guarded by the hub's mutex, not by mu, so a subscribe can be
@@ -275,17 +273,17 @@ type realtimeClient struct {
 }
 
 func (h *realtimeHub) newClient(conn *websocket.Conn) *realtimeClient {
-	return &realtimeClient{hub: h, conn: conn, out: make(chan string, 16), topics: map[string]bool{}}
+	return &realtimeClient{hub: h, conn: conn, out: make(chan store.Change, 16), topics: map[string]bool{}}
 }
 
-func (c *realtimeClient) send(topic string) {
+func (c *realtimeClient) send(change store.Change) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return
 	}
 	select {
-	case c.out <- topic:
+	case c.out <- change:
 	default:
 		// A tab that cannot keep up with the signal loses the signal, not the
 		// connection: the next change publishes the next one.
@@ -368,11 +366,18 @@ func (c *realtimeClient) writeLoop(done <-chan struct{}) {
 		select {
 		case <-done:
 			return
-		case topic, ok := <-c.out:
+		case change, ok := <-c.out:
 			if !ok {
 				return
 			}
-			payload, err := json.Marshal(map[string]string{"topic": topic})
+			message := map[string]string{"topic": change.Topic}
+			if change.Kind != "" {
+				message["kind"] = change.Kind
+			}
+			if change.ID != "" {
+				message["id"] = change.ID
+			}
+			payload, err := json.Marshal(message)
 			if err != nil {
 				continue
 			}
