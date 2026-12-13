@@ -1946,7 +1946,7 @@ Task 0.1→0.5（安全网）
     - `bun run typecheck && bun run lint` 绿；`bunx playwright test tests/route-smoke.spec.js` 绿。
     - 桌面 <1,800px、移动 <2,500px（同数据集；PR 附 `ui:measure` JSON）。
 
-- [ ] [Task 3.10] 健康度合并 + 请求序列分页
+- [x] [Task 3.10] 健康度合并 + 请求序列分页
   - **执行模式**：并行 Batch B
   - **前置依赖**：Task 3.9
   - **目录权限**：允许写入 `features/sessions/SessionHeader.tsx`（新增）、`features/sessions/SessionTraces.tsx`（新增）；严格只读：Batch B 只读边界 + `src/entities/session/**`（只消费）。

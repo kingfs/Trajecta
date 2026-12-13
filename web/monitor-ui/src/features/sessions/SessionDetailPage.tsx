@@ -11,6 +11,7 @@ import { apiPaths } from "@/lib/api";
 import { type SessionDetail, sessionDetailSchema } from "@/lib/api/schemas";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { SessionHeader } from "./SessionHeader";
 
 const LegacySessionDetail = lazy(() =>
   import("@/features/legacy/SessionDetailLegacy").then((module) => ({ default: module.LegacySessionDetail })),
@@ -58,18 +59,8 @@ function SessionDetailNext() {
 
   return (
     <div className="shell shell-detail flex w-full flex-col gap-4 px-6 pt-2 pb-12">
-      <PageHeader
-        title={summary?.session_id || sessionID || t("sessionDetail.fallback")}
-        actions={
-          <div className="flex items-center gap-2">
-            {summary?.last_model ? <InlineTag tone="accent">{summary.last_model}</InlineTag> : null}
-            {summary?.providers?.length ? <InlineTag>{summary.providers.join(" · ")}</InlineTag> : null}
-            <DetailMetaPill label={t("common.requests")} value={summary?.request_count ?? 0} />
-            <DetailMetaPill label={t("sessionDetail.firstSeen")} value={formatDateTime(summary?.first_seen)} />
-            <DetailMetaPill label={t("sessionDetail.lastSeen")} value={formatDateTime(summary?.last_seen)} />
-          </div>
-        }
-      />
+      <PageHeader title={summary?.session_id || sessionID || t("sessionDetail.fallback")} />
+      <SessionHeader summary={summary} backLink="/traces?tab=sessions" />
       {detail.error ? <ErrorState title={t("sessionDetail.loadError")} message={detail.error} /> : null}
       {detail.loading && !detail.data ? (
         <div className="rounded-lg border border-border-subtle bg-card p-4">
