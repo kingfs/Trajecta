@@ -2339,7 +2339,7 @@ Task 0.1→0.5（安全网）
 **允许写入**：`internal/store/**`（只读查询与派生刷新）、`internal/monitor/**`（读 handler 与 query 参数）、`internal/router/**`、`internal/observeworker/**`（reconcile 规划）、`internal/cli/**`、`cmd/trajecta/**`、`internal/migrate/**`、`internal/appdbmigrate/**`，以及 `3.40`/`3.41` 自带的新迁移文件。
 **严格只读边界**：§6.0 全局冻结清单（含 `internal/transport/**`、`internal/app/query/**`、`web/**`、`pkg/**`、`ent/schema/**`）+ `ent/postgres-migrations/**` 历史迁移（只允许新增文件）+ 其他批次的 `features/**`。
 
-- [ ] [Task 3.39] 模型广场查询调优与 30s 缓存
+- [x] [Task 3.39] 模型广场查询调优与 30s 缓存
   - **执行模式**：并行 Batch J
   - **前置依赖**：Task 1.19、Task 1.22
   - **目录权限**：允许写入 `internal/store/model_inventory_query.go`、`internal/monitor/server_model_square.go`、`internal/app/query/model_inventory.go`（只读不改签名）；严格只读：Batch J 只读边界。
