@@ -1855,7 +1855,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿；移动截图首屏无横向滚动。
     - `grep -rn "repair-usage\|reparse" features/traces | wc -l` = 0。
 
-- [ ] [Task 3.3] 对话 tab（主视图，懒加载 + 折叠区）
+- [x] [Task 3.3] 对话 tab（主视图，懒加载 + 折叠区）
   - **执行模式**：并行 Batch A
   - **前置依赖**：Task 3.2
   - **目录权限**：允许写入 `features/traces/tabs/Conversation.tsx`（新增）、`features/traces/TraceConversation.tsx`、`features/traces/ToolSchemaForm.tsx`（从 `components/monitor` 移入并拆分）；严格只读：Batch A 只读边界 + `src/entities/**`。

@@ -5,7 +5,6 @@ import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
 import { SkeletonText } from "@/components/patterns/skeleton";
 import { TabStrip, Tabs, TabsContent } from "@/components/patterns/tabbed-page";
-import { Button } from "@/components/ui/button";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, downloadBlob, type JSONPayload, postJSON } from "@/lib/api";
 import { type TraceDetail, traceDetailSchema } from "@/lib/api/schemas";

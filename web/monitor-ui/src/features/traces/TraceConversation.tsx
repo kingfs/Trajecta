@@ -1,6 +1,12 @@
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { InlineTag } from "@/components/patterns/badges";
+import { MessageContent } from "@/components/patterns/display";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import {
   buildConversationSteps,
   conversationStats,
@@ -13,15 +19,9 @@ import {
   toolArgumentsOf,
   toolNameOf,
   toolOutputOf,
-} from "../../lib/conversation";
-import { useI18n } from "../../lib/i18n";
-import { cn } from "../../lib/utils";
-import { InlineTag } from "../patterns/badges";
-import { MessageContent } from "../patterns/display";
-import { EmptyState } from "../patterns/empty-state";
-import { Button } from "../ui/button";
-import { Card } from "../ui/card";
-import { Input } from "../ui/input";
+} from "@/lib/conversation";
+import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 /*
  * The 会话 tab.

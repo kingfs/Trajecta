@@ -1,5 +1,5 @@
-import { schemaAnnotations, schemaItems, schemaPropertyRows, schemaTypeLabel } from "../../lib/jsonSchema";
-import { InlineTag, type InlineTagTone } from "../patterns/badges";
+import { InlineTag, type InlineTagTone } from "@/components/patterns/badges";
+import { schemaAnnotations, schemaItems, schemaPropertyRows, schemaTypeLabel } from "@/lib/jsonSchema";
 
 /*
  * A tool's parameters, drawn as the form the schema describes.

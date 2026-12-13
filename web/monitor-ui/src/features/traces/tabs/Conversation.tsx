@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { TraceConversation } from "@/components/monitor/TraceConversation";
 import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
 import { CollapsibleCard, MessageContent } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
@@ -9,6 +8,7 @@ import { useJSON } from "@/hooks/useJSON";
 import { apiPaths } from "@/lib/api";
 import type { TraceDetail } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
+import { TraceConversation } from "../TraceConversation";
 import type { TraceTabProps } from "../TraceDetailPage";
 
 /*
