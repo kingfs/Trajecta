@@ -449,4 +449,7 @@ export default {
   "providers.secretStorage": "Secret storage",
   "providers.probeDone": "Probe finished",
   "providers.probeError": "Probe failed",
+  "routing.strategy": "Strategy",
+  "routing.limits": "Limits",
+  "routing.inspector": "Inspector",
 };

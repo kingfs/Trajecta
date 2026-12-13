@@ -2216,7 +2216,7 @@ Task 0.1→0.5（安全网）
 **允许写入**：`web/monitor-ui/src/features/routing/**`（新增）、`web/monitor-ui/src/routes/RoutingPage.tsx`、`components/monitor/ChannelRoutingPanels.tsx`（移入 features/routing）。
 **严格只读边界**：§6.0 全局冻结清单 + 其余 `src/features/**` + 其余 `src/routes/**` + `internal/router/**`（Explain API 不变）。
 
-- [ ] [Task 3.30] Routing 页壳 + 策略/限流
+- [x] [Task 3.30] Routing 页壳 + 策略/限流
   - **执行模式**：并行 Batch G
   - **前置依赖**：Task 2.16
   - **目录权限**：允许写入 `features/routing/RoutingPage.tsx`（新增）、`features/routing/StrategyPanel.tsx`（新增）、`routes/RoutingPage.tsx`（壳）；严格只读：Batch G 只读边界。
@@ -2228,7 +2228,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿。
     - 保存后刷新配置仍在（Playwright 断言 + PR 截图）。
 
-- [ ] [Task 3.31] Inspector + ChannelRoutingPanels 移入 Routing
+- [x] [Task 3.31] Inspector + ChannelRoutingPanels 移入 Routing
   - **执行模式**：并行 Batch G
   - **前置依赖**：Task 3.30
   - **目录权限**：允许删除 `components/monitor/ChannelRoutingPanels.tsx`（移入 `features/routing/ChannelRoutingPanels.tsx`）、允许写入 `features/routing/RoutingInspector.tsx`（新增）、`features/routing/RoutingPage.tsx`；严格只读：Batch G 只读边界。

@@ -14,6 +14,7 @@ import { useI18n } from "@/lib/i18n";
 // markdown and the locale files are already separate chunks; this is the last
 // large split and it is what makes a page edit invalidate one chunk only.
 const AccessPage = lazy(() => import("@/routes/AccessPage").then((m) => ({ default: m.AccessPage })));
+const RoutingPage = lazy(() => import("@/features/routing/RoutingPage").then((m) => ({ default: m.RoutingPage })));
 const ProviderDetailPage = lazy(() => import("@/routes/ChannelDetailPage").then((m) => ({ default: m.ProviderDetailPage })));
 const ProvidersPage = lazy(() => import("@/routes/ChannelsPage").then((m) => ({ default: m.ProvidersPage })));
 const EventsPage = lazy(() => import("@/routes/EventsPage").then((m) => ({ default: m.EventsPage })));
@@ -204,7 +205,7 @@ export default function App() {
                 window (or an old tab) still lands somewhere sensible. */}
               <Route path="/providers" element={<LegacyRedirect to="/channels" />} />
               <Route path="/providers/:providerID" element={<LegacyRedirect to="/channels/:providerID" />} />
-              <Route path="/routing" element={<LegacyRedirect to="/channels" />} />
+              <Route path="/routing" element={<RoutingPage />} />
               <Route path="*" element={<Navigate to="/overview" replace />} />
             </Routes>
           </Suspense>

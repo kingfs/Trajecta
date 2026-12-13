@@ -442,4 +442,7 @@ export default {
   "providers.secretStorage": "密钥存储",
   "providers.probeDone": "探测完成",
   "providers.probeError": "探测失败",
+  "routing.strategy": "策略",
+  "routing.limits": "限流",
+  "routing.inspector": "检查器",
 };
