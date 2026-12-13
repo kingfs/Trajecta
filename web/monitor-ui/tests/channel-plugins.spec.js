@@ -188,6 +188,9 @@ test.beforeEach(async ({ page }) => {
     if (path === "/api/catalog/providers") {
       return route.fulfill({ json: catalogOverride || catalogPayload() });
     }
+    if (path === "/api/provider-presets" && new URL(route.request().url()).searchParams.get("include_hidden") === "1") {
+      return route.fulfill({ json: catalogOverride || catalogPayload() });
+    }
     if (path === "/api/provider-presets") {
       return route.fulfill({
         json: {

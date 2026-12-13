@@ -283,6 +283,9 @@ test.beforeEach(async ({ page }) => {
     if (path === "/api/channels/openai-primary/models/gpt-new" && method === "PATCH") {
       return route.fulfill({ json: { model: "gpt-new", enabled: route.request().postDataJSON().enabled, source: "discovered" } });
     }
+    if (path === "/api/provider-presets" && new URL(route.request().url()).searchParams.get("include_hidden") === "1") {
+      return route.fulfill({ json: { items: [] } });
+    }
     if (path === "/api/provider-presets") {
       return route.fulfill({
         json: {

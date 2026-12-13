@@ -191,6 +191,9 @@ test.beforeEach(async ({ page }) => {
       expect(body.protocol_family).toBe("openai_compatible");
       return route.fulfill({ json: { applied: true, channel: channelDetailPayload() } });
     }
+    if (path === "/api/provider-presets" && new URL(route.request().url()).searchParams.get("include_hidden") === "1") {
+      return route.fulfill({ json: providerCatalogPayload() });
+    }
     if (path === "/api/provider-presets") {
       return route.fulfill({ json: providerPresetPayload() });
     }
