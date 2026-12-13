@@ -127,4 +127,5 @@ export default {
   "common.route": "Route",
   "traceList.empty": "No requests",
   "common.clearAll": "Clear all",
+  "common.open": "Open",
 };

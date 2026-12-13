@@ -3,7 +3,6 @@ import { type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, use
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { InlineTag } from "@/components/patterns/badges";
-import { MultiLineChart } from "@/components/patterns/charts";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
@@ -11,6 +10,7 @@ import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Switch } from "@/components/patterns/switch-control";
 import { WindowToggle } from "@/components/patterns/window-toggle";
+import { ChannelsTable } from "@/features/channels/ChannelsTable";
 import { ChannelRoutingPanels } from "../components/monitor/ChannelRoutingPanels";
 import { PluginDetailDrawer } from "../components/monitor/PluginDetailDrawer";
 import { Button } from "../components/ui/button";
@@ -370,8 +370,6 @@ export function ProvidersPage() {
   const catalog = useJSON<ProviderCatalogPayload>(apiPaths.providerCatalog, []);
   const items = providers.data?.items || [];
   const totals = useMemo(() => summarizeProviders(items), [items]);
-  const chartItems = useMemo(() => buildProviderTrendItems(items), [items]);
-  const chartSeries = useMemo(() => items.map((item) => ({ key: item.id, name: item.name || item.id })), [items]);
 
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
@@ -393,23 +391,6 @@ export function ProvidersPage() {
         <Stat label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
       </StatStrip>
 
-      <Panel
-        className="overflow-hidden"
-        title={<h2 className="m-0 text-base font-semibold text-foreground">{t("providers.managed")}</h2>}
-        bodyClassName="gap-0 p-0"
-      >
-        <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 usage-chart-grid chart-grid-two">
-          <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
-            <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.requestsByProvider")}</div>
-            <MultiLineChart items={chartItems} series={chartSeries} metric="request_count" />
-          </section>
-          <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
-            <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.tokensByProvider")}</div>
-            <MultiLineChart items={chartItems} series={chartSeries} metric="total_tokens" />
-          </section>
-        </div>
-      </Panel>
-
       {providers.error ? <EmptyState title={t("providers.loadError")} detail={providers.error} tone="danger" /> : null}
       {providers.loading && !providers.data ? <EmptyState title={t("providers.loading")} detail={t("providers.loadingDetail")} /> : null}
       {providers.data ? (
@@ -426,13 +407,7 @@ export function ProvidersPage() {
           }
           bodyClassName="gap-0 p-0"
         >
-          <div className="flex flex-col provider-grid">
-            {items.length ? (
-              items.map((item) => <ProviderCard key={item.id} item={item} windowValue={windowValue} onRefresh={refresh} />)
-            ) : (
-              <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} className="m-5" />
-            )}
-          </div>
+          <ChannelsTable items={items} />
         </Panel>
       ) : null}
       {formOpen ? (
@@ -1208,7 +1183,7 @@ type ProviderCardProps = {
   onRefresh?: () => void;
 };
 
-function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
+export function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
   const { t, language } = useI18n();
   const confirm = useConfirm();
   const summary: Partial<UsageSummary> = item.summary || {};
@@ -1437,7 +1412,7 @@ function providerSourceLabel(source: string | undefined): string {
   }
 }
 
-function buildProviderTrendItems(items: readonly Channel[]): ProviderTrendPoint[] {
+export function buildProviderTrendItems(items: readonly Channel[]): ProviderTrendPoint[] {
   const times: string[] = [];
   const byTime = new Map<string, ProviderTrendPoint>();
   for (const provider of items) {

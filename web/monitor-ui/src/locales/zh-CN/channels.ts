@@ -430,4 +430,7 @@ export default {
   "channels.source.discovered": "探测发现",
   "channels.source.trace": "追踪中发现",
   "channels.source.unknown": "未知",
+  "providers.status": "状态",
+  "providers.lastProbe": "最近探测",
+  "providers.notProbed": "未探测",
 };

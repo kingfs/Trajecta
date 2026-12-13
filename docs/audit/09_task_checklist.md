@@ -2108,7 +2108,7 @@ Task 0.1→0.5（安全网）
 **允许写入**：`web/monitor-ui/src/features/channels/**`（新增）、`web/monitor-ui/src/routes/ChannelsPage.tsx`、`web/monitor-ui/src/routes/ChannelDetailPage.tsx`。
 **严格只读边界**：§6.0 全局冻结清单 + 其余 `src/features/**` + 其余 `src/routes/**` + `components/monitor/ChannelRoutingPanels.tsx`（归 Batch G）+ `components/monitor/PluginDetailDrawer.tsx`（归插件页）。
 
-- [ ] [Task 3.22] 渠道列表表格化 + 图表移出
+- [x] [Task 3.22] 渠道列表表格化 + 图表移出
   - **执行模式**：并行 Batch E
   - **前置依赖**：Task 2.3、Task 2.14
   - **目录权限**：允许写入 `features/channels/ChannelsTable.tsx`（新增）、`routes/ChannelsPage.tsx`（壳）；严格只读：Batch E 只读边界。

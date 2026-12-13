@@ -127,4 +127,5 @@ export default {
   "common.route": "路由",
   "traceList.empty": "暂无请求",
   "common.clearAll": "清除全部",
+  "common.open": "打开",
 };

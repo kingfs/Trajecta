@@ -437,4 +437,7 @@ export default {
   "channels.source.discovered": "probe discovered",
   "channels.source.trace": "seen in trace",
   "channels.source.unknown": "unknown",
+  "providers.status": "Status",
+  "providers.lastProbe": "Last probe",
+  "providers.notProbed": "Not probed",
 };
