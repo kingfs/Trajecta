@@ -1,4 +1,4 @@
-package protocolconvert
+package protocol
 
 import (
 	"strings"

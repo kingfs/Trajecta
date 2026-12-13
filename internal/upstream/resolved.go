@@ -11,7 +11,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/netproxy"
 	"github.com/kingfs/Trajecta/pkg/llm"
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 	pkgupstream "github.com/kingfs/Trajecta/pkg/upstream"
 	"github.com/kingfs/Trajecta/pkg/xir"
 )
@@ -389,7 +389,7 @@ func (u ResolvedUpstream) HTTPClient(base *http.Client) *http.Client {
 func (u ResolvedUpstream) BuildURL(clientPath string) (string, error) {
 	baseURL := u.BaseURL
 	family := u.ProtocolFamily
-	if protocol, err := protocolconvert.DetectFromPath(clientPath); err == nil {
+	if protocol, err := protocolconv.DetectFromPath(clientPath); err == nil {
 		if endpoint := u.Endpoints[string(protocol)]; endpoint != "" {
 			baseURL = endpoint
 			family = protocolFamilyFor(string(protocol), u.ProtocolFamily)
@@ -856,7 +856,7 @@ func (u ResolvedUpstream) SupportsGenerateContentAPIForModel(model string) bool 
 }
 
 // ProtocolCapabilitiesForModel derives the native wire protocols this
-// upstream serves for one model, in the vocabulary pkg/protocolconvert's
+// upstream serves for one model, in the vocabulary pkg/protocol's
 // Plan consumes. Anthropic channels serve Messages, Google/Vertex channels
 // serve Gemini, and OpenAI-compatible channels serve Chat Completions
 // and/or Responses exactly as SupportsChatCompletionsAPIForModel /
@@ -866,14 +866,14 @@ func (u ResolvedUpstream) SupportsGenerateContentAPIForModel(model string) bool 
 // translation already, owned by internal/responses, and reporting it as a
 // native Responses capability would make Plan pass a raw Responses request
 // to an upstream that cannot honour it.
-func (u ResolvedUpstream) ProtocolCapabilitiesForModel(model string) protocolconvert.Capabilities {
+func (u ResolvedUpstream) ProtocolCapabilitiesForModel(model string) protocolconv.Capabilities {
 	switch u.ProtocolFamily {
 	case ProtocolFamilyAnthropicMessages:
-		return protocolconvert.Capabilities{Messages: true}
+		return protocolconv.Capabilities{Messages: true}
 	case ProtocolFamilyGoogleGenAI, ProtocolFamilyVertexNative:
-		return protocolconvert.Capabilities{Gemini: true}
+		return protocolconv.Capabilities{Gemini: true}
 	default:
-		return protocolconvert.Capabilities{
+		return protocolconv.Capabilities{
 			ChatCompletions: u.SupportsChatCompletionsAPIForModel(model),
 			Responses:       u.SupportsResponsesAPIForModel(model),
 			Messages:        u.SupportsMessagesAPIForModel(model),

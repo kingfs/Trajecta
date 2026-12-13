@@ -38,7 +38,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/router"
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 )
 
 const (
@@ -53,7 +53,7 @@ const (
 // received. A request on any other path is answered with 404 so a mis-wired
 // conversion fails loudly instead of being absorbed by a catch-all handler.
 type convMatrixUpstream struct {
-	proto  protocolconvert.Protocol
+	proto  protocolconv.Protocol
 	server *httptest.Server
 	calls  atomic.Int32
 
@@ -66,7 +66,7 @@ type convMatrixUpstream struct {
 	delay time.Duration
 }
 
-func newConvMatrixUpstream(t *testing.T, proto protocolconvert.Protocol) *convMatrixUpstream {
+func newConvMatrixUpstream(t *testing.T, proto protocolconv.Protocol) *convMatrixUpstream {
 	t.Helper()
 	u := &convMatrixUpstream{proto: proto}
 	u.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +89,7 @@ func newConvMatrixUpstream(t *testing.T, proto protocolconvert.Protocol) *convMa
 		}
 		var payload map[string]any
 		_ = json.Unmarshal(raw, &payload)
-		if stream, _ := payload["stream"].(bool); stream && proto == protocolconvert.ProtocolChatCompletions {
+		if stream, _ := payload["stream"].(bool); stream && proto == protocolconv.ProtocolChatCompletions {
 			// The local Responses runtime orchestrates its chat backend as a
 			// stream; the native streaming control also needs SSE.
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -103,15 +103,15 @@ func newConvMatrixUpstream(t *testing.T, proto protocolconvert.Protocol) *convMa
 	return u
 }
 
-func convMatrixPathServes(proto protocolconvert.Protocol, path string) bool {
+func convMatrixPathServes(proto protocolconv.Protocol, path string) bool {
 	switch proto {
-	case protocolconvert.ProtocolChatCompletions:
+	case protocolconv.ProtocolChatCompletions:
 		return path == "/v1/chat/completions"
-	case protocolconvert.ProtocolResponses:
+	case protocolconv.ProtocolResponses:
 		return path == "/v1/responses"
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		return path == "/v1/messages"
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		return strings.HasPrefix(path, "/v1beta/models/") && strings.HasSuffix(path, ":generateContent")
 	}
 	return false
@@ -140,14 +140,14 @@ func (u *convMatrixUpstream) convMatrixTarget(id string) config.UpstreamTargetCo
 		StaticModels:   []string{convMatrixModel},
 	}
 	switch u.proto {
-	case protocolconvert.ProtocolChatCompletions:
+	case protocolconv.ProtocolChatCompletions:
 		target.Upstream = config.UpstreamConfig{
 			BaseURL:        u.server.URL + "/v1",
 			ApiKey:         convMatrixSecret,
 			ProviderPreset: "openai",
 			APIType:        "chat_completions",
 		}
-	case protocolconvert.ProtocolResponses:
+	case protocolconv.ProtocolResponses:
 		target.Upstream = config.UpstreamConfig{
 			BaseURL:        u.server.URL + "/v1",
 			ApiKey:         convMatrixSecret,
@@ -158,14 +158,14 @@ func (u *convMatrixUpstream) convMatrixTarget(id string) config.UpstreamTargetCo
 				ChatCompletions: boolPtr(false),
 			},
 		}
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		target.Upstream = config.UpstreamConfig{
 			BaseURL:        u.server.URL,
 			ApiKey:         convMatrixSecret,
 			ProviderPreset: "anthropic",
 			APIType:        "messages",
 		}
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		target.Upstream = config.UpstreamConfig{
 			BaseURL:        u.server.URL + "/v1beta",
 			ApiKey:         convMatrixSecret,
@@ -182,15 +182,15 @@ func (u *convMatrixUpstream) convMatrixTarget(id string) config.UpstreamTargetCo
 // by pkg/xir/convert/testdata/parity/responses.json (created_at / output /
 // usage). Usage numbers are identical across protocols (3 in / 2 out / 5
 // total) so the client-side usage assertion is direction-independent.
-func convMatrixUpstreamResponse(proto protocolconvert.Protocol) string {
+func convMatrixUpstreamResponse(proto protocolconv.Protocol) string {
 	switch proto {
-	case protocolconvert.ProtocolChatCompletions:
+	case protocolconv.ProtocolChatCompletions:
 		return `{"id":"chatcmpl-conv","object":"chat.completion","created":1,"model":"` + convMatrixModel + `","choices":[{"index":0,"message":{"role":"assistant","content":"` + convMatrixPong + `"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`
-	case protocolconvert.ProtocolResponses:
+	case protocolconv.ProtocolResponses:
 		return `{"id":"resp_conv","object":"response","created_at":1,"model":"` + convMatrixModel + `","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"` + convMatrixPong + `"}]}],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}`
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		return `{"id":"msg_conv","type":"message","role":"assistant","model":"` + convMatrixModel + `","content":[{"type":"text","text":"` + convMatrixPong + `"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":2}}`
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		return `{"candidates":[{"content":{"role":"model","parts":[{"text":"` + convMatrixPong + `"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2,"totalTokenCount":5}}`
 	}
 	return `{}`
@@ -212,31 +212,31 @@ func convMatrixChatSSE() string {
 // convMatrixClientPath is the client entrypoint for a source protocol. The
 // Gemini model travels in the path (internal/proxy/entrypoints.go keeps the
 // canonical /v1beta/models/{model}:generateContent surface).
-func convMatrixClientPath(proto protocolconvert.Protocol, model string) string {
+func convMatrixClientPath(proto protocolconv.Protocol, model string) string {
 	switch proto {
-	case protocolconvert.ProtocolChatCompletions:
+	case protocolconv.ProtocolChatCompletions:
 		return "/v1/chat/completions"
-	case protocolconvert.ProtocolResponses:
+	case protocolconv.ProtocolResponses:
 		return "/v1/responses"
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		return "/v1/messages"
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		return "/v1beta/models/" + model + ":generateContent"
 	}
 	return ""
 }
 
-func convMatrixClientBody(proto protocolconvert.Protocol, stream bool) string {
+func convMatrixClientBody(proto protocolconv.Protocol, stream bool) string {
 	streamField := ""
 	if stream {
 		streamField = `,"stream":true`
 	}
 	switch proto {
-	case protocolconvert.ProtocolChatCompletions:
+	case protocolconv.ProtocolChatCompletions:
 		return `{"model":"` + convMatrixModel + `","messages":[{"role":"user","content":"` + convMatrixPing + `"}]` + streamField + `}`
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		return `{"model":"` + convMatrixModel + `","max_tokens":64,"messages":[{"role":"user","content":[{"type":"text","text":"` + convMatrixPing + `"}]}]` + streamField + `}`
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		return `{"contents":[{"role":"user","parts":[{"text":"` + convMatrixPing + `"}]}]}`
 	}
 	return `{}`
@@ -245,14 +245,14 @@ func convMatrixClientBody(proto protocolconvert.Protocol, stream bool) string {
 // doConvMatrixRequest sends a source-protocol request to the proxy. The
 // messages client carries Anthropic-scoped headers so the conversion tests
 // can assert they do not leak onto a non-Anthropic wire.
-func doConvMatrixRequest(t *testing.T, proxyURL string, proto protocolconvert.Protocol, path, body string) (int, []byte, http.Header) {
+func doConvMatrixRequest(t *testing.T, proxyURL string, proto protocolconv.Protocol, path, body string) (int, []byte, http.Header) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, proxyURL+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("http.NewRequest() error = %v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if proto == protocolconvert.ProtocolMessages {
+	if proto == protocolconv.ProtocolMessages {
 		req.Header.Set("x-api-key", "client-key")
 		req.Header.Set("anthropic-version", "2023-06-01")
 		req.Header.Set("anthropic-beta", "conv-matrix-beta")
@@ -302,14 +302,14 @@ func newConvMatrixHandlerCfg(t *testing.T, mutate func(*config.Config), targets 
 
 // assertConvMatrixUpstreamShape pins (a): one call, target path, target body
 // shape, wire model, target-scoped credentials and no Anthropic header leak.
-func assertConvMatrixUpstreamShape(t *testing.T, u *convMatrixUpstream, target protocolconvert.Protocol, wantModel string) {
+func assertConvMatrixUpstreamShape(t *testing.T, u *convMatrixUpstream, target protocolconv.Protocol, wantModel string) {
 	t.Helper()
 	if got := u.calls.Load(); got != 1 {
 		t.Fatalf("upstream calls = %d, want 1", got)
 	}
 	path, body, header := u.snapshot()
 	switch target {
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		wantPath := "/v1beta/models/" + wantModel + ":generateContent"
 		if path != wantPath {
 			t.Fatalf("upstream path = %q, want %q (model travels in the Gemini path)", path, wantPath)
@@ -327,7 +327,7 @@ func assertConvMatrixUpstreamShape(t *testing.T, u *convMatrixUpstream, target p
 		t.Errorf("converted upstream body lost the user text: %s", body)
 	}
 	switch target {
-	case protocolconvert.ProtocolChatCompletions:
+	case protocolconv.ProtocolChatCompletions:
 		if payload["model"] != wantModel {
 			t.Errorf("chat wire model = %v, want %q", payload["model"], wantModel)
 		}
@@ -340,7 +340,7 @@ func assertConvMatrixUpstreamShape(t *testing.T, u *convMatrixUpstream, target p
 		if _, ok := payload["input"]; ok {
 			t.Errorf("chat body carries Responses input: %s", body)
 		}
-	case protocolconvert.ProtocolResponses:
+	case protocolconv.ProtocolResponses:
 		if payload["model"] != wantModel {
 			t.Errorf("responses wire model = %v, want %q", payload["model"], wantModel)
 		}
@@ -353,7 +353,7 @@ func assertConvMatrixUpstreamShape(t *testing.T, u *convMatrixUpstream, target p
 		if _, ok := payload["contents"]; ok {
 			t.Errorf("responses body carries Gemini contents: %s", body)
 		}
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		if payload["model"] != wantModel {
 			t.Errorf("messages wire model = %v, want %q", payload["model"], wantModel)
 		}
@@ -369,7 +369,7 @@ func assertConvMatrixUpstreamShape(t *testing.T, u *convMatrixUpstream, target p
 		if _, ok := payload["input"]; ok {
 			t.Errorf("messages body carries Responses input: %s", body)
 		}
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		if _, ok := payload["contents"].([]any); !ok {
 			t.Errorf("gemini body has no contents array: %s", body)
 		}
@@ -382,14 +382,14 @@ func assertConvMatrixUpstreamShape(t *testing.T, u *convMatrixUpstream, target p
 	}
 	// Target-scoped credentials, and no client Anthropic surface leak.
 	switch target {
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		if got := header.Get("x-api-key"); got != convMatrixSecret {
 			t.Errorf("upstream x-api-key = %q, want the channel credential %q", got, convMatrixSecret)
 		}
 		if header.Get("anthropic-version") == "" {
 			t.Errorf("converted messages request lacks anthropic-version")
 		}
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		if got := header.Get("x-goog-api-key"); got != convMatrixSecret {
 			t.Errorf("upstream x-goog-api-key = %q, want the channel credential %q", got, convMatrixSecret)
 		}
@@ -398,7 +398,7 @@ func assertConvMatrixUpstreamShape(t *testing.T, u *convMatrixUpstream, target p
 			t.Errorf("upstream Authorization = %q, want Bearer %s", got, convMatrixSecret)
 		}
 	}
-	if target != protocolconvert.ProtocolMessages {
+	if target != protocolconv.ProtocolMessages {
 		if got := header.Get("anthropic-version"); got != "" {
 			t.Errorf("anthropic-version leaked onto a %s wire: %q", target, got)
 		}
@@ -410,7 +410,7 @@ func assertConvMatrixUpstreamShape(t *testing.T, u *convMatrixUpstream, target p
 
 // assertConvMatrixClientShape pins (b) text fidelity in the source protocol
 // and (d) usage readable in the source protocol's vocabulary.
-func assertConvMatrixClientShape(t *testing.T, body []byte, client protocolconvert.Protocol) {
+func assertConvMatrixClientShape(t *testing.T, body []byte, client protocolconv.Protocol) {
 	t.Helper()
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err != nil {
@@ -420,7 +420,7 @@ func assertConvMatrixClientShape(t *testing.T, body []byte, client protocolconve
 		t.Fatalf("client response lost the upstream text: %s", body)
 	}
 	switch client {
-	case protocolconvert.ProtocolChatCompletions:
+	case protocolconv.ProtocolChatCompletions:
 		if payload["object"] != "chat.completion" {
 			t.Errorf("client object = %v, want chat.completion", payload["object"])
 		}
@@ -440,7 +440,7 @@ func assertConvMatrixClientShape(t *testing.T, body []byte, client protocolconve
 		if usage["prompt_tokens"] != float64(3) || usage["completion_tokens"] != float64(2) || usage["total_tokens"] != float64(5) {
 			t.Errorf("client usage = %v, want 3/2/5", payload["usage"])
 		}
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		if payload["type"] != "message" {
 			t.Errorf("client type = %v, want message", payload["type"])
 		}
@@ -459,7 +459,7 @@ func assertConvMatrixClientShape(t *testing.T, body []byte, client protocolconve
 		if usage["input_tokens"] != float64(3) || usage["output_tokens"] != float64(2) {
 			t.Errorf("client usage = %v, want input 3 / output 2", payload["usage"])
 		}
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		candidates, _ := payload["candidates"].([]any)
 		if len(candidates) != 1 {
 			t.Fatalf("client candidates = %v, want one candidate", payload["candidates"])
@@ -487,15 +487,15 @@ func assertConvMatrixClientShape(t *testing.T, body []byte, client protocolconve
 // convMatrixTargetOnlyMarkers are response-body markers that exist only in
 // the target protocol. None of them may appear in the cassette of a converted
 // exchange: the cassette records the client-visible synthesis, not the wire.
-func convMatrixTargetOnlyMarkers(target protocolconvert.Protocol) []string {
+func convMatrixTargetOnlyMarkers(target protocolconv.Protocol) []string {
 	switch target {
-	case protocolconvert.ProtocolChatCompletions:
+	case protocolconv.ProtocolChatCompletions:
 		return []string{"chat.completion"}
-	case protocolconvert.ProtocolResponses:
+	case protocolconv.ProtocolResponses:
 		return []string{`"object":"response"`}
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		return []string{`"type":"message"`}
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		return []string{"usageMetadata", "finishReason"}
 	}
 	return nil
@@ -504,7 +504,7 @@ func convMatrixTargetOnlyMarkers(target protocolconvert.Protocol) []string {
 // assertConvMatrixCassette pins (c): the recorded request and response are the
 // client-visible bytes, and the protocol_conversion event names the pair and
 // the wire model.
-func assertConvMatrixCassette(t *testing.T, outputDir string, client, target protocolconvert.Protocol, wireModel string) {
+func assertConvMatrixCassette(t *testing.T, outputDir string, client, target protocolconv.Protocol, wireModel string) {
 	t.Helper()
 	recordPath := findRecordedHTTP(t, outputDir)
 	raw := mustReadFile(t, recordPath)
@@ -512,15 +512,15 @@ func assertConvMatrixCassette(t *testing.T, outputDir string, client, target pro
 		t.Errorf("cassette does not record the client-visible response text:\n%s", raw)
 	}
 	switch client {
-	case protocolconvert.ProtocolChatCompletions:
+	case protocolconv.ProtocolChatCompletions:
 		if !strings.Contains(string(raw), `"content":"`+convMatrixPing+`"`) {
 			t.Errorf("cassette does not record the original chat request body:\n%s", raw)
 		}
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		if !strings.Contains(string(raw), `"type":"text"`) {
 			t.Errorf("cassette does not record the original messages request body:\n%s", raw)
 		}
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		if !strings.Contains(string(raw), `"parts"`) {
 			t.Errorf("cassette does not record the original gemini request body:\n%s", raw)
 		}
@@ -556,16 +556,16 @@ func assertConvMatrixCassette(t *testing.T, outputDir string, client, target pro
 // pairs. Each subtest runs against a fresh single-protocol upstream with no
 // native candidate, so the router must fall back to conversion.
 func TestHandlerProtocolConversionCrossMatrix(t *testing.T) {
-	entries := []protocolconvert.Protocol{
-		protocolconvert.ProtocolChatCompletions,
-		protocolconvert.ProtocolMessages,
-		protocolconvert.ProtocolGemini,
+	entries := []protocolconv.Protocol{
+		protocolconv.ProtocolChatCompletions,
+		protocolconv.ProtocolMessages,
+		protocolconv.ProtocolGemini,
 	}
-	targets := []protocolconvert.Protocol{
-		protocolconvert.ProtocolChatCompletions,
-		protocolconvert.ProtocolResponses,
-		protocolconvert.ProtocolMessages,
-		protocolconvert.ProtocolGemini,
+	targets := []protocolconv.Protocol{
+		protocolconv.ProtocolChatCompletions,
+		protocolconv.ProtocolResponses,
+		protocolconv.ProtocolMessages,
+		protocolconv.ProtocolGemini,
 	}
 	for _, client := range entries {
 		for _, target := range targets {
@@ -594,10 +594,10 @@ func TestHandlerProtocolConversionCrossMatrix(t *testing.T) {
 // request and response bytes must be forwarded untouched and no conversion
 // event may be recorded.
 func TestHandlerProtocolConversionSameProtocolControls(t *testing.T) {
-	for _, proto := range []protocolconvert.Protocol{
-		protocolconvert.ProtocolChatCompletions,
-		protocolconvert.ProtocolMessages,
-		protocolconvert.ProtocolGemini,
+	for _, proto := range []protocolconv.Protocol{
+		protocolconv.ProtocolChatCompletions,
+		protocolconv.ProtocolMessages,
+		protocolconv.ProtocolGemini,
 	} {
 		t.Run(string(proto), func(t *testing.T) {
 			up := newConvMatrixUpstream(t, proto)
@@ -640,57 +640,57 @@ func TestHandlerProtocolConversionSameProtocolControls(t *testing.T) {
 // body-model protocols, in the path for Gemini.
 func TestHandlerProtocolConversionWireModelName(t *testing.T) {
 	t.Run("messages_to_chat_body_wire_name", func(t *testing.T) {
-		up := newConvMatrixUpstream(t, protocolconvert.ProtocolChatCompletions)
+		up := newConvMatrixUpstream(t, protocolconv.ProtocolChatCompletions)
 		target := up.convMatrixTarget("chat-wire")
 		target.StaticModels = []string{convMatrixModel, convMatrixWireModel}
 		target.ModelWireNames = map[string]string{convMatrixModel: convMatrixWireModel}
 		proxyURL, outputDir := newConvMatrixHandler(t, target)
 
-		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconvert.ProtocolMessages,
-			convMatrixClientPath(protocolconvert.ProtocolMessages, convMatrixModel),
-			convMatrixClientBody(protocolconvert.ProtocolMessages, false))
+		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconv.ProtocolMessages,
+			convMatrixClientPath(protocolconv.ProtocolMessages, convMatrixModel),
+			convMatrixClientBody(protocolconv.ProtocolMessages, false))
 		if status != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body=%s", status, body)
 		}
-		assertConvMatrixUpstreamShape(t, up, protocolconvert.ProtocolChatCompletions, convMatrixWireModel)
-		assertConvMatrixClientShape(t, body, protocolconvert.ProtocolMessages)
-		assertConvMatrixCassette(t, outputDir, protocolconvert.ProtocolMessages, protocolconvert.ProtocolChatCompletions, convMatrixWireModel)
+		assertConvMatrixUpstreamShape(t, up, protocolconv.ProtocolChatCompletions, convMatrixWireModel)
+		assertConvMatrixClientShape(t, body, protocolconv.ProtocolMessages)
+		assertConvMatrixCassette(t, outputDir, protocolconv.ProtocolMessages, protocolconv.ProtocolChatCompletions, convMatrixWireModel)
 	})
 	t.Run("chat_to_gemini_path_wire_name", func(t *testing.T) {
-		up := newConvMatrixUpstream(t, protocolconvert.ProtocolGemini)
+		up := newConvMatrixUpstream(t, protocolconv.ProtocolGemini)
 		target := up.convMatrixTarget("gemini-wire")
 		target.StaticModels = []string{convMatrixModel, convMatrixWireModel}
 		target.ModelWireNames = map[string]string{convMatrixModel: convMatrixWireModel}
 		proxyURL, outputDir := newConvMatrixHandler(t, target)
 
-		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconvert.ProtocolChatCompletions,
-			convMatrixClientPath(protocolconvert.ProtocolChatCompletions, convMatrixModel),
-			convMatrixClientBody(protocolconvert.ProtocolChatCompletions, false))
+		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconv.ProtocolChatCompletions,
+			convMatrixClientPath(protocolconv.ProtocolChatCompletions, convMatrixModel),
+			convMatrixClientBody(protocolconv.ProtocolChatCompletions, false))
 		if status != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body=%s", status, body)
 		}
-		assertConvMatrixUpstreamShape(t, up, protocolconvert.ProtocolGemini, convMatrixWireModel)
-		assertConvMatrixClientShape(t, body, protocolconvert.ProtocolChatCompletions)
-		assertConvMatrixCassette(t, outputDir, protocolconvert.ProtocolChatCompletions, protocolconvert.ProtocolGemini, convMatrixWireModel)
+		assertConvMatrixUpstreamShape(t, up, protocolconv.ProtocolGemini, convMatrixWireModel)
+		assertConvMatrixClientShape(t, body, protocolconv.ProtocolChatCompletions)
+		assertConvMatrixCassette(t, outputDir, protocolconv.ProtocolChatCompletions, protocolconv.ProtocolGemini, convMatrixWireModel)
 	})
 	// Regression: a Gemini source carries the model in the path, not the body,
 	// so the conversion's wire-name lookup must resolve the target's mapping
 	// instead of falling back to the client name (ModelFromBody finds nothing).
 	t.Run("gemini_to_chat_path_source_wire_name", func(t *testing.T) {
-		up := newConvMatrixUpstream(t, protocolconvert.ProtocolChatCompletions)
+		up := newConvMatrixUpstream(t, protocolconv.ProtocolChatCompletions)
 		target := up.convMatrixTarget("chat-wire-gemini-src")
 		target.StaticModels = []string{convMatrixModel, convMatrixWireModel}
 		target.ModelWireNames = map[string]string{convMatrixModel: convMatrixWireModel}
 		proxyURL, outputDir := newConvMatrixHandler(t, target)
 
-		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconvert.ProtocolGemini,
-			convMatrixClientPath(protocolconvert.ProtocolGemini, convMatrixModel),
-			convMatrixClientBody(protocolconvert.ProtocolGemini, false))
+		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconv.ProtocolGemini,
+			convMatrixClientPath(protocolconv.ProtocolGemini, convMatrixModel),
+			convMatrixClientBody(protocolconv.ProtocolGemini, false))
 		if status != http.StatusOK {
 			t.Fatalf("status = %d, want 200; body=%s", status, body)
 		}
-		assertConvMatrixUpstreamShape(t, up, protocolconvert.ProtocolChatCompletions, convMatrixWireModel)
-		assertConvMatrixClientShape(t, body, protocolconvert.ProtocolGemini)
-		assertConvMatrixCassette(t, outputDir, protocolconvert.ProtocolGemini, protocolconvert.ProtocolChatCompletions, convMatrixWireModel)
+		assertConvMatrixUpstreamShape(t, up, protocolconv.ProtocolChatCompletions, convMatrixWireModel)
+		assertConvMatrixClientShape(t, body, protocolconv.ProtocolGemini)
+		assertConvMatrixCassette(t, outputDir, protocolconv.ProtocolGemini, protocolconv.ProtocolChatCompletions, convMatrixWireModel)
 	})
 }

@@ -2479,7 +2479,7 @@ Task 0.1→0.5（安全网）
     - 旧端点仍 200 且 `Deprecation: true`（PR 附）。
     - `go test ./internal/monitor -run TestProviderPresets -count=1` 绿。
 
-- [ ] [Task 3.50] 移除 `pkg/protocolconvert` legacy 引擎（一个 release 后）
+- [x] [Task 3.50] 移除 `pkg/protocolconvert` legacy 引擎（一个 release 后）
   - **执行模式**：并行 Batch K
   - **前置依赖**：Task 1.32（路由收敛）、发布 ≥1 个 release 且 `protocol_conversion_engine=legacy` 使用计数为 0
   - **目录权限**：允许删除 `pkg/protocolconvert/**`、`internal/proxy/protocol_conversion.go`（legacy 分支）、`internal/config/config.go`（引擎选项）；严格只读：`pkg/xir/convert/**`（唯一引擎）。

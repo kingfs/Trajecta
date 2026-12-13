@@ -1,4 +1,4 @@
-// Package protocolconvert converts non-streaming LLM API requests and
+// Package protocol converts non-streaming LLM API requests and
 // responses between the four wire protocols Trajecta records: OpenAI Chat
 // Completions, OpenAI Responses, Anthropic Messages and Gemini
 // generateContent (Google AI Studio and Vertex share the wire shape).
@@ -26,7 +26,7 @@
 // byte (see Plan). Conversion only happens when the upstream cannot serve
 // the client's protocol natively, mirroring magpie's masking-first design:
 // passthrough is the default, translation is the fallback.
-package protocolconvert
+package protocol
 
 import (
 	"fmt"
@@ -129,7 +129,7 @@ func DetectFromPath(rawPath string) (Protocol, error) {
 	// It must stay on the native path (or the proxy's synthetic fallback),
 	// never through conversion.
 	if endpoint == "/v1/messages/count_tokens" {
-		return "", fmt.Errorf("protocolconvert: count_tokens endpoint %q is not convertible", rawPath)
+		return "", fmt.Errorf("protocol: count_tokens endpoint %q is not convertible", rawPath)
 	}
 	switch endpoint {
 	case "/v1/chat/completions":
@@ -142,7 +142,7 @@ func DetectFromPath(rawPath string) (Protocol, error) {
 		"/v1/publishers/models:generateContent", "/v1/publishers/models:streamGenerateContent":
 		return ProtocolGemini, nil
 	default:
-		return "", fmt.Errorf("protocolconvert: no protocol for path %q", rawPath)
+		return "", fmt.Errorf("protocol: no protocol for path %q", rawPath)
 	}
 }
 
@@ -180,7 +180,7 @@ func (p Protocol) RequestPath(model string, stream bool, vertex bool) (string, e
 		}
 		return "/v1beta/models/" + escaped + ":generateContent", nil
 	}
-	return "", fmt.Errorf("protocolconvert: no request path for protocol %q", p)
+	return "", fmt.Errorf("protocol: no request path for protocol %q", p)
 }
 
 // ValidateModelName guards a model name that will be placed in a URL path. The
@@ -190,24 +190,24 @@ func (p Protocol) RequestPath(model string, stream bool, vertex bool) (string, e
 func ValidateModelName(model string) error {
 	trimmed := strings.TrimSpace(model)
 	if trimmed == "" {
-		return fmt.Errorf("protocolconvert: model name is empty")
+		return fmt.Errorf("protocol: model name is empty")
 	}
 	if trimmed != model {
-		return fmt.Errorf("protocolconvert: model name %q has surrounding whitespace", model)
+		return fmt.Errorf("protocol: model name %q has surrounding whitespace", model)
 	}
 	if len(trimmed) > 256 {
-		return fmt.Errorf("protocolconvert: model name is too long")
+		return fmt.Errorf("protocol: model name is too long")
 	}
 	if strings.Contains(trimmed, "..") || strings.Contains(trimmed, "//") ||
 		strings.HasPrefix(trimmed, "/") || strings.HasSuffix(trimmed, "/") {
-		return fmt.Errorf("protocolconvert: model name %q is not a valid path segment", model)
+		return fmt.Errorf("protocol: model name %q is not a valid path segment", model)
 	}
 	for _, r := range trimmed {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
 		case r == '-', r == '_', r == '.', r == '/', r == '@':
 		default:
-			return fmt.Errorf("protocolconvert: model name %q contains unsupported character %q", model, r)
+			return fmt.Errorf("protocol: model name %q contains unsupported character %q", model, r)
 		}
 	}
 	return nil

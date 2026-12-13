@@ -2,9 +2,9 @@
 
 Trajecta 默认优先**模型直通**：客户端协议与上游原生协议一致时，请求字节原样转发，不做任何转换。协议转换默认开启（`router.selection.protocol_conversion: true`），但只在没有可被选中的原生候选时兜底：把请求/响应在四种协议之间翻译。需要恢复“仅直通”的历史行为时显式设置 `protocol_conversion: false`。
 
-转换引擎由 `router.selection.protocol_conversion_engine` 选择：`xir`（默认，`pkg/xir/convert` 的 Exchange IR hub）或 `legacy`（`pkg/protocolconvert` 的 `pkg/llm` adapter 路径，保留一个发布周期作为回退）。省略该键等价于 `xir`；未知引擎值在 `config.Load` 时拒绝。两条路径都只处理非流式请求；`xir` 引擎的 loss 会映射到现有的 `protocol_conversion`/`protocol_conversion_response` cassette 事件。
+转换引擎固定为 `xir`（`pkg/xir/convert` 的 Exchange IR hub）。`router.selection.protocol_conversion_engine` 仅接受 `xir`（省略等价于 `xir`）；`legacy` 引擎与 `pkg/protocolconvert` 已在本版本删除，传 `legacy` 会在 `config.Load` 时被拒绝。转换只处理非流式请求；loss 会映射到现有的 `protocol_conversion`/`protocol_conversion_response` cassette 事件。
 
-回退操作：把 `router.selection.protocol_conversion_engine` 改为 `legacy` 并重启 `serve`（该键在启动时读取，没有热更新）。两套引擎的请求/响应转换均不改变 cassette 格式与录制语义，回退只影响转换实现本身。
+回退操作：`legacy` 引擎已删除，回退只能回滚到上一个 release；cassette 格式与录制语义不受转换实现影响。
 
 `xir` 引擎的语义策略（1.0 默认切换时确定）：
 
@@ -50,11 +50,11 @@ Trajecta 默认优先**模型直通**：客户端协议与上游原生协议一�
 
 ## 引擎与能力边界
 
-默认引擎为 `pkg/xir/convert`，生产调用使用 Strict 策略；`router.selection.protocol_conversion_engine: legacy` 选择 `pkg/protocolconvert` 回退路径。两者都拒绝流式转换，转发入口只开放 chat/messages/gemini，不能由库支持 Responses 推断 `/v1/responses` 参与转发转换。
+生产调用使用 `pkg/xir/convert` 的 Strict 策略，拒绝流式转换；转发入口只开放 chat/messages/gemini，不能由库支持 Responses 推断 `/v1/responses` 参与转发转换。
 
-XIR 的多模态、语义字段和工具支持取决于协议对；不能把 legacy 对 `image_url`、`input_audio`、`reasoning_effort`、`n>1` 等的拒绝一概当成 XIR 限制。Strict 策略拒绝无法保留的内容，不猜测 provider 私有语义。密封/签名内容必须保持协议要求的字节，不承诺跨协议完整等价。
+XIR 的多模态、语义字段和工具支持取决于协议对；`image_url`、`input_audio`、`reasoning_effort`、`n>1` 等按 XIR 的实际能力处理，不沿用已删除引擎的拒绝清单。Strict 策略拒绝无法保留的内容，不猜测 provider 私有语义。密封/签名内容必须保持协议要求的字节，不承诺跨协议完整等价。
 
-以 `internal/proxy/protocol_conversion_xir.go` 的生产调用、`pkg/xir/convert` 的转换测试及 `parity_divergence_test.go` 的逐协议对差异为依据。legacy API 和 IR 位于 `pkg/protocolconvert`；其限制仅适用于该引擎。
+以 `internal/proxy/protocol_conversion_xir.go` 的生产调用与 `pkg/xir/convert` 的转换测试为依据。
 
 配置、代理接入和拒绝策略在本篇维护，其他文档只保留摘要与链接。
 
@@ -73,6 +73,6 @@ XIR 的多模态、语义字段和工具支持取决于协议对；不能把 leg
 
 `pkg/protocolconvert` 的测试覆盖：四种协议请求/响应全矩阵（文本、模型、finish reason）、工具调用与工具结果的双向映射、Anthropic system block 数组、Chat→Responses 的 item 形状、tool_choice 四种拼写、Chat→Gemini / Gemini→Chat 工具流、结构化多模态拒绝、语义字段 fatal、流式拒绝、模型名校验；`internal/proxy` 覆盖端到端 Messages→Chat 文本与工具循环、400 且不污染健康、Responses 入口不转换；`internal/upstream` 覆盖 Vertex express/project 的转换短路径展开。
 
-**跨引擎 parity 语料**（`pkg/xir/convert/parity_test.go` + `testdata/parity/`）：168 个样本 × 16 个有序协议对 = 672 个对拍 cell，legacy 与 xir 引擎按生产配置（xir 用 Strict）对拍接受/拒绝决策与语义 JSON 等价。已收敛的 cell 是常驻 CI 断言；未收敛的分歧逐 cell 钉住复现（`t.Skip` 附根因），引擎修复后钉住测试会失败以强制把该 cell 晋升为常驻断言。全量分歧证据可用 `TRAJECTA_PARITY_DUMP=<path> go test -run TestParityDump ./pkg/xir/convert` 复现。
+**跨引擎 parity**：`legacy` 引擎与 `pkg/protocolconvert` 已删除，相关 parity 测试同步移除；xir 的转换测试是唯一契约。
 
-默认引擎的 parity 回归已消除全部“xir 拒绝、legacy 放行”的阻断项：Responses envelope 成员、Messages `max_tokens`、静默丢弃台账、流式拼写、Gemini 工具 id/多 candidate、响应侧 sealed。当前剩余分歧只有两类：一是 xir 放行而 legacy 拒绝的能力扩张（多模态、字段映射、hosted tool 等，均有 loss 台账），二是两套合法 wire 表示之间的 envelope/content 表示差。二者都不改变“legacy 能服务的请求 xir 也能服务”这一安全性质。
+`legacy` 引擎删除后，`xir` 的接受/拒绝决策即生产行为；此前的“xir 放行而 legacy 拒绝”的能力扩张成为唯一行为。

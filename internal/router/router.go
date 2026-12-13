@@ -18,7 +18,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/upstream"
 	"github.com/kingfs/Trajecta/pkg/llm"
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 	"github.com/kingfs/Trajecta/pkg/session"
 	"github.com/kingfs/Trajecta/pkg/xir"
 )
@@ -2799,7 +2799,7 @@ func convertAwareSupportsPath(target *Target, rawPath string, features RequestFe
 	if !conversionEnabled || target == nil {
 		return false
 	}
-	client, err := protocolconvert.DetectFromPath(rawPath)
+	client, err := protocolconv.DetectFromPath(rawPath)
 	if err != nil {
 		// Endpoints with no conversion vocabulary (models, embeddings,
 		// tokenize) keep the native rule only.
@@ -2807,13 +2807,13 @@ func convertAwareSupportsPath(target *Target, rawPath string, features RequestFe
 	}
 	// The Responses entrypoint is owned by the local Responses runtime; the
 	// forwarding path never converts it (see the proxy's conversion gate).
-	if client == protocolconvert.ProtocolResponses {
+	if client == protocolconv.ProtocolResponses {
 		return false
 	}
-	decision, err := protocolconvert.PlanForRequest(protocolconvert.PlanRequest{
+	decision, err := protocolconv.PlanForRequest(protocolconv.PlanRequest{
 		Client: client,
 		Caps:   target.Upstream.ProtocolCapabilitiesForModel(features.ModelName),
-		Mode:   protocolconvert.ModePassthroughPreferred,
+		Mode:   protocolconv.ModePassthroughPreferred,
 		Stream: features.Stream,
 	})
 	return err == nil && !decision.Reject()
@@ -2870,7 +2870,7 @@ func extractRequestFeatures(rawPath string, body []byte) RequestFeatures {
 		EstPromptTokens: maxFloat(float64(len(body))/4.0, 1),
 		MaxTokens:       256,
 	}
-	if protocol, err := protocolconvert.DetectFromPath(rawPath); err == nil {
+	if protocol, err := protocolconv.DetectFromPath(rawPath); err == nil {
 		features.Protocol = xir.Protocol(protocol)
 	}
 	// P4 dedup: parse the routing envelope once and share it between the model

@@ -318,7 +318,7 @@ type RouterConfig struct {
 		ProtocolConversion bool `yaml:"protocol_conversion"`
 		// ProtocolConversionEngine selects the conversion implementation.
 		// "xir" (default) uses the Exchange IR hub (pkg/xir/convert);
-		// "legacy" keeps pkg/protocolconvert's pkg/llm adapters as the
+		// "legacy" keeps pkg/protocol's pkg/llm adapters as the
 		// rollback path for one release cycle. An omitted key means "xir".
 		// Streaming conversion remains unsupported by both.
 		ProtocolConversionEngine string `yaml:"protocol_conversion_engine"`
@@ -953,12 +953,8 @@ func validateRouterEnums(cfg *Config) error {
 	if epsilon := cfg.Router.Selection.Epsilon; epsilon != nil && (*epsilon < 0 || *epsilon > 1) {
 		return fmt.Errorf("router.selection.epsilon %v must be between 0 and 1", *epsilon)
 	}
-	if value := strings.TrimSpace(cfg.Router.Selection.ProtocolConversionEngine); value != "" {
-		switch strings.ToLower(value) {
-		case "legacy", "xir":
-		default:
-			return fmt.Errorf("router.selection.protocol_conversion_engine %q is not supported; use legacy or xir", value)
-		}
+	if value := strings.TrimSpace(cfg.Router.Selection.ProtocolConversionEngine); value != "" && strings.ToLower(value) != "xir" {
+		return fmt.Errorf("router.selection.protocol_conversion_engine %q is not supported; the legacy engine was removed, use xir", value)
 	}
 	return nil
 }

@@ -571,7 +571,6 @@ func newHandler(cfg *config.Config, st *store.Store, functionExecutorManager *fu
 		responsesBuilder: buildLocalResponses,
 		secretVault:      secretVault,
 		maskRef:          maskRef,
-		conversionEngine: strings.ToLower(strings.TrimSpace(cfg.Router.Selection.ProtocolConversionEngine)),
 	}, nil
 }
 

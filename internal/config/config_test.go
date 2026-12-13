@@ -1537,12 +1537,8 @@ func TestLoadProtocolConversionDefaultsOn(t *testing.T) {
 		t.Fatal("explicit protocol_conversion: false was overridden")
 	}
 
-	legacy, err := Load(writeTempConfig(t, "router:\n  selection:\n    protocol_conversion_engine: legacy\n"))
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-	if legacy.Router.Selection.ProtocolConversionEngine != "legacy" {
-		t.Fatalf("explicit legacy engine = %q", legacy.Router.Selection.ProtocolConversionEngine)
+	if _, err := Load(writeTempConfig(t, "router:\n  selection:\n    protocol_conversion_engine: legacy\n")); err == nil {
+		t.Fatal("Load() accepted the removed legacy conversion engine")
 	}
 }
 

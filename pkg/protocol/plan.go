@@ -1,4 +1,4 @@
-package protocolconvert
+package protocol
 
 import "fmt"
 
@@ -114,12 +114,12 @@ func PlanForRequest(req PlanRequest) (Decision, error) {
 // pre-conversion behaviour exactly.
 func Plan(client Protocol, caps Capabilities, mode Mode) (Decision, error) {
 	if !client.Valid() {
-		return Decision{}, fmt.Errorf("protocolconvert: invalid client protocol %q", client)
+		return Decision{}, fmt.Errorf("protocol: invalid client protocol %q", client)
 	}
 	switch mode {
 	case "", ModePassthroughPreferred, ModePassthroughOnly:
 	default:
-		return Decision{}, fmt.Errorf("protocolconvert: unknown conversion mode %q", mode)
+		return Decision{}, fmt.Errorf("protocol: unknown conversion mode %q", mode)
 	}
 	client = canonical(client)
 	if caps.Has(client) {

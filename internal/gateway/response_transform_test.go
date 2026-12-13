@@ -8,16 +8,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 )
 
 type fakeResponseConverter struct {
 	calls    int
-	warnings []protocolconvert.Warning
+	warnings []protocolconv.Warning
 	err      error
 }
 
-func (f *fakeResponseConverter) ConvertResponse(body []byte) ([]byte, []protocolconvert.Warning, error) {
+func (f *fakeResponseConverter) ConvertResponse(body []byte) ([]byte, []protocolconv.Warning, error) {
 	f.calls++
 	if f.err != nil {
 		return nil, nil, f.err
@@ -34,7 +34,7 @@ func responseWith(status int, body string) *http.Response {
 }
 
 func TestResponseTransformConvertsAndRewritesHeaders(t *testing.T) {
-	converter := &fakeResponseConverter{warnings: []protocolconvert.Warning{{Field: "x", Reason: "loss"}}}
+	converter := &fakeResponseConverter{warnings: []protocolconv.Warning{{Field: "x", Reason: "loss"}}}
 	resp, warnings, err := (ResponseTransform{Converter: converter}).Apply(responseWith(200, `{"ok":true}`))
 	if err != nil {
 		t.Fatal(err)

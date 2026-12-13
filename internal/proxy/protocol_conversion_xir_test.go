@@ -5,15 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 )
 
 func TestXIRRequestConversionChatToResponses(t *testing.T) {
 	conv := &protocolConversion{
-		clientProtocol:   protocolconvert.ProtocolChatCompletions,
-		upstreamProtocol: protocolconvert.ProtocolResponses,
+		clientProtocol:   protocolconv.ProtocolChatCompletions,
+		upstreamProtocol: protocolconv.ProtocolResponses,
 		wireModel:        "m",
-		engine:           "xir",
 	}
 	body := []byte(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`)
 	out, err := conv.convertRequestBody(body)
@@ -34,10 +33,9 @@ func TestXIRRequestConversionChatToResponses(t *testing.T) {
 
 func TestXIRResponseConversionResponsesToChat(t *testing.T) {
 	conv := &protocolConversion{
-		clientProtocol:   protocolconvert.ProtocolChatCompletions,
-		upstreamProtocol: protocolconvert.ProtocolResponses,
+		clientProtocol:   protocolconv.ProtocolChatCompletions,
+		upstreamProtocol: protocolconv.ProtocolResponses,
 		wireModel:        "m",
-		engine:           "xir",
 	}
 	body := []byte(`{
 		"id":"r1","object":"response","status":"completed","model":"m",
@@ -77,10 +75,9 @@ func TestXIRResponseConversionResponsesToChat(t *testing.T) {
 
 func TestXIRRequestConversionRejectsStatefulResponses(t *testing.T) {
 	conv := &protocolConversion{
-		clientProtocol:   protocolconvert.ProtocolResponses,
-		upstreamProtocol: protocolconvert.ProtocolChatCompletions,
+		clientProtocol:   protocolconv.ProtocolResponses,
+		upstreamProtocol: protocolconv.ProtocolChatCompletions,
 		wireModel:        "m",
-		engine:           "xir",
 	}
 	body := []byte(`{"model":"m","input":"hi","previous_response_id":"r1"}`)
 	_, err := conv.convertRequestBody(body)
@@ -94,11 +91,11 @@ func TestXIRRequestConversionRejectsStatefulResponses(t *testing.T) {
 
 func TestXIRProtocolMapping(t *testing.T) {
 	cases := []struct {
-		from, to         protocolconvert.Protocol
+		from, to         protocolconv.Protocol
 		wantFrom, wantTo string
 	}{
-		{protocolconvert.ProtocolChatCompletions, protocolconvert.ProtocolResponses, "chat_completions", "responses"},
-		{protocolconvert.ProtocolMessages, protocolconvert.ProtocolGemini, "messages", "gemini"},
+		{protocolconv.ProtocolChatCompletions, protocolconv.ProtocolResponses, "chat_completions", "responses"},
+		{protocolconv.ProtocolMessages, protocolconv.ProtocolGemini, "messages", "gemini"},
 	}
 	for _, tc := range cases {
 		from, to, err := xirProtocols(tc.from, tc.to)

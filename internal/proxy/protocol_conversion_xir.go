@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 	"github.com/kingfs/Trajecta/pkg/xir"
 	xirconvert "github.com/kingfs/Trajecta/pkg/xir/convert"
 )
@@ -12,7 +12,7 @@ import (
 // convertRequestBodyXIR converts a request through the Exchange IR hub. It is
 // the opt-in `protocol_conversion_engine: xir` path; the legacy pkg/llm path
 // remains the default while the two engines are compared.
-func (c *protocolConversion) convertRequestBodyXIR(body []byte) ([]byte, []protocolconvert.Warning, error) {
+func (c *protocolConversion) convertRequestBodyXIR(body []byte) ([]byte, []protocolconv.Warning, error) {
 	from, to, err := xirProtocols(c.clientProtocol, c.upstreamProtocol)
 	if err != nil {
 		return nil, nil, &protocolConversionRequestError{err: err}
@@ -30,7 +30,7 @@ func (c *protocolConversion) convertRequestBodyXIR(body []byte) ([]byte, []proto
 
 // convertResponseBodyXIR converts a successful upstream response back to the
 // client protocol through the Exchange IR hub.
-func (c *protocolConversion) convertResponseBodyXIR(body []byte) ([]byte, []protocolconvert.Warning, error) {
+func (c *protocolConversion) convertResponseBodyXIR(body []byte) ([]byte, []protocolconv.Warning, error) {
 	from, to, err := xirProtocols(c.upstreamProtocol, c.clientProtocol)
 	if err != nil {
 		return nil, nil, fmt.Errorf("protocol conversion: %w", err)
@@ -46,16 +46,16 @@ func (c *protocolConversion) convertResponseBodyXIR(body []byte) ([]byte, []prot
 	return result.Bytes, xirWarnings(result.Loss), nil
 }
 
-func xirProtocols(from, to protocolconvert.Protocol) (xir.Protocol, xir.Protocol, error) {
-	convertOne := func(p protocolconvert.Protocol) (xir.Protocol, error) {
+func xirProtocols(from, to protocolconv.Protocol) (xir.Protocol, xir.Protocol, error) {
+	convertOne := func(p protocolconv.Protocol) (xir.Protocol, error) {
 		switch p {
-		case protocolconvert.ProtocolChatCompletions:
+		case protocolconv.ProtocolChatCompletions:
 			return xir.ProtocolChatCompletions, nil
-		case protocolconvert.ProtocolResponses:
+		case protocolconv.ProtocolResponses:
 			return xir.ProtocolResponses, nil
-		case protocolconvert.ProtocolMessages:
+		case protocolconv.ProtocolMessages:
 			return xir.ProtocolMessages, nil
-		case protocolconvert.ProtocolGemini, protocolconvert.ProtocolGenerateContent:
+		case protocolconv.ProtocolGemini, protocolconv.ProtocolGenerateContent:
 			return xir.ProtocolGemini, nil
 		default:
 			return "", fmt.Errorf("protocol conversion: unsupported protocol %q in XIR engine", p)
@@ -72,13 +72,13 @@ func xirProtocols(from, to protocolconvert.Protocol) (xir.Protocol, xir.Protocol
 	return fromXIR, toXIR, nil
 }
 
-func xirWarnings(losses []xir.Loss) []protocolconvert.Warning {
+func xirWarnings(losses []xir.Loss) []protocolconv.Warning {
 	if len(losses) == 0 {
 		return nil
 	}
-	warnings := make([]protocolconvert.Warning, 0, len(losses))
+	warnings := make([]protocolconv.Warning, 0, len(losses))
 	for _, loss := range losses {
-		warnings = append(warnings, protocolconvert.Warning{
+		warnings = append(warnings, protocolconv.Warning{
 			Field:  loss.Field,
 			Reason: loss.Reason,
 			Fatal:  loss.Fatal || loss.Kind == xir.LossRejected,

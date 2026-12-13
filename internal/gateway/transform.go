@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 	"github.com/kingfs/Trajecta/pkg/xir"
 )
@@ -12,7 +12,7 @@ import (
 // Converter is the request-side conversion a target may need. The proxy's
 // protocolConversion implements it; the gateway only sees the stable methods.
 type Converter interface {
-	ConvertRequest([]byte) ([]byte, []protocolconvert.Warning, error)
+	ConvertRequest([]byte) ([]byte, []protocolconv.Warning, error)
 	UpstreamPath() (string, error)
 }
 
@@ -78,7 +78,7 @@ type RequestResult struct {
 	// the path). Empty means keep the client path.
 	PathOverride string
 	// Warnings are the conversion's loss ledger entries.
-	Warnings []protocolconvert.Warning
+	Warnings []protocolconv.Warning
 	// MaskEvents are the stand-ins rendered on the wire body.
 	MaskEvents []secretmask.MaskEvent
 
