@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：104 / 183 已决（101 执行 + 3 跳过）；P2-C 2 项（2.7/2.21）。剩余 79。
+**累计**：106 / 183 已决（103 执行 + 3 跳过）；P2-C 4 项（2.7/2.21/2.22/2.23）。剩余 77。
 
 
 ## 剩余 156 个任务的执行计划
@@ -274,7 +274,10 @@
 | 2.7 | ✅ | `66fbab4e` | AsyncBoundary 六态契约测试；ui/states 引用=0；EmptyState("加载中")=0 | 解除 D24 的一半；`ui/states.tsx` 随 2.21 删除 |
 | 2.21 | ✅ | `90796a44` | PANEL_HEAD/BODY/SECTION_TITLE grep=0；ui/surface\|ui/states grep=0；typecheck/lint/unit 绿；mock playwright 288 passed/6 skipped；route-smoke 8 路由绿 | 主体由子代理完成，中途 502 退出；主代理复核 diff 并重跑四类验证后提交 |
 | 2.8 | ⏸ | — | `from "sonner"` 仍 9 处（页面直引） | 页面 toast 迁移留到页面批次（D24 剩余） |
-| 2.18–2.20、2.22–2.24 | ⏳ | — | — | 时间线投影/删 parser/任意值清零/旧 shim 删除 |
+| 2.22 | ✅ | `bd2ca98d` | z-[ =0、zIndex =0；CSS 产物含 var(--z-*)；lint:ui-tokens OK；playwright 288 passed | 层级顺序保持 |
+| 2.23 | ✅ | `d8345787` | rounded-[ / text-[ =0（验收≤20）；图表字号 11→12；gate OK(0/0/0)；playwright 288 passed | 视觉微调 |
+| 2.24 | ⏸ | — | 旧 shim 仍被 routes 引用（RequestList 等） | 页面批次改用 entities 后才能删（D30） |
+| 2.18–2.20 | ⏳ | — | — | 时间线投影/删 parser |
 
 ## 偏差登记
 
