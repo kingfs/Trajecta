@@ -441,4 +441,12 @@ export default {
   "providers.lastProbe": "Last probe",
   "providers.notProbed": "Not probed",
   "providers.allStatuses": "All statuses",
+  "providers.updatedAt": "Updated",
+  "providers.noneModels": "No models",
+  "providers.testConnection": "Test connection",
+  "providers.source": "Source",
+  "providers.protocolFamily": "Protocol family",
+  "providers.secretStorage": "Secret storage",
+  "providers.probeDone": "Probe finished",
+  "providers.probeError": "Probe failed",
 };

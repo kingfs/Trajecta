@@ -2145,7 +2145,7 @@ Task 0.1→0.5（安全网）
     - 刷新后筛选保持（URL 断言）。
     - `bun run typecheck && bun run lint` 绿。
 
-- [ ] [Task 3.25] 渠道详情三块 + 测试连接前置
+- [x] [Task 3.25] 渠道详情三块 + 测试连接前置
   - **执行模式**：并行 Batch E
   - **前置依赖**：Task 3.22
   - **目录权限**：允许写入 `features/channels/ChannelDetailPage.tsx`（新增）、`features/channels/{ChannelOverview,ChannelModels,ChannelAdvanced}.tsx`（新增）、`routes/ChannelDetailPage.tsx`（壳）；严格只读：Batch E 只读边界。

@@ -434,4 +434,12 @@ export default {
   "providers.lastProbe": "最近探测",
   "providers.notProbed": "未探测",
   "providers.allStatuses": "全部状态",
+  "providers.updatedAt": "更新时间",
+  "providers.noneModels": "暂无模型",
+  "providers.testConnection": "测试连接",
+  "providers.source": "来源",
+  "providers.protocolFamily": "协议族",
+  "providers.secretStorage": "密钥存储",
+  "providers.probeDone": "探测完成",
+  "providers.probeError": "探测失败",
 };
