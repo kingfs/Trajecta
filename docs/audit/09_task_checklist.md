@@ -1934,7 +1934,7 @@ Task 0.1→0.5（安全网）
 **允许写入**：`web/monitor-ui/src/features/sessions/**`（新增）、`web/monitor-ui/src/routes/SessionDetailPage.tsx`、`components/monitor/SessionTrajectory.tsx`。
 **严格只读边界**：§6.0 全局冻结清单 + `src/features/**`（非 sessions）+ `src/routes/**`（非 SessionDetailPage）+ `components/monitor/**`（非 SessionTrajectory）。
 
-- [ ] [Task 3.9] Session 详情壳 + 3 tab + H1 改为 session ID
+- [x] [Task 3.9] Session 详情壳 + 3 tab + H1 改为 session ID
   - **执行模式**：并行 Batch B
   - **前置依赖**：Task 2.17、Task 2.20
   - **目录权限**：允许写入 `features/sessions/SessionDetailPage.tsx`、`features/sessions/tabs/{Timeline,Usage,Traces}.tsx`（新增）、`routes/SessionDetailPage.tsx`（壳）；严格只读：Batch B 只读边界。
