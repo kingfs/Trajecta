@@ -2532,7 +2532,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/router -run TestExplainProperty -count=1` 绿（≥1,000 组随机用例）。
     - `go test -race ./internal/router -run TestExplainProperty -count=1` 绿。
 
-- [ ] [Task 3.54] Responses runtime 状态机测试
+- [x] [Task 3.54] Responses runtime 状态机测试
   - **执行模式**：并行 Batch L
   - **前置依赖**：Task 0.40
   - **目录权限**：允许写入 `internal/responses/runtime/state_machine_test.go`、`testdata/**`；严格只读：runtime 生产代码与 `ent/schema/response.go`。
