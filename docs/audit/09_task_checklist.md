@@ -1378,7 +1378,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "time.Duration(10\|10 \* time.Second" internal/modelprobe internal/providerprobe internal/upstream | wc -l` = 0。
     - `go test ./internal/channel -run TestProbeApply -count=1` 绿（探测结果仍写入 `channel_models.supports_*`）。
 
-- [ ] [Task 1.35] `store` 原地拆分 A（trace 聚合）
+- [x] [Task 1.35] `store` 原地拆分 A（trace 聚合）
   - **执行模式**：串行
   - **前置依赖**：Task 1.17
   - **目录权限**：允许写入 `internal/store/store.go`、`internal/store/trace_store.go`（新增）、`internal/store/log_store.go`（新增）；严格只读表结构与事务语义（**纯搬移，不改 SQL 语义**）。
@@ -1390,7 +1390,7 @@ Task 0.1→0.5（安全网）
     - `go build ./... && go test ./internal/store -count=1` 绿。
     - `git diff -M --stat internal/store` 显示为 rename/move 主导（PR 附）。
 
-- [ ] [Task 1.36] `store` 原地拆分 B（session/analysis 聚合）
+- [x] [Task 1.36] `store` 原地拆分 B（session/analysis 聚合）
   - **执行模式**：串行
   - **前置依赖**：Task 1.35
   - **目录权限**：允许写入 `internal/store/store.go`、`internal/store/session_store.go`（新增）、`internal/store/analysis_store.go`（新增）；严格只读表结构。
