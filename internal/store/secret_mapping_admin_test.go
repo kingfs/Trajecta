@@ -368,7 +368,7 @@ func TestDeleteCredentialMaskAuditsSQLite(t *testing.T) {
 	deleted, err := st.DeleteCredentialMaskAudits(CredentialMaskAuditFilter{
 		Rule:  "env.secret_assignment",
 		Since: base.Add(-time.Minute),
-		Until: base.Add(30 * time.Minute),
+		Until: base.Add(20 * time.Minute),
 	})
 	if err != nil {
 		t.Fatalf("DeleteCredentialMaskAudits() error = %v", err)

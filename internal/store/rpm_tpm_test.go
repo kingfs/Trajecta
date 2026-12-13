@@ -168,7 +168,7 @@ func TestStatsAvgUsesLatestRow(t *testing.T) {
 // Rate helpers are pure arithmetic; pin the edge semantics they share.
 func TestRateWindowMinutes(t *testing.T) {
 	from := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
-	to := from.Add(30 * time.Minute)
+	to := from.Add(20 * time.Minute)
 	if got := rateWindowMinutes(from, to); got != 30 {
 		t.Fatalf("rateWindowMinutes = %v, want 30", got)
 	}

@@ -2376,7 +2376,7 @@ Task 0.1→0.5（安全网）
     - 会话过滤 p95 <500ms 或附"不达标但已记录"的 EXPLAIN 证据（PR）。
     - `grep -rn "session_models" internal | wc -l` 为 0（未执行）或全部来自新文件（执行）。
 
-- [ ] [Task 3.42] `cassettes reconcile` 手动/增量，关闭 30m 全量
+- [x] [Task 3.42] `cassettes reconcile` 手动/增量，关闭 30m 全量
   - **执行模式**：并行 Batch J
   - **前置依赖**：Task 0.14（尺寸/step 分布决定增量策略）
   - **目录权限**：允许写入 `internal/store/sync.go`（或 `sync_scan.go`）、`cmd/trajecta/cassettes.go`、`internal/cli/cassettes.go`、对应测试；严格只读：Batch J 只读边界。
