@@ -1893,7 +1893,7 @@ Task 0.1→0.5（安全网）
     - 20 MiB cassette fixture 下页面不 OOM、不卡死（PR 附截图）。
     - `grep -rn "EmptyState("加载中")" features/traces | wc -l` = 0。
 
-- [ ] [Task 3.6] 工具/资源/审计折叠区
+- [x] [Task 3.6] 工具/资源/审计折叠区
   - **执行模式**：并行 Batch A
   - **前置依赖**：Task 3.3
   - **目录权限**：允许写入 `features/traces/TraceResources.tsx`、`features/traces/ResourceTree.tsx`、`features/traces/StepsStatsTable.tsx`（移入）、`features/traces/AuditFold.tsx`（新增）；严格只读：Batch A 只读边界 + `src/entities/mask/**`。

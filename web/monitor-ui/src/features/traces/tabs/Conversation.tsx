@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
+import { InlineTag } from "@/components/patterns/badges";
 import { CollapsibleCard, MessageContent } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Panel } from "@/components/patterns/panel";
+import { SkeletonText } from "@/components/patterns/skeleton";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths } from "@/lib/api";
 import type { TraceDetail } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
+import { AuditFold } from "../AuditFold";
 import { TraceConversation } from "../TraceConversation";
 import type { TraceTabProps } from "../TraceDetailPage";
 
@@ -42,6 +44,7 @@ type TraceObservation = {
 };
 
 type TraceAudit = NonNullable<TraceDetail["audit"]>;
+type TraceResourcePayload = { items: Array<{ kind: string; value: string; count: number }> };
 type RequestTool = NonNullable<TraceDetail["tools"]>[number];
 
 export default function ConversationTab({ traceID, detail }: TraceTabProps) {
@@ -97,12 +100,7 @@ export default function ConversationTab({ traceID, detail }: TraceTabProps) {
         <CollapsibleCard title={t("traceDetail.tabTools")} subtitle={t("traceDetail.toolsCount", { count: tools.length })}>
           <ToolsFold tools={tools} />
         </CollapsibleCard>
-        <CollapsibleCard title={t("resources.tab")} subtitle={t("resources.count", { count: detail?.resources ?? 0 })}>
-          <p className="m-0 text-sm leading-relaxed text-muted-foreground">{t("resources.traceHint")}</p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <DetailMetaPill label={t("resources.tab")} value={detail?.resources ?? 0} />
-          </div>
-        </CollapsibleCard>
+        <ResourceFold traceID={traceID} count={detail?.resources ?? 0} />
         <CollapsibleCard title={t("nav.audit")} subtitle={t("audit.totalFindings", { count: audit?.findings ?? 0 })}>
           <AuditFold audit={audit} />
         </CollapsibleCard>
@@ -194,17 +192,46 @@ function ToolsFold({ tools }: { tools: readonly RequestTool[] }) {
   );
 }
 
-function AuditFold({ audit }: { audit: TraceAudit | undefined }) {
+/*
+ * Resources are fetched only when the fold opens: the trace detail carries the
+ * count, not the tree, and a reader who never opens it should not pay for the
+ * walk. `<details>` keeps the fold keyboard-accessible without a new pattern.
+ */
+function ResourceFold({ traceID, count }: { traceID: string; count: number }) {
   const { t } = useI18n();
-  if (!audit || audit.total === 0) {
-    return <EmptyState compact title={t("audit.noFindings")} detail={t("audit.noFindingsDetail")} />;
-  }
+  const [open, setOpen] = useState(false);
+  const resources = useJSON<TraceResourcePayload>(open && traceID ? apiPaths.traceResources(traceID) : null, [traceID]);
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <InlineTag tone="danger">{t("audit.totalFindings", { count: audit.total })}</InlineTag>
-      <InlineTag>{t("requests.auditMasked", { count: audit.masked })}</InlineTag>
-      {audit.credential > 0 ? <InlineTag tone="gold">credential {audit.credential}</InlineTag> : null}
-      {audit.pii > 0 ? <InlineTag tone="gold">pii {audit.pii}</InlineTag> : null}
-    </div>
+    <details
+      data-slot="resource-fold"
+      className="rounded-lg border border-border-subtle bg-card"
+      onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+        <span className="flex min-w-0 items-center gap-2">
+          <strong className="text-sm font-semibold text-foreground">{t("resources.tab")}</strong>
+          <span className="text-xs text-muted-foreground">{count}</span>
+        </span>
+        <span className="text-xs text-faint">{t("common.show")}</span>
+      </summary>
+      <div className="border-t border-border-subtle p-4">
+        {resources.loading && !resources.data ? <SkeletonText lines={3} /> : null}
+        {resources.error ? <EmptyState compact title={t("traceDetail.loadError")} detail={resources.error} tone="danger" /> : null}
+        {resources.data && resources.data.items.length > 0 ? (
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {resources.data.items.slice(0, 500).map((item) => (
+              <li key={`${item.kind}-${item.value}`} className="[content-visibility:auto] flex min-w-0 items-center gap-2">
+                <InlineTag tone="gold">{item.kind}</InlineTag>
+                <span className="truncate font-mono text-xs text-muted-foreground" title={item.value}>
+                  {item.value}
+                </span>
+                {item.count > 1 ? <span className="text-xs tabular-nums text-faint">×{item.count}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {resources.data && resources.data.items.length === 0 ? <EmptyState compact title={t("resources.noResources")} /> : null}
+      </div>
+    </details>
   );
 }

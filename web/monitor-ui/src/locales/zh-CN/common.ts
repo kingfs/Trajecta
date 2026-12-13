@@ -122,4 +122,5 @@ export default {
   "common.sessionExpired": "登录已过期，请重新登录。",
   "common.menu": "菜单",
   "common.openMenu": "打开菜单",
+  "common.search": "搜索",
 };
