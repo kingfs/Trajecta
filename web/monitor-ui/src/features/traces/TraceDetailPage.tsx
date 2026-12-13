@@ -1,8 +1,6 @@
-import { Download, Home } from "lucide-react";
 import { type ComponentType, type LazyExoticComponent, lazy, Suspense } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useUiVariant } from "@/app/featureFlags";
-import { DetailMetaPill, InlineTag, type InlineTagTone, TokenBadge } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
 import { SkeletonText } from "@/components/patterns/skeleton";
@@ -11,14 +9,14 @@ import { Button } from "@/components/ui/button";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, downloadBlob, type JSONPayload, postJSON } from "@/lib/api";
 import { type TraceDetail, traceDetailSchema } from "@/lib/api/schemas";
-import { harnessBadgeLabel, harnessTooltip } from "@/lib/harness";
 import { useI18n } from "@/lib/i18n";
-import { formatDateTime, formatDuration, formatEndpointTag, formatProviderTag, formatTokenRate, projectName } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
+import { TraceActions } from "./TraceActions";
+import { TraceSummary } from "./TraceSummary";
 
 // The old page stays available as its own chunk until Task 3.8 deletes it, so
 // a `?ui=next` reader never downloads 3,000 lines of legacy view code.
-const LegacyTraceDetail = lazy(() => import("./LegacyTraceDetail").then((module) => ({ default: module.LegacyTraceDetail })));
+const LegacyTraceDetail = lazy(() => import("../legacy/TraceDetailLegacy").then((module) => ({ default: module.LegacyTraceDetail })));
 
 /*
  * The trace detail page, four tabs instead of nine (Task 3.1).
@@ -148,9 +146,7 @@ function TraceDetailNext() {
   const sessionID = detail.data?.session?.session_id || "";
   const project = detail.data?.project;
   const statusCode = header?.status_code ?? 0;
-  const statusTone: InlineTagTone = statusCode === 0 ? "default" : statusCode >= 200 && statusCode < 300 ? "green" : "danger";
   const routeLabel = header?.selected_upstream_provider_preset || header?.selected_upstream_id || header?.routing_policy || "";
-  const harnessLabel = harnessBadgeLabel(header);
 
   // A trace opened from the session list or the live view keeps its way back;
   // a direct link lands on the trace list.
@@ -164,7 +160,7 @@ function TraceDetailNext() {
 
   const reanalyze = useWriteMutation<JSONPayload, void>({
     mutationFn: () => postJSON(apiPaths.traceReanalyze(traceID), { mode: "sync" }),
-    // A reparse can change every derived reading of this trace, so the whole
+    // A re-analysis can change every derived reading of this trace, so the whole
     // trace prefix is refetched; the cached response stays on screen meanwhile.
     invalidate: [["GET", apiPaths.trace(traceID)]],
     success: "traceDetail.analysisRefresh",
@@ -198,26 +194,13 @@ function TraceDetailNext() {
   };
 
   const actions = (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button asChild variant="default" size="icon">
-        <Link to={backLink} title={t("traceDetail.backToList")} aria-label={t("traceDetail.backToList")}>
-          <Home size={16} aria-hidden="true" />
-        </Link>
-      </Button>
-      <Button
-        variant="default"
-        size="icon"
-        onClick={downloadTrace}
-        disabled={!detail.data}
-        title={t("traceDetail.downloadHttp")}
-        aria-label={t("requests.downloadTrace")}
-      >
-        <Download size={16} aria-hidden="true" />
-      </Button>
-      <Button variant="primary" onClick={() => reanalyze.mutate()} disabled={!detail.data || reanalyze.isPending}>
-        {reanalyze.isPending ? t("traceDetail.reanalyzing") : t("traceDetail.reanalyze")}
-      </Button>
-    </div>
+    <TraceActions
+      backLink={backLink}
+      disabled={!detail.data}
+      pending={reanalyze.isPending}
+      onReanalyze={() => reanalyze.mutate()}
+      onDownload={downloadTrace}
+    />
   );
 
   return (
@@ -233,57 +216,7 @@ function TraceDetailNext() {
 
       {detail.data ? (
         <>
-          {/*
-            Request info, folded into the summary: identity on the first row,
-            tokens on the second. The summary is deliberately outside the tab
-            panel - it describes the exchange, not any one reading of it.
-          */}
-          <section className="flex flex-col gap-2" aria-label={t("traceDetail.traceFallback")}>
-            <div className="flex min-w-0 flex-wrap items-center gap-2 detail-meta-strip">
-              <InlineTag tone={statusTone}>{statusCode || "—"}</InlineTag>
-              <InlineTag tone="accent">{formatEndpointTag(header?.endpoint || header?.operation)}</InlineTag>
-              <InlineTag>{formatProviderTag(header?.provider)}</InlineTag>
-              {harnessLabel ? (
-                <span title={`${t("traceDetail.harness")} · ${harnessTooltip(header, t)}`}>
-                  <InlineTag tone="accent">{harnessLabel}</InlineTag>
-                </span>
-              ) : null}
-              {project?.root ? (
-                <Link
-                  to={`/traces?tab=sessions&project=${encodeURIComponent(project.root_key || "")}`}
-                  title={[project.root, project.source || ""].filter(Boolean).join(" · ")}
-                >
-                  <InlineTag tone="green">{projectName(project.root)}</InlineTag>
-                </Link>
-              ) : null}
-              {detail.data.header.layout.is_stream ? <InlineTag tone="gold">{t("routing.stream")}</InlineTag> : null}
-            </div>
-            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 detail-meta-strip">
-              {sessionID ? (
-                <DetailMetaPill
-                  label={t("traceDetail.metaSession")}
-                  value={<Link to={`/sessions/${encodeURIComponent(sessionID)}`}>{sessionID}</Link>}
-                  mono
-                />
-              ) : null}
-              <DetailMetaPill label={t("traceDetail.metaTime")} value={formatDateTime(header?.time)} />
-              <DetailMetaPill label={t("traceDetail.metaEndpoint")} value={header?.endpoint || header?.url || "-"} />
-              <DetailMetaPill label={t("sessions.duration")} value={formatDuration(header?.duration_ms ?? 0, { precise: true })} />
-              <DetailMetaPill label="ttft" value={formatDuration(header?.ttft_ms ?? 0, { precise: true })} />
-              <DetailMetaPill
-                label={t("traceDetail.metaRate")}
-                value={formatTokenRate(usage?.total_tokens ?? 0, header?.duration_ms ?? 0)}
-              />
-              <DetailMetaPill label={t("traceDetail.metaRequestID")} value={header?.request_id || "-"} mono />
-              {routeLabel ? <DetailMetaPill label={t("traceDetail.metaRouteTarget")} value={routeLabel} mono /> : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <TokenBadge label={t("metric.inputTokens")} value={usage?.prompt_tokens ?? 0} icon="input" />
-              <TokenBadge label={t("metric.outputTokens")} value={usage?.completion_tokens ?? 0} icon="output" />
-              <TokenBadge label={t("metric.cachedTokens")} value={usage?.prompt_tokens_details?.cached_tokens ?? 0} icon="cached" />
-              <TokenBadge label={t("metric.totalTokens")} value={usage?.total_tokens ?? 0} icon="total" accent="token-badge-strong" />
-            </div>
-          </section>
+          <TraceSummary detail={detail.data} />
 
           <Tabs value={activeTab} onValueChange={selectTab}>
             <div

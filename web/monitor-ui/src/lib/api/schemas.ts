@@ -624,6 +624,11 @@ export const traceDetailSchema = z.object({
   tool_calls: z.array(toolCallSchema).nullable(),
   upstream_calls: z.array(traceListItemSchema).optional(),
   selected_upstream_health: upstreamHealthSchema.optional(),
+  // 0.45 over-limit summary for a cassette above the read budget.
+  truncated: z.boolean().optional(),
+  limit_bytes: z.number().optional(),
+  size_bytes: z.number().optional(),
+  download_url: z.string().optional(),
   performance: performanceSchema,
   audit: traceAuditSchema.optional(),
   resources: z.number(),

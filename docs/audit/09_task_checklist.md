@@ -1842,7 +1842,7 @@ Task 0.1→0.5（安全网）
     - `cd web/monitor-ui && bun run typecheck && bun run lint` 绿。
     - `bunx playwright test tests/route-smoke.spec.js` 绿；`task ui:measure` 中该页 tab 数 = 4。
 
-- [ ] [Task 3.2] 摘要条 2 行 + 单主操作
+- [x] [Task 3.2] 摘要条 2 行 + 单主操作
   - **执行模式**：并行 Batch A
   - **前置依赖**：Task 3.1
   - **目录权限**：允许写入 `features/traces/TraceSummary.tsx`（新增）、`features/traces/TraceActions.tsx`（新增）；严格只读：Batch A 只读边界。

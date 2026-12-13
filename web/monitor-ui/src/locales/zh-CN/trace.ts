@@ -149,6 +149,7 @@ export default {
   "traceDetail.backToSession": "返回会话",
   "traceDetail.backToList": "返回列表",
   "traceDetail.downloadHttp": "下载 .http",
+  "traceDetail.truncatedHint": "该 cassette 超过读取上限，仅显示摘要。",
   "traceDetail.repairing": "修复中",
   "traceDetail.repairStats": "修复统计",
   "traceDetail.reanalyzing": "重分析中",

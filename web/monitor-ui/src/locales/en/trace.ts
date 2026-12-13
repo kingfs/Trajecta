@@ -152,6 +152,7 @@ export default {
   "traceDetail.backToSession": "Back to session",
   "traceDetail.backToList": "Back to list",
   "traceDetail.downloadHttp": "Download .http",
+  "traceDetail.truncatedHint": "This cassette exceeds the read limit; only the summary is shown.",
   "traceDetail.repairing": "Repairing",
   "traceDetail.repairStats": "Repair stats",
   "traceDetail.reanalyzing": "Reanalyzing",
