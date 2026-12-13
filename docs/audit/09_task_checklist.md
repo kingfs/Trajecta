@@ -2065,7 +2065,7 @@ Task 0.1→0.5（安全网）
 **允许写入**：`web/monitor-ui/src/features/overview/**`（新增）、`web/monitor-ui/src/routes/OverviewPage.tsx`、`web/monitor-ui/src/routes/LivePage.tsx`、`web/monitor-ui/src/routes/live-metrics.ts`。
 **严格只读边界**：§6.0 全局冻结清单 + 其余 `src/features/**` + 其余 `src/routes/**` + `entities/breakdown/BreakdownTable`（只消费）。
 
-- [ ] [Task 3.19] 4 KPI + 2 图 + "需要复查"上移
+- [x] [Task 3.19] 4 KPI + 2 图 + "需要复查"上移
   - **执行模式**：并行 Batch D
   - **前置依赖**：Task 2.2、Task 2.7
   - **目录权限**：允许写入 `features/overview/OverviewPage.tsx`（新增）、`features/overview/KpiRow.tsx`（新增）、`routes/OverviewPage.tsx`（壳）；严格只读：Batch D 只读边界。

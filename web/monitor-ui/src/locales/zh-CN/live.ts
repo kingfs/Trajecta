@@ -80,4 +80,6 @@ export default {
   "overview.noRoutingFailures": "没有路由失败",
   "overview.noAttentionDetail": "当前时间窗口内没有需要关注的索引记录。",
   "overview.finding": "发现项",
+  "overview.pending": "待处理",
+  "metric.latency": "延迟",
 };

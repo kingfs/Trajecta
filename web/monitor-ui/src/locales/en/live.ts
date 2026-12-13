@@ -80,4 +80,6 @@ export default {
   "overview.noRoutingFailures": "No routing failures",
   "overview.noAttentionDetail": "No indexed records require attention in the current window.",
   "overview.finding": "Finding",
+  "overview.pending": "Pending",
+  "metric.latency": "Latency",
 };
