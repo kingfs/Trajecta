@@ -341,6 +341,7 @@
 | 3.42 | ✅ | `48402c8e` | reconcile 三计数 + CLI 实跑；TestSyncNoFullWalk 绿；30m walk=0 | D79：孤儿行不自动清理 |
 | 2.8 | ✅ | `d468cc59` | toast 单一入口（sonner 直引=1）；四件套 + route-smoke 绿 | D80：调用点仍 toast.* |
 | 3.65 | ✅ | `47d577ba` | 8×2 截图套件 + 16 基线；二次绿；改 padding 检出差异后恢复绿 | D81：基线为默认 legacy 页 |
+| 基线 | ✅ | 见提交 | `go test -short ./...` 全绿（exit 0）；store 包 15s | 修复 rate-window fixture 后复跑 |
 | 3.8 | 🚧 | `d03423bb` | 8 个旧 tab 组件已移出 components/monitor、旧路径引用=0 | **阻塞 D45**：默认翻 next 后 monitor-smoke 41 个旧页断言失败，需先迁移测试套件 |
 | 附带 | ✅ | `aefee752` | Dialog 仅在显式 size 时覆盖宽度；monitor-smoke 195 passed（此前 192） | 修复 2.5 的旧弹窗宽度回归 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
