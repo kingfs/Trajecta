@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +50,35 @@ func TestGuardStopsInsteadOfTruncating(t *testing.T) {
 		}
 		if len(page.Items) == 0 {
 			t.Fatal("low-disk refusal did not write a system event")
+		}
+	})
+
+	t.Run("near the free-space budget warns but keeps recording", func(t *testing.T) {
+		recordDir := t.TempDir()
+		available, err := freeBytes(recordDir)
+		if err != nil {
+			t.Fatalf("freeBytes: %v", err)
+		}
+		// Between the budget and 110% of it: recording passes, a warning is due.
+		SetCapacityLimits(available-int64(float64(available)*0.05), 0)
+		t.Cleanup(func() { SetCapacityLimits(0, 0) })
+		recorder := New(recordDir, false, st)
+		request, _ := http.NewRequest(http.MethodPost, "http://proxy.local/v1/chat/completions", bytes.NewReader([]byte(`{"model":"gpt-4o"}`)))
+		if _, err := recorder.PrepareLogFileWithOptionsAndBody(request, PrepareOptions{SiteURL: "https://api.openai.com"}, []byte(`{"model":"gpt-4o"}`)); err != nil {
+			t.Fatalf("PrepareLogFile refused a recording above the budget: %v", err)
+		}
+		page, err := st.ListSystemEvents(store.SystemEventFilter{Category: "capacity", Page: 1, PageSize: 20})
+		if err != nil {
+			t.Fatalf("ListSystemEvents: %v", err)
+		}
+		found := false
+		for _, event := range page.Items {
+			if event.Severity == "warning" && strings.Contains(event.Title, "close to min_free_bytes") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("no near-threshold warning event: %+v", page.Items)
 		}
 	})
 

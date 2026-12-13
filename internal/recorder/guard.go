@@ -65,6 +65,11 @@ func (r *Recorder) ensureFreeSpace(dir string) error {
 			detail: fmt.Sprintf("available=%d min_free_bytes=%d", available, minFree),
 		}
 	}
+	// Approaching the budget is worth an operator warning even though recording
+	// still succeeds; the refusal event is reserved for the hard stop.
+	if available < minFree+minFree/10 {
+		r.recordCapacityWarning(dir, available, minFree)
+	}
 	return nil
 }
 
@@ -110,5 +115,22 @@ func (r *Recorder) recordCapacityEvent(traceID string, cause error) {
 		Title:       "Recording stopped: " + capacity.reason,
 		Message:     capacity.detail,
 		TraceID:     traceID,
+	})
+}
+
+// recordCapacityWarning is the "getting close" signal: recording continues, but
+// the System page shows that the output filesystem is near the configured
+// budget. The fingerprint coalesces repeats from the same window.
+func (r *Recorder) recordCapacityWarning(dir string, available, minFree int64) {
+	if r == nil || r.store == nil {
+		return
+	}
+	_, _ = r.store.UpsertSystemEvent(store.SystemEvent{
+		Fingerprint: "recorder.capacity:approaching_low_disk",
+		Source:      "recorder",
+		Category:    "capacity",
+		Severity:    "warning",
+		Title:       "Recording disk space is close to min_free_bytes",
+		Message:     fmt.Sprintf("dir=%s available=%d min_free_bytes=%d", dir, available, minFree),
 	})
 }

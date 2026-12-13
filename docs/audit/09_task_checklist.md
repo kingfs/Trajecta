@@ -2602,7 +2602,7 @@ Task 0.1→0.5（安全网）
 > **允许写入**：`web/monitor-ui/src/**`（打磨与修正）、`web/monitor-ui/src/styles/tokens.css`（只增）、`internal/recorder/**`、`internal/config/**`、`internal/store/retention*.go`、`internal/cli/**`、`docs/*.md`（事实文档）。
 > **严格只读边界**：§6.0 全局冻结清单 + 已合并的 `features/**` 的**结构**（只允许样式/文案/a11y 属性，不允许改数据流与组件 API）+ `docs/audit/**`。
 
-- [ ] [Task 3.60] retention 自动化 + 空间告警
+- [x] [Task 3.60] retention 自动化 + 空间告警
   - **执行模式**：并行 Batch M
   - **前置依赖**：Task 0.42、Task 0.50（若建表）
   - **目录权限**：允许写入 `internal/store/retention.go`（新增）、`internal/cli/db.go`（新增子命令 `db cleanup retention`）、`internal/recorder/guard.go`（告警联动）；严格只读：`pkg/recordfile/**`。
