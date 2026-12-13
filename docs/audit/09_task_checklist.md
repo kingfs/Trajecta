@@ -1987,7 +1987,7 @@ Task 0.1→0.5（安全网）
 **允许写入**：`web/monitor-ui/src/features/traffic/**`（新增）、`web/monitor-ui/src/routes/traffic/**`、`web/monitor-ui/src/routes/TrafficPage.tsx`。
 **严格只读边界**：§6.0 全局冻结清单 + 其余 `src/features/**` + 其余 `src/routes/**` + `src/entities/trace/TraceRow`、`entities/session/SessionRow`（只消费）。
 
-- [ ] [Task 3.13] Requests 表格化：7 列 + 行高 56 + 行可点
+- [x] [Task 3.13] Requests 表格化：7 列 + 行高 56 + 行可点
   - **执行模式**：并行 Batch C
   - **前置依赖**：Task 2.14、Task 2.3
   - **目录权限**：允许写入 `features/traffic/RequestsTable.tsx`（新增）、`routes/traffic/RequestsPanel.tsx`（壳）；严格只读：Batch C 只读边界。

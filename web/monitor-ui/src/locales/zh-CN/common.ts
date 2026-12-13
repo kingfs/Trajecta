@@ -123,4 +123,7 @@ export default {
   "common.menu": "菜单",
   "common.openMenu": "打开菜单",
   "common.search": "搜索",
+  "common.latency": "延迟",
+  "common.route": "路由",
+  "traceList.empty": "暂无请求",
 };

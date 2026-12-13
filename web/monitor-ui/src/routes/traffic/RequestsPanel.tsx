@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useUiVariant } from "@/app/featureFlags";
 import { RequestList } from "@/components/monitor/RequestList";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
@@ -7,6 +8,7 @@ import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RequestsTable } from "@/features/traffic/RequestsTable";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type TraceList, traceListSchema } from "@/lib/api/schemas";
@@ -39,6 +41,7 @@ type FilterState = {
 };
 
 export function RequestsPanel() {
+  const uiVariant = useUiVariant();
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
@@ -188,7 +191,7 @@ export function RequestsPanel() {
         {error ? <EmptyState title={t("requests.loadError")} detail={error} tone="danger" /> : null}
         {loading && !data ? <EmptyState title={t("requests.loading")} detail={t("requests.loadingDetail")} /> : null}
 
-        <RequestList items={items} fromView="requests" />
+        {uiVariant === "next" ? <RequestsTable items={items} loading={loading} /> : <RequestList items={items} fromView="requests" />}
       </Panel>
     </>
   );

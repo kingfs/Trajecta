@@ -72,6 +72,7 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
+      // 2495: 3.13 added common.latency/route and traceList.empty;
       // 2492: 3.12 added sessionDetail.exportAtif/exportFull;
       // 2490: 3.11 added sessionDetail.noUsage/goToChannels;
       // 2488: 3.6 added resources.noResources;
@@ -79,7 +80,7 @@ describe("locale namespaces", () => {
       // 2485: 3.2 added the truncated-cassette hint;
       // 2484: 2.16 added the five group labels and three destination labels
       // (2478 after 2.11's ErrorBoundary strings).
-      assert.equal(seen.size, 2492, `${language} flattened key count changed`);
+      assert.equal(seen.size, 2495, `${language} flattened key count changed`);
     }
   });
 });

@@ -123,4 +123,7 @@ export default {
   "common.menu": "Menu",
   "common.openMenu": "Open menu",
   "common.search": "Search",
+  "common.latency": "Latency",
+  "common.route": "Route",
+  "traceList.empty": "No requests",
 };
