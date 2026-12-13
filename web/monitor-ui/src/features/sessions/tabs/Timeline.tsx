@@ -1,37 +1,39 @@
-import { InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
-import { Panel } from "@/components/patterns/panel";
+import { StepsPanel } from "@/entities/session/StepsPanel";
+import type { StepItem } from "@/entities/session/stepsModel";
 import type { SessionDetail } from "@/lib/api/schemas";
-import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { formatTokenCount } from "@/lib/monitor";
 
-/* The session timeline: the request sequence and its failure marks. */
+/*
+ * The session timeline reads the numbers the session detail already carries
+ * (Task 3.11): one row per request, rendered by the shared StepsPanel entity.
+ * The content half is the trace page's job, so a row links there instead of
+ * re-parsing cassettes in this tab.
+ */
+function timelineSteps(detail: SessionDetail | null): StepItem[] {
+  return (detail?.timeline ?? []).map((item, index) => ({
+    trace_id: item.trace_id,
+    step: index + 1,
+    role: item.model,
+    model: item.endpoint,
+    duration_ms: item.duration_ms,
+    ttft_ms: item.ttft_ms,
+    prompt_tokens: item.total_tokens,
+    completion_tokens: 0,
+  }));
+}
+
 export default function TimelineTab({ detail }: { detail: SessionDetail | null }) {
   const { t } = useI18n();
-  const items = detail?.timeline ?? [];
-  return (
-    <Panel title={t("sessionDetail.timeline")}>
-      {items.length === 0 ? (
-        <EmptyState title={t("sessionDetail.noTimeline")} />
-      ) : (
-        <ol className="m-0 flex list-none flex-col gap-2 p-0">
-          {items.map((item) => (
-            <li
-              key={`${item.trace_id ?? "trace"}-${item.time}`}
-              className="flex flex-wrap items-center gap-2 border-l-2 border-border-subtle pl-4"
-            >
-              <InlineTag tone={item.status_code && item.status_code >= 400 ? "danger" : "default"}>{item.status_code || "—"}</InlineTag>
-              <span className="font-mono text-xs text-muted-foreground">{item.model || "—"}</span>
-              <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(item.time)}</span>
-              {item.trace_id ? (
-                <a className="text-xs text-brand-strong underline" href={`/traces/${encodeURIComponent(item.trace_id)}`}>
-                  {item.trace_id.slice(0, 12)}
-                </a>
-              ) : null}
-            </li>
-          ))}
-        </ol>
-      )}
-    </Panel>
-  );
+  const steps = timelineSteps(detail);
+  if (steps.length === 0) {
+    return (
+      <EmptyState
+        title={t("sessionDetail.noTimeline")}
+        action={<span className="text-xs text-faint">{formatTokenCount(detail?.summary.total_tokens ?? 0)} token</span>}
+      />
+    );
+  }
+  return <StepsPanel steps={steps} empty={null} />;
 }

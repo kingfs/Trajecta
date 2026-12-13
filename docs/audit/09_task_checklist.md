@@ -1958,7 +1958,7 @@ Task 0.1→0.5（安全网）
     - 9 请求桌面 <1,800px（同数据集）。
     - 健康度独立面板删除：`grep -rn "SessionHealth" src/features/sessions | wc -l` = 0。
 
-- [ ] [Task 3.11] Timeline / Usage tab（timeline 读模型）
+- [x] [Task 3.11] Timeline / Usage tab（timeline 读模型）
   - **执行模式**：并行 Batch B
   - **前置依赖**：Task 3.10
   - **目录权限**：允许写入 `features/sessions/tabs/Timeline.tsx`、`features/sessions/tabs/Usage.tsx`、`features/sessions/SessionTrajectory.tsx`（移入）；严格只读：Batch B 只读边界 + `src/entities/session/StepsPanel`。

@@ -3,7 +3,7 @@ import { InlineTag } from "@/components/patterns/badges";
 import { MessageContent } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Panel } from "@/components/patterns/panel";
-import { useI18n } from "../../lib/i18n";
+import { useI18n } from "@/lib/i18n";
 
 function valueText(value: unknown): string {
   if (value === null || value === undefined) return "";

@@ -44,6 +44,8 @@ export default {
   "sessionDetail.requestSequence": "Request sequence",
   "sessionDetail.unknownModel": "unknown-model",
   "sessionDetail.noTimeline": "No session timeline",
+  "sessionDetail.noUsage": "No usage yet",
+  "sessionDetail.goToChannels": "Go to channels",
   "sessionDetail.noTimelineDetail": "This session does not yet have a timeline of recorded requests.",
   "sessionDetail.requestsAroundFailure": "Requests around each failure",
   "sessionDetail.before": "Before",

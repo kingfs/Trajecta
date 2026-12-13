@@ -42,6 +42,8 @@ export default {
   "sessionDetail.requestSequence": "请求序列",
   "sessionDetail.unknownModel": "未知模型",
   "sessionDetail.noTimeline": "没有会话时间线",
+  "sessionDetail.noUsage": "暂无用量数据",
+  "sessionDetail.goToChannels": "去接入渠道",
   "sessionDetail.noTimelineDetail": "该会话还没有已录制请求的时间线。",
   "sessionDetail.requestsAroundFailure": "每次失败前后的请求",
   "sessionDetail.before": "之前",
