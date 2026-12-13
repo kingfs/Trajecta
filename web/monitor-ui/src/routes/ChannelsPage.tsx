@@ -12,7 +12,6 @@ import { Switch } from "@/components/patterns/switch-control";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { ChannelsFilters } from "@/features/channels/ChannelsFilters";
 import { ChannelsTable } from "@/features/channels/ChannelsTable";
-import { ChannelRoutingPanels } from "../components/monitor/ChannelRoutingPanels";
 import { PluginDetailDrawer } from "../components/monitor/PluginDetailDrawer";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
@@ -455,7 +454,6 @@ export function ProvidersPage() {
       ) : null}
       {/* Routing settings and the routing inspector live on the channel page
           now; the standalone /routing route only redirects here. */}
-      <ChannelRoutingPanels />
     </div>
   );
 }

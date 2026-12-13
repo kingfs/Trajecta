@@ -2157,7 +2157,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/channels-auto.spec.js tests/channel-plugins.spec.js` 绿。
     - 测试连接在保存前可点（Playwright 断言顺序）。
 
-- [ ] [Task 3.26] 路由设置/限流/Inspector 移出渠道页
+- [x] [Task 3.26] 路由设置/限流/Inspector 移出渠道页
   - **执行模式**：并行 Batch E
   - **前置依赖**：Task 3.25
   - **目录权限**：允许写入 `routes/ChannelsPage.tsx`、`routes/ChannelDetailPage.tsx`（删除底部路由面板引用）；严格只读：Batch E 只读边界 + `components/monitor/ChannelRoutingPanels.tsx`（归 Batch G）。
