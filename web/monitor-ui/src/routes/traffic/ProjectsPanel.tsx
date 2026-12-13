@@ -1,6 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
 import { InlineTag } from "@/components/patterns/badges";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
@@ -19,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { toast } from "@/components/ui/sonner";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL, postJSON, requestJSON } from "@/lib/api";

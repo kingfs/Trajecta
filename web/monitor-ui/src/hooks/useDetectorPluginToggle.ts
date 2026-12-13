@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import type { JSONPayload } from "../lib/api";
 import { detectorPluginToggleInputSchema } from "../lib/api/writeSchemas.ts";
 import { apiPaths, patchJSON } from "../lib/api.ts";

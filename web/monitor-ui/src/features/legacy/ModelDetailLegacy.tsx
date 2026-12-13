@@ -1,7 +1,6 @@
 import { ExternalLink, Home, ScanSearch } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
 import { DetailMetaPill, InlineTag, type InlineTagTone } from "@/components/patterns/badges";
 import { SingleUsageCharts } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
@@ -12,6 +11,7 @@ import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "@/components/ui/sonner";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL, patchJSON, postJSON } from "@/lib/api";

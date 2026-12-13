@@ -1577,7 +1577,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "EmptyState("加载中")\|EmptyState("加载中" src | wc -l` = 0。
     - `grep -rn "components/ui/states" src/routes | wc -l` = 0。
 
-- [ ] [Task 2.8] `notify()` 唯一 toast
+- [x] [Task 2.8] `notify()` 唯一 toast
   - **执行模式**：串行
   - **前置依赖**：Task 1.39
   - **目录权限**：允许写入 `web/monitor-ui/src/components/patterns/notify.ts`、`ui/sonner.tsx`、`notify.test.js`（新增）；严格只读 `src/routes/**`（迁移在页面批次）。

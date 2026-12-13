@@ -1,6 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Copy, ExternalLink, KeyRound, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { copyText } from "../../lib/clipboard";
 import { useI18n } from "../../lib/i18n";
 import { localizedDescription, localizedName, orderedEndpoints, planDisplayDescription, planDisplayName } from "../../lib/plugins";
