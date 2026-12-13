@@ -2078,7 +2078,7 @@ Task 0.1→0.5（安全网）
     - 移动端"需要复查"`y < 844`（首屏可见；PR 附 JSON）。
     - `grep -rn "个流式追踪" features/overview | wc -l` = 0。
 
-- [ ] [Task 3.20] 骨架/空态/移动 2×2 + 拆分维度收敛
+- [x] [Task 3.20] 骨架/空态/移动 2×2 + 拆分维度收敛
   - **执行模式**：并行 Batch D
   - **前置依赖**：Task 3.19
   - **目录权限**：允许写入 `features/overview/OverviewSkeleton.tsx`（新增）、`features/overview/BreakdownSection.tsx`（新增）、`features/overview/OverviewPage.tsx`；严格只读：Batch D 只读边界。
