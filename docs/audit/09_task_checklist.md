@@ -1751,7 +1751,7 @@ Task 0.1→0.5（安全网）
 
 ### 5.5 旧实现清理（`2.21`~`2.24`）
 
-- [ ] [Task 2.21] 删除 22 份 `PANEL_HEAD`、`Surface`、`ui/states`
+- [x] [Task 2.21] 删除 22 份 `PANEL_HEAD`、`Surface`、`ui/states`
   - **执行模式**：串行
   - **前置依赖**：Task 2.1、Task 2.7
   - **目录权限**：允许写入 `web/monitor-ui/src/routes/**`（仅替换 `PANEL_HEAD`/`PANEL_BODY` 为 `<Panel>`）、`components/patterns/surface.ts`（删除 `Surface` 导出）、`components/ui/surface.tsx`（删除）、`components/ui/states.tsx`（删除或降 internal）、`components/patterns/display.tsx`（若引用 `states`）；严格只读 `components/patterns/panel.tsx`、`entities/**`。

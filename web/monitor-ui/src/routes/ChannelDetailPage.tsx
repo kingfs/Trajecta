@@ -5,11 +5,11 @@ import { DetailMetaPill, InlineTag, type InlineTagTone } from "@/components/patt
 import { SingleUsageCharts } from "@/components/patterns/charts";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Switch } from "@/components/patterns/switch-control";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Button } from "../components/ui/button";
-import { Card } from "../components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
@@ -362,19 +362,10 @@ type EditProviderDialogProps = {
 };
 
 /*
- * The panel surface every section of this page shares: one frame, one header
- * rule, one body gutter.
- *
- * `Card` already supplies the frame, so the three strings below are overrides -
- * `p-0` turns its uniform 20px padding into a header/body split, and the header
- * and body carry the padding themselves. The legacy tokens (`panel-head`,
- * `provider-model-card`, ...) stay on their elements: they are the Playwright
- * hooks, and the smoke suite queries them.
+ * `Panel` supplies the frame, the header rule and the body gutter. The legacy
+ * tokens (`provider-model-card`, `trace-tag-group`, ...) stay on their elements:
+ * they are the Playwright hooks, and the smoke suite queries them.
  */
-const PANEL = "overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]";
-const PANEL_HEAD = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
 
 /*
  * The per-protocol connectivity chip. The tone fill is additive only: the
@@ -798,12 +789,11 @@ export function ProviderDetailPage() {
           </div>
         </header>
 
-        <Card as="section" className={PANEL}>
-          <div className={PANEL_HEAD}>
-            <div>
-              <h2 className={PANEL_TITLE}>{t("channelDetail.providerUsage")}</h2>
-            </div>
-          </div>
+        <Panel
+          className="overflow-hidden"
+          title={<h2 className="m-0 text-base font-semibold text-foreground">{t("channelDetail.providerUsage")}</h2>}
+          bodyClassName="gap-0 p-0"
+        >
           <StatStrip columns={6} className="hero-grid-compact mb-0 px-5">
             <Stat label={t("common.requests")} value={formatCount(summary.request_count)} />
             <Stat
@@ -828,7 +818,7 @@ export function ProviderDetailPage() {
               detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })}
             />
           </StatStrip>
-        </Card>
+        </Panel>
 
         {detail.error ? <EmptyState title={t("channelDetail.loadError")} detail={detail.error} tone="danger" /> : null}
         {detail.loading && !detail.data ? (
@@ -856,21 +846,18 @@ export function ProviderDetailPage() {
 
         {detail.data ? (
           <>
-            <Card as="section" className={PANEL}>
-              <div className={PANEL_HEAD}>
-                <div>
-                  <h2 className={PANEL_TITLE}>{t("channelDetail.tokenRequestBuckets")}</h2>
-                </div>
-              </div>
-              <div className={PANEL_BODY}>
-                <SingleUsageCharts items={trends} />
-              </div>
-            </Card>
+            <Panel
+              className="overflow-hidden"
+              title={<h2 className="m-0 text-base font-semibold text-foreground">{t("channelDetail.tokenRequestBuckets")}</h2>}
+            >
+              <SingleUsageCharts items={trends} />
+            </Panel>
 
-            <Card as="section" className={PANEL}>
-              <div className={PANEL_HEAD}>
-                <div>
-                  <h2 className={PANEL_TITLE}>{t("channelDetail.modelRoutingUsage")}</h2>
+            <Panel
+              className="overflow-hidden"
+              title={
+                <>
+                  <h2 className="m-0 text-base font-semibold text-foreground">{t("channelDetail.modelRoutingUsage")}</h2>
                   <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">{t("channelDetail.enableHint")}</p>
                   <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">
                     {t("channelDetail.autoDetectOnEnable")}
@@ -880,131 +867,122 @@ export function ProviderDetailPage() {
                       {t("channelDetail.providerDisabledHint")}
                     </p>
                   ) : null}
-                </div>
-              </div>
-              <div className={PANEL_BODY}>
-                <form
-                  className="filter-bar flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-secondary p-3"
-                  onSubmit={submitAddModel}
+                </>
+              }
+            >
+              <form
+                className="filter-bar flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-secondary p-3"
+                onSubmit={submitAddModel}
+              >
+                <Input
+                  className="min-w-[220px] flex-1"
+                  type="search"
+                  value={modelDraft}
+                  onChange={(event) => setModelDraft(event.target.value)}
+                  placeholder={t("channelDetail.addModelPlaceholder")}
+                />
+                <Button variant="primary" type="submit" disabled={busy === "add-model"}>
+                  {busy === "add-model" ? t("channelDetail.adding") : t("channelDetail.addModel")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  type="button"
+                  onClick={() => toggleModels(discoveredDisabledModels, true)}
+                  disabled={!discoveredDisabledModels.length || busy === "models-enable"}
                 >
-                  <Input
-                    className="min-w-[220px] flex-1"
-                    type="search"
-                    value={modelDraft}
-                    onChange={(event) => setModelDraft(event.target.value)}
-                    placeholder={t("channelDetail.addModelPlaceholder")}
-                  />
-                  <Button variant="primary" type="submit" disabled={busy === "add-model"}>
-                    {busy === "add-model" ? t("channelDetail.adding") : t("channelDetail.addModel")}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    onClick={() => toggleModels(discoveredDisabledModels, true)}
-                    disabled={!discoveredDisabledModels.length || busy === "models-enable"}
-                  >
-                    {busy === "models-enable"
-                      ? t("channelDetail.enabling")
-                      : t("channelDetail.enableDiscovered", { count: formatCount(discoveredDisabledModels.length) })}
-                  </Button>
-                  <Button variant="ghost" type="button" onClick={() => probe.mutate()} disabled={busy === "probe"}>
-                    {busy === "probe" ? t("channelDetail.syncing") : t("channelDetail.syncModels")}
-                  </Button>
-                </form>
-                {lastProbe?.status === "success" ? (
-                  <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">
-                    {t("channelDetail.syncSummary", {
-                      added: formatCount(lastProbe.added_count || 0),
-                      removed: formatCount(lastProbe.removed_count || 0),
-                      total: formatCount(lastProbe.discovered_count || 0),
-                    })}
-                  </p>
-                ) : null}
-                <div className="provider-model-card-grid grid grid-cols-1 gap-3 min-lg:grid-cols-2">
-                  {modelsUsage.length ? (
-                    modelsUsage.map((model) => (
-                      <ProviderModelRow
-                        key={model.model}
-                        item={model}
-                        providerEnabled={Boolean(provider.enabled)}
-                        busy={busy === model.model}
-                        deleting={busy === `delete:${model.model}`}
-                        testing={Boolean(testingModels[model.model])}
-                        testResult={testResults[model.model] || null}
-                        disablingResponses={Boolean(disableResponses.isPending && disableResponses.variables?.model === model.model)}
-                        detecting={Boolean(detectingModels[model.model])}
-                        detectResult={detectResults[model.model] || null}
-                        onToggle={() => setModelEnabled.mutate({ model: model.model, enabled: !model.enabled })}
-                        onTest={() => runModelTest(model.model)}
-                        onDetect={() => runModelDetect(model.model)}
-                        onDisableResponses={() => runDisableResponses(model.model)}
-                        onDelete={() => {
-                          void confirmDeleteModel(model.model);
-                        }}
-                        onSaveProtocols={(protocols) => saveModelProtocols.mutate({ model: model.model, protocols })}
-                        savingProtocols={saveModelProtocols.isPending}
-                      />
-                    ))
-                  ) : (
-                    <EmptyState title={t("channelDetail.noModels")} detail={t("channelDetail.noModelsDetail")} compact />
-                  )}
-                </div>
-              </div>
-            </Card>
-
-            <Card as="section" className={PANEL}>
-              <div className={PANEL_HEAD}>
-                <div>
-                  <h2 className={PANEL_TITLE}>{t("channelDetail.recentProbes")}</h2>
-                </div>
-              </div>
-              <div className={PANEL_BODY}>
-                {probeRuns.length ? (
-                  <div className="provider-probe-list grid gap-2.5">
-                    {probeRuns.map((run) => (
-                      <ProbeRunCard key={run.id} item={run} />
-                    ))}
-                  </div>
+                  {busy === "models-enable"
+                    ? t("channelDetail.enabling")
+                    : t("channelDetail.enableDiscovered", { count: formatCount(discoveredDisabledModels.length) })}
+                </Button>
+                <Button variant="ghost" type="button" onClick={() => probe.mutate()} disabled={busy === "probe"}>
+                  {busy === "probe" ? t("channelDetail.syncing") : t("channelDetail.syncModels")}
+                </Button>
+              </form>
+              {lastProbe?.status === "success" ? (
+                <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">
+                  {t("channelDetail.syncSummary", {
+                    added: formatCount(lastProbe.added_count || 0),
+                    removed: formatCount(lastProbe.removed_count || 0),
+                    total: formatCount(lastProbe.discovered_count || 0),
+                  })}
+                </p>
+              ) : null}
+              <div className="provider-model-card-grid grid grid-cols-1 gap-3 min-lg:grid-cols-2">
+                {modelsUsage.length ? (
+                  modelsUsage.map((model) => (
+                    <ProviderModelRow
+                      key={model.model}
+                      item={model}
+                      providerEnabled={Boolean(provider.enabled)}
+                      busy={busy === model.model}
+                      deleting={busy === `delete:${model.model}`}
+                      testing={Boolean(testingModels[model.model])}
+                      testResult={testResults[model.model] || null}
+                      disablingResponses={Boolean(disableResponses.isPending && disableResponses.variables?.model === model.model)}
+                      detecting={Boolean(detectingModels[model.model])}
+                      detectResult={detectResults[model.model] || null}
+                      onToggle={() => setModelEnabled.mutate({ model: model.model, enabled: !model.enabled })}
+                      onTest={() => runModelTest(model.model)}
+                      onDetect={() => runModelDetect(model.model)}
+                      onDisableResponses={() => runDisableResponses(model.model)}
+                      onDelete={() => {
+                        void confirmDeleteModel(model.model);
+                      }}
+                      onSaveProtocols={(protocols) => saveModelProtocols.mutate({ model: model.model, protocols })}
+                      savingProtocols={saveModelProtocols.isPending}
+                    />
+                  ))
                 ) : (
-                  <EmptyState title={t("channelDetail.noProbeRuns")} detail={t("channelDetail.noProbeRunsDetail")} />
+                  <EmptyState title={t("channelDetail.noModels")} detail={t("channelDetail.noModelsDetail")} compact />
                 )}
               </div>
-            </Card>
+            </Panel>
 
-            <Card as="section" className={PANEL}>
-              <div className={PANEL_HEAD}>
-                <div>
-                  <h2 className={PANEL_TITLE}>{t("channelDetail.recentFailedTraces")}</h2>
+            <Panel
+              className="overflow-hidden"
+              title={<h2 className="m-0 text-base font-semibold text-foreground">{t("channelDetail.recentProbes")}</h2>}
+            >
+              {probeRuns.length ? (
+                <div className="provider-probe-list grid gap-2.5">
+                  {probeRuns.map((run) => (
+                    <ProbeRunCard key={run.id} item={run} />
+                  ))}
                 </div>
-              </div>
-              <div className={PANEL_BODY}>
-                {failures.length ? (
-                  <div className="upstream-failure-list upstream-failure-list-detail grid grid-cols-1 gap-2.5 min-lg:grid-cols-2">
-                    {failures.map((failure) => (
-                      <Link
-                        key={failure.trace_id}
-                        className="upstream-failure-card grid gap-2 rounded-lg border border-border-subtle bg-secondary p-3 transition-colors hover:border-border-strong hover:bg-accent/40"
-                        to={buildTraceLink(failure.trace_id, "providers", "", "", "failure")}
-                      >
-                        <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
-                          <InlineTag tone="danger">{failure.status_code}</InlineTag>
-                          {failure.reason ? <InlineTag>{failure.reason}</InlineTag> : null}
-                        </div>
-                        <strong className="text-xs font-semibold leading-tight text-foreground">
-                          {failure.model || t("channelDetail.unknownModel")}
-                        </strong>
-                        <span className="text-xs leading-relaxed text-muted-foreground">{formatDateTime(failure.recorded_at)}</span>
-                        {failure.error_text ? (
-                          <div className="upstream-failure-detail text-xs leading-relaxed text-danger">{failure.error_text}</div>
-                        ) : null}
-                      </Link>
-                    ))}
-                  </div>
-                ) : (
-                  <EmptyState title={t("channelDetail.noRecentFailures")} detail={t("channelDetail.noRecentFailuresDetail")} />
-                )}
-              </div>
-            </Card>
+              ) : (
+                <EmptyState title={t("channelDetail.noProbeRuns")} detail={t("channelDetail.noProbeRunsDetail")} />
+              )}
+            </Panel>
+
+            <Panel
+              className="overflow-hidden"
+              title={<h2 className="m-0 text-base font-semibold text-foreground">{t("channelDetail.recentFailedTraces")}</h2>}
+            >
+              {failures.length ? (
+                <div className="upstream-failure-list upstream-failure-list-detail grid grid-cols-1 gap-2.5 min-lg:grid-cols-2">
+                  {failures.map((failure) => (
+                    <Link
+                      key={failure.trace_id}
+                      className="upstream-failure-card grid gap-2 rounded-lg border border-border-subtle bg-secondary p-3 transition-colors hover:border-border-strong hover:bg-accent/40"
+                      to={buildTraceLink(failure.trace_id, "providers", "", "", "failure")}
+                    >
+                      <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
+                        <InlineTag tone="danger">{failure.status_code}</InlineTag>
+                        {failure.reason ? <InlineTag>{failure.reason}</InlineTag> : null}
+                      </div>
+                      <strong className="text-xs font-semibold leading-tight text-foreground">
+                        {failure.model || t("channelDetail.unknownModel")}
+                      </strong>
+                      <span className="text-xs leading-relaxed text-muted-foreground">{formatDateTime(failure.recorded_at)}</span>
+                      {failure.error_text ? (
+                        <div className="upstream-failure-detail text-xs leading-relaxed text-danger">{failure.error_text}</div>
+                      ) : null}
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState title={t("channelDetail.noRecentFailures")} detail={t("channelDetail.noRecentFailuresDetail")} />
+              )}
+            </Panel>
           </>
         ) : null}
       </div>
@@ -1183,34 +1161,30 @@ function ProviderProbeSuggestionPanel({ report, busy, onApply }: ProviderProbeSu
   const capabilities = Array.isArray(report.capabilities) ? report.capabilities : [];
   const warnings = Array.isArray(report.warnings) ? report.warnings : [];
   return (
-    <Card as="section" className={PANEL}>
-      <div className={PANEL_HEAD}>
-        <div>
-          <h2 className={PANEL_TITLE}>{t("providers.probeSuggestions")}</h2>
-        </div>
+    <Panel
+      className="overflow-hidden"
+      title={<h2 className="m-0 text-base font-semibold text-foreground">{t("providers.probeSuggestions")}</h2>}
+      actions={
         <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
           <InlineTag tone={report.status === "detected" ? "green" : report.status === "error" ? "danger" : "gold"}>
             {report.status || "unknown"}
           </InlineTag>
           {report.confidence ? <InlineTag tone="accent">{Math.round(Number(report.confidence) * 100)}%</InlineTag> : null}
         </div>
+      }
+    >
+      <div className="detail-meta-strip flex flex-wrap items-center gap-2">
+        <Metric label={t("providers.apiType")} value={report.suggested_api_type || "-"} />
+        <Metric label={t("providers.protocol")} value={report.suggested_protocol_family || "-"} />
+        <Metric label={t("providers.capabilities")} value={capabilities.length ? capabilities.join(", ") : "-"} />
       </div>
-      <div className={PANEL_BODY}>
-        <div className="detail-meta-strip flex flex-wrap items-center gap-2">
-          <Metric label={t("providers.apiType")} value={report.suggested_api_type || "-"} />
-          <Metric label={t("providers.protocol")} value={report.suggested_protocol_family || "-"} />
-          <Metric label={t("providers.capabilities")} value={capabilities.length ? capabilities.join(", ") : "-"} />
-        </div>
-        {warnings.length ? (
-          <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">{warnings.join(" · ")}</p>
-        ) : null}
-        <div className="provider-form-actions flex flex-wrap items-center gap-2">
-          <Button variant="primary" type="button" onClick={onApply} disabled={busy || report.status !== "detected"}>
-            {busy ? t("providers.applying") : t("providers.applySuggestions")}
-          </Button>
-        </div>
+      {warnings.length ? <p className="trace-subline mt-1 text-xs leading-relaxed text-muted-foreground">{warnings.join(" · ")}</p> : null}
+      <div className="provider-form-actions flex flex-wrap items-center gap-2">
+        <Button variant="primary" type="button" onClick={onApply} disabled={busy || report.status !== "detected"}>
+          {busy ? t("providers.applying") : t("providers.applySuggestions")}
+        </Button>
       </div>
-    </Card>
+    </Panel>
   );
 }
 

@@ -107,7 +107,6 @@ const LEGEND = "resource-tree-legend m-0 max-w-[90ch] font-sans text-xs leading-
 const TOOLBAR_ACTIONS = "resource-tree-toolbar-actions flex gap-1";
 const SECTION = "resource-tree-section grid gap-1.5";
 const SECTION_HEAD = "resource-tree-section-head flex flex-wrap items-center gap-2.5";
-const SECTION_TITLE = "m-0 font-sans text-sm font-semibold text-foreground";
 const LIST = "resource-tree-list m-0 grid list-none gap-px p-0";
 const NESTED_LIST =
   "resource-tree-list m-0 ml-4.5 grid list-none gap-px border-l border-border-subtle p-0 pl-2 max-md:ml-2.5 max-md:pl-1.5";
@@ -208,7 +207,7 @@ export function ResourceTree<T extends ResourceTreeItem = ResourceTreeItem>({
       {sections.map((section) => (
         <section className={SECTION} key={section.key}>
           <div className={SECTION_HEAD}>
-            <h3 className={SECTION_TITLE}>{section.title}</h3>
+            <h3 className="m-0 font-sans text-sm font-semibold text-foreground">{section.title}</h3>
             <InlineTag tone={section.key === "urls" ? "accent" : "green"} title={undefined}>
               {t("resources.count", { count: section.total })}
             </InlineTag>

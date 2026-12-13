@@ -80,7 +80,6 @@ const LINKS = "plugin-drawer-links flex flex-wrap gap-2.5";
 const LINK =
   "plugin-link-btn inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-foreground no-underline transition-colors hover:border-brand-border hover:text-brand";
 const SECTION = "plugin-drawer-section grid gap-2";
-const SECTION_TITLE = "m-0 text-sm font-semibold tracking-normal text-foreground normal-case";
 const SECTION_HINT = "trace-subline m-0 text-xs leading-relaxed text-muted-foreground";
 const ENDPOINT_LIST = "plugin-endpoint-list grid gap-1.5";
 const ENDPOINT_ROW =
@@ -179,7 +178,7 @@ export function PluginDetailDrawer({ facts, open, onClose, enabled = false, onTo
             </div>
 
             <section className={SECTION}>
-              <h3 className={SECTION_TITLE}>{t("plugins.interfaces")}</h3>
+              <h3 className="m-0 text-sm font-semibold tracking-normal text-foreground normal-case">{t("plugins.interfaces")}</h3>
               <p className={`${SECTION_HINT} plugin-drawer-section-hint`}>{t("plugins.defaultEndpoints")}</p>
               <div className={ENDPOINT_LIST}>
                 {defaultEndpoints.map(([protocol, url]) => (
@@ -191,7 +190,7 @@ export function PluginDetailDrawer({ facts, open, onClose, enabled = false, onTo
 
             {plans.length ? (
               <section className={SECTION}>
-                <h3 className={SECTION_TITLE}>{t("plugins.plans")}</h3>
+                <h3 className="m-0 text-sm font-semibold tracking-normal text-foreground normal-case">{t("plugins.plans")}</h3>
                 <div className={PLAN_LIST}>
                   {plans.map((plan) => (
                     <div className={PLAN_CARD} key={plan.id}>

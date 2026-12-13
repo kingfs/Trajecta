@@ -1,7 +1,7 @@
 /*
  * Panel geometry as plain strings, kept out of the TSX module so the unit test
  * can import them without a JSX transform. The component composes these with
- * `cn`, and the legacy `patterns/surface.ts` aliases them for one release.
+ * `cn`.
  */
 
 export const panelShellClass = "rounded-lg border border-border-subtle bg-card";
@@ -18,5 +18,8 @@ export function panelBodyClass(dense: boolean, bodyClassName?: string): string {
   return bodyClassName ? `${base} ${bodyClassName}` : base;
 }
 
-/** The pre-2.21 spelling, preserved so the pages keep their current pixels. */
+/**
+ * The pre-2.21 header spelling. No page aliases it any more (Task 2.21), so it
+ * survives only as the recorded shape the unit test pins.
+ */
 export const legacyPanelHeadClass = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";

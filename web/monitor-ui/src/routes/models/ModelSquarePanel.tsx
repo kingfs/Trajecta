@@ -5,9 +5,9 @@ import { InlineTag } from "@/components/patterns/badges";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { CollapsibleCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { useJSON } from "@/hooks/useJSON";
@@ -38,9 +38,6 @@ const PAGE_SIZE = 24;
  * and the grid sizes by a readable card width rather than a fixed column count,
  * which is what keeps two cards on a laptop and one on a phone.
  */
-const PANEL = "overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]";
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3 p-5";
@@ -169,16 +166,20 @@ export function ModelSquarePanel() {
         />
       </StatStrip>
 
-      <Card as="section" className={PANEL}>
-        <div className={`panel-head ${PANEL_HEAD}`}>
-          <div className="min-w-0">
-            <h2 className={PANEL_TITLE}>{t("models.squareCatalogTitle")}</h2>
+      <Panel
+        className="overflow-hidden"
+        title={
+          <>
+            <h2 className="m-0 text-base font-semibold text-foreground">{t("models.squareCatalogTitle")}</h2>
             <p className={`trace-subline mt-1 ${MUTED}`}>{t("models.squareSubtitle")}</p>
-          </div>
-          <div className={`panel-head-actions ${TAG_ROW}`}>
+          </>
+        }
+        actions={
+          <div className={TAG_ROW}>
             <Pager page={currentPage} totalPages={totalPages} onChange={(nextPage) => setPage(searchParams, setSearchParams, nextPage)} />
           </div>
-        </div>
+        }
+      >
         <form className={FILTER_BAR} onSubmit={applySearch}>
           <Input
             className="min-w-[260px]"
@@ -212,7 +213,7 @@ export function ModelSquarePanel() {
             {t("common.reset")}
           </Button>
         </form>
-      </Card>
+      </Panel>
 
       {square.error ? <EmptyState title={t("models.squareLoadError")} detail={square.error} tone="danger" /> : null}
       {square.loading && !square.data ? <EmptyState title={t("models.squareLoading")} detail={t("models.squareLoadingDetail")} /> : null}

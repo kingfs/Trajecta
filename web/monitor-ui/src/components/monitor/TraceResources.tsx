@@ -1,7 +1,7 @@
 import { InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { Button } from "../ui/button";
-import { Card } from "../ui/card";
 import { ResourceTree } from "./ResourceTree";
 
 /*
@@ -47,19 +47,10 @@ export type TraceResourcesProps = {
 };
 
 /*
- * The panel chrome, written as utilities so the section keeps its frame once
- * the legacy sheet is gone. `Card` supplies the frame and the fill, so these
- * strings are overrides: `p-0` turns its uniform padding into the shared
- * header/body split and `mb-0` leaves the page's `gap-4` as the only rhythm.
- *
- * The legacy tokens (`panel-head`, `panel-head-actions`, `trace-subline`) stay
- * on their elements: they are the Playwright hooks.
+ * `mb-0` leaves the page's `gap-4` as the only rhythm and `overflow-hidden`
+ * keeps the tree from painting past the frame. `trace-subline` stays on the
+ * hint line: it is the Playwright hook.
  */
-const PANEL = "mb-0 overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]";
-const PANEL_HEAD = "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex min-w-0 flex-col gap-4 p-5";
-const PANEL_ACTIONS = "panel-head-actions flex flex-wrap items-center gap-2";
-const TITLE = "m-0 text-base font-semibold text-foreground";
 const HINT = "trace-subline m-0 text-xs leading-relaxed text-muted-foreground";
 
 export function TraceResources({ data, loading, error, onRefresh, refreshing, onLocate, t }: TraceResourcesProps) {
@@ -79,28 +70,29 @@ export function TraceResources({ data, loading, error, onRefresh, refreshing, on
   );
 
   return (
-    <Card as="section" className={PANEL}>
-      <div className={PANEL_HEAD}>
-        <div className="min-w-0">
-          <h2 className={TITLE}>{t("resources.traceTitle")}</h2>
+    <Panel
+      className="mb-0 overflow-hidden"
+      title={
+        <>
+          <h2 className="m-0 text-base font-semibold text-foreground">{t("resources.traceTitle")}</h2>
           <p className={HINT}>{t("resources.traceHint")}</p>
-        </div>
-        <div className={PANEL_ACTIONS}>
+        </>
+      }
+      actions={
+        <>
           <InlineTag>{t("resources.count", { count: items.length })}</InlineTag>
           {refreshAction}
-        </div>
-      </div>
+        </>
+      }
+    >
+      {error ? <EmptyState title={t("resources.loadError")} detail={error} tone="danger" /> : null}
+      {loading && !data ? <EmptyState title={t("resources.loading")} detail={t("resources.loadingDetail")} /> : null}
 
-      <div className={PANEL_BODY}>
-        {error ? <EmptyState title={t("resources.loadError")} detail={error} tone="danger" /> : null}
-        {loading && !data ? <EmptyState title={t("resources.loading")} detail={t("resources.loadingDetail")} /> : null}
-
-        {items.length ? (
-          <ResourceTree items={treeItems} countKey="access_count" t={t} leafHref={treeLeafHref} onLocate={onLocate} />
-        ) : data && !error ? (
-          <EmptyState title={t("resources.emptyTitle")} detail={t("resources.emptyDetail")} action={refreshAction} />
-        ) : null}
-      </div>
-    </Card>
+      {items.length ? (
+        <ResourceTree items={treeItems} countKey="access_count" t={t} leafHref={treeLeafHref} onLocate={onLocate} />
+      ) : data && !error ? (
+        <EmptyState title={t("resources.emptyTitle")} detail={t("resources.emptyDetail")} action={refreshAction} />
+      ) : null}
+    </Panel>
   );
 }

@@ -3,10 +3,9 @@ import { useSearchParams } from "react-router-dom";
 import { RequestList } from "@/components/monitor/RequestList";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
-import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
@@ -27,10 +26,6 @@ const PAGE_SIZE = 50;
  * and an `overflow-hidden` ancestor would turn that into a scroll container the
  * head sticks to instead of the viewport.
  */
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const SECTION_TITLE = "text-base font-semibold tracking-[-0.01em] text-foreground";
-const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
 const FILTER_INPUT =
   "filter-input h-8 min-w-[180px] rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus:border-[color:var(--accent-solid)] focus:shadow-[0_0_0_3px_var(--accent-soft)]";
@@ -128,79 +123,73 @@ export function RequestsPanel() {
         <Stat label={t("common.success")} value={`${Number(stats?.success_rate ?? 0).toFixed(1)}%`} tone="success" />
       </StatStrip>
 
-      <Card as="section" className={PANEL}>
-        <div className={`${PANEL_HEAD} panel-head`}>
-          <div className="min-w-0">
-            <h2 className={SECTION_TITLE}>{t("requests.recentTitle")}</h2>
-          </div>
-          <div className={`${TAG_ROW} panel-head-actions`}>
-            <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />
-          </div>
-        </div>
-        <div className={PANEL_BODY}>
-          <form className={FILTER_BAR} onSubmit={applyFilters}>
-            <Input
-              className="min-w-[260px]"
-              type="search"
-              placeholder={t("requests.search")}
-              value={filters.query}
-              onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
-            />
-            <Input
-              className="min-w-[180px]"
-              type="text"
-              placeholder={t("sessions.provider")}
-              value={filters.provider}
-              onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
-            />
-            <Input
-              className="min-w-[180px]"
-              type="text"
-              placeholder={t("sessions.model")}
-              value={filters.model}
-              onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
-            />
-            <Input
-              className="min-w-[180px]"
-              type="text"
-              placeholder={t("requests.harnessPlaceholder")}
-              aria-label={t("requests.harness")}
-              value={filters.harness}
-              list="harness-suggestions"
-              onChange={(event) => setFilters((current) => ({ ...current, harness: event.target.value }))}
-            />
-            <datalist id="harness-suggestions">
-              {KNOWN_HARNESS_IDS.map((id) => (
-                <option key={id} value={id} />
-              ))}
-            </datalist>
-            <select
-              className={`${FILTER_INPUT} filter-select`}
-              value={filters.observation}
-              onChange={(event) => setFilters((current) => ({ ...current, observation: event.target.value }))}
-              aria-label={t("requests.observationStatus")}
-            >
-              <option value="">{t("requests.allObservations")}</option>
-              <option value="unparsed">{t("requests.unparsed")}</option>
-              <option value="parsed">{t("requests.parsed")}</option>
-              <option value="failed">{t("requests.parseFailed")}</option>
-              <option value="queued">{t("requests.parseQueued")}</option>
-              <option value="running">{t("requests.parseRunning")}</option>
-            </select>
-            <Button variant="ghost" type="submit">
-              {t("common.apply")}
-            </Button>
-            <Button variant="ghost" type="button" onClick={resetFilters}>
-              {t("common.reset")}
-            </Button>
-          </form>
+      <Panel
+        className="mb-0"
+        title={<h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">{t("requests.recentTitle")}</h2>}
+        actions={<Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />}
+      >
+        <form className={FILTER_BAR} onSubmit={applyFilters}>
+          <Input
+            className="min-w-[260px]"
+            type="search"
+            placeholder={t("requests.search")}
+            value={filters.query}
+            onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+          />
+          <Input
+            className="min-w-[180px]"
+            type="text"
+            placeholder={t("sessions.provider")}
+            value={filters.provider}
+            onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
+          />
+          <Input
+            className="min-w-[180px]"
+            type="text"
+            placeholder={t("sessions.model")}
+            value={filters.model}
+            onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
+          />
+          <Input
+            className="min-w-[180px]"
+            type="text"
+            placeholder={t("requests.harnessPlaceholder")}
+            aria-label={t("requests.harness")}
+            value={filters.harness}
+            list="harness-suggestions"
+            onChange={(event) => setFilters((current) => ({ ...current, harness: event.target.value }))}
+          />
+          <datalist id="harness-suggestions">
+            {KNOWN_HARNESS_IDS.map((id) => (
+              <option key={id} value={id} />
+            ))}
+          </datalist>
+          <select
+            className={`${FILTER_INPUT} filter-select`}
+            value={filters.observation}
+            onChange={(event) => setFilters((current) => ({ ...current, observation: event.target.value }))}
+            aria-label={t("requests.observationStatus")}
+          >
+            <option value="">{t("requests.allObservations")}</option>
+            <option value="unparsed">{t("requests.unparsed")}</option>
+            <option value="parsed">{t("requests.parsed")}</option>
+            <option value="failed">{t("requests.parseFailed")}</option>
+            <option value="queued">{t("requests.parseQueued")}</option>
+            <option value="running">{t("requests.parseRunning")}</option>
+          </select>
+          <Button variant="ghost" type="submit">
+            {t("common.apply")}
+          </Button>
+          <Button variant="ghost" type="button" onClick={resetFilters}>
+            {t("common.reset")}
+          </Button>
+        </form>
 
-          {error ? <EmptyState title={t("requests.loadError")} detail={error} tone="danger" /> : null}
-          {loading && !data ? <EmptyState title={t("requests.loading")} detail={t("requests.loadingDetail")} /> : null}
+        {error ? <EmptyState title={t("requests.loadError")} detail={error} tone="danger" /> : null}
+        {loading && !data ? <EmptyState title={t("requests.loading")} detail={t("requests.loadingDetail")} /> : null}
 
-          <RequestList items={items} fromView="requests" />
-        </div>
-      </Card>
+        <RequestList items={items} fromView="requests" />
+      </Panel>
     </>
   );
 }

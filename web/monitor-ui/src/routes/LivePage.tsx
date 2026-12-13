@@ -5,7 +5,10 @@ import { type BreakdownItem, BreakdownList } from "@/components/monitor/Breakdow
 import { MultiLineChart } from "@/components/patterns/charts";
 import { DataTable, type DataTableColumn } from "@/components/patterns/data-table";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { ErrorState } from "@/components/patterns/error-state";
 import { PageHeader } from "@/components/patterns/page-header";
+import { Panel } from "@/components/patterns/panel";
+import { SkeletonTable } from "@/components/patterns/skeleton";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,8 +16,6 @@ import { DataBars } from "@/components/ui/data-bars";
 import { MetricTile } from "@/components/ui/metric-tile";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Sparkline } from "@/components/ui/sparkline";
-import { ErrorRegion, LoadingRegion } from "@/components/ui/states";
-import { Panel } from "@/components/ui/surface";
 import { useJSON } from "@/hooks/useJSON";
 import { useRealtimeStatus } from "@/hooks/useRealtimeStatus";
 import { useRefresh } from "@/hooks/useRefresh";
@@ -374,9 +375,9 @@ export function LivePage() {
           content width and push the page past the viewport. */}
       <div className="grid min-h-0 min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Panel
-          flush
+          bodyClassName="gap-0 p-0"
           className="min-w-0"
-          header={
+          title={
             <span className="flex items-center gap-2">
               {t("live.stream")}
               <DotBadge variant={paused ? "warning" : liveVariant} title={connectionTitle}>
@@ -388,10 +389,10 @@ export function LivePage() {
         >
           {stream.error ? (
             <div className="p-4">
-              <ErrorRegion title={t("live.streamError")} detail={stream.error} onRetry={refresh} retryLabel={t("common.refresh")} compact />
+              <ErrorState title={t("live.streamError")} message={stream.error} onRetry={refresh} />
             </div>
           ) : stream.loading && !stream.data ? (
-            <LoadingRegion label={t("live.streamLoading")} rows={10} columns={6} />
+            <SkeletonTable rows={10} columns={6} />
           ) : (
             <div className="min-h-0 overflow-auto p-3">
               <DataTable
@@ -412,15 +413,9 @@ export function LivePage() {
 
         <div className="flex min-w-0 flex-col gap-4">
           {overview.error ? (
-            <ErrorRegion
-              title={t("overview.loadError")}
-              detail={overview.error}
-              onRetry={refresh}
-              retryLabel={t("common.refresh")}
-              compact
-            />
+            <ErrorState title={t("overview.loadError")} message={overview.error} onRetry={refresh} />
           ) : overview.loading && !overview.data ? (
-            <LoadingRegion label={t("overview.loading")} rows={2} columns={2} />
+            <SkeletonTable rows={2} columns={2} />
           ) : (
             <section className="grid grid-cols-2 gap-3" aria-label={t("live.kpis")}>
               <MetricTile
@@ -460,7 +455,7 @@ export function LivePage() {
           )}
 
           <Panel
-            header={t("live.channels")}
+            title={t("live.channels")}
             actions={
               <span className="flex items-center gap-2">
                 <Badge title={t("live.inflightHint")}>
@@ -473,20 +468,14 @@ export function LivePage() {
                 ) : null}
               </span>
             }
-            flush
+            bodyClassName="gap-0 p-0"
           >
             {channelHealth.error ? (
               <div className="p-3">
-                <ErrorRegion
-                  title={t("live.channelsError")}
-                  detail={channelHealth.error}
-                  onRetry={refresh}
-                  retryLabel={t("common.refresh")}
-                  compact
-                />
+                <ErrorState title={t("live.channelsError")} message={channelHealth.error} onRetry={refresh} />
               </div>
             ) : channelHealth.loading && !channelHealth.data ? (
-              <LoadingRegion label={t("live.channels")} rows={3} columns={2} />
+              <SkeletonTable rows={3} columns={2} />
             ) : (
               <ul className="divide-y divide-border-subtle">
                 {channelItems.length === 0 ? (
@@ -507,13 +496,13 @@ export function LivePage() {
             )}
           </Panel>
 
-          <Panel header={t("live.queue")} flush>
+          <Panel title={t("live.queue")} bodyClassName="gap-0 p-0">
             {queue.error ? (
               <div className="p-3">
-                <ErrorRegion title={t("live.queueError")} detail={queue.error} onRetry={refresh} retryLabel={t("common.refresh")} compact />
+                <ErrorState title={t("live.queueError")} message={queue.error} onRetry={refresh} />
               </div>
             ) : queue.loading && !queue.data ? (
-              <LoadingRegion label={t("live.queue")} rows={1} columns={2} />
+              <SkeletonTable rows={1} columns={2} />
             ) : (
               <div className="grid grid-cols-2 divide-x divide-border-subtle text-sm">
                 <div className="px-4 py-3">
@@ -529,26 +518,20 @@ export function LivePage() {
           </Panel>
 
           <Panel
-            header={t("live.events")}
+            title={t("live.events")}
             actions={
               <Link to="/events" className="text-xs text-brand hover:underline">
                 {t("overview.systemEvents")} {unreadEvents > 0 ? `· ${formatCount(unreadEvents)}` : ""}
               </Link>
             }
-            flush
+            bodyClassName="gap-0 p-0"
           >
             {events.error ? (
               <div className="p-3">
-                <ErrorRegion
-                  title={t("live.eventsError")}
-                  detail={events.error}
-                  onRetry={refresh}
-                  retryLabel={t("common.refresh")}
-                  compact
-                />
+                <ErrorState title={t("live.eventsError")} message={events.error} onRetry={refresh} />
               </div>
             ) : events.loading && !events.data ? (
-              <LoadingRegion label={t("live.events")} rows={2} columns={2} />
+              <SkeletonTable rows={2} columns={2} />
             ) : (
               <ul className="divide-y divide-border-subtle">
                 {eventCategories.length === 0 ? (
@@ -568,7 +551,7 @@ export function LivePage() {
           </Panel>
 
           <Panel
-            header={t("live.latency")}
+            title={t("live.latency")}
             actions={
               <span className="flex items-center gap-1.5 text-xs tabular-nums">
                 <Badge>p50 {formatDuration(latency.p50)}</Badge>
@@ -577,7 +560,7 @@ export function LivePage() {
             }
           >
             {stream.loading && !stream.data ? (
-              <LoadingRegion label={t("live.latency")} rows={3} columns={3} />
+              <SkeletonTable rows={3} columns={3} />
             ) : latency.count === 0 ? (
               <p className="text-xs text-faint" role="status">
                 {t("live.latencyEmpty")}
@@ -591,7 +574,7 @@ export function LivePage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel
-          header={t("overview.requestsFailures")}
+          title={t("overview.requestsFailures")}
           actions={
             <span className="text-xs text-faint tabular-nums">
               {t("overview.requests")} {formatCount(summary?.request_count ?? 0)} · {t("overview.failed")}{" "}
@@ -616,7 +599,7 @@ export function LivePage() {
           />
         </Panel>
         <Panel
-          header={t("overview.ttftLatency")}
+          title={t("overview.ttftLatency")}
           actions={
             <span className="text-xs text-faint tabular-nums">
               {t("common.avgTtft")} {formatDuration(summary?.avg_ttft_ms ?? 0)} · p95 {formatDuration(summary?.p95_ttft_ms ?? 0)}
@@ -642,7 +625,7 @@ export function LivePage() {
       </div>
 
       <Panel
-        header={t("overview.topBreakdowns")}
+        title={t("overview.topBreakdowns")}
         actions={
           <SegmentedControl value={breakdownId} onValueChange={setBreakdownId} aria-label={t("overview.distribution")}>
             {BREAKDOWN_DIMENSIONS.map((dimension) => (
@@ -654,9 +637,9 @@ export function LivePage() {
         }
       >
         {overview.error ? (
-          <ErrorRegion title={t("overview.loadError")} detail={overview.error} compact />
+          <ErrorState title={t("overview.loadError")} message={overview.error} />
         ) : overview.loading && !overview.data ? (
-          <LoadingRegion label={t("overview.loading")} rows={4} columns={3} />
+          <SkeletonTable rows={4} columns={3} />
         ) : (
           <BreakdownList
             title={t(activeBreakdown?.labelKey ?? "overview.distribution")}

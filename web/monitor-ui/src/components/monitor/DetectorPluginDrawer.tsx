@@ -68,7 +68,6 @@ const PII_HINT = "trace-subline m-0 text-xs leading-relaxed text-muted-foregroun
 const ALWAYS_ON_NOTE =
   "plugin-drawer-note detector-always-on-note m-0 rounded-md border border-success-border bg-success-soft px-2.5 py-2 text-xs leading-relaxed text-muted-foreground";
 const SECTION = "plugin-drawer-section grid gap-2";
-const SECTION_TITLE = "m-0 text-sm font-semibold text-foreground";
 const SECTION_HINT = "trace-subline plugin-drawer-section-hint m-0 text-xs leading-relaxed text-muted-foreground";
 const FACTS = "detector-facts grid gap-1.5";
 const FACT_ROW =
@@ -140,7 +139,7 @@ export function DetectorPluginDrawer({
             {item.always_on ? <p className={ALWAYS_ON_NOTE}>{t("plugins.detectionAlwaysOnHint")}</p> : null}
 
             <section className={SECTION}>
-              <h3 className={SECTION_TITLE}>{t("plugins.detectionRuntime")}</h3>
+              <h3 className="m-0 text-sm font-semibold text-foreground">{t("plugins.detectionRuntime")}</h3>
               <div className={FACTS}>
                 <div className={FACT_ROW}>
                   <span className={FACT_LABEL}>{t("plugins.detectionContract")}</span>
@@ -172,7 +171,7 @@ export function DetectorPluginDrawer({
             </section>
 
             <section className={SECTION}>
-              <h3 className={SECTION_TITLE}>{t("plugins.detectionPoints")}</h3>
+              <h3 className="m-0 text-sm font-semibold text-foreground">{t("plugins.detectionPoints")}</h3>
               <p className={SECTION_HINT}>{t("plugins.detectionPointsHint")}</p>
               {points.length ? (
                 <div className={POINTS}>
@@ -189,7 +188,7 @@ export function DetectorPluginDrawer({
 
             {item.id === SECRETMASK_ID ? (
               <section className={SECTION}>
-                <h3 className={SECTION_TITLE}>{t("plugins.detectionSettings")}</h3>
+                <h3 className="m-0 text-sm font-semibold text-foreground">{t("plugins.detectionSettings")}</h3>
                 <div className={SETTING_ROW}>
                   <div className={SETTING_TEXT}>
                     <strong className={SETTING_TITLE}>{t("plugins.detectionPiiToggle")}</strong>
@@ -208,7 +207,7 @@ export function DetectorPluginDrawer({
             ) : null}
 
             <section className={SECTION}>
-              <h3 className={SECTION_TITLE}>{t("plugins.detectionRules")}</h3>
+              <h3 className="m-0 text-sm font-semibold text-foreground">{t("plugins.detectionRules")}</h3>
               {rules.length ? (
                 <>
                   <p className={SECTION_HINT}>{t("plugins.detectionRulesCount", { count: rules.length })}</p>

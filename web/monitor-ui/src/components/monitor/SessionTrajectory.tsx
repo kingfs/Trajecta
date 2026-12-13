@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import { InlineTag } from "@/components/patterns/badges";
 import { MessageContent } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { useI18n } from "../../lib/i18n";
-import { Card } from "../ui/card";
 
 function valueText(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -18,9 +18,6 @@ function valueText(value: unknown): string {
  * opening message and the agent's answer must not look the same. The two tones
  * are the same tokens the rest of the console uses for those two kinds of text.
  */
-const PANEL =
-  "session-trajectory-panel mb-0 block overflow-hidden rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
-const PANEL_HEAD = "panel-head mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const LIST = "session-trajectory-list flex flex-col gap-4 p-5";
 const STEP =
   "session-trajectory-step grid grid-cols-[32px_minmax(0,1fr)] gap-3 rounded-lg border border-border-subtle bg-secondary bg-none p-4";
@@ -163,16 +160,19 @@ export function SessionTrajectory({ trajectory, loading, error }: SessionTraject
   if (error) return <EmptyState title={t("sessionDetail.trajectoryError")} detail={error} tone="danger" />;
   if (!steps.length) return <EmptyState title={t("sessionDetail.noTrajectory")} detail={t("sessionDetail.noTrajectoryDetail")} />;
   return (
-    <Card as="section" className={PANEL}>
-      <div className={PANEL_HEAD}>
-        <div className="min-w-0">
+    <Panel
+      className="session-trajectory-panel mb-0 block overflow-hidden"
+      title={
+        <>
           <h2 className="m-0 text-base font-semibold text-foreground">{t("sessionDetail.trajectory")}</h2>
           <p className="panel-subtitle m-0 mt-0.5 text-xs leading-relaxed text-muted-foreground">
             {t("sessionDetail.trajectoryDetail", { count: steps.length })}
           </p>
-        </div>
-        <InlineTag tone="accent">{data?.agent?.name || "agent"}</InlineTag>
-      </div>
+        </>
+      }
+      actions={<InlineTag tone="accent">{data?.agent?.name || "agent"}</InlineTag>}
+      bodyClassName="gap-0 p-0"
+    >
       <div className={LIST}>
         {steps.map((step, index) => (
           <SessionStep
@@ -183,6 +183,6 @@ export function SessionTrajectory({ trajectory, loading, error }: SessionTraject
           />
         ))}
       </div>
-    </Card>
+    </Panel>
   );
 }

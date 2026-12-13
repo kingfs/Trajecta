@@ -7,7 +7,7 @@ import { DetectorSandboxDialog } from "@/components/monitor/DetectorSandboxDialo
 import { DetectorStatsSection } from "@/components/monitor/DetectorStatsSection";
 import { InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
-import { PANEL } from "@/components/patterns/surface";
+import { Panel } from "@/components/patterns/panel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -29,9 +29,6 @@ import type { DetectorPluginList, PluginConflict, PluginItem } from "./types";
 const MUTED = "m-0 text-xs leading-relaxed text-muted-foreground";
 const TOOLBAR = "plugins-toolbar mb-0 flex flex-wrap items-center justify-end gap-2";
 const SEARCH = "plugins-search w-full max-w-xs";
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const SECTION_TITLE = "m-0 text-base font-semibold text-foreground";
 const CAP_GRID = "detector-capability-grid grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3";
 const CAP_CARD = "detector-capability flex min-w-0 flex-col gap-1.5 rounded-lg border border-border-subtle bg-secondary p-3";
 const CAP_HEAD = "detector-capability-head flex flex-wrap items-center justify-between gap-2";
@@ -108,28 +105,28 @@ export function DetectorPluginsPanel() {
         </Button>
       </div>
       {capabilities.length ? (
-        <Card as="section" className={`${PANEL} detector-capabilities`}>
-          <div className={`${PANEL_HEAD} panel-head`}>
-            <div className="min-w-0">
-              <h2 className={SECTION_TITLE}>{t("plugins.detectionCapabilities")}</h2>
+        <Panel
+          className="detector-capabilities overflow-hidden"
+          title={
+            <>
+              <h2 className="m-0 text-base font-semibold text-foreground">{t("plugins.detectionCapabilities")}</h2>
               <p className={`${MUTED} system-note mt-1`}>{t("plugins.detectionCapabilitiesHint")}</p>
-            </div>
-          </div>
-          <div className={PANEL_BODY}>
-            <div className={CAP_GRID}>
-              {capabilities.map((cap) => (
-                <div className={CAP_CARD} key={cap.id}>
-                  <div className={CAP_HEAD}>
-                    <strong className={CAP_TITLE}>{language === "en" ? cap.name : cap.name_zh || cap.name}</strong>
-                    {cap.report_only ? <InlineTag tone="gold">{t("plugins.detectionReportOnly")}</InlineTag> : null}
-                  </div>
-                  <p className={`${MUTED} trace-subline`}>{language === "en" ? cap.description : cap.description_zh || cap.description}</p>
-                  <span className={CAP_COUNT}>{t("plugins.detectionRulesCount", { count: (cap.rules || []).length })}</span>
+            </>
+          }
+        >
+          <div className={CAP_GRID}>
+            {capabilities.map((cap) => (
+              <div className={CAP_CARD} key={cap.id}>
+                <div className={CAP_HEAD}>
+                  <strong className={CAP_TITLE}>{language === "en" ? cap.name : cap.name_zh || cap.name}</strong>
+                  {cap.report_only ? <InlineTag tone="gold">{t("plugins.detectionReportOnly")}</InlineTag> : null}
                 </div>
-              ))}
-            </div>
+                <p className={`${MUTED} trace-subline`}>{language === "en" ? cap.description : cap.description_zh || cap.description}</p>
+                <span className={CAP_COUNT}>{t("plugins.detectionRulesCount", { count: (cap.rules || []).length })}</span>
+              </div>
+            ))}
           </div>
-        </Card>
+        </Panel>
       ) : null}
       <DetectorStatsSection />
       <div className={PLUGIN_GRID}>

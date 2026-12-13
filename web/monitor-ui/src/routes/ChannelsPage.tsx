@@ -7,13 +7,13 @@ import { MultiLineChart } from "@/components/patterns/charts";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Switch } from "@/components/patterns/switch-control";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { ChannelRoutingPanels } from "../components/monitor/ChannelRoutingPanels";
 import { PluginDetailDrawer } from "../components/monitor/PluginDetailDrawer";
 import { Button } from "../components/ui/button";
-import { Card } from "../components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
@@ -342,9 +342,6 @@ const DEFAULT_FORM: ChannelForm = {
  * queries - and the utilities are what actually draw the page once the legacy
  * sheet is gone.
  */
-const PANEL = "rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-xs)]";
-const PANEL_HEAD = "flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
 const UPPER_LABEL = "m-0 text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const MUTED_COPY = "m-0 text-xs leading-relaxed text-muted-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
@@ -396,12 +393,11 @@ export function ProvidersPage() {
         <Stat label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
       </StatStrip>
 
-      <Card as="section" className={cn(PANEL, "overflow-hidden p-0")}>
-        <div className={cn(PANEL_HEAD, "panel-head")}>
-          <div>
-            <h2 className={PANEL_TITLE}>{t("providers.managed")}</h2>
-          </div>
-        </div>
+      <Panel
+        className="overflow-hidden"
+        title={<h2 className="m-0 text-base font-semibold text-foreground">{t("providers.managed")}</h2>}
+        bodyClassName="gap-0 p-0"
+      >
         <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 usage-chart-grid chart-grid-two">
           <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
             <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.requestsByProvider")}</div>
@@ -412,23 +408,24 @@ export function ProvidersPage() {
             <MultiLineChart items={chartItems} series={chartSeries} metric="total_tokens" />
           </section>
         </div>
-      </Card>
+      </Panel>
 
       {providers.error ? <EmptyState title={t("providers.loadError")} detail={providers.error} tone="danger" /> : null}
       {providers.loading && !providers.data ? <EmptyState title={t("providers.loading")} detail={t("providers.loadingDetail")} /> : null}
       {providers.data ? (
-        <Card as="section" className={cn(PANEL, "overflow-hidden p-0")}>
-          <div className={cn(PANEL_HEAD, "panel-head")}>
-            <div>
-              <h2 className={PANEL_TITLE}>{t("providers.cards")}</h2>
-            </div>
-            <div className={cn(TAG_ROW, "panel-head-actions")}>
+        <Panel
+          className="overflow-hidden"
+          title={<h2 className="m-0 text-base font-semibold text-foreground">{t("providers.cards")}</h2>}
+          actions={
+            <div className={TAG_ROW}>
               <Button variant="primary" className="icon-text-button" type="button" onClick={() => setFormOpen(true)}>
                 <Plus size={16} aria-hidden="true" />
                 <span>{t("providers.new")}</span>
               </Button>
             </div>
-          </div>
+          }
+          bodyClassName="gap-0 p-0"
+        >
           <div className="flex flex-col provider-grid">
             {items.length ? (
               items.map((item) => <ProviderCard key={item.id} item={item} windowValue={windowValue} onRefresh={refresh} />)
@@ -436,7 +433,7 @@ export function ProvidersPage() {
               <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} className="m-5" />
             )}
           </div>
-        </Card>
+        </Panel>
       ) : null}
       {formOpen ? (
         <CreateProviderDialog

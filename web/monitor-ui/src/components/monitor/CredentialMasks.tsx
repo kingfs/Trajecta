@@ -15,7 +15,7 @@ import {
   sortCredentialMasks,
 } from "../../lib/credentialMasks";
 import { EmptyState } from "../patterns/empty-state";
-import { Card } from "../ui/card";
+import { Panel } from "../patterns/panel";
 
 /*
  * What stood in for a credential, on the two screens that ask.
@@ -112,10 +112,6 @@ function ruleMeta(mask: CredentialMaskItem | null | undefined) {
  * this row is for. The card is the panel around the list, so the rows carry the
  * dividers and the panel carries the frame and the padding.
  */
-const PANEL =
-  "audit-panel credential-mask-panel mb-0 block overflow-hidden rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
-const PANEL_HEAD = "panel-head mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_TITLE = "m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground";
 const SECTION_HINT = "trace-subline text-xs leading-relaxed text-muted-foreground";
 const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
 const ROW =
@@ -318,16 +314,19 @@ export function CredentialMaskSection({ traceID, t, InlineTag, onLocate }: Crede
   const groups = groupCredentialMasks(credentialMaskItems(masks.data)) as CredentialMaskGroup[];
   const count = groups.reduce((total, group) => total + group.count, 0);
   return (
-    <Card as="section" className={PANEL}>
-      <div className={PANEL_HEAD}>
-        <div className="min-w-0">
-          <h2 className={PANEL_TITLE}>{t("masks.title")}</h2>
+    <Panel
+      className="audit-panel credential-mask-panel mb-0 block overflow-hidden"
+      title={
+        <>
+          <h2 className="m-0 text-base font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">{t("masks.title")}</h2>
           <span className={SECTION_HINT}>{t("masks.sectionDetail")}</span>
-        </div>
-        <InlineTag tone={count ? "gold" : "default"}>{t(count === 1 ? "masks.countOne" : "masks.count", { count })}</InlineTag>
-      </div>
+        </>
+      }
+      actions={<InlineTag tone={count ? "gold" : "default"}>{t(count === 1 ? "masks.countOne" : "masks.count", { count })}</InlineTag>}
+      bodyClassName="gap-0 p-0"
+    >
       <CredentialMaskList masks={masks.data} loading={masks.loading} error={masks.error} t={t} InlineTag={InlineTag} onLocate={onLocate} />
-    </Card>
+    </Panel>
   );
 }
 

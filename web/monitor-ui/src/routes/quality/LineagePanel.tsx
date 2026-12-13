@@ -3,9 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
 import { CodeBlock } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
-import { PANEL } from "@/components/patterns/surface";
+import { Panel } from "@/components/patterns/panel";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiPaths, apiURL, requestJSON } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -71,9 +70,6 @@ type TraceState = {
   error: string;
 };
 
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const SECTION_TITLE = "text-base font-semibold text-foreground";
 const SUBHEAD = "text-sm font-semibold text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
@@ -150,52 +146,48 @@ export function LineagePanel() {
   };
 
   return (
-    <Card as="section" className={`${PANEL} responses-audit-panel block`}>
-      <div className={`${PANEL_HEAD} panel-head`}>
-        <div className="min-w-0">
-          <h2 className={SECTION_TITLE}>{t("audit.responsesTraceTitle")}</h2>
-        </div>
-        {traceState.data ? (
+    <Panel
+      className="responses-audit-panel block"
+      title={<h2 className="text-base font-semibold text-foreground">{t("audit.responsesTraceTitle")}</h2>}
+      actions={
+        traceState.data ? (
           <InlineTag tone={traceState.data.request_audit?.status === "completed" ? "green" : "gold"}>
             {traceState.data.request_audit?.status || t("lineage.loaded")}
           </InlineTag>
-        ) : null}
-      </div>
-      <div className={PANEL_BODY}>
-        <form className={FILTER_BAR} onSubmit={applyTraceQuery}>
-          <Input
-            className="min-w-[180px]"
-            type="search"
-            placeholder={t("audit.responseId")}
-            value={traceForm.responseID}
-            onChange={(event) => setTraceForm((current) => ({ ...current, responseID: event.target.value }))}
-          />
-          <Input
-            className="min-w-[180px]"
-            type="search"
-            placeholder={t("audit.requestAuditId")}
-            value={traceForm.requestAuditID}
-            onChange={(event) => setTraceForm((current) => ({ ...current, requestAuditID: event.target.value }))}
-          />
-          <Button variant="primary" type="submit" disabled={!traceForm.responseID.trim() && !traceForm.requestAuditID.trim()}>
-            {t("audit.loadTrace")}
-          </Button>
-          <Button variant="ghost" type="button" onClick={resetTraceQuery}>
-            {t("audit.clear")}
-          </Button>
-        </form>
-        {!responseID && !requestAuditID ? (
-          <EmptyState title={t("audit.noResponsesTrace")} detail={t("audit.noResponsesTraceDetail")} compact />
-        ) : null}
-        {traceState.loading ? (
-          <EmptyState title={t("audit.loadingResponsesTrace")} detail={t("audit.loadingResponsesTraceDetail")} compact />
-        ) : null}
-        {traceState.error ? (
-          <EmptyState title={t("audit.loadResponsesTraceError")} detail={traceState.error} tone="danger" compact />
-        ) : null}
-        {traceState.data ? <ResponsesAuditTrace trace={traceState.data} /> : null}
-      </div>
-    </Card>
+        ) : null
+      }
+    >
+      <form className={FILTER_BAR} onSubmit={applyTraceQuery}>
+        <Input
+          className="min-w-[180px]"
+          type="search"
+          placeholder={t("audit.responseId")}
+          value={traceForm.responseID}
+          onChange={(event) => setTraceForm((current) => ({ ...current, responseID: event.target.value }))}
+        />
+        <Input
+          className="min-w-[180px]"
+          type="search"
+          placeholder={t("audit.requestAuditId")}
+          value={traceForm.requestAuditID}
+          onChange={(event) => setTraceForm((current) => ({ ...current, requestAuditID: event.target.value }))}
+        />
+        <Button variant="primary" type="submit" disabled={!traceForm.responseID.trim() && !traceForm.requestAuditID.trim()}>
+          {t("audit.loadTrace")}
+        </Button>
+        <Button variant="ghost" type="button" onClick={resetTraceQuery}>
+          {t("audit.clear")}
+        </Button>
+      </form>
+      {!responseID && !requestAuditID ? (
+        <EmptyState title={t("audit.noResponsesTrace")} detail={t("audit.noResponsesTraceDetail")} compact />
+      ) : null}
+      {traceState.loading ? (
+        <EmptyState title={t("audit.loadingResponsesTrace")} detail={t("audit.loadingResponsesTraceDetail")} compact />
+      ) : null}
+      {traceState.error ? <EmptyState title={t("audit.loadResponsesTraceError")} detail={traceState.error} tone="danger" compact /> : null}
+      {traceState.data ? <ResponsesAuditTrace trace={traceState.data} /> : null}
+    </Panel>
   );
 }
 

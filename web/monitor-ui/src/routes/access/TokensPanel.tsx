@@ -4,10 +4,9 @@ import { toast } from "sonner";
 import { InlineTag, type InlineTagTone } from "@/components/patterns/badges";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
-import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useJSON } from "@/hooks/useJSON";
@@ -30,10 +29,6 @@ const TOKEN_SCOPE = "api";
  * class token stays on its element: the smoke suite queries `.token-table-head`,
  * `.token-row` and `.token-secret-value`, and those hooks are not utilities.
  */
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const SECTION_TITLE = "m-0 text-base font-semibold text-foreground";
-const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const MUTED = "m-0 text-xs leading-relaxed text-muted-foreground";
 const BADGE =
   "badge inline-flex min-h-[26px] items-center rounded-pill border border-border-subtle bg-secondary px-3 font-sans text-xs leading-none font-medium whitespace-nowrap text-muted-foreground";
@@ -125,12 +120,12 @@ export function TokensPanel() {
         <Stat label={t("common.revoked")} value={summary.revoked} tone={summary.revoked ? "danger" : "default"} />
       </StatStrip>
 
-      <Card as="section" className={PANEL}>
-        <div className={`${PANEL_HEAD} panel-head`}>
-          <div className="min-w-0">
-            <h2 className={SECTION_TITLE}>{showAll ? t("tokens.allTokens") : t("tokens.activeTokens")}</h2>
-          </div>
-          <div className={`${TAG_ROW} panel-head-actions`}>
+      <Panel
+        title={
+          <h2 className="m-0 text-base font-semibold text-foreground">{showAll ? t("tokens.allTokens") : t("tokens.activeTokens")}</h2>
+        }
+        actions={
+          <>
             <span className={BADGE}>{t("tokens.activeBadge", { count: summary.active })}</span>
             <span className={BADGE}>{t("tokens.totalBadge", { count: summary.total })}</span>
             <Button variant={showAll ? "primary" : "ghost"} type="button" onClick={() => setShowAll((value) => !value)}>
@@ -140,24 +135,23 @@ export function TokensPanel() {
               <Plus size={16} aria-hidden="true" />
               <span>{t("tokens.create")}</span>
             </Button>
-          </div>
-        </div>
-        <div className={PANEL_BODY}>
-          <p className={`${MUTED} system-note`}>{t("tokens.lifecycleHint")}</p>
-          {tokens.error ? <EmptyState title={t("tokens.loadError")} detail={tokens.error} tone="danger" /> : null}
-          {tokens.loading && !tokens.data ? <EmptyState title={t("tokens.loading")} detail={t("tokens.loadingDetail")} /> : null}
-          {tokens.data ? (
-            <TokenTable
-              items={visibleItems}
-              busyToken={busyToken ?? ""}
-              onRevoke={(tokenID) => revokeToken.mutate({ tokenID })}
-              onDelete={(item) => {
-                void confirmDelete(item);
-              }}
-            />
-          ) : null}
-        </div>
-      </Card>
+          </>
+        }
+      >
+        <p className={`${MUTED} system-note`}>{t("tokens.lifecycleHint")}</p>
+        {tokens.error ? <EmptyState title={t("tokens.loadError")} detail={tokens.error} tone="danger" /> : null}
+        {tokens.loading && !tokens.data ? <EmptyState title={t("tokens.loading")} detail={t("tokens.loadingDetail")} /> : null}
+        {tokens.data ? (
+          <TokenTable
+            items={visibleItems}
+            busyToken={busyToken ?? ""}
+            onRevoke={(tokenID) => revokeToken.mutate({ tokenID })}
+            onDelete={(item) => {
+              void confirmDelete(item);
+            }}
+          />
+        ) : null}
+      </Panel>
 
       {createOpen ? <CreateTokenDialog onClose={() => setCreateOpen(false)} onCreated={refresh} /> : null}
     </>

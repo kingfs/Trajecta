@@ -4,7 +4,7 @@
 
 | 类别 | 唯一入口 | 旧实现 | 迁移任务 | 删除条件 |
 |---|---|---|---|---|
-| 区域/面板 | `ui/surface.tsx` → `Panel` | `Surface`（`@deprecated`） | 2.22 | 页面不再 import `Surface` |
+| 区域/面板 | `patterns/panel.tsx` → `Panel`/`PanelHead` | `Surface` 与页面本地头/体常量（已删除） | 2.21 | 已完成：页面只 import `Panel` |
 | 独立内容块 | `ui/card.tsx` → `Card` | — | — | 保留 |
 | 指标条 | `patterns/stat-strip.tsx` → `StatStrip`（最多 6 列） | `Metric`/`MiniToken`/`TokenBadge`（`@deprecated`） | 2.23 | 页面不再 import 旧指标组件 |
 | 表格 | `patterns/data-table.tsx` → `DataTable` | 各页面手写 `<table>` | 2.23 | 无手写表格 |

@@ -15,7 +15,7 @@ export function Panel({
   className,
   children,
   ...props
-}: React.ComponentProps<"section"> & {
+}: Omit<React.ComponentProps<"section">, "title"> & {
   title?: React.ReactNode;
   actions?: React.ReactNode;
   bodyClassName?: string;

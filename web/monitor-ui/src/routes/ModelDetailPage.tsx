@@ -5,11 +5,11 @@ import { toast } from "sonner";
 import { DetailMetaPill, InlineTag, type InlineTagTone } from "@/components/patterns/badges";
 import { SingleUsageCharts } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { TabStrip, Tabs, TabsContent } from "@/components/patterns/tabbed-page";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useJSON } from "@/hooks/useJSON";
@@ -33,25 +33,17 @@ import { useWriteMutation } from "@/lib/mutations";
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /*
- * The new visual system for the detail page, written as utilities so both tabs
- * keep their shape once the legacy sheet is gone. Every legacy class token stays
- * on its element - `shell-detail`, `topbar`, `detail-*`, `panel-head`,
- * `channel-model-row`, `model-config-card`, `model-facts-*` - because the smoke
- * suite queries them and the channel detail page renders the same shapes.
- *
- * `Card` already supplies the frame and the fill, so the panel override only
- * turns its uniform padding into the header/body split; the header and the body
- * then carry the gutter themselves.
+ * The page's own row and table shapes. Every legacy class token stays on its
+ * element - `shell-detail`, `topbar`, `detail-*`, `channel-model-row`,
+ * `model-config-card`, `model-facts-*` - because the smoke suite queries them
+ * and the channel detail page renders the same shapes. `Panel` supplies the
+ * frame and the header/body split.
  *
  * The two row templates are the same list at two widths: one identity column
  * plus a status chip on a phone, the full row from 1100px. The container is a
  * scroll container as well, so a value that refuses to wrap scrolls the table
  * sideways instead of widening the card it sits in.
  */
-const PANEL = "overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]";
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const TABLE = "channel-model-table grid gap-0 overflow-x-auto rounded-lg border border-border-subtle";
@@ -199,125 +191,108 @@ export function ModelDetailPage() {
           <TabsContent value="overview" className="page-body flex flex-col gap-4 pt-4">
             <ModelFactsCard model={model} facts={facts} channels={channels} language={language} />
 
-            <Card as="section" className={PANEL}>
-              <div className={`panel-head ${PANEL_HEAD}`}>
-                <div className="min-w-0">
-                  <h2 className={PANEL_TITLE}>{t("models.providerCoverage")}</h2>
+            <Panel
+              className="overflow-hidden"
+              title={
+                <>
+                  <h2 className="m-0 text-base font-semibold text-foreground">{t("models.providerCoverage")}</h2>
                   <p className={`trace-subline mt-1 ${MUTED}`}>{t("models.channelSupportHint")}</p>
-                </div>
+                </>
+              }
+            >
+              <div className={TABLE}>
+                {channels.length ? (
+                  channels.map((channel) => (
+                    <ModelChannelSupportRow key={channel.channel_id} item={channel} windowValue={windowValue} t={t} />
+                  ))
+                ) : (
+                  <EmptyState className="border-0" title={t("models.noChannels")} detail={t("models.noChannelsDetail")} compact />
+                )}
               </div>
-              <div className={PANEL_BODY}>
-                <div className={TABLE}>
-                  {channels.length ? (
-                    channels.map((channel) => (
-                      <ModelChannelSupportRow key={channel.channel_id} item={channel} windowValue={windowValue} t={t} />
-                    ))
-                  ) : (
-                    <EmptyState className="border-0" title={t("models.noChannels")} detail={t("models.noChannelsDetail")} compact />
-                  )}
-                </div>
-              </div>
-            </Card>
+            </Panel>
 
-            <Card as="section" className={PANEL}>
-              <div className={`panel-head ${PANEL_HEAD}`}>
-                <div className="min-w-0">
-                  <h2 className={PANEL_TITLE}>{t("models.codexConfig")}</h2>
-                </div>
-                {spec.data?.suggestion ? (
+            <Panel
+              className="overflow-hidden"
+              title={<h2 className="m-0 text-base font-semibold text-foreground">{t("models.codexConfig")}</h2>}
+              actions={
+                spec.data?.suggestion ? (
                   <InlineTag tone={spec.data.matched ? "green" : "accent"}>
                     {spec.data.matched ? t("models.specMatched") : t("models.specCandidate")}
                   </InlineTag>
-                ) : null}
+                ) : null
+              }
+            >
+              {spec.error ? <EmptyState title={t("models.specLoadError")} detail={spec.error} tone="danger" compact /> : null}
+              <div className={CONFIG_GRID}>
+                {channels.length ? (
+                  channels.map((channel) => (
+                    <ModelConfigCard
+                      key={`${channel.channel_id}-config`}
+                      item={channel}
+                      model={model}
+                      suggestion={spec.data?.suggestion}
+                      language={language}
+                      t={t}
+                    />
+                  ))
+                ) : (
+                  <EmptyState title={t("models.noConfigTargets")} detail={t("models.noChannelsDetail")} compact />
+                )}
               </div>
-              <div className={PANEL_BODY}>
-                {spec.error ? <EmptyState title={t("models.specLoadError")} detail={spec.error} tone="danger" compact /> : null}
-                <div className={CONFIG_GRID}>
-                  {channels.length ? (
-                    channels.map((channel) => (
-                      <ModelConfigCard
-                        key={`${channel.channel_id}-config`}
-                        item={channel}
-                        model={model}
-                        suggestion={spec.data?.suggestion}
-                        language={language}
-                        t={t}
-                      />
-                    ))
-                  ) : (
-                    <EmptyState title={t("models.noConfigTargets")} detail={t("models.noChannelsDetail")} compact />
-                  )}
-                </div>
-              </div>
-            </Card>
+            </Panel>
           </TabsContent>
 
           <TabsContent value="usage" className="page-body flex flex-col gap-4 pt-4">
-            <Card as="section" className={PANEL}>
-              <div className={`panel-head ${PANEL_HEAD}`}>
-                <div className="min-w-0">
-                  <h2 className={PANEL_TITLE}>{t("models.usage")}</h2>
-                </div>
-              </div>
-              <div className={PANEL_BODY}>
-                <StatStrip columns={6} className="hero-grid-compact mb-0">
-                  <Stat label={t("common.requests")} value={formatCount(summary?.request_count)} />
-                  <Stat
-                    label={t("common.errors")}
-                    value={formatCount(summary?.failed_request)}
-                    tone={summary?.failed_request ? "danger" : "default"}
-                  />
-                  <Stat
-                    label={t("common.tokens")}
-                    value={formatCount(summary?.total_tokens)}
-                    detail={usageCoverageDetail(summary?.missing_usage_request, t)}
-                  />
-                  <Stat
-                    label={t("models.today")}
-                    value={formatCount(modelItem?.today?.total_tokens)}
-                    detail={usageCoverageDetail(modelItem?.today?.missing_usage_request, t)}
-                  />
-                  <Stat
-                    label={t("overview.rpm")}
-                    value={formatCount(summary?.current_rpm ?? 0)}
-                    detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary?.avg_rpm ?? 0) })}
-                  />
-                  <Stat
-                    label={t("overview.tpm")}
-                    value={formatCount(summary?.current_tpm ?? 0)}
-                    detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary?.avg_tpm ?? 0) })}
-                  />
-                </StatStrip>
-              </div>
-            </Card>
+            <Panel className="overflow-hidden" title={<h2 className="m-0 text-base font-semibold text-foreground">{t("models.usage")}</h2>}>
+              <StatStrip columns={6} className="hero-grid-compact mb-0">
+                <Stat label={t("common.requests")} value={formatCount(summary?.request_count)} />
+                <Stat
+                  label={t("common.errors")}
+                  value={formatCount(summary?.failed_request)}
+                  tone={summary?.failed_request ? "danger" : "default"}
+                />
+                <Stat
+                  label={t("common.tokens")}
+                  value={formatCount(summary?.total_tokens)}
+                  detail={usageCoverageDetail(summary?.missing_usage_request, t)}
+                />
+                <Stat
+                  label={t("models.today")}
+                  value={formatCount(modelItem?.today?.total_tokens)}
+                  detail={usageCoverageDetail(modelItem?.today?.missing_usage_request, t)}
+                />
+                <Stat
+                  label={t("overview.rpm")}
+                  value={formatCount(summary?.current_rpm ?? 0)}
+                  detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary?.avg_rpm ?? 0) })}
+                />
+                <Stat
+                  label={t("overview.tpm")}
+                  value={formatCount(summary?.current_tpm ?? 0)}
+                  detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary?.avg_tpm ?? 0) })}
+                />
+              </StatStrip>
+            </Panel>
 
-            <Card as="section" className={PANEL}>
-              <div className={`panel-head ${PANEL_HEAD}`}>
-                <div className="min-w-0">
-                  <h2 className={PANEL_TITLE}>{t("models.requestsTokens")}</h2>
-                </div>
-              </div>
-              <div className={PANEL_BODY}>
-                <SingleUsageCharts items={trends} />
-              </div>
-            </Card>
+            <Panel
+              className="overflow-hidden"
+              title={<h2 className="m-0 text-base font-semibold text-foreground">{t("models.requestsTokens")}</h2>}
+            >
+              <SingleUsageCharts items={trends} />
+            </Panel>
 
-            <Card as="section" className={PANEL}>
-              <div className={`panel-head ${PANEL_HEAD}`}>
-                <div className="min-w-0">
-                  <h2 className={PANEL_TITLE}>{t("models.channelUsage")}</h2>
-                </div>
+            <Panel
+              className="overflow-hidden"
+              title={<h2 className="m-0 text-base font-semibold text-foreground">{t("models.channelUsage")}</h2>}
+            >
+              <div className={TABLE}>
+                {channels.length ? (
+                  channels.map((channel) => <ModelChannelRow key={channel.channel_id} item={channel} windowValue={windowValue} t={t} />)
+                ) : (
+                  <EmptyState className="border-0" title={t("models.noChannels")} detail={t("models.noChannelsDetail")} compact />
+                )}
               </div>
-              <div className={PANEL_BODY}>
-                <div className={TABLE}>
-                  {channels.length ? (
-                    channels.map((channel) => <ModelChannelRow key={channel.channel_id} item={channel} windowValue={windowValue} t={t} />)
-                  ) : (
-                    <EmptyState className="border-0" title={t("models.noChannels")} detail={t("models.noChannelsDetail")} compact />
-                  )}
-                </div>
-              </div>
-            </Card>
+            </Panel>
           </TabsContent>
         </Tabs>
       ) : null}
@@ -344,94 +319,92 @@ function ModelFactsCard({
   const officialURL = safeExternalURL(facts?.official_url);
   const modelCardURL = safeExternalURL(facts?.model_card_url);
   return (
-    <Card as="section" className={PANEL}>
-      <div className={`panel-head ${PANEL_HEAD}`}>
-        <div className="min-w-0">
-          <h2 className={PANEL_TITLE}>{t("models.factsTitle")}</h2>
-        </div>
-        {facts ? (
+    <Panel
+      className="overflow-hidden"
+      title={<h2 className="m-0 text-base font-semibold text-foreground">{t("models.factsTitle")}</h2>}
+      actions={
+        facts ? (
           <InlineTag tone="green">{t("models.factsMatched")}</InlineTag>
         ) : (
           <InlineTag tone="gold">{t("models.factsUnmatched")}</InlineTag>
-        )}
-      </div>
-      <div className={PANEL_BODY}>
-        <div className="model-facts-head flex min-w-0 flex-wrap items-start justify-between gap-4">
-          <div className="model-facts-identity grid min-w-0 gap-1">
-            {facts ? <p className={`eyebrow m-0 ${LABEL}`}>{facts.provider}</p> : null}
-            <code className="font-mono text-xs [overflow-wrap:anywhere] text-faint" title={model}>
-              {model}
-            </code>
-            {facts?.id && facts.id !== model ? (
-              <span className={`trace-subline ${MUTED}`}>{t("models.factsCanonical", { id: facts.id })}</span>
-            ) : null}
-          </div>
-          <div className="model-facts-links flex flex-wrap gap-3">
-            {officialURL ? (
-              <a
-                className="model-facts-link inline-flex items-center gap-1 text-xs text-brand no-underline hover:underline"
-                href={officialURL}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLink size={13} aria-hidden="true" />
-                {t("models.squareOfficial")}
-              </a>
-            ) : null}
-            {modelCardURL ? (
-              <a
-                className="model-facts-link inline-flex items-center gap-1 text-xs text-brand no-underline hover:underline"
-                href={modelCardURL}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLink size={13} aria-hidden="true" />
-                {t("models.squareModelCard")}
-              </a>
-            ) : null}
-          </div>
-        </div>
-        <p
-          className={
-            description
-              ? "model-facts-description m-0 text-sm leading-relaxed text-muted-foreground"
-              : "model-facts-description model-facts-description-empty m-0 text-sm leading-relaxed text-faint"
-          }
-        >
-          {description || t("models.factsNoDescription")}
-        </p>
-        <div className="model-facts-metrics flex flex-wrap gap-2">
-          <DetailMetaPill
-            label={t("models.squareContext")}
-            value={contextWindow ? formatTokenCount(contextWindow) : t("models.squareUnknown")}
-          />
-          <DetailMetaPill label={t("models.squareMaxOutput")} value={maxOutput ? formatTokenCount(maxOutput) : t("models.squareUnknown")} />
-          {facts?.family ? <DetailMetaPill label={t("models.factsFamily")} value={facts.family} /> : null}
-          {facts?.series && facts.series.toLowerCase() !== String(facts.family || "").toLowerCase() ? (
-            <DetailMetaPill label={t("models.factsSeries")} value={facts.series} />
+        )
+      }
+    >
+      <div className="model-facts-head flex min-w-0 flex-wrap items-start justify-between gap-4">
+        <div className="model-facts-identity grid min-w-0 gap-1">
+          {facts ? <p className={`eyebrow m-0 ${LABEL}`}>{facts.provider}</p> : null}
+          <code className="font-mono text-xs [overflow-wrap:anywhere] text-faint" title={model}>
+            {model}
+          </code>
+          {facts?.id && facts.id !== model ? (
+            <span className={`trace-subline ${MUTED}`}>{t("models.factsCanonical", { id: facts.id })}</span>
           ) : null}
         </div>
-        {capabilities.length ? (
-          <div className="model-facts-chips flex flex-wrap items-center gap-1.5">
-            {capabilities.map((chip: string) => (
-              <InlineTag key={chip} tone="default">
-                {chip}
-              </InlineTag>
-            ))}
-          </div>
-        ) : null}
-        {facts?.tags?.length ? (
-          <div className="model-facts-tags flex flex-wrap items-center gap-1.5">
-            {facts.tags.slice(0, 16).map((tag) => (
-              <span className="text-xs text-faint before:mr-px before:content-['#']" key={tag}>
-                {tag}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        {!facts ? <p className={`trace-subline m-0 ${MUTED}`}>{t("models.factsUnmatchedDetail")}</p> : null}
+        <div className="model-facts-links flex flex-wrap gap-3">
+          {officialURL ? (
+            <a
+              className="model-facts-link inline-flex items-center gap-1 text-xs text-brand no-underline hover:underline"
+              href={officialURL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ExternalLink size={13} aria-hidden="true" />
+              {t("models.squareOfficial")}
+            </a>
+          ) : null}
+          {modelCardURL ? (
+            <a
+              className="model-facts-link inline-flex items-center gap-1 text-xs text-brand no-underline hover:underline"
+              href={modelCardURL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ExternalLink size={13} aria-hidden="true" />
+              {t("models.squareModelCard")}
+            </a>
+          ) : null}
+        </div>
       </div>
-    </Card>
+      <p
+        className={
+          description
+            ? "model-facts-description m-0 text-sm leading-relaxed text-muted-foreground"
+            : "model-facts-description model-facts-description-empty m-0 text-sm leading-relaxed text-faint"
+        }
+      >
+        {description || t("models.factsNoDescription")}
+      </p>
+      <div className="model-facts-metrics flex flex-wrap gap-2">
+        <DetailMetaPill
+          label={t("models.squareContext")}
+          value={contextWindow ? formatTokenCount(contextWindow) : t("models.squareUnknown")}
+        />
+        <DetailMetaPill label={t("models.squareMaxOutput")} value={maxOutput ? formatTokenCount(maxOutput) : t("models.squareUnknown")} />
+        {facts?.family ? <DetailMetaPill label={t("models.factsFamily")} value={facts.family} /> : null}
+        {facts?.series && facts.series.toLowerCase() !== String(facts.family || "").toLowerCase() ? (
+          <DetailMetaPill label={t("models.factsSeries")} value={facts.series} />
+        ) : null}
+      </div>
+      {capabilities.length ? (
+        <div className="model-facts-chips flex flex-wrap items-center gap-1.5">
+          {capabilities.map((chip: string) => (
+            <InlineTag key={chip} tone="default">
+              {chip}
+            </InlineTag>
+          ))}
+        </div>
+      ) : null}
+      {facts?.tags?.length ? (
+        <div className="model-facts-tags flex flex-wrap items-center gap-1.5">
+          {facts.tags.slice(0, 16).map((tag) => (
+            <span className="text-xs text-faint before:mr-px before:content-['#']" key={tag}>
+              {tag}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {!facts ? <p className={`trace-subline m-0 ${MUTED}`}>{t("models.factsUnmatchedDetail")}</p> : null}
+    </Panel>
   );
 }
 

@@ -6,12 +6,11 @@ import { InlineTag } from "@/components/patterns/badges";
 import { MultiLineChart } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
-import { LABEL, MUTED, PANEL, PANEL_ACTIONS, PANEL_BODY, PANEL_HEAD, PANEL_TITLE, TAG_ROW } from "@/components/patterns/surface";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
@@ -63,17 +62,16 @@ type BreakdownOption = {
 };
 
 /*
- * The panel surface every section of this page shares.
+ * The page-local utilities its sections share. `Panel` supplies the frame and
+ * the header/body split, so only the page's own grid and row shapes live here.
  *
- * `Card` already supplies the frame and the fill, so the strings below are
- * overrides: `p-0` turns its uniform padding into a header/body split, `mb-0`
- * drops the legacy sheet's stacked-card margin because the page root owns the
- * rhythm with `gap-4`, and the header and body then carry their own insets.
- *
- * The legacy tokens (`panel-head`, `breakdown-title`, `overview-queue-row`, ...)
- * stay on their elements: they are the Playwright hooks, and the smoke suite
- * queries them.
+ * The legacy tokens (`breakdown-title`, `overview-queue-row`, `trace-tag-group`,
+ * ...) stay on their elements: they are the Playwright hooks, and the smoke
+ * suite queries them.
  */
+const LABEL = "text-label font-semibold tracking-[0.08em] uppercase text-faint";
+const MUTED = "text-xs leading-relaxed text-muted-foreground";
+const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
 const CHART_PANEL = "usage-chart-panel min-w-0 rounded-lg border border-border-subtle p-4";
 const QUEUE_ROW =
   "overview-queue-row grid min-w-0 items-center gap-3 border-b border-border-subtle py-3 last:border-0 hover:bg-accent/40 sm:grid-cols-[minmax(0,1fr)_auto]";
@@ -85,7 +83,6 @@ const QUEUE_ROW =
  * sheet is gone.
  */
 const BREAKDOWN_PANEL = cn(
-  PANEL,
   "overview-breakdown",
   "[&_.breakdown-card]:rounded-none [&_.breakdown-card]:border-0 [&_.breakdown-card]:bg-transparent [&_.breakdown-card]:p-0",
 );
@@ -241,15 +238,11 @@ export function OverviewPage() {
         </Button>
       ) : null}
 
-      <Card as="section" className={PANEL}>
-        <div className={PANEL_HEAD}>
-          <div className="min-w-0">
-            <h2 className={PANEL_TITLE}>{t("overview.workspaceActivity")}</h2>
-          </div>
-          <div className={PANEL_ACTIONS}>
-            <span className={cn("system-note", MUTED)}>{t("overview.trend")}</span>
-          </div>
-        </div>
+      <Panel
+        title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.workspaceActivity")}</h2>}
+        actions={<span className={cn("system-note", MUTED)}>{t("overview.trend")}</span>}
+        bodyClassName="gap-0 p-0"
+      >
         <div className="overview-chart-grid grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-4">
           <section className={CHART_PANEL}>
             <div className={cn("breakdown-title mb-3", LABEL)}>{t("overview.requestsFailures")}</div>
@@ -315,42 +308,36 @@ export function OverviewPage() {
             />
           </section>
         </div>
-      </Card>
+      </Panel>
 
       {/* Six separate breakdown lists used to be six full-height columns of the
           same shape; one list plus a dimension switch shows the same data
           without making the page scroll sideways. */}
-      <Card as="section" className={BREAKDOWN_PANEL}>
-        <div className={PANEL_HEAD}>
-          <div className="min-w-0">
-            <h2 className={PANEL_TITLE}>{t("overview.topBreakdowns")}</h2>
-          </div>
-          <div className={PANEL_ACTIONS}>
-            <SegmentedControl value={breakdownKind} onValueChange={setBreakdownKind} aria-label={t("overview.distribution")}>
-              {breakdownOptions.map((option) => (
-                <SegmentedControlItem key={option.id} value={option.id} active={breakdownKind === option.id}>
-                  {option.label}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-          </div>
-        </div>
-        <div className={PANEL_BODY}>
-          <BreakdownList
-            title={activeBreakdown.label}
-            items={activeBreakdown.items}
-            formatter={activeBreakdown.formatter}
-            linkFor={(item: CountItem) => buildOverviewBreakdownLink(activeBreakdown.id, item.label, windowValue)}
-          />
-        </div>
-      </Card>
+      <Panel
+        className={BREAKDOWN_PANEL}
+        title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.topBreakdowns")}</h2>}
+        actions={
+          <SegmentedControl value={breakdownKind} onValueChange={setBreakdownKind} aria-label={t("overview.distribution")}>
+            {breakdownOptions.map((option) => (
+              <SegmentedControlItem key={option.id} value={option.id} active={breakdownKind === option.id}>
+                {option.label}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        }
+      >
+        <BreakdownList
+          title={activeBreakdown.label}
+          items={activeBreakdown.items}
+          formatter={activeBreakdown.formatter}
+          linkFor={(item: CountItem) => buildOverviewBreakdownLink(activeBreakdown.id, item.label, windowValue)}
+        />
+      </Panel>
 
-      <Card as="section" className={PANEL}>
-        <div className={PANEL_HEAD}>
-          <div className="min-w-0">
-            <h2 className={PANEL_TITLE}>{t("overview.needsReview")}</h2>
-          </div>
-          <div className={PANEL_ACTIONS}>
+      <Panel
+        title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.needsReview")}</h2>}
+        actions={
+          <>
             <Button asChild variant="ghost" className="icon-text-button">
               <Link to="/audit">
                 <span>{t("overview.audit")}</span>
@@ -371,8 +358,10 @@ export function OverviewPage() {
             <Button asChild variant="ghost">
               <Link to={buildRoutingLink(normalizeUpstreamWindow(windowValue))}>{t("overview.routing")}</Link>
             </Button>
-          </div>
-        </div>
+          </>
+        }
+        bodyClassName="gap-0 p-0"
+      >
         <div className="overview-attention-grid grid gap-x-8 gap-y-5 p-5 lg:grid-cols-2">
           <AttentionPanel title={t("overview.recentFailuresTitle")} emptyTitle={t("overview.noRecentFailures")}>
             {attention?.recent_failures?.length ? (
@@ -389,7 +378,7 @@ export function OverviewPage() {
             {attention?.routing_failures?.length ? <RoutingFailureQueue items={attention.routing_failures} /> : null}
           </AttentionPanel>
         </div>
-      </Card>
+      </Panel>
     </div>
   );
 }
