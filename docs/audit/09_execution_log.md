@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：124 / 183 已决（121 执行 + 3 跳过）；Phase 3 15 项完成。剩余 59。
+**累计**：125 / 183 已决（122 执行 + 3 跳过）；Phase 3 16 项完成。剩余 58。
 
 
 ## 剩余 156 个任务的执行计划
@@ -300,6 +300,7 @@
 | 3.1 | ✅ | `8ae69ecd` | 4 tab、lazy chunk、header 单次请求；typecheck/lint/unit/build 绿；route-smoke 绿 | 旧页保留为 lazy chunk，3.8 删 |
 | 3.2 | ✅ | `6c08331d` | primary=1、repair/reparse=0；truncated 提示；四件套 + route-smoke 绿 | D38：旧页移到 features/legacy |
 | 3.3 | ✅ | `3480aba2` | TraceConversation/ToolSchemaForm 迁入 features；旧引用=0；四件套绿 | D39：trace-steps 4 个失败在 HEAD 同样失败；D40：Long Task 未单独采集 |
+| 3.4 | ✅ | `1c44e64e` | 折叠时间线、无额外请求；route-smoke 绿；四件套绿 | D41：turn 分组待 Session 批次 |
 | 附带 | ✅ | `aefee752` | Dialog 仅在显式 size 时覆盖宽度；monitor-smoke 195 passed（此前 192） | 修复 2.5 的旧弹窗宽度回归 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
 
