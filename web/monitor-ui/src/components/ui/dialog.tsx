@@ -36,13 +36,13 @@ type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> &
   size?: DialogSize;
 };
 
-export function DialogContent({ className, children, showClose = false, closeLabel, size = "md", style, ...props }: DialogContentProps) {
+export function DialogContent({ className, children, showClose = false, closeLabel, size, style, ...props }: DialogContentProps) {
   const { t } = useI18n();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="nav-modal-backdrop z-(--z-overlay) fixed inset-0 bg-[var(--scrim)] backdrop-blur-sm data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none" />
       <DialogPrimitive.Content
-        style={{ width: dialogWidth(size), ...style }}
+        style={{ ...(size ? { width: dialogWidth(size) } : {}), ...style }}
         className={cn(
           "nav-modal z-(--z-modal) fixed top-1/2 left-1/2 flex max-h-[85vh] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl border border-border-subtle bg-card p-5 shadow-[var(--shadow-lg)] outline-none",
           "data-[state=closed]:animate-trajecta-content-out data-[state=open]:animate-trajecta-content-in motion-reduce:animate-none",
