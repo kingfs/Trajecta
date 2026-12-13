@@ -1880,7 +1880,7 @@ Task 0.1→0.5（安全网）
     - 切到 Timeline 时无新的 `/steps` 请求（Playwright 拦截计数断言）。
     - 移动截图：时间线首屏可见 ≥2 个 turn。
 
-- [ ] [Task 3.5] 用量 tab + 原始 tab（流式 + 超限提示）
+- [x] [Task 3.5] 用量 tab + 原始 tab（流式 + 超限提示）
   - **执行模式**：并行 Batch A
   - **前置依赖**：Task 3.4
   - **目录权限**：允许写入 `features/traces/tabs/Usage.tsx`、`features/traces/tabs/Raw.tsx`（新增）、`features/traces/ProtocolTree.tsx`（移入）；严格只读：Batch A 只读边界。

@@ -7,12 +7,12 @@ import { CodeBlock, CollapsibleCard, MessageContent } from "@/components/pattern
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { TabStrip, Tabs, TabsContent } from "@/components/patterns/tabbed-page";
+import type { ProtocolTreeNode } from "@/features/traces/ProtocolTree";
+import { ProtocolTree } from "@/features/traces/ProtocolTree";
 import { ToolSchemaForm } from "@/features/traces/ToolSchemaForm";
 import { TraceConversation } from "@/features/traces/TraceConversation";
 import type { CredentialMaskItem } from "../../components/monitor/CredentialMasks";
 import { CredentialMaskSection } from "../../components/monitor/CredentialMasks";
-import type { ProtocolTreeNode } from "../../components/monitor/ProtocolTree";
-import { ProtocolTree } from "../../components/monitor/ProtocolTree";
 import { SessionStepsPanel } from "../../components/monitor/SessionStepsPanel";
 import { TraceResources } from "../../components/monitor/TraceResources";
 import { Button } from "../../components/ui/button";
