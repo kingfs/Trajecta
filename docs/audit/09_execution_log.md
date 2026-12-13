@@ -344,6 +344,7 @@
 | 基线 | ✅ | 见提交 | `go test -short ./...` 全绿（exit 0）；store 包 15s | 修复 rate-window fixture 后复跑 |
 | 门禁 | ✅ | `ea5b6db5` | json-decoder/http-client 门禁由红转绿；probe 五包测试绿 | 1.34 仅完成 timeout 收敛；适配层仍待重构 |
 | UI 全量基线 | ⚠️ | — | mock Playwright：257 passed / **59 failed** | **D83**：页面批次直接改了默认 legacy 页，旧断言失效；需随 3.8 迁移 |
+| 测试迁移 | ✅ | `44e9c505`… | 迁移 xir/live/monitor-smoke/trace-steps/channel-plugins 到新 UI；**308 passed / 0 failed** | 默认翻转推迟到 2.24（D84） |
 | 3.8 | 🚧 | `d03423bb` | 8 个旧 tab 组件已移出 components/monitor、旧路径引用=0 | **阻塞 D45**：默认翻 next 后 monitor-smoke 41 个旧页断言失败，需先迁移测试套件 |
 | 附带 | ✅ | `aefee752` | Dialog 仅在显式 size 时覆盖宽度；monitor-smoke 195 passed（此前 192） | 修复 2.5 的旧弹窗宽度回归 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
