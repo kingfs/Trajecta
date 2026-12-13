@@ -171,6 +171,7 @@ func TestBenchMonitorReport(t *testing.T) {
 		"traces_list":   "/api/traces?limit=50&window=7d",
 		"trace_detail":  "/api/traces/" + env.traceID,
 		"session_steps": "/api/sessions/" + env.session + "/steps",
+		"sessions_list": "/api/sessions?limit=50&window=7d",
 		"overview":      "/api/overview?window=30d&sections=traffic",
 	}
 	for name, path := range paths {

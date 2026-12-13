@@ -1,22 +1,26 @@
 {
   "scale": 100,
-  "recorded_at": "2026-12-12",
+  "recorded_at": "2026-12-13",
   "endpoints": {
     "overview": {
-      "p50_ms": 21.469,
-      "p95_ms": 22.29
+      "p50_ms": 15.387,
+      "p95_ms": 15.817
     },
     "session_steps": {
-      "p50_ms": 1.538,
-      "p95_ms": 2.197
+      "p50_ms": 1.057,
+      "p95_ms": 1.726
     },
     "trace_detail": {
-      "p50_ms": 0.414,
-      "p95_ms": 0.544
+      "p50_ms": 0.548,
+      "p95_ms": 0.654
     },
     "traces_list": {
-      "p50_ms": 0.271,
-      "p95_ms": 0.441
+      "p50_ms": 0.454,
+      "p95_ms": 0.516
+    },
+    "sessions_list": {
+      "p50_ms": 2.28,
+      "p95_ms": 2.351
     }
   }
 }

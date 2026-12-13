@@ -41,8 +41,8 @@ func TestBaselineShape(t *testing.T) {
 	if baseline.Scale != Scale {
 		t.Fatalf("baseline scale = %d, want %d", baseline.Scale, Scale)
 	}
-	if len(baseline.Endpoints) != 4 {
-		t.Fatalf("baseline endpoints = %d, want 4", len(baseline.Endpoints))
+	if len(baseline.Endpoints) != 5 {
+		t.Fatalf("baseline endpoints = %d, want 5", len(baseline.Endpoints))
 	}
 	for name, endpoint := range baseline.Endpoints {
 		if endpoint.P95Ms <= 0 || endpoint.P50Ms <= 0 {

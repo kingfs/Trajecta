@@ -2413,7 +2413,7 @@ Task 0.1→0.5（安全网）
     - 旧命令名全部仍可用（`trajecta migrate --help`、`trajecta analyze --help`、`trajecta provider --help` 均不报错；PR 附）。
     - `go test ./internal/cli -count=1` 绿；`go build ./cmd/trajecta` 绿。
 
-- [ ] [Task 3.45] 会话 summary parity 与过滤路径优化
+- [x] [Task 3.45] 会话 summary parity 与过滤路径优化
   - **执行模式**：并行 Batch J
   - **前置依赖**：Task 1.19、Task 3.41（条件项结论）
   - **目录权限**：允许写入 `internal/store/analytics.go`、`internal/store/analytics_parity_test.go`、`internal/monitor/session_list.go`；严格只读：Batch J 只读边界。
