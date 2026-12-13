@@ -150,4 +150,6 @@ export default {
   "models.protocols": "协议",
   "models.available": "可用",
   "models.unavailable": "不可用",
+  "models.facts": "事实与描述",
+  "models.channelsCount": "{count} 个渠道",
 };

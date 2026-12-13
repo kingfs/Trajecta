@@ -2187,7 +2187,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿。
     - `grep -rn "实时统计\|ModelsUsagePanel" routes/ModelsPage.tsx | wc -l` = 0。
 
-- [ ] [Task 3.28] 模型详情：facts 卡 + 描述移入
+- [x] [Task 3.28] 模型详情：facts 卡 + 描述移入
   - **执行模式**：并行 Batch F
   - **前置依赖**：Task 3.27
   - **目录权限**：允许写入 `features/models/ModelDetailPage.tsx`（新增）、`features/models/ModelFacts.tsx`（新增）、`routes/ModelDetailPage.tsx`（壳）；严格只读：Batch F 只读边界。

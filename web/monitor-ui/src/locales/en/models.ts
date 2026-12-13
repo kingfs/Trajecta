@@ -151,4 +151,6 @@ export default {
   "models.protocols": "Protocols",
   "models.available": "Available",
   "models.unavailable": "Unavailable",
+  "models.facts": "Facts and description",
+  "models.channelsCount": "{count} channels",
 };
