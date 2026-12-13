@@ -2245,7 +2245,7 @@ Task 0.1→0.5（安全网）
 **允许写入**：`web/monitor-ui/src/features/quality/**`（新增）、`web/monitor-ui/src/routes/QualityPage.tsx`、`web/monitor-ui/src/routes/quality/**`。
 **严格只读边界**：§6.0 全局冻结清单 + 其余 `src/features/**` + 其余 `src/routes/**` + `entities/mask/**`（只消费）+ `internal/monitor/secret_mask_api.go`（reveal API 已存在）。
 
-- [ ] [Task 3.32] 质量页 3 tab 壳（Issues / Security / Analysis）
+- [x] [Task 3.32] 质量页 3 tab 壳（Issues / Security / Analysis）
   - **执行模式**：并行 Batch H
   - **前置依赖**：Task 2.16、Task 0.22
   - **目录权限**：允许写入 `features/quality/QualityPage.tsx`（新增）、`routes/QualityPage.tsx`（壳）；严格只读：Batch H 只读边界。

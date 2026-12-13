@@ -315,4 +315,8 @@ export default {
   "lineage.model": "模型",
   "lineage.request": "请求",
   "lineage.noJSON": "(无 JSON)",
+  "quality.tabIssues": "问题",
+  "quality.tabSecurity": "安全",
+  "quality.masks": "遮蔽事件",
+  "quality.xirMigrated": "XIR 结构已迁移为 API-only，本页不再展示。",
 };
