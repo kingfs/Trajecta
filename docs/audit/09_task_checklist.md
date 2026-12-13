@@ -2048,7 +2048,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿。
     - `grep -rn "识别健康\|detection" routes/traffic/ProjectsPanel.tsx | wc -l` = 0（已移交）。
 
-- [ ] [Task 3.18] 虚拟滚动（1,000 行不卡）
+- [x] [Task 3.18] 虚拟滚动（1,000 行不卡）
   - **执行模式**：并行 Batch C
   - **前置依赖**：Task 3.13（`@tanstack/react-virtual` 在 `0.17` 已保留依赖）
   - **目录权限**：允许写入 `features/traffic/RequestsTable.tsx`、`features/traffic/SessionsTable.tsx`、`features/traffic/useVirtualRows.ts`（新增）；严格只读：Batch C 只读边界。
