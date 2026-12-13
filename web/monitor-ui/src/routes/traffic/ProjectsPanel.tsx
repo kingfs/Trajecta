@@ -22,13 +22,7 @@ import { Input } from "@/components/ui/input";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL, postJSON, requestJSON } from "@/lib/api";
-import {
-  type ProjectDetection,
-  type ProjectList,
-  type ProjectListItem,
-  projectDetectionSchema,
-  projectListSchema,
-} from "@/lib/api/schemas";
+import { type ProjectList, type ProjectListItem, projectDetectionSchema, projectListSchema } from "@/lib/api/schemas";
 import { projectAliasInputSchema } from "@/lib/api/writeSchemas";
 import { useI18n } from "@/lib/i18n";
 import { DEFAULT_WINDOW, formatDateTime, formatRawNumber, formatTokenCount, MONITOR_WINDOW_OPTIONS } from "@/lib/monitor";
@@ -108,9 +102,6 @@ export function ProjectsPanel() {
   const { loading, data, error } = useJSON<ProjectList>(apiURL(apiPaths.projects, requestParams), [page, query, windowValue], {
     schema: projectListSchema,
   });
-  const detection = useJSON<ProjectDetection>(apiURL(apiPaths.projectsDetection, { window: windowValue }), [windowValue], {
-    schema: projectDetectionSchema,
-  });
   const aliases = useJSON<AliasList>(apiPaths.projectAliases);
   const me = useJSON<MonitorUser>(apiPaths.authMe);
   const canAdmin = canOpenSystemPage(me.data);
@@ -130,8 +121,6 @@ export function ProjectsPanel() {
   const identified = data?.identified_sessions ?? 0;
   const totalSessions = data?.total_sessions ?? 0;
   const coverage = totalSessions > 0 ? (100 * identified) / totalSessions : 0;
-  const detectionData = detection.data;
-  const rejected = detectionData?.rejected ?? 0;
   const aliasItems = aliases.data?.items ?? [];
   const targetItems = useMemo<ProjectListItem[]>(
     () => (targets.data?.items ?? []).filter((item) => item.root_key !== mergeSource?.root_key),
@@ -345,69 +334,7 @@ export function ProjectsPanel() {
         ) : null}
       </Panel>
 
-      <Panel
-        className="mb-0"
-        title={
-          <>
-            <h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">{t("projects.detectionTitle")}</h2>
-            <p className={`${MUTED} system-note m-0 mt-1`}>{t("projects.detectionNote")}</p>
-          </>
-        }
-        actions={
-          <>
-            <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground project-detection-count">
-              {t("projects.detectionDeclared")}
-              <strong className="font-semibold tabular-nums text-foreground">{detectionData?.declared ?? 0}</strong>
-            </span>
-            <span
-              className={`inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground project-detection-count${rejected > 0 ? " is-warn" : ""}`}
-            >
-              {t("projects.detectionRejected")}
-              <strong className={`font-semibold tabular-nums ${rejected > 0 ? "text-danger-strong" : "text-foreground"}`}>
-                {rejected}
-              </strong>
-            </span>
-          </>
-        }
-      >
-        {(detectionData?.by_reason ?? []).length ? (
-          <div className={`${TAG_ROW} project-detection-reasons p-0`}>
-            {(detectionData?.by_reason ?? []).map((reason) => (
-              <InlineTag key={reason.label} tone="default" title={t("projects.detectionReasonHint")}>
-                {reason.label} · {reason.count}
-              </InlineTag>
-            ))}
-          </div>
-        ) : null}
-        {(detectionData?.recent ?? []).length ? (
-          <ul className="project-rejection-list m-0 flex list-none flex-col p-0">
-            {(detectionData?.recent ?? []).map((item) => (
-              <li
-                key={item.trace_id}
-                className="grid items-center gap-x-3 gap-y-1 border-b border-border-subtle py-3 text-xs last:border-0 project-rejection sm:grid-cols-[minmax(0,0.6fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_auto]"
-              >
-                <span className="mono min-w-0 truncate font-mono text-xs text-foreground">{item.reason}</span>
-                <span
-                  className="mono project-rejection-evidence min-w-0 truncate font-mono text-xs text-muted-foreground"
-                  title={item.evidence}
-                >
-                  {item.evidence || "—"}
-                </span>
-                <span className="min-w-0 truncate text-xs text-muted-foreground trace-subline">
-                  {item.harness || t("projects.unknownHarness")} · {formatDateTime(item.recorded_at)}
-                </span>
-                <a
-                  className="text-xs font-medium text-brand hover:underline project-rejection-link"
-                  href={`/traces/${encodeURIComponent(item.trace_id)}`}
-                >
-                  {t("projects.detectionOpenTrace")}
-                </a>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className={`${MUTED} system-note m-0`}>{t("projects.detectionEmpty")}</p>
-        )}
+      <Panel title={t("projects.aliasesTitle")}>
         {aliasItems.length ? (
           <div className="flex flex-col gap-2 border-t border-border-subtle px-0 pt-4 project-alias-list">
             <h3 className="m-0 text-sm font-semibold text-foreground">{t("projects.aliasesTitle")}</h3>

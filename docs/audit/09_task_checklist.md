@@ -2036,7 +2036,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿。
     - 首屏请求数不变（预览不新增请求；Playwright 计数断言）。
 
-- [ ] [Task 3.17] Sessions / Projects 列表对齐新规范
+- [x] [Task 3.17] Sessions / Projects 列表对齐新规范
   - **执行模式**：并行 Batch C
   - **前置依赖**：Task 3.15
   - **目录权限**：允许写入 `routes/traffic/SessionsPanel.tsx`、`routes/traffic/ProjectsPanel.tsx`、`features/traffic/{SessionsTable,ProjectsTable}.tsx`（新增）；严格只读：Batch C 只读边界 + `entities/session/SessionRow`。

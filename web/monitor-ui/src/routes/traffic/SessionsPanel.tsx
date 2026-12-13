@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useUiVariant } from "@/app/featureFlags";
 import { SessionList } from "@/components/monitor/SessionList";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
@@ -7,6 +8,7 @@ import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SessionsTable } from "@/features/traffic/SessionsTable";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type SessionList as SessionListData, sessionListSchema } from "@/lib/api/schemas";
@@ -31,6 +33,7 @@ type FilterState = {
 };
 
 export function SessionsPanel() {
+  const uiVariant = useUiVariant();
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
@@ -181,7 +184,17 @@ export function SessionsPanel() {
         {error ? <EmptyState title={t("sessions.loadError")} detail={error} tone="danger" /> : null}
         {loading && !data ? <EmptyState title={t("sessions.loading")} detail={t("sessions.loadingDetail")} /> : null}
 
-        <SessionList items={items} />
+        {uiVariant === "next" ? (
+          <SessionsTable
+            items={items}
+            page={data?.page ?? page}
+            pageSize={data?.page_size ?? PAGE_SIZE}
+            total={data?.total ?? 0}
+            onPage={goToPage}
+          />
+        ) : (
+          <SessionList items={items} />
+        )}
       </Panel>
     </>
   );
