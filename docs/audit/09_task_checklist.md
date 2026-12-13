@@ -1625,7 +1625,7 @@ Task 0.1→0.5（安全网）
     - `bun run test:unit` 绿（触发子组件抛错 → 渲染中文 fallback + 两个按钮）。
     - `bun run typecheck && bun run lint` 绿。
 
-- [ ] [Task 2.12] `queryKeys` 工厂 + WS 按资源 key 失效
+- [x] [Task 2.12] `queryKeys` 工厂 + WS 按资源 key 失效
   - **执行模式**：串行
   - **前置依赖**：Task 1.41
   - **目录权限**：允许写入 `web/monitor-ui/src/lib/queryKeys.ts`（新增）、`lib/realtime.ts`、`lib/queryKeys.test.js`（新增）；严格只读 `src/routes/**`（页面改用 key 在批次内）。
