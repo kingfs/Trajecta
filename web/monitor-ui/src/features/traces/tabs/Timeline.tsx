@@ -34,26 +34,31 @@ export default function TimelineTab({ traceID, detail }: TraceTabProps) {
       {events.length === 0 ? (
         <EmptyState title={t("traceDetail.noTimelineEvents")} detail={t("traceDetail.noTimelineEventsDetail")} />
       ) : (
-        <ol className="m-0 flex list-none flex-col gap-3 p-0">
+        <ol className="m-0 flex list-none flex-col gap-2 p-0">
           {events.map((event, index) => (
-            <li key={`${event.type || "event"}-${event.time || index}`} className="grid gap-1 border-l-2 border-border-subtle pl-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <InlineTag tone={event.type === "response" ? "accent" : "default"}>{event.type || "event"}</InlineTag>
-                {event.status_code ? <InlineTag tone={statusTone(event.status_code)}>{event.status_code}</InlineTag> : null}
-                {event.is_stream ? <InlineTag tone="gold">{t("routing.stream")}</InlineTag> : null}
-                <span className="font-sans text-xs tabular-nums text-muted-foreground">{formatDateTime(event.time)}</span>
-              </div>
-              {event.method || event.url ? (
-                <span className="break-all font-mono text-xs text-muted-foreground">
-                  {[event.method, event.url].filter(Boolean).join(" ")}
-                </span>
-              ) : null}
-              {event.header_bytes || event.body_bytes ? (
-                <span className="font-sans text-xs tabular-nums text-faint">
-                  {formatBytes(event.header_bytes ?? 0)} · {formatBytes(event.body_bytes ?? 0)}
-                </span>
-              ) : null}
-              {event.message ? <p className="m-0 text-sm leading-relaxed text-muted-foreground">{event.message}</p> : null}
+            <li key={`${event.type || "event"}-${event.time || index}`}>
+              <details open={index < 2} className="group border-l-2 border-border-subtle pl-4">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 py-1 [&::-webkit-details-marker]:hidden">
+                  <span className="text-xs text-faint transition-transform group-open:rotate-90">▸</span>
+                  <InlineTag tone={event.type === "response" ? "accent" : "default"}>{event.type || "event"}</InlineTag>
+                  {event.status_code ? <InlineTag tone={statusTone(event.status_code)}>{event.status_code}</InlineTag> : null}
+                  {event.is_stream ? <InlineTag tone="gold">{t("routing.stream")}</InlineTag> : null}
+                  <span className="font-sans text-xs tabular-nums text-muted-foreground">{formatDateTime(event.time)}</span>
+                </summary>
+                <div className="grid gap-1 pb-2">
+                  {event.method || event.url ? (
+                    <span className="break-all font-mono text-xs text-muted-foreground">
+                      {[event.method, event.url].filter(Boolean).join(" ")}
+                    </span>
+                  ) : null}
+                  {event.header_bytes || event.body_bytes ? (
+                    <span className="font-sans text-xs tabular-nums text-faint">
+                      {formatBytes(event.header_bytes ?? 0)} · {formatBytes(event.body_bytes ?? 0)}
+                    </span>
+                  ) : null}
+                  {event.message ? <p className="m-0 text-sm leading-relaxed text-muted-foreground">{event.message}</p> : null}
+                </div>
+              </details>
             </li>
           ))}
         </ol>

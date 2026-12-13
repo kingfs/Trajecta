@@ -1868,7 +1868,7 @@ Task 0.1→0.5（安全网）
     - 100 step fixture 下无长任务堆积：`task ui:measure` 记录该页 Long Task 数（PR 附）。
     - `grep -rn 'from "@/components/monitor/TraceConversation"' src | wc -l` = 0。
 
-- [ ] [Task 3.4] 时间线 tab（读 timeline 读模型）
+- [x] [Task 3.4] 时间线 tab（读 timeline 读模型）
   - **执行模式**：并行 Batch A
   - **前置依赖**：Task 3.3、Task 2.18
   - **目录权限**：允许写入 `features/traces/tabs/Timeline.tsx`（新增）、`features/traces/TrajectoryTimeline.tsx`、`features/traces/TrajectoryLedger.tsx`（移入）；严格只读：Batch A 只读边界。
