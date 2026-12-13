@@ -33,9 +33,12 @@ describe("navigation model", () => {
 
   it("keeps the old addresses reachable through redirects", () => {
     const legacy = new Set(NAV_GROUPS.flatMap((group) => group.items.flatMap((item) => item.legacyPaths || [])));
-    for (const path of ["/requests", "/providers", "/routing"]) {
+    for (const path of ["/requests", "/providers"]) {
       assert.ok(legacy.has(path), `missing legacy path ${path}`);
     }
+    // /routing is a real destination again (Task 3.30), not a legacy redirect.
+    const destinations = new Set(NAV_GROUPS.flatMap((group) => group.items.map((item) => item.to)));
+    assert.ok(destinations.has("/routing"));
   });
 
   it("hides admin-only destinations from a non-admin", () => {

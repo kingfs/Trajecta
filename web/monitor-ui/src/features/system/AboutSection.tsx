@@ -18,7 +18,7 @@ export function AboutSection() {
       title={t("about.title")}
       actions={
         <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
-          {t("about.checkUpdates")}
+          {t("about.update.check")}
         </Button>
       }
     >

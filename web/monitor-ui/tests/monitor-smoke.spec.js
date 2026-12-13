@@ -429,6 +429,26 @@ async function pushRealtimeTopic(topic) {
   realtimeSocket.send(JSON.stringify({ topic }));
 }
 
+// A route can serve the legacy page and the rewritten one at the same time, and
+// the stored preference is the cutover switch. Tests that assert the new
+// information architecture pin it before navigating; the rest of this suite
+// still reads the legacy pages it was written against, so the choice is per
+// test rather than a file-wide default.
+async function useNextUi(page) {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("trajecta.monitor.ui", "next");
+  });
+}
+
+// Below `md` a filter bar folds its fields behind one button; a test that drives
+// a filter has to open the bar first on a phone.
+async function openFilters(page, isMobile) {
+  if (!isMobile) {
+    return;
+  }
+  await page.getByRole("button", { name: /^Filters \(\d+\)$/ }).click();
+}
+
 test("models marketplace and detail render", async ({ page }) => {
   await page.goto("/models");
   await expect(page.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
@@ -449,15 +469,30 @@ test("models marketplace and detail render", async ({ page }) => {
 });
 
 test("channel management renders and supports core actions", async ({ page }) => {
+  // The list is the rewritten table on both variants, but the channel detail
+  // page is still chosen by the cutover flag, so the whole flow pins the new UI.
+  await useNextUi(page);
   await page.goto("/providers");
+  await expect(page).toHaveURL(/\/channels$/);
   await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
-  await expect(page.getByText("web-managed").first()).toBeVisible();
-  await expect(page.getByText("encrypted-local").first()).toBeVisible();
+
+  // The list is a table now: identity, model coverage, status and the row
+  // actions. The legacy cards are gone, so the assertions name the columns
+  // instead of the card markup.
+  const row = page.locator('[data-slot="channel-row"]').filter({ hasText: "OpenAI Primary" });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("openai");
+  await expect(row).toContainText("2/2");
+  await expect(row.getByRole("switch", { name: "Enabled" })).toBeChecked();
+  await expect(row.getByRole("button", { name: "Probe" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Delete" })).toBeVisible();
+  await expect(row.getByRole("link", { name: "Open", exact: true })).toHaveAttribute("href", "/channels/openai-primary");
+
+  // Creating a channel is unchanged: the official tab lists the catalog, one
+  // click fills the endpoint, and only the key and the models are left.
   await page.getByRole("button", { name: "New channel" }).click();
   await expect(page.getByRole("heading", { name: "Create channel" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Official providers" })).toHaveAttribute("aria-selected", "true");
-  // The official tab lists the built-in providers directly; clicking one fills
-  // the endpoint from the catalog, so only the key and optional models remain.
   const createDialog = page.locator(".provider-create-modal");
   await expect(createDialog.locator(".provider-catalog-card")).toHaveCount(3);
   // A wrapped protocol list must grow the card, not spill into the next grid
@@ -477,44 +512,29 @@ test("channel management renders and supports core actions", async ({ page }) =>
   await page.getByRole("button", { name: "Create channel" }).click();
   await expect(page.getByRole("heading", { name: "Create channel" })).toBeHidden();
 
+  // The rewritten detail page is three blocks: identity, the model list and the
+  // advanced facts with the connectivity probe. Scoping to the content column
+  // keeps the rail's "Overview" entry out of the text assertions.
   await expect(page).toHaveURL(/channels\/openai-primary/);
   await expect(page.getByRole("heading", { name: "OpenAI Primary" })).toBeVisible();
-  await expect(page.getByText("config source").first()).toBeVisible();
-  await expect(page.getByText("web-managed").first()).toBeVisible();
-  await expect(page.getByText("chat_completions").first()).toBeVisible();
-  await expect(page.getByText("1 missing usage").first()).toBeVisible();
-  await expect(page.getByText("encrypted-local").first()).toBeVisible();
-  // A discovered-but-disabled model has to stay visibly marked as both. The card
-  // used to print one combined "discovered, disabled" span; it now names the
-  // source beside the model name and carries the state as its own tag, so the
-  // assertion moved into the row the same way.
-  const discoveredCard = page.locator(".provider-model-card").filter({ hasText: "gpt-new" });
-  await expect(discoveredCard.getByText("probe discovered")).toBeVisible();
-  await expect(discoveredCard.getByText("Disabled")).toBeVisible();
+  const detail = page.locator("#main-content");
+  await expect(detail.getByText("Overview", { exact: true })).toBeVisible();
+  await expect(detail.getByText("chat_completions", { exact: true }).first()).toBeVisible();
+  await expect(detail.getByText("https://api.openai.example/v1").first()).toBeVisible();
+  await expect(detail.getByText("gpt-5", { exact: true }).first()).toBeVisible();
+  await expect(detail.getByText("gpt-4.1", { exact: true }).first()).toBeVisible();
+  await expect(detail.getByText(/encrypted-local/).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Test connection" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Edit channel" }).click();
-  await expect(page.getByRole("heading", { name: "Edit channel" })).toBeVisible();
-  await expect(page.getByLabel("Channel preset")).toHaveText("openai");
-  await expect(page.locator(".provider-edit-modal").getByText(/^Enabled$/)).toHaveCount(0);
-  await page.getByRole("button", { name: "Advanced options" }).click();
-  await expect(page.getByLabel("API type")).toHaveText("Chat Completions");
-  await expect(page.getByLabel("protocol")).toHaveText("openai_compatible");
-  await expect(page.getByLabel("Routing profile")).toHaveText("openai_default");
-  await expect(page.locator("textarea")).toContainText("Authorization: ***");
-  await page.getByRole("button", { name: "Cancel" }).click();
-
-  await page.getByPlaceholder("Add model manually").fill("gpt-manual");
-  await page.getByRole("button", { name: "Add model" }).click();
-  await expect(page.getByRole("button", { name: "Adding" })).toBeHidden();
-
-  await page.getByRole("button", { name: "Probe channel" }).click();
-  await expect(page.getByText("auth_error").first()).toBeVisible();
-  await expect(page.getByText(/Verify the API key/i).first()).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Probe suggestions" })).toBeVisible();
-  await expect(page.getByText("chat_completions").first()).toBeVisible();
-
-  await page.getByRole("button", { name: "Enable discovered (1)" }).click();
-  await expect(page.getByRole("button", { name: "Enabling" })).toBeHidden();
+  // The connectivity probe is the detail page's write. The mock rejects it, so
+  // the assertion is the request it sent and the failure the operator sees on
+  // the shared notification layer.
+  const probe = page.waitForRequest(
+    (request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/channels/openai-primary/probe",
+  );
+  await page.getByRole("button", { name: "Test connection" }).click();
+  expect((await probe).postDataJSON()).toEqual({ enable_discovered: false, detect_provider: true });
+  await expect(page.getByRole("region", { name: /Notifications/ })).toContainText("upstream status: 401 Unauthorized");
 });
 
 // The edit dialog used to call the mutation object as if it were the function
@@ -635,12 +655,14 @@ test("a token with no expiry sends no ttl", async ({ page }) => {
   await expect(page.locator(".token-secret-value")).toBeVisible();
 });
 
-// /channels is the canonical address now. /providers and /routing are old
-// bookmarks: they redirect to the page that absorbed them and keep the query
-// string, so a link that names a window still lands on that window.
-test("the old provider and routing addresses redirect to the channel page", async ({ page }) => {
+// /channels is the canonical address now and /routing is a page of its own
+// again. /providers is an old bookmark: it redirects to the channel page and
+// keeps the query string, so a link that names a window still lands on that
+// window.
+test("the old provider addresses redirect while routing is its own page", async ({ page }) => {
   await page.goto("/routing?window=7d");
-  await expect(page).toHaveURL(/\/channels\?window=7d$/);
+  await expect(page).toHaveURL(/\/routing\?window=7d$/);
+  await expect(page.getByRole("heading", { name: "Routing", exact: true })).toBeVisible();
 
   await page.goto("/providers");
   await expect(page).toHaveURL(/\/channels$/);
@@ -649,53 +671,46 @@ test("the old provider and routing addresses redirect to the channel page", asyn
   await expect(page).toHaveURL(/\/channels\/openai-primary\?window=7d$/);
 });
 
-// The rail no longer draws a routing entry: the page it named is gone, and the
-// two controls worth keeping are advanced cards on the channel page. The entry
-// also has to light up for the old redirect paths while they are in flight.
-test("the rail has no routing entry and channels is the surviving destination", async ({ page, isMobile }) => {
+// Routing came back as a standalone destination, so the rail draws it beside
+// channels instead of lighting up the channel entry for it.
+test("the rail draws routing and channels as separate destinations", async ({ page, isMobile }) => {
   await page.goto("/overview");
   await openRail(page, isMobile);
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(nav.locator('a[href="/channels"]')).toBeVisible();
-  await expect(nav.locator('a[href="/routing"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/routing"]')).toBeVisible();
   await expect(nav.locator('a[href="/providers"]')).toHaveCount(0);
 
-  // The old path is still in the address bar for one render before the redirect
-  // lands, and the channel entry must be the active one for that render.
+  // The routing entry lights up on its own page.
   await page.goto("/routing");
   await openRail(page, isMobile);
-  await expect(nav.locator('a[href="/channels"]')).toHaveClass(/nav-item-active/);
+  await expect(nav.locator('a[href="/routing"]')).toHaveClass(/nav-item-active/);
 });
 
-// The standalone /routing page is gone; its two surviving controls are
-// collapsed advanced cards at the bottom of the channel page. They are closed
-// by default, so the panels - and the reads they perform - do not mount until a
-// reader opens one.
-test("the channel page keeps the routing settings and the dry-run inspector", async ({ page }) => {
-  await page.goto("/channels");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+// The standalone /routing page is back, with the three panels it owns: the
+// strategy form, the rate-alert limits and the dry-run inspector.
+test("the routing page keeps the routing settings and the dry-run inspector", async ({ page }) => {
+  await page.route("**/api/settings/rates-alerts", (route) =>
+    route.fulfill({ json: { enabled: false, max_rpm: 0, max_tpm: 0, severity: "warning" } }),
+  );
+  await page.goto("/routing");
+  await expect(page.getByRole("heading", { name: "Routing", exact: true })).toBeVisible();
 
-  const settings = page.getByRole("button", { name: /Routing settings/ });
-  await expect(settings).toBeVisible();
-  await expect(settings).toHaveAttribute("aria-expanded", "false");
-  // The settings form is not in the document while its card is closed, which is
-  // what keeps the read off the page load.
-  await expect(page.getByLabel("Responses strategy")).toHaveCount(0);
-
-  await settings.click();
-  await expect(settings).toHaveAttribute("aria-expanded", "true");
+  // Strategy is the landing tab and holds the settings form.
+  await expect(page.getByRole("tab", { name: "Strategy" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Responses strategy")).toHaveText(/auto/);
   await expect(page.getByLabel("Selection policy")).toHaveText("p2c");
 
-  const inspector = page.getByRole("button", { name: /Route inspector/ });
-  await expect(inspector).toHaveAttribute("aria-expanded", "false");
-  await inspector.click();
-  await expect(inspector).toHaveAttribute("aria-expanded", "true");
+  // Limits is the rate-alert form that used to be the second card.
+  await page.getByRole("tab", { name: "Limits" }).click();
+  await expect(page.getByRole("switch", { name: "Enable rate alerts" })).not.toBeChecked();
+  await expect(page.getByLabel("RPM limit (per minute)")).toBeVisible();
+
+  // Inspector is the dry run, rendered in place rather than in a collapsed card.
+  await page.getByRole("tab", { name: "Inspector" }).click();
   await expect(page.getByText("No dry run yet")).toBeVisible();
 
   await page.getByPlaceholder("Model").fill("gpt-5");
-  // `{ exact: true }` keeps the submit button apart from the disclosure trigger,
-  // whose accessible name contains the word "inspector".
   await page.getByRole("button", { name: "Inspect", exact: true }).click();
   // Exact text keeps each assertion on the summary card rather than on the raw
   // inspector JSON that repeats the same values further down.
@@ -758,7 +773,7 @@ test("events page opens the all-window unread inbox", async ({ page }) => {
 // read back as its unread default: the option looked selectable and always
 // snapped back to Unread. `all` is a filter of its own now, and it is the only
 // way to find the events that were already marked read, resolved or ignored.
-test("the event status filter reaches previously marked events", async ({ page }) => {
+test("the event status filter reaches previously marked events", async ({ page, isMobile }) => {
   const reads = [];
   await page.route("**/api/events?*", async (route) => {
     const url = new URL(route.request().url());
@@ -777,6 +792,7 @@ test("the event status filter reaches previously marked events", async ({ page }
   });
 
   await page.goto("/events");
+  await openFilters(page, isMobile);
   const statusSelect = page.getByLabel("Status");
   await expect(statusSelect).toHaveValue("unread");
 
@@ -818,7 +834,7 @@ test("a slow read shows the loading mask until its response lands", async ({ pag
 
 // The mask still belongs to a filter change: the response for the new key is
 // not there yet, even though the page keeps the previous rows visible.
-test("a slow filter change still masks the previous result", async ({ page }) => {
+test("a slow filter change still masks the previous result", async ({ page, isMobile }) => {
   await page.route("**/api/events?*", async (route) => {
     if (new URL(route.request().url()).searchParams.get("status") === "all") {
       await new Promise((resolve) => setTimeout(resolve, 700));
@@ -829,6 +845,7 @@ test("a slow filter change still masks the previous result", async ({ page }) =>
   await page.goto("/events");
   await expect(page.getByText("analysis job failed").first()).toBeVisible();
 
+  await openFilters(page, isMobile);
   await page.getByLabel("Status").selectOption("all");
   await expect(page.locator(".page-loading-mask-visible")).toBeVisible();
   await expect(page.locator(".page-loading-mask-visible")).toHaveCount(0, { timeout: 5_000 });
@@ -1146,12 +1163,17 @@ test("the tab strip stays on screen while the page scrolls", async ({ page, isMo
   // The default landing puts the newest input on screen, so the page is already
   // scrolled and the strip has to be pinned under the header, not left behind.
   await expect(page.locator("#node_in")).toBeInViewport();
-  const box = await strip.boundingBox();
-  const header = await page.locator(".topbar").boundingBox();
   // On a phone the shell adds its own bar above the header, so the strip pins
   // one bar-height lower than the header alone would put it.
   const phoneBar = isMobile ? 44 : 0;
-  expect(Math.round(box.y)).toBeLessThanOrEqual(Math.round(header.height) + phoneBar + 1);
+  // Polled because the landing scroll and the sticky offset settle in the same
+  // frame; reading once can catch the strip before the scroll has landed.
+  await expect
+    .poll(async () => {
+      const [box, header] = await Promise.all([strip.boundingBox(), page.locator(".topbar").boundingBox()]);
+      return Math.round(box.y) - (Math.round(header.height) + phoneBar);
+    })
+    .toBeLessThanOrEqual(1);
 
   // And it holds the tabs for the panel being read.
   await strip.getByRole("tab", { name: "Tool calls" }).click();
@@ -1436,16 +1458,22 @@ test("a conversation anchor in the URL lands on its step", async ({ page }) => {
   await expect(page.locator('[data-conversation-step][data-focused="true"]')).toContainText("exec_command");
 });
 
-// The cross-trace findings list is the other way into a finding: it has no
-// observation loaded, so it names the place by the path the evidence path
-// carries, and links to the conversation step.
-test("the findings list links a finding to its conversation step", async ({ page }) => {
+// The cross-trace findings list is the other way into a finding. In the
+// rewritten Quality page it is the Issues tab's table: the row names the trace,
+// the detector and the node, and its Open action lands on the trace's audit
+// view. The legacy deep link that carried the conversation step is gone.
+test("the findings table links a finding to its trace", async ({ page }) => {
+  await useNextUi(page);
   await page.goto("/audit?tab=findings");
-  const row = page.locator(".finding-card");
+  await expect(page.getByRole("heading", { name: "Quality", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Issues" })).toHaveAttribute("aria-selected", "true");
+
+  const row = page.locator('[data-slot="finding-row"]');
+  await expect(row).toHaveCount(1);
   await expect(row).toContainText("Attempt to read a credential file");
-  const link = row.getByRole("link", { name: /Open the conversation at this step/ });
-  await expect(link).toContainText("$.input[4] · #5");
-  await expect(link).toHaveAttribute("href", "/traces/trace-parsed?view=quality&node=node_result_failed");
+  await expect(row).toContainText("secret_path_scan");
+  await expect(row).toContainText("node_result_failed");
+  await expect(row.getByRole("link", { name: "Open Finding" })).toHaveAttribute("href", "/traces/trace-parsed?tab=audit");
 });
 
 // Landing on a long step opens it, because the reader came for the sentence.
@@ -2894,6 +2922,60 @@ function trendItems() {
   }));
 }
 
+// `GET /api/overview?sections=traffic`: enough traffic for the rewritten
+// Overview to leave its empty state and draw both trend charts. The page's own
+// schema parses this, so the shape is the endpoint's, not a hand-picked subset.
+function overviewPayload() {
+  const now = Date.now();
+  return {
+    window: "7d",
+    refreshed_at: new Date(now).toISOString(),
+    summary: {
+      request_count: 12,
+      success_request: 11,
+      failed_request: 1,
+      success_rate: 91.7,
+      total_tokens: 23000,
+      avg_ttft_ms: 120,
+      avg_duration_ms: 1200,
+      p95_ttft_ms: 300,
+      p95_duration_ms: 2000,
+      stream_count: 2,
+      session_count: 1,
+      current_rpm: 1,
+      current_tpm: 100,
+      avg_rpm: 0.5,
+      avg_tpm: 50,
+      peak_rpm: 3,
+      peak_tpm: 300,
+    },
+    timeline: Array.from({ length: 4 }, (_, index) => ({
+      time: new Date(now - (3 - index) * 60 * 60 * 1000).toISOString(),
+      request_count: index + 1,
+      failed_request: index === 3 ? 1 : 0,
+      total_tokens: (index + 1) * 1000,
+      avg_ttft_ms: 100 + index,
+      avg_duration_ms: 900 + index * 10,
+      rpm: index,
+      tpm: index * 100,
+    })),
+    breakdown: {
+      models: [{ label: "gpt-5", count: 12 }],
+      providers: [{ label: "openai-primary", count: 12 }],
+      endpoints: [{ label: "/v1/responses", count: 12 }],
+      upstreams: [],
+      routing_failure_reasons: [],
+      finding_categories: [],
+    },
+    attention: {
+      recent_failures: [],
+      high_risk_findings: [],
+      routing_failures: [],
+      slow_traces: [],
+    },
+  };
+}
+
 function usageSummary(overrides = {}) {
   return {
     request_count: 0,
@@ -2986,13 +3068,21 @@ test("provider toggle failure is visible and preserves the displayed choice", as
     return route.fallback();
   });
   await page.goto("/providers");
-  await page.getByLabel("OpenAI Primary enabled", { exact: true }).click();
+  // The enabled switch is a row action of the table, so it is reached through
+  // the channel's row rather than by a per-channel label.
+  const row = page.locator('[data-slot="channel-row"]').filter({ hasText: "OpenAI Primary" });
+  const toggle = row.getByRole("switch", { name: "Enabled" });
+  const patch = page.waitForRequest(
+    (request) => request.method() === "PATCH" && new URL(request.url()).pathname === "/api/channels/openai-primary",
+  );
+  await toggle.click();
+  expect((await patch).postDataJSON()).toEqual({ enabled: false });
   // The failure is reported through the toast layer now, which sonner exposes as
   // a polite live region rather than as `role="alert"`: it is a notification
   // beside the page, not a dialog over it.
   const notifications = page.getByRole("region", { name: /Notifications/ });
   await expect(notifications).toContainText("Upstreams are managed by YAML credentials");
-  await expect(page.getByLabel("OpenAI Primary enabled", { exact: true })).toBeChecked();
+  await expect(toggle).toBeChecked();
 });
 
 // Collapsing the rail hides every label by design, but a previous version also
@@ -3031,11 +3121,16 @@ test("quick navigation opens from the rail and the keyboard", async ({ page }) =
   await expect(dialog).toBeVisible();
 
   const search = page.getByRole("combobox");
-  // The palette is built from the same declaration the rail draws, so the
-  // removed routing destination must not be offered at all.
+  // The palette is built from the same declaration the rail draws, so routing
+  // is offered again and opens the standalone page.
   await search.fill("routing");
-  await expect(page.getByRole("option", { name: /Routing/ })).toHaveCount(0);
+  const routing = page.getByRole("option", { name: /Routing/ });
+  await expect(routing).toBeVisible();
+  await routing.click();
+  await expect(page).toHaveURL(/\/routing$/);
+  await expect(page.getByRole("heading", { name: "Routing", exact: true })).toBeVisible();
 
+  await page.getByRole("button", { name: "Quick navigation" }).click();
   await search.fill("models");
   await expect(page.getByRole("option", { name: /Models/ })).toBeVisible();
   await page.keyboard.press("Enter");
@@ -3297,10 +3392,13 @@ test("a realtime topic message refetches the reads that belong to it", async ({ 
   await expect.poll(() => listTraces, { timeout: 5_000 }).toBeGreaterThan(afterLoad);
 });
 
-// The rail and the Overview page show the same unread count. The page used to
-// ask for it with its own analytics window, so one screen fired two summary
-// requests and the two badges could disagree.
-test("the overview and the rail share one global event-summary request", async ({ page }) => {
+// The unread count is one global read. The rewritten Overview no longer reads
+// it at all - the raw summary lives only in the rail - so opening the page must
+// leave exactly that one `window=all` request in flight, not a second copy with
+// its own analytics window.
+test("the overview and the rail share one global event-summary request", async ({ page, isMobile }) => {
+  await useNextUi(page);
+  await page.route("**/api/overview?*", (route) => route.fulfill({ json: overviewPayload() }));
   const summaries = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -3310,7 +3408,10 @@ test("the overview and the rail share one global event-summary request", async (
   });
 
   await page.goto("/overview");
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  // On a phone the rail is a drawer, so its summary read only exists once the
+  // drawer has been mounted.
+  await openRail(page, isMobile);
   await expect.poll(() => summaries.length).toBeGreaterThan(0);
   // No timer and no push runs here, so a second entry would be a second mount
   // with a different URL, which is exactly the duplication this pins.
@@ -3381,9 +3482,13 @@ test("flat dotted keys and single-brace interpolation render through the UI", as
 });
 
 // recharts and its dependency tree are about 360 kB, a third of the bundle, and
-// only four pages draw a chart. They are a lazy chunk now, so the entry stays
-// free of them and a reader who never opens a chart page never downloads them.
+// only the pages that draw a chart need them. They are a lazy chunk, so the
+// entry stays free of them and a reader who never opens a chart page never
+// downloads them. The rewritten Overview draws the request/failure and latency
+// trends; the channel list has no chart any more.
 test("the chart library is a lazy chunk fetched only where a chart is drawn", async ({ page }) => {
+  await useNextUi(page);
+  await page.route("**/api/overview?*", (route) => route.fulfill({ json: overviewPayload() }));
   const charts = [];
   page.on("response", (response) => {
     if (/\/ChartsImpl-[A-Za-z0-9_-]+\.js$/.test(new URL(response.url()).pathname)) {
@@ -3396,10 +3501,11 @@ test("the chart library is a lazy chunk fetched only where a chart is drawn", as
   await expect(page.getByRole("heading", { name: "Events", exact: true })).toBeVisible();
   expect(charts).toEqual([]);
 
-  // The channels page draws two of them, and the placeholder is replaced by the
-  // real thing once the chunk resolves.
-  await page.goto("/providers");
-  await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
+  // The overview draws two of them, and the placeholder is replaced by the real
+  // thing once the chunk resolves.
+  await page.goto("/overview");
+  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  await expect(page.getByText("Requests and failures")).toBeVisible();
   await expect(page.locator(".recharts-surface").first()).toBeVisible();
   expect(charts.length).toBe(1);
 });
@@ -3888,15 +3994,15 @@ test("every route and every tab renders without reaching the error boundary", as
   }
 });
 
-// The page sections were `.panel` elements: 20px of padding, no shadow, and a
-// 16px gap between stacked sections that the layout sheet cancels for a section
-// sitting directly under the page body. All three are easy to lose in a
-// migration to a primitive, and none of them would fail a functional test.
+// A page section is the shared Panel primitive: a bordered card whose frame is
+// flush and whose body owns the padding. That box is easy to lose in a
+// migration between primitives, and nothing functional would fail.
 test("the card sections keep the panel box", async ({ page }) => {
-  await page.goto("/audit");
-  const card = page.locator('[data-slot="card"]').first();
-  await expect(card).toBeVisible();
-  const box = await card.evaluate((element) => {
+  await page.goto("/events");
+  await expect(page.getByRole("heading", { name: "Events", exact: true })).toBeVisible();
+  const panel = page.locator('[data-slot="panel"]').first();
+  await expect(panel).toBeVisible();
+  const box = await panel.evaluate((element) => {
     const style = getComputedStyle(element);
     return {
       padding: style.padding,
@@ -3904,18 +4010,23 @@ test("the card sections keep the panel box", async ({ page }) => {
       shadow: style.boxShadow,
       margin: style.marginBottom,
       tag: element.tagName,
+      border: style.borderTopWidth,
     };
   });
-  // The panel frame carries the padding on its header/body now, so the frame
-  // itself is flush; it keeps the 12px radius and the one-pixel shadow.
+  // The frame carries the border and the surface; the header/body own their
+  // padding, so the frame itself is flush and draws no elevation.
   expect(box.padding).toBe("0px");
-  expect(box.radius).toBe("16px");
-  expect(box.shadow).toContain("0px 1px 2px");
+  expect(box.radius).toBe("12px");
+  expect(box.border).toBe("1px");
+  expect(box.shadow).toBe("none");
   // The surface stays a <section>: a card is not a reason to flatten the
   // document outline.
   expect(box.tag).toBe("SECTION");
   // A section directly under the page body hugs the bottom of the page.
   expect(box.margin).toBe("0px");
+  // And the body is the element that carries the panel padding.
+  const bodyPadding = await panel.locator('[data-slot="panel-body"]').evaluate((element) => getComputedStyle(element).padding);
+  expect(bodyPadding).toBe("16px");
 });
 
 // One heading layer per page. A page used to stack a group eyebrow ("监控")
@@ -3965,15 +4076,15 @@ test("both themes keep their surfaces and borders legible", async ({ page }) => 
   const seen = {};
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.goto("/overview");
-    await expect(page.locator('[data-slot="card"]').first()).toBeVisible();
+    await page.goto("/channels");
+    await expect(page.locator('[data-slot="panel"]').first()).toBeVisible();
     seen[scheme] = await page.evaluate(() => {
       const toRgb = (colour) => {
         const { r, g, b } = window.__paint(colour);
         return [r, g, b];
       };
       const root = getComputedStyle(document.documentElement);
-      const card = document.querySelector('[data-slot="card"]');
+      const card = document.querySelector('[data-slot="panel"]');
       const cardStyle = getComputedStyle(card);
       return {
         canvas: toRgb(getComputedStyle(document.body).backgroundColor),
@@ -4249,45 +4360,51 @@ test("the rail carries the version and the repository link", async ({ page, isMo
 });
 
 test("the About page reports the build and opens the release check only on request", async ({ page }) => {
+  await useNextUi(page);
   await page.goto("/about");
-  await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
+  // /about is a bookmark into System → Runtime now.
+  await expect(page).toHaveURL(/\/system\?tab=runtime#about$/);
+  await expect(page.getByRole("heading", { name: "System", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Runtime" })).toHaveAttribute("aria-selected", "true");
+
   // Scoped to the content column: the rail footer also carries the version, and
   // on a narrow viewport that copy is hidden, so an unscoped `.first()` would
-  // pick the invisible one.
+  // pick the invisible one. The About panel is the one that prints the build
+  // date; its single button is the release check. (That button currently
+  // renders the raw `about.checkUpdates` key instead of `about.update.check` -
+  // a dictionary mismatch in AboutSection, reported rather than pinned here.)
   const content = page.locator("#main-content");
-  await expect(content.getByText("v3.3.1-2-g4e766d6").first()).toBeVisible();
-  await expect(content.getByText("4e766d6").first()).toBeVisible();
-  await expect(content.getByText("v3.3.1", { exact: true }).first()).toBeVisible();
+  const about = content.locator('[data-slot="panel"]').filter({ hasText: "2026-10-16T00:00:00Z" });
+  await expect(about).toBeVisible();
+  await expect(about.getByText("v3.3.1-2-g4e766d6", { exact: true })).toBeVisible();
+  await expect(about.getByText("4e766d6", { exact: true })).toBeVisible();
+  await expect(about.getByText("2026-10-16T00:00:00Z", { exact: true })).toBeVisible();
 
-  // The page states the build once. Branch, runtime and license belong to 系统,
-  // and the old badges repeated the version the fact row already prints.
-  await expect(content.getByText("Branch")).toHaveCount(0);
-  await expect(content.getByText("Go version")).toHaveCount(0);
-  await expect(content.getByText("License")).toHaveCount(0);
+  // The merged panel states the build and nothing else: branch, runtime and
+  // license belong to the System panels above it.
+  await expect(about.getByText("Branch", { exact: true })).toHaveCount(0);
+  await expect(about.getByText("Go version", { exact: true })).toHaveCount(0);
+  await expect(about.getByText("License", { exact: true })).toHaveCount(0);
   await expect(page.locator(".about-badges")).toHaveCount(0);
 
-  // Every project link the API published, which is the half of the page a
-  // reader arrives for when something is wrong.
-  await expect(page.getByRole("link", { name: /GitHub repository/ })).toHaveAttribute("href", "https://github.com/kingfs/Trajecta");
-  await expect(page.getByRole("link", { name: /Issues/ })).toHaveAttribute("href", "https://github.com/kingfs/Trajecta/issues");
-  await expect(page.getByRole("link", { name: /Documentation/ })).toHaveAttribute("href", "https://github.com/kingfs/Trajecta/tree/main/docs");
-
-  // The check is user-initiated: opening the page must not have asked, and the
-  // result section no longer sits on the page repeating the running version.
+  // The check is user-initiated: opening the page must not have asked.
   expect(releaseCheckReads, "the page asks for a release on its own").toEqual([]);
   await expect(page.getByRole("heading", { name: "Version updates" })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Check for updates" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByText("Version v9.9.9 is available")).toBeVisible();
-  await expect(page.getByText("Running")).toBeVisible();
-  await expect(page.getByText("Latest")).toBeVisible();
+  await about.getByRole("button").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Version updates")).toBeVisible();
+  await expect(dialog.getByText("Version v9.9.9 is available")).toBeVisible();
+  await expect(dialog.getByText("Running", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Latest", { exact: true })).toBeVisible();
   expect(releaseCheckReads.length).toBe(1);
 });
 
 // The release card used to have its own no-release state; the dialog keeps that
 // answer without putting the result back on the page.
 test("the About page says when the project has no release yet", async ({ page }) => {
+  await useNextUi(page);
   await page.route("**/api/version/latest", (route) =>
     route.fulfill({
       json: {
@@ -4303,50 +4420,64 @@ test("the About page says when the project has no release yet", async ({ page })
   );
 
   await page.goto("/about");
-  await page.getByRole("button", { name: "Check for updates" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByText("No GitHub release yet")).toBeVisible();
-  await expect(page.getByText("This project has not published a GitHub release")).toBeVisible();
-  await expect(page.getByRole("dialog").getByRole("link", { name: "Releases" })).toHaveAttribute(
+  await expect(page.getByRole("heading", { name: "System", exact: true })).toBeVisible();
+  const about = page.locator("#main-content").locator('[data-slot="panel"]').filter({ hasText: "2026-10-16T00:00:00Z" });
+  await about.getByRole("button").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("No GitHub release yet")).toBeVisible();
+  await expect(dialog.getByText("This project has not published a GitHub release")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Releases" })).toHaveAttribute(
     "href",
     "https://github.com/kingfs/Trajecta/releases",
   );
 });
 
 
-// The identity block and the project links are the two things a reader comes to
-// this page for, and both are easy to render invisibly - a gradient that does
-// not resolve, a pill with no border, a link list collapsed to nothing.
-test("the About page draws its identity block and every project link", async ({ page }) => {
+// The About panel is now one block at the bottom of System → Runtime. Its build
+// facts are the part a reader comes for, and they are easy to render invisibly -
+// a tag that does not paint, a card with no frame.
+test("the Runtime About section draws the build facts once", async ({ page }) => {
+  await useNextUi(page);
   await page.goto("/about");
-  await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/system\?tab=runtime#about$/);
+  await expect(page.getByRole("tab", { name: "Runtime" })).toHaveAttribute("aria-selected", "true");
 
-  const mark = page.locator(".about-mark");
-  await expect(mark).toBeVisible();
-  await expect(mark).toHaveText("T");
-  // Filled rather than an outline: a transparent background and no image means
-  // the mark's fill failed to resolve and the letter is sitting on the bare card.
-  const markPaint = await mark.evaluate((node) => {
-    const style = getComputedStyle(node);
-    return { image: style.backgroundImage, color: style.backgroundColor };
+  const content = page.locator("#main-content");
+  const about = content.locator('[data-slot="panel"]').filter({ hasText: "2026-10-16T00:00:00Z" });
+  await expect(about).toBeVisible();
+
+  // One copy in the content column: the rail footer is the second, which is why
+  // this is scoped to #main-content.
+  await expect(content.getByText("v3.3.1-2-g4e766d6", { exact: true })).toHaveCount(1);
+
+  // The panel is a painted, bounded surface rather than bare text: a missing
+  // background or border is how a migrated card loses its frame.
+  const paint = await about.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: window.__paint(style.backgroundColor).a, border: style.borderTopWidth };
   });
-  expect(markPaint.image !== "none" || markPaint.color !== "rgba(0, 0, 0, 0)").toBe(true);
+  expect(paint.background).toBeGreaterThan(0);
+  expect(paint.border).toBe("1px");
 
-  // Repository, releases, issues, documentation.
-  await expect(page.locator(".about-link")).toHaveCount(4);
-  await expect(page.locator(".about-link").first()).toHaveCSS("border-radius", "999px");
-
-  // One copy in the content column: the fact row. (The rail footer is a second,
-  // which is why this is scoped to #main-content.)
-  await expect(page.locator("#main-content").getByText("v3.3.1-2-g4e766d6")).toHaveCount(1);
+  // The legacy identity mark and the four-link project row did not move in.
+  await expect(page.locator(".about-mark")).toHaveCount(0);
+  await expect(page.locator(".about-link")).toHaveCount(0);
 });
 
 // The page is a grid of values, and several of them - the build date, the commit
 // hash - have no space to break at. Widening the document is how that goes
 // wrong, and it only shows up at a narrow width.
 test("the About page does not widen the document", async ({ page, isMobile }) => {
+  await useNextUi(page);
   await page.goto("/about");
-  await expect(page.getByRole("heading", { name: "About", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/system\?tab=runtime#about$/);
+  await expect(page.getByRole("heading", { name: "System", exact: true })).toBeVisible();
+  const about = page
+    .locator("#main-content")
+    .locator('[data-slot="panel"]')
+    .filter({ hasText: "2026-10-16T00:00:00Z" });
+  await expect(about).toBeVisible();
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

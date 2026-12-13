@@ -53,7 +53,7 @@ export const NAV_GROUPS = [
     id: "configure",
     labelKey: "nav.group.configure",
     items: [
-      { to: "/channels", labelKey: "nav.providers", icon: "plug", legacyPaths: ["/providers", "/routing"] },
+      { to: "/channels", labelKey: "nav.providers", icon: "plug", legacyPaths: ["/providers"] },
       { to: "/models", labelKey: "nav.models", icon: "box" },
       { to: "/routing", labelKey: "nav.routing", icon: "route", legacyPaths: [] },
       { to: "/plugins", labelKey: "nav.plugins", icon: "puzzle", adminOnly: true },
@@ -101,7 +101,7 @@ const LEGACY_ACTIVE_PATHS = {
   "/traces": ["/requests", "/sessions"],
   "/audit": ["/analysis"],
   "/connect": ["/tokens"],
-  "/channels": ["/providers", "/routing"],
+  "/channels": ["/providers"],
 };
 
 function pathMatches(path: JSONPayload, prefix: JSONPayload) {
