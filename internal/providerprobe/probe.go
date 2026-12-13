@@ -11,7 +11,6 @@ import (
 	"path"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/kingfs/Trajecta/internal/netproxy"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
@@ -98,7 +97,7 @@ func Probe(ctx context.Context, target ProbeTarget, client *http.Client) (Report
 		return report, err
 	}
 	if client == nil {
-		client = httpx.NewClient(httpx.ClientOptions{Timeout: 10 * time.Second, UserAgent: "trajecta-provider-probe"}).HTTP()
+		client = httpx.NewClient(httpx.ClientOptions{UserAgent: "trajecta-provider-probe"}).HTTP()
 	}
 	resolver, err := netproxy.Compile(target.Proxy)
 	if err != nil {

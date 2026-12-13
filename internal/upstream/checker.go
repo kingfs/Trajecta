@@ -6,7 +6,6 @@ import (
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"io"
 	"net/http"
-	"time"
 )
 
 // OpenAI Compatible Models Response Structure
@@ -52,7 +51,7 @@ func DiscoverModelsResolved(resolved ResolvedUpstream, client *http.Client) ([]s
 }
 
 func defaultConnectivityHTTPClient() *http.Client {
-	return httpx.NewClient(httpx.ClientOptions{Timeout: 10 * time.Second, UserAgent: "trajecta-upstream-check"}).HTTP()
+	return httpx.NewClient(httpx.ClientOptions{UserAgent: "trajecta-upstream-check"}).HTTP()
 }
 
 func extractModelNames(body []byte) ([]string, error) {

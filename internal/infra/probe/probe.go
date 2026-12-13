@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 )
 
 // Protocol is one wire surface the gateway can speak.
@@ -82,7 +84,7 @@ func Run(ctx context.Context, protocol Protocol, target Target) Result {
 		if timeout <= 0 {
 			timeout = 10 * time.Second
 		}
-		client = &http.Client{Timeout: timeout}
+		client = httpx.NewClient(httpx.ClientOptions{Timeout: timeout}).HTTP()
 	}
 	response, err := client.Do(request)
 	result.Latency = time.Since(started)

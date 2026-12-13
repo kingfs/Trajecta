@@ -147,5 +147,5 @@ func (c *Client) GetJSON(ctx context.Context, rawURL string, out any) error {
 		snippet, _ := io.ReadAll(io.LimitReader(response.Body, 512))
 		return fmt.Errorf("httpx: GET %s returned %d: %s", rawURL, response.StatusCode, strings.TrimSpace(string(snippet)))
 	}
-	return json.NewDecoder(response.Body).Decode(out)
+	return json.NewDecoder(response.Body).Decode(out) // httpx-allowlist: the shared helper itself, called with an already-bounded response
 }
