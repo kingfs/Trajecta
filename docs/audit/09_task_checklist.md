@@ -2351,7 +2351,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/store -run TestModelInventoryExplain -count=1` 绿（单查询、无 N+1）。
     - `go test ./internal/monitor -run TestAPIGolden -count=1` 绿（JSON 不变）。
 
-- [ ] [Task 3.40] 总览查询优化（条件项：`overview_daily` 仅当 30 天仍 >2s）
+- [x] [Task 3.40] 总览查询优化（条件项：`overview_daily` 仅当 30 天仍 >2s）
   - **执行模式**：并行 Batch J
   - **前置依赖**：Task 1.22（EXPLAIN 基线）
   - **目录权限**：允许写入 `internal/store/overview.go`、`internal/store/overview_daily.go`（条件新增）、`ent/postgres-migrations/<new>_overview_daily.up.sql`/`down.sql`（条件）、`internal/store/overview_daily_test.go`；严格只读：Batch J 只读边界。
@@ -2364,7 +2364,7 @@ Task 0.1→0.5（安全网）
     - `task bench:monitor` 中 `/api/overview?window=30d` p95 <1.5s（PR 附前后对比）。
     - 若结论为"不加表"：PR 附 EXPLAIN 与理由，`grep -rn "overview_daily" internal | wc -l` = 0。
 
-- [ ] [Task 3.41] `session_models`（条件项：仅当 model/q 过滤慢）
+- [x] [Task 3.41] `session_models`（条件项：仅当 model/q 过滤慢）
   - **执行模式**：并行 Batch J
   - **前置依赖**：Task 1.22
   - **目录权限**：允许写入 `internal/store/session_models.go`（条件新增）、`ent/postgres-migrations/<new>_session_models.up.sql`/`down.sql`（条件）、`internal/store/session_models_test.go`；严格只读：Batch J 只读边界。
