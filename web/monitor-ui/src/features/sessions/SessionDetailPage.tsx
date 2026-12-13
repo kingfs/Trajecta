@@ -1,6 +1,5 @@
 import { type ComponentType, type LazyExoticComponent, lazy, Suspense } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { useUiVariant } from "@/app/featureFlags";
 import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
 import { ErrorState } from "@/components/patterns/error-state";
 import { PageHeader } from "@/components/patterns/page-header";
@@ -13,10 +12,6 @@ import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { SessionActions } from "./SessionActions";
 import { SessionHeader } from "./SessionHeader";
-
-const LegacySessionDetail = lazy(() =>
-  import("@/features/legacy/SessionDetailLegacy").then((module) => ({ default: module.LegacySessionDetail })),
-);
 
 type TabValue = "timeline" | "usage" | "traces";
 type TabProps = { detail: SessionDetail | null };
@@ -33,8 +28,7 @@ function normalizeTab(value: string | null): TabValue {
 }
 
 export function SessionDetailPage() {
-  const variant = useUiVariant();
-  return variant === "next" ? <SessionDetailNext /> : <LegacySessionDetail />;
+  return <SessionDetailNext />;
 }
 
 /** The rewritten session page: three tabs, session ID as the H1 (Task 3.9). */

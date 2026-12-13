@@ -27,7 +27,6 @@ const SessionDetailPage = lazy(() => import("@/routes/SessionDetailPage").then((
 const SystemPage = lazy(() => import("@/routes/SystemPage").then((m) => ({ default: m.SystemPage })));
 const TraceDetailPage = lazy(() => import("@/routes/TraceDetailPage").then((m) => ({ default: m.TraceDetailPage })));
 const TrafficPage = lazy(() => import("@/routes/TrafficPage").then((m) => ({ default: m.TrafficPage })));
-const UpstreamDetailPage = lazy(() => import("@/routes/UpstreamDetailPage").then((m) => ({ default: m.UpstreamDetailPage })));
 const AboutRedirect = lazy(() => import("@/routes/AboutPage").then((m) => ({ default: m.AboutRedirect })));
 const PluginsPage = lazy(() => import("@/routes/PluginsPage").then((m) => ({ default: m.PluginsPage })));
 
@@ -189,7 +188,6 @@ export default function App() {
 
               <Route path="/system" element={pickUi(ui, <SystemPage />, <SystemPage />)} />
               <Route path="/about" element={<AboutRedirect />} />
-              <Route path="/upstreams/:upstreamID" element={pickUi(ui, <UpstreamDetailPage />, <UpstreamDetailPage />)} />
 
               {/* Pre-redesign addresses. Everything below redirects, preserving the
                 query string, so bookmarks, external links and the trace detail

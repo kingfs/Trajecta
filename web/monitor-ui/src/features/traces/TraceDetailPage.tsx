@@ -1,7 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentType, type LazyExoticComponent, lazy, Suspense } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { useUiVariant } from "@/app/featureFlags";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { ErrorState } from "@/components/patterns/error-state";
 import { PageHeader } from "@/components/patterns/page-header";
@@ -15,16 +14,10 @@ import { useWriteMutation } from "@/lib/mutations";
 import { TraceActions } from "./TraceActions";
 import { TraceSummary } from "./TraceSummary";
 
-// The old page stays available as its own chunk until Task 3.8 deletes it, so
-// a `?ui=next` reader never downloads 3,000 lines of legacy view code.
-const LegacyTraceDetail = lazy(() => import("../legacy/TraceDetailLegacy").then((module) => ({ default: module.LegacyTraceDetail })));
-
 /*
  * The trace detail page, four tabs instead of nine (Task 3.1).
  *
- * The old page is not deleted yet: `?ui=next` renders this shell, every other
- * value keeps the legacy page, so a rollout can be rolled back by one URL
- * parameter until Task 3.8 flips the default. The shell itself owns the
+ * The page itself owns the
  * `GET /api/traces/{id}` read, which is what makes a tab switch a view change
  * rather than a reload: the header and the summary never remount, and each tab
  * owns only the sub-resource it draws.
@@ -123,10 +116,7 @@ function normalizeTab(value: string | null): TraceTabValue {
 
 /** The route module, kept as the one entry point App imports. */
 export function TraceDetailPage() {
-  // The same hook App uses, read again here because the page, not the route
-  // table, owns the choice: App can keep one lazy route and one element.
-  const variant = useUiVariant();
-  return variant === "next" ? <TraceDetailNext /> : <LegacyTraceDetail />;
+  return <TraceDetailNext />;
 }
 
 /** The rewritten page. Only mounted for `?ui=next`. */

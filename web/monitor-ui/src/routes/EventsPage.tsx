@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { CredentialMaskEventSection } from "@/components/monitor/CredentialMasks";
 import { DetailMetaPill, InlineTag, type InlineTagTone } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { FilterBar } from "@/components/patterns/filter-bar";
@@ -11,6 +10,7 @@ import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CredentialMaskEventSection } from "@/features/events/CredentialMaskSection";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL, postJSON } from "@/lib/api";
@@ -340,7 +340,7 @@ function EventDetail({
         ) : null}
         {event.upstream_id ? (
           <Button asChild variant="ghost">
-            <Link to={`/upstreams/${encodeURIComponent(event.upstream_id)}`}>{t("events.upstream")}</Link>
+            <Link to={`/channels/${encodeURIComponent(event.upstream_id)}`}>{t("events.upstream")}</Link>
           </Button>
         ) : null}
       </div>

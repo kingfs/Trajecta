@@ -5,17 +5,17 @@
  */
 import { Crosshair } from "lucide-react";
 import { type ComponentType, type ReactNode, useState } from "react";
-import { useJSON } from "../../hooks/useJSON";
-import type { SystemEvent } from "../../lib/api/schemas";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
+import type { SystemEvent } from "@/lib/api/schemas";
 import {
   credentialMaskItems,
   credentialMaskURLForEvent,
   credentialMaskURLForTrace,
   groupCredentialMasks,
   sortCredentialMasks,
-} from "../../lib/credentialMasks";
-import { EmptyState } from "../patterns/empty-state";
-import { Panel } from "../patterns/panel";
+} from "@/lib/credentialMasks";
+import { useJSON } from "../../hooks/useJSON";
 
 /*
  * What stood in for a credential, on the two screens that ask.

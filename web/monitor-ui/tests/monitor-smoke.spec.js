@@ -546,73 +546,10 @@ test("channel management renders and supports core actions", async ({ page }) =>
   await expect(page.getByRole("region", { name: /Notifications/ })).toContainText("upstream status: 401 Unauthorized");
 });
 
-// The edit dialog used to call the mutation object as if it were the function
-// (`await onSave()`), so "Save changes" threw before any request was made and a
-// corrected base URL could never be persisted. It now submits through `.mutate()`.
-test("editing a channel persists a corrected base URL", async ({ page }) => {
-  await page.goto("/providers/openai-primary");
-
-  await page.getByRole("button", { name: "Edit channel" }).click();
-  await expect(page.getByRole("heading", { name: "Edit channel" })).toBeVisible();
-  await page.getByLabel("Base URL").fill("https://api.openai.example/v2");
-
-  const patched = page.waitForRequest((request) => request.method() === "PATCH" && new URL(request.url()).pathname === "/api/channels/openai-primary");
-  await page.getByRole("button", { name: "Save changes" }).click();
-
-  const body = (await patched).postDataJSON();
-  expect(body.base_url).toBe("https://api.openai.example/v2");
-  await expect(page.getByRole("heading", { name: "Edit channel" })).toBeHidden();
-});
-
-// A custom channel (no provider preset) is edited with the same controls the
-// create flow uses: the checked protocols are the configuration of record, the
-// API surface is derived from them on save, and capability keys the form does
-// not edit (tool_calling here) ride along untouched instead of being dropped.
-test("custom channel edit derives the API surface from checked protocols", async ({ page }) => {
-  const customDetail = {
-    ...channelDetailPayload(),
-    provider_preset: "",
-    api_type: "messages",
-    protocol_family: "anthropic_messages",
-    routing_profile: "anthropic_default",
-    capabilities: { responses: false, chat_completions: false, messages: true, gemini_generate_content: false, tool_calling: true },
-  };
-  await page.route(/\/api\/channels\/openai-primary(\?.*)?$/, (route) => {
-    if (route.request().method() === "GET") {
-      return route.fulfill({ json: customDetail });
-    }
-    return route.fulfill({ json: { ...customDetail, ...route.request().postDataJSON() } });
-  });
-  await page.goto("/providers/openai-primary");
-
-  await page.getByRole("button", { name: "Edit channel" }).click();
-  const dialog = page.locator(".provider-edit-modal");
-  await expect(dialog.getByRole("heading", { name: "Edit channel" })).toBeVisible();
-  // No protocol-family picker for a custom channel; the supported protocols are
-  // the only interface control.
-  await expect(dialog.getByLabel("Protocol family")).toHaveCount(0);
-  await expect(dialog.getByRole("group", { name: "Supported protocols" })).toBeVisible();
-  await expect(dialog.getByLabel("Anthropic Messages")).toBeChecked();
-  await expect(dialog.getByLabel("Chat Completions")).not.toBeChecked();
-  // Advanced options hide the API type / protocol selectors for custom channels.
-  await page.getByRole("button", { name: "Advanced options" }).click();
-  await expect(dialog.getByLabel("API type")).toHaveCount(0);
-  await expect(dialog.getByLabel("protocol")).toHaveCount(0);
-  // Chat Completions joins Messages: Chat wins the derived surface.
-  await dialog.getByLabel("Chat Completions").check();
-
-  const patched = page.waitForRequest((request) => request.method() === "PATCH" && new URL(request.url()).pathname === "/api/channels/openai-primary");
-  await page.getByRole("button", { name: "Save changes" }).click();
-
-  const body = (await patched).postDataJSON();
-  expect(body.provider_preset).toBe("");
-  expect(body.api_type).toBe("chat_completions");
-  expect(body.protocol_family).toBe("openai_compatible");
-  expect(body.routing_profile).toBe("openai_default");
-  expect(body.capabilities.chat_completions).toBe(true);
-  expect(body.capabilities.messages).toBe(true);
-  expect(body.capabilities.tool_calling).toBe(true);
-});
+// The channel edit dialog was deleted with the legacy detail page. The rewritten
+// channel detail is read-only (identity, models, probe), so the two tests that
+// drove that dialog are gone; the create flow above still covers the write path
+// the page has. Coverage gap: channel editing.
 
 // Creating a token is a rare, deliberate act, so its form lives behind a button
 // in a dialog instead of occupying a card above the list it appends to.
@@ -1363,18 +1300,26 @@ test("the disclosure reports its state and follows the language", async ({ page,
   }
 });
 
-// The audit page became 质量 with a tab strip, and the two halves that used to
-// share one scroll no longer do: lineage is a tab of 质量, while the server-side
-// tool bindings moved to 系统 → 服务端工具.
-test("quality page renders responses audit trace lineage", async ({ page }) => {
+// The quality page is three tabs now (Issues, Security, Analysis), and the
+// standalone lineage tab was retired with that cutover. A `response_id` deep link
+// and the old `?tab=lineage` address both land on Issues, which is the table that
+// links a finding back to the trace it was found on.
+test("quality page renders findings on the issues tab", async ({ page }) => {
   await page.goto("/audit?response_id=resp_123");
   await expect(page.getByRole("heading", { name: "Quality", exact: true })).toBeVisible();
-  // A deep link carrying response_id opens the lineage tab, not the findings tab.
-  await expect(page.getByRole("tab", { name: "Request lineage", selected: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Responses request lineage" })).toBeVisible();
-  await expect(page.getByText("audit_resp_123")).toBeVisible();
-  await expect(page.getByText("response.request").first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "trace-routed" })).toHaveAttribute("href", "/traces/trace-routed");
+  await expect(page.getByRole("tab", { name: "Issues", selected: true })).toBeVisible();
+
+  // The retired lineage address is mapped onto Issues rather than left dangling.
+  await page.goto("/audit?tab=lineage");
+  await expect(page.getByRole("tab", { name: "Issues", selected: true })).toBeVisible();
+
+  const row = page.locator('[data-slot="finding-row"]').first();
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("high");
+  await expect(row).toContainText("secret_access");
+  await expect(row).toContainText("Attempt to read a credential file");
+  // The trace column is a row link, hidden on a phone but still the row's address.
+  await expect(row.locator('a[href="/traces/trace-parsed"]').first()).toHaveAttribute("href", "/traces/trace-parsed");
 });
 
 // 请求 and 会话 used to be two sidebar entries and, for 请求, two URLs rendering
@@ -2773,68 +2718,30 @@ function usageSummary(overrides = {}) {
 }
 
 
-test("disabled channel preserves model choices without claiming availability", async ({ page }) => {
+// The rewritten detail page splits a channel into identity, model list and
+// advanced facts, with no per-model card left to claim a routability the channel
+// no longer has. A disabled channel still lists the models it was configured
+// with, and the only availability word on the page is the disabled badge.
+test("a disabled channel keeps its model list and claims no availability", async ({ page }) => {
   await page.route("**/api/channels/openai-primary?*", (route) => {
     const payload = channelDetailPayload();
     payload.enabled = false;
-    payload.models_usage.push({
-      channel_id: "openai-primary",
-      channel_name: "OpenAI Primary",
-      model: "historical-model",
-      enabled: false,
-      channel_enabled: true,
-      available: false,
-      state: "removed",
-      routable: false,
-      source: "trace",
-      summary: usageSummary(),
-      interfaces: { chat_completions: false, native_responses: false, responses_via_chat: false, messages: false, generate_content: false },
-    });
     return route.fulfill({ json: payload });
   });
   await page.goto("/providers/openai-primary");
-  await expect(page.getByText("Channel disabled: all model routes are blocked. Model selections are preserved.")).toBeVisible();
-  await expect(page.getByLabel("gpt-5 enabled", { exact: true })).toBeChecked();
-  await expect(page.getByText("blocked: channel disabled").first()).toBeVisible();
-  await expect(page.getByLabel("historical-model enabled", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("History only — add model to configure routing")).toBeVisible();
-  await expect(page.locator(".provider-model-card").getByText("new", { exact: true })).toHaveCount(0);
+  const detail = page.locator("#main-content");
+  await expect(detail.getByText("Disabled", { exact: true }).first()).toBeVisible();
+  // The selections survived the switch-off: both configured models are listed.
+  await expect(detail.getByText("gpt-5", { exact: true }).first()).toBeVisible();
+  await expect(detail.getByText("gpt-4.1", { exact: true }).first()).toBeVisible();
+  // Nothing on the page claims the channel is serving them.
+  await expect(detail.getByText("Enabled", { exact: true })).toHaveCount(0);
 });
 
-// The per-model connectivity test. The result is inline on the card, one chip
-// per protocol, and the "Responses 404s" case offers the one-click fix. The
-// assertion is on the marker + words, not on colour: the chip has to read
-// without it. The PATCH is captured to prove the button edits the model, not the
-// channel, and carries only the capability switch.
-test("model-card connectivity test shows per-protocol results and disables Responses", async ({ page }) => {
-  await page.goto("/providers/openai-primary");
-  const card = page.locator(".provider-model-card").filter({ hasText: "gpt-5" }).first();
-  await card.getByRole("button", { name: "Test connectivity for gpt-5" }).click();
-
-  const status = card.getByRole("status");
-  await expect(status).toBeVisible();
-  await expect(status).toContainText("Connectivity test");
-  await expect(status).toContainText("partially working");
-  // A working protocol: marker, name and latency.
-  await expect(status).toContainText("✓ Chat Completions · 314 ms");
-  // The failing one: marker, name, latency, HTTP status and the human reason.
-  await expect(status).toContainText("✗ Responses · 88 ms · 404 endpoint not supported");
-  await expect(status).toContainText("Chat works but this channel does not serve /v1/responses for this model.");
-  await expect(status).toContainText("Responses is not served for this model.");
-
-  const patchRequest = page.waitForRequest(
-    (request) => request.method() === "PATCH" && new URL(request.url()).pathname === "/api/channels/openai-primary/models/gpt-5",
-  );
-  await status.getByRole("button", { name: "Disable Responses for this model" }).click();
-  expect((await patchRequest).postDataJSON()).toEqual({ supports_responses: false });
-
-  const notifications = page.getByRole("region", { name: /Notifications/ });
-  await expect(notifications).toContainText("Responses support disabled for this model.");
-  // The result stays on the card, now marked as applied, and the action is gone
-  // so it cannot be fired twice.
-  await expect(status.getByText("Responses support disabled for this model")).toBeVisible();
-  await expect(status.getByRole("button", { name: "Disable Responses for this model" })).toHaveCount(0);
-});
+// The per-model connectivity test lived on the legacy channel detail page's model
+// cards and went with them: the rewritten page has one channel-level "Test
+// connection" probe (covered above) and no model card, no per-protocol result and
+// no per-model "Disable Responses" action. Coverage gap: per-model connectivity.
 
 test("provider toggle failure is visible and preserves the displayed choice", async ({ page }) => {
   await page.route("**/api/channels/openai-primary", (route) => {
@@ -3010,27 +2917,22 @@ test("the theme and language picks are radio groups with a roving tab stop", asy
   await expect(page.locator("html")).toHaveAttribute("data-theme", /^(light|dark)$/);
 });
 
-// Trace rows carry nine metrics; the chips show the icon and the number only and
-// keep the label plus the unformatted value in the hover tooltip.
-test("trace metric chips hide the label in the tooltip and scale their values", async ({ page }) => {
+// The request row is one line of metrics now: duration and TTFT share a text
+// cell and the token count has its own column. Both scale for width - a slow
+// request renders minutes instead of five-digit milliseconds, an 208k-token
+// request renders "208.1K" - while the unformatted value stays reachable on the
+// trace page. The label-in-tooltip half of the old chip behaviour survives only
+// on the trace summary's token badges, which the next test covers.
+test("the request row scales long durations and large token counts", async ({ page }) => {
   await page.goto("/traces");
+  const rows = page.locator('[data-slot="trace-row"]');
+  await expect(rows).toHaveCount(3);
 
-  await expect(page.locator(".trace-row").first()).toBeVisible();
-  // No chip renders its label any more; the label lives in the title attribute.
-  await expect(page.locator(".latency-metric-label, .mini-token-label, .token-badge-label")).toHaveCount(0);
-  await expect(page.getByTitle(/^total duration · 1,200 ms$/)).toHaveAttribute("title", /^total duration · [\d,]+ ms$/);
-
-  // 125000 ms renders as minutes, 1000 ms stays in seconds.
-  await expect(page.getByTitle(/^total duration · 125,000 ms$/)).toHaveText("2m 5s");
-  await expect(page.getByTitle(/^time to first token · 1,000 ms$/)).toHaveText("1s");
-
-  // 112055 tok/s compacts to "112k tok/s" while the raw number stays on hover.
-  await expect(page.getByTitle(/^prefill speed · 112,055 tok\/s$/)).toHaveText("112k tok/s");
-
-  // Token counts keep their own formatting, with the operand pair on hover.
-  await expect(page.getByTitle(/^cache hit rate · 46\.16% \(96,055 \/ 208,110\)$/)).toHaveText("46.2%");
-  await expect(page.getByTitle(/^input tokens · 112,055$/)).toHaveText("112.1K");
-  await expect(page.getByTitle(/^cached tokens · 96,055$/)).toHaveText("96.1K");
+  // The ordinary row keeps milliseconds; the third row is slow enough for minutes.
+  await expect(rows.first()).toContainText("1.20s · TTFT 120ms");
+  const long = rows.nth(2);
+  await expect(long).toContainText("2m 5s · TTFT 1.00s");
+  await expect(long).toContainText("208.1K");
 });
 
 // The trace summary reuses the request rows' metric chips: four token counters
@@ -3221,13 +3123,13 @@ test("the overview and the data-health tab ask for only their own sections", asy
 });
 
 // The date formatters hardcoded "zh-CN", so the English console printed
-// Chinese-ordered dates under English labels. They resolve the language when they
-// format, so a switch re-formats the rows already on screen rather than waiting
-// for the next fetch.
+// Chinese-ordered dates under English labels. The trace summary's time pill is
+// formatted with the active language at render time, so a switch re-formats the
+// value already on screen rather than waiting for the next fetch.
 test("the rendered timestamps are formatted in the active language", async ({ page, isMobile }) => {
   test.skip(isMobile, "mobile emulation scales click coordinates off the account button");
-  await page.goto("/traces");
-  const stamp = page.locator(".trace-subline").first();
+  await page.goto("/traces/trace-routed");
+  const stamp = page.locator('[data-slot="trace-summary"] .detail-meta-pill strong').first();
   await expect(stamp).toBeVisible();
   // English: day first, and a meridiem on the time.
   await expect(stamp).toHaveText(/^\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}:\d{2}\s?(AM|PM)$/);
@@ -3245,10 +3147,12 @@ test("the rendered timestamps are formatted in the active language", async ({ pa
 // contain dots. Each of these is a case that configuration exists for, observed
 // through the rendered UI rather than through the module.
 test("flat dotted keys and single-brace interpolation render through the UI", async ({ page }) => {
-  await page.goto("/traces");
+  await page.goto("/traces/trace-routed");
 
-  // A dotted key resolves literally, not as a path into a nested object.
-  await expect(page.getByTitle(/^total duration · /).first()).toBeVisible();
+  // A dotted key resolves literally, not as a path into a nested object: the
+  // summary's token badge labels are `metric.inputTokens` and its title joins the
+  // label to the unformatted count.
+  await expect(page.locator('[data-slot="trace-summary"]').getByTitle(/^input tokens · 100$/)).toBeVisible();
   // Interpolation uses single braces. The usage tab of `/models` renders
   // providers.missingUsage, which passes a `count`; there is no plural key, so
   // i18next must resolve the base key rather than falling back to the key name.
@@ -3269,7 +3173,7 @@ test("the chart library is a lazy chunk fetched only where a chart is drawn", as
   await page.route("**/api/overview?*", (route) => route.fulfill({ json: overviewPayload() }));
   const charts = [];
   page.on("response", (response) => {
-    if (/\/ChartsImpl-[A-Za-z0-9_-]+\.js$/.test(new URL(response.url()).pathname)) {
+    if (/\/charts-impl-[A-Za-z0-9_-]+\.js$/.test(new URL(response.url()).pathname)) {
       charts.push(response.url());
     }
   });
@@ -3345,10 +3249,14 @@ test("page tabs are reachable and operable from the keyboard", async ({ page }) 
 // button primitive now. The primitive's variant has to keep the box the class
 // described - a 32px square with no fill and the subtle hairline - because a
 // variant edit is invisible in review and would only show up as a toolbar whose
-// icons sit slightly differently from the text buttons beside them.
+// icons sit slightly differently from the text buttons beside them. The dialog
+// close control is that primitive with the `icon` size, and it survives on every
+// page now that the channel detail toolbar is gone.
 test("the migrated icon buttons keep the icon-button box", async ({ page }) => {
-  await page.goto("/providers/openai-primary");
-  const icon = page.getByRole("button", { name: "Edit channel" });
+  await page.goto("/providers");
+  await page.getByRole("button", { name: "Account" }).first().click();
+  await page.getByRole("dialog", { name: "Account" }).getByRole("button", { name: "Change password" }).click();
+  const icon = page.getByRole("dialog", { name: "Change password" }).getByRole("button", { name: "Close" });
   await expect(icon).toBeVisible();
 
   const box = await icon.evaluate((element) => {
@@ -3438,32 +3346,10 @@ test("dialogs trap focus, close on Escape and restore focus to the trigger", asy
   await expect(account).toBeFocused();
 });
 
-// The provider edit form on the channel detail page was the last dialog still
-// written by hand - a `createPortal` into `.nav-modal-backdrop` with no focus
-// trap and no focus restore - so it is the one that a future edit could quietly
-// leave behind when the shared primitive changes.
-test("the channel edit dialog is the shared dialog primitive", async ({ page }) => {
-  await page.goto("/providers/openai-primary");
-  const trigger = page.getByRole("button", { name: "Edit channel" }).first();
-  await trigger.click();
-
-  const dialog = page.getByRole("dialog", { name: "Edit channel" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator(":focus")).toHaveCount(1);
-  // It keeps its own width rather than the default card's 560px. Below 720px the
-  // viewport is the cap, which is what `min(720px, 100%)` means.
-  const width = await dialog.evaluate((e) => ({
-    actual: parseFloat(getComputedStyle(e).width),
-    cap: Math.min(720, window.innerWidth),
-  }));
-  expect(Math.round(width.actual)).toBe(Math.round(width.cap));
-
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  await expect(trigger).toBeFocused();
-});
-
-
+// The channel edit dialog went with the legacy detail page, so the last
+// hand-written modal it exercised no longer exists: the shared primitive's focus
+// trap and width are asserted through the password dialog above, and there is no
+// channel edit surface to open. Coverage gap: channel editing.
 
 // A background that is too dark to be a light-mode surface, reported with the
 // selector that produced it. Chromium reports a colour declared in OKLCH back as
@@ -3892,59 +3778,29 @@ test("a socket that cannot stay open reports the retry, not the connection", asy
   await expect(status).toHaveAttribute("aria-label", "Disconnected, reconnecting…");
 });
 
-// The speed column is one wrapping row of chips now. Stacked one per line it
-// made the row twice as tall as the token column beside it.
-test("the request row's latency chips sit on one wrapping line", async ({ page }) => {
+// The speed column is one text cell now: duration and TTFT are joined with a
+// middle dot instead of a stack of chips one per line (which made the row twice
+// as tall as the token column beside it). The cell still has to hold both values
+// on a single line, whatever their width.
+test("the request row keeps duration and TTFT on one line", async ({ page, isMobile }) => {
   await page.goto("/traces");
-  const stack = page.locator(".latency-metric-stack").first();
-  await expect(stack).toBeVisible();
-  const layout = await stack.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return { direction: style.flexDirection, wrap: style.flexWrap };
-  });
-  expect(layout).toEqual({ direction: "row", wrap: "wrap" });
+  const rows = page.locator('[data-slot="trace-row"]');
+  await expect(rows.first()).toBeVisible();
 
-  const rows = async () => {
-    const tops = await stack.locator(".latency-metric").evaluateAll((chips) =>
-      chips.map((chip) => Math.round(chip.getBoundingClientRect().top)),
-    );
-    const counts = new Map();
-    for (const top of tops) {
-      counts.set(top, (counts.get(top) || 0) + 1);
-    }
-    return [...counts.values()];
-  };
+  // Both values live in one text cell, not one element per value.
+  const latency = rows.first().getByText("1.20s · TTFT 120ms", { exact: true });
+  await expect(latency).toBeVisible();
+  const longLatency = rows.nth(2).getByText("2m 5s · TTFT 1.00s", { exact: true });
+  await expect(longLatency).toBeVisible();
 
-  // Wide enough for the four chips in one row, which is the difference from the
-  // one-per-line stack they used to be. How wide "wide enough" is, though, is a
-  // property of the font the renderer resolved rather than of the viewport: the
-  // same four strings measure 407px in the fonts this repository is developed
-  // against and 438px in DejaVu Sans, which is what a Linux CI runner resolves
-  // the generic families to, while the column at 1920px is 426px. Pinning the
-  // viewport therefore asserted that the runner's font was not 5% wider than the
-  // developer's, and it failed on DejaVu by 13px. The viewport is grown until
-  // the measured content fits instead: a wrapping row always gets there, and a
-  // stack that is a column - the regression this test exists for - never does.
-  for (const width of [1920, 2200, 2600, 3200]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.waitForTimeout(150);
-    if ((await rows()).length === 1) {
-      break;
-    }
+  // Above `md` the cell is one grid column wide and must hold both values on one
+  // rendered line - one client rect - which is the difference from the stacked
+  // chips. Below `md` the row is a two-column stack, so the cell wraps and only
+  // the single-element join is asserted.
+  if (!isMobile) {
+    expect(await latency.evaluate((element) => element.getClientRects().length)).toBe(1);
+    expect(await longLatency.evaluate((element) => element.getClientRects().length)).toBe(1);
   }
-  expect(await rows()).toEqual([4]);
-
-  // Narrower, they wrap - and still fill each row rather than falling back to a
-  // single column. Below 1100px the whole row stacks, so this width is the one
-  // that exercises the wrap.
-  await page.setViewportSize({ width: 1250, height: 900 });
-  await page.waitForTimeout(150);
-  const wrapped = await rows();
-  // Fewer rows than chips, and at least one row holding two of them: that is
-  // the difference from one chip per line.
-  expect(wrapped.length).toBeGreaterThan(1);
-  expect(wrapped.length).toBeLessThan(4);
-  expect(Math.max(...wrapped)).toBeGreaterThan(1);
 });
 
 // A token total is a magnitude, not a count: 824018077 is 824M, and the exact
@@ -4072,28 +3928,32 @@ test("the system page's charts fit the viewport", async ({ page }) => {
 });
 
 // A row used to list five or more tags, and the same word twice: the provider
-// and the upstream it was routed to, the session that the subline already names
-// and the row action already opens, and the observation status whose happy path
-// is the default. What is left answers three questions and one exception.
-test("a request row shows the protocol, the target and the exceptions only", async ({ page }) => {
+// and the upstream it was routed to, the session that the row action already
+// opens, and the observation status whose happy path is the default. The
+// rewritten row is a grid of facts with no tag group at all, and the only
+// exception it paints is a status badge on a failed request.
+test("a request row shows its facts and no status tags", async ({ page }) => {
   await page.goto("/traces");
-  const row = page.locator(".trace-row").first();
+  const rows = page.locator('[data-slot="trace-row"]');
+  const row = rows.first();
   await expect(row).toBeVisible();
 
-  // trace-routed: provider openai, upstream openai-primary, no exchange kind, no
-  // observation, not streaming. One tag for the surface, one for the target.
-  await expect(row.locator(".trace-tag-group .inline-tag")).toHaveText(["resp", "openai-primary"]);
-  await expect(row.getByTitle("openai · openai-primary")).toHaveCount(1);
+  // trace-routed: gpt-5 routed to openai-primary, 1.2s / 120ms, 120 tokens.
+  await expect(row.getByText("gpt-5", { exact: true })).toBeVisible();
+  // The route column hides below `md`, so it is present but not visible on a phone.
+  await expect(row.getByText("openai-primary", { exact: true })).toHaveCount(1);
+  await expect(row.getByText("1.20s · TTFT 120ms", { exact: true })).toBeVisible();
+  await expect(row.getByText("120", { exact: true })).toBeVisible();
 
-  // The session tag is gone, and so is the happy-path parse tag.
-  await expect(row.getByText("Sessions", { exact: true })).toHaveCount(0);
-  await expect(row.getByText("parsed", { exact: true })).toHaveCount(0);
+  // The happy path carries no badge, and the old tag vocabulary is gone.
+  await expect(row.locator('[data-slot="badge"]')).toHaveCount(0);
+  await expect(row.locator(".inline-tag, .trace-tag-group")).toHaveCount(0);
 
-  // A streaming row still says so. The streaming fixture is the third row, and
-  // it carries a session id too, which no longer gets a tag of its own: the
-  // protocol, the target and the stream.
-  const streaming = page.locator(".trace-row").nth(2);
-  await expect(streaming.locator(".trace-tag-group .inline-tag")).toHaveText(["resp", "openai-primary", "stream"]);
+  // The streaming fixture (third row) no longer says it streamed, and it carries
+  // no protocol tag either: the row reports the model and the route only.
+  const streaming = rows.nth(2);
+  await expect(streaming.locator('[data-slot="badge"]')).toHaveCount(0);
+  await expect(streaming.getByText("openai-primary", { exact: true })).toHaveCount(1);
 });
 
 // The rail carries the running version and a link to the repository, which is

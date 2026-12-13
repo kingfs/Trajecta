@@ -1788,7 +1788,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "fontSize: 11" web/monitor-ui/src/components/patterns/charts-impl.tsx | wc -l` = 0。
     - `task lint:ui-tokens` 绿；`bun run build` 绿。
 
-- [ ] [Task 2.24] UI-S3 收尾：旧 shim 删除 + 门禁打开
+- [x] [Task 2.24] UI-S3 收尾：旧 shim 删除 + 门禁打开
   - **执行模式**：串行
   - **前置依赖**：Task 2.21 ~ `2.23`
   - **目录权限**：允许删除 `components/monitor/{RequestList,SessionList,BreakdownList,SessionStepsPanel,CredentialMasks}.tsx`（若引用已清零）、`components/ui/{surface,states}.tsx`、`patterns/{badges,confirm-dialog}.tsx`（转发层）、`common/ChartsImpl.tsx`（同步改 smoke 正则与 `charts.tsx`）；严格只读 `entities/**`、`src/routes/**`。
@@ -2430,7 +2430,7 @@ Task 0.1→0.5（安全网）
 > **统一门禁**：每个任务都必须先用 `Task 0.25` 的 `UsageCountSince(pattern, 30d)` 证明零调用；对外契约（HTTP/MCP/CLI/bundle）按"两个 release **且** ≥30 天"取更长，内部实现/数据库对象按"一个 release + 可回滚"（07 §4）。
 > **允许写入**：各任务列出的具体文件；**严格只读**：§6.0 全局冻结清单 + 其他批次目录 + `docs/audit/09_task_checklist.md`。
 
-- [ ] [Task 3.46] 删除 `UpstreamDetailPage` + 事件页链接改渠道详情
+- [x] [Task 3.46] 删除 `UpstreamDetailPage` + 事件页链接改渠道详情
   - **执行模式**：并行 Batch K
   - **前置依赖**：Task 0.25（计数）、Task 3.26（渠道详情已承接路由面板）
   - **目录权限**：允许删除 `web/monitor-ui/src/routes/UpstreamDetailPage.tsx`、`components/monitor/RoutingFailureTimeline.tsx`（引用清零后）；允许写入 `routes/EventsPage.tsx`（链接改 `/channels/{id}`）、`lib/nav.ts`（删除 `/upstreams/:id` 路由）；严格只读：Batch K 只读边界。
