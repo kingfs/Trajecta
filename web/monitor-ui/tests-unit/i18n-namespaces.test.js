@@ -72,6 +72,7 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
+      // 2544: 3.34 added quality.noMasks;
       // 2543: 3.33 added audit.runAnalysis;
       // 2542: 3.32 added quality issue/security/migrated keys;
       // 2538: 3.30 added routing.strategy/limits/inspector;
@@ -94,7 +95,7 @@ describe("locale namespaces", () => {
       // 2485: 3.2 added the truncated-cassette hint;
       // 2484: 2.16 added the five group labels and three destination labels
       // (2478 after 2.11's ErrorBoundary strings).
-      assert.equal(seen.size, 2543, `${language} flattened key count changed`);
+      assert.equal(seen.size, 2544, `${language} flattened key count changed`);
     }
   });
 });

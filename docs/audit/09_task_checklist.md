@@ -2269,7 +2269,7 @@ Task 0.1→0.5（安全网）
     - 空态 action 存在（Playwright 断言 + 截图）。
     - `grep -rn "个发现项" routes/quality/FindingsPanel.tsx | wc -l` = 0。
 
-- [ ] [Task 3.34] Security 子 tab + X-07 打码/reveal 审计
+- [x] [Task 3.34] Security 子 tab + X-07 打码/reveal 审计
   - **执行模式**：并行 Batch H
   - **前置依赖**：Task 3.32
   - **目录权限**：允许写入 `features/quality/SecurityPanel.tsx`（新增）、`features/quality/{MaskEvents,Mappings,Suppressions}.tsx`（新增）；严格只读：Batch H 只读边界 + `internal/monitor/secret_mask_api.go`、`secret_mapping_api.go`。
