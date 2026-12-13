@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：121 / 183 已决（118 执行 + 3 跳过）；Phase 3 12 项完成（3.43–3.45/3.53–3.61）。剩余 62。
+**累计**：122 / 183 已决（119 执行 + 3 跳过）；Phase 3 13 项完成。剩余 61。
 
 
 ## 剩余 156 个任务的执行计划
@@ -297,6 +297,7 @@
 | 3.61 | ✅ | `47261422` | hit_rate=0.9875（≥80%）、heap=10.1MB（<512MB）；-race cassette 绿 | 失效靠 inode/size/mtime；WS 显式失效留批次（D35） |
 | 3.44 | ✅ | `1c8b3cd8` | 新增 channel/db app/db legacy；旧名全保留（migrate/analyze/provider --help 退出码 0）；CLI 整包绿 | D36：db legacy 子命令暂定 import/export |
 | 3.45 | ✅ | `f16adc2f` | 过滤 parity 三组一致；sessions p95=2.35ms（<500ms）；APIGolden 绿 | 基准扩到 5 端点并刷新 |
+| 3.1 | ✅ | `8ae69ecd` | 4 tab、lazy chunk、header 单次请求；typecheck/lint/unit/build 绿；route-smoke 绿 | 旧页保留为 lazy chunk，3.8 删 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
 
 ## 偏差登记
