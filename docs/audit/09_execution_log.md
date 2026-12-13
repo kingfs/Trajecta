@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：136 / 183 已决（133 执行 + 3 跳过）；Phase 3 27 项完成。剩余 47。
+**累计**：137 / 183 已决（134 执行 + 3 跳过）；Phase 3 28 项完成。剩余 46。
 
 
 ## 剩余 156 个任务的执行计划
@@ -312,6 +312,7 @@
 | 3.14 | ✅ | `4d9ab41b` | 折叠筛选 + chip 删除/清除全部；features/traffic 内 useSearchParams=0；route-smoke 绿 | D51：ui:measure/刷新断言未采集 |
 | 3.15 | ✅ | `76f7a5ee` | 上下两个 pager；空态带清除；ErrorState 局部重试；route-smoke 绿 | D52：ui:measure/500 手测未做 |
 | 3.16 | ✅ | `2c67b0d7` | 预览只读 request_preview、1 行截断、无新增请求；cassette/raw=0；route-smoke 绿 | D53：请求计数断言未加 |
+| 3.17 | ✅ | `3da13564` | SessionsTable 接入；ProjectsPanel detection=0；共用 pager/空态；route-smoke 绿 | D54：ProjectsTable 未接线 |
 | 3.8 | 🚧 | `d03423bb` | 8 个旧 tab 组件已移出 components/monitor、旧路径引用=0 | **阻塞 D45**：默认翻 next 后 monitor-smoke 41 个旧页断言失败，需先迁移测试套件 |
 | 附带 | ✅ | `aefee752` | Dialog 仅在显式 size 时覆盖宽度；monitor-smoke 195 passed（此前 192） | 修复 2.5 的旧弹窗宽度回归 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
