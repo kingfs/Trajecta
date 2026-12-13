@@ -2322,7 +2322,7 @@ Task 0.1→0.5（安全网）
     - 主机不支持时占位高度 <80px（`task ui:measure` 断言）。
     - `grep -rn "AboutPage" src | wc -l` ≤ 1（只剩 redirect）。
 
-- [ ] [Task 3.38] 项目识别健康 + 回填入口迁入 System
+- [x] [Task 3.38] 项目识别健康 + 回填入口迁入 System
   - **执行模式**：并行 Batch I
   - **前置依赖**：Task 3.37、Task 3.17（ProjectsPanel 已删重复入口）
   - **目录权限**：允许写入 `features/system/ProjectsHealthPanel.tsx`（新增）、`features/system/SystemPage.tsx`；严格只读：Batch I 只读边界 + `internal/monitor/server_projects.go`（API 不变）。

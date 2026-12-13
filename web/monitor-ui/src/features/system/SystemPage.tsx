@@ -6,6 +6,7 @@ import { NetworkProxyPanel } from "@/routes/system/NetworkProxyPanel";
 import { SlowQueryPanel } from "@/routes/system/SlowQueryPanel";
 import { TLSPanel } from "@/routes/system/TLSPanel";
 import { ToolsPanel } from "@/routes/system/ToolsPanel";
+import { ProjectsHealthPanel } from "./ProjectsHealthPanel";
 import { RuntimePanel } from "./RuntimePanel";
 import { StatusSummary } from "./StatusSummary";
 
@@ -33,7 +34,16 @@ export function SystemPage() {
               </div>
             ),
           },
-          { id: "queue", label: t("system.tabQueue"), element: <AnalysisQueuePanel /> },
+          {
+            id: "queue",
+            label: t("system.tabQueue"),
+            element: (
+              <div className="flex flex-col gap-4">
+                <AnalysisQueuePanel />
+                <ProjectsHealthPanel />
+              </div>
+            ),
+          },
           { id: "network", label: t("system.tabNetworkProxy"), element: <NetworkProxyPanel /> },
           { id: "tls", label: t("system.tabTLS"), element: <TLSPanel /> },
           { id: "tools", label: t("system.tabTools"), element: <ToolsPanel /> },

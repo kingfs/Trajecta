@@ -291,4 +291,10 @@ export default {
   "system.statusQueue": "队列",
   "system.statusTLS": "TLS",
   "system.statusSummary": "状态摘要",
+  "system.projectsHealth": "项目识别健康",
+  "system.projectsBackfill": "历史回填",
+  "system.projectsBackfillStarted": "回填已启动",
+  "system.projectsBackfillFailed": "回填失败",
+  "system.projectDeclared": "已识别",
+  "system.projectRejected": "拒绝",
 };

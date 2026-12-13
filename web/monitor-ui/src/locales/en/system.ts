@@ -301,4 +301,10 @@ export default {
   "system.statusQueue": "Queue",
   "system.statusTLS": "TLS",
   "system.statusSummary": "Status summary",
+  "system.projectsHealth": "Project detection health",
+  "system.projectsBackfill": "Backfill history",
+  "system.projectsBackfillStarted": "Backfill started",
+  "system.projectsBackfillFailed": "Backfill failed",
+  "system.projectDeclared": "Declared",
+  "system.projectRejected": "Rejected",
 };
