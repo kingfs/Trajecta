@@ -452,4 +452,8 @@ export default {
   "routing.strategy": "Strategy",
   "routing.limits": "Limits",
   "routing.inspector": "Inspector",
+  "providers.saved": "Saved",
+  "providers.saveFailed": "Save failed",
+  "providers.deleted": "Deleted",
+  "providers.deleteHint": "This cannot be undone. Continue?",
 };

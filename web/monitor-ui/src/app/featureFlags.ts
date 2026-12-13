@@ -12,8 +12,37 @@ export type UiVariant = "legacy" | "next";
 export const UI_VARIANT_KEY = "trajecta.monitor.ui";
 export const UI_VARIANT_PARAM = "ui";
 
-/** URL beats storage; an unknown value falls through to storage, then legacy. */
-export function uiVariantFrom(search: string, stored: string | null): UiVariant {
+/**
+ * Per-route cutover defaults. A page batch flips its entry once its replacement
+ * and its e2e assertions are both ready; the legacy page stays reachable with
+ * `?ui=legacy` until the release that deletes it.
+ */
+export const ROUTE_UI_DEFAULTS = {
+  traceDetail: "legacy",
+  sessionDetail: "legacy",
+  overview: "legacy",
+  quality: "legacy",
+  system: "legacy",
+  models: "legacy",
+  channels: "legacy",
+  routing: "legacy",
+} as const;
+
+/** The route's default variant when neither the URL nor storage chose one. */
+export function defaultUiVariant(pathname: string): UiVariant {
+  if (/^\/traces\/[^/]+/.test(pathname)) return ROUTE_UI_DEFAULTS.traceDetail;
+  if (/^\/sessions\/[^/]+/.test(pathname)) return ROUTE_UI_DEFAULTS.sessionDetail;
+  if (pathname === "/overview" || pathname.startsWith("/overview/")) return ROUTE_UI_DEFAULTS.overview;
+  if (pathname === "/quality") return ROUTE_UI_DEFAULTS.quality;
+  if (pathname === "/system") return ROUTE_UI_DEFAULTS.system;
+  if (pathname === "/models" || pathname.startsWith("/models/")) return ROUTE_UI_DEFAULTS.models;
+  if (pathname === "/channels" || pathname.startsWith("/channels/")) return ROUTE_UI_DEFAULTS.channels;
+  if (pathname === "/routing") return ROUTE_UI_DEFAULTS.routing;
+  return "legacy";
+}
+
+/** URL beats storage; an unknown value falls through to storage, then fallback. */
+export function uiVariantFrom(search: string, stored: string | null, fallback: UiVariant = "legacy"): UiVariant {
   const value = new URLSearchParams(search).get(UI_VARIANT_PARAM);
   if (value === "next" || value === "legacy") {
     return value;
@@ -21,7 +50,7 @@ export function uiVariantFrom(search: string, stored: string | null): UiVariant 
   if (stored === "next" || stored === "legacy") {
     return stored;
   }
-  return "legacy";
+  return fallback;
 }
 
 /** Resolve for the current page and remember an explicit URL choice. */
@@ -30,7 +59,7 @@ export function useUiVariant(): UiVariant {
     return "legacy";
   }
   const stored = window.localStorage.getItem(UI_VARIANT_KEY);
-  const variant = uiVariantFrom(window.location.search, stored);
+  const variant = uiVariantFrom(window.location.search, stored, defaultUiVariant(window.location.pathname));
   if (variant !== stored) {
     try {
       window.localStorage.setItem(UI_VARIANT_KEY, variant);

@@ -95,6 +95,51 @@ function openaiPlugin() {
   };
 }
 
+/**
+ * The new channel detail page reads `GET /api/channels/{id}` after a create;
+ * the dialog navigates there with the id the POST returned.
+ */
+function createdChannel() {
+  return {
+    id: "created",
+    name: "Alibaba Bailian-China",
+    source: "manual",
+    base_url: "https://coding.dashscope.aliyuncs.com/v1",
+    provider_preset: "alibaba",
+    plan: "coding",
+    api_type: "chat_completions",
+    mode: "official",
+    capabilities: { chat_completions: true, messages: true },
+    endpoints: {
+      chat_completions: "https://coding.dashscope.aliyuncs.com/v1",
+      messages: "https://coding.dashscope.aliyuncs.com/apps/anthropic",
+    },
+    plugin_enabled: true,
+    protocol_family: "openai_compatible",
+    routing_profile: "openai_default",
+    secret_storage_mode: "encrypted",
+    proxy: { enabled: false, http_proxy: "", https_proxy: "", no_proxy: "" },
+    enabled: true,
+    priority: 0,
+    weight: 1,
+    capacity_hint: 1,
+    model_discovery: "list_models",
+    model_count: 0,
+    enabled_model_count: 0,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    trends: [],
+  };
+}
+
+/**
+ * The new channel list is a table; when it is empty its empty state repeats
+ * the primary action, so the panel header owns the one the test opens.
+ */
+async function openCreateDialog(page) {
+  await page.locator("header").getByRole("button", { name: "New channel" }).click();
+}
+
 test.beforeEach(async ({ page }) => {
   pluginPatches = [];
   channelCreates = [];
@@ -102,6 +147,7 @@ test.beforeEach(async ({ page }) => {
   catalogOverride = null;
   await page.addInitScript(() => {
     window.localStorage.setItem("trajecta.monitor.language", "en");
+    window.localStorage.setItem("trajecta.monitor.ui", "next");
   });
   await page.routeWebSocket(/\/api\/events\/ws/, () => {});
   await page.route("**/api/**", async (route) => {
@@ -153,6 +199,9 @@ test.beforeEach(async ({ page }) => {
     }
     if (path === "/api/channels" && method === "GET") {
       return route.fulfill({ json: { items: [], refreshed_at: new Date().toISOString() } });
+    }
+    if (path === "/api/channels/created" && method === "GET") {
+      return route.fulfill({ json: createdChannel() });
     }
     if (path === "/api/channels" && method === "POST") {
       const body = route.request().postDataJSON();
@@ -220,7 +269,7 @@ test("disabling a plugin with enabled channels asks before hiding the cards", as
 test("creating a channel from a plan sends one key and both protocol endpoints", async ({ page }) => {
   pluginState = alibabaPlugin({ enabled: true });
   await page.goto("/channels");
-  await page.getByRole("button", { name: "New channel" }).click();
+  await openCreateDialog(page);
   const dialog = page.locator(".provider-create-modal");
   await dialog.locator(".provider-catalog-card", { hasText: "Alibaba Bailian-China" }).click();
   // The compact selection row replaces the old endpoint/description summary.
@@ -251,12 +300,21 @@ test("creating a channel from a plan sends one key and both protocol endpoints",
   expect(body.capabilities.messages).toBe(true);
   expect(body.capabilities.chat_completions).toBe(true);
   expect(body.api_key).toBe("sk-sp-test-key");
+
+  // Creating navigates to the rewritten detail page: Overview, Models and
+  // Advanced, with the plan's base URL on the overview block.
+  await expect(page).toHaveURL(/\/channels\/created$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Alibaba Bailian-China" })).toBeVisible();
+  const panel = (title) => page.locator('[data-slot="panel"]').filter({ hasText: title });
+  await expect(panel("Overview")).toContainText("https://coding.dashscope.aliyuncs.com/v1");
+  await expect(panel("Models")).toBeVisible();
+  await expect(panel("Advanced options")).toBeVisible();
 });
 
 test("the catalog search box only appears with nine or more cards", async ({ page }) => {
   pluginState = alibabaPlugin({ enabled: true });
   await page.goto("/channels");
-  await page.getByRole("button", { name: "New channel" }).click();
+  await openCreateDialog(page);
   const dialog = page.locator(".provider-create-modal");
   await expect(dialog.locator(".provider-catalog-card")).toHaveCount(1);
   // A small catalog needs no search box, and the redundant hints are gone.
@@ -269,7 +327,7 @@ test("the catalog search box only appears with nine or more cards", async ({ pag
     items: Array.from({ length: 9 }, (_, i) => ({ ...alibabaPlugin().preset, id: `vendor-${i}`, name: `Vendor ${i}`, name_zh: `厂商 ${i}` })),
   };
   await page.reload();
-  await page.getByRole("button", { name: "New channel" }).click();
+  await openCreateDialog(page);
   await expect(dialog.locator(".provider-catalog-card")).toHaveCount(9);
   const search = dialog.getByRole("searchbox");
   await expect(search).toBeVisible();
@@ -280,7 +338,7 @@ test("the catalog search box only appears with nine or more cards", async ({ pag
 
 test("an empty catalog points the operator to the plugins page", async ({ page }) => {
   await page.goto("/channels");
-  await page.getByRole("button", { name: "New channel" }).click();
+  await openCreateDialog(page);
   const dialog = page.locator(".provider-create-modal");
   await expect(dialog.getByText("The official catalog is empty: no channel plugin is enabled yet.")).toBeVisible();
   await dialog.getByRole("link", { name: "Enable plugins" }).click();

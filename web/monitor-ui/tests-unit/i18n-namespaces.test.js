@@ -72,6 +72,8 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
+      // 2562: session tab labels (timeline/usage);
+      // 2560: channel row action keys (saved/saveFailed/deleted/deleteHint);
       // 2556: 3.38 added project health keys;
       // 2550: 3.36 added system runtime/status keys;
       // 2544: 3.34 added quality.noMasks;
@@ -97,7 +99,7 @@ describe("locale namespaces", () => {
       // 2485: 3.2 added the truncated-cassette hint;
       // 2484: 2.16 added the five group labels and three destination labels
       // (2478 after 2.11's ErrorBoundary strings).
-      assert.equal(seen.size, 2556, `${language} flattened key count changed`);
+      assert.equal(seen.size, 2562, `${language} flattened key count changed`);
     }
   });
 });

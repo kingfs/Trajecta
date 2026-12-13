@@ -445,4 +445,8 @@ export default {
   "routing.strategy": "策略",
   "routing.limits": "限流",
   "routing.inspector": "检查器",
+  "providers.saved": "已保存",
+  "providers.saveFailed": "保存失败",
+  "providers.deleted": "已删除",
+  "providers.deleteHint": "删除后无法恢复，确认继续？",
 };

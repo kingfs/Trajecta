@@ -228,4 +228,6 @@ export default {
   "steps.emptyResult": "（空结果）",
   "steps.toolError": "失败",
   "steps.resultPending": "结果在窗口之外或尚未出现",
+  "sessionDetail.timeline": "时间线",
+  "sessionDetail.usage": "用量",
 };

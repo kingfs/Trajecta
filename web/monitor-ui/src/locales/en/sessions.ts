@@ -233,4 +233,6 @@ export default {
   "steps.emptyResult": "(empty result)",
   "steps.toolError": "Failed",
   "steps.resultPending": "Result is outside the window or not recorded yet",
+  "sessionDetail.timeline": "Timeline",
+  "sessionDetail.usage": "Usage",
 };
