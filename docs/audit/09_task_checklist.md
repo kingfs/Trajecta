@@ -2585,7 +2585,7 @@ Task 0.1→0.5（安全网）
     - `cd web/monitor-ui && bun run test:unit` 绿且用例数增加 ≥20。
     - `bun run typecheck && bun run lint` 绿。
 
-- [ ] [Task 3.59] 迁移 parity 扩展（V2 → V3 cassette 结构）
+- [x] [Task 3.59] 迁移 parity 扩展（V2 → V3 cassette 结构）
   - **执行模式**：并行 Batch L
   - **前置依赖**：Task 0.3
   - **目录权限**：允许写入 `internal/migrate/parity_test.go`、`testdata/v2/**`；严格只读：`internal/migrate/*.go` 生产代码、`pkg/recordfile/**`。
