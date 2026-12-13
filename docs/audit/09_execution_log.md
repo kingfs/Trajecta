@@ -342,6 +342,7 @@
 | 2.8 | ✅ | `d468cc59` | toast 单一入口（sonner 直引=1）；四件套 + route-smoke 绿 | D80：调用点仍 toast.* |
 | 3.65 | ✅ | `47d577ba` | 8×2 截图套件 + 16 基线；二次绿；改 padding 检出差异后恢复绿 | D81：基线为默认 legacy 页 |
 | 基线 | ✅ | 见提交 | `go test -short ./...` 全绿（exit 0）；store 包 15s | 修复 rate-window fixture 后复跑 |
+| 门禁 | ✅ | `ea5b6db5` | json-decoder/http-client 门禁由红转绿；probe 五包测试绿 | 1.34 仅完成 timeout 收敛；适配层仍待重构 |
 | 3.8 | 🚧 | `d03423bb` | 8 个旧 tab 组件已移出 components/monitor、旧路径引用=0 | **阻塞 D45**：默认翻 next 后 monitor-smoke 41 个旧页断言失败，需先迁移测试套件 |
 | 附带 | ✅ | `aefee752` | Dialog 仅在显式 size 时覆盖宽度；monitor-smoke 195 passed（此前 192） | 修复 2.5 的旧弹窗宽度回归 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
