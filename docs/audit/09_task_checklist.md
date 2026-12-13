@@ -1565,7 +1565,7 @@ Task 0.1→0.5（安全网）
     - `grep -rn "text-\[1[01]" src/components/ui/badge.tsx | wc -l` = 0。
     - 视觉回归：`bunx playwright test tests/route-smoke.spec.js` 绿 + 3 页截图对比（PR 附）。
 
-- [ ] [Task 2.7] `AsyncBoundary` + `EmptyState` / `ErrorState` / `Skeleton`
+- [x] [Task 2.7] `AsyncBoundary` + `EmptyState` / `ErrorState` / `Skeleton`
   - **执行模式**：串行
   - **前置依赖**：Task 2.1
   - **目录权限**：允许写入 `web/monitor-ui/src/components/patterns/async-boundary.tsx`、`patterns/empty-state.tsx`、`patterns/error-state.tsx`、`patterns/skeleton.tsx`、`ui/states.tsx`（`@deprecated`）、`async-boundary.test.js`（新增）；严格只读 `src/routes/**`。
