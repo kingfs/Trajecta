@@ -304,6 +304,7 @@
 | 3.5 | ✅ | `25e9dc9e` | Usage/Raw 搜索下载、截断提示；四件套 + route-smoke 绿 | D42：curl/20MiB 实机未做 |
 | 3.6 | ✅ | `46a2b011` | AuditFold 独立、资源展开才请求、/xir 引用=0；四件套 + route-smoke 绿 | D43：组件未搬移；虚拟滚动为近似 |
 | 3.7 | ✅ | `b597fdcf` | 移动 4 列 tab、44px 触控、ErrorState 重试、空态重分析；四件套 + route-smoke 绿 | D44：ui:measure 指标与三态截图未采集 |
+| 3.8 | 🚧 | `d03423bb` | 8 个旧 tab 组件已移出 components/monitor、旧路径引用=0 | **阻塞 D45**：默认翻 next 后 monitor-smoke 41 个旧页断言失败，需先迁移测试套件 |
 | 附带 | ✅ | `aefee752` | Dialog 仅在显式 size 时覆盖宽度；monitor-smoke 195 passed（此前 192） | 修复 2.5 的旧弹窗宽度回归 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
 
