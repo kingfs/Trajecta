@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	infraprobe "github.com/kingfs/Trajecta/internal/infra/probe"
 	"github.com/kingfs/Trajecta/internal/netproxy"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/upstream"
@@ -188,23 +189,53 @@ func runEndpointProbe(ctx context.Context, target ProbeTarget, spec upstream.Pro
 	// stable across runs.
 	upstream.ApplyOpenCodeHeaders(req.Header, target.BaseURL, []byte(spec.Body))
 
-	resp, err := client.Do(req)
-	if err != nil {
-		probe.Error = err.Error()
+	headers := make(map[string]string, len(req.Header))
+	for key := range req.Header {
+		headers[key] = req.Header.Get(key)
+	}
+	probed := infraprobe.Run(ctx, infraprobe.Protocol(protocolForFamily(spec.ProtocolFamily)), infraprobe.Target{
+		URL:        targetURL,
+		Method:     spec.Method,
+		Body:       []byte(spec.Body),
+		Headers:    headers,
+		HTTPClient: client,
+	})
+	if probed.StatusCode == 0 {
+		probe.Error = firstNonEmpty(probed.Suggestion, "probe transport failed")
 		return probe
 	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
-	probe.StatusCode = resp.StatusCode
-	probe.StatusText = resp.Status
-	probe.Exists = endpointExists(resp.StatusCode)
+	probe.StatusCode = probed.StatusCode
+	probe.StatusText = http.StatusText(probed.StatusCode)
+	probe.Exists = endpointExists(probed.StatusCode)
 	if probe.Exists {
 		probe.Status = EndpointStatusExists
 		return probe
 	}
 	probe.Status = EndpointStatusMissing
 	return probe
+}
+
+func protocolForFamily(family string) string {
+	switch strings.ToLower(strings.TrimSpace(family)) {
+	case "messages", "anthropic":
+		return "messages"
+	case "gemini", "generate_content", "google":
+		return "generate_content"
+	case "responses":
+		return "responses"
+	default:
+		return "chat_completions"
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func buildSuggestion(scores map[string]float64, capabilities map[string]struct{}) CapabilitySuggestion {

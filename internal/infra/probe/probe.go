@@ -40,6 +40,18 @@ type Target struct {
 	// HTTPClient is injected so callers can apply the shared client policy.
 	// Nil means a default client with the Timeout above.
 	HTTPClient *http.Client
+	// Method and Path override the protocol's default request. Adapters that
+	// already own the wire shape (modelprobe/providerprobe) pass their own so
+	// the transport core stays the single sender (Task 1.34).
+	Method string
+	Path   string
+	// URL is the fully resolved request URL. When set it wins over BaseURL+Path,
+	// because a resolved upstream may add a version or publisher segment.
+	URL string
+	// Body overrides the minimal protocol payload when non-nil.
+	Body []byte
+	// MaxBodyBytes bounds the captured response body (default 4096).
+	MaxBodyBytes int64
 }
 
 // Class is the closed classification of one probe answer.
@@ -58,13 +70,15 @@ const (
 
 // Result is one probe outcome.
 type Result struct {
-	Protocol   Protocol
-	Class      Class
-	OK         bool
-	StatusCode int
-	Suggestion string
-	Latency    time.Duration
-	Body       string
+	Protocol    Protocol
+	Class       Class
+	OK          bool
+	StatusCode  int
+	ContentType string
+	Suggestion  string
+	Latency     time.Duration
+	Body        string
+	Raw         []byte
 }
 
 // Run sends one protocol-appropriate probe.
@@ -95,7 +109,13 @@ func Run(ctx context.Context, protocol Protocol, target Target) Result {
 	}
 	defer response.Body.Close()
 	result.StatusCode = response.StatusCode
-	body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
+	result.ContentType = response.Header.Get("Content-Type")
+	limit := target.MaxBodyBytes
+	if limit <= 0 {
+		limit = 4096
+	}
+	body, _ := io.ReadAll(io.LimitReader(response.Body, limit))
+	result.Raw = body
 	result.Body = truncate(string(body), 512)
 	result.Class, result.OK, result.Suggestion = classifyStatus(response.StatusCode, result.Body)
 	return result
@@ -104,8 +124,35 @@ func Run(ctx context.Context, protocol Protocol, target Target) Result {
 func buildRequest(ctx context.Context, protocol Protocol, target Target) (*http.Request, error) {
 	base := strings.TrimRight(strings.TrimSpace(target.BaseURL), "/")
 	model := strings.TrimSpace(target.Model)
-	if base == "" || model == "" {
-		return nil, errors.New("probe: base URL and model are required")
+	if target.URL == "" && base == "" {
+		return nil, errors.New("probe: base URL is required")
+	}
+	if target.URL != "" {
+		method := target.Method
+		if method == "" {
+			method = http.MethodPost
+		}
+		request, err := http.NewRequestWithContext(ctx, method, target.URL, strings.NewReader(string(target.Body)))
+		if err != nil {
+			return nil, err
+		}
+		applyHeaders(request, target)
+		return request, nil
+	}
+	if target.Path != "" && target.Body != nil {
+		method := target.Method
+		if method == "" {
+			method = http.MethodPost
+		}
+		request, err := http.NewRequestWithContext(ctx, method, base+target.Path, strings.NewReader(string(target.Body)))
+		if err != nil {
+			return nil, err
+		}
+		applyHeaders(request, target)
+		return request, nil
+	}
+	if model == "" {
+		return nil, errors.New("probe: model is required")
 	}
 	var path, payload string
 	switch protocol {
@@ -129,13 +176,17 @@ func buildRequest(ctx context.Context, protocol Protocol, target Target) (*http.
 		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	applyHeaders(request, target)
+	return request, nil
+}
+
+func applyHeaders(request *http.Request, target Target) {
 	for key, value := range target.Headers {
 		request.Header.Set(key, value)
 	}
 	if target.APIKey != "" && request.Header.Get("Authorization") == "" && request.Header.Get("x-api-key") == "" {
 		request.Header.Set("Authorization", "Bearer "+target.APIKey)
 	}
-	return request, nil
 }
 
 func classifyError(ctx context.Context, err error) Class {

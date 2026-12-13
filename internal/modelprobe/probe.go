@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"net"
@@ -26,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/infra/probe"
 	"github.com/kingfs/Trajecta/internal/redaction"
 	"github.com/kingfs/Trajecta/internal/upstream"
 )
@@ -412,12 +412,11 @@ func generateContentPath(family, wireModel string) string {
 
 func runOne(ctx context.Context, target Target, protocol Protocol, client *http.Client) Result {
 	started := time.Now()
-	method := http.MethodPost
 	path := probePath(protocol, target)
 	result := Result{
 		Protocol: protocol,
 		Declared: target.Declared[protocol],
-		Method:   method,
+		Method:   http.MethodPost,
 		Path:     path,
 	}
 
@@ -439,7 +438,9 @@ func runOne(ctx context.Context, target Target, protocol Protocol, client *http.
 	}
 	result.URL = targetURL
 
-	req, err := http.NewRequestWithContext(ctx, method, targetURL, bytes.NewReader(body))
+	// The wire shape stays modelprobe's (it knows the vendor quirks); the send,
+	// timeout and client policy come from the one probe transport core (1.34).
+	headerRequest, err := http.NewRequest(http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		result.Status = StatusInvalidRequest
 		result.Error = redactSnippet(err.Error(), target.Resolved.APIKey)
@@ -447,28 +448,37 @@ func runOne(ctx context.Context, target Target, protocol Protocol, client *http.
 		result.LatencyMS = time.Since(started).Milliseconds()
 		return result
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	target.Resolved.ApplyAuthHeaders(req.Header)
+	headerRequest.Header.Set("Accept", "application/json")
+	headerRequest.Header.Set("Content-Type", "application/json")
+	target.Resolved.ApplyAuthHeaders(headerRequest.Header)
 	// OpenCode's gateway refuses a chat, Responses or Messages request without
 	// x-opencode-session; the probe is a stateless call, so it derives one.
-	target.Resolved.ApplyOpenCodeHeaders(req.Header, body)
-
-	resp, err := client.Do(req)
-	if err != nil {
-		result.Status = classifyTransportError(ctx, err)
-		result.Error = redactSnippet(err.Error(), target.Resolved.APIKey)
-		result.Hint = hintFor(result.Status)
-		result.LatencyMS = time.Since(started).Milliseconds()
-		return result
+	target.Resolved.ApplyOpenCodeHeaders(headerRequest.Header, body)
+	headers := make(map[string]string, len(headerRequest.Header))
+	for key := range headerRequest.Header {
+		headers[key] = headerRequest.Header.Get(key)
 	}
-	defer resp.Body.Close()
 
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8<<10))
+	probed := probe.Run(ctx, probe.Protocol(protocol), probe.Target{
+		URL:        targetURL,
+		Path:       path,
+		Method:     http.MethodPost,
+		Body:       body,
+		Headers:    headers,
+		HTTPClient: client,
+	})
 
-	result.HTTPStatus = resp.StatusCode
-	status, snippet := classify(protocol, resp.StatusCode, resp.Header.Get("Content-Type"), string(raw), target.Resolved.APIKey)
+	result.HTTPStatus = probed.StatusCode
+	result.LatencyMS = time.Since(started).Milliseconds()
+	var status, snippet string
+	switch probed.Class {
+	case probe.ClassTimeout:
+		status = StatusTimeout
+	case probe.ClassNetwork:
+		status = StatusNetworkError
+	default:
+		status, snippet = classify(protocol, probed.StatusCode, probed.ContentType, probed.Body, target.Resolved.APIKey)
+	}
 	result.Status = status
 	if status == StatusOK {
 		result.Error = ""
@@ -476,7 +486,6 @@ func runOne(ctx context.Context, target Target, protocol Protocol, client *http.
 		result.Error = redactSnippet(snippet, target.Resolved.APIKey)
 	}
 	result.Hint = hintFor(result.Status)
-	result.LatencyMS = time.Since(started).Milliseconds()
 	return result
 }
 

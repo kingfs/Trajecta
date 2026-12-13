@@ -1365,7 +1365,7 @@ Task 0.1→0.5（安全网）
     - `go test -race ./internal/infra/probe -count=1` 绿。
     - `go list -deps ./internal/infra/probe | grep -cE "internal/(store|monitor|recorder)"` = 0。
 
-- [ ] [Task 1.34] 探测核心收敛 B：三个薄适配切换
+- [x] [Task 1.34] 探测核心收敛 B：三个薄适配切换
   - **执行模式**：串行
   - **前置依赖**：Task 1.33
   - **目录权限**：允许写入 `internal/modelprobe/*.go`、`internal/providerprobe/*.go`、`internal/upstream/checker*.go`、`internal/channel/service.go`（probe 包装）；严格只读 `internal/infra/probe/**`。
