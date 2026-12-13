@@ -2521,7 +2521,7 @@ Task 0.1→0.5（安全网）
 > **只写测试**：本批次只允许新增/修改 `*_test.go` 与 `testdata/`，**不得**改生产代码。测试若暴露缺陷，提"依赖补齐"任务，由对应 Batch 修复。
 > **允许写入**：任务列出的测试文件与 `testdata/`；**严格只读**：§6.0 全局冻结清单 + 全部生产代码 + 其他批次目录。
 
-- [ ] [Task 3.53] 路由 Explain 属性测试（候选/评分/sticky）
+- [x] [Task 3.53] 路由 Explain 属性测试（候选/评分/sticky）
   - **执行模式**：并行 Batch L
   - **前置依赖**：Task 1.32、Task 3.43
   - **目录权限**：允许写入 `internal/router/explain_property_test.go`、`internal/router/testdata/**`；严格只读：`internal/router/*.go` 生产文件。
