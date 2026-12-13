@@ -5,13 +5,14 @@ import { MultiLineChart } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
 import { Panel } from "@/components/patterns/panel";
+import { WindowToggle } from "@/components/patterns/window-toggle";
 
 import { Button } from "@/components/ui/button";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type Overview, overviewSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { formatDateTime, normalizeAnalyticsWindow } from "@/lib/monitor";
+import { formatDateTime, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
 import { BreakdownSection } from "./BreakdownSection";
 import { KpiRow } from "./KpiRow";
 import { OverviewSkeleton } from "./OverviewSkeleton";
@@ -32,27 +33,38 @@ export function OverviewPage() {
     schema: overviewSchema,
     refetchInterval: live ? 5000 : false,
   });
+  // The window is the page's own filter, so it sits in the header with the one
+  // other whole-page control; `today` stays the implicit default and keeps the
+  // address clean, the same rule every other windowed page follows.
+  const setWindow = (nextWindow: string) => {
+    const next = new URLSearchParams(searchParams);
+    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setSearchParams(next);
+  };
 
   return (
     <div className="shell shell-page flex w-full flex-col gap-4 px-6 pt-2 pb-12">
       <PageHeader
         title={t("nav.overview")}
         actions={
-          <Button
-            variant={live ? "primary" : "ghost"}
-            size="sm"
-            onClick={() => {
-              const next = new URLSearchParams(searchParams);
-              if (live) {
-                next.delete("live");
-              } else {
-                next.set("live", "1");
-              }
-              setSearchParams(next, { replace: true });
-            }}
-          >
-            {t("overview.liveMode")}
-          </Button>
+          <>
+            <WindowToggle value={windowValue} onChange={setWindow} label={t("common.windowLabel")} />
+            <Button
+              variant={live ? "primary" : "ghost"}
+              size="sm"
+              onClick={() => {
+                const next = new URLSearchParams(searchParams);
+                if (live) {
+                  next.delete("live");
+                } else {
+                  next.set("live", "1");
+                }
+                setSearchParams(next, { replace: true });
+              }}
+            >
+              {t("overview.liveMode")}
+            </Button>
+          </>
         }
       />
       <AsyncBoundary

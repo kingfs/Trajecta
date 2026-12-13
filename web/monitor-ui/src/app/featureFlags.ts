@@ -18,14 +18,14 @@ export const UI_VARIANT_PARAM = "ui";
  * `?ui=legacy` until the release that deletes it.
  */
 export const ROUTE_UI_DEFAULTS = {
-  traceDetail: "legacy",
-  sessionDetail: "legacy",
-  overview: "legacy",
-  quality: "legacy",
-  system: "legacy",
-  models: "legacy",
-  channels: "legacy",
-  routing: "legacy",
+  traceDetail: "next",
+  sessionDetail: "next",
+  overview: "next",
+  quality: "next",
+  system: "next",
+  models: "next",
+  channels: "next",
+  routing: "next",
 } as const;
 
 /** The route's default variant when neither the URL nor storage chose one. */

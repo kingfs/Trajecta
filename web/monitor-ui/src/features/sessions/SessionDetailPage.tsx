@@ -60,7 +60,10 @@ function SessionDetailNext() {
 
   return (
     <div className="shell shell-detail flex w-full flex-col gap-4 px-6 pt-2 pb-12">
-      <PageHeader title={summary?.session_id || sessionID || t("sessionDetail.fallback")} />
+      <PageHeader
+        title={summary?.session_id || sessionID || t("sessionDetail.fallback")}
+        actions={<SessionActions sessionID={sessionID} backLink="/traces?tab=sessions" />}
+      />
       <SessionHeader summary={summary} backLink="/traces?tab=sessions" />
       {detail.error ? <ErrorState title={t("sessionDetail.loadError")} message={detail.error} /> : null}
       {detail.loading && !detail.data ? (

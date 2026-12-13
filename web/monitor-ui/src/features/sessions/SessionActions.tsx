@@ -16,16 +16,20 @@ export function SessionActions({ sessionID, backLink }: { sessionID: string; bac
   const { t } = useI18n();
 
   const download = (extension: string, path: string) => {
-    void downloadBlob(path).then((blob) => {
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `session-${sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")}${extension}`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    });
+    // A failed export is reported by the mutation beside this call; the click
+    // must not also surface as an unhandled rejection.
+    void downloadBlob(path)
+      .then((blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `session-${sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")}${extension}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      })
+      .catch(() => {});
   };
 
   const exportAtif = useWriteMutation<Blob, void>({

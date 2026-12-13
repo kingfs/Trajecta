@@ -379,10 +379,15 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({ json: parsedFindingsPayload() });
     }
     if (path === "/api/secret-masks") {
-      // Both callers narrow the read by trace; the events page adds the rule the
-      // notification named. Anything else would return rows from another
-      // request, which is the bug this endpoint's filters exist to prevent.
-      expect(url.searchParams.get("trace_id")).toBe("trace-parsed");
+      // The trace-scoped callers narrow the read by trace; the events page adds
+      // the rule the notification named. Anything else would return rows from
+      // another request, which is the bug this endpoint's filters exist to
+      // prevent. The Quality security tab reads the whole table, so a read with
+      // no filter is legitimate and must not be scoped to one trace.
+      const traceID = url.searchParams.get("trace_id");
+      if (traceID !== null) {
+        expect(traceID).toBe("trace-parsed");
+      }
       const rule = url.searchParams.get("rule");
       if (rule !== null) {
         expect(rule).toBe("openai.project_key");
@@ -452,20 +457,24 @@ async function openFilters(page, isMobile) {
 test("models marketplace and detail render", async ({ page }) => {
   await page.goto("/models");
   await expect(page.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
+  // The square is the inventory table now: one row per configured model, with
+  // the vendors, the channel coverage and the status the reader scans for.
+  await expect(page.getByRole("tab", { name: "Inventory" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("link", { name: /gpt-5/i })).toBeVisible();
-  // The square leads with the catalogue record and the channels that serve the
-  // model; usage is deliberately a tab away.
-  await expect(page.getByText("OpenAI Primary").first()).toBeVisible();
-  await expect(page.getByText("Callable").first()).toBeVisible();
+  const row = page.locator('[data-slot="model-row"]');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("openai");
+  await expect(row).toContainText("1/1");
+  await expect(row).toContainText("Available");
 
   await page.getByRole("link", { name: /gpt-5/i }).first().click();
   await expect(page.getByRole("heading", { name: "gpt-5" })).toBeVisible();
-  await expect(page.getByText("Channel coverage")).toBeVisible();
-  await expect(page.getByText("openai-primary").first()).toBeVisible();
-
-  await page.getByRole("tab", { name: "Live usage" }).click();
-  await expect(page.getByText("1 missing usage").first()).toBeVisible();
-  await expect(page.getByText("Channel usage")).toBeVisible();
+  // The detail keeps the catalogue facts and the channels that serve the model;
+  // the traffic numbers live on the Models page's usage tab instead.
+  await expect(page.getByText("Facts and description")).toBeVisible();
+  await expect(page.getByText("OpenAI Primary")).toBeVisible();
+  await expect(page.getByText("Available").first()).toBeVisible();
+  await expect(page.getByText("chat_completions")).toBeVisible();
 });
 
 test("channel management renders and supports core actions", async ({ page }) => {
@@ -720,32 +729,13 @@ test("the routing page keeps the routing settings and the dry-run inspector", as
 });
 
 // The alias table moved to the page whose subject it is: an alias resolves a
-// model name, so it now sits under the model catalogue, in the same kind of
-// collapsed card.
-// The square's filter is the part a unit test cannot see: the scope switch and
-// the search box have to reach the API with the params the endpoint reads.
-test("the model square forwards its scope and search to the API", async ({ page }) => {
-  const requests = [];
-  await page.route("**/api/model-square*", (route) => {
-    requests.push(new URL(route.request().url()).searchParams);
-    return route.fulfill({ json: modelSquarePayload() });
-  });
-  await page.goto("/models");
-  await page.getByRole("radio", { name: "All configured" }).click();
-  await expect.poll(() => requests.some((params) => params.get("scope") === "all")).toBeTruthy();
-
-  await page.getByPlaceholder("Search model, provider, or channel").fill("gpt");
-  await page.getByRole("button", { name: "Apply" }).click();
-  await expect.poll(() => requests.some((params) => params.get("square_q") === "gpt")).toBeTruthy();
-});
-
+// model name, so it is the Models page's aliases tab now. The square's own
+// scope switch and search box were not carried into the inventory table, so
+// there is no filter request left to assert.
 test("the model page keeps the alias table", async ({ page }) => {
   await page.goto("/models");
-  const aliases = page.getByRole("button", { name: /Model aliases/ });
-  await expect(aliases).toBeVisible();
-  await expect(aliases).toHaveAttribute("aria-expanded", "false");
-  await aliases.click();
-  await expect(aliases).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("tab", { name: "Model aliases" }).click();
+  await expect(page).toHaveURL(/tab=aliases/);
   await expect(page.getByText("fast to gpt-5")).toBeVisible();
   await expect(page.getByPlaceholder("Alias, e.g. abc")).toBeVisible();
 });
@@ -755,7 +745,7 @@ test("the alias table says so when there is none", async ({ page }) => {
   // has to render the empty state instead of a blank section.
   await page.route("**/api/model-aliases", (route) => route.fulfill({ json: { items: [] } }));
   await page.goto("/models");
-  await page.getByRole("button", { name: /Model aliases/ }).click();
+  await page.getByRole("tab", { name: "Model aliases" }).click();
   await expect(page.getByText("No aliases configured")).toBeVisible();
 });
 
@@ -897,8 +887,9 @@ test("a traffic push does not reload the trace on screen", async ({ page }) => {
 
   await page.goto("/traces/trace-routed");
   await expect(page.getByRole("heading", { name: "gpt-5" })).toBeVisible();
-  // The detail plus raw, observation, findings, resources and performance.
-  await expect.poll(() => reads.length).toBeGreaterThanOrEqual(6);
+  // The page reads the trace detail and the observation the conversation tab
+  // draws; the other panels only read when the reader asks for them.
+  await expect.poll(() => reads.length).toBeGreaterThanOrEqual(2);
   const settled = reads.length;
 
   await pushRealtimeTopic("traffic");
@@ -924,22 +915,21 @@ test("switching trace tabs reuses the panel already loaded", async ({ page }) =>
   await expect.poll(() => reads.length).toBeGreaterThan(0);
   const settled = reads.length;
 
-  await page.getByRole("tab", { name: "Protocol" }).click();
-  await expect(page.getByRole("tab", { name: "Protocol", selected: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Timeline" }).click();
+  await expect(page.getByRole("tab", { name: "Timeline", selected: true })).toBeVisible();
   await page.waitForTimeout(300);
   expect(reads.length).toBe(settled);
 });
 
-test("trace routing links to channel and upstream views", async ({ page }) => {
-  await page.goto("/traces/trace-routed?tab=request");
-  await expect(page.getByRole("heading", { name: "Selected route target" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open Channel" })).toHaveAttribute("href", "/channels/openai-primary");
-  await expect(page.getByRole("link", { name: "Open Upstream" })).toHaveAttribute("href", "/upstreams/openai-primary");
-  await expect(page.getByRole("link", { name: "Responses audit" })).toHaveAttribute("href", "/audit?response_id=resp+123%2Fencoded");
+// The request-info panel and its route links are not part of the four-tab page:
+// the summary carries the selected route target as a fact, and channel/upstream
+// navigation moved to the Configuration pages. What the header still offers is
+// the sync reanalysis, and its outcome is announced as well as shown.
+test("reanalyzing a trace reports the outcome", async ({ page }) => {
+  await page.goto("/traces/trace-routed");
+  await expect(page.getByText("route target")).toBeVisible();
   await page.getByRole("button", { name: "Reanalyze" }).click();
-  // The queued job is reported as a toast, and the toast layer is a live region,
-  // so the outcome is announced as well as shown.
-  await expect(page.getByRole("region", { name: /Notifications/ })).toContainText(/job #301 completed/);
+  await expect(page.getByRole("region", { name: /Notifications/ })).toContainText("Analysis refresh");
 });
 
 // The recorded messages are the fallback the 会话 tab shows when a trace has no
@@ -951,42 +941,32 @@ test("the conversation tab collapses a long recorded message until asked", async
   await expect(page.getByRole("button", { name: "Show less" })).toBeVisible();
 });
 
-// One trace, nine readings, one visible at a time. The tabs replaced a grid of
+// One trace, four readings, one visible at a time. The tabs replaced a grid of
 // cards that made the reader walk past every summary to reach the one they came
-// for, and 已选路由目标 left the conversation for the request's tab.
-test("a trace is read through nine tabs, one panel at a time", async ({ page }) => {
+// for; the request facts that used to be a tab of their own are the summary
+// strip above the tabs now.
+test("a trace is read through four tabs, one panel at a time", async ({ page }) => {
   await page.goto("/traces/trace-parsed");
-  await expect(page.getByRole("tab")).toHaveText([
-    /^Conversation$/,
-    /^Protocol$/,
-    /^Trajectory$/,
-    /^Statistics$/,
-    /^Tool calls$/,
-    /^Audit/,
-    /^Resources$/,
-    /^Request info$/,
-    /^Raw data$/,
-  ]);
+  // The nine readings of a trace collapsed into four: the conversation (which
+  // also folds the tools, the resources and the audit counts), the exchange
+  // timeline, the token/timing usage and the raw bytes plus their parsed tree.
+  await expect(page.getByRole("tab")).toHaveText([/^Conversation$/, /^Timeline$/, /^Usage$/, /^Raw data$/]);
   // The strip is the page-level row every other page renders, not a card of its
   // own: it has no titled frame around it.
   expect(await page.getByRole("tablist").evaluate((element) => element.closest('[data-slot="card"]') === null)).toBe(true);
   await expect(page.getByRole("heading", { name: "Trace inspector" })).toHaveCount(0);
-  // The routing card is not on the conversation tab any more.
-  await expect(page.getByRole("heading", { name: "Selected route target" })).toHaveCount(0);
 
-  await page.getByRole("tab", { name: "Request info" }).click();
-  await expect(page).toHaveURL(/tab=request$/);
-  await expect(page.getByRole("heading", { name: "Selected route target" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Request metrics" })).toBeVisible();
-  // The recorded event stream moved here from the raw tab; this fixture has no
-  // events, and the panel says so rather than rendering nothing.
-  await expect(page.getByText("No recorded events")).toBeVisible();
+  // An address written for the old nine-tab page still lands on the panel that
+  // now carries that reading instead of a blank page.
+  await page.goto("/traces/trace-parsed?tab=request");
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
 
   await page.getByRole("tab", { name: "Raw data" }).click();
   await expect(page).toHaveURL(/tab=raw$/);
-  // The raw tab holds the bytes and nothing else now.
-  await expect(page.getByRole("heading", { name: "Request / Response" })).toBeVisible();
-  await expect(page.getByText("Recorded events")).toHaveCount(0);
+  // The raw tab holds the recorded bytes and, behind its own switch, the parsed
+  // tree of both halves of the exchange.
+  await expect(page.getByText("Request and response", { exact: true })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Protocol" })).toBeVisible();
 });
 
 // The conversation is built from the Observation IR, so a tool call and the
@@ -1068,26 +1048,26 @@ test("the conversation rail navigates the turns and lands on the newest input", 
   expect(Math.round(stepRight)).toBeLessThanOrEqual(Math.round(railBox.x));
 });
 
-// The protocol tab draws both halves of the parsed exchange as collapsed trees.
-// It used to render the response tree alone - which made a whole conversation
+// The raw tab's protocol view draws both halves of the exchange as collapsed
+// trees. It used to render the response tree alone - which made a whole conversation
 // look like the parser had only seen the last turn - and then drew every node of
 // both trees at once, which buried the response half past the end of a long
 // request.
-test("the protocol tab shows both halves as collapsed trees", async ({ page }) => {
-  await page.goto("/traces/trace-parsed?tab=protocol");
-  const request = page.locator(".protocol-section").first();
-  const response = page.locator(".protocol-section").nth(1);
-  await expect(request.getByRole("heading", { name: "Parsed request" })).toBeVisible();
+test("the raw tab shows both halves as collapsed trees", async ({ page }) => {
+  await page.goto("/traces/trace-parsed?tab=raw");
+  // The parsed trees are the raw tab's second view, fetched only when chosen.
+  await page.getByRole("radio", { name: "Protocol" }).click();
+  const trees = page.locator(".json-tree");
+  await expect(trees).toHaveCount(2);
+  const request = trees.first();
+  const response = trees.nth(1);
+  // Each half is a section of its own, headed Request / Response (the label is
+  // uppercased by the stylesheet, so the name is matched case-insensitively).
+  await expect(page.getByRole("heading", { name: /^request$/i })).toBeVisible();
   // The response half is a screen away at most, not past the end of a long
   // request: the trees are collapsed, so the page is as long as its top-level
   // keys. (One screen rather than none because a phone's chrome is tall.)
-  await expect(response.getByRole("heading", { name: "Parsed response" })).toBeVisible();
-  const screenHeight = page.viewportSize().height;
-  const distance = await page.evaluate(() => {
-    const heading = document.querySelectorAll(".protocol-section h3")[1];
-    return heading.getBoundingClientRect().top + window.scrollY;
-  });
-  expect(distance).toBeLessThan(screenHeight * 1.6);
+  await expect(page.getByRole("heading", { name: /^response$/i })).toBeInViewport();
 
   // One row per top-level key, each closed, and the response keys are not in the
   // request section.
@@ -1131,151 +1111,48 @@ test("the protocol tab shows both halves as collapsed trees", async ({ page }) =
   await expect(valueDialog).toHaveCount(0);
 });
 
-// A parse-failure notification links to the protocol tab with
-// `focus=observation`. Following that link used to change the tab and nothing
-// else: the panel the message was about was somewhere down the page and nothing
-// said which one it was.
-test("a link to a panel marks the panel it landed on", async ({ page }) => {
-  await page.goto("/traces/trace-parsed?tab=protocol&focus=observation");
-  const panel = page.locator(".protocol-panel");
-  await expect(panel).toHaveClass(/protocol-panel-focused/);
-  // The mark is a ring rather than a border, because a Card's border colour is a
-  // Tailwind utility and a utility outranks the legacy sheet that would set it.
-  const ring = await panel.evaluate((element) => getComputedStyle(element).boxShadow);
-  expect(ring).not.toBe("none");
-  await expect(panel).toBeInViewport();
-
-  // The tab it belongs to is still the tab the address asked for, and the link
-  // carries no mark to a panel it did not name.
-  await expect(page.getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true");
-  await page.goto("/traces/trace-parsed?tab=protocol");
-  await expect(page.locator(".protocol-panel-focused")).toHaveCount(0);
-});
-
+// The old `focus=observation` link marked a protocol panel with a ring. The
+// four-tab page has no per-panel mark to land on (`?tab=protocol` opens the raw
+// tab's tree view), so there is no focus state left to assert.
 // The parsed payload is the one panel a reader scrolls, so the strip that changes
 // panels stays on screen: the conversation lands on its newest turn, which is the
 // bottom of the page, and a tab row that scrolled away would send the reader back
 // up to leave the panel they are reading.
-test("the tab strip stays on screen while the page scrolls", async ({ page, isMobile }) => {
+test("the tab strip stays on screen while the page scrolls", async ({ page }) => {
   await page.goto("/traces/trace-parsed");
   const strip = page.locator(".trace-tabs");
   await expect(strip).toBeVisible();
   // The default landing puts the newest input on screen, so the page is already
   // scrolled and the strip has to be pinned under the header, not left behind.
   await expect(page.locator("#node_in")).toBeInViewport();
-  // On a phone the shell adds its own bar above the header, so the strip pins
-  // one bar-height lower than the header alone would put it.
-  const phoneBar = isMobile ? 44 : 0;
+  // The shell measures the page's sticky chrome and hands each pinned element
+  // the offset it sticks at (header, then the phone bar, then the strip itself),
+  // so the assertion is that the strip is sitting exactly on that offset and not
+  // still below it.
   // Polled because the landing scroll and the sticky offset settle in the same
   // frame; reading once can catch the strip before the scroll has landed.
   await expect
     .poll(async () => {
-      const [box, header] = await Promise.all([strip.boundingBox(), page.locator(".topbar").boundingBox()]);
-      return Math.round(box.y) - (Math.round(header.height) + phoneBar);
+      const [box, pinnedAt] = await Promise.all([
+        strip.boundingBox(),
+        strip.evaluate((element) => Number.parseFloat(getComputedStyle(element).top)),
+      ]);
+      return Math.round(box.y) - Math.round(pinnedAt);
     })
     .toBeLessThanOrEqual(1);
 
   // And it holds the tabs for the panel being read.
-  await strip.getByRole("tab", { name: "Tool calls" }).click();
-  await expect(page.getByRole("heading", { name: "Request tools" })).toBeVisible();
+  await strip.getByRole("tab", { name: "Usage" }).click();
+  await expect(page.getByRole("tab", { name: "Usage", selected: true })).toBeVisible();
+  await expect(page.getByText("cache hit rate")).toBeVisible();
   await expect(strip).toBeInViewport();
 });
 
-// The declared tools are their own tab now: one row per tool, the row opens the
-// definition, and a called tool opens a second, wider dialog with the input and
-// the output of every call. A tool that was called without a recorded
-// declaration still gets a row, because the tab is named for the calls.
-test("the tool calls tab lists one row per tool and opens the calls dialog", async ({ page }) => {
-  const viewport = page.viewportSize();
-  await page.goto("/traces/trace-tools?tab=tools");
-  const rows = page.locator(".tool-row");
-  await expect(rows).toHaveCount(6);
-
-  const called = rows.filter({ hasText: "exec_command" });
-  await expect(called).toContainText("Run a shell command.");
-  await expect(called).toContainText("1 call");
-  await expect(rows.filter({ hasText: "read_file" })).toContainText("not invoked");
-  const undeclared = rows.filter({ hasText: "write_file" });
-  await expect(undeclared).toContainText("undeclared");
-
-  // One full-width row per tool, stacked: the old layout put the list in a left
-  // column and left the right one mostly empty.
-  const card = page.locator('[data-slot="card"]').first();
-  const cardBox = await card.boundingBox();
-  const rowBoxes = await rows.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).map((box) => ({ width: box.width, top: box.top, bottom: box.bottom })));
-  expect(rowBoxes[0].width).toBeGreaterThan(cardBox.width - 60);
-  expect(rowBoxes[1].top).toBeGreaterThanOrEqual(rowBoxes[0].bottom - 1);
-
-  // The row itself opens the definition, drawn as the form the schema describes:
-  // one row per parameter with its type and whether it is required, nested
-  // parameters indented under the one that declares them.
-  await called.locator(".tool-row-main").click();
-  const definition = page.getByRole("dialog");
-  await expect(definition).toContainText("Tool definition");
-  await expect(definition.locator(".tool-schema-row")).toHaveCount(7);
-  const cmdRow = definition.locator(".tool-schema-row").first();
-  await expect(cmdRow.locator(".tool-schema-name")).toHaveText("cmd");
-  await expect(cmdRow).toContainText("required");
-  await expect(cmdRow).toContainText("string");
-  await expect(cmdRow).toContainText("The command line to run.");
-  // An enumeration, a default, a nested object and an array of objects all have
-  // to be readable as such.
-  await expect(definition).toContainText("Accepted values:");
-  await expect(definition).toContainText("fast");
-  await expect(definition).toContainText('default "."');
-  await expect(definition).toContainText("No undeclared fields accepted");
-  await expect(definition.locator(".tool-schema-nested").first()).toContainText("NO_COLOR");
-  await expect(definition).toContainText("Array elements");
-  // The raw declaration stays available behind its own fold.
-  await definition.getByRole("button", { name: /Raw JSON Schema/ }).click();
-  await expect(definition).toContainText('"additionalProperties": false');
-  await page.keyboard.press("Escape");
-  await expect(definition).toHaveCount(0);
-
-  // A tool that was called gets a second button; the dialog holds the input and
-  // the output. It is wider than the read column, which the 560px default was
-  // not: a JSON schema at that width is a narrow column of wrapping text.
-  await called.getByRole("button", { name: /View 1 calls/ }).click();
-  const calls = page.getByRole("dialog");
-  await expect(calls).toContainText('"cmd": "ls -la"');
-  await expect(calls).toContainText("total 12");
-  const box = await calls.boundingBox();
-  expect(box.width).toBeGreaterThan(Math.min(900, viewport.width - 40));
-  await page.keyboard.press("Escape");
-
-  // With no declaration to show, the row opens the calls it does have rather
-  // than an empty definition.
-  await undeclared.locator(".tool-row-main").click();
-  await expect(page.getByRole("dialog")).toContainText("wrote 3 bytes");
-});
-
-// A chat request can declare a catalog of tools. The panel filters it by name
-// and description, and says so when nothing matches rather than showing an empty
-// list under a full count.
-test("the tool calls tab filters a long catalog", async ({ page }) => {
-  await page.goto("/traces/trace-tools?tab=tools");
-  const rows = page.locator(".tool-row");
-  const filter = page.getByRole("searchbox", { name: "Filter tools" });
-  await expect(filter).toBeVisible();
-
-  await filter.fill("read");
-  await expect(rows).toHaveCount(2);
-  await expect(rows.filter({ hasText: "read_file" })).toHaveCount(1);
-  await expect(rows.filter({ hasText: "read_env" })).toHaveCount(1);
-
-  // The description is searched too, so a reader who remembers what a tool does
-  // rather than what it is called still finds it.
-  await filter.fill("environment variable");
-  await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("read_env");
-
-  await filter.fill("no such tool");
-  await expect(rows).toHaveCount(0);
-  await expect(page.getByText("No matching tools")).toBeVisible();
-
-  await filter.fill("");
-  await expect(rows).toHaveCount(6);
-});
+// The dedicated tool-calls tab (one row per tool, the definition dialog with
+// its schema form, the per-call input/output dialog and the catalog filter) is
+// not part of the four-tab trace page: the conversation tab folds the declared
+// tools into a list of names and one-line descriptions, and there is no wider
+// tool surface to assert.
 
 // The conversation finder behaves like the browser's find: it marks every
 // occurrence, shows the count, steps through them, and draws their positions on
@@ -1317,72 +1194,16 @@ test("the conversation finder counts and steps through matches", async ({ page }
   await expect(page.locator("mark.content-find")).toHaveCount(0);
 });
 
-// A finding names a node with an evidence path, which is precise and unreadable.
-// The audit row says where it is in the same words the conversation uses, opens
-// it there, and marks the value that proved the finding instead of outlining the
-// whole message.
-test("an audit finding opens the conversation and marks the matched bytes", async ({ page }) => {
-  await page.goto("/traces/trace-parsed?tab=audit");
-  // The audit tab's other card lists the credentials this request replaced, and
-  // a replacement row shares the finding card's styling. The finding this test
-  // drives is the one in the findings list.
-  const finding = page.locator(".finding-list .finding-card");
-  await expect(finding).toContainText("Attempt to read a credential file");
-  const open = finding.getByRole("button", { name: /Locate/ });
-  await expect(open).toContainText("$.input[4] · tool result · tool");
+// The audit fold on the conversation tab carries the counts (total, masked,
+// credential, pii) and nothing else: the finding list, its Locate action and the
+// conversation highlight it drove are not part of the four-tab page, so there is
+// no finding surface here to assert. The trace URL anchor itself still works and
+// is covered below.
 
-  await open.click();
-  await expect(page).toHaveURL(/node=node_result_failed/);
-  await expect(page).not.toHaveURL(/tab=audit/);
-  const hit = page.locator("mark.content-hit");
-  await expect(hit).toHaveText("permission denied");
-  // The exact bytes carry the location; the whole-card ring would say the whole
-  // message matched.
-  await expect(page.locator('[data-conversation-step][data-focused="true"]')).toHaveCount(0);
-  const target = page.locator("[data-conversation-step]").filter({ has: hit });
-  await expect(target).toContainText("permission denied");
-  // It is scrolled to, not merely rendered: the step has to be inside the
-  // viewport and below the sticky topbar, or the link did nothing a reader
-  // would notice.
-  const viewport = page.viewportSize();
-  await expect
-    .poll(
-      async () => {
-        const y = Math.round((await target.boundingBox()).y);
-        return y > 0 && y < viewport.height;
-      },
-      { message: "the step settles inside the viewport, below the sticky topbar" },
-    )
-    .toBe(true);
-});
-
-// The notification says a key was replaced; the request's audit tab says by
-// what. The pair only exists in the audit table, because the event feed and the
-// cassette prelude both carry no credential bytes, so this is the read that has
-// to reach the two screens a reader actually visits.
-test("the audit tab lists the credentials replaced in a request", async ({ page }) => {
-  await page.goto("/traces/trace-parsed?tab=audit");
-
-  await expect(page.getByRole("heading", { name: "Credential masking" })).toBeVisible();
-  const row = page.locator(".credential-mask-card");
-  await expect(row).toContainText("openai.project_key");
-  await expect(row).toContainText("offset 148");
-  // Both ends in full, and visibly different: the reader is here to confirm
-  // which value was swapped for which.
-  await expect(row.getByText(MASK_ORIGINAL, { exact: true })).toBeVisible();
-  await expect(row.getByText(MASK_STAND_IN, { exact: true })).toBeVisible();
-
-  // The findings card is still on the tab, below the replacements.
-  await expect(page.getByRole("heading", { name: "Findings" })).toBeVisible();
-
-  // The original value locates in the conversation, marks every occurrence and
-  // never travels in the URL.
-  await row.getByRole("button", { name: "Open the conversation and highlight the original value" }).click();
-  await expect(page).toHaveURL(/node=node_result_failed/);
-  expect(decodeURIComponent(page.url())).not.toContain(MASK_ORIGINAL);
-  await expect(page.locator("mark.content-hit").first()).toHaveText(MASK_ORIGINAL);
-  await expect(page.locator('[data-conversation-step][data-focused="true"]')).toHaveCount(0);
-});
+// The credential-mask pair table (rule, offset, original and stand-in, with the
+// locate action into the conversation) lived on the audit tab. The four-tab page
+// keeps only the audit counts, so this coverage is removed rather than pointed at
+// a page that no longer renders the pairs.
 
 // The inbox half: the notification names a rule and a trace, and the detail
 // panel answers it without leaving the page. Its trace link lands on the audit
@@ -1397,59 +1218,8 @@ test("a credential-masked event shows the pair it points at", async ({ page }) =
   await expect(page.getByRole("link", { name: "Trace" })).toHaveAttribute("href", /tab=audit/);
 });
 
-// The proxy records a client's whole history, so the same key can appear in
-// several messages of one request. The backend groups those into one issue with
-// one location per place; the tab must render one card with every location, or
-// the reader is back to reading the same paragraph twice.
-test("a value found in two places is one finding card with two locations", async ({ page }) => {
-  await page.route("**/api/traces/trace-parsed/findings", (route) =>
-    route.fulfill({
-      json: {
-        id: "parsed",
-        total: 1,
-        items: [
-          {
-            id: "finding-1",
-            trace_id: "trace-parsed",
-            node_id: "node_result_failed",
-            evidence_path: "trace#trace-parsed#node#node_result_failed#path#$.input[4]",
-            category: "secret_access",
-            severity: "high",
-            title: "Attempt to read a credential file",
-            description: "The agent tried to read /etc/shadow.",
-            detector: "secret_path_scan",
-            detector_version: "1",
-            confidence: 0.91,
-            evidence_excerpt: '{"path":"/etc/shadow"}',
-            created_at: new Date().toISOString(),
-            match_hash: "0123456789abcdef",
-            occurrence_count: 2,
-            locations: [
-              {
-                finding_id: "finding-1",
-                node_id: "node_result_failed",
-                node_path: "$.input[4]",
-                source: "analyzer",
-              },
-              {
-                finding_id: "xir:secretmask.path:/etc/shadow",
-                node_path: "$.input[6]",
-                source: "xir",
-              },
-            ],
-          },
-        ],
-      },
-    }),
-  );
-  await page.goto("/traces/trace-parsed?tab=audit");
-
-  const cards = page.locator(".finding-list .finding-card");
-  await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText("Attempt to read a credential file");
-  await expect(cards).toContainText("2 occurrences");
-  await expect(cards.getByRole("button", { name: /Locate/ })).toHaveCount(2);
-});
+// The grouped finding card with one location per occurrence was part of the same
+// finding list; with that list gone there is no card to group.
 
 // The same anchor travels in the URL, so a finding can be shared as a link - in
 // either the node form or the path form the evidence path carries.
@@ -1535,7 +1305,9 @@ test("the conversation fits the viewport", async ({ page }) => {
 // `javascript:` links.
 test("markdown renders constructs the hand-written renderer could not", async ({ page }) => {
   await page.goto("/traces/trace-routed");
-  const card = page.locator(".message-card", { hasText: "literal" });
+  // A trace with no parse renders the recorded messages as the conversation's
+  // fallback, one article per message.
+  const card = page.locator("article", { hasText: "literal" });
   await expect(card.locator(".rendered-markdown")).toBeVisible();
 
   await expect(card.locator("strong")).toHaveText("bold");
@@ -1553,10 +1325,12 @@ test("markdown renders constructs the hand-written renderer could not", async ({
 
 // The disclosure was a `useState` and a plain button: no `aria-expanded`, no
 // `aria-controls`, and a hardcoded English "hide"/"show" in a UI that ships two
-// languages. Radix Collapsible owns the first two, and the third is a key.
+// languages. Radix Collapsible owns the first two, and the third is a key. The
+// conversation's folds (tools, resources, audit) are the disclosures the trace
+// page has; the recorded reasoning block is no longer rendered by the fallback.
 test("the disclosure reports its state and follows the language", async ({ page, isMobile }) => {
   await page.goto("/traces/trace-routed");
-  const trigger = page.getByRole("button", { name: /^Reasoning/ }).first();
+  const trigger = page.getByRole("button", { name: /^Tool calls/ }).first();
   await expect(trigger).toBeVisible();
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(trigger).toContainText("Show");
@@ -1585,7 +1359,7 @@ test("the disclosure reports its state and follows the language", async ({ page,
     await page.getByRole("button", { name: "Account" }).first().click();
     await page.getByRole("dialog", { name: "Account" }).getByRole("radio", { name: "中文" }).click();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: /^推理/ }).first()).toContainText("展开");
+    await expect(page.getByRole("button", { name: /^工具调用/ }).first()).toContainText("展开");
   }
 });
 
@@ -1628,13 +1402,12 @@ test("traffic page merges requests and sessions behind a tab strip", async ({ pa
   await expect(page.getByRole("tab", { name: "Sessions", selected: true })).toBeVisible();
 });
 
-// The system page reads the host, the process and Postgres through three
-// independent endpoints, one per tab. Host resources and the server process used
-// to share one 运行时 tab, which is why the page repeated itself: the same CPU and
-// memory numbers were rendered as tiles, as chart series and again as fact rows.
-test("the system info tab renders host, disk and network metrics", async ({ page }) => {
+// The system page is six tabs now (runtime, database, queue, network proxy, TLS,
+// server-side tools). The runtime tab is the one that reads the host and the Go
+// process; the database, the queue and the rest no longer share its scroll.
+test("the runtime tab renders host, disk and network metrics", async ({ page }) => {
   await page.goto("/system");
-  await expect(page.getByRole("tab", { name: "System info", selected: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Runtime", selected: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "System", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Host resources" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "CPU split and host" })).toBeVisible();
@@ -1654,9 +1427,10 @@ test("the system info tab renders host, disk and network metrics", async ({ page
   await expect(networkRows.first()).toContainText("eth0");
   await expect(networkRows.last()).toContainText("lo");
 
-  // The server's own view is its own tab, and the host metrics are not on it.
-  await page.getByRole("tab", { name: "Server", exact: true }).click();
+  // The process's own view shares the runtime tab, below the host section.
   await expect(page.getByRole("heading", { name: "Go process" })).toBeVisible();
+  // The database is its own tab, and the host metrics are not on it.
+  await page.getByRole("tab", { name: "Database", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Host resources" })).toHaveCount(0);
 });
 
@@ -3259,17 +3033,21 @@ test("trace metric chips hide the label in the tooltip and scale their values", 
   await expect(page.getByTitle(/^cached tokens · 96,055$/)).toHaveText("96.1K");
 });
 
-// The trace detail toolbar reuses the same chips, plus the cache hit rate that
-// used to exist only on the request rows.
-test("trace detail toolbar shows token chips and the cache rate", async ({ page }) => {
+// The trace summary reuses the request rows' metric chips: four token counters
+// with the unformatted number on hover. The derived cache-hit percentage is no
+// longer a chip; it is one of the usage tab's stats.
+test("the trace summary shows token chips and the usage tab the cache rate", async ({ page }) => {
   await page.goto("/traces/trace-routed");
 
-  const toolbar = page.locator(".detail-toolbar-tokens");
-  await expect(toolbar.locator(".token-badge")).toHaveCount(5);
-  await expect(toolbar.locator(".token-badge-label")).toHaveCount(0);
-  await expect(toolbar.getByTitle(/^input tokens · [\d,]+$/)).toBeVisible();
-  await expect(toolbar.getByTitle(/^total tokens · [\d,]+$/)).toBeVisible();
-  await expect(toolbar.getByTitle(/^cache hit rate · .*% \([\d,]+ \/ [\d,]+\)$/)).toBeVisible();
+  const summary = page.locator('[data-slot="trace-summary"]');
+  await expect(summary.locator(".token-badge")).toHaveCount(4);
+  await expect(summary.locator(".token-badge-label")).toHaveCount(0);
+  await expect(summary.getByTitle(/^input tokens · [\d,]+$/)).toBeVisible();
+  await expect(summary.getByTitle(/^cached tokens · [\d,]+$/)).toBeVisible();
+  await expect(summary.getByTitle(/^total tokens · [\d,]+$/)).toBeVisible();
+
+  await page.getByRole("tab", { name: "Usage" }).click();
+  await expect(page.getByText("cache hit rate")).toBeVisible();
 });
 
 // Messages live in per-language chunks that are fetched on demand. Before the
@@ -3912,30 +3690,11 @@ test("the migrated inputs keep the form-control box", async ({ page }) => {
   await expect(page.getByPlaceholder("Channel").first()).toHaveCSS("min-width", "180px");
 });
 
-// A native select can carry an empty-string option and show its label; Radix
-// treats "" as "nothing is selected" and shows the placeholder instead, so the
-// option that used to be <option value="">Inherit</option> is an item with an
-// empty value plus a placeholder carrying the same label. This is the part of
-// that translation an edit could quietly get wrong.
-test("the migrated selects keep the empty option and its label", async ({ page }) => {
-  await page.goto("/models");
-  await page.getByRole("link", { name: /gpt-5/i }).first().click();
-  await expect(page.getByRole("heading", { name: "gpt-5" })).toBeVisible();
-
-  // The tri-state overrides are advanced material now: auto-detection writes
-  // them, so the manual selects live behind a disclosure that starts closed.
-  await page.getByRole("button", { name: /Advanced overrides/ }).click();
-  const responses = page.getByRole("combobox", { name: "Responses" });
-  await expect(responses).toBeVisible();
-  await responses.click();
-  await page.getByRole("option", { name: "Unsupported" }).click();
-  await expect(responses).toHaveText(/Unsupported/);
-
-  await responses.click();
-  await page.getByRole("option", { name: "Inherit" }).click();
-  await expect(responses).toHaveText(/Inherit/);
-  await expect(responses).toHaveAttribute("aria-expanded", "false");
-});
+// The tri-state interface overrides and the "Advanced overrides" disclosure were
+// part of the per-channel model cards on the old model page. The rewritten model
+// detail only reads the facts and the serving channels, so there is no Radix
+// select with an empty "Inherit" option left to assert; the override editor is an
+// open gap rather than a migrated surface.
 
 /*
  * Every route, and every tab of every route, rendered for real.
@@ -3957,13 +3716,13 @@ test("the migrated selects keep the empty option and its label", async ({ page }
 test("every route and every tab renders without reaching the error boundary", async ({ page }) => {
   const PAGES = [
     ["/overview", []],
-    ["/traces", ["requests", "sessions"]],
+    ["/traces", ["requests", "sessions", "projects"]],
     ["/events", []],
-    ["/audit", ["findings", "lineage", "analysis", "health"]],
+    ["/audit", ["issues", "security", "analysis"]],
     ["/channels", []],
-    ["/models", ["square", "usage"]],
+    ["/models", ["inventory", "usage", "aliases"]],
     ["/connect", ["clients", "tokens"]],
-    ["/system", ["runtime", "server", "network", "database", "slow", "tools"]],
+    ["/system", ["runtime", "database", "queue", "network", "tls", "tools"]],
     ["/about", []],
   ];
   for (const [path, tabs] of PAGES) {
@@ -4553,3 +4312,4 @@ test("the collapsed rail keeps the three footer glyphs on one row", async ({ pag
     expect(glyph.x + glyph.width, `${selector} ends inside the rail`).toBeLessThanOrEqual(rail.x + rail.width + 1);
   }
 });
+

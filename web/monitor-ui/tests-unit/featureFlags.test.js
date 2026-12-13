@@ -30,12 +30,17 @@ describe("ui variant resolution", () => {
 });
 
 describe("route defaults", () => {
-  it("keeps every route on legacy until the default flip lands", () => {
-    // The flip is intentionally deferred (D84): legacy pages and their e2e
-    // coverage are still shipped for one release. When 2.24 deletes them, the
-    // ROUTE_UI_DEFAULTS entries flip together with the spec migration.
+  it("serves the rewritten page on every flipped route", () => {
+    // The cutover flag was flipped with the spec migration: the new information
+    // architecture is the default, and `?ui=legacy` is the only way back until
+    // the legacy pages are deleted.
     for (const path of ["/traces/t-1", "/sessions/s-1", "/overview", "/quality", "/system", "/models/gpt-5", "/channels/c-1", "/routing"]) {
-      assert.equal(defaultUiVariant(path), "legacy", path);
+      assert.equal(defaultUiVariant(path), "next", path);
     }
+  });
+
+  it("falls back to legacy for a route that has no rewrite yet", () => {
+    assert.equal(defaultUiVariant("/events"), "legacy");
+    assert.equal(defaultUiVariant("/connect"), "legacy");
   });
 });
