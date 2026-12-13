@@ -394,3 +394,18 @@
 
 - **P1-D 3/7**。下一批：1.28–1.31 其余 expand 迁移（见清单）。
 - **B0.5（`0.28`–`0.33`）**：全量解码点收敛（X-02），随后进入 X-01 两段式事务（`0.34`–`0.38`）。
+
+## 最终状态快照（Round 98）
+
+| 指标 | 值 |
+|---|---:|
+| 清单任务总数 | 183 |
+| 已勾选 | 167（164 执行 + 3 条件跳过） |
+| 未完成 | 16 |
+| 分支 / push | `refact/new-design` / **从未 push** |
+| 提交数（本会话） | 见 `git log`；每任务独立 commit + 台账 commit |
+| 偏差登记 | D1–D83（含工具不可用、存量失败、外部门禁） |
+
+**未完成的 16 项全部有明确原因**：1.34 仅完成 timeout 收敛（适配层未重构、TestProbeApply 缺失）；1.35–1.38 为 store/transport 大重构；3.46–3.52 需 30 天零调用计数；3.8 需迁移 59 个旧断言；2.12 需 WS 协议携带资源 id；2.24 旧 shim 仍被引用；3.66 依赖 3.8 与首屏基线。
+
+**验证基线**：`go test -short ./...` exit 0；`go vet`/`task test:contract`/四个 UI 门禁绿；UI typecheck/lint/unit 绿；mock Playwright 257 passed/59 failed（D83）；`tests-real` route-smoke 绿。
