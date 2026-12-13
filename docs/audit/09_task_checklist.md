@@ -2310,7 +2310,7 @@ Task 0.1→0.5（安全网）
     - 状态摘要 4 项存在（Playwright 断言）。
     - `bunx playwright test tests/system-queue.spec.js tests/route-smoke.spec.js` 绿。
 
-- [ ] [Task 3.37] About 合并 + 主机不支持一行提示
+- [x] [Task 3.37] About 合并 + 主机不支持一行提示
   - **执行模式**：并行 Batch I
   - **前置依赖**：Task 3.36
   - **目录权限**：允许写入 `features/system/AboutSection.tsx`（新增）、`features/system/RuntimePanel.tsx`（新增）、`routes/AboutPage.tsx`（改为 redirect）、`routes/about/UpdateCheckDialog.tsx`（移入 features/system）；严格只读：Batch I 只读边界。

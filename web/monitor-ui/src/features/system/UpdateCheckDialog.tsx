@@ -7,7 +7,7 @@ import { apiPaths, requestJSON } from "@/lib/api";
 import type { About } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { SystemFact } from "../system/format";
+import { SystemFact } from "@/routes/system/format";
 
 /*
  * 检查新版本: one button in the hero, one dialog with the answer.

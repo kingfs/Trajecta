@@ -2,12 +2,11 @@ import { TabbedPage } from "@/components/patterns/tabbed-page";
 import { useI18n } from "@/lib/i18n";
 import { AnalysisQueuePanel } from "@/routes/system/AnalysisQueuePanel";
 import { DatabasePanel } from "@/routes/system/DatabasePanel";
-import { HostPanel } from "@/routes/system/HostPanel";
 import { NetworkProxyPanel } from "@/routes/system/NetworkProxyPanel";
-import { ServerPanel } from "@/routes/system/ServerPanel";
 import { SlowQueryPanel } from "@/routes/system/SlowQueryPanel";
 import { TLSPanel } from "@/routes/system/TLSPanel";
 import { ToolsPanel } from "@/routes/system/ToolsPanel";
+import { RuntimePanel } from "./RuntimePanel";
 import { StatusSummary } from "./StatusSummary";
 
 /* System in six tabs (Task 3.36): runtime, database, queue, network, TLS, tools. */
@@ -22,12 +21,7 @@ export function SystemPage() {
           {
             id: "runtime",
             label: t("system.tabRuntime"),
-            element: (
-              <div className="flex flex-col gap-4">
-                <HostPanel />
-                <ServerPanel />
-              </div>
-            ),
+            element: <RuntimePanel />,
           },
           {
             id: "database",

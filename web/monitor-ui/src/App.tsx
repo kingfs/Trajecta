@@ -28,7 +28,7 @@ const SystemPage = lazy(() => import("@/routes/SystemPage").then((m) => ({ defau
 const TraceDetailPage = lazy(() => import("@/routes/TraceDetailPage").then((m) => ({ default: m.TraceDetailPage })));
 const TrafficPage = lazy(() => import("@/routes/TrafficPage").then((m) => ({ default: m.TrafficPage })));
 const UpstreamDetailPage = lazy(() => import("@/routes/UpstreamDetailPage").then((m) => ({ default: m.UpstreamDetailPage })));
-const AboutPage = lazy(() => import("@/routes/AboutPage").then((m) => ({ default: m.AboutPage })));
+const AboutRedirect = lazy(() => import("@/routes/AboutPage").then((m) => ({ default: m.AboutRedirect })));
 const PluginsPage = lazy(() => import("@/routes/PluginsPage").then((m) => ({ default: m.PluginsPage })));
 
 /**
@@ -188,7 +188,7 @@ export default function App() {
               <Route path="/connect" element={pickUi(ui, <AccessPage />, <AccessPage />)} />
 
               <Route path="/system" element={pickUi(ui, <SystemPage />, <SystemPage />)} />
-              <Route path="/about" element={pickUi(ui, <AboutPage />, <AboutPage />)} />
+              <Route path="/about" element={<AboutRedirect />} />
               <Route path="/upstreams/:upstreamID" element={pickUi(ui, <UpstreamDetailPage />, <UpstreamDetailPage />)} />
 
               {/* Pre-redesign addresses. Everything below redirects, preserving the
