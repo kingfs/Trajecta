@@ -5,13 +5,13 @@ import { toast } from "sonner";
 import { BreakdownList } from "@/components/monitor/BreakdownList";
 import { RequestList } from "@/components/monitor/RequestList";
 import { SessionStepsPanel } from "@/components/monitor/SessionStepsPanel";
-import { SessionTrajectory } from "@/components/monitor/SessionTrajectory";
 import { DetailMetaPill, InlineTag, TokenBadge } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import { SessionTrajectory } from "@/features/sessions/SessionTrajectory";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, downloadBlob, postJSON } from "@/lib/api";
 import {

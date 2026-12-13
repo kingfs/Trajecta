@@ -72,6 +72,7 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
+      // 2511: 3.21 added overview.liveMode;
       // 2510: 3.20 added breakdown/empty/dimension keys;
       // 2498: 3.19 added overview.pending and metric.latency;
       // 2496: 3.14 added common.clearAll;
@@ -83,7 +84,7 @@ describe("locale namespaces", () => {
       // 2485: 3.2 added the truncated-cassette hint;
       // 2484: 2.16 added the five group labels and three destination labels
       // (2478 after 2.11's ErrorBoundary strings).
-      assert.equal(seen.size, 2510, `${language} flattened key count changed`);
+      assert.equal(seen.size, 2511, `${language} flattened key count changed`);
     }
   });
 });

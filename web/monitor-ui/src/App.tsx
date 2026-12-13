@@ -17,7 +17,7 @@ const AccessPage = lazy(() => import("@/routes/AccessPage").then((m) => ({ defau
 const ProviderDetailPage = lazy(() => import("@/routes/ChannelDetailPage").then((m) => ({ default: m.ProviderDetailPage })));
 const ProvidersPage = lazy(() => import("@/routes/ChannelsPage").then((m) => ({ default: m.ProvidersPage })));
 const EventsPage = lazy(() => import("@/routes/EventsPage").then((m) => ({ default: m.EventsPage })));
-const LivePage = lazy(() => import("@/routes/LivePage").then((m) => ({ default: m.LivePage })));
+const LiveRedirect = lazy(() => import("@/routes/LivePage").then((m) => ({ default: m.LiveRedirect })));
 const ModelDetailPage = lazy(() => import("@/routes/ModelDetailPage").then((m) => ({ default: m.ModelDetailPage })));
 const ModelsPage = lazy(() => import("@/routes/ModelsPage").then((m) => ({ default: m.ModelsPage })));
 const OverviewPage = lazy(() => import("@/routes/OverviewPage").then((m) => ({ default: m.OverviewPage })));
@@ -169,7 +169,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Navigate to="/overview" replace />} />
               <Route path="/overview" element={pickUi(ui, <OverviewPage />, <OverviewPage />)} />
-              <Route path="/live" element={pickUi(ui, <LivePage />, <LivePage />)} />
+              <Route path="/live" element={<LiveRedirect />} />
 
               <Route path="/traces" element={pickUi(ui, <TrafficPage />, <TrafficPage />)} />
               <Route path="/traces/:traceID" element={pickUi(ui, <TraceDetailPage />, <TraceDetailPage />)} />

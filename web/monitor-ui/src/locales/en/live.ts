@@ -94,4 +94,5 @@ export default {
   "overview.dimension.endpoints": "Endpoints",
   "overview.dimension.upstreams": "Upstreams",
   "overview.dimension.finding_categories": "Findings",
+  "overview.liveMode": "Live",
 };

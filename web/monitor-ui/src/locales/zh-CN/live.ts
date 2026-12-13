@@ -94,4 +94,5 @@ export default {
   "overview.dimension.endpoints": "端点",
   "overview.dimension.upstreams": "上游",
   "overview.dimension.finding_categories": "发现",
+  "overview.liveMode": "实时",
 };

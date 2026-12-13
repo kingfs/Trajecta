@@ -24,16 +24,37 @@ import { OverviewSkeleton } from "./OverviewSkeleton";
  */
 export function OverviewPage() {
   const { t } = useI18n();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
+  const live = searchParams.get("live") === "1";
   const [dimension, setDimension] = useState<"tokens" | "rate">("tokens");
   const overview = useJSON<Overview>(apiURL(apiPaths.overview, { window: windowValue, sections: "traffic" }), [windowValue], {
     schema: overviewSchema,
+    refetchInterval: live ? 5000 : false,
   });
 
   return (
     <div className="shell shell-page flex w-full flex-col gap-4 px-6 pt-2 pb-12">
-      <PageHeader title={t("nav.overview")} />
+      <PageHeader
+        title={t("nav.overview")}
+        actions={
+          <Button
+            variant={live ? "primary" : "ghost"}
+            size="sm"
+            onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              if (live) {
+                next.delete("live");
+              } else {
+                next.set("live", "1");
+              }
+              setSearchParams(next, { replace: true });
+            }}
+          >
+            {t("overview.liveMode")}
+          </Button>
+        }
+      />
       <AsyncBoundary
         loading={overview.loading}
         error={overview.error}

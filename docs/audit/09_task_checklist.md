@@ -2091,7 +2091,7 @@ Task 0.1→0.5（安全网）
     - `task ui:measure`：移动 KPI 为 2×2（`kpiRows === 2`）。
     - 加载/空/错三态截图（PR 附）。
 
-- [ ] [Task 3.21] Live 合并为 dashboard 的 live 模式 + 重定向
+- [x] [Task 3.21] Live 合并为 dashboard 的 live 模式 + 重定向
   - **执行模式**：并行 Batch D
   - **前置依赖**：Task 3.20
   - **目录权限**：允许写入 `features/overview/OverviewPage.tsx`、`routes/OverviewPage.tsx`、`routes/LivePage.tsx`（改为 redirect/薄壳）、`routes/live-metrics.ts`（并入 features 或删除）；严格只读：Batch D 只读边界。
