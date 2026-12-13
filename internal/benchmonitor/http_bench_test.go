@@ -7,11 +7,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/auth"
+	"github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/monitor"
 	"github.com/kingfs/Trajecta/internal/store"
 )
@@ -136,6 +139,18 @@ type benchReport struct {
 	Scale       int                     `json:"scale"`
 	SeedSeconds float64                 `json:"seed_seconds"`
 	Endpoints   map[string]latencyStats `json:"endpoints"`
+	Cache       cacheReport             `json:"cache"`
+	Memory      memoryReport            `json:"memory"`
+}
+
+type cacheReport struct {
+	Hits    int64   `json:"hits"`
+	Misses  int64   `json:"misses"`
+	HitRate float64 `json:"hit_rate"`
+}
+
+type memoryReport struct {
+	HeapInuseMB float64 `json:"heap_inuse_mb"`
 }
 
 // TestBenchMonitorReport writes internal/benchmonitor/out/latest.json, the
@@ -160,6 +175,40 @@ func TestBenchMonitorReport(t *testing.T) {
 	}
 	for name, path := range paths {
 		report.Endpoints[name] = measure(t, env, path, iterations)
+	}
+
+	// A short concurrent phase, because the cache and the RSS budget are about
+	// the shared reader under load, not a serial loop.
+	var wg sync.WaitGroup
+	for worker := 0; worker < 20; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for repeat := 0; repeat < 3; repeat++ {
+				if _, status, err := env.get("/api/traces/" + env.traceID); err != nil || status != http.StatusOK {
+					t.Errorf("concurrent detail: status=%d err=%v", status, err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	stats := cassette.Shared().Stats()
+	total := stats.Hits + stats.Misses
+	hitRate := 0.0
+	if total > 0 {
+		hitRate = float64(stats.Hits) / float64(total)
+	}
+	report.Cache = cacheReport{Hits: stats.Hits, Misses: stats.Misses, HitRate: hitRate}
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	report.Memory = memoryReport{HeapInuseMB: float64(mem.HeapInuse) / (1 << 20)}
+	if total > 0 && hitRate < 0.80 {
+		t.Fatalf("cassette cache hit rate = %.2f, want >= 0.80 (hits=%d misses=%d)", hitRate, stats.Hits, stats.Misses)
+	}
+	if report.Memory.HeapInuseMB >= 512 {
+		t.Fatalf("heap in use = %.1f MB, want < 512 MB", report.Memory.HeapInuseMB)
 	}
 
 	if err := os.MkdirAll("out", 0o755); err != nil {

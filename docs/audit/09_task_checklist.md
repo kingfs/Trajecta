@@ -2614,7 +2614,7 @@ Task 0.1→0.5（安全网）
     - `trajecta db cleanup retention --dry-run` 输出将删除的条数与字节数（PR 附）。
     - `go test ./internal/recorder -run TestGuardStopsInsteadOfTruncating -count=1` 绿。
 
-- [ ] [Task 3.61] 缓存调优（列表/详情/总览）
+- [x] [Task 3.61] 缓存调优（列表/详情/总览）
   - **执行模式**：并行 Batch M
   - **前置依赖**：Task 1.12、Task 3.39
   - **目录权限**：允许写入 `internal/infra/cassette/cache.go`（配额/策略）、`internal/monitor/cache.go`（若新增）、`internal/app/query/cache.go`（若新增）；严格只读：`internal/infra/cassette/reader.go` 公开签名。
