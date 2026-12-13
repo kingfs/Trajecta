@@ -30,3 +30,26 @@ describe("AsyncBoundary four states", () => {
     assert.match(source, /useSkeletonScope\(showSkeleton\)/);
   });
 });
+
+describe("AsyncBoundary edge cases", () => {
+  it("passes the caller's error title through", () => {
+    assert.match(source, /errorTitle/);
+    assert.match(source, /<ErrorState title=\{errorTitle\}/);
+  });
+
+  it("keeps a stale-data error above the content", () => {
+    assert.match(source, /\{error \? <ErrorState[\s\S]*\{content\}/);
+  });
+
+  it("accepts a caller-provided empty element", () => {
+    assert.match(source, /empty\?: React\.ReactNode/);
+  });
+
+  it("exposes the skeleton prop shape", () => {
+    assert.match(source, /skeleton\?: React\.ReactNode/);
+  });
+
+  it("only parses data when the boundary is ready", () => {
+    assert.match(source, /children: \(data: T\) => React\.ReactNode/);
+  });
+});

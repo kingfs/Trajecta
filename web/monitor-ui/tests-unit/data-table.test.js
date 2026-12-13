@@ -28,3 +28,29 @@ describe("DataTable contract", () => {
     assert.match(source, /data-slot="data-table-pagination"/);
   });
 });
+
+describe("DataTable interaction contract", () => {
+  it("offers a sort control per sortable column", () => {
+    assert.match(source, /sortValue\?/);
+    assert.match(source, /aria-sort/);
+  });
+
+  it("keeps column visibility in local storage under a stable prefix", () => {
+    assert.match(source, /trajecta\.monitor\.table\./);
+    assert.match(source, /localStorage/);
+  });
+
+  it("persists density and offers both levels", () => {
+    assert.match(source, /comfortable/);
+    assert.match(source, /compact/);
+  });
+
+  it("renders a selection column only when selection is enabled", () => {
+    assert.match(source, /\{selection \?/);
+    assert.match(source, /toggleAllRowsSelected/);
+  });
+
+  it("shows a retry action for a failed read", () => {
+    assert.match(source, /<ErrorState[^>]*onRetry=\{onRetry\}/);
+  });
+});

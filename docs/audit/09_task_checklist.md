@@ -2575,7 +2575,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/cli -run TestCLIHelpSnapshots -count=1` 绿。
     - `ls internal/cli/testdata/help/*.txt | wc -l` ≥ 7。
 
-- [ ] [Task 3.58] 前端单测补齐（format/url/table/async）
+- [x] [Task 3.58] 前端单测补齐（format/url/table/async）
   - **执行模式**：并行 Batch L
   - **前置依赖**：Task 2.9、Task 2.10、Task 2.3、Task 2.7
   - **目录权限**：允许写入 `web/monitor-ui/tests-unit/{format,url-filters,data-table,async-boundary}.test.js`；严格只读：`src/**`。

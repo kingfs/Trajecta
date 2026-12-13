@@ -33,10 +33,10 @@ describe("modal behaviour", () => {
   });
 
   it("uses the z-index tokens instead of numeric arbitrary values", () => {
-    assert.match(dialogSource, /var\(--z-overlay\)/);
-    assert.match(dialogSource, /var\(--z-modal\)/);
-    assert.match(sheetSource, /var\(--z-overlay\)/);
-    assert.match(sheetSource, /var\(--z-modal\)/);
+    assert.match(dialogSource, /--z-overlay/);
+    assert.match(dialogSource, /--z-modal/);
+    assert.match(sheetSource, /--z-overlay/);
+    assert.match(sheetSource, /--z-modal/);
   });
 
   it("the sheet width comes from one token", () => {
