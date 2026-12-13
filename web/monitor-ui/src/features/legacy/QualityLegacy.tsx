@@ -1,10 +1,10 @@
 import { useSearchParams } from "react-router-dom";
 import { TabbedPage } from "@/components/patterns/tabbed-page";
+import { DataHealthPanel } from "@/features/quality/DataHealthPanel";
+import { LineagePanel } from "@/features/quality/LineagePanel";
 import { useI18n } from "@/lib/i18n";
 import { AnalysisPanel } from "@/routes/quality/AnalysisPanel";
-import { DataHealthPanel } from "@/routes/quality/DataHealthPanel";
 import { FindingsPanel } from "@/routes/quality/FindingsPanel";
-import { LineagePanel } from "@/routes/quality/LineagePanel";
 import { SecretMappingsPanel } from "@/routes/quality/SecretMappingsPanel";
 import { SecretSuppressionsPanel } from "@/routes/quality/SecretSuppressionsPanel";
 

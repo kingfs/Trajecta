@@ -2281,7 +2281,7 @@ Task 0.1→0.5（安全网）
     - 点击 reveal 后出现明文，且后端 `system_events` 新增一条 reveal 记录（PR 附 SQL）。
     - `grep -rn "original_value" features/quality | wc -l` 只在 reveal 后的渲染处出现（人工核对）。
 
-- [ ] [Task 3.35] Analysis tab + DataHealth 迁 System + lineage 内联
+- [x] [Task 3.35] Analysis tab + DataHealth 迁 System + lineage 内联
   - **执行模式**：并行 Batch H
   - **前置依赖**：Task 3.34
   - **目录权限**：允许写入 `features/quality/AnalysisPanel.tsx`（新增）、`routes/quality/AnalysisPanel.tsx`（壳）、`routes/quality/LineagePanel.tsx`（改为内联入口）；严格只读：Batch H 只读边界 + `routes/system/**`（归 Batch I）。

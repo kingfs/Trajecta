@@ -1,10 +1,8 @@
 import { useSearchParams } from "react-router-dom";
 import { TabbedPage } from "@/components/patterns/tabbed-page";
 import { useI18n } from "@/lib/i18n";
-import { AnalysisPanel } from "@/routes/quality/AnalysisPanel";
-import { DataHealthPanel } from "@/routes/quality/DataHealthPanel";
 import { FindingsPanel } from "@/routes/quality/FindingsPanel";
-import { LineagePanel } from "@/routes/quality/LineagePanel";
+import { AnalysisPanel } from "./AnalysisPanel";
 import { SecurityPanel } from "./SecurityPanel";
 
 /*
@@ -47,7 +45,6 @@ export function QualityPage() {
                 </p>
               ) : null}
               <FindingsPanel />
-              {searchParams.has("response_id") || searchParams.has("request_audit_id") ? <LineagePanel /> : null}
             </div>
           ),
         },
@@ -59,12 +56,7 @@ export function QualityPage() {
         {
           id: "analysis",
           label: t("quality.tabAnalysis"),
-          element: (
-            <div className="flex flex-col gap-4">
-              <AnalysisPanel />
-              <DataHealthPanel />
-            </div>
-          ),
+          element: <AnalysisPanel />,
         },
       ]}
     />
