@@ -2638,7 +2638,7 @@ Task 0.1→0.5（安全网）
     - 键盘走查：8 页可用 Tab 完成主流程（PR 附录制或步骤清单）。
     - `bun run typecheck && bun run lint` 绿。
 
-- [ ] [Task 3.63] i18n 全量（无硬编码中文）
+- [x] [Task 3.63] i18n 全量（无硬编码中文）
   - **执行模式**：并行 Batch M
   - **前置依赖**：Task 0.27、Task 3.1 ~ Task 3.38
   - **目录权限**：允许写入 `web/monitor-ui/src/**`（仅文案）、`src/locales/{zh-CN,en}/**`；严格只读：`src/lib/i18n.tsx`。
