@@ -2554,7 +2554,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/transfer -run TestBundleCompat -count=1` 绿。
     - `go test ./internal/transfer -run TestBundleIdempotent -count=1` 绿。
 
-- [ ] [Task 3.56] Channel / probe 收敛后的回归测试
+- [x] [Task 3.56] Channel / probe 收敛后的回归测试
   - **执行模式**：并行 Batch L
   - **前置依赖**：Task 1.34
   - **目录权限**：允许写入 `internal/channel/probe_regression_test.go`、`internal/infra/probe/regression_test.go`；严格只读：生产代码。
