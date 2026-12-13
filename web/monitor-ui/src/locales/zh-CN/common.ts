@@ -126,4 +126,5 @@ export default {
   "common.latency": "延迟",
   "common.route": "路由",
   "traceList.empty": "暂无请求",
+  "common.clearAll": "清除全部",
 };

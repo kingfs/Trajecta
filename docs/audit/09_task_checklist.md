@@ -2000,7 +2000,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿；行点击进入详情（新增断言）。
     - `grep -c "columns" features/traffic/RequestsTable.tsx` 语义核对：列定义 = 7（PR 附）。
 
-- [ ] [Task 3.14] 移动端 2 行卡片 + 筛选折叠 + 已选 chip
+- [x] [Task 3.14] 移动端 2 行卡片 + 筛选折叠 + 已选 chip
   - **执行模式**：并行 Batch C
   - **前置依赖**：Task 3.13、Task 2.4
   - **目录权限**：允许写入 `features/traffic/RequestsFilters.tsx`（新增）、`features/traffic/RequestsTable.tsx`（移动分支）；严格只读：Batch C 只读边界 + `lib/url/useUrlFilters`。

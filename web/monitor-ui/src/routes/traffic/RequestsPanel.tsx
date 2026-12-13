@@ -8,6 +8,7 @@ import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RequestsFilters } from "@/features/traffic/RequestsFilters";
 import { RequestsTable } from "@/features/traffic/RequestsTable";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
@@ -83,6 +84,20 @@ export function RequestsPanel() {
   }, [query, provider, model, harness, observation]);
 
   const items = data?.items ?? [];
+  const activeFilters = [
+    { key: "q", label: t("requests.search"), value: query },
+    { key: "provider", label: t("common.provider"), value: provider },
+    { key: "model", label: t("common.model"), value: model },
+    { key: "harness", label: t("traceDetail.harness"), value: harness },
+    { key: "observation", label: t("traceDetail.observation"), value: observation },
+  ].filter((filter) => filter.value !== "");
+  const removeFilter = (key: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.delete(key);
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const clearFilters = () => setSearchParams(new URLSearchParams());
   const stats = data?.stats;
   const goToPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
@@ -191,6 +206,7 @@ export function RequestsPanel() {
         {error ? <EmptyState title={t("requests.loadError")} detail={error} tone="danger" /> : null}
         {loading && !data ? <EmptyState title={t("requests.loading")} detail={t("requests.loadingDetail")} /> : null}
 
+        {uiVariant === "next" ? <RequestsFilters filters={activeFilters} onRemove={removeFilter} onClear={clearFilters} /> : null}
         {uiVariant === "next" ? <RequestsTable items={items} loading={loading} /> : <RequestList items={items} fromView="requests" />}
       </Panel>
     </>

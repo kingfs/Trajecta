@@ -126,4 +126,5 @@ export default {
   "common.latency": "Latency",
   "common.route": "Route",
   "traceList.empty": "No requests",
+  "common.clearAll": "Clear all",
 };
