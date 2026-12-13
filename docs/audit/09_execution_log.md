@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：154 / 183 已决（151 执行 + 3 跳过）；Phase 3 45 项完成。剩余 29。
+**累计**：155 / 183 已决（152 执行 + 3 跳过）；Phase 3 46 项完成。剩余 28。
 
 
 ## 剩余 156 个任务的执行计划
@@ -329,6 +329,7 @@
 | 3.32 | ✅ | `e3793368` | Quality 三 tab（Security 子 tab）；旧 tab 值映射；route-smoke 绿 | D67：ui:measure/重定向断言未加 |
 | 3.33 | ✅ | `bf634b41` | Findings 7 列表格；空态带去重分析；个发现项=0；route-smoke 绿 | D68：ui:measure/截图未采集 |
 | 3.34 | ✅ | `71080ffe` | Security 三子 tab；默认打码；route-smoke 绿 | **D69**：后端无 reveal 端点，显式 reveal+审计无法实现 |
+| 3.35 | ✅ | `da70c8da` | Analysis 组合；DataHealth/Lineage 移出 routes/quality；system-queue+route-smoke 绿 | D70：System 健康区块待 3.36 |
 | 3.8 | 🚧 | `d03423bb` | 8 个旧 tab 组件已移出 components/monitor、旧路径引用=0 | **阻塞 D45**：默认翻 next 后 monitor-smoke 41 个旧页断言失败，需先迁移测试套件 |
 | 附带 | ✅ | `aefee752` | Dialog 仅在显式 size 时覆盖宽度；monitor-smoke 195 passed（此前 192） | 修复 2.5 的旧弹窗宽度回归 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
