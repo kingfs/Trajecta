@@ -2388,7 +2388,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/store -run TestSyncNoFullWalk -count=1` 绿（启动后无周期性 walk）。
     - `trajecta cassettes reconcile --dry-run` 输出三类计数（PR 附）。
 
-- [ ] [Task 3.43] 路由锁：`expectedCost()` 写锁改 RLock + 快照
+- [x] [Task 3.43] 路由锁：`expectedCost()` 写锁改 RLock + 快照
   - **执行模式**：并行 Batch J
   - **前置依赖**：Task 1.32
   - **目录权限**：允许写入 `internal/router/router.go`、`internal/router/sticky.go`、`internal/router/lock_test.go`；严格只读：Batch J 只读边界。

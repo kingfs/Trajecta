@@ -12,7 +12,7 @@ import (
 )
 
 // explainTestRouter builds a static, deterministic router for Explain tests.
-func explainTestRouter(t *testing.T, targets ...config.UpstreamTargetConfig) *Router {
+func explainTestRouter(t testing.TB, targets ...config.UpstreamTargetConfig) *Router {
 	t.Helper()
 	cfg := &config.Config{Upstreams: targets}
 	cfg.Router.Selection.Policy = PolicyFirstAvailable
