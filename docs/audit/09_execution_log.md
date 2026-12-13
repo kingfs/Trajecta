@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：146 / 183 已决（143 执行 + 3 跳过）；Phase 3 37 项完成。剩余 37。
+**累计**：147 / 183 已决（144 执行 + 3 跳过）；Phase 3 38 项完成。剩余 36。
 
 
 ## 剩余 156 个任务的执行计划
@@ -322,6 +322,7 @@
 | 3.24 | ✅ | `3ba30778` | URL 驱动搜索/状态过滤；空态带新增渠道；channels-auto 10 passed | D61：空态断言/截图未加 |
 | 3.25 | ✅ | `56aeed3b` | 详情拆三块（311 行总计）；channels-auto 10 passed；channel-plugins 6 失败与 HEAD 一致 | D62：存量 6 失败；保存前测试连接断言未加 |
 | 3.26 | ✅ | `fccfb70c` | 渠道页不再渲染路由面板；三组件引用=0；channels-auto 10 passed | 仅删引用，组件归 Batch G |
+| 3.27 | ✅ | `f7ee11ad` | Models 三 tab + Inventory 7 列；routes 引用=0；route-smoke 绿 | D63：ui:measure 未采集 |
 | 3.8 | 🚧 | `d03423bb` | 8 个旧 tab 组件已移出 components/monitor、旧路径引用=0 | **阻塞 D45**：默认翻 next 后 monitor-smoke 41 个旧页断言失败，需先迁移测试套件 |
 | 附带 | ✅ | `aefee752` | Dialog 仅在显式 size 时覆盖宽度；monitor-smoke 195 passed（此前 192） | 修复 2.5 的旧弹窗宽度回归 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
