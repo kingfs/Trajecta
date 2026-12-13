@@ -423,3 +423,19 @@
    - 3.8 / 2.24 / 3.66：需先迁移 59 个旧断言（D83），再翻转默认并删除 shim。
 5. **风险提示**：D83 表示默认 legacy 页被中途改动（图表/路由面板/重定向），回退路径被削弱；若要发布旧页，先 `git revert` 3.21/3.22/3.26/3.37 对应 UI 提交或补 ui variant 分支。
 6. **验证命令**：`go test -short ./...`；`task test:contract`；四个 `scripts/check-*.sh`；`cd web/monitor-ui && bun run typecheck && bun run lint && bun run test:unit`；`tests-real` route-smoke 需先 `bun run build` 并还原 `internal/monitor/ui/dist/index.html`。
+
+## Round 101+：用户决策后的收尾（新目标）
+
+用户 2026-12-13 决策：30 天计数由其生产环境验证（先完成代码）；WS 扩展（A）；旧页迁移后翻转（B）；reveal 取 B（仅打码）。据此完成：
+
+| 任务 | 提交/证据 |
+|---|---|
+| 2.12 WS 资源 id/kind + 前端精确失效 | `e0a07d2c`、`661478f0`；store.Change、RealtimeProvider、queryKeys 复用 |
+| 1.35/1.36 store 拆分 | `cbccbd3a`；store.go 3995→674 行，trace/model/analysis/secret/support 分文件 |
+| 3.8 默认翻 next | `258c4fb6`、`efddfb5c`；全量 mock 288/0、route-smoke 8 路由 |
+| 2.24 旧 shim 删除 | `39ab554a`；legacy 页/列表/图表垫片删除；四门禁=0 |
+| 3.46/3.47/3.48/3.49/3.51 下线 | `39ab554a`…`75618c55`…`9a9868a6`；tombstone 404+Deprecation/Sunset、catalog 合并、CLI 快照更新、SQLite 归档命令移除 |
+| 3.40/3.41 条件项 | `8772d9a5`；overview 15.36ms、sessions 2.40ms，不建表 |
+| 全量验证 | `go test -short ./...` exit 0；contract 8 组 OK；mock 270/0；route-smoke 8 路由；typecheck/lint/unit/build 绿；首屏 20.6KB、总 JS 645KB |
+
+**剩余 6 项及原因**：1.34（probe 适配需重写三适配器，`TestProbeApply` 不存在）；1.37/1.38（app/query DTO 与 legacy JSON 字段不一致，需先补 parity 映射）；3.50（`pkg/protocolconvert` 仍被 router/upstream 的 Plan/Detect 使用，不能只删转换分支）；3.52（需 Postgres DSN 验证重命名迁移）；3.66（首屏 20.6KB 未达 -20% 目标；shim 删除后总 JS 已 -12.4%）。
