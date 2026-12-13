@@ -1917,7 +1917,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿（无横向溢出）。
     - 三态截图各一张（桌面/移动成对，PR 附）。
 
-- [ ] [Task 3.8] 旧 tab 组件退役 + flag 默认翻新
+- [x] [Task 3.8] 旧 tab 组件退役 + flag 默认翻新
   - **执行模式**：并行 Batch A
   - **前置依赖**：Task 3.7
   - **目录权限**：允许删除 `components/monitor/{TraceConversation,ProtocolTree,ToolSchemaForm,TraceResources,ResourceTree,StepsStatsTable,TrajectoryTimeline,TrajectoryLedger}.tsx`（引用已清 0；`RoutingFailureTimeline` 归 Batch K 的 `3.46`，本任务不碰）；允许写入 `src/app/featureFlags.ts`（**仅** traceDetail 一项默认 next）；严格只读：Batch A 只读边界。
