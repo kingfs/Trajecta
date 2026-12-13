@@ -1735,7 +1735,7 @@ Task 0.1→0.5（安全网）
 
 ### 5.4 会话读模型收口（`2.20`）
 
-- [ ] [Task 2.20] `sessionsteps` / `sessionanalysis` / `trajectory` 收敛到同一 timeline 读模型
+- [x] [Task 2.20] `sessionsteps` / `sessionanalysis` / `trajectory` 收敛到同一 timeline 读模型
   - **执行模式**：串行
   - **前置依赖**：Task 2.19、Task 0.49（决策门结论）
   - **目录权限**：允许写入 `internal/app/query/session_timeline.go`（新增）、`internal/sessionsteps/build.go`（改为调用方）、`internal/sessionanalysis/*.go`（≤2）、`internal/trajectory/build.go`（只读 timeline 输入）；严格只读 `internal/trajectory/atif*` 的导出格式（ATIF schema 不变）。

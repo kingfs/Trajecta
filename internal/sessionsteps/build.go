@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/store"
@@ -21,6 +22,13 @@ import (
 //
 // internal/trajectory.Cache already satisfies this interface; the read model
 // does not own a storage mechanism of its own.
+// parsedCassetteCount counts the cassettes this package actually parsed. The
+// test for the decision-gate SKIP branch asserts the second request adds zero.
+var parsedCassetteCount atomic.Int64
+
+// ParsedCassetteCount reports the counter (tests; process lifetime total).
+func ParsedCassetteCount() int64 { return parsedCassetteCount.Load() }
+
 type Cache interface {
 	Load(key string) ([]byte, bool)
 	Store(key string, data []byte) error
@@ -185,6 +193,9 @@ func extractAll(ctx context.Context, items []stepInput, opts Options) {
 					return
 				}
 				items[index].facts = readFactsFn(ctx, opts.Registry, items[index].entry)
+				if items[index].facts.parsed {
+					parsedCassetteCount.Add(1)
+				}
 			}
 		}()
 	}
