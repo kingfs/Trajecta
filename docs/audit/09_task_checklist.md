@@ -2674,7 +2674,7 @@ Task 0.1→0.5（安全网）
     - 手工改一个 padding → 该页 diff 非零退出；恢复后绿（PR 附 diff 图）。
     - CI 可选步骤（`ui:screenshots` 已存在，不强制每次 PR）。
 
-- [ ] [Task 3.66] bundle 预算（-20%）+ code split + 旧 shim 清理
+- [x] [Task 3.66] bundle 预算（-20%）+ code split + 旧 shim 清理
   - **执行模式**：并行 Batch M
   - **前置依赖**：Task 3.65、Batch A~I 全部合并
   - **目录权限**：允许删除已无引用的 shim（`components/monitor/*.tsx` 转发层、`patterns/{badges,confirm-dialog}.tsx` 转发层）、删除 `setOrDeleteParam`（引用清零后）、允许写入 `web/monitor-ui/vite.config.js`（split 配置）、`src/app/featureFlags.ts`（删除过期 flag）；严格只读：`src/features/**` 结构。
