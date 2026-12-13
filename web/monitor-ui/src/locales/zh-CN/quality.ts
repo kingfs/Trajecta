@@ -319,4 +319,5 @@ export default {
   "quality.tabSecurity": "安全",
   "quality.masks": "遮蔽事件",
   "quality.xirMigrated": "XIR 结构已迁移为 API-only，本页不再展示。",
+  "audit.runAnalysis": "去重分析",
 };

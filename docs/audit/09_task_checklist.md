@@ -2257,7 +2257,7 @@ Task 0.1→0.5（安全网）
     - 旧 `?tab=xir` 重定向到 Issues 并提示已迁移（Playwright 断言）。
     - `bunx playwright test tests/route-smoke.spec.js` 绿。
 
-- [ ] [Task 3.33] Findings 表格化 + 空态"去重分析"
+- [x] [Task 3.33] Findings 表格化 + 空态"去重分析"
   - **执行模式**：并行 Batch H
   - **前置依赖**：Task 3.32、Task 2.3
   - **目录权限**：允许写入 `features/quality/FindingsTable.tsx`（新增）、`routes/quality/FindingsPanel.tsx`（壳）；严格只读：Batch H 只读边界。

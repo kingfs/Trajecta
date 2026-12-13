@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/patterns/empty-state";
 import { Panel } from "@/components/patterns/panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FindingsTable } from "@/features/quality/FindingsTable";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type FindingList, findingListSchema } from "@/lib/api/schemas";
@@ -122,54 +123,17 @@ export function FindingsPanel() {
         <EmptyState title={t("audit.loadingFindings")} detail={t("audit.loadingFindingsDetail")} />
       ) : null}
       {items.length ? (
-        <div className="finding-list grid">
-          {items.map((finding) => (
-            <article key={`${finding.trace_id}-${finding.id}`} className={`${ROW} finding-card`}>
-              <div className={`${FINDING_HEAD} finding-card-head`}>
-                <div className="min-w-0">
-                  <strong className="block text-sm font-semibold text-foreground">{finding.title || finding.category}</strong>
-                  <span className={`block ${MUTED}`}>{finding.description || finding.evidence_path}</span>
-                </div>
-                <div className={`${TAG_ROW} trace-tag-group`}>
-                  <InlineTag tone={finding.severity === "high" || finding.severity === "critical" ? "danger" : "gold"}>
-                    {finding.severity}
-                  </InlineTag>
-                  <InlineTag>{finding.category}</InlineTag>
-                </div>
-              </div>
-              <div className={`${TAG_ROW} detail-meta-strip`}>
-                <DetailMetaPill label={t("common.trace")} value={finding.trace_id} mono />
-                <DetailMetaPill label={t("common.node")} value={finding.node_id || "-"} mono />
-                <DetailMetaPill
-                  label={t("common.detector")}
-                  value={`${finding.detector || "-"} ${finding.detector_version || ""}`.trim()}
-                />
-              </div>
-              <div className="finding-card-where flex flex-wrap items-center gap-2">
-                <Link
-                  className="mono inline-flex min-w-0 flex-wrap items-center gap-2 font-mono text-xs text-brand hover:underline"
-                  to={buildTraceLink(finding.trace_id, "quality", "", "conversation", "", finding.node_id || finding.evidence_path || "")}
-                  title={finding.evidence_path || finding.node_id}
-                >
-                  {t("conversation.openStep")}
-                  <span className={`finding-card-where-label mono ${MUTED}`}>
-                    {formatEvidenceTarget(finding.evidence_path || finding.node_id)}
-                  </span>
-                </Link>
-              </div>
-              <div className={`${TAG_ROW} action-group action-group-start`}>
-                <Button asChild variant="ghost">
-                  <Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}>{t("audit.openFinding")}</Link>
-                </Button>
-                <Button asChild variant="ghost">
-                  <Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=protocol`}>{t("audit.protocol")}</Link>
-                </Button>
-              </div>
-            </article>
-          ))}
-        </div>
+        <FindingsTable items={items} />
       ) : findings.data ? (
-        <EmptyState title={t("audit.noFindings")} detail={t("audit.noFindingsDetail")} />
+        <EmptyState
+          title={t("audit.noFindings")}
+          detail={t("audit.noFindingsDetail")}
+          action={
+            <Button asChild variant="primary" className="min-h-11">
+              <Link to="/system?tab=analysis">{t("audit.runAnalysis")}</Link>
+            </Button>
+          }
+        />
       ) : null}
     </Panel>
   );
