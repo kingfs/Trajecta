@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：141 / 183 已决（138 执行 + 3 跳过）；Phase 3 32 项完成。剩余 42。
+**累计**：142 / 183 已决（139 执行 + 3 跳过）；Phase 3 33 项完成。剩余 41。
 
 
 ## 剩余 156 个任务的执行计划
@@ -317,6 +317,7 @@
 | 3.19 | ✅ | `63effe51` | 4 KPI/2 图/复查右栏；route-smoke 绿；无“个流式追踪” | D56：ui:measure 计数/高度未采集 |
 | 3.20 | ✅ | `48b8849a` | 骨架/AsyncBoundary/空态引导；拆分 6→5；EmptyState("加载中")=0 | D57：kpiRows/截图未采集 |
 | 3.21 | ✅ | `7c5b6226` | /live 重定向 + live 开关（5s）；LivePage 引用=1；单测绿 | D58：live.spec 8 失败针对已退役页 |
+| 3.22 | ✅ | `ba032975` | ChannelsTable 6 列/移动 2 行；Chart=0；channels-auto 10 passed；route-smoke 绿 | D59：ui:measure 高度未采集 |
 | 3.8 | 🚧 | `d03423bb` | 8 个旧 tab 组件已移出 components/monitor、旧路径引用=0 | **阻塞 D45**：默认翻 next 后 monitor-smoke 41 个旧页断言失败，需先迁移测试套件 |
 | 附带 | ✅ | `aefee752` | Dialog 仅在显式 size 时覆盖宽度；monitor-smoke 195 passed（此前 192） | 修复 2.5 的旧弹窗宽度回归 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
