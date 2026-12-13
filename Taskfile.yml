@@ -69,6 +69,12 @@ tasks:
       - bun install --frozen-lockfile
       - bun run test:ui:real
 
+  ui:regression:
+    desc: Capture/compare the eight core route screenshots (visual regression)
+    dir: web/monitor-ui
+    cmds:
+      - bunx playwright test --config playwright.regression.config.js
+
   ui:measure:
     desc: Capture page measurements and the first-load budget from the fixture server (writes tools/ui_measure/out/latest.json)
     dir: web/monitor-ui

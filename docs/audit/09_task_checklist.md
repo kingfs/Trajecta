@@ -2662,7 +2662,7 @@ Task 0.1→0.5（安全网）
     - `task ui:measure` 8 页高度与 `3.x` 验收值一致（±5%）。
     - 设计走查签字的截图清单（8 页 × 2 视口，PR 附）。
 
-- [ ] [Task 3.65] Playwright 截图回归套件
+- [x] [Task 3.65] Playwright 截图回归套件
   - **执行模式**：并行 Batch M
   - **前置依赖**：Task 3.64
   - **目录权限**：允许写入 `web/monitor-ui/tools/screenshots/regression.capture.js`、`playwright.regression.config.js`、`Taskfile.yml`；严格只读：`src/**`。
