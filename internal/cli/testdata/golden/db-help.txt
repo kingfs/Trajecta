@@ -5,7 +5,9 @@ Usage:
   trajecta db [command]
 
 Available Commands:
+  app            Application database migrations (alias of migrate app)
   cleanup        Remove indexed requests and their derived data
+  legacy         Legacy database transitions (bundle import/export)
   migrate        Apply or roll back application database migrations
   secret         Inspect and back up local channel secret encryption keys
   secret-mapping Inspect and clean the local secret-mask mapping file

@@ -2400,7 +2400,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/router -run TestExplainMatchesHotPath -count=1` 绿。
     - `go test ./internal/router -run '^$' -bench BenchmarkSelect -benchtime 200x` 无锁竞争（PR 附 p99）。
 
-- [ ] [Task 3.44] CLI 新分组补齐（只增不改，旧名全部保留）
+- [x] [Task 3.44] CLI 新分组补齐（只增不改，旧名全部保留）
   - **执行模式**：并行 Batch J
   - **前置依赖**：Task 0.7（CLI 快照）、Task 1.24
   - **目录权限**：允许写入 `internal/cli/*.go`（命令注册与别名）、`cmd/trajecta/*.go`；严格只读：Batch J 只读边界（退出码常量与 JSON envelope 不动）。

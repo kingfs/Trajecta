@@ -29,6 +29,7 @@ func Register(root *cobra.Command, rt *Runtime, opts Options) {
 		newToolsCommand(rt),
 		newAuditCommand(rt),
 		newAuthCommand(rt),
+		newChannelCommand(rt),
 		newSchemaCommand(rt, root),
 		newExportCommand(rt),
 		newImportCommand(rt),

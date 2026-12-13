@@ -71,6 +71,8 @@ func newDBCommand(runtime *Runtime) *cobra.Command {
 	cmd.AddCommand(newDBSecretCommand(runtime))
 	cmd.AddCommand(newDBSecretMappingCommand(runtime))
 	cmd.AddCommand(newDBCleanupCommand(runtime))
+	cmd.AddCommand(newDBAppCommand(runtime))
+	cmd.AddCommand(newDBLegacyCommand(runtime))
 	return cmd
 }
 
@@ -758,4 +760,49 @@ func openTraceStoreForCommand(configPath string) (*store.Store, func(), int) {
 		return nil, func() {}, 1
 	}
 	return st, func() { _ = st.Close() }, 0
+}
+
+// newDBAppCommand and newDBLegacyCommand are the explicit naming entries from
+// Task 3.44. They are additive: `db`, `migrate` and `import` keep working, and
+// these groups only re-expose the same commands under the database vocabulary.
+func newDBAppCommand(runtime *Runtime) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:           "app",
+		Short:         "Application database migrations (alias of migrate app)",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return RequireSubcommand(cmd)
+		},
+	}
+	migrateCmd := &cobra.Command{
+		Use:           "migrate",
+		Short:         "Apply or inspect versioned application database migrations",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return RequireSubcommand(cmd)
+		},
+	}
+	migrateCmd.AddCommand(newAppDBMigrateDirectionCommand(runtime, "up", "Apply application database migrations"))
+	migrateCmd.AddCommand(newAppDBMigrateDirectionCommand(runtime, "down", "Roll back application database migrations"))
+	migrateCmd.AddCommand(newAppDBMigrateStatusCommand(runtime))
+	migrateCmd.AddCommand(newAppDBMigrateOptimizeIndexesCommand(runtime))
+	cmd.AddCommand(migrateCmd)
+	return cmd
+}
+
+func newDBLegacyCommand(runtime *Runtime) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:           "legacy",
+		Short:         "Legacy database transitions (bundle import/export)",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return RequireSubcommand(cmd)
+		},
+	}
+	cmd.AddCommand(newImportCommand(runtime))
+	cmd.AddCommand(newExportCommand(runtime))
+	return cmd
 }
