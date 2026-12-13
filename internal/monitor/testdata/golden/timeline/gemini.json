@@ -1,0 +1,75 @@
+[
+  {
+    "message": "├─ system: You are concise.\n├─ user: read a.go\n├─ model: Reading.\n├─   tool call read_file: {\"path\":\"a.go\"}\n└─ tool response read_file: {\"name\":\"read_file\",\"response\":{\"result\":\"package a\"}}",
+    "method": "POST",
+    "time": "<volatile>",
+    "timeline_items": [
+      {
+        "body": "You are concise.",
+        "kind": "message",
+        "label": "System",
+        "role": "system",
+        "summary": "You are concise."
+      },
+      {
+        "body": "read a.go",
+        "kind": "message",
+        "label": "User",
+        "role": "user",
+        "summary": "read a.go"
+      },
+      {
+        "body": "Reading.",
+        "children": [
+          {
+            "body": "{\"path\":\"a.go\"}",
+            "kind": "tool_call",
+            "label": "tool call",
+            "name": "read_file",
+            "summary": "{\"path\":\"a.go\"}"
+          }
+        ],
+        "kind": "message",
+        "label": "model",
+        "role": "model",
+        "summary": "Reading."
+      },
+      {
+        "body": "{\"name\":\"read_file\",\"response\":{\"result\":\"package a\"}}",
+        "kind": "tool_response",
+        "label": "tool response",
+        "name": "read_file",
+        "status": "ok",
+        "summary": "{\"name\":\"read_file\",\"response\":{\"result\":\"package a\"}}"
+      }
+    ],
+    "type": "request",
+    "url": "http://proxy.local/v1beta/models/gemini-pro:generateContent"
+  },
+  {
+    "message": "├─ Final output: The file declares package a.\n├─ Prompt Feedback: {\"safetyRatings\":[]}\n└─ Safety Ratings: [{\"category\":\"HARM_CATEGORY_HATE_SPEECH\",\"probability\":\"NEGLIGIBLE\"}]",
+    "status_code": 200,
+    "time": "<volatile>",
+    "timeline_items": [
+      {
+        "body": "The file declares package a.",
+        "kind": "output",
+        "label": "Final output",
+        "summary": "The file declares package a."
+      },
+      {
+        "body": "{\"safetyRatings\":[]}",
+        "kind": "safety",
+        "label": "Prompt Feedback",
+        "summary": "{\"safetyRatings\":[]}"
+      },
+      {
+        "body": "[{\"category\":\"HARM_CATEGORY_HATE_SPEECH\",\"probability\":\"NEGLIGIBLE\"}]",
+        "kind": "safety",
+        "label": "Safety Ratings",
+        "summary": "[{\"category\":\"HARM_CATEGORY_HATE_SPEECH\",\"probability\":\"NEGLIGIBLE\"}]"
+      }
+    ],
+    "type": "response"
+  }
+]

@@ -1708,7 +1708,7 @@ Task 0.1→0.5（安全网）
     - `bunx playwright test tests/route-smoke.spec.js` 绿（两种 flag 下 8 条路由都 200）。
     - `grep -c "ui=next" src/app/featureFlags.ts` ≥ 1。
 
-- [ ] [Task 2.18] 时间线投影去 `ParsedData`
+- [x] [Task 2.18] 时间线投影去 `ParsedData`
   - **执行模式**：串行
   - **前置依赖**：Task 1.14
   - **目录权限**：允许写入 `internal/monitor/server_timeline.go`、`internal/monitor/server_timeline_test.go`、`internal/audit/projection_timeline.go`（新增，若需要共享投影）；严格只读 `internal/monitor/parser.go`（删除在 `2.19`）。

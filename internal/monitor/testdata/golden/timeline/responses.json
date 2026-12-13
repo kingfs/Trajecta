@@ -1,0 +1,63 @@
+[
+  {
+    "message": "├─ system: You are concise.\n├─ user: read a.go\n├─ assistant\n├─   function call read_file [call_1]: {\"path\":\"a.go\"}\n└─ tool response read_file [call_1]: package a",
+    "method": "POST",
+    "time": "<volatile>",
+    "timeline_items": [
+      {
+        "body": "You are concise.",
+        "kind": "message",
+        "label": "System",
+        "role": "system",
+        "summary": "You are concise."
+      },
+      {
+        "body": "read a.go",
+        "kind": "message",
+        "label": "User",
+        "role": "user",
+        "summary": "read a.go"
+      },
+      {
+        "children": [
+          {
+            "body": "{\"path\":\"a.go\"}",
+            "id": "call_1",
+            "kind": "tool_call",
+            "label": "function call",
+            "name": "read_file",
+            "summary": "{\"path\":\"a.go\"}"
+          }
+        ],
+        "kind": "message",
+        "label": "Assistant",
+        "role": "assistant"
+      },
+      {
+        "body": "package a",
+        "id": "call_1",
+        "kind": "tool_response",
+        "label": "tool response",
+        "name": "read_file",
+        "status": "ok",
+        "summary": "package a"
+      }
+    ],
+    "type": "request",
+    "url": "http://proxy.local/v1/responses"
+  },
+  {
+    "message": "└─ Final output: The file declares package a.",
+    "status_code": 200,
+    "time": "<volatile>",
+    "timeline_items": [
+      {
+        "body": "The file declares package a.",
+        "kind": "output",
+        "label": "Final output",
+        "summary": "The file declares package a."
+      }
+    ],
+    "type": "response"
+  }
+]

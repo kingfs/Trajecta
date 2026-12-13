@@ -2391,7 +2391,7 @@ func handleTraceDetail(w http.ResponseWriter, r *http.Request, st *store.Store, 
 		resp.Resources = resourceCount
 	}
 	attachTracePreviews(resp.UpstreamCalls)
-	resp.Events = buildTimelineEventViews(parsed)
+	resp.Events = buildTimelineEventViews(buildTimelineDocument(content))
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -2444,7 +2444,7 @@ func handleTraceRaw(w http.ResponseWriter, r *http.Request, absPath string, entr
 			Layout:  parsed.Header.Layout,
 			Usage:   parsed.Header.Usage,
 		},
-		Events: toEventViewsFromRecord(timelineEvents(parsed)),
+		Events: toEventViewsFromRecord(timelineEvents(buildTimelineDocument(content))),
 	}
 	writeJSON(w, http.StatusOK, payload)
 }
