@@ -159,7 +159,7 @@ export const apiPaths = {
   providerProbeReport: "/api/provider-probe/report",
   providerProbeApply: "/api/provider-probe/report/apply",
   providerPresets: "/api/provider-presets",
-  providerCatalog: "/api/catalog/providers",
+  providerCatalog: "/api/provider-presets?include_hidden=1",
   // Channel plugins: the vendor catalog units gated by the plugins page.
   plugins: "/api/plugins",
   plugin: (pluginID: string | number | boolean | undefined) => `/api/plugins/${encodePathPart(pluginID)}`,

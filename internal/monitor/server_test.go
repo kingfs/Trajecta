@@ -162,7 +162,7 @@ func TestProviderPresetAPIHandlerReturnsSupportMatrix(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/provider-presets", nil)
 	rr := httptest.NewRecorder()
-	providerPresetAPIHandler().ServeHTTP(rr, req)
+	providerPresetAPIHandler(nil).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", rr.Code, rr.Body.String())
 	}
@@ -4587,7 +4587,7 @@ func TestAnalysisJobAPIHandlerListsDetailsAndCancels(t *testing.T) {
 		t.Fatalf("GetByRequestID() error = %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/traces/"+entry.ID+"/reparse", bytes.NewBufferString(`{"mode":"async","scan":true}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/traces/"+entry.ID+"/reanalyze", bytes.NewBufferString(`{"mode":"async","scan":true}`))
 	rr := httptest.NewRecorder()
 	traceAPIHandlerWithSuppression(st, nil, nil).ServeHTTP(rr, req)
 	if rr.Code != http.StatusAccepted {

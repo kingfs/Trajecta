@@ -212,3 +212,14 @@ func cloneStringMap(in map[string]string) map[string]string {
 	}
 	return out
 }
+
+// deprecatedCatalogHandler keeps /api/catalog/providers answering for one
+// release while the presets route is the single entry point (Task 3.49).
+func deprecatedCatalogHandler(st *store.Store) http.HandlerFunc {
+	next := providerCatalogAPIHandler(st)
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Deprecation", "true")
+		w.Header().Set("Sunset", sunsetDate.Format(http.TimeFormat))
+		next(w, r)
+	}
+}

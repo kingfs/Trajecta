@@ -658,10 +658,16 @@ func modelSpecSuggestionFromSpec(model llmspecs.Model) modelSpecSuggestion {
 	}
 }
 
-func providerPresetAPIHandler() http.HandlerFunc {
+func providerPresetAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.NotFound(w, r)
+			return
+		}
+		// The two catalog endpoints were merged (Task 3.49): the presets route
+		// answers the plugin-catalog payload when asked for hidden entries.
+		if r.URL.Query().Get("include_hidden") == "1" {
+			providerCatalogAPIHandler(st).ServeHTTP(w, r)
 			return
 		}
 		matrix := upstream.PresetSupportMatrix()

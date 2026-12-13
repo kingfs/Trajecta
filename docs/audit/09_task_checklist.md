@@ -2442,7 +2442,7 @@ Task 0.1→0.5（安全网）
     - 事件页点击上游仍可达渠道详情（Playwright 断言）。
     - `bun run typecheck && bun run lint && bunx playwright test tests/route-smoke.spec.js` 绿。
 
-- [ ] [Task 3.47] 单 trace 轨迹 API + repair/reparse 入口下线
+- [x] [Task 3.47] 单 trace 轨迹 API + repair/reparse 入口下线
   - **执行模式**：并行 Batch K
   - **前置依赖**：Task 0.25、Task 3.8（详情页已移除前端入口）
   - **目录权限**：允许写入 `internal/monitor/server.go`（路由移除）、`internal/monitor/trajectory.go`（单 trace 分支）、`internal/monitor/server_resources.go`（reparse 分支）、`internal/proxy/entrypoints.go`（repair-usage 仅保留 CLI 调用）；严格只读：Batch K 只读边界。
@@ -2454,7 +2454,7 @@ Task 0.1→0.5（安全网）
     - CLI 的 repair/reparse 仍可用（`trajecta analyze --help` 含子命令）。
     - `go test ./internal/monitor ./internal/cli -count=1` 绿。
 
-- [ ] [Task 3.48] 全局资源 API/backfill 与 `/api/xir/structure` 下线
+- [x] [Task 3.48] 全局资源 API/backfill 与 `/api/xir/structure` 下线
   - **执行模式**：并行 Batch K
   - **前置依赖**：Task 0.25（`/api/resources` 0 UI 调用）
   - **目录权限**：允许写入 `internal/monitor/server_resources.go`、`internal/monitor/server.go`（路由）、`internal/monitor/server_xir_structure.go`；严格只读：Batch K 只读边界 + `resources`/`trace_resources` 表（保留）。
@@ -2467,7 +2467,7 @@ Task 0.1→0.5（安全网）
     - trace 资源 tab 仍正常（Playwright 断言）。
     - `go test ./internal/monitor -run TestTraceResources -count=1` 绿。
 
-- [ ] [Task 3.49] 插件目录合并（`/api/catalog/providers` 与 `/api/provider-presets`）
+- [x] [Task 3.49] 插件目录合并（`/api/catalog/providers` 与 `/api/provider-presets`）
   - **执行模式**：并行 Batch K
   - **前置依赖**：Task 0.25、Task 3.29（模型页已切聚合查询）
   - **目录权限**：允许写入 `internal/monitor/server_catalog.go`、`internal/upstream/plugins.go`（导出过滤）、`web/monitor-ui/src/features/models/**`（若仍调用旧端点）；严格只读：Batch K 只读边界。

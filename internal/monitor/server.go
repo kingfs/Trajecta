@@ -891,8 +891,8 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	}), monitorVerifier))
 	mux.HandleFunc("/api/traces", monitorAuthRequired(listAPIHandler(st), monitorVerifier))
 	mux.HandleFunc("/api/traces/", monitorAuthRequired(traceAPIHandlerWithSuppression(st, opt.Router, suppressionCheckerFrom(opt.SecretSuppressions), opt.Detectors), monitorVerifier))
-	mux.HandleFunc("/api/resources", monitorAuthRequired(usagecounter.Wrap("api.resources", resourcesAPIHandler(st)), monitorVerifier))
-	mux.HandleFunc("/api/resources/backfill", monitorAdminRequired(usagecounter.Wrap("api.resources.backfill", resourceBackfillAPIHandler(st)), monitorVerifier))
+	mux.HandleFunc("/api/resources", monitorAuthRequired(usagecounter.Wrap("api.resources", goneWithSunset("api/resources was removed; use /api/traces/{id}/resources", "docs/MONITOR_GUIDE.md")), monitorVerifier))
+	mux.HandleFunc("/api/resources/backfill", monitorAdminRequired(usagecounter.Wrap("api.resources.backfill", goneWithSunset("api/resources/backfill was removed", "docs/MONITOR_GUIDE.md")), monitorVerifier))
 	// Project attribution: the directory a harness declared in its prompt, per
 	// session (the list this page reads) and per trace (the detail field).
 	mux.HandleFunc("/api/projects", monitorAuthRequired(projectsAPIHandler(st), monitorVerifier))
@@ -935,8 +935,8 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	mux.HandleFunc("/api/provider-model-detect", monitorAdminRequired(providerModelDetectAPIHandler(st, opt.ChannelService, opt.Router), monitorVerifier))
 	mux.HandleFunc("/api/channels", monitorAdminRequired(channelListCreateAPIHandler(st, opt.Router, opt.ChannelService), monitorVerifier))
 	mux.HandleFunc("/api/channels/", monitorAdminRequired(channelDetailAPIHandler(st, opt.Router, opt.ChannelService), monitorVerifier))
-	mux.HandleFunc("/api/provider-presets", monitorAuthRequired(usagecounter.Wrap("api.provider_presets", providerPresetAPIHandler()), monitorVerifier))
-	mux.HandleFunc("/api/catalog/providers", monitorAuthRequired(usagecounter.Wrap("api.catalog.providers", providerCatalogAPIHandler(st)), monitorVerifier))
+	mux.HandleFunc("/api/provider-presets", monitorAuthRequired(usagecounter.Wrap("api.provider_presets", providerPresetAPIHandler(st)), monitorVerifier))
+	mux.HandleFunc("/api/catalog/providers", monitorAuthRequired(usagecounter.Wrap("api.catalog.providers", deprecatedCatalogHandler(st)), monitorVerifier))
 	// Channel plugins gate the official catalog only; routing never depends on
 	// them. The management surface is admin-only like the other settings.
 	mux.HandleFunc("/api/plugins", monitorAdminRequired(pluginsAPIHandler(st), monitorVerifier))
@@ -950,7 +950,7 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	// The static XIR structure map (质量 → XIR 结构): metadata only, no traffic
 	// and no store reads, so any signed-in role can render it. The plugin
 	// overlay comes from the admin-only detector-plugins catalog above.
-	mux.HandleFunc("/api/xir/structure", monitorAuthRequired(usagecounter.Wrap("api.xir.structure", xirStructureAPIHandler()), monitorVerifier))
+	mux.HandleFunc("/api/xir/structure", monitorAuthRequired(usagecounter.Wrap("api.xir.structure", goneWithSunset("api/xir/structure was removed; see docs/XIR_STRUCTURE.md", "docs/XIR_STRUCTURE.md")), monitorVerifier))
 	mux.HandleFunc("/api/upstreams", monitorAuthRequired(usagecounter.Wrap("api.upstreams", upstreamListAPIHandler(st, opt.Router)), monitorVerifier))
 	mux.HandleFunc("/api/upstreams/", monitorAuthRequired(usagecounter.Wrap("api.upstreams.detail", upstreamDetailAPIHandler(st, opt.Router)), monitorVerifier))
 	// The system page is admin-only: it exposes process internals, the database
@@ -1993,7 +1993,7 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 			handleTraceXIR(w, r, absPath, entry, det, suppressed)
 		case len(parts) == 2 && parts[1] == "trajectory" && r.Method == http.MethodGet:
 			usagecounter.Observe("api.trace.trajectory")
-			handleTraceTrajectory(w, r, entry)
+			goneWithSunset("the single-trace trajectory API was removed; export the session instead", "docs/MONITOR_GUIDE.md")(w, r)
 		case len(parts) == 2 && parts[1] == "session-steps" && r.Method == http.MethodGet:
 			handleTraceSessionSteps(w, r, st, entry)
 		case len(parts) == 2 && parts[1] == "findings" && r.Method == http.MethodGet:
@@ -2015,12 +2015,12 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 			serveTraceDownload(w, r, absPath)
 		case len(parts) == 2 && parts[1] == "reparse" && r.Method == http.MethodPost:
 			usagecounter.Observe("api.trace.reparse")
-			handleTraceReparse(w, r, st, entry)
+			goneWithSunset("the HTTP reparse entry was removed; use `trajecta analyze reparse`", "docs/MONITOR_GUIDE.md")(w, r)
 		// The "scan" action was retired (P3): CLI `analyze scan` and the MCP
 		// reanalyze tool call the reanalysis service directly.
 		case len(parts) == 2 && parts[1] == "repair-usage" && r.Method == http.MethodPost:
 			usagecounter.Observe("api.trace.repair_usage")
-			handleTraceRepairUsage(w, r, st, entry)
+			goneWithSunset("the HTTP repair-usage entry was removed; use `trajecta analyze repair-usage`", "docs/MONITOR_GUIDE.md")(w, r)
 		case len(parts) == 2 && parts[1] == "reanalyze" && r.Method == http.MethodPost:
 			usagecounter.Observe("api.trace.reanalyze")
 			handleTraceReanalyze(w, r, st, entry)

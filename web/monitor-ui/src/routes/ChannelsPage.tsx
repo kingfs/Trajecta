@@ -169,7 +169,7 @@ type ProviderCatalogPlan = {
   no_list?: boolean;
 };
 
-/** One card of `GET /api/catalog/providers`. */
+/** One card of the merged provider catalog (`/api/provider-presets?include_hidden=1`). */
 type ProviderCatalogItem = {
   id: string;
   name: string;
@@ -185,7 +185,7 @@ type ProviderCatalogItem = {
   keys_url?: string;
 };
 
-/** `GET /api/catalog/providers`. */
+/** `GET /api/provider-presets?include_hidden=1`. */
 type ProviderCatalogPayload = { items?: ProviderCatalogItem[] };
 
 /** The subset of `useJSON`'s result the create dialog reads. */
