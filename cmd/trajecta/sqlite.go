@@ -29,7 +29,6 @@ func newSQLiteCommand(runtime *cliRuntime) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(newSQLiteListCommand(runtime))
-	cmd.AddCommand(newSQLiteArchiveCommand(runtime))
 	return cmd
 }
 
@@ -70,32 +69,6 @@ func newSQLiteListCommand(runtime *cliRuntime) *cobra.Command {
 			}, warnings)
 		},
 	}
-}
-
-func newSQLiteArchiveCommand(runtime *cliRuntime) *cobra.Command {
-	var (
-		suffix        string
-		force         bool
-		tolerateDrift bool
-	)
-	cmd := &cobra.Command{
-		Use:   "archive",
-		Short: "Rename the legacy SQLite databases once their rows exist in Postgres",
-		Long: `archive renames every legacy SQLite database to <name>.migrated.
-
-Before touching anything it verifies that every primary key stored in the
-SQLite files already exists in Postgres, so a database whose rows were not
-merged is never archived. Files are renamed, never deleted.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runtime.execArchive(cmd, suffix, force, tolerateDrift)
-		},
-	}
-	cmd.Flags().StringVar(&suffix, "suffix", ".migrated", "suffix appended to the archived database file name")
-	cmd.Flags().BoolVar(&force, "force", false, "archive without verifying that every row reached Postgres")
-	cmd.Flags().BoolVar(&tolerateDrift, "tolerate-snapshot-drift", false,
-		"excuse missing keys in the runtime snapshot tables (runtime snapshot tables) that the running server rewrites")
-	return cmd
 }
 
 func (r *cliRuntime) execArchive(cmd *cobra.Command, suffix string, force, tolerateDrift bool) error {

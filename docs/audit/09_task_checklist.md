@@ -2491,7 +2491,7 @@ Task 0.1→0.5（安全网）
     - `go test ./pkg/xir/convert ./internal/proxy -count=1` 绿。
     - `grep -n "protocol_conversion_engine" docs/PROTOCOL_CONVERSION.md` 已更新为仅 `xir`。
 
-- [ ] [Task 3.51] 删除 SQLite 归档命令（老部署迁移完成后）
+- [x] [Task 3.51] 删除 SQLite 归档命令（老部署迁移完成后）
   - **执行模式**：并行 Batch K
   - **前置依赖**：Task 0.25（`trajecta db archive-sqlite` 零调用）、`docs/LEGACY_MIGRATION.md` 标注窗口到期
   - **目录权限**：允许删除 `cmd/trajecta/sqlite.go`、`internal/legacymigrate/archive*.go`（若仅被该命令使用）；允许写入 `internal/cli/db.go`（移除子命令）、`docs/LEGACY_MIGRATION.md`；严格只读：Batch K 只读边界。
