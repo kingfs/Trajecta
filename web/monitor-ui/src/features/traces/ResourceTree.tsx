@@ -1,10 +1,10 @@
 import { ChevronDown, ChevronRight, Crosshair, FileText, Folder, FolderOpen, Globe, Server } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { formatDateTime } from "../../lib/monitor";
-import { allDirectoryIDs, buildResourceForest, defaultExpandedIDs } from "../../lib/resourceTree";
-import { InlineTag } from "../patterns/badges";
-import { Button } from "../ui/button";
+import { InlineTag } from "@/components/patterns/badges";
+import { Button } from "@/components/ui/button";
+import { formatDateTime } from "@/lib/monitor";
+import { allDirectoryIDs, buildResourceForest, defaultExpandedIDs } from "@/lib/resourceTree";
 
 /*
  * The resource index as directory trees.

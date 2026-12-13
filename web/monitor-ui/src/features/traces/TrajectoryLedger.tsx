@@ -1,6 +1,16 @@
 import type { ReactNode, RefObject } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useI18n } from "../../lib/i18n";
+import type {
+  SessionStep,
+  SessionStepsTurn,
+  SessionStepsView,
+  SessionStepToolCall,
+  SessionStepToolResult,
+  SessionTurnTrigger,
+} from "@/components/monitor/SessionStepsPanel";
+import { InlineTag } from "@/components/patterns/badges";
+import { Input } from "@/components/ui/input";
+import { useI18n } from "@/lib/i18n";
 import {
   buildLedgerRows,
   filterLedgerRows,
@@ -10,18 +20,8 @@ import {
   formatTokens,
   turnKey,
   turnRange,
-} from "../../lib/sessionSteps";
-import { cn } from "../../lib/utils";
-import { InlineTag } from "../patterns/badges";
-import { Input } from "../ui/input";
-import type {
-  SessionStep,
-  SessionStepsTurn,
-  SessionStepsView,
-  SessionStepToolCall,
-  SessionStepToolResult,
-  SessionTurnTrigger,
-} from "./SessionStepsPanel";
+} from "@/lib/sessionSteps";
+import { cn } from "@/lib/utils";
 
 /*
  * The new visual system, written as utilities so the ledger keeps its shape once

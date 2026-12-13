@@ -1,8 +1,9 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: the track is focusable so Escape can clear the selection, which is the keyboard path the timeline promises; it is a pointer surface, not a form control.
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useI18n } from "../../lib/i18n";
-import { formatMillis } from "../../lib/sessionSteps";
+import type { SessionStepsTurn } from "@/components/monitor/SessionStepsPanel";
+import { useI18n } from "@/lib/i18n";
+import { formatMillis } from "@/lib/sessionSteps";
 import {
   buildTimelineSpans,
   formatClock,
@@ -14,9 +15,8 @@ import {
   timelineMode,
   traceIDsInSelection,
   zoomViewport,
-} from "../../lib/timeline";
-import { cn } from "../../lib/utils";
-import type { SessionStepsTurn } from "./SessionStepsPanel";
+} from "@/lib/timeline";
+import { cn } from "@/lib/utils";
 
 /*
  * The new visual system, written as utilities so the timeline keeps its shape

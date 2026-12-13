@@ -1,7 +1,7 @@
 import { InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Panel } from "@/components/patterns/panel";
-import { Button } from "../ui/button";
+import { Button } from "@/components/ui/button";
 import { ResourceTree } from "./ResourceTree";
 
 /*

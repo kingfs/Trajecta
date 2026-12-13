@@ -4,6 +4,9 @@
  * deleted in Task 2.24.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { StepsStatsTable } from "@/features/traces/StepsStatsTable";
+import { TrajectoryLedger } from "@/features/traces/TrajectoryLedger";
+import { TrajectoryTimeline } from "@/features/traces/TrajectoryTimeline";
 import { useSessionSteps } from "../../hooks/useSessionSteps";
 import { useI18n } from "../../lib/i18n";
 import { buildLedgerRows, hasEstimates, matchedTraceIDs } from "../../lib/sessionSteps";
@@ -11,9 +14,6 @@ import { InlineTag } from "../patterns/badges";
 import { EmptyState } from "../patterns/empty-state";
 import { Panel } from "../patterns/panel";
 import { Button } from "../ui/button";
-import { StepsStatsTable } from "./StepsStatsTable";
-import { TrajectoryLedger } from "./TrajectoryLedger";
-import { TrajectoryTimeline } from "./TrajectoryTimeline";
 
 /*
  * The new visual system, written as utilities so the panel keeps its shape once

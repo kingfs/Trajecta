@@ -1,6 +1,16 @@
 import { Fragment, useMemo, useState } from "react";
-import { useI18n } from "../../lib/i18n";
-import { formatDateTime } from "../../lib/monitor";
+import type {
+  SessionStep,
+  SessionStepsTurn,
+  SessionStepsView,
+  SessionStepTiming,
+  SessionStepTool,
+  SessionTurnTrigger,
+} from "@/components/monitor/SessionStepsPanel";
+import { InlineTag } from "@/components/patterns/badges";
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import { useI18n } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/monitor";
 import {
   barWidthPercent,
   formatMillis,
@@ -15,18 +25,8 @@ import {
   turnRange,
   turnScale,
   windowAggregate,
-} from "../../lib/sessionSteps";
-import { cn } from "../../lib/utils";
-import { InlineTag } from "../patterns/badges";
-import { SegmentedControl, SegmentedControlItem } from "../ui/segmented-control";
-import type {
-  SessionStep,
-  SessionStepsTurn,
-  SessionStepsView,
-  SessionStepTiming,
-  SessionStepTool,
-  SessionTurnTrigger,
-} from "./SessionStepsPanel";
+} from "@/lib/sessionSteps";
+import { cn } from "@/lib/utils";
 
 /*
  * The 统计 tab: one row per turn, expandable into its steps.
