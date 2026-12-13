@@ -36,7 +36,7 @@
 | P2-D 清理 | `2.21`–`2.24` | 4 | ⏳ | — | — |
 | P3-A~M | `3.1`–`3.66` | 66 | ⏳ | — | K 需 30 天窗口；M 最后 |
 
-**累计**：131 / 183 已决（128 执行 + 3 跳过）；Phase 3 22 项完成。剩余 52。
+**累计**：132 / 183 已决（129 执行 + 3 跳过）；Phase 3 23 项完成。剩余 51。
 
 
 ## 剩余 156 个任务的执行计划
@@ -307,6 +307,7 @@
 | 3.9 | ✅ | `a6a4ad84` | Session 3-tab 壳、H1=session ID；四件套 + route-smoke 绿 | D46：ui:measure tab/H1/高度未采集 |
 | 3.10 | ✅ | `91b3a713` | 健康一行化；SessionTraces 复用 TraceRow + 分页；SessionHealth=0 | D47：ui:measure 高度未采集 |
 | 3.11 | ✅ | `59e03119` | Timeline/Usage 读模型、空态均带 action；四件套 + route-smoke 绿 | D48：trace-steps 4 失败仍在 legacy stats |
+| 3.12 | ✅ | `42e41040` | 单主操作导出 ATIF；tabPerformance/tabAnalysis=0；trajectory-export 4 passed | D49：session 默认翻 next 未做 |
 | 3.8 | 🚧 | `d03423bb` | 8 个旧 tab 组件已移出 components/monitor、旧路径引用=0 | **阻塞 D45**：默认翻 next 后 monitor-smoke 41 个旧页断言失败，需先迁移测试套件 |
 | 附带 | ✅ | `aefee752` | Dialog 仅在显式 size 时覆盖宽度；monitor-smoke 195 passed（此前 192） | 修复 2.5 的旧弹窗宽度回归 |
 | 3.1–3.57、3.60–3.66 | ⏳ | — | — | 页面/查询/CLI/一致性批次 |
