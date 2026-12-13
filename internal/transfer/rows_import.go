@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/kingfs/Trajecta/internal/store"
@@ -84,10 +85,24 @@ func (s *importState) report(name string) *TableImportReport {
 
 func (s *importState) flushTableReports() {
 	s.result.Tables = make([]TableImportReport, 0, len(s.byName))
+	reported := make(map[string]bool, len(tableExportOrder))
 	for _, name := range tableExportOrder {
 		if r, ok := s.byName[name]; ok {
 			s.result.Tables = append(s.result.Tables, *r)
+			reported[name] = true
 		}
+	}
+	// A table the current format no longer knows (an older bundle's
+	// semantic_nodes) still gets its own report line.
+	extra := make([]string, 0, len(s.byName))
+	for name := range s.byName {
+		if !reported[name] {
+			extra = append(extra, name)
+		}
+	}
+	sort.Strings(extra)
+	for _, name := range extra {
+		s.result.Tables = append(s.result.Tables, *s.byName[name])
 	}
 	// Retired eval tables are not part of the export order any more; a legacy
 	// bundle that carried them still gets one report per skipped table.

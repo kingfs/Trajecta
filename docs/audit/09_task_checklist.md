@@ -2543,7 +2543,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/responses/runtime -run TestResponseStatusMachine -count=1` 绿。
     - `go test -race ./internal/responses/runtime -count=1` 绿。
 
-- [ ] [Task 3.55] Transfer bundle 兼容测试（老 bundle → 新版本）
+- [x] [Task 3.55] Transfer bundle 兼容测试（老 bundle → 新版本）
   - **执行模式**：并行 Batch L
   - **前置依赖**：Task 1.30、Task 3.52
   - **目录权限**：允许写入 `internal/transfer/compat_test.go`、`testdata/bundles/**`；严格只读：`internal/transfer/*.go` 生产代码。

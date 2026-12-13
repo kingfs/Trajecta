@@ -180,6 +180,21 @@ func (s *importState) skipLegacyEvalTable(table string, body io.Reader, size int
 	return nil
 }
 
+// skipDroppedTable consumes a table an older bundle carried but the current
+// schema no longer has. It is reported, not written, and never fails the import.
+func (s *importState) skipDroppedTable(table string, body io.Reader, size int64) error {
+	rep := s.report(table)
+	if err := s.processJSONL(table, size, body, func(line []byte) error {
+		rep.Processed++
+		rep.SkippedLegacy++
+		return nil
+	}); err != nil {
+		return err
+	}
+	s.log.Infof("table %s is not part of the current bundle format; %d rows read and skipped (older bundle)", table, rep.SkippedLegacy)
+	return nil
+}
+
 // ---------------------------------------------------------------------------
 // responses / response_items
 // ---------------------------------------------------------------------------
