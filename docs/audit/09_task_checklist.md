@@ -2565,7 +2565,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/channel ./internal/infra/probe -run TestProbeRegression -count=1` 绿。
     - `go test ./internal/channel -count=1` 绿。
 
-- [ ] [Task 3.57] CLI 剩余命令快照补齐
+- [x] [Task 3.57] CLI 剩余命令快照补齐
   - **执行模式**：并行 Batch L
   - **前置依赖**：Task 3.44
   - **目录权限**：允许写入 `internal/cli/snapshot_extra_test.go`、`testdata/help/**`；严格只读：生产命令实现。
