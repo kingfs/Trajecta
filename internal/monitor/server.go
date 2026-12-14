@@ -3186,33 +3186,7 @@ func parseListFilter(r *http.Request) store.ListFilter {
 	if r == nil {
 		return store.ListFilter{}
 	}
-	query := r.URL.Query()
-	// The window is opt-in rather than defaulted: `GET /api/traces` without the
-	// parameter means "every recorded request" and always has, and the console
-	// sends the parameter explicitly. Defaulting it here would silently
-	// reinterpret every existing caller's request as "today".
-	var since time.Time
-	if raw := strings.TrimSpace(query.Get("window")); raw != "" {
-		_, since = parseAnalyticsWindow(raw)
-	}
-	return store.ListFilter{
-		Since:             since,
-		Query:             strings.TrimSpace(query.Get("q")),
-		Provider:          strings.TrimSpace(query.Get("provider")),
-		Model:             strings.TrimSpace(query.Get("model")),
-		Endpoint:          strings.TrimSpace(query.Get("endpoint")),
-		SelectedUpstream:  strings.TrimSpace(query.Get("upstream")),
-		Harness:           strings.TrimSpace(query.Get("harness")),
-		Status:            strings.TrimSpace(query.Get("status")),
-		ObservationStatus: strings.TrimSpace(firstNonEmpty(query.Get("observation"), query.Get("observation_status"))),
-		MissingUsage:      parseBool(query.Get("missing_usage")),
-		MinDurationMs:     int64(parseInt(query.Get("min_duration_ms"), 0)),
-		MaxDurationMs:     int64(parseInt(query.Get("max_duration_ms"), 0)),
-		MinTTFTMs:         int64(parseInt(query.Get("min_ttft_ms"), 0)),
-		MaxTTFTMs:         int64(parseInt(query.Get("max_ttft_ms"), 0)),
-		MinTokens:         parseInt(query.Get("min_tokens"), 0),
-		MaxTokens:         parseInt(query.Get("max_tokens"), 0),
-	}
+	return appquery.ParseListFilter(r.URL.Query())
 }
 
 func buildSessionBreakdown(traces []traceListItem) sessionBreakdownView {

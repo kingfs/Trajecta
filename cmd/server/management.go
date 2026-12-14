@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/app/dto"
@@ -147,6 +148,18 @@ func newManagementMuxWithSecretMappings(
 			httpmonitor.NewTraceDetailHandler(provider, monitor.TraceDetailLegacy(traceStore, rtr)).ServeHTTP,
 			monitorVerifier,
 		))
+		// Task 1.37: the list read model moves to app/query; ?legacy=1 still
+		// reaches the Monitor handler for one release.
+		listProvider := traceListProvider{store: traceStore}
+		mux.Handle("GET /api/traces", monitor.RequireMonitorAuth(
+			httpmonitor.NewTraceListHandler(listProvider, monitor.TraceListLegacy(traceStore)).ServeHTTP,
+			monitorVerifier,
+		))
+		sessionProvider := sessionListProvider{store: traceStore}
+		mux.Handle("GET /api/sessions", monitor.RequireMonitorAuth(
+			httpmonitor.NewSessionListHandler(sessionProvider, monitor.SessionListLegacy(traceStore)).ServeHTTP,
+			monitorVerifier,
+		))
 	}
 	return mux
 }
@@ -196,6 +209,24 @@ func logResolvedTargets(rtr *router.Router) {
 // traceDetailProvider adapts the store + query package to the transport port.
 // It lives in cmd/server because that is the composition root: the transport
 // and the query package must not know about each other's wiring.
+type sessionListProvider struct {
+	store *store.Store
+}
+
+func (p sessionListProvider) SessionList(ctx context.Context, values url.Values, page, pageSize int) (query.SessionListLegacyResponse, error) {
+	filter := query.ParseListFilter(values)
+	filter.Project = values.Get("project")
+	return query.LoadSessionListLegacy(ctx, p.store, page, pageSize, filter)
+}
+
+type traceListProvider struct {
+	store *store.Store
+}
+
+func (p traceListProvider) TraceList(ctx context.Context, values url.Values, page, pageSize int) (query.TraceListLegacyResponse, error) {
+	return query.LoadTraceListLegacy(ctx, p.store, nil, page, pageSize, query.ParseListFilter(values))
+}
+
 type traceDetailProvider struct {
 	store  *store.Store
 	router *router.Router

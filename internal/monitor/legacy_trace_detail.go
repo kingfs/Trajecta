@@ -76,3 +76,15 @@ func (w *captureResponseWriter) WriteHeader(status int) {
 		w.status = status
 	}
 }
+
+// TraceListLegacy exposes the pre-transport list handler for the transport's
+// ?legacy=1 branch (Task 1.37). It reads the same store, so the two
+// implementations cannot drift.
+func TraceListLegacy(st *store.Store) http.HandlerFunc {
+	return listAPIHandler(st)
+}
+
+// SessionListLegacy exposes the pre-transport session list for ?legacy=1.
+func SessionListLegacy(st *store.Store) http.HandlerFunc {
+	return sessionListAPIHandler(st)
+}

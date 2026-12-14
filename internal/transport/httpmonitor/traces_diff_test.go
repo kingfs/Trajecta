@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -201,5 +202,55 @@ func TestTraceDetailNoFieldLoss(t *testing.T) {
 	}
 	if added == 0 {
 		t.Fatal("v2 payload added no fields across 100 traces; the merge is not active")
+	}
+}
+
+type testListProvider struct {
+	st *store.Store
+}
+
+func (p testListProvider) TraceList(ctx context.Context, values url.Values, page, pageSize int) (query.TraceListLegacyResponse, error) {
+	return query.LoadTraceListLegacy(ctx, p.st, nil, page, pageSize, query.ParseListFilter(values))
+}
+
+// TestTraceListNoFieldLoss is Task 1.37's executable parity check: the
+// app/query list payload must keep every key the Monitor's list response has.
+func TestTraceListNoFieldLoss(t *testing.T) {
+	st, dir := openDiffStore(t)
+	for index := 0; index < 100; index++ {
+		addTrace(t, st, dir, index)
+	}
+
+	legacyMux := http.NewServeMux()
+	legacyMux.HandleFunc("/api/traces", monitor.TraceListLegacy(st))
+	legacyRecorder := httptest.NewRecorder()
+	legacyMux.ServeHTTP(legacyRecorder, httptest.NewRequest(http.MethodGet, "/api/traces?page_size=100", nil))
+	if legacyRecorder.Code != http.StatusOK {
+		t.Fatalf("legacy status = %d, body = %s", legacyRecorder.Code, legacyRecorder.Body.String())
+	}
+	var legacy map[string]any
+	if err := json.Unmarshal(legacyRecorder.Body.Bytes(), &legacy); err != nil {
+		t.Fatalf("decode legacy: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/traces", httpmonitor.NewTraceListHandler(testListProvider{st: st}, nil))
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/traces?page_size=100", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("new status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var current map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &current); err != nil {
+		t.Fatalf("decode new: %v", err)
+	}
+	result := compareJSON(t, legacy, current)
+	if len(result.Missing) > 0 || len(result.TypeChanged) > 0 {
+		t.Fatalf("field loss: missing=%v type_changed=%v", result.Missing, result.TypeChanged)
+	}
+	legacyItems, _ := legacy["items"].([]any)
+	currentItems, _ := current["items"].([]any)
+	if len(legacyItems) != len(currentItems) || len(currentItems) != 100 {
+		t.Fatalf("items = %d, legacy = %d, want 100", len(currentItems), len(legacyItems))
 	}
 }
