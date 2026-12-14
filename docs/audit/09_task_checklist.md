@@ -1413,7 +1413,7 @@ Task 0.1→0.5（安全网）
     - 新旧实现在同一批 100 条 trace 上 JSON 字段集合一致（复用 `1.16` 的 diff 测试）。
     - `curl .../api/traces?legacy=1` 与默认路由都 200（PR 附）。
 
-- [ ] [Task 1.38] Monitor 绞杀 B：models/channels 读模型接管
+- [x] [Task 1.38] Monitor 绞杀 B：models/channels 读模型接管
   - **执行模式**：串行
   - **前置依赖**：Task 1.37
   - **目录权限**：允许写入 `internal/transport/httpmonitor/models.go`（新增）、`channels.go`（新增）、`router.go`、`cmd/server/management.go`；严格只读 `internal/monitor/server_configuration.go`（写路径不动）。

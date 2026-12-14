@@ -10,6 +10,7 @@ type Deps struct {
 	Trace    TraceDetailProvider
 	Sessions SessionListProvider
 	Models   ModelListProvider
+	Channels ChannelListProvider
 	Legacy   LegacyHandlers
 	Register func(mux *http.ServeMux)
 }
@@ -21,6 +22,7 @@ type LegacyHandlers struct {
 	TraceDetail http.HandlerFunc
 	SessionList http.HandlerFunc
 	ModelList   http.HandlerFunc
+	ChannelList http.HandlerFunc
 }
 
 // Register mounts the read routes the transport owns. Detail keeps the existing
@@ -28,6 +30,9 @@ type LegacyHandlers struct {
 func Register(mux *http.ServeMux, deps Deps) {
 	if deps.Traces != nil {
 		mux.Handle("GET /api/traces", NewTraceListHandler(deps.Traces, deps.Legacy.TraceList))
+	}
+	if deps.Channels != nil {
+		mux.Handle("GET /api/channels", NewChannelListHandler(deps.Channels, deps.Legacy.ChannelList))
 	}
 	if deps.Models != nil {
 		mux.Handle("GET /api/models", NewModelListHandler(deps.Models, deps.Legacy.ModelList))

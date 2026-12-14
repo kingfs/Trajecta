@@ -93,3 +93,8 @@ func SessionListLegacy(st *store.Store) http.HandlerFunc {
 func ModelListLegacy(st *store.Store) http.HandlerFunc {
 	return modelListAPIHandler(st)
 }
+
+// ChannelListLegacy exposes the pre-transport channel list for ?legacy=1.
+func ChannelListLegacy(st *store.Store) http.HandlerFunc {
+	return channelListCreateAPIHandlerUncommitted(st, nil, nil)
+}

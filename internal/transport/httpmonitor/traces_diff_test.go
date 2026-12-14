@@ -296,3 +296,60 @@ func TestModelListNoFieldLoss(t *testing.T) {
 		t.Fatalf("field loss: missing=%v type_changed=%v", result.Missing, result.TypeChanged)
 	}
 }
+
+type testChannelProvider struct {
+	st *store.Store
+}
+
+func (p testChannelProvider) ChannelList(ctx context.Context, window string) (query.ChannelListLegacyResponse, error) {
+	return query.LoadChannelListLegacy(ctx, p.st, window, nil)
+}
+
+// TestChannelListNoFieldLoss is Task 1.38's parity check for GET /api/channels
+// and pins the header redaction the list must keep.
+func TestChannelListNoFieldLoss(t *testing.T) {
+	st, _ := openDiffStore(t)
+	if _, err := st.UpsertChannelConfig(store.ChannelConfigRecord{
+		ID: "ch-diff", Name: "Diff", BaseURL: "https://api.example/v1",
+		ProviderPreset: "openai", APIType: "chat_completions",
+		HeadersJSON: `{"Authorization":"Bearer secret","X-Test":"visible"}`,
+		Enabled:     true, Priority: 10, Weight: 1,
+	}); err != nil {
+		t.Fatalf("UpsertChannelConfig: %v", err)
+	}
+	legacyMux := http.NewServeMux()
+	legacyMux.HandleFunc("/api/channels", monitor.ChannelListLegacy(st))
+	legacyRecorder := httptest.NewRecorder()
+	legacyMux.ServeHTTP(legacyRecorder, httptest.NewRequest(http.MethodGet, "/api/channels?window=all", nil))
+	if legacyRecorder.Code != http.StatusOK {
+		t.Fatalf("legacy status = %d, body = %s", legacyRecorder.Code, legacyRecorder.Body.String())
+	}
+	var legacy map[string]any
+	if err := json.Unmarshal(legacyRecorder.Body.Bytes(), &legacy); err != nil {
+		t.Fatalf("decode legacy: %v", err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/channels", httpmonitor.NewChannelListHandler(testChannelProvider{st: st}, nil))
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/channels?window=all", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("new status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var current map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &current); err != nil {
+		t.Fatalf("decode new: %v", err)
+	}
+	result := compareJSON(t, legacy, current)
+	if len(result.Missing) > 0 || len(result.TypeChanged) > 0 {
+		t.Fatalf("field loss: missing=%v type_changed=%v", result.Missing, result.TypeChanged)
+	}
+	items, _ := current["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("items = %d, want 1", len(items))
+	}
+	item, _ := items[0].(map[string]any)
+	headers, _ := item["headers"].(map[string]any)
+	if headers["Authorization"] != "***" || headers["X-Test"] != "visible" {
+		t.Fatalf("headers = %#v, want Authorization masked and X-Test visible", headers)
+	}
+}

@@ -8,7 +8,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/app/query"
 )
 
-// ModelListProvider is the read port for GET /api/models.
+// ModelListProvider is the app/query read port for GET /api/models.
 type ModelListProvider interface {
 	ModelList(ctx context.Context, window, q string) (query.ModelListLegacyResponse, error)
 }
