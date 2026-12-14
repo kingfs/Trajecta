@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/patterns/page-header";
 import { SkeletonText } from "@/components/patterns/skeleton";
 import { TabStrip, Tabs, TabsContent } from "@/components/patterns/tabbed-page";
 import { useJSON } from "@/hooks/useJSON";
-import { apiPaths, downloadBlob, type JSONPayload, postJSON } from "@/lib/api";
+import { apiPaths, downloadBlob, type JSONPayload, postJSON, saveBlob } from "@/lib/api";
 import { type TraceDetail, traceDetailSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
 import { useWriteMutation } from "@/lib/mutations";
@@ -167,14 +167,7 @@ function TraceDetailNext() {
     } catch {
       return;
     }
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${traceID}.http`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(url);
+    saveBlob(blob, `${traceID}.http`);
   };
 
   const selectTab = (nextValue: string) => {

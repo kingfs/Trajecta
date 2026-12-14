@@ -31,7 +31,7 @@ export default function TimelineTab({ detail }: { detail: SessionDetail | null }
     return (
       <EmptyState
         title={t("sessionDetail.noTimeline")}
-        action={<span className="text-xs text-faint">{formatTokenCount(detail?.summary.total_tokens ?? 0)} token</span>}
+        action={<span className="text-xs text-faint">{formatTokenCount(detail?.summary?.total_tokens ?? 0)} token</span>}
       />
     );
   }

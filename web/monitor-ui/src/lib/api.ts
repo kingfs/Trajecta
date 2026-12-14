@@ -333,3 +333,21 @@ export async function downloadBlob(path: string): Promise<Blob> {
   }
   return response.blob();
 }
+
+// Hand a blob to the browser as a file. The anchor and the object URL must
+// outlive the click: removing the anchor or revoking the URL in the same task
+// cancels the download in Chromium before it has copied the blob, which shows
+// up as a truncated or missing file on a fast machine.
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  window.setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, 10_000);
+}

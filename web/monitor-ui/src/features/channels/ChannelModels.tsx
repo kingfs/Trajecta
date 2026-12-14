@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { DataPagination } from "@/components/patterns/data-pagination";
 import { Panel } from "@/components/patterns/panel";
-import { Button } from "@/components/ui/button";
 import type { Channel } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
 
@@ -29,19 +29,13 @@ export function ChannelModels({ channel }: { channel: Channel }) {
         </ul>
       )}
       {pages > 1 ? (
-        <div className="mt-3 flex items-center justify-between">
-          <span className="text-xs text-muted-foreground">
-            {current + 1} / {pages}
-          </span>
-          <div className="flex gap-2">
-            <Button variant="default" size="sm" className="min-h-11" disabled={current === 0} onClick={() => setPage(current - 1)}>
-              {t("common.previous")}
-            </Button>
-            <Button variant="default" size="sm" className="min-h-11" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
-              {t("common.next")}
-            </Button>
-          </div>
-        </div>
+        <DataPagination
+          className="mt-3"
+          page={current + 1}
+          totalPages={pages}
+          total={models.length}
+          onChange={(next) => setPage(next - 1)}
+        />
       ) : null}
     </Panel>
   );

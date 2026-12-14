@@ -1,10 +1,10 @@
 import { useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { DataPagination } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { SessionRow } from "@/entities/session/SessionRow";
 import type { SessionListItem } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { RequestsPager } from "./RequestsPager";
 import { useVirtualRows, VIRTUAL_ROW_THRESHOLD } from "./useVirtualRows";
 
 /* Sessions use the same list chrome as requests: rows, pager, empty state. */
@@ -75,7 +75,7 @@ export function SessionsTable({
           </div>
         )}
       </div>
-      <RequestsPager page={page} pageSize={pageSize} total={total} onPage={onPage} />
+      <DataPagination page={page} totalPages={Math.max(1, Math.ceil(total / Math.max(1, pageSize)))} total={total} onChange={onPage} />
     </div>
   );
 }

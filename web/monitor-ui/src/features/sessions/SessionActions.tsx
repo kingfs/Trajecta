@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useJSON } from "@/hooks/useJSON";
-import { apiPaths, downloadBlob, postJSON } from "@/lib/api";
+import { apiPaths, downloadBlob, postJSON, saveBlob } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useWriteMutation } from "@/lib/mutations";
 
@@ -15,30 +15,28 @@ import { useWriteMutation } from "@/lib/mutations";
 export function SessionActions({ sessionID, backLink }: { sessionID: string; backLink: string }) {
   const { t } = useI18n();
 
-  const download = (extension: string, path: string) => {
-    // A failed export is reported by the mutation beside this call; the click
-    // must not also surface as an unhandled rejection.
-    void downloadBlob(path)
-      .then((blob) => {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `session-${sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")}${extension}`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      })
-      .catch(() => {});
+  // One request per click: the mutation already holds the bytes, so handing
+  // them to the browser from there keeps the toast, the pending state and the
+  // saved file in step (a second fetch here used to race the first response).
+  const save = (blob: Blob, extension: string) => {
+    saveBlob(blob, `session-${sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")}${extension}`);
   };
 
   const exportAtif = useWriteMutation<Blob, void>({
-    mutationFn: () => downloadBlob(apiPaths.sessionTrajectory(sessionID)),
+    mutationFn: async () => {
+      const blob = await downloadBlob(apiPaths.sessionTrajectory(sessionID));
+      save(blob, ".atif.jsonl");
+      return blob;
+    },
     success: "sessionDetail.exportDone",
     error: "sessionDetail.exportError",
   });
   const exportFull = useWriteMutation<Blob, void>({
-    mutationFn: () => downloadBlob(apiPaths.sessionTrajectory(sessionID, { full: true, stream: true })),
+    mutationFn: async () => {
+      const blob = await downloadBlob(apiPaths.sessionTrajectory(sessionID, { full: true, stream: true }));
+      save(blob, ".atif.ndjson");
+      return blob;
+    },
     success: "sessionDetail.exportFullDone",
     error: "sessionDetail.exportError",
   });
@@ -55,15 +53,7 @@ export function SessionActions({ sessionID, backLink }: { sessionID: string; bac
 
   return (
     <div className="flex items-center gap-2">
-      <Button
-        variant="primary"
-        className="min-h-11"
-        disabled={disabled || exportAtif.isPending}
-        onClick={() => {
-          exportAtif.mutate();
-          download(".atif.jsonl", apiPaths.sessionTrajectory(sessionID));
-        }}
-      >
+      <Button variant="primary" className="min-h-11" disabled={disabled || exportAtif.isPending} onClick={() => exportAtif.mutate()}>
         <Download size={15} aria-hidden="true" />
         {t("sessionDetail.exportAtif")}
       </Button>
@@ -74,13 +64,7 @@ export function SessionActions({ sessionID, backLink }: { sessionID: string; bac
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            disabled={disabled}
-            onSelect={() => {
-              exportFull.mutate();
-              download(".atif.ndjson", apiPaths.sessionTrajectory(sessionID, { full: true, stream: true }));
-            }}
-          >
+          <DropdownMenuItem disabled={disabled} onSelect={() => exportFull.mutate()}>
             <Download size={14} aria-hidden="true" />
             {t("sessionDetail.exportFull")}
           </DropdownMenuItem>

@@ -9,7 +9,6 @@ import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RequestsFilters } from "@/features/traffic/RequestsFilters";
-import { RequestsPager } from "@/features/traffic/RequestsPager";
 import { RequestsTable } from "@/features/traffic/RequestsTable";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
@@ -232,7 +231,7 @@ export function RequestsPanel() {
               }
             />
           )}
-          <RequestsPager page={data?.page ?? page} pageSize={PAGE_SIZE} total={data?.total ?? 0} onPage={goToPage} />
+          <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} total={data?.total ?? 0} onChange={goToPage} />
         </>
       </Panel>
     </>

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { useJSON } from "@/hooks/useJSON";
-import { apiPaths, downloadBlob } from "@/lib/api";
+import { apiPaths, downloadBlob, saveBlob } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { ProtocolTree, type ProtocolTreeNode } from "../ProtocolTree";
@@ -51,14 +51,7 @@ export default function RawTab({ traceID }: TraceTabProps) {
     setDownloading(true);
     try {
       const blob = await downloadBlob(apiPaths.traceDownload(traceID));
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${traceID}.http`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
+      saveBlob(blob, `${traceID}.http`);
     } finally {
       setDownloading(false);
     }

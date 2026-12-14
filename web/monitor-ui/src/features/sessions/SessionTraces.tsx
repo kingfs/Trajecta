@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Button } from "@/components/ui/button";
+import { DataPagination } from "@/components/patterns/data-pagination";
 import { TraceRow } from "@/entities/trace/TraceRow";
 import type { TraceRowItem } from "@/entities/trace/traceRowModel";
 import type { TraceListItem } from "@/lib/api/schemas";
-import { useI18n } from "@/lib/i18n";
 
 const PAGE_SIZE = 20;
 
@@ -14,7 +13,6 @@ const PAGE_SIZE = 20;
  * page slice keeps a long session from mounting every row at once.
  */
 export function SessionTraces({ traces }: { traces: readonly TraceListItem[] }) {
-  const { t } = useI18n();
   const navigate = useNavigate();
   const [page, setPage] = useState(0);
   const pages = Math.max(1, Math.ceil(traces.length / PAGE_SIZE));
@@ -49,19 +47,7 @@ export function SessionTraces({ traces }: { traces: readonly TraceListItem[] }) 
         ))}
       </div>
       {pages > 1 ? (
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {start + 1}–{Math.min(traces.length, start + PAGE_SIZE)} / {traces.length}
-          </span>
-          <div className="flex gap-2">
-            <Button variant="default" size="sm" className="min-h-11" disabled={current === 0} onClick={() => setPage(current - 1)}>
-              {t("common.previous")}
-            </Button>
-            <Button variant="default" size="sm" className="min-h-11" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
-              {t("common.next")}
-            </Button>
-          </div>
-        </div>
+        <DataPagination page={current + 1} totalPages={pages} total={traces.length} onChange={(next) => setPage(next - 1)} />
       ) : null}
     </div>
   );

@@ -1,11 +1,13 @@
 /*
  * The console's single formatting vocabulary.
  *
- * The old formatters live in `lib/monitor.ts`, `lib/sessionSteps.ts` and
- * `routes/system/format.tsx`; the migration table is in FORMAT_MIGRATION.md and
- * the old functions stay until the page batches move their call sites
- * (Task 2.24 deletes them). Empty-value semantics are explicit per call: a
- * missing value renders the caller's fallback, never a silent `0`.
+ * Older formatters still live in `lib/monitor.ts` (legacy call sites) and in
+ * `routes/system/format.tsx`, which is the system page's fixed-decimal display
+ * layer (it deliberately renders two decimals and space-separated percents, so
+ * it is not interchangeable with this module). New code formats through this
+ * file only; the legacy call sites move here as their pages are touched.
+ * Empty-value semantics are explicit per call: a missing value renders the
+ * caller's fallback, never a silent `0`.
  */
 
 const DASH = "—";
