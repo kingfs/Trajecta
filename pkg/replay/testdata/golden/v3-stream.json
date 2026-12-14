@@ -1,0 +1,8 @@
+{
+  "body": "data: {\"id\":\"1\",\"choices\":[{\"delta\":{\"content\":\"he\"}}]}\n\ndata: {\"id\":\"1\",\"choices\":[{\"delta\":{\"content\":\"llo\"}}]}\n\ndata: [DONE]\n\n",
+  "content_type": "text/event-stream",
+  "is_stream": true,
+  "request_method": "POST",
+  "request_url": "/v1/chat/completions",
+  "status_code": 200
+}
