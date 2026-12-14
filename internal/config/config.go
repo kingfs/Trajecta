@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/platform/wildcard"
 	"github.com/kingfs/Trajecta/internal/redaction"
 
 	"gopkg.in/yaml.v3"
@@ -1722,7 +1723,7 @@ func (c Config) MatchResponsesModelProfile(model string) ResponsesModelProfileMa
 		}
 	}
 	for idx, profile := range profiles {
-		if !wildcardMatchString(profile.Pattern, model) {
+		if !wildcard.Match(profile.Pattern, model) {
 			continue
 		}
 		return ResponsesModelProfileMatch{
@@ -1734,47 +1735,6 @@ func (c Config) MatchResponsesModelProfile(model string) ResponsesModelProfileMa
 		}
 	}
 	return ResponsesModelProfileMatch{Index: -1, Source: "none"}
-}
-
-// wildcardMatchString matches a model-name pattern (`*`, `?`) case-insensitively, mirroring the
-// case-insensitive model-name comparisons used by routing and by the local Responses runtime
-// (internal/responses/runtime). Keep the two implementations in step: the proxy's parity gate
-// compares what this reports with what the runtime resolves for the same model.
-func wildcardMatchString(pattern string, value string) bool {
-	pattern = strings.ToLower(strings.TrimSpace(pattern))
-	value = strings.ToLower(strings.TrimSpace(value))
-	if pattern == "" {
-		return false
-	}
-	if pattern == "*" {
-		return true
-	}
-	pi, vi := 0, 0
-	star, match := -1, 0
-	for vi < len(value) {
-		if pi < len(pattern) && (pattern[pi] == '?' || pattern[pi] == value[vi]) {
-			pi++
-			vi++
-			continue
-		}
-		if pi < len(pattern) && pattern[pi] == '*' {
-			star = pi
-			match = vi
-			pi++
-			continue
-		}
-		if star != -1 {
-			pi = star + 1
-			match++
-			vi = match
-			continue
-		}
-		return false
-	}
-	for pi < len(pattern) && pattern[pi] == '*' {
-		pi++
-	}
-	return pi == len(pattern)
 }
 
 func (c Config) ResponsesFunctionExecutorsConfig() ResponsesFunctionExecutorConfig {

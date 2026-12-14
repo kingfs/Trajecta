@@ -1,6 +1,10 @@
 package runtime
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/kingfs/Trajecta/internal/platform/wildcard"
+)
 
 type ContextBudget struct {
 	ContextWindowTokens         int
@@ -51,7 +55,7 @@ func (c Config) ContextBudgetForModel(model string) ResolvedModelProfile {
 	}
 	for i := range c.ModelProfiles {
 		profile := c.ModelProfiles[i].normalized()
-		if profile.Pattern == "" || !wildcardMatch(profile.Pattern, model) {
+		if profile.Pattern == "" || !wildcard.Match(profile.Pattern, model) {
 			continue
 		}
 		return resolved.withProfile(profile)
@@ -78,45 +82,4 @@ func (p ModelProfile) normalized() ModelProfile {
 	p.Pattern = strings.TrimSpace(p.Pattern)
 	p.UpstreamModel = strings.TrimSpace(p.UpstreamModel)
 	return p
-}
-
-// wildcardMatch matches a model-name pattern (`*`, `?`) case-insensitively. Model names are
-// compared case-insensitively throughout routing, so a profile must not silently stop applying when
-// a client spells the same model differently; internal/config.MatchResponsesModelProfile (what the
-// CLI reports) implements the same rule, and the proxy's parity gate compares the two.
-func wildcardMatch(pattern, value string) bool {
-	pattern = strings.ToLower(strings.TrimSpace(pattern))
-	value = strings.ToLower(strings.TrimSpace(value))
-	if pattern == "" {
-		return false
-	}
-	if pattern == "*" {
-		return true
-	}
-	pi, vi := 0, 0
-	star, match := -1, 0
-	for vi < len(value) {
-		if pi < len(pattern) && (pattern[pi] == '?' || pattern[pi] == value[vi]) {
-			pi++
-			vi++
-			continue
-		}
-		if pi < len(pattern) && pattern[pi] == '*' {
-			star = pi
-			match = vi
-			pi++
-			continue
-		}
-		if star != -1 {
-			pi = star + 1
-			match++
-			vi = match
-			continue
-		}
-		return false
-	}
-	for pi < len(pattern) && pattern[pi] == '*' {
-		pi++
-	}
-	return pi == len(pattern)
 }
