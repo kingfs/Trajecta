@@ -576,3 +576,40 @@
 - 未执行 axe、retention 演练与截图回归（Batch M）；30 天零调用窗口未到期（Batch K）。
 - 覆盖率缺口未关闭（Batch L）。
 - **D95**：长驻 worktree（`.worktrees/pr-58`）里 `tests/trajectory-export.spec.js` 的「导出 ATIF」用例稳定报 `download.createReadStream: canceled`；同一提交在干净 worktree 里 3/3 通过、全量 270/270，重装依赖与清空 TMPDIR/dist 都不改变结果，故判定为长驻环境差异而非代码缺陷，CI/干净 checkout 以全量绿为准。若复现，优先查运行环境（浏览器下载目录/进程残留），不要改产物代码。
+
+
+## gateway-test 升级验收（2026-12-14，v3.6.1 → PR #58）
+
+**拓扑**：`/data/gateway-test` 的 compose 栈（trajecta + Postgres，Monitor HTTPS `:28443`、LLM 代理 `:28080`、`mock-upstream:39099`）。基线 `v3.6.1` 与 `main` 同一提交（`f6ad1db3`），PR 头 `52a01e11`，集成分支 `integration/pr58-v361` 以 v3.6.1 为基线合并（`e4697657`，保留全部历史；40 处冲突，其中 29 个 `dist/assets` 按 PR 删除、TLS 按 v3.6.1 删除、文档与 i18n 键数手工合并为 2531）。
+
+### 升级中发现的真实缺陷（均已修复）
+
+| # | 缺陷 | 影响 | 修复 |
+|---|---|---|---|
+| U1 | `20261213122000_trace_projects_reason_check` 的 CHECK 只枚举 7 个拒绝原因，而 `declared` 行的 `reason` 是 `''` | **任何有项目归属数据的部署升级即启动失败**；即使迁移通过，后续 `declared` 写入也会被拒绝 | CHECK 改为 `status = 'declared' OR reason IN (...)`；迁移测试补 declared 行用例 |
+| U2 | `task docker:build` 不构建前端，而仓库只提交占位 `index.html` | 干净 checkout 打出的镜像只有占位页 | `docker:build` 先跑 `ui:build`；删除 v3.6.1 遗留的 14 个旧 dist 产物 |
+| U3 | trace 详情「时间线」的长 token 在 390px 视口把页面撑到 421px | 移动端横向滚动 | 事件消息加 `overflow-wrap:anywhere` + `min-w-0` |
+
+### 升级过程
+
+1. 为真实环境创建管理员（`trajecta auth init-user`，之前 users 表为空但 `auth_required=true`）。
+2. 备份：`pg_dump`（25 MB）+ `secret_mask_mappings.db` + `trace_index.keys.json` 到工作区 `.cache/gateway-test/`。
+3. 首次启动被 `schema_migrations` 的 `dirty=true, version=20261213122000` 挡住（上一次失败迁移的残留）；确认 `trace_projects_reason_check` 不存在后，回退标记为 `20261213121000 clean` 再升级。
+4. 修复 U1 后重新构建镜像并启动：迁移 `20261213122000`、`20261213123000` 成功，`/api/about` 报 `3.6.1-pr58`。
+5. 数据零丢失：logs 9929、sessions 146、users 1、channels 1、model 1、api_tokens 1、app_settings 5，升级前后完全一致；旧 cassette 全部可读（列表/详情/下载/XIR）。
+
+### 功能验收（`probe.py`，64 项）
+
+- 健康、登录/401/错误密码、SPA 八条路由、22 个读接口、trace/session 详情与下载、routing dry-run：全部 PASS。
+- 代理四协议（chat 非流式/流式、responses、messages、models）+ 无 token 401：全部 PASS（`mock-upstream` 校验实际上游字节）。
+- 遮蔽：发送含 `OPENAI_API_KEY=sk-...` 的请求，上游收到的是同长度假值（原始值 0 次出现）、cassette 保留原文、`/api/secret-masks?trace_id=` 有审计行。
+- 退役入口：`/api/xir/structure`、`/api/resources[/backfill]`、trace `trajectory/reparse/repair-usage` 全部 404 + `Sunset` 头；基线 v3.6.1 上这些仍是 200，证明行为按设计改变。
+- **基线 vs 升级后**：64/64 对 64/64，无回归。
+
+### UI 验收（Playwright，真实部署，Chromium desktop + Pixel 7）
+
+- 9 个控制台页面：无页面异常、无未预期 console error、无横向溢出、主内容非空。
+- trace 详情四个 tab 可切换且无溢出；channels 显示 `mock-local`；质量 3 tab、系统 5 tab 逐一点击无崩溃。
+- 6/6 通过（19.9s）；U3 就是这轮 UI 测试发现并修复的。
+
+**结论**：v3.6.1 → PR #58 的原地升级路径已跑通（含一次真实的坏迁移修复），功能与 UI 全绿；可作为一次性升级的验收依据。

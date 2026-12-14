@@ -56,7 +56,9 @@ export default function TimelineTab({ traceID, detail }: TraceTabProps) {
                       {formatBytes(event.header_bytes ?? 0)} · {formatBytes(event.body_bytes ?? 0)}
                     </span>
                   ) : null}
-                  {event.message ? <p className="m-0 text-sm leading-relaxed text-muted-foreground">{event.message}</p> : null}
+                  {event.message ? (
+                    <p className="m-0 min-w-0 text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{event.message}</p>
+                  ) : null}
                 </div>
               </details>
             </li>

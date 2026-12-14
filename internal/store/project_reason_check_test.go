@@ -24,6 +24,12 @@ func TestProjectReasonCheck(t *testing.T) {
 	if !strings.Contains(string(migration), "reason:") {
 		t.Fatal("migration does not preserve the old reason in evidence")
 	}
+	// A declared row carries no reason (''), so the CHECK must constrain only
+	// rejected rows. An unconditional list rejects every declared row, which is
+	// what broke the first upgrade of a database that already had declarations.
+	if !strings.Contains(string(migration), `"status" = 'declared' OR`) {
+		t.Fatal("migration CHECK is unconditional; declared rows carry an empty reason")
+	}
 
 	dsn := strings.TrimSpace(os.Getenv("TRAJECTA_TEST_POSTGRES_DSN"))
 	if dsn == "" {
@@ -37,9 +43,16 @@ func TestProjectReasonCheck(t *testing.T) {
 		t.Fatalf("open postgres store: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	// A declared row writes an empty reason; it must be accepted.
 	if _, err := st.db.ExecContext(context.Background(),
 		`INSERT INTO trace_projects (trace_id, session_id, status, root, root_key, source, reason, evidence, multiple_roots, created_at)
-		 VALUES ('t1', 's1', 'rejected', '', '', 'harness', 'mystery', '', false, now())`); err == nil {
+		 VALUES ('t1', 's1', 'declared', '/repo', '/repo', 'harness', '', '', false, now())`); err != nil {
+		t.Fatalf("CHECK constraint rejected a declared row with an empty reason: %v", err)
+	}
+	// A rejected row must stay inside the closed vocabulary.
+	if _, err := st.db.ExecContext(context.Background(),
+		`INSERT INTO trace_projects (trace_id, session_id, status, root, root_key, source, reason, evidence, multiple_roots, created_at)
+		 VALUES ('t2', 's1', 'rejected', '', '', 'harness', 'mystery', '', false, now())`); err == nil {
 		t.Fatal("CHECK constraint accepted an out-of-vocabulary reason")
 	}
 }

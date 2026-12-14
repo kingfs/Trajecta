@@ -335,8 +335,12 @@ tasks:
       - go run ./cmd/server -c {{.CONFIG}}
 
   docker:build:
-    desc: Build Docker image
+    desc: Build the embedded Monitor UI, then the Docker image
     cmds:
+      # The image embeds internal/monitor/ui/dist, and since Task 0.24 the repo
+      # only commits the placeholder index.html. Without this build a clean
+      # checkout produces an image that serves the placeholder page.
+      - task: ui:build
       - >-
         eval "$(./scripts/docker-build-env.sh)" &&
         docker build

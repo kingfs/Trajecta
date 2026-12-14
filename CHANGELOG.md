@@ -43,6 +43,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 
 ### Fixed
+- 升级修复：Postgres 迁移 `20261213122000_trace_projects_reason_check` 的 CHECK 现在只约束 `status = 'rejected'` 的行。此前它是无条件枚举，而 `declared` 行的 `reason` 是 `''`（列默认值），任何已经产生过项目归属数据的部署都会在升级时因“check constraint is violated by some row”直接启动失败，且迁移成功后的新 `declared` 写入也会被拒绝。迁移测试补了两条断言（declared + `''` 通过、rejected 的越界值被拒绝）。
+- `task docker:build` 现在先执行 `task ui:build`：Task 0.24 之后仓库只提交占位 `index.html`，直接 `docker build` 会打出内嵌占位页的镜像（干净 checkout 上必现）。同时删除了 v3.6.1 遗留在版本库里的 14 个旧构建产物。
+- trace 详情的「时间线」在手机上会被不可断行的长 token（例如文本里的 `OPENAI_API_KEY=...`）撑宽页面；事件消息现在允许任意位置换行。
 - Project alias deletion now runs through the registered Monitor handler. Remove the unregistered delete-only handler and test DELETE on the same handler as GET/POST, including missing-key validation.
 
 - Keep Monitor live-page queue depths fresh through traffic notifications and five-second sampling, sample in-flight requests before recording completes, and preserve the live window when returning from trace details.
