@@ -212,15 +212,21 @@ func TestBenchMonitorReport(t *testing.T) {
 		t.Fatalf("heap in use = %.1f MB, want < 512 MB", report.Memory.HeapInuseMB)
 	}
 
-	if err := os.MkdirAll("out", 0o755); err != nil {
-		t.Fatalf("create out directory: %v", err)
-	}
-	encoded, err := json.MarshalIndent(report, "", "  ")
-	if err != nil {
-		t.Fatalf("encode report: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join("out", "latest.json"), append(encoded, '\n'), 0o644); err != nil {
-		t.Fatalf("write report: %v", err)
+	// The report is machine-specific (these are wall-clock latencies), so a
+	// plain `go test ./...` must not leave one behind for TestBaselineBudget to
+	// compare against on a differently sized runner. Only the dedicated
+	// `task bench:monitor` (which sets the env) writes it.
+	if os.Getenv("TRAJECTA_BENCH_MONITOR") == "1" {
+		if err := os.MkdirAll("out", 0o755); err != nil {
+			t.Fatalf("create out directory: %v", err)
+		}
+		encoded, err := json.MarshalIndent(report, "", "  ")
+		if err != nil {
+			t.Fatalf("encode report: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join("out", "latest.json"), append(encoded, '\n'), 0o644); err != nil {
+			t.Fatalf("write report: %v", err)
+		}
 	}
 	t.Logf("bench report: %+v", report.Endpoints)
 }

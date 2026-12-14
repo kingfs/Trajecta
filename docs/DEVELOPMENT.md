@@ -122,7 +122,7 @@ task bench:smoke   # 热路径基准各跑一次（-benchtime 1x），保证基�
 task bench:core    # 热路径包完整基准（含 -benchmem）
 ```
 
-CI 在 `go test -v ./...` 之后另有一步 benchmark smoke（`-benchtime 1x`），保证基准不腐烂；AllocGate 已随 `go test ./...` 执行，不重复跑。
+CI 在 `go test -v ./...` 之后另有一步 benchmark smoke（`-benchtime 1x`），保证基准不腐烂；AllocGate 已随 `go test ./...` 执行，不重复跑。`task bench:monitor:gate` 是唯一的延迟预算门禁：p95 是墙钟数值，必须与录制 `baseline.json` 的同一台机器、串行（`-p 1`）比较，因此它不在 `go test ./...` 里执行（普通测试只跑 `TestBenchMonitorReport` 的度量冒烟，不写报告）；换机器或更换 runner 时先重录基线并说明原因。
 
 **如何更新上限**：
 

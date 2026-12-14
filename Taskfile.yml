@@ -257,9 +257,14 @@ tasks:
       - go test -count=1 -run '^$' -bench=. -benchmem ./pkg/secretmask
 
   bench:monitor:
-    desc: Seed the 1/100 dataset and measure the four Monitor read endpoints (writes internal/benchmonitor/out/latest.json)
+    desc: Seed the 1/100 dataset and measure the five Monitor read endpoints (writes internal/benchmonitor/out/latest.json)
     cmds:
-      - go test ./internal/benchmonitor -run TestBenchMonitorReport -count=1 -v
+      - env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run TestBenchMonitorReport -count=1 -v
+
+  bench:monitor:gate:
+    desc: Serial perf gate - measure, then compare p95 against baseline.json (same machine as the baseline only)
+    cmds:
+      - env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run 'TestBenchMonitorReport|TestBaselineBudget' -count=1 -p 1 -v
 
   bench:gate:
     desc: Run hot-path allocation gates (TestAllocGate* ordinary tests, also run by go test ./...)

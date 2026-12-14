@@ -55,10 +55,18 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // TestBaselineBudget compares the latest bench:monitor report against the
-// committed baseline. A relative slowdown above 20% fails. It skips when no
-// report exists, so `go test ./...` stays cheap and CI does not measure a
-// shared runner against a developer laptop.
+// committed baseline. A relative slowdown above 20% fails.
+//
+// It only runs in the dedicated, serial `task bench:monitor:gate`, which sets
+// TRAJECTA_BENCH_MONITOR. Latency is wall-clock and the committed baseline was
+// recorded on one machine, so comparing it inside a plain `go test ./...` (or on
+// any differently sized runner) would fail or pass by hardware rather than by a
+// regression; the 20% gate is meaningful only against the machine that recorded
+// the baseline.
 func TestBaselineBudget(t *testing.T) {
+	if os.Getenv("TRAJECTA_BENCH_MONITOR") != "1" {
+		t.Skip("perf budget is a serial gate; run `task bench:monitor:gate`")
+	}
 	raw, err := os.ReadFile(filepath.Join("out", "latest.json"))
 	if os.IsNotExist(err) {
 		t.Skip("no out/latest.json; run `task bench:monitor` first")
