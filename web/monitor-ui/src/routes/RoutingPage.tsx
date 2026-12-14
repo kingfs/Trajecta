@@ -209,10 +209,10 @@ export function RoutingSettingsPanel() {
   );
 }
 
-// RatesAlertsPanel is the RPM/TPM threshold form added upstream. It used to be a
-// second card inside RoutingSettingsPanel; the standalone routing page is gone,
-// so it is exported separately and the caller owns the card shell, exactly like
-// the other relocated panels.
+// RatesAlertsPanel is the RPM/TPM threshold form added upstream. This file is
+// the panel library of the routing surface: /routing mounts the settings, rates
+// and inspector panels in its 策略/限流/检查器 tabs, so each panel is exported
+// separately and the caller owns the card shell.
 export function RatesAlertsPanel() {
   const { t } = useI18n();
   const [settings, setSettings] = useState<RatesSettings>({ enabled: false, max_rpm: 0, max_tpm: 0, severity: "warning" });

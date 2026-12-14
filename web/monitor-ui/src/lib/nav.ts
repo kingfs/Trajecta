@@ -10,15 +10,14 @@ import type { JSONPayload } from "./api";
  * working, while 实时 is the place to watch traffic as it lands.
  *
  * The grouping is by what the operator is doing, not by which table the data
- * comes from: 监控 answers "what is happening", 配置 answers "what is it pointed
- * at", 系统 answers "is the machine healthy". Pages that used to be separate
- * destinations now live behind the tab strip of one of these entries, which is
- * why the list is ten items. 路由 was the last standalone page to fold in: its
- * settings and dry-run inspector are now the channel page's advanced cards, and
- * the alias table moved to 模型, so the rail has no routing entry left to draw.
- * The last item is 关于: it is drawn in the 系统 group because that is where a
- * reader looks for "which build is this", but unlike 系统 itself it carries
- * nothing an admin has to guard.
+ * comes from: 总览 answers "what is happening now", 流量 "what already happened",
+ * 质量 "is it safe and parsed", 配置 "what is it pointed at", 系统 "is the machine
+ * healthy". Some destinations share one entry through its tab strip (Sessions,
+ * Projects and Requests are tabs of 流量; 质量 keeps its security and analysis
+ * views as tabs), while 路由 is a standalone entry again with its own
+ * 策略/限流/检查器 tabs. The last item is 关于: it is drawn in the 系统 group
+ * because that is where a reader looks for "which build is this", but unlike
+ * 系统 itself it carries nothing an admin has to guard.
  */
 export const NAV_GROUPS = [
   {

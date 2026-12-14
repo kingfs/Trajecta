@@ -36,7 +36,7 @@ Trajecta 默认优先**模型直通**：客户端协议与上游原生协议一�
 
 ## 决策：Plan 与直通优先
 
-`protocolconvert.Plan(client, caps, mode)` 给出三种结果：
+`protocol.Plan(client, caps, mode)`（`pkg/protocol`）给出三种结果：
 
 - `passthrough`：上游原生支持客户端协议，字节直通。两种模式下都优先于转换。
 - `convert`：上游不支持客户端协议，但支持某个可转换协议，按 `chat_completions > responses > messages > gemini` 选第一个。
@@ -71,7 +71,7 @@ XIR 的多模态、语义字段和工具支持取决于协议对；`image_url`�
 
 ## 验证
 
-`pkg/protocolconvert` 的测试覆盖：四种协议请求/响应全矩阵（文本、模型、finish reason）、工具调用与工具结果的双向映射、Anthropic system block 数组、Chat→Responses 的 item 形状、tool_choice 四种拼写、Chat→Gemini / Gemini→Chat 工具流、结构化多模态拒绝、语义字段 fatal、流式拒绝、模型名校验；`internal/proxy` 覆盖端到端 Messages→Chat 文本与工具循环、400 且不污染健康、Responses 入口不转换；`internal/upstream` 覆盖 Vertex express/project 的转换短路径展开。
+`pkg/xir/convert` 的测试覆盖：同协议字节直通、四协议最小请求矩阵、Chat→Responses / Responses→Chat / Messages→Chat / Gemini→Chat、流式拒绝、严格 loss 策略与 sealed 降级；`internal/proxy` 覆盖端到端跨协议矩阵、400 且不污染健康、Responses 入口不转换；`internal/upstream` 覆盖 Vertex express/project 的转换短路径展开。
 
 **跨引擎 parity**：`legacy` 引擎与 `pkg/protocolconvert` 已删除，相关 parity 测试同步移除；xir 的转换测试是唯一契约。
 

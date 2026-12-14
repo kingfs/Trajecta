@@ -1,31 +1,16 @@
-// Package protocol converts non-streaming LLM API requests and
-// responses between the four wire protocols Trajecta records: OpenAI Chat
-// Completions, OpenAI Responses, Anthropic Messages and Gemini
-// generateContent (Google AI Studio and Vertex share the wire shape).
-// Streaming conversion is deliberately not implemented: it needs a
+// Package protocol owns the wire-protocol vocabulary shared by the forwarding
+// path: the four protocol families Trajecta records (OpenAI Chat Completions,
+// OpenAI Responses, Anthropic Messages and Gemini generateContent; Google AI
+// Studio and Vertex share the wire shape), path-to-protocol detection and the
+// passthrough-first Plan/PlanForRequest decision.
+//
+// It no longer performs the conversion itself. The non-streaming request and
+// response translation lives in pkg/xir/convert (the Exchange IR hub); this
+// package only decides whether a request may be passed through byte for byte,
+// converted, or must be rejected, and reports the documented loss as a
+// Warning. Streaming conversion is deliberately not implemented: it needs a
 // frame-by-frame translator, so streaming requests must use a native
 // passthrough target.
-//
-// The package is intentionally thin: it owns the protocol vocabulary, the
-// passthrough-first routing decision and the conversion entry points, while
-// all per-protocol parsing/encoding is delegated to pkg/llm's adapters via
-// their shared LLMRequest/LLMResponse intermediate representation. That
-// mirrors the shape of chaitin/ai-api-protocol-bridge (one IR, one adapter
-// per protocol) without forking a second set of protocol structs.
-//
-// Conversion is faithful only for the fields the IR carries (model, system
-// prompt, messages with text/tool_use/tool_result content, tools,
-// tool_choice, stop sequences, temperature/top_p/top_k/max_tokens, usage).
-// Protocol-specific extras outside the IR (reasoning effort, presence /
-// frequency penalties, provider options) either change the answer and are
-// rejected as fatal warnings, or are reported as non-fatal warnings so the
-// caller can see the documented loss.
-//
-// The forwarding hot path keeps its current behaviour: a request whose
-// protocol the selected upstream serves natively is passed through byte for
-// byte (see Plan). Conversion only happens when the upstream cannot serve
-// the client's protocol natively, mirroring magpie's masking-first design:
-// passthrough is the default, translation is the fallback.
 package protocol
 
 import (

@@ -61,10 +61,10 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `internal/limit`：请求限流；`internal/redaction`：URL 与敏感参数脱敏；`internal/chaos`：配置驱动的故障注入（`action` 取 `delay`/`error`，大小写不敏感；`rate` 必须在 0.0~1.0，`status_code` 必须是 0 或 100~999，否则 `Load` 报错而不让规则静默失效或让 `WriteHeader` panic）。
 - `pkg/recordfile`：V2/V3 cassette 解析与写入。
 - `pkg/replay`：测试回放 transport。
-- `pkg/llm`：协议识别、adapter、usage 归一化与 stream `ResponsePipeline`；其 marshal 方法也供 `pkg/protocolconvert` 做请求/响应编码。
-- `pkg/protocolconvert`：直通优先的协议转换库（`Plan` 决策、请求/响应转换、finish reason 与 role 映射、结构化内容校验）；热路径仅在 `router.selection.protocol_conversion: true` 且没有可用原生候选时使用。
+- `pkg/llm`：协议识别、adapter、usage 归一化与 stream `ResponsePipeline`；它提供跨协议共享的类型与摘要，不再承担协议转换。
+- `pkg/protocol`：协议词表、`DetectFromPath` 入口识别、`Plan`/`PlanForRequest` 的直通/转换/拒绝决策与 `Warning`；请求/响应转换本身在 `pkg/xir/convert`，热路径仅在 `router.selection.protocol_conversion: true` 且没有可用原生候选时使用。
 - `pkg/observe`：Observation IR 定义与各协议 parser。
-- `pkg/xir`：Trajecta 2.0 的 Exchange IR（wire/semantic/audit 三视图）；`pkg/xir/wire` 是无损 span JSON 与 patch，`pkg/xir/codec/{chat,responses,messages,gemini}` 是四协议 codec，`pkg/xir/hook` 是 Hook 契约，`pkg/xir/convert` 是转换 hub，`pkg/xir/stream` 是 SSE 帧/装配原语，`pkg/xir/audit` 是审计投影。当前 `internal/router` 已通过 `pkg/xir.ParseEnvelope` 读取路由特征；其余转发/录制路径仍是 `pkg/llm`/`pkg/protocolconvert` 的事实源，尚未整体替换。
+- `pkg/xir`：Trajecta 2.0 的 Exchange IR（wire/semantic/audit 三视图）；`pkg/xir/wire` 是无损 span JSON 与 patch，`pkg/xir/codec/{chat,responses,messages,gemini}` 是四协议 codec，`pkg/xir/hook` 是 Hook 契约，`pkg/xir/convert` 是转换 hub，`pkg/xir/stream` 是 SSE 帧/装配原语，`pkg/xir/audit` 是审计投影。当前 `internal/router` 已通过 `pkg/xir.ParseEnvelope` 读取路由特征；其余转发/录制路径仍是 `pkg/llm` 的事实源，尚未整体替换。
 - `pkg/usage`：协议中立的 usage 模型与非零合并规则；供 XIR 与后续 Hook 使用。
 - `pkg/detect`：通用 span 扫描框架（Scanner/Match/Engine），不包含具体凭据规则；`pkg/detect/secretmask` 把 `pkg/secretmask` 适配成 Scanner。
 - `pkg/upstream`：可复用的 provider preset/endpoint/auth/模型发现包；当前 `internal/upstream` 仍是运行时事实源。
@@ -98,7 +98,7 @@ Timeline 事件（如 `llm.output_text.delta`、`llm.reasoning.delta`、`llm.too
 
 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 
-- `pkg/llm`/`pkg/observe` 用于归一化摘要与观测；生产转换默认使用 `pkg/xir/convert`，`pkg/protocolconvert` 为 legacy 回退引擎。
+- `pkg/llm`/`pkg/observe` 用于归一化摘要与观测；生产转换只使用 `pkg/xir/convert`（`router.selection.protocol_conversion_engine` 仅接受 `xir`），没有 legacy 回退引擎。
 
 - proxy 无条件接受 `/v1/chat/completions`、`/v1/responses`、`/v1/messages`。
 
