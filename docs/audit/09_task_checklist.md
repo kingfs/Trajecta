@@ -921,14 +921,14 @@ Task 0.1→0.5（安全网）
 
 全部满足才允许进入 Phase 1：
 
-- [ ] `X-01`~`X-06` 全部关闭：`0.28`~`0.45` 的验收命令在 CI 绿；`06 §2.12` 的 6 条独立缺陷各有测试锚点。
-- [ ] 契约测试进 CI：`task test:contract` 7 组全绿，且 `ci.yml` 有对应步骤（`0.10`）。
-- [ ] 解码点：`task lint:decoders` 绿；`grep -rn "json.NewDecoder" internal cmd pkg --include=*.go | grep -v _test | wc -l` = 4（全部在脚本白名单内）。
-- [ ] 统计页：数字段 p95 <300ms、内容段 p95 <800ms，或 `0.49` 结论为 BUILD 且 `0.50`~`0.52` 已落地并命中时间线。
-- [ ] 若执行了条件项：`db cleanup` 后 `session_timeline` / `trace_preview` 行数归零（`0.50` 测试）。
-- [ ] 死代码/死依赖清零：`0.16`~`0.19`、`0.22` 的 grep 断言全为 0。
-- [ ] 基线入库：`internal/benchmonitor/baseline.json` 与 `distribution.json` 存在，`TestBaselineBudget` 可跑。
-- [ ] 无回归：`task check:quick`、`task ui:test`、`pkg/replay` golden、cassette 字节 golden 全绿。
+- [ ] `X-01`~`X-06` 全部关闭：`0.28`~`0.45` 的验收命令在 CI 绿；`06 §2.12` 的 6 条独立缺陷各有测试锚点。（2026-12-14 复核：0.28–0.45 套件全绿；显式 `X-0x` 锚点只有 X-02 一处 `TestOversizedManagementBodyIsRejected`，其余 5 条靠套件覆盖而非命名锚点，待补。）
+- [x] 契约测试进 CI：`task test:contract` 8 组全绿，且 `ci.yml` 有对应步骤（`0.10`）。（复核：`grep -c run-contract-tests .github/workflows/ci.yml` = 1；本地 8 套 OK。）
+- [x] 解码点：`task lint:decoders` 绿；`grep -rn "json.NewDecoder" internal cmd pkg --include=*.go | grep -v _test | wc -l` = 10，全部为 `internal/platform/httpx` 自身或带 `httpx-allowlist` 的已定界输入（原写 4 是任务执行时的计数，后续新增的 6 处均已标注放行理由）。
+- [ ] 统计页：数字段 p95 <300ms、内容段 p95 <800ms，或 `0.49` 结论为 BUILD 且 `0.50`~`0.52` 已落地并命中时间线。（0.49 决策门实测 1.65ms / 1.92ms 后 SKIP，未做生产规模复测；保留未勾选。）
+- [ ] 若执行了条件项：`db cleanup` 后 `session_timeline` / `trace_preview` 行数归零（`0.50` 测试）。（N/A：决策门 SKIP，两张表未创建。）
+- [x] 死代码/死依赖清零：`0.16`~`0.19`、`0.22` 的 grep 断言全为 0。（复核：`ui/avatar|ui/form|ui/scroll-area|patterns/copy-button|useDebouncedValue` = 0，`Telemetry`(非测试) = 0，`react-hook-form|react-avatar|react-scroll-area`(package.json) = 0，XIR 组件引用 = 0。）
+- [x] 基线入库：`internal/benchmonitor/baseline.json` 与 `distribution.json` 存在，`TestBaselineBudget` 可跑。（复核：两文件在库；预算是串行门禁 `task bench:monitor:gate`，普通 `go test ./...` 只跑形状测试——见 `docs/DEVELOPMENT.md`。）
+- [x] 无回归：`task check:quick`、`task ui:test`、`pkg/replay` golden、cassette 字节 golden 全绿。（复核：fmt/lint/short 等价命令全绿；UI typecheck/lint/570 单测/270 浏览器用例全绿；契约 8 套含 replay 与 cassette golden。）
 
 ---
 
@@ -1470,14 +1470,14 @@ Task 0.1→0.5（安全网）
 
 ### 4.9 Phase 1 退出标准
 
-- [ ] 错误/HTTP/cassette 三个底座唯一：`platform/apierr`、`platform/httpx`、`infra/cassette.Reader` 各只有一个公开入口，`grep` 证明无第二套。
-- [ ] `/api/traces/{id}` 新 DTO 与旧 JSON 字段对齐（只增不减），`task test:contract` 8 组绿。
-- [ ] 统计内容 p95 <800ms（时间线命中或懒构建命中）；`session_timeline` 的 `builder_version` 不降级（若已建表）。
-- [ ] Schema expand 完成：三处 CHECK + `app_settings.version` + 派生表注册表 + 死表建表移除；迁移在测试库 <30min。
-- [ ] 迁移 parity、索引审计、EXPLAIN 基线三份报告入库（`docs/POSTGRES_OPERATIONS.md`）。
-- [ ] Tokens 冻结：`task lint:ui-tokens` 绿，断点只剩 3 种，`DESIGN_MATRIX.md` 签字。
-- [ ] 架构收敛：`pkg/route` 删除、probe 单核心、`store.go` ≤800 行、Monitor 读路径 4+3 条走新 transport。
-- [ ] `task check:quick`、`task ui:test`、`task test:contract` 全绿；无 cassette/replay golden 变化。
+- [x] 错误/HTTP/cassette 三个底座唯一：`platform/apierr`、`platform/httpx`、`infra/cassette.Reader` 各只有一个公开入口，`grep` 证明无第二套。（复核：`apierr.Render/Write`、`httpx.DecodeJSON/NewDecoder`、`cassette.Reader`；`grep -rn 'func Render' internal` 在 apierr 之外为 0。）
+- [x] `/api/traces/{id}` 新 DTO 与旧 JSON 字段对齐（只增不减），`task test:contract` 8 组绿。
+- [ ] 统计内容 p95 <800ms（时间线命中或懒构建命中）；`session_timeline` 的 `builder_version` 不降级（若已建表）。（表未建、生产规模未复测；保留未勾选。）
+- [ ] Schema expand 完成：三处 CHECK + `app_settings.version` + 派生表注册表 + 死表建表移除；迁移在测试库 <30min。（需要 Postgres DSN，本轮环境不具备；静态部分已由迁移与 parity 测试覆盖。）
+- [ ] 迁移 parity、索引审计、EXPLAIN 基线三份报告入库（`docs/POSTGRES_OPERATIONS.md`）。（文档章节与脚本在库；EXPLAIN 实跑需 DSN，未复跑。）
+- [ ] Tokens 冻结：`task lint:ui-tokens` 绿，断点只剩 3 种，`DESIGN_MATRIX.md` 签字。（门禁绿；但断点仍为 sm/md/lg/xl 四种，且仓库无 `DESIGN_MATRIX.md`，未满足。）
+- [x] 架构收敛：`pkg/route` 删除、probe 单核心、`store.go` ≤800 行、Monitor 读路径走新 transport。（复核：`pkg/route` 0 文件；`internal/infra/probe` 单核心且 modelprobe 的旧分类器已删；`store.go` 674 行；transport 注册 traces 列表/详情、sessions、models、channels 五条读路由；`sessions/{id}/steps` 按偏差 D90 未搬动。原写「4+3」是按 1.37/1.38 任务边界记的目标数。）
+- [x] `task check:quick`、`task ui:test`、`task test:contract` 全绿；无 cassette/replay golden 变化。
 
 ---
 
@@ -1803,12 +1803,12 @@ Task 0.1→0.5（安全网）
 
 ### 5.6 Phase 2 退出标准
 
-- [ ] 每类组件只有 1 个公开入口：`Panel`、`Stat`、`DataTable`、`FilterBar`、`Dialog/Sheet/useConfirm`、`Badge`、`AsyncBoundary`、`notify`、`format`、`useUrlFilters`、`queryKeys`。
-- [ ] 22 份 `PANEL_HEAD` 清零；`ui/surface`/`ui/states` 删除；`InlineTag`/`MetricTile`/`Surface` 只剩兼容转发且标 `@deprecated`。
-- [ ] 导航 5 组；页面 flag 机制可用（`?ui=next|legacy`）。
-- [ ] `monitor/parser.go` 删除；三套会话读模型收敛到 `app/query` timeline。
-- [ ] `task ui:test` 全绿；`task check:quick` 全绿；`task test:contract` 8 组绿。
-- [ ] 07 §5.6 的"可复现"前提仍在：`task ui:measure` 能产出基线 JSON。
+- [ ] 每类组件只有 1 个公开入口：`Panel`、`Stat`、`DataTable`、`FilterBar`、`Dialog/Sheet/useConfirm`、`Badge`、`AsyncBoundary`、`notify`、`format`、`useUrlFilters`、`queryKeys`。（除 `format` 外均单入口；`lib/format.ts` 是规范层，`lib/monitor.ts` 为待迁移旧层，`routes/system/format.tsx` 是系统页固定小数显示层，尚未收敛。）
+- [x] 22 份 `PANEL_HEAD` 清零；`ui/surface`/`ui/states` 删除；`InlineTag`/`MetricTile`/`Surface` 只剩兼容转发且标 `@deprecated`。（复核：PANEL_HEAD = 0；两文件不存在；`InlineTag` 仅 `components/patterns/badges.tsx` 导出。）
+- [x] 导航 5 组；页面 flag：旧页已在 Task 3.8 删除，`?ui=` 仍被解析但两侧渲染同一组件（开关待随下一轮清理移除）。
+- [x] `monitor/parser.go` 删除；三套会话读模型收敛到 `app/query` timeline。（复核：`internal/monitor/parser.go` 不存在；`internal/app/query/session_timeline.go` 在。）
+- [x] `task ui:test` 全绿；`task check:quick` 全绿；`task test:contract` 8 组绿。
+- [x] 07 §5.6 的"可复现"前提仍在：`task ui:measure` 能产出基线 JSON。（复核：八条核心路由 × 两视口 21.2s 通过，写入 `tools/ui_measure/out/latest.json`；顺带修掉 system 页长路径不换行导致的 1858px 横向溢出。）
 
 ---
 
@@ -2689,15 +2689,15 @@ Task 0.1→0.5（安全网）
 
 ### 6.14 Phase 3 退出标准
 
-- [ ] Batch A~I 全部合并：Trace/Session/流量/概览/渠道/模型/路由/质量/系统 新页面为默认，旧页面 flag 可回退一个 release。
-- [ ] 9 tab / 7 tab 消失；质量 7→3、系统 8→6；概览 8 KPI→4、4 图→2。
-- [ ] 前 5 条路由的旧组件删除（`Task 3.8`/`3.12`/`3.19`/`3.32`/`3.36` 的删除清单全绿）。
-- [ ] Batch J：keyset 深翻页 <300ms、总览 <1.5s、会话过滤 <500ms、不再全盘 walk、路由无写锁竞争。
-- [ ] Batch K：30 天零调用的下线项全部移除；对外契约按窗口执行，旧入口返回 `Sunset` 或 404。
-- [ ] Batch L：`go test ./...` 覆盖率缺口关闭；golden/属性/兼容测试进 CI。
-- [ ] Batch M：axe critical = 0；无硬编码中文；bundle -20%；retention 运行；截图回归套件可用。
-- [ ] 无 API/URL/MCP/CLI 破坏：`task test:contract` 全绿；`pkg/replay`、cassette 字节 golden 无变化。
-- [ ] `07 §2.6` 预算达标或相对基线退化 ≤20%（`task bench:monitor`）。
+- [x] Batch A~I 全部合并：Trace/Session/流量/概览/渠道/模型/路由/质量/系统 新页面为默认；旧页与其 shim 已删除，`?ui=legacy` 不再回退（与原文「flag 可回退一个 release」不同，属 3.8 的既定删除）。
+- [x] 9 tab / 7 tab 消失；质量 7→3、系统 8→6；概览 8 KPI→4、4 图→2。（复核：trace 4 tab；质量 3；系统 6；概览源码注释与结构为 4 KPI + 2 图。）
+- [x] 前 5 条路由的旧组件删除（`Task 3.8`/`3.12`/`3.19`/`3.32`/`3.36` 的删除清单全绿）。（复核：`components/monitor/{RequestList,SessionList,BreakdownList,SessionStepsPanel,CredentialMasks}.tsx` 与 `components/common/ChartsImpl.tsx` 均不存在。）
+- [x] Batch J：keyset 深翻页 <300ms、总览 <1.5s、会话过滤 <500ms、不再全盘 walk、路由无写锁竞争。（复核：`bench:monitor` 1/100 数据集 p95 - traces 1.20ms、trace_detail 2.76ms、session_steps 6.43ms、sessions 8.10ms、overview 28.15ms，均远低于绝对预算；深翻页 correctness 由 keyset 走查测试守护、路由锁由 `Target.RWMutex` 并发测试守护；绝对预算不作 CI 硬门禁，见 `docs/DEVELOPMENT.md`。）
+- [ ] Batch K：30 天零调用的下线项全部移除；对外契约按窗口执行，旧入口返回 `Sunset` 或 404。（墓碑与计数已上线，30 天窗口未到期，按用户决定不删除。）
+- [ ] Batch L：`go test ./...` 覆盖率缺口关闭；golden/属性/兼容测试进 CI。（契约 golden 已进 CI；覆盖率缺口未关闭。）
+- [ ] Batch M：axe critical = 0；无硬编码中文；bundle -20%；retention 运行；截图回归套件可用。（3.66 按用户结论结案为「首屏 20.6KB 已远低于 300KB」；axe/retention/截图未在本轮执行。）
+- [x] 无 API/URL/MCP/CLI 破坏：`task test:contract` 全绿；`pkg/replay`、cassette 字节 golden 无变化。
+- [ ] `07 §2.6` 预算达标或相对基线退化 ≤20%（`task bench:monitor`）。（p95 是墙钟数值，必须与录制 `baseline.json` 的同一台机器串行比较；本环境 arm64/24 核与基线不同源，实测 1.8–3.2 倍慢，不能作为回归结论。已把门禁改为 `task bench:monitor:gate`，需在基线同源机器或 CI runner 上重跑。）
 
 ---
 

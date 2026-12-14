@@ -516,3 +516,62 @@
 ### 结论
 
 代码层目标（用户 5 项决策）已全部交付并验证；清单剩余 1 个原子任务因环境（无 Postgres）阻塞，31 条阶段退出标准中大部分已由现有代码/测试满足，性能、覆盖率、axe、retention 与生产 30 天计数仍需单独验收。
+
+## 集成验收轮（2026-12-14，PR #58 `refact/new-design`）
+
+**范围**：PR 头 `c09ace89` 之上再叠本轮修复（见 §门禁 5）；环境 arm64 / 24 核 / 本地 SQLite（无 Postgres DSN）。
+**结论**：静态门禁、全量单测、E2E、契约、UI 构建与浏览器回归全绿；性能预算门禁改为「同源机器 + 串行」后仍待复跑（D92）。**具备进入下一阶段的条件**。
+
+### 门禁 1：全局静态与构建
+
+| 命令 | 结果 |
+|---|---|
+| `go build ./...` / `go vet ./...` / `gofmt -l ./cmd ./internal ./pkg ./unittest ./tests ./web/monitor-ui/test-fixtures` | 0 / 0 / 空 |
+| `golangci-lint run ./...` | **0 issues**（本轮修复前为 24 处 unused，提交 `8125cfe6`） |
+| `scripts/check-json-decoders.sh` / `check-http-clients.sh` / `check-ui-tokens.sh` / `check-url-state.sh` | 全部 OK |
+| UI `bun run typecheck` | 0 diagnostics |
+| UI `bun run lint`（Biome） | 0 error（22 warning / 1 info，非阻断） |
+| UI `bun run build`（vite production） | 成功，dist ≈ 2.25 MiB（JS+CSS gzip ≈ 647 KiB） |
+
+### 门禁 2：全量回归与 E2E
+
+| 命令 | 结果 |
+|---|---|
+| `go test ./... -count=1 -p 4 -timeout 1500s` | **通过**（130 包；`gotest=0`） |
+| `go test ./internal/proxy ./internal/monitor ./cmd/server ./cmd/trajecta ./unittest` | **通过**（`test:e2e`，`e2e=0`） |
+| `sh scripts/run-contract-tests.sh` | **8 套 OK**（replay/cassette/SSE/api-json/mcp-schema/cli/error-codes/transport） |
+| `bunx playwright test --config playwright.config.js` | 270 passed / 6 skipped / 0 failed（desktop+mobile） |
+| `task ui:measure` | 产出 `tools/ui_measure/out/latest.json`（首屏预算可复现） |
+
+### 门禁 3：死代码与重复造轮子
+
+工具：`golangci-lint unused`（Go）；`jscpd`（Go + TSX 克隆检测，min 25 行/120 token 与 12 行/60 token 两档）；自写 TS 可达性图与重复函数名扫描（`knip`/`ts-prune` 本机未安装）。
+
+- **Go**：11 个克隆 / 334 行 / 0.23%。修复 3 份同源 `wildcardMatch*`（config / proxy tokenize / responses runtime，其中 tokenize 版本还漏了大小写归一 → 行为不一致）合并为 `internal/platform/wildcard`（含单测），三处调用改为共享实现。
+- **Go 保留项**：`internal/app/query` 的 `Load*Legacy` 与 `internal/monitor` 旧 handler 有 28 行过渡重复——这是 `?legacy=1` 回退路径的本意，随该开关一起删除（D93）。
+- **TS**：13 个克隆 / 196 行 / 0.51%，全部是 JSX 结构相似而非逻辑重复。修复 4 处手写分页器（`RequestsPager`、`ChannelModels`、`SessionTraces`、`RequestsPanel` 底部）统一到 `components/patterns/data-pagination`，删除 `RequestsPager.tsx`；删除 9 个生产不可达模块（`components/ui/data-bars`、`features/quality/LineagePanel`、`features/sessions/SessionTrajectory`、`features/traces/{ToolSchemaForm,TraceResources}`、`features/traffic/ProjectsTable`、`hooks/useSessionSteps`、`routes/models/ModelSquarePanel`）。
+- **未收敛**：`format` 仍有 `lib/format.ts`（规范层）、`lib/monitor.ts`（旧调用点）与 `routes/system/format.tsx`（系统页固定小数显示层）三处，输出语义不同，不能无条件合并（D94）。
+
+### 门禁 4：文档与项目宪法
+
+- `09_task_checklist.md`：勾选 182 → **196**，未勾 18 条均注明了证据缺口或 N/A 原因（`3.52` 仍被 DSN 阻塞；Batch J/K/L/M 的窗口与工具未就绪；`format` 未收敛）。
+- `AGENTS.md`：新增「Shared backend building blocks」「Shared Monitor UI building blocks」两节，逐项列出 `internal/app/query`、`app/dto`、`transport/httpmonitor`、`infra/{cassette,probe}`、`platform/{apierr,httpx,wildcard}` 与 `components/patterns/*`、`lib/format`、`lib/url/*`，明确「新页面必须 import，不得重造」。
+- 仓库没有 `CLAUDE.md` / `.cursorrules`，AGENTS.md 是唯一 AI 指南；本轮未新建（避免第二份会漂移的宪法）。
+- `docs/DEVELOPMENT.md`：性能预算门禁改记为 `task bench:monitor:gate`（串行、同源机器）。
+
+### 门禁 5：本轮修复提交（在 PR 头上）
+
+| 提交 | 内容 |
+|---|---|
+| `3002ef53` | API golden 锚定显示日起点（消除墙钟依赖）；embed 测试恢复占位页并加严跳过条件 |
+| `8125cfe6` | 删除 24 处重构遗留未使用代码（`pkg/protocol/normalize.go` 等），`task lint` 恢复绿 |
+| `eba23a02` / `c09ace89` | 同步 AGENTS/ARCHITECTURE/PROTOCOL_CONVERSION/IMPLEMENTATION_STATUS/MONITOR_GUIDE/CHANGELOG/config 注释 |
+| `f63c45c6` | `setOrDeleteParam` 棘轮基线 49 → 0 |
+| 本轮新增 | `wildcard` 抽离、`DataPagination` 收敛、9 个死模块删除、性能门禁串行化、AGENTS 轮子清单、检查单对账 |
+
+### 偏差与环境限制
+
+- **D92**：`TestBaselineBudget` 的 p95 是墙钟数值，committed `baseline.json` 录制于另一台机器；本机实测慢 1.8–3.2 倍，且测试会在 `go test ./...` 里写 `out/latest.json` 后立即比较，等于把机器差异当回归。已改为 `TRAJECTA_BENCH_MONITOR=1` 才写报告/跑预算，并新增串行 `task bench:monitor:gate`；需在基线同源机器或 CI runner 上复跑。
+- 无 Postgres DSN：迁移 CHECK、EXPLAIN 基线、schema expand 三项未实跑。
+- 未执行 axe、retention 演练与截图回归（Batch M）；30 天零调用窗口未到期（Batch K）。
+- 覆盖率缺口未关闭（Batch L）。
