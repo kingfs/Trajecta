@@ -460,3 +460,9 @@
 ### 1.38 现状（D91）
 
 `GET /api/models` 已切到 `app/query.LoadModelListLegacy` + `httpmonitor.NewModelListHandler`（`TestModelListNoFieldLoss` 100 条 trace 字段集合一致，`?legacy=1` 回退）。`GET /api/channels` 仍由 Monitor 旧 handler 提供：渠道列表的 JSON 还包含脱敏后的 `headers`/`proxy`、plugin 启用态、模型接口并集、recent failures/probe runs 与 usage/trends，整体搬迁需要把 `channelItem` 及其脱敏/插件/接口计算一并迁入 `app/query`（或抽共享 view 包），属于一次独立重构；未在未完成脱敏等价验证前硬搬。写路径（POST/PATCH/DELETE）按任务要求继续留在旧 handler。
+
+### 1.38 完成（D91 关闭）
+
+`GET /api/models` 与 `GET /api/channels` 均切到 `app/query`：模型列表用 `LoadModelListLegacy`，渠道列表用 `LoadChannelListLegacy`（含 headers/proxy 脱敏、plugin 状态、usage/trends、per-channel 趋势回退）。Monitor 的渠道 GET 委托到 `app/query`，POST/PATCH/DELETE 仍留在旧 handler；transport 注册方法特定 GET 路由，`?legacy=1` 回退。`TestModelListNoFieldLoss`、`TestChannelListNoFieldLoss`（含 Authorization 脱敏）通过；`task test:contract` 全绿；`go test -short ./...` exit 0。`models/overview` golden 因日期漂移更新。
+
+**最终状态**：182/183。唯一未完成 3.52（死表/列 `_deprecated_*`）按用户确认无 Postgres DSN 阻塞；它不属于本轮目标的 5 项交付。D69（reveal）已按用户方案 B 记为不适用。
