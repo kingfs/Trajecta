@@ -242,40 +242,6 @@ func (s *Store) ensureLogsDatetimeTable() error {
 	return tx.Commit()
 }
 
-func (s *Store) ensureAutoIDTable(table string, createSQL string, copySQL string, indexes []string) error {
-	hasID, err := s.hasColumn(table, "id")
-	if err != nil {
-		return err
-	}
-	if hasID {
-		return nil
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`ALTER TABLE ` + table + ` RENAME TO ` + table + `_old`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(createSQL); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(copySQL); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DROP TABLE ` + table + `_old`); err != nil {
-		return err
-	}
-	for _, stmt := range indexes {
-		if _, err := tx.Exec(stmt); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
 func (s *Store) ensureColumn(table string, column string, definition string) error {
 	exists, err := s.hasColumn(table, column)
 	if err != nil {

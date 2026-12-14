@@ -288,9 +288,6 @@ type Handler struct {
 	maskRef *maskerHolder
 	// detectorRuntime supplies the enabled detection plugins to the masker.
 	detectorRuntime *detector.Runtime
-	// conversionEngine selects the protocol conversion implementation:
-	// "legacy" (default) or "xir".
-	conversionEngine string
 }
 
 // maskerHolder lets the request-side masker be replaced after construction while

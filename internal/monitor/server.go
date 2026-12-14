@@ -26,7 +26,6 @@ import (
 	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/observeworker"
 	"github.com/kingfs/Trajecta/internal/platform/apierr"
-	"github.com/kingfs/Trajecta/internal/reanalysis"
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
@@ -2028,34 +2027,6 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 			http.NotFound(w, r)
 		}
 	}
-}
-
-func handleTraceReparse(w http.ResponseWriter, r *http.Request, st *store.Store, entry store.LogEntry) {
-	req, ok := decodeReanalysisRequest(w, r)
-	if !ok {
-		return
-	}
-	runTraceReanalysis(w, r, st, requestMode(req.Mode, "sync"), func(svc *reanalysis.Service) (store.AnalysisJobRecord, error) {
-		return svc.EnqueueTraceReparse(entry.ID, reanalysis.TraceOptions{Scan: req.Scan})
-	}, func(svc *reanalysis.Service) (reanalysis.Result, error) {
-		return svc.ReparseTrace(r.Context(), entry.ID, reanalysis.TraceOptions{Scan: req.Scan})
-	})
-}
-
-func handleTraceRepairUsage(w http.ResponseWriter, r *http.Request, st *store.Store, entry store.LogEntry) {
-	req, ok := decodeReanalysisRequest(w, r)
-	if !ok {
-		return
-	}
-	if req.RewriteCassette && requestMode(req.Mode, "sync") == "async" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "rewrite_cassette is only supported in sync mode"})
-		return
-	}
-	runTraceReanalysis(w, r, st, requestMode(req.Mode, "sync"), func(svc *reanalysis.Service) (store.AnalysisJobRecord, error) {
-		return svc.EnqueueTraceRepairUsage(entry.ID)
-	}, func(svc *reanalysis.Service) (reanalysis.Result, error) {
-		return svc.RepairTraceUsage(r.Context(), entry.ID, reanalysis.RepairUsageOptions{RewriteCassette: req.RewriteCassette})
-	})
 }
 
 func requestMode(mode string, fallback string) string {

@@ -11,12 +11,6 @@ import (
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
-// sessionStepsCacheDir holds the throwaway step views. It is deliberately not
-// `*.http`, so the cassette indexer ignores it, and it lives beside the
-// trajectory cache because both are derived and both can be deleted while the
-// server is stopped.
-const sessionStepsCacheDir = "session-steps-cache"
-
 // sessionStepsCache returns the process cache for the step views. The 0.49
 // decision gate chose SKIP (no session_timeline table), so the second request
 // for the same window is served from a 30-second in-process cache rather than

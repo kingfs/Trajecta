@@ -1781,14 +1781,6 @@ func modelItemFromRecord(record store.ModelCatalogAnalyticsRecord) modelItem {
 	}
 }
 
-func channelModelCounts(models []store.ChannelModelRecord) map[string]int {
-	counts := map[string]int{}
-	for _, model := range models {
-		counts[model.ChannelID]++
-	}
-	return counts
-}
-
 func upstreamListAPIHandler(st *store.Store, rtr *router.Router) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		windowLabel, since := parseUpstreamWindow(r.URL.Query().Get("window"))

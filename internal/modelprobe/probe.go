@@ -15,11 +15,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -732,25 +730,6 @@ func containsAny(text string, needles ...string) bool {
 		}
 	}
 	return false
-}
-
-func classifyTransportError(ctx context.Context, err error) string {
-	if err == nil {
-		return StatusNetworkError
-	}
-	if ctx != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return StatusTimeout
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return StatusTimeout
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
-		return StatusTimeout
-	}
-	// DNS failures, connection refused and TLS handshake failures all land here:
-	// the request never reached a model endpoint.
-	return StatusNetworkError
 }
 
 func hintFor(status string) string {
