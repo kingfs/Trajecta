@@ -567,7 +567,7 @@
 | `8125cfe6` | 删除 24 处重构遗留未使用代码（`pkg/protocol/normalize.go` 等），`task lint` 恢复绿 |
 | `eba23a02` / `c09ace89` | 同步 AGENTS/ARCHITECTURE/PROTOCOL_CONVERSION/IMPLEMENTATION_STATUS/MONITOR_GUIDE/CHANGELOG/config 注释 |
 | `f63c45c6` | `setOrDeleteParam` 棘轮基线 49 → 0 |
-| 本轮新增 | `wildcard` 抽离、`DataPagination` 收敛、9 个死模块删除、性能门禁串行化、AGENTS 轮子清单、检查单对账 |
+| 本轮新增 | `wildcard` 抽离、`DataPagination` 收敛、`saveBlob` 抽离（会话导出由两次请求降为一次）、9 个死模块删除、性能门禁串行化、会话时间线空数据崩溃修复、系统页长路径溢出修复、AGENTS 轮子清单、检查单对账 |
 
 ### 偏差与环境限制
 
@@ -575,3 +575,4 @@
 - 无 Postgres DSN：迁移 CHECK、EXPLAIN 基线、schema expand 三项未实跑。
 - 未执行 axe、retention 演练与截图回归（Batch M）；30 天零调用窗口未到期（Batch K）。
 - 覆盖率缺口未关闭（Batch L）。
+- **D95**：长驻 worktree（`.worktrees/pr-58`）里 `tests/trajectory-export.spec.js` 的「导出 ATIF」用例稳定报 `download.createReadStream: canceled`；同一提交在干净 worktree 里 3/3 通过、全量 270/270，重装依赖与清空 TMPDIR/dist 都不改变结果，故判定为长驻环境差异而非代码缺陷，CI/干净 checkout 以全量绿为准。若复现，优先查运行环境（浏览器下载目录/进程残留），不要改产物代码。
