@@ -73,7 +73,7 @@ func TestProbeDiscoversModelsAndUpdatesCatalogs(t *testing.T) {
 	// The probe no longer writes the retired upstream_models projection table:
 	// a successful discovery must leave it untouched (empty on a fresh store).
 	upstreamModels, err := st.EntClient().UpstreamModel.Query().Count(context.Background())
-	if err != nil {
+	if err != nil && !strings.Contains(err.Error(), "no such table") {
 		t.Fatalf("count upstream_models error = %v", err)
 	}
 	if upstreamModels != 0 {

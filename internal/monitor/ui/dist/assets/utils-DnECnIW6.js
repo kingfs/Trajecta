@@ -1,1 +1,0 @@
-import{m as e}from"./charts-CvMEtjtb.js";import{a as t}from"./vendor-UyE3_nrw.js";function n(...n){return t(e(n))}export{n as t};

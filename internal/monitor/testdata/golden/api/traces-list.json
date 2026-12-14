@@ -1,0 +1,106 @@
+{
+  "items": [
+    {
+      "cached_tokens": 0,
+      "completion_tokens": 2,
+      "duration_ms": "<volatile>",
+      "endpoint": "/v1/chat/completions",
+      "id": "<volatile>",
+      "is_stream": false,
+      "method": "POST",
+      "model": "gpt-4o",
+      "observation": {
+        "status": "unparsed",
+        "updated_at": "<volatile>"
+      },
+      "operation": "chat_completions",
+      "prompt_tokens": 3,
+      "provider": "openai",
+      "recorded_at": "<volatile>",
+      "request_preview": "hi",
+      "session_id": "session-golden-2",
+      "session_source": "header",
+      "status_code": 200,
+      "total_tokens": 5,
+      "ttft_ms": "<volatile>",
+      "url": "http://proxy.local/v1/chat/completions"
+    },
+    {
+      "cached_tokens": 0,
+      "completion_tokens": 2,
+      "duration_ms": "<volatile>",
+      "endpoint": "/v1/chat/completions",
+      "id": "<volatile>",
+      "is_stream": false,
+      "method": "POST",
+      "model": "gpt-4o",
+      "observation": {
+        "status": "unparsed",
+        "updated_at": "<volatile>"
+      },
+      "operation": "chat_completions",
+      "prompt_tokens": 3,
+      "provider": "openai",
+      "recorded_at": "<volatile>",
+      "request_preview": "hi",
+      "session_id": "session-golden-1",
+      "session_source": "header",
+      "status_code": 200,
+      "total_tokens": 5,
+      "ttft_ms": "<volatile>",
+      "url": "http://proxy.local/v1/chat/completions"
+    },
+    {
+      "audit": {
+        "credential": 0,
+        "findings": 1,
+        "masked": 0,
+        "other": 1,
+        "pii": 0,
+        "sensitive": 0,
+        "total": 1
+      },
+      "cached_tokens": 0,
+      "completion_tokens": 2,
+      "duration_ms": "<volatile>",
+      "endpoint": "/v1/chat/completions",
+      "id": "<volatile>",
+      "is_stream": false,
+      "method": "POST",
+      "model": "gpt-4o",
+      "observation": {
+        "status": "unparsed",
+        "updated_at": "<volatile>"
+      },
+      "operation": "chat_completions",
+      "prompt_tokens": 3,
+      "provider": "openai",
+      "recorded_at": "<volatile>",
+      "request_preview": "hi",
+      "session_id": "session-golden-1",
+      "session_source": "header",
+      "status_code": 200,
+      "total_tokens": 5,
+      "ttft_ms": "<volatile>",
+      "url": "http://proxy.local/v1/chat/completions"
+    }
+  ],
+  "page": 1,
+  "page_size": 50,
+  "refreshed_at": "<volatile>",
+  "stats": {
+    "avg_rpm": "<volatile>",
+    "avg_tpm": "<volatile>",
+    "avg_ttft": 40,
+    "current_rpm": 0,
+    "current_tpm": 0,
+    "failed_request": 0,
+    "rates_sampled_at": "<volatile>",
+    "success_rate": 100,
+    "success_request": 3,
+    "total_request": 3,
+    "total_tokens": 15
+  },
+  "total": 3,
+  "total_pages": 1
+}

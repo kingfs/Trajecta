@@ -1,0 +1,11 @@
+Print machine-readable CLI schema for agents and automation
+
+Usage:
+  trajecta schema [command...] [flags]
+
+Flags:
+  -h, --help   help for schema
+
+Global Flags:
+  -c, --config string   path to the configuration file (default "config.yaml")
+      --format string   output format: text or json (default "text")

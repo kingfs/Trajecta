@@ -10,7 +10,7 @@ import (
 
 	"github.com/kingfs/Trajecta/internal/routeplan"
 	"github.com/kingfs/Trajecta/pkg/llm"
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 )
 
 // ExplainRequest is a read-only routing question about one prospective request.
@@ -89,7 +89,7 @@ func (r *Router) explainProxyEntrypoint(rawPath string, body []byte, entrypoint 
 // conversion on the plan. Without it the inspector said "anthopic_messages"
 // for a target that is reached through /v1/chat/completions.
 func (r *Router) annotateProtocolConversion(result ExplainResult, selection *Selection, rawPath string, features RequestFeatures) ExplainResult {
-	client, err := protocolconvert.DetectFromPath(rawPath)
+	client, err := protocolconv.DetectFromPath(rawPath)
 	if err != nil {
 		return result
 	}
@@ -122,34 +122,34 @@ func (r *Router) annotateProtocolConversion(result ExplainResult, selection *Sel
 	return result
 }
 
-func explainConversionForTarget(target *Target, client protocolconvert.Protocol, rawPath string, features RequestFeatures) (protocolconvert.Decision, bool) {
-	if target == nil || client == protocolconvert.ProtocolResponses {
-		return protocolconvert.Decision{}, false
+func explainConversionForTarget(target *Target, client protocolconv.Protocol, rawPath string, features RequestFeatures) (protocolconv.Decision, bool) {
+	if target == nil || client == protocolconv.ProtocolResponses {
+		return protocolconv.Decision{}, false
 	}
 	if supportsPath(target, rawPath, features) {
-		return protocolconvert.Decision{}, false
+		return protocolconv.Decision{}, false
 	}
-	decision, err := protocolconvert.PlanForRequest(protocolconvert.PlanRequest{
+	decision, err := protocolconv.PlanForRequest(protocolconv.PlanRequest{
 		Client: client,
 		Caps:   target.Upstream.ProtocolCapabilitiesForModel(features.ModelName),
-		Mode:   protocolconvert.ModePassthroughPreferred,
+		Mode:   protocolconv.ModePassthroughPreferred,
 		Stream: features.Stream,
 	})
 	if err != nil || !decision.Convert() {
-		return protocolconvert.Decision{}, false
+		return protocolconv.Decision{}, false
 	}
 	return decision, true
 }
 
-func upstreamEndpointForProtocol(protocol protocolconvert.Protocol) routeplan.UpstreamEndpoint {
+func upstreamEndpointForProtocol(protocol protocolconv.Protocol) routeplan.UpstreamEndpoint {
 	switch protocol {
-	case protocolconvert.ProtocolChatCompletions:
+	case protocolconv.ProtocolChatCompletions:
 		return routeplan.UpstreamEndpointChatCompletions
-	case protocolconvert.ProtocolResponses:
+	case protocolconv.ProtocolResponses:
 		return routeplan.UpstreamEndpointResponses
-	case protocolconvert.ProtocolMessages:
+	case protocolconv.ProtocolMessages:
 		return routeplan.UpstreamEndpointAnthropicMessage
-	case protocolconvert.ProtocolGemini:
+	case protocolconv.ProtocolGemini:
 		return routeplan.UpstreamEndpointGenerateContent
 	}
 	return ""

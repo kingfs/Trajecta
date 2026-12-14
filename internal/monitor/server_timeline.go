@@ -5,15 +5,19 @@
 package monitor
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/pkg/llm"
+	"github.com/kingfs/Trajecta/pkg/observe"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -111,6 +115,57 @@ type timelineItemView struct {
 	ID       string             `json:"id,omitempty"`
 	Status   string             `json:"status,omitempty"`
 	Children []timelineItemView `json:"children,omitempty"`
+}
+
+// timelineDocument is the timeline's own read model. It carries the header and
+// the events the cassette prelude records plus the conversation the request and
+// response timelines render, projected from the exchange's Observation IR
+// (pkg/observe) instead of from a full view model of the exchange.
+//
+// The shape is deliberately narrower than an exchange view: it holds only what
+// timelineMessageItem, timelineToolCallItem and timelineToolResultItem read, so
+// the projection has nothing to keep in sync beyond the rendered timeline.
+type timelineDocument struct {
+	header   recordfile.RecordHeader
+	events   []recordfile.RecordEvent
+	request  []timelineMessage
+	response timelineResponse
+}
+
+// timelineMessage is one rendered conversation turn on the request side.
+type timelineMessage struct {
+	role        string
+	messageType string
+	content     string
+	blocks      []timelineBlock
+	toolCalls   []timelineToolCall
+	toolCallID  string
+	name        string
+	isError     bool
+}
+
+// timelineResponse is the model output the response timeline renders.
+type timelineResponse struct {
+	content   string
+	reasoning string
+	blocks    []timelineBlock
+	toolCalls []timelineToolCall
+}
+
+// timelineBlock is one content block as the timeline renders it. Only the
+// fields that title, summarize or label a block are kept.
+type timelineBlock struct {
+	kind  string
+	title string
+	text  string
+	meta  string
+}
+
+// timelineToolCall is one function/tool invocation.
+type timelineToolCall struct {
+	id        string
+	name      string
+	arguments string
 }
 
 func systemEventListAPIHandler(st *store.Store) http.HandlerFunc {
@@ -593,34 +648,34 @@ func overviewTimelineViews(items []store.OverviewTimelineItem) []overviewTimelin
 
 // timelineEvents returns the cassette events, or the two structural events a
 // minimal cassette omits so request/response views still have a timeline.
-func timelineEvents(parsed *ParsedData) []recordfile.RecordEvent {
-	if parsed == nil {
+func timelineEvents(document *timelineDocument) []recordfile.RecordEvent {
+	if document == nil {
 		return nil
 	}
-	events := filterTimelineEvents(parsed.Events)
+	events := filterTimelineEvents(document.events)
 	if len(events) > 0 {
 		return events
 	}
-	when := parsed.Header.Meta.Time
+	when := document.header.Meta.Time
 	return []recordfile.RecordEvent{
 		{Type: "request", Time: when},
-		{Type: "response", Time: when.Add(time.Duration(parsed.Header.Meta.DurationMs) * time.Millisecond)},
+		{Type: "response", Time: when.Add(time.Duration(document.header.Meta.DurationMs) * time.Millisecond)},
 	}
 }
 
-func buildTimelineEventViews(parsed *ParsedData) []recordEventView {
-	if parsed == nil {
+func buildTimelineEventViews(document *timelineDocument) []recordEventView {
+	if document == nil {
 		return []recordEventView{}
 	}
-	events := timelineEvents(parsed)
+	events := timelineEvents(document)
 	views := toEventViewsFromRecord(events)
 	for idx, event := range events {
 		var items []timelineItemView
 		switch event.Type {
 		case "request":
-			items = buildRequestTimelineItems(parsed)
+			items = buildRequestTimelineItems(document)
 		case "response":
-			items = buildResponseTimelineItems(parsed)
+			items = buildResponseTimelineItems(document)
 		}
 		if len(items) == 0 {
 			continue
@@ -899,28 +954,541 @@ func filterTimelineEvents(events []recordfile.RecordEvent) []recordfile.RecordEv
 	return filtered
 }
 
-func buildRequestTimelineItems(parsed *ParsedData) []timelineItemView {
-	if parsed == nil || len(parsed.ChatMessages) == 0 {
+// timelineObservations holds the observation parsers the timeline projects
+// through. They are the same parsers the parse worker falls back to, so an
+// exchange the timeline renders is read exactly like the stored observation.
+var timelineObservations = sync.OnceValue(observe.NewDefaultRegistry)
+
+// buildTimelineDocument projects one cassette onto the timeline read model. The
+// header and the event list come from the prelude (the timeline shows the
+// recorded order verbatim); the conversation comes from the exchange's
+// Observation IR rather than from a parsed view of the exchange.
+//
+// A cassette whose prelude cannot be read yields nil, and an exchange no
+// observation parser recognises yields a document with its header and events
+// but no conversation, so the event list still renders.
+func buildTimelineDocument(content []byte) *timelineDocument {
+	prelude, err := recordfile.ParsePrelude(content)
+	if err != nil {
+		return nil
+	}
+	document := &timelineDocument{header: prelude.Header, events: prelude.Events}
+	observation, ok := timelineObservation(prelude, content)
+	if !ok {
+		return document
+	}
+	endpoint := firstNonEmpty(observation.Endpoint, prelude.Header.Meta.Endpoint, prelude.Header.Meta.URL)
+	document.request = timelineRequestMessages(observation, endpoint)
+	document.response = timelineResponseFrom(observation)
+	return document
+}
+
+// timelineObservation parses the exchange bodies into the Observation IR. The
+// parsers are tolerant, so a malformed field yields a warning rather than an
+// error; a parser that refuses the exchange (no parser for its identity, or a
+// body it cannot decode at all) yields no observation, and the timeline then
+// renders the event list without a conversation.
+func timelineObservation(prelude *recordfile.ParsedPrelude, content []byte) (observe.TraceObservation, bool) {
+	_, requestBody, _, responseBody := recordfile.ExtractSections(content, prelude)
+	observation, err := timelineObservations().Parse(context.Background(), observe.ParseInput{
+		Header:       recordfile.RecordHeader{Meta: timelineExchangeMeta(prelude.Header.Meta), Layout: prelude.Header.Layout},
+		Events:       prelude.Events,
+		RequestBody:  requestBody,
+		ResponseBody: responseBody,
+		IsStream:     prelude.Header.Layout.IsStream,
+		ExchangeKind: prelude.Header.Meta.ExchangeKind,
+	})
+	if err != nil {
+		return observe.TraceObservation{}, false
+	}
+	return observation, true
+}
+
+// timelineExchangeMeta normalizes the exchange identity a cassette records. The
+// observation parsers select on pkg/llm's vocabulary, while a legacy prelude (a
+// V2 file, or a V3 one written before the recorder stored the identity) carries
+// nothing but the URL, and some fixtures carry the vendor spelling instead
+// (openai, responses.create). An identity the parsers do not recognize is
+// re-derived from the recorded request URL, which is what the parsers would
+// otherwise have to guess from.
+func timelineExchangeMeta(meta recordfile.MetaData) recordfile.MetaData {
+	semantics := llm.ClassifyPath(firstNonEmpty(meta.Endpoint, meta.URL), "")
+	if !timelineProviderKnown(meta.Provider) {
+		meta.Provider = semantics.Provider
+	}
+	if !timelineOperationKnown(meta.Operation) {
+		meta.Operation = semantics.Operation
+	}
+	if meta.Endpoint == "" {
+		meta.Endpoint = semantics.Endpoint
+	}
+	return meta
+}
+
+// timelineProviderKnown reports whether an observation parser can select on the
+// recorded provider.
+func timelineProviderKnown(provider string) bool {
+	switch provider {
+	case llm.ProviderOpenAICompatible, llm.ProviderAzureOpenAI, llm.ProviderVLLM,
+		llm.ProviderAnthropic, llm.ProviderGoogleGenAI, llm.ProviderVertexNative,
+		llm.ProviderUnknown:
+		return true
+	}
+	return false
+}
+
+// timelineOperationKnown reports whether an observation parser can select on the
+// recorded operation.
+func timelineOperationKnown(operation string) bool {
+	switch operation {
+	case llm.OperationChatCompletions, llm.OperationResponses, llm.OperationMessages,
+		llm.OperationModels, llm.OperationEmbeddings, llm.OperationTokenize,
+		llm.OperationDetokenize, llm.OperationGenerateContent:
+		return true
+	}
+	return false
+}
+
+// timelineRequestMessages projects the request side as conversation turns: the
+// system/instruction blocks become one leading system message, and every user,
+// assistant and tool turn becomes one message. A turn whose message node has
+// content parts is rendered from those parts, which is where the timeline's
+// blocks and tool calls come from.
+func timelineRequestMessages(observation observe.TraceObservation, endpoint string) []timelineMessage {
+	toolNames := map[string]string{}
+	messages := make([]timelineMessage, 0, len(observation.Request.Messages)+len(observation.Request.Inputs)+1)
+	if len(observation.Request.Instructions) > 0 {
+		if message, ok := timelineMessageFromParts("system", observation.Request.Instructions, endpoint, toolNames); ok {
+			messages = append(messages, message)
+		}
+	}
+	nodes := make([]observe.SemanticNode, 0, len(observation.Request.Messages)+len(observation.Request.Inputs))
+	nodes = append(nodes, observation.Request.Messages...)
+	nodes = append(nodes, observation.Request.Inputs...)
+	for _, node := range nodes {
+		parts := timelineMessageParts(node)
+		role := node.Role
+		if role == "" {
+			// The Responses protocol carries a function_call or a
+			// function_call_output as its own input item with no role of its
+			// own; the turn it belongs to is the one the item type names.
+			role = timelineRoleForParts(parts)
+		}
+		if message, ok := timelineMessageFromParts(role, parts, endpoint, toolNames); ok {
+			messages = append(messages, message)
+		}
+	}
+	return messages
+}
+
+// timelineMessageParts returns the content parts of one message node. A node
+// with children is a container and its own aggregate text is ignored; a leaf
+// node is itself the single part. A tool result is the exception: the parsers
+// may mark the message node itself as the result (a Chat Completions tool turn),
+// and its identity lives on that node rather than on a child.
+func timelineMessageParts(node observe.SemanticNode) []observe.SemanticNode {
+	switch node.NormalizedType {
+	case observe.NodeToolResult, observe.NodeServerToolResult, observe.NodeCodeResult:
+		return []observe.SemanticNode{node}
+	}
+	if len(node.Children) > 0 {
+		return node.Children
+	}
+	switch node.NormalizedType {
+	case observe.NodeMessage, observe.NodeInstruction:
+		if strings.TrimSpace(node.Text) == "" {
+			return nil
+		}
+		return []observe.SemanticNode{{NormalizedType: observe.NodeText, Role: node.Role, Text: node.Text}}
+	}
+	return []observe.SemanticNode{node}
+}
+
+// timelineRoleForParts names the turn a role-less message node belongs to.
+func timelineRoleForParts(parts []observe.SemanticNode) string {
+	hasToolCall, hasToolResult := false, false
+	for _, part := range parts {
+		switch part.NormalizedType {
+		case observe.NodeToolCall:
+			hasToolCall = true
+		case observe.NodeToolResult, observe.NodeServerToolResult:
+			hasToolResult = true
+		}
+	}
+	switch {
+	case hasToolResult:
+		return "tool"
+	case hasToolCall:
+		return "assistant"
+	default:
+		return "user"
+	}
+}
+
+// timelineMessageFromParts renders one conversation turn. The text parts are
+// joined the way the request timeline has always shown them (one paragraph per
+// part), thinking parts become children, and a tool result carries the turn's
+// tool-call identity.
+func timelineMessageFromParts(role string, parts []observe.SemanticNode, endpoint string, toolNames map[string]string) (timelineMessage, bool) {
+	var (
+		texts       []string
+		blocks      []timelineBlock
+		toolCalls   []timelineToolCall
+		messageType = "message"
+		toolCallID  string
+		toolName    string
+		isError     bool
+	)
+	for _, part := range parts {
+		switch part.NormalizedType {
+		case observe.NodeText, observe.NodeInstruction, observe.NodeMessage:
+			if text := strings.TrimSpace(part.Text); text != "" {
+				texts = append(texts, text)
+			}
+		case observe.NodeReasoning:
+			if strings.TrimSpace(part.Text) != "" {
+				blocks = append(blocks, timelineBlock{kind: "thinking", title: "Thinking", text: part.Text})
+			}
+		case observe.NodeToolCall:
+			messageType = toolUseMessageType(endpoint)
+			call := timelineToolCallFromNode(part)
+			if call.id != "" && call.name != "" {
+				toolNames[call.id] = call.name
+			}
+			toolCalls = append(toolCalls, call)
+		case observe.NodeToolResult, observe.NodeServerToolResult:
+			messageType = toolResultMessageType(endpoint)
+			toolCallID = timelineCallID(part.Metadata)
+			toolName = firstNonEmpty(timelineMetadataText(part.Metadata, "name"), toolNames[toolCallID])
+			if text := strings.TrimSpace(part.Text); text != "" {
+				texts = append(texts, text)
+			} else if payload := timelineMetadataJSON(part.Metadata, "content"); payload != "" {
+				// A structured tool result has no text of its own; the request
+				// timeline shows the payload as an attachment instead of
+				// dropping the turn.
+				blocks = append(blocks, timelineBlock{kind: "attachment", title: "Tool Result", meta: payload})
+			}
+			if observe.ToolResultFailed(part) {
+				isError = true
+			}
+		}
+	}
+	content := strings.Join(texts, "\n\n")
+	return timelineMessage{
+		role:        normalizeMessageRole(firstNonEmpty(role, "user"), messageType),
+		messageType: messageType,
+		content:     content,
+		blocks:      blocks,
+		toolCalls:   toolCalls,
+		toolCallID:  toolCallID,
+		name:        toolName,
+		isError:     isError,
+	}, content != "" || len(blocks) > 0 || len(toolCalls) > 0
+}
+
+// timelineResponseFrom renders the model output: the reasoning, the tool calls,
+// the final text and the content blocks, in the order the response timeline
+// lists them.
+func timelineResponseFrom(observation observe.TraceObservation) timelineResponse {
+	var (
+		contentParts   []string
+		reasoningParts []string
+		blocks         []timelineBlock
+		toolCalls      []timelineToolCall
+	)
+	for _, node := range timelineResponseNodes(observation.Response.Nodes) {
+		switch node.NormalizedType {
+		case observe.NodeText, observe.NodeInstruction, observe.NodeMessage:
+			if strings.TrimSpace(node.Text) != "" {
+				contentParts = append(contentParts, node.Text)
+			}
+		case observe.NodeReasoning:
+			if strings.TrimSpace(node.Text) != "" {
+				reasoningParts = append(reasoningParts, node.Text)
+			}
+		case observe.NodeToolCall:
+			toolCalls = append(toolCalls, timelineToolCallFromNode(node))
+		case observe.NodeToolResult:
+			blocks = append(blocks, timelineToolResultBlock(node))
+		}
+	}
+	for _, node := range timelineResponseNodes(observation.Response.Refusals) {
+		if strings.TrimSpace(node.Text) == "" {
+			continue
+		}
+		blocks = append(blocks, timelineBlock{kind: "refusal", title: "Refusal", text: node.Text})
+	}
+	// The safety payloads are read from their own section: a candidate's
+	// safetyRatings node is a child of the candidate, not a response node, so a
+	// walk over the response tree would miss it. The prompt-level verdict is
+	// listed before the per-candidate ratings, which is the order the response
+	// timeline has always shown and the order the payloads are judged in.
+	safety := append([]observe.SemanticNode(nil), observation.Response.Safety...)
+	sort.SliceStable(safety, func(i, j int) bool {
+		return timelineSafetyRank(safety[i]) < timelineSafetyRank(safety[j])
+	})
+	for _, node := range safety {
+		if block, ok := timelineSafetyBlock(node); ok {
+			blocks = append(blocks, block)
+		}
+	}
+	for _, node := range timelineResponseNodes(observation.Response.Errors) {
+		if block, ok := timelineProviderErrorBlock(node); ok {
+			blocks = append(blocks, block)
+		}
+	}
+	if finishReason := timelineFinishReason(observation.Response.Nodes); finishReason != "" && finishReason != "STOP" && finishReason != "error" {
+		blocks = append(blocks, timelineBlock{kind: "finish_reason", title: "Finish Reason", text: finishReason})
+	}
+	return timelineResponse{
+		content:   strings.Join(contentParts, "\n\n"),
+		reasoning: strings.Join(reasoningParts, "\n\n"),
+		blocks:    blocks,
+		toolCalls: toolCalls,
+	}
+}
+
+// timelineSafetyRank orders the provider safety payloads: the prompt-level
+// verdict first, then per-candidate ratings, then anything else.
+func timelineSafetyRank(node observe.SemanticNode) int {
+	switch node.ProviderType {
+	case "promptFeedback":
+		return 0
+	case "safetyRatings":
+		return 1
+	default:
+		return 2
+	}
+}
+
+// timelineResponseNodes flattens the response tree to its leaves. A message
+// node aggregates the text of its parts, so reading the leaves is what keeps
+// one part from being rendered twice.
+func timelineResponseNodes(nodes []observe.SemanticNode) []observe.SemanticNode {
+	var out []observe.SemanticNode
+	var walk func([]observe.SemanticNode)
+	walk = func(current []observe.SemanticNode) {
+		for _, node := range current {
+			if len(node.Children) > 0 {
+				walk(node.Children)
+				continue
+			}
+			out = append(out, node)
+		}
+	}
+	walk(nodes)
+	return out
+}
+
+// timelineFinishReason returns the provider's own stop reason. The observation
+// IR keeps it on the completion node (finish_reason, stop_reason or
+// finishReason, depending on the protocol) because the timeline block shows the
+// provider spelling, not a normalized value.
+func timelineFinishReason(nodes []observe.SemanticNode) string {
+	for _, node := range nodes {
+		for _, key := range []string{"finish_reason", "stop_reason", "finishReason"} {
+			if value := timelineMetadataText(node.Metadata, key); value != "" {
+				return value
+			}
+		}
+		if len(node.Children) > 0 {
+			if value := timelineFinishReason(node.Children); value != "" {
+				return value
+			}
+		}
+	}
+	return ""
+}
+
+// timelineToolCallFromNode projects one tool-call node. The argument text is
+// the provider's JSON string when it sent one and the serialized argument
+// object when the protocol carries arguments as an object.
+func timelineToolCallFromNode(node observe.SemanticNode) timelineToolCall {
+	return timelineToolCall{
+		id:        timelineCallID(node.Metadata),
+		name:      firstNonEmpty(timelineMetadataText(node.Metadata, "name"), node.Text),
+		arguments: timelineArguments(node.Metadata),
+	}
+}
+
+// timelineCallID reads a tool call's identity. Every protocol spells it
+// differently (Chat Completions tool_call_id, Responses call_id, Anthropic
+// tool_use_id or id), and the observation parsers keep whichever the wire used.
+func timelineCallID(metadata map[string]any) string {
+	for _, key := range []string{"call_id", "id", "tool_call_id", "tool_use_id"} {
+		if value := timelineMetadataText(metadata, key); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// timelineToolResultBlock renders a tool result that appears in the model
+// output (hosted tools and provider-executed calls).
+func timelineToolResultBlock(node observe.SemanticNode) timelineBlock {
+	text := strings.TrimSpace(node.Text)
+	if text == "" {
+		text = timelineMetadataJSON(node.Metadata, "content")
+	}
+	return timelineBlock{
+		kind:  "tool_result",
+		title: firstNonEmpty(timelineMetadataText(node.Metadata, "name"), "Tool Result"),
+		text:  text,
+	}
+}
+
+// timelineSafetyBlock renders a provider safety payload as its own block. Only
+// the two response-level Gemini payloads are recognized: every other safety node
+// (a content_filter stop reason, incomplete_details) is already carried by
+// another block, and rendering it twice would add an item the timeline never
+// showed.
+func timelineSafetyBlock(node observe.SemanticNode) (timelineBlock, bool) {
+	var title string
+	switch node.ProviderType {
+	case "promptFeedback":
+		title = "Prompt Feedback"
+	case "safetyRatings":
+		title = "Safety Ratings"
+	default:
+		return timelineBlock{}, false
+	}
+	text := strings.TrimSpace(node.Text)
+	if text == "" {
+		text = strings.TrimSpace(string(node.Raw))
+	}
+	if text == "" {
+		return timelineBlock{}, false
+	}
+	return timelineBlock{kind: "safety", title: title, text: text}, true
+}
+
+// timelineProviderErrorBlock renders an error the provider itself described: a
+// failed response or a stream-level error object. An error node without a
+// structured payload is a notice from the parser (an interrupted stream, for
+// example) rather than a provider error, and the timeline does not render it as
+// one.
+func timelineProviderErrorBlock(node observe.SemanticNode) (timelineBlock, bool) {
+	payload := strings.TrimSpace(string(node.Raw))
+	if payload == "" {
+		return timelineBlock{}, false
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
+		return timelineBlock{}, false
+	}
+	return timelineBlock{kind: "provider_error", title: "Provider Error", text: timelineCanonicalJSON(payload)}, true
+}
+
+// timelineArguments returns a tool call's argument JSON as one line. A protocol
+// that carries arguments as a JSON string keeps the string's own spelling; one
+// that carries an object has it serialized, so both render like the request
+// timeline always has.
+func timelineArguments(metadata map[string]any) string {
+	if text := timelineMetadataText(metadata, "arguments"); text != "" {
+		return timelineCanonicalJSON(text)
+	}
+	if input := timelineMetadataJSON(metadata, "input"); input != "" {
+		return timelineCanonicalJSON(input)
+	}
+	// Gemini keeps the whole functionCall/toolCall object and nests the
+	// arguments inside it.
+	for _, key := range []string{"functionCall", "toolCall"} {
+		payload := timelineMetadataJSON(metadata, key)
+		if payload == "" {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(payload), &fields); err != nil {
+			continue
+		}
+		if args := strings.TrimSpace(string(fields["args"])); args != "" {
+			return timelineCanonicalJSON(args)
+		}
+	}
+	return ""
+}
+
+// timelineCanonicalJSON re-serializes a JSON document compactly. It returns the
+// input unchanged when it is not JSON, so a partially streamed argument string
+// still renders as the provider sent it.
+func timelineCanonicalJSON(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return ""
+	}
+	var decoded any
+	if err := json.Unmarshal([]byte(value), &decoded); err != nil {
+		return value
+	}
+	return marshalCompact(decoded)
+}
+
+// timelineMetadataText reads one string metadata value.
+func timelineMetadataText(metadata map[string]any, key string) string {
+	if metadata == nil {
+		return ""
+	}
+	switch value := metadata[key].(type) {
+	case string:
+		return value
+	case json.RawMessage:
+		return strings.TrimSpace(string(value))
+	default:
+		return ""
+	}
+}
+
+// timelineMetadataJSON renders one metadata value as pretty JSON, which is how
+// the timeline shows a structured payload it has no text form for.
+func timelineMetadataJSON(metadata map[string]any, key string) string {
+	if metadata == nil {
+		return ""
+	}
+	value, ok := metadata[key]
+	if !ok || value == nil {
+		return ""
+	}
+	var decoded any
+	switch typed := value.(type) {
+	case json.RawMessage:
+		if err := json.Unmarshal(typed, &decoded); err != nil {
+			return ""
+		}
+	case string:
+		if err := json.Unmarshal([]byte(typed), &decoded); err != nil {
+			return ""
+		}
+	default:
+		return marshalPretty(typed)
+	}
+	if decoded == nil {
+		return ""
+	}
+	return marshalPretty(decoded)
+}
+
+func buildRequestTimelineItems(document *timelineDocument) []timelineItemView {
+	if document == nil || len(document.request) == 0 {
 		return nil
 	}
 
 	var items []timelineItemView
-	for _, message := range parsed.ChatMessages {
-		if item, ok := timelineItemForChatMessage(message); ok {
+	for _, message := range document.request {
+		if item, ok := timelineMessageItem(message); ok {
 			items = append(items, item)
 		}
 	}
 	return items
 }
 
-func buildResponseTimelineItems(parsed *ParsedData) []timelineItemView {
-	if parsed == nil {
+func buildResponseTimelineItems(document *timelineDocument) []timelineItemView {
+	if document == nil {
 		return nil
 	}
+	response := document.response
 
 	var items []timelineItemView
-	if parsed.AIReasoning != "" {
-		body := timelineCompact(parsed.AIReasoning)
+	if response.reasoning != "" {
+		body := timelineCompact(response.reasoning)
 		items = append(items, timelineItemView{
 			Kind:    "thinking",
 			Label:   "Thinking",
@@ -928,11 +1496,11 @@ func buildResponseTimelineItems(parsed *ParsedData) []timelineItemView {
 			Body:    body,
 		})
 	}
-	for _, call := range parsed.ResponseToolCalls {
+	for _, call := range response.toolCalls {
 		items = append(items, timelineToolCallItem(call, "tool call"))
 	}
-	if parsed.AIContent != "" {
-		body := timelineCompact(parsed.AIContent)
+	if response.content != "" {
+		body := timelineCompact(response.content)
 		items = append(items, timelineItemView{
 			Kind:    "output",
 			Label:   "Final output",
@@ -940,14 +1508,14 @@ func buildResponseTimelineItems(parsed *ParsedData) []timelineItemView {
 			Body:    body,
 		})
 	}
-	for _, block := range parsed.AIBlocks {
-		summary := firstNonEmpty(block.Text, block.Meta, block.URL, block.FileID)
+	for _, block := range response.blocks {
+		summary := firstNonEmpty(block.text, block.meta)
 		if summary == "" {
 			continue
 		}
 		items = append(items, timelineItemView{
-			Kind:    firstNonEmpty(block.Kind, "block"),
-			Label:   firstNonEmpty(block.Title, block.Kind, "output"),
+			Kind:    firstNonEmpty(block.kind, "block"),
+			Label:   firstNonEmpty(block.title, block.kind, "output"),
 			Summary: timelinePreview(summary),
 			Body:    timelineCompact(summary),
 		})
@@ -955,9 +1523,9 @@ func buildResponseTimelineItems(parsed *ParsedData) []timelineItemView {
 	return items
 }
 
-func timelineItemForChatMessage(message ChatMessage) (timelineItemView, bool) {
-	role := firstNonEmpty(message.Role, "message")
-	switch message.MessageType {
+func timelineMessageItem(message timelineMessage) (timelineItemView, bool) {
+	role := firstNonEmpty(message.role, "message")
+	switch message.messageType {
 	case "tool_result", "function_call_output":
 		return timelineToolResultItem(message), true
 	}
@@ -967,26 +1535,26 @@ func timelineItemForChatMessage(message ChatMessage) (timelineItemView, bool) {
 		Label: timelineRoleLabel(role),
 		Role:  role,
 	}
-	if message.Content != "" {
-		body := timelineCompact(message.Content)
+	if message.content != "" {
+		body := timelineCompact(message.content)
 		item.Summary = timelinePreview(body)
 		item.Body = body
 	}
-	for _, block := range message.Blocks {
-		summary := firstNonEmpty(block.Text, block.Meta, block.URL, block.FileID)
+	for _, block := range message.blocks {
+		summary := firstNonEmpty(block.text, block.meta)
 		if summary == "" {
 			continue
 		}
 		item.Children = append(item.Children, timelineItemView{
-			Kind:    firstNonEmpty(block.Kind, "block"),
-			Label:   firstNonEmpty(block.Title, block.Kind, "block"),
+			Kind:    firstNonEmpty(block.kind, "block"),
+			Label:   firstNonEmpty(block.title, block.kind, "block"),
 			Summary: timelinePreview(summary),
 			Body:    timelineCompact(summary),
 		})
 	}
-	for _, call := range message.ToolCalls {
+	for _, call := range message.toolCalls {
 		label := "tool call"
-		if role == "assistant" && strings.Contains(message.MessageType, "function_call") {
+		if role == "assistant" && strings.Contains(message.messageType, "function_call") {
 			label = "function call"
 		}
 		item.Children = append(item.Children, timelineToolCallItem(call, label))
@@ -997,35 +1565,35 @@ func timelineItemForChatMessage(message ChatMessage) (timelineItemView, bool) {
 	return item, true
 }
 
-func timelineToolCallItem(call ToolCall, label string) timelineItemView {
-	body := timelineCompact(call.Function.Arguments)
+func timelineToolCallItem(call timelineToolCall, label string) timelineItemView {
+	body := timelineCompact(call.arguments)
 	if body == "" {
 		body = "{}"
 	}
 	return timelineItemView{
 		Kind:    "tool_call",
 		Label:   label,
-		Name:    firstNonEmpty(call.Function.Name, call.ID, "tool"),
-		ID:      call.ID,
+		Name:    firstNonEmpty(call.name, call.id, "tool"),
+		ID:      call.id,
 		Summary: timelinePreview(body),
 		Body:    body,
 	}
 }
 
-func timelineToolResultItem(message ChatMessage) timelineItemView {
-	body := timelineCompact(message.Content)
+func timelineToolResultItem(message timelineMessage) timelineItemView {
+	body := timelineCompact(message.content)
 	if body == "" {
 		body = "(empty)"
 	}
 	status := "ok"
-	if message.IsError {
+	if message.isError {
 		status = "error"
 	}
 	return timelineItemView{
 		Kind:    "tool_response",
 		Label:   "tool response",
-		Name:    firstNonEmpty(message.Name, message.ToolCallID, "tool"),
-		ID:      message.ToolCallID,
+		Name:    firstNonEmpty(message.name, message.toolCallID, "tool"),
+		ID:      message.toolCallID,
 		Status:  status,
 		Summary: timelinePreview(body),
 		Body:    body,

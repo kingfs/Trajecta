@@ -361,7 +361,6 @@ func TestAboutAPIIsReadableByAnySignedInRole(t *testing.T) {
 		About: AboutOptions{
 			Build:              BuildInfo{Name: ProductName, Version: "v3.3.1-2-g4e766d6", Commit: "4e766d6", Date: "2026-10-16T00:00:00Z", Branch: "main"},
 			UpdateCheckEnabled: true,
-			Telemetry:          TelemetryOptions{Enabled: true, Provider: "custom", Endpoint: "https://collector.test/ping", PathPrefix: "/trajecta/install", IntervalSeconds: 86400},
 		},
 	})
 
@@ -387,9 +386,6 @@ func TestAboutAPIIsReadableByAnySignedInRole(t *testing.T) {
 	}
 	if !payload.UpdateCheckEnabled {
 		t.Fatal("update_check_enabled = false, want true")
-	}
-	if !payload.Telemetry.Enabled || payload.Telemetry.IntervalSeconds != 86400 {
-		t.Fatalf("telemetry = %+v, want it reported verbatim", payload.Telemetry)
 	}
 	// The install id belongs to the deployment, so two readers - and a second
 	// request - must see the same one.

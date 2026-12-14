@@ -120,7 +120,7 @@ func normalizeKey(key string) string {
 // role its key gave it. It reports false when text is not a JSON object or array
 // so the caller can fall back to the free-form input path.
 func walkArguments(text string, emit func(mode, token string, start, end int)) bool {
-	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder := json.NewDecoder(strings.NewReader(text)) // httpx-allowlist: input is bounded before this decode (see scripts/check-json-decoders.sh)
 	decoder.UseNumber()
 	walker := argumentWalker{emit: emit}
 	ok, err := walker.value(decoder, roleAny, 0)

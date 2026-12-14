@@ -16,6 +16,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/modelprobe"
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/providerprobe"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/upstream"
@@ -479,8 +480,8 @@ func (s *Service) finishProbe(result ProbeResult, resolved upstream.ResolvedUpst
 	}
 
 	// The probe persists only the channel-scoped rows (channel_models and the
-	// model catalog). The upstream_models projection write was retired: that
-	// table has no writer left and routing reads the router's in-memory state.
+	// model catalog). The legacy model projection write was retired: that table
+	// has no writer left and routing reads the router's in-memory state.
 	channelModels := make([]store.ChannelModelRecord, 0, len(result.Models))
 	for _, model := range result.Models {
 		channelModels = append(channelModels, store.ChannelModelRecord{
@@ -813,7 +814,7 @@ func (s *Service) httpClientForChannel(channel store.ChannelConfigRecord) (*http
 	}
 	base := s.httpClient
 	if base == nil {
-		base = &http.Client{Timeout: 10 * time.Second}
+		base = httpx.NewClient(httpx.ClientOptions{Timeout: 10 * time.Second, UserAgent: "trajecta-channel"}).HTTP()
 	}
 	return netproxy.ClientWith(base, resolver), nil
 }

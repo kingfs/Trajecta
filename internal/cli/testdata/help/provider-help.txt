@@ -1,0 +1,19 @@
+Inspect configured upstream providers
+
+Usage:
+  trajecta provider [flags]
+  trajecta provider [command]
+
+Available Commands:
+  probe        Probe configured upstream provider API surfaces
+  probe-apply  Apply provider probe suggestions to managed channels
+  probe-report Generate a read-only batch provider probe report for configured upstreams
+
+Flags:
+  -h, --help   help for provider
+
+Global Flags:
+  -c, --config string   path to the configuration file (default "config.yaml")
+      --format string   output format: text or json (default "text")
+
+Use "trajecta provider [command] --help" for more information about a command.

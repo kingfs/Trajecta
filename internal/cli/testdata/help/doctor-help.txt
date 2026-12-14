@@ -1,0 +1,16 @@
+Run offline startup diagnostics
+
+Usage:
+  trajecta doctor [flags]
+
+Flags:
+      --check-db              Read migration status from the configured database
+      --codex-config string   Path to a local Codex TOML config file to diagnose for drift
+      --fail-on-fail          Exit non-zero when diagnostics contain failures (default true)
+      --fail-on-warn          Exit non-zero when diagnostics contain warnings
+  -h, --help                  help for doctor
+      --probe-providers       Probe configured provider endpoints
+
+Global Flags:
+  -c, --config string   path to the configuration file (default "config.yaml")
+      --format string   output format: text or json (default "text")

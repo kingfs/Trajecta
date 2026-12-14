@@ -9,7 +9,7 @@ import { apiPaths, apiURL } from "./api.ts";
  * wants ("what did the client send, what left the machine") only exists in the
  * audit table behind `GET /api/secret-masks`. These helpers say which event
  * points at which page of that table and in what order to print the rows; the
- * components in `components/monitor/CredentialMasks.jsx` only render them.
+ * the events credential-mask section only renders them.
  *
  * They live here rather than beside the component because `tests-unit` runs
  * plain `node --test` over `src/lib`, with no JSX transform.

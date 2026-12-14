@@ -64,15 +64,6 @@ jobs:
       working-directory: web/monitor-ui
       run: bun run build
 
-    - name: Verify generated Monitor bundle is current
-      run: |
-        bundle_status="$(git status --porcelain --untracked-files=all -- internal/monitor/ui/dist)"
-        if [ -n "$bundle_status" ]; then
-          echo "::error::Monitor bundle is stale. Rebuild with bun run build in web/monitor-ui and commit internal/monitor/ui/dist."
-          printf '%s\n' "$bundle_status"
-          exit 1
-        fi
-
     - name: Build
       run: |
         go build -v -o server ./cmd/server
@@ -95,8 +86,27 @@ jobs:
       with:
         version: v2.15.0
 
+    - name: JSON decoder guard
+      run: sh scripts/check-json-decoders.sh
+
+    - name: HTTP client guard
+      run: sh scripts/check-http-clients.sh
+
+    - name: UI token guard
+      run: sh scripts/check-ui-tokens.sh
+
+    - name: URL state guard
+      run: sh scripts/check-url-state.sh
+
     - name: Test
       run: go test -v ./...
+
+    # The golden suites are the contract net every later phase relies on:
+    # replay bytes, V3 cassette layout, SSE order, the ten public JSON
+    # endpoints, the MCP tool schemas, the CLI surface and the proxy error
+    # envelopes. They run as their own step so a failure names the surface.
+    - name: Contract tests
+      run: sh scripts/run-contract-tests.sh
 
     - name: Race tests (hot packages)
       run: |

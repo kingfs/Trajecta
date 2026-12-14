@@ -1,0 +1,44 @@
+{
+  "cases": [
+    {
+      "case": "db-help",
+      "exit": 0
+    },
+    {
+      "case": "db-json-error",
+      "exit": 3
+    },
+    {
+      "case": "audit-help",
+      "exit": 0
+    },
+    {
+      "case": "audit-json-error",
+      "exit": 3
+    },
+    {
+      "case": "analyze-help",
+      "exit": 0
+    },
+    {
+      "case": "analyze-json-error",
+      "exit": 3
+    },
+    {
+      "case": "export-help",
+      "exit": 0
+    },
+    {
+      "case": "export-json-error",
+      "exit": 3
+    },
+    {
+      "case": "auth-help",
+      "exit": 0
+    },
+    {
+      "case": "auth-json-error",
+      "exit": 3
+    }
+  ]
+}

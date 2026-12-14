@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/appdb"
 	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/providerprobe"
 	"github.com/spf13/cobra"
 )
@@ -126,7 +126,7 @@ func runProviderProbeWithOptions(opts providerProbeOptions) int {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	client := &http.Client{Timeout: timeout}
+	client := httpx.NewClient(httpx.ClientOptions{Timeout: timeout, UserAgent: "trajecta-cli"}).HTTP()
 	ctx := context.Background()
 	st, err := appdb.Open(cfg)
 	if err != nil {
@@ -184,7 +184,7 @@ func runProviderProbeApplyWithOptions(opts providerProbeOptions) int {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	svc := channel.NewService(st).WithHTTPClient(&http.Client{Timeout: timeout})
+	svc := channel.NewService(st).WithHTTPClient(httpx.NewClient(httpx.ClientOptions{Timeout: timeout, UserAgent: "trajecta-cli"}).HTTP())
 	result, err := svc.ApplyProviderProbeReport(context.Background(), channel.ProviderProbeReportOptions{
 		ChannelID: strings.TrimSpace(opts.id),
 	})

@@ -52,7 +52,7 @@ being invented; pass --fill-missing-required to insert placeholders instead.`,
 	cmd.Flags().BoolVar(&flags.noAnalyze, "no-analyze", false, "do not run ANALYZE after a table is merged")
 	cmd.Flags().BoolVar(&flags.verifyOnly, "verify-only", false, "check that the legacy rows exist in Postgres without writing anything")
 	cmd.Flags().BoolVar(&flags.tolerateDrift, "tolerate-snapshot-drift", false,
-		"excuse missing keys in runtime snapshot tables (upstream_targets, upstream_models) that the running server rewrites")
+		"excuse missing keys in runtime snapshot tables (runtime snapshot tables) that the running server rewrites")
 	cmd.Flags().BoolVar(&flags.reconcile, "reconcile-derived-trace-ids", false,
 		"repair derived tables whose trace_id still carries the legacy value instead of merging rows")
 	cmd.Flags().BoolVar(&flags.pruneStale, "prune-superseded-index-rows", false,
@@ -328,7 +328,7 @@ func printCopyReport(w io.Writer, report *legacymigrate.CopyReport, applied bool
 		fmt.Fprintln(w, "note              every row the primary key did not match exists under another unique key")
 	}
 	if report.Tolerated > 0 && report.Missing == 0 && report.Failed == 0 {
-		fmt.Fprintln(w, "note              every missing key belongs to a runtime snapshot table (upstream_targets, upstream_models)")
+		fmt.Fprintln(w, "note              every missing key belongs to a runtime snapshot table (runtime snapshot tables)")
 	}
 	for _, warning := range report.Warnings {
 		fmt.Fprintf(w, "warning           %s\n", warning)

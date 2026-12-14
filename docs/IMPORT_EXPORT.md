@@ -80,7 +80,7 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 - `datasets`、`dataset_examples`、`eval_runs`、`scores`、`experiment_runs`：eval 功能已整体退役，导出不再产出这五张表；旧版本导出的 bundle 若仍携带它们，导入时**容忍跳过**（见下文「冲突与跳过」），不报错也不写库；
 - `users`、`api_tokens`：每套部署独立鉴权，不做合并；
 - `upstream_targets`、`upstream_models`：legacy 投影，运行时不写；
-- `app_settings` 中的 `telemetry.install_id`、`network.proxy` 与两条 `system_events.credential_mask_*_repaired_v1` 修复标记：属于单机身份或环境状态，导入无意义；
+- `app_settings` 中的 `network.proxy` 与两条 `system_events.credential_mask_*_repaired_v1` 修复标记：属于单机身份或环境状态，导入无意义；
 - `{{output_dir}}/secret_mask_mappings.db`（bbolt 遮蔽映射）：与本机主密钥绑定，不跨机迁移。
 
 ## Bundle 格式

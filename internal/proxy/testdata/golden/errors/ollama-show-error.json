@@ -1,0 +1,8 @@
+{
+  "body": {
+    "error": "model not found"
+  },
+  "content_type": "application/json",
+  "status": 404,
+  "x_trajecta_error_source": "proxy"
+}

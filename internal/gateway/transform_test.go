@@ -5,19 +5,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
 
 type fakeConverter struct {
 	in       []byte
 	out      []byte
-	warnings []protocolconvert.Warning
+	warnings []protocolconv.Warning
 	path     string
 	err      error
 }
 
-func (f *fakeConverter) ConvertRequest(body []byte) ([]byte, []protocolconvert.Warning, error) {
+func (f *fakeConverter) ConvertRequest(body []byte) ([]byte, []protocolconv.Warning, error) {
 	f.in = append([]byte(nil), body...)
 	if f.err != nil {
 		return nil, nil, f.err

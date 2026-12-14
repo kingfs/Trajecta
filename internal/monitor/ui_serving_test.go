@@ -8,6 +8,26 @@ import (
 	"testing"
 )
 
+// requireBuiltUI skips embed-dependent serving tests when the checkout carries
+// only the placeholder index.html. The dist directory is build output (see
+// Taskfile ui:build); CI builds it before go test, and a local checkout builds
+// it with `cd web/monitor-ui && bun run build`.
+//
+// The assets directory is part of the check on purpose: a committed index.html
+// that still names hashed assets which were never built (the shape a stray
+// build artifact committed by hand leaves behind) must skip, not fail every Go
+// test run with a 404 on an asset this checkout never had.
+func requireBuiltUI(t *testing.T) {
+	t.Helper()
+	index, err := fs.ReadFile(uiFS, "ui/dist/index.html")
+	if err != nil || !strings.Contains(string(index), `<div id="root">`) {
+		t.Skip("embedded Monitor UI is the placeholder build; run `cd web/monitor-ui && bun run build`")
+	}
+	if assets, err := fs.ReadDir(uiFS, "ui/dist/assets"); err != nil || len(assets) == 0 {
+		t.Skip("embedded Monitor UI has an index.html but no built assets; run `cd web/monitor-ui && bun run build`")
+	}
+}
+
 // The console white-screened after a UI rebuild when a browser held a cached
 // pre-rebuild index.html: the old hashed asset names no longer exist in the
 // new embed, and the SPA fallback answered those module-script requests with
@@ -34,6 +54,7 @@ func TestEmbeddedIndexIsNotCacheable(t *testing.T) {
 
 func TestEmbeddedHashedAssetsAreImmutable(t *testing.T) {
 	t.Parallel()
+	requireBuiltUI(t)
 
 	entries, err := fs.ReadDir(uiFS, "ui/dist/assets")
 	if err != nil {
@@ -85,6 +106,7 @@ func TestMissingAssetIs404NotIndexFallback(t *testing.T) {
 
 func TestSPAFallbackStillServesIndexForRoutes(t *testing.T) {
 	t.Parallel()
+	requireBuiltUI(t)
 
 	handler := appHandler()
 	// Extensionless client routes keep the index fallback, including model

@@ -1,0 +1,23 @@
+Manage application database migrations
+
+Usage:
+  trajecta db [flags]
+  trajecta db [command]
+
+Available Commands:
+  app            Application database migrations (alias of migrate app)
+  cleanup        Remove indexed requests and their derived data
+  legacy         Legacy database transitions (bundle import/export)
+  migrate        Apply or roll back application database migrations
+  secret         Inspect and back up local channel secret encryption keys
+  secret-mapping Inspect and clean the local secret-mask mapping file
+  summary        Maintain derived summary tables
+
+Flags:
+  -h, --help   help for db
+
+Global Flags:
+  -c, --config string   path to the configuration file (default "config.yaml")
+      --format string   output format: text or json (default "text")
+
+Use "trajecta db [command] --help" for more information about a command.

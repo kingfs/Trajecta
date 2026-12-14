@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/store"
@@ -21,6 +22,13 @@ import (
 //
 // internal/trajectory.Cache already satisfies this interface; the read model
 // does not own a storage mechanism of its own.
+// parsedCassetteCount counts the cassettes this package actually parsed. The
+// test for the decision-gate SKIP branch asserts the second request adds zero.
+var parsedCassetteCount atomic.Int64
+
+// ParsedCassetteCount reports the counter (tests; process lifetime total).
+func ParsedCassetteCount() int64 { return parsedCassetteCount.Load() }
+
 type Cache interface {
 	Load(key string) ([]byte, bool)
 	Store(key string, data []byte) error
@@ -43,6 +51,9 @@ type Options struct {
 	Workers int
 	// Registry selects the observation parsers; nil means the default set.
 	Registry *observe.Registry
+	// SkipContent returns the index-only half: totals and window from the
+	// indexed rows, no cassette read and no turns.
+	SkipContent bool
 	// Cache, when non-nil, stores the assembled view by window.
 	Cache Cache
 	// Now is the clock, injectable for tests.
@@ -71,6 +82,9 @@ func Build(ctx context.Context, sessionID string, entries []store.LogEntry, opts
 		return view, nil
 	}
 	key := cacheKey(sessionID, ordered, opts)
+	if opts.SkipContent {
+		key = ""
+	}
 	if opts.Cache != nil && key != "" {
 		if data, ok := opts.Cache.Load(key); ok {
 			var cached View
@@ -96,6 +110,16 @@ func Build(ctx context.Context, sessionID string, entries []store.LogEntry, opts
 	items := make([]stepInput, 0, view.Window.Returned)
 	for _, entry := range ordered[windowStart:windowEnd] {
 		items = append(items, stepInput{entry: entry})
+	}
+	if opts.SkipContent {
+		view.Window.ContentPending = view.Window.Returned
+		view.Window.ContentDeferred = true
+		view.Warnings = append(view.Warnings, Warning{
+			Code:    WarningContentPending,
+			Message: "content was deferred; request section=content for turns and previews",
+			Count:   view.Window.Returned,
+		})
+		return view, nil
 	}
 	extractAll(ctx, items, opts)
 	unreadable := 0
@@ -169,6 +193,9 @@ func extractAll(ctx context.Context, items []stepInput, opts Options) {
 					return
 				}
 				items[index].facts = readFactsFn(ctx, opts.Registry, items[index].entry)
+				if items[index].facts.parsed {
+					parsedCassetteCount.Add(1)
+				}
 			}
 		}()
 	}

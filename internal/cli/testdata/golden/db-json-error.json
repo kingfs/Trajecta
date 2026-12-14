@@ -1,0 +1,12 @@
+{
+  "error": {
+    "category": "usage",
+    "code": "USAGE_ERROR",
+    "field": "command",
+    "message": "trajecta db requires a subcommand",
+    "retryable": false,
+    "safe_to_retry": false
+  },
+  "ok": false,
+  "warnings": []
+}

@@ -12,7 +12,6 @@
 package monitor
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"sort"
@@ -20,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
 
@@ -171,9 +171,8 @@ func secretSuppressionCreateAPIHandler(admin SecretSuppressionAdmin, w http.Resp
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "secret mapping store is not available"})
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var request secretSuppressionCreateRequest
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+	if err := httpx.DecodeJSON(w, r, &request, 64<<10); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid suppression body: " + err.Error()})
 		return
 	}

@@ -111,6 +111,7 @@ Only the rename-migration and vault-reorganisation commands are dry runs unless
 
 	root.AddCommand(newUpgradeCommand(runtime))
 	root.AddCommand(newLayoutCommand(runtime))
+	root.AddCommand(newCassettesCommand(runtime))
 	root.AddCommand(newVersionCommand(runtime))
 	return root
 }

@@ -122,7 +122,7 @@ task bench:smoke   # 热路径基准各跑一次（-benchtime 1x），保证基�
 task bench:core    # 热路径包完整基准（含 -benchmem）
 ```
 
-CI 在 `go test -v ./...` 之后另有一步 benchmark smoke（`-benchtime 1x`），保证基准不腐烂；AllocGate 已随 `go test ./...` 执行，不重复跑。
+CI 在 `go test -v ./...` 之后另有一步 benchmark smoke（`-benchtime 1x`），保证基准不腐烂；AllocGate 已随 `go test ./...` 执行，不重复跑。`task bench:monitor:gate` 是唯一的延迟预算门禁：p95 是墙钟数值，必须与录制 `baseline.json` 的同一台机器、串行（`-p 1`）比较，因此它不在 `go test ./...` 里执行（普通测试只跑 `TestBenchMonitorReport` 的度量冒烟，不写报告）；换机器或更换 runner 时先重录基线并说明原因。
 
 **如何更新上限**：
 
@@ -130,6 +130,21 @@ CI 在 `go test -v ./...` 之后另有一步 benchmark smoke（`-benchtime 1x`�
 2. 上限 = 新基线 + 约 25% 余量向上取整；零分配路径保持 0。
 3. 同步更新门禁注释里的基线、上限与测量日期。
 4. **提高上限必须在 PR 说明理由**（为什么新增分配是必要的、考虑过哪些替代方案）；优化降低了分配时则应主动下调上限，而不是留着旧余量。
+
+## Monitor 性能基线（`bench:monitor`）
+
+Monitor 的四个读端点（trace 列表、trace 详情、会话 steps、总览）用**相对基线**做门禁，不用绝对毫秒数：同一份 1/100 数据（18,000 trace / 180 会话）在开发机上跑出的 p95 与提交在 `internal/benchmonitor/baseline.json` 里的基线比较，**退化超过 20% 即失败**。
+
+```bash
+task bench:monitor   # 造 1/100 数据 + 写 internal/benchmonitor/out/latest.json（out/ 不入库）
+go test ./internal/benchmonitor -run TestBaselineBudget -count=1
+```
+
+- `out/latest.json` 不存在时门禁 **skip**，所以 `go test ./...` 与 CI 不会把共享跑分器的噪声当成退化。
+- 基线文件里的 `scale` 必须与生成器一致（`Scale = 100`）；改数据形状要同时改两者。
+- **只有接受一次有意为之的退化**时才重录基线：`task bench:monitor` 后把 `out/latest.json` 里的 p50/p95 抄进 `baseline.json`，在 PR 里写明原因与替代方案；否则先优化查询，不允许"调大基线糊过去"。
+- 数据由 `internal/benchmonitor.Seed` 用固定 seed 生成，同 seed 两次运行内容一致（trace id 是 store 生成的随机 UUID，不属于数据形状，不进内容哈希）。
+- `internal/benchmonitor/distribution.json` 记录同一份数据的形状（cassette 尺寸、每会话 step 数），用 `TRAJECTA_BENCH_FULL_SEED=1 go test ./internal/benchmonitor -run TestWriteDistribution` 重新生成；数据形状变了必须与 `baseline.json`、`scale` 一起更新。
 
 ## 前端开发与 UI 测试
 
@@ -162,10 +177,20 @@ task build:go
 
 `task ui:test` 覆盖类型检查、lint、单元测试（含 `src/styles/tokens.css` 的 WCAG 对比度断言）与 mock 套件；改动样式、主题或共享组件后如果画面确实变化，用 `task ui:screenshots` 重新生成 README 截图，并在提交信息里说明。
 
+## UI 度量基线（`ui:measure`）
+
+07 §5.6 的页面高度目标只有在"脚本 + 固定数据 + 固定视口"入库后才算验收线。先 `cd web/monitor-ui && bun install`（任务本身不装依赖，避免在受限环境里碰 bun 的临时目录），然后 `task ui:measure` 起真实 fixture server，用 Chromium 在 1440×900 / 390×844 两个视口测量 8 条核心路由，输出 `web/monitor-ui/tools/ui_measure/out/latest.json`：
+
+- `viewports.desktop|mobile.pageHeight`、每条路由的 `tabs`、`rowHeight`、`touchTargetsUnder44`、`scrollWidth`；
+- `bundle.firstLoadJsGzipBytes`（入口 chunk）与 `totalJsGzipBytes`；
+- `perf.lcpMs`。
+
+`out/` 不入库：它是每次本地运行的结果，用于同一数据集前后对比（两次运行页面高度差应 ≤2%）。页面批次验收时把该 JSON 片段贴进 PR，不要手抄高度。
+
 ## 构建产物（Go 二进制、UI dist 与 go:embed 的关系）
 
 - Go 二进制：`task build:go` 在仓库根目录生成服务端 `server`（`./cmd/server`）与 CLI `trajecta`（`./cmd/trajecta`），都使用 `-trimpath`，并通过 ldflags 注入 `main.Version`、`main.Commit`、`main.Date`、`main.Branch`（分别来自 `git describe`、`git rev-parse --short=12 HEAD`、UTC 构建时间、当前分支）。两个 `package main` 各自声明这些变量，`task clean` 同时删除两个产物。命令分工：`server` 只保留 `serve`（以及 `version`、`completion`），其余不需要代理进程的运维命令组（`analyze`、`audit`、`auth`、`config`、`db`、`doctor`、`migrate`、`models`、`provider`、`schema`、`tools`）都挂在 `trajecta` 下，实现在 `internal/cli`；application database 的打开与迁移入口在 `internal/appdb`。
-- UI 产物：`internal/monitor/ui/dist/`（`index.html` 与 `assets/`），由 `vite build` 生成，并已提交到仓库。
+- UI 产物：`internal/monitor/ui/dist/`（`index.html` 与 `assets/`），由 `vite build` 生成。**产物不再入库**：仓库只保留占位 `index.html`，`.gitignore` 忽略 `dist/*` 但保留该占位；CI 在 Go 构建前先 `bun run build`，本地用 `task build`（自动先 `ui:build`）或手动构建后再 `go build`。
 - 二者关系：`internal/monitor/server.go` 用 `//go:embed ui/dist/*` 把该目录编译进二进制，因此 `go build ./cmd/server` 读取的是编译时刻 `internal/monitor/ui/dist` 的内容。前端改动后必须先 `task ui:build`（或直接用 `task build` / `task build:all`，它们会先跑 `ui:build`）再编译，否则二进制里仍是旧 UI。
 - 容器镜像：`task docker:build` 构建本地镜像 `trajecta:local`；`task docker:up` 用 compose 起本地栈。镜像内同时包含 `/app/bin/server`（entrypoint）与 `/app/bin/trajecta`（CLI），容器只有一个 entrypoint，用 `--entrypoint /app/bin/trajecta` 调用 CLI。
 

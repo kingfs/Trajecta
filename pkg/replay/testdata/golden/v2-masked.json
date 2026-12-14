@@ -1,0 +1,8 @@
+{
+  "body": "{\"id\":\"chatcmpl-4\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"contact a***@example.test with key sk-<MASKED-1>\"},\"finish_reason\":\"stop\"}]}",
+  "content_type": "application/json",
+  "is_stream": false,
+  "request_method": "POST",
+  "request_url": "/v1/chat/completions",
+  "status_code": 200
+}

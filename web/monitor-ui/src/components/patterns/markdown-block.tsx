@@ -62,7 +62,7 @@ const PROSE = [
   // .rendered-markdown blockquote
   "[&_blockquote]:border-l-2 [&_blockquote]:border-brand-border [&_blockquote]:pl-[14px] [&_blockquote]:text-muted-foreground",
   // .rendered-markdown code
-  "[&_code]:rounded-md [&_code]:bg-input [&_code]:px-[0.35rem] [&_code]:py-[0.12rem] [&_code]:font-mono [&_code]:text-[0.92em]",
+  "[&_code]:rounded-md [&_code]:bg-input [&_code]:px-[0.35rem] [&_code]:py-[0.12rem] [&_code]:font-mono [&_code]:text-sm",
   // .rendered-markdown .md-pre
   "[&_.md-pre]:mt-0 [&_.md-pre]:mb-3 [&_.md-pre]:overflow-auto [&_.md-pre]:rounded-lg [&_.md-pre]:bg-input [&_.md-pre]:p-4 [&_.md-pre]:text-foreground",
   // .rendered-markdown .md-pre code
@@ -70,7 +70,7 @@ const PROSE = [
   // .rendered-markdown a
   "[&_a]:text-brand [&_a]:underline",
   // .rendered-markdown table
-  "[&_table]:mx-0 [&_table]:mt-0 [&_table]:mb-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-[0.92em]",
+  "[&_table]:mx-0 [&_table]:mt-0 [&_table]:mb-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-sm",
   // .rendered-markdown th, td
   "[&_:is(th,td)]:border [&_:is(th,td)]:border-border-subtle [&_:is(th,td)]:px-2.5 [&_:is(th,td)]:py-1.5 [&_:is(th,td)]:text-left",
   // .rendered-markdown th
@@ -94,8 +94,8 @@ const PROSE = [
  * active state's own background and the current hit would stop being
  * distinguishable. The hit mark has no such second state, so it is complete.
  */
-const HIT_CLASS = ["content-hit", "px-[1px] rounded-[3px] bg-brand-soft text-brand-hover ring-1 ring-inset ring-brand-border"];
-const FIND_CLASS = ["content-find", "px-[1px] rounded-[2px]"];
+const HIT_CLASS = ["content-hit", "px-[1px] rounded-(--radius-xs) bg-brand-soft text-brand-hover ring-1 ring-inset ring-brand-border"];
+const FIND_CLASS = ["content-find", "px-[1px] rounded-(--radius-xs)"];
 
 type MarkOptions = { value?: string };
 type RehypePlugin = (options?: MarkOptions) => (tree: Root) => void;

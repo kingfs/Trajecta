@@ -2,13 +2,13 @@ package monitor
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/modelprobe"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -42,8 +42,8 @@ func providerModelTestAPIHandler(st *store.Store, svc *channel.Service) http.Han
 			return
 		}
 		var req providerModelTestRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid provider model test payload"})
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid provider model test payload"})
 			return
 		}
 		req.ChannelID = strings.TrimSpace(req.ChannelID)

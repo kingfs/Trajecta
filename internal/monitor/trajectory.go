@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"mime"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 
+	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/trajectory"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
@@ -166,7 +166,7 @@ func readTrajectoryExchanges(ctx context.Context, entries []store.LogEntry) ([]t
 // gap in the trajectory, exactly as before.
 func readTrajectoryExchange(entry store.LogEntry) trajectory.Exchange {
 	ex := trajectory.Exchange{TraceID: entry.ID, Time: entry.Header.Meta.Time, Model: entry.Header.Meta.Model, Endpoint: entry.Header.Meta.Endpoint, StatusCode: entry.Header.Meta.StatusCode, DurationMs: entry.Header.Meta.DurationMs, ExchangeKind: entry.Header.Meta.ExchangeKind}
-	content, readErr := os.ReadFile(entry.LogPath)
+	content, readErr := cassette.Shared().ReadBounded(context.Background(), entry.LogPath)
 	if readErr != nil {
 		ex.Error = "Recorded cassette is missing or unreadable"
 		return ex
@@ -225,31 +225,6 @@ func trajectoryCache(st *store.Store) *trajectory.Cache {
 		return nil
 	}
 	return trajectory.NewCache(filepath.Join(dir, trajectory.DefaultCacheDirName))
-}
-
-// handleTraceTrajectory exports one trace as a one-step ATIF trajectory. The
-// session export remains the primary view; this is the per-trace evidence
-// escape hatch for a single cassette.
-func handleTraceTrajectory(w http.ResponseWriter, r *http.Request, entry store.LogEntry) {
-	exchange := readTrajectoryExchange(entry)
-	sessionID := strings.TrimSpace(entry.SessionID)
-	if sessionID == "" {
-		sessionID = entry.ID
-	}
-	result, err := buildSessionTrajectory(r.Context(), sessionID, entry.SessionSource, []trajectory.Exchange{exchange})
-	if err != nil {
-		if r.Context().Err() != nil {
-			return
-		}
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
-		return
-	}
-	data, err := json.Marshal(result)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Unable to serialize trajectory"})
-		return
-	}
-	writeTrajectoryBody(w, sessionID, data, len(data)+1, ".atif.jsonl")
 }
 
 func writeTrajectoryBody(w http.ResponseWriter, sessionID string, data []byte, contentLength int, extension string) {

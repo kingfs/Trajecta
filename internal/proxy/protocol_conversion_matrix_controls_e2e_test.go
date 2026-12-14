@@ -20,7 +20,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/router"
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 )
 
 func convMatrixFloatPtr(v float64) *float64 { return &v }
@@ -32,8 +32,8 @@ func convMatrixFloatPtr(v float64) *float64 { return &v }
 // is the default cost-first compat - yet the native target must still win
 // every request and the conversion candidate must never be contacted.
 func TestHandlerConversionNativeWinsEvenWhenCheaper(t *testing.T) {
-	native := newConvMatrixUpstream(t, protocolconvert.ProtocolChatCompletions)
-	converter := newConvMatrixUpstream(t, protocolconvert.ProtocolMessages)
+	native := newConvMatrixUpstream(t, protocolconv.ProtocolChatCompletions)
+	converter := newConvMatrixUpstream(t, protocolconv.ProtocolMessages)
 
 	proxyURL, _ := newConvMatrixHandlerCfg(t, func(cfg *config.Config) {
 		cfg.Router.Selection.Epsilon = convMatrixFloatPtr(0)
@@ -45,10 +45,10 @@ func TestHandlerConversionNativeWinsEvenWhenCheaper(t *testing.T) {
 	// Warm the native target with slow successes so its latency EWMA (and
 	// therefore expectedCost) rises above the idle converter's MinCostFloor.
 	native.setDelay(200 * time.Millisecond)
-	clientBody := convMatrixClientBody(protocolconvert.ProtocolChatCompletions, false)
+	clientBody := convMatrixClientBody(protocolconv.ProtocolChatCompletions, false)
 	for i := 0; i < 3; i++ {
-		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconvert.ProtocolChatCompletions,
-			convMatrixClientPath(protocolconvert.ProtocolChatCompletions, convMatrixModel), clientBody)
+		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconv.ProtocolChatCompletions,
+			convMatrixClientPath(protocolconv.ProtocolChatCompletions, convMatrixModel), clientBody)
 		if status != http.StatusOK {
 			t.Fatalf("warmup %d: status = %d, want 200; body=%s", i, status, body)
 		}
@@ -60,8 +60,8 @@ func TestHandlerConversionNativeWinsEvenWhenCheaper(t *testing.T) {
 	// The measured request: the converter is now strictly cheaper, but the
 	// native candidate is healthy, so it must still be selected and the
 	// bytes must pass through untouched.
-	status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconvert.ProtocolChatCompletions,
-		convMatrixClientPath(protocolconvert.ProtocolChatCompletions, convMatrixModel), clientBody)
+	status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconv.ProtocolChatCompletions,
+		convMatrixClientPath(protocolconv.ProtocolChatCompletions, convMatrixModel), clientBody)
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", status, body)
 	}
@@ -86,16 +86,16 @@ func TestHandlerConversionNativeWinsEvenWhenCheaper(t *testing.T) {
 // the non-streaming converter. Gemini signals streaming in the request line
 // (:streamGenerateContent), chat/messages in the body.
 func TestHandlerConversionStreamingRejected(t *testing.T) {
-	entries := []protocolconvert.Protocol{
-		protocolconvert.ProtocolChatCompletions,
-		protocolconvert.ProtocolMessages,
-		protocolconvert.ProtocolGemini,
+	entries := []protocolconv.Protocol{
+		protocolconv.ProtocolChatCompletions,
+		protocolconv.ProtocolMessages,
+		protocolconv.ProtocolGemini,
 	}
-	targets := []protocolconvert.Protocol{
-		protocolconvert.ProtocolChatCompletions,
-		protocolconvert.ProtocolResponses,
-		protocolconvert.ProtocolMessages,
-		protocolconvert.ProtocolGemini,
+	targets := []protocolconv.Protocol{
+		protocolconv.ProtocolChatCompletions,
+		protocolconv.ProtocolResponses,
+		protocolconv.ProtocolMessages,
+		protocolconv.ProtocolGemini,
 	}
 	for _, client := range entries {
 		for _, target := range targets {
@@ -107,7 +107,7 @@ func TestHandlerConversionStreamingRejected(t *testing.T) {
 				proxyURL, _ := newConvMatrixHandler(t, up.convMatrixTarget("only-"+string(target)))
 
 				path := convMatrixClientPath(client, convMatrixModel)
-				if client == protocolconvert.ProtocolGemini {
+				if client == protocolconv.ProtocolGemini {
 					path = "/v1beta/models/" + convMatrixModel + ":streamGenerateContent"
 				}
 				status, body, _ := doConvMatrixRequest(t, proxyURL, client, path, convMatrixClientBody(client, true))
@@ -128,12 +128,12 @@ func TestHandlerConversionStreamingRejected(t *testing.T) {
 // itself must reject it with the 400 protocol_conversion_unsupported contract
 // before any upstream call.
 func TestHandlerConversionGeminiAltSSERejected(t *testing.T) {
-	up := newConvMatrixUpstream(t, protocolconvert.ProtocolChatCompletions)
+	up := newConvMatrixUpstream(t, protocolconv.ProtocolChatCompletions)
 	proxyURL, _ := newConvMatrixHandler(t, up.convMatrixTarget("chat-only"))
 
-	path := convMatrixClientPath(protocolconvert.ProtocolGemini, convMatrixModel) + "?alt=sse"
-	status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconvert.ProtocolGemini, path,
-		convMatrixClientBody(protocolconvert.ProtocolGemini, false))
+	path := convMatrixClientPath(protocolconv.ProtocolGemini, convMatrixModel) + "?alt=sse"
+	status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconv.ProtocolGemini, path,
+		convMatrixClientBody(protocolconv.ProtocolGemini, false))
 	if status != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body=%s", status, body)
 	}
@@ -154,13 +154,13 @@ func TestHandlerConversionGeminiAltSSERejected(t *testing.T) {
 // a streaming request must pass through the native target as SSE and never
 // touch the conversion candidate.
 func TestHandlerConversionStreamingNativeControl(t *testing.T) {
-	native := newConvMatrixUpstream(t, protocolconvert.ProtocolChatCompletions)
-	converter := newConvMatrixUpstream(t, protocolconvert.ProtocolMessages)
+	native := newConvMatrixUpstream(t, protocolconv.ProtocolChatCompletions)
+	converter := newConvMatrixUpstream(t, protocolconv.ProtocolMessages)
 	proxyURL, _ := newConvMatrixHandler(t, native.convMatrixTarget("native-chat"), converter.convMatrixTarget("converter-messages"))
 
-	status, body, header := doConvMatrixRequest(t, proxyURL, protocolconvert.ProtocolChatCompletions,
-		convMatrixClientPath(protocolconvert.ProtocolChatCompletions, convMatrixModel),
-		convMatrixClientBody(protocolconvert.ProtocolChatCompletions, true))
+	status, body, header := doConvMatrixRequest(t, proxyURL, protocolconv.ProtocolChatCompletions,
+		convMatrixClientPath(protocolconv.ProtocolChatCompletions, convMatrixModel),
+		convMatrixClientBody(protocolconv.ProtocolChatCompletions, true))
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", status, body)
 	}
@@ -186,10 +186,10 @@ func TestHandlerResponsesEntrypointNoForwardConversion(t *testing.T) {
 	responsesBody := `{"model":"` + convMatrixModel + `","input":"` + convMatrixPing + `"}`
 
 	t.Run("gemini_only_rejected_without_contact", func(t *testing.T) {
-		up := newConvMatrixUpstream(t, protocolconvert.ProtocolGemini)
+		up := newConvMatrixUpstream(t, protocolconv.ProtocolGemini)
 		proxyURL, _ := newConvMatrixHandler(t, up.convMatrixTarget("gemini-only"))
 
-		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconvert.ProtocolChatCompletions, "/v1/responses", responsesBody)
+		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconv.ProtocolChatCompletions, "/v1/responses", responsesBody)
 		if status != http.StatusBadGateway {
 			t.Fatalf("status = %d, want 502; body=%s", status, body)
 		}
@@ -199,10 +199,10 @@ func TestHandlerResponsesEntrypointNoForwardConversion(t *testing.T) {
 	})
 
 	t.Run("chat_only_uses_local_runtime_not_forward_conversion", func(t *testing.T) {
-		up := newConvMatrixUpstream(t, protocolconvert.ProtocolChatCompletions)
+		up := newConvMatrixUpstream(t, protocolconv.ProtocolChatCompletions)
 		proxyURL, outputDir := newConvMatrixHandler(t, up.convMatrixTarget("chat-only"))
 
-		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconvert.ProtocolChatCompletions, "/v1/responses", responsesBody)
+		status, body, _ := doConvMatrixRequest(t, proxyURL, protocolconv.ProtocolChatCompletions, "/v1/responses", responsesBody)
 		if status != http.StatusOK {
 			t.Fatalf("status = %d, want 200 (local Responses runtime); body=%s", status, body)
 		}
@@ -306,7 +306,7 @@ func TestHandlerChatToMessagesToolRoundTrip(t *testing.T) {
 
 	// Turn 1: chat client declares a function tool.
 	firstClientBody := `{"model":"` + convMatrixModel + `","messages":[{"role":"user","content":"What is the weather?"}],"tools":[{"type":"function","function":{"name":"weather","description":"d","parameters":{"type":"object"}}}]}`
-	status, body, _ := doConvMatrixRequest(t, proxyServer.URL, protocolconvert.ProtocolChatCompletions, "/v1/chat/completions", firstClientBody)
+	status, body, _ := doConvMatrixRequest(t, proxyServer.URL, protocolconv.ProtocolChatCompletions, "/v1/chat/completions", firstClientBody)
 	if status != http.StatusOK {
 		t.Fatalf("turn 1: status = %d, want 200; body=%s", status, body)
 	}
@@ -363,7 +363,7 @@ func TestHandlerChatToMessagesToolRoundTrip(t *testing.T) {
 		`{"role":"user","content":"What is the weather?"},` +
 		`{"role":"assistant","content":null,"tool_calls":[{"id":"` + callID + `","type":"function","function":{"name":"weather","arguments":"{\"city\":\"SH\"}"}}]},` +
 		`{"role":"tool","tool_call_id":"` + callID + `","content":"sunny"}]}`
-	status, body, _ = doConvMatrixRequest(t, proxyServer.URL, protocolconvert.ProtocolChatCompletions, "/v1/chat/completions", secondClientBody)
+	status, body, _ = doConvMatrixRequest(t, proxyServer.URL, protocolconv.ProtocolChatCompletions, "/v1/chat/completions", secondClientBody)
 	if status != http.StatusOK {
 		t.Fatalf("turn 2: status = %d, want 200; body=%s", status, body)
 	}

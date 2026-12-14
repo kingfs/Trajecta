@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/channel"
@@ -112,7 +113,18 @@ const (
 	modelSquareScopeAll     = "all"
 )
 
+// modelSquareCacheTTL bounds how long the aggregate answer is reused. The write
+// path cannot reach this cache yet (D78), so the TTL is also the worst-case
+// staleness after a channel edit.
+const modelSquareCacheTTL = 30 * time.Second
+
+type modelSquareCacheEntry struct {
+	response modelSquareResponse
+	expires  time.Time
+}
+
 func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
+	var modelSquareCache sync.Map
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
@@ -128,6 +140,14 @@ func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
 			scope = modelSquareScopeEnabled
 		}
 		query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+		cacheKey := scope + "|" + query
+		if cached, ok := modelSquareCache.Load(cacheKey); ok {
+			if entry, ok := cached.(modelSquareCacheEntry); ok && time.Now().Before(entry.expires) {
+				writeJSON(w, http.StatusOK, entry.response)
+				return
+			}
+			modelSquareCache.Delete(cacheKey)
+		}
 
 		// Metadata only: the square shows names and availability, never a
 		// credential, and one channel with an unreadable secret must not take the
@@ -245,6 +265,7 @@ func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
 			RefreshedAt: time.Now().UTC(),
 			Scope:       scope,
 		}
+		modelSquareCache.Store(cacheKey, modelSquareCacheEntry{response: resp, expires: time.Now().Add(modelSquareCacheTTL)})
 		writeJSON(w, http.StatusOK, resp)
 	}
 }

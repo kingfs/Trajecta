@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -17,7 +18,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/upstream"
 	"github.com/kingfs/Trajecta/pkg/llm"
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 	"github.com/kingfs/Trajecta/pkg/session"
 	"github.com/kingfs/Trajecta/pkg/xir"
 )
@@ -133,14 +134,11 @@ type Router struct {
 	// tie-breaker. Off by default: existing installations keep the historical
 	// cost-first behaviour (priority_mode=compat).
 	strictPriority bool
-	// planEngine selects the final candidate ranking implementation: legacy
-	// (router cost) or route (pkg/route.Plan). Empty is legacy.
-	planEngine  string
-	stopCh      chan struct{}
-	stopOnce    sync.Once
-	refreshMu   sync.Mutex
-	refreshCond *sync.Cond
-	refreshing  bool
+	stopCh         chan struct{}
+	stopOnce       sync.Once
+	refreshMu      sync.Mutex
+	refreshCond    *sync.Cond
+	refreshing     bool
 }
 
 func (r *Router) HealthThresholds() HealthThresholds {
@@ -190,7 +188,7 @@ type Target struct {
 	allowUndeclaredModels bool
 	Upstream              upstream.ResolvedUpstream
 
-	mu                sync.Mutex
+	mu                sync.RWMutex
 	inflight          int64
 	inflightStreaming int64
 	inflightNonStream int64
@@ -450,7 +448,6 @@ func New(cfg *config.Config) (*Router, error) {
 		stickyMaxCostRatio: defaultStickyMaxCostRatio,
 		conversionEnabled:  cfg.Router.Selection.ProtocolConversion,
 		strictPriority:     normalizePriorityMode(cfg.Router.Selection.PriorityMode) == "strict",
-		planEngine:         normalizePlanEngine(cfg.Router.Selection.PlanEngine),
 		stopCh:             make(chan struct{}),
 	}
 	r.refreshCond = sync.NewCond(&r.refreshMu)
@@ -1578,37 +1575,6 @@ func (r *Router) SetPriorityMode(mode string) error {
 	return nil
 }
 
-// SetPlanEngine hot-applies the candidate ranking engine.
-func (r *Router) SetPlanEngine(engine string) error {
-	if r == nil {
-		return errors.New("router is nil")
-	}
-	raw := strings.ToLower(strings.TrimSpace(engine))
-	switch raw {
-	case "", "legacy":
-		raw = "legacy"
-	case "route":
-	default:
-		return fmt.Errorf("unsupported plan_engine %q; use legacy or route", engine)
-	}
-	r.mu.Lock()
-	r.planEngine = raw
-	r.mu.Unlock()
-	return nil
-}
-
-// normalizePriorityMode maps an empty or unknown value to the historical
-// compat behaviour. Config validation rejects unknown values at load time;
-// this helper keeps programmatic construction safe.
-func normalizePriorityMode(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "strict":
-		return "strict"
-	default:
-		return "compat"
-	}
-}
-
 // stickyRebalanceTarget reports whether the session's bound target is so much
 // slower than the best alternative that keeping the binding is worse than
 // losing the upstream prompt cache. It answers nil when the check is disabled,
@@ -1844,11 +1810,6 @@ func (r *Router) Release(selection *Selection) {
 }
 
 func (r *Router) pick(candidates []*Target, req RequestFeatures) (*Target, float64) {
-	if r.planEngine == "route" {
-		if picked, score, ok := r.pickRoute(candidates, req); ok {
-			return picked, score
-		}
-	}
 	if len(candidates) == 1 || r.policy == PolicyFirstAvailable {
 		best := candidates[0]
 		bestScore := r.expectedCost(best, req)
@@ -2055,8 +2016,8 @@ func (r *Router) refreshAll(heal bool) (int, error) {
 
 // refreshTargets is the background and proxy entry point. The router only
 // updates its in-memory snapshot: upstream discovery results are not
-// configuration, and the legacy upstream_targets/upstream_models tables are no
-// longer written by the router.
+// configuration, and the legacy projection tables are no longer written by the
+// router.
 func (r *Router) refreshTargets(targets []*Target, heal ...bool) (int, error) {
 	return r.refreshTargetsInMemory(targets, heal...), nil
 }
@@ -2707,18 +2668,34 @@ func countsAsUpstreamTimeout(outcome Outcome) bool {
 }
 
 func (r *Router) expectedCost(target *Target, req RequestFeatures) float64 {
-	target.mu.Lock()
-	defer target.mu.Unlock()
+	// One read lock and one snapshot: the cost comparison walks every
+	// candidate, and taking a write lock per candidate serialised concurrent
+	// selects on a counter update that only needs read access.
+	target.mu.RLock()
+	inflight := target.inflight
+	inflightStreaming := target.inflightStreaming
+	ttftFastMs := target.ttftFastMs
+	ttftSlowMs := target.ttftSlowMs
+	reqLatencyFastMs := target.reqLatencyFastMs
+	reqLatencySlowMs := target.reqLatencySlowMs
+	errorRate := target.errorRate
+	timeoutRate := target.timeoutRate
+	consecutiveFailures := target.consecutiveFailures
+	healthState := target.healthState
+	weight := target.Weight
+	capacityHint := target.CapacityHint
+	target.mu.RUnlock()
+
 	prefillCost := estimatePrefillCost(req)
 	decodeCost := estimateDecodeCost(req)
-	queuePressure := 0.35*norm(float64(target.inflight), 8) +
-		0.35*norm(target.ttftFastMs, 1200) +
-		0.20*maxFloat(0, norm(target.ttftFastMs, 1200)-norm(target.ttftSlowMs, 1200))
-	decodePressure := 0.40*norm(float64(target.inflightStreaming), 6) +
-		0.35*norm(target.reqLatencyFastMs, 4000) +
-		0.25*maxFloat(0, norm(target.reqLatencyFastMs, 4000)-norm(target.reqLatencySlowMs, 4000))
-	healthPenalty := 0.45*target.errorRate + 0.35*target.timeoutRate + 0.10*norm(float64(target.consecutiveFailures), 4)
-	switch target.healthState {
+	queuePressure := 0.35*norm(float64(inflight), 8) +
+		0.35*norm(ttftFastMs, 1200) +
+		0.20*maxFloat(0, norm(ttftFastMs, 1200)-norm(ttftSlowMs, 1200))
+	decodePressure := 0.40*norm(float64(inflightStreaming), 6) +
+		0.35*norm(reqLatencyFastMs, 4000) +
+		0.25*maxFloat(0, norm(reqLatencyFastMs, 4000)-norm(reqLatencySlowMs, 4000))
+	healthPenalty := 0.45*errorRate + 0.35*timeoutRate + 0.10*norm(float64(consecutiveFailures), 4)
+	switch healthState {
 	case HealthDegraded:
 		healthPenalty += 0.25
 	case HealthProbation:
@@ -2726,8 +2703,8 @@ func (r *Router) expectedCost(target *Target, req RequestFeatures) float64 {
 	case HealthOpen:
 		healthPenalty += 10
 	}
-	occupancy := 0.45*norm(float64(target.inflight), 8) + 0.55*norm(float64(target.inflightStreaming), 6)
-	capacity := math.Max(1, target.Weight*target.CapacityHint)
+	occupancy := 0.45*norm(float64(inflight), 8) + 0.55*norm(float64(inflightStreaming), 6)
+	capacity := math.Max(1, weight*capacityHint)
 	cost := (queuePressure*prefillCost + decodePressure*decodeCost + occupancy + healthPenalty) / capacity
 	if cost < r.costs.MinCostFloor {
 		return r.costs.MinCostFloor
@@ -2822,7 +2799,7 @@ func convertAwareSupportsPath(target *Target, rawPath string, features RequestFe
 	if !conversionEnabled || target == nil {
 		return false
 	}
-	client, err := protocolconvert.DetectFromPath(rawPath)
+	client, err := protocolconv.DetectFromPath(rawPath)
 	if err != nil {
 		// Endpoints with no conversion vocabulary (models, embeddings,
 		// tokenize) keep the native rule only.
@@ -2830,13 +2807,13 @@ func convertAwareSupportsPath(target *Target, rawPath string, features RequestFe
 	}
 	// The Responses entrypoint is owned by the local Responses runtime; the
 	// forwarding path never converts it (see the proxy's conversion gate).
-	if client == protocolconvert.ProtocolResponses {
+	if client == protocolconv.ProtocolResponses {
 		return false
 	}
-	decision, err := protocolconvert.PlanForRequest(protocolconvert.PlanRequest{
+	decision, err := protocolconv.PlanForRequest(protocolconv.PlanRequest{
 		Client: client,
 		Caps:   target.Upstream.ProtocolCapabilitiesForModel(features.ModelName),
-		Mode:   protocolconvert.ModePassthroughPreferred,
+		Mode:   protocolconv.ModePassthroughPreferred,
 		Stream: features.Stream,
 	})
 	return err == nil && !decision.Reject()
@@ -2893,7 +2870,7 @@ func extractRequestFeatures(rawPath string, body []byte) RequestFeatures {
 		EstPromptTokens: maxFloat(float64(len(body))/4.0, 1),
 		MaxTokens:       256,
 	}
-	if protocol, err := protocolconvert.DetectFromPath(rawPath); err == nil {
+	if protocol, err := protocolconv.DetectFromPath(rawPath); err == nil {
 		features.Protocol = xir.Protocol(protocol)
 	}
 	// P4 dedup: parse the routing envelope once and share it between the model
@@ -2976,6 +2953,20 @@ func normalizeModelAliases(aliases map[string]string) map[string]string {
 		}
 		out[alias] = targetModel
 	}
+	// Only one hop is supported. A stored chain (created before the write-time
+	// guard, or by an import) is truncated to "no resolution" rather than being
+	// followed silently: the request keeps the client's model name, which is the
+	// same result as an alias that does not match.
+	targets := make(map[string]struct{}, len(out))
+	for _, targetModel := range out {
+		targets[targetModel] = struct{}{}
+	}
+	for alias := range out {
+		if _, isTarget := targets[alias]; isTarget {
+			slog.Warn("model alias chain dropped; only one hop is supported", "alias", alias)
+			delete(out, alias)
+		}
+	}
 	if len(out) == 0 {
 		return nil
 	}
@@ -3052,6 +3043,16 @@ func slugID(value string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
+}
+
+// normalizePriorityMode maps an empty or unknown value to the historical
+// compat behaviour. Config validation rejects unknown values at load time;
+// this helper keeps programmatic construction safe.
+func normalizePriorityMode(value string) string {
+	if strings.ToLower(strings.TrimSpace(value)) == "strict" {
+		return "strict"
+	}
+	return "compat"
 }
 
 func normalizePolicy(policy string) string {

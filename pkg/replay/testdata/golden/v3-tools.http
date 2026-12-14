@@ -1,0 +1,16 @@
+# trajecta/v3
+# meta: {"version":"LLM_PROXY_V3","meta":{"request_id":"golden-tools","time":"2026-04-21T08:00:00Z","model":"gpt-4o","url":"/v1/chat/completions","method":"POST","status_code":200,"duration_ms":100,"ttft_ms":10,"client_ip":"127.0.0.1","content_length":231},"layout":{"req_header_len":110,"req_body_len":166,"res_header_len":72,"res_body_len":231,"is_stream":false},"usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}}
+# event: {"type":"request","time":"2026-04-21T08:00:00Z","method":"POST","url":"/v1/chat/completions","header_bytes":110,"body_bytes":166}
+# event: {"type":"response","time":"2026-04-21T08:00:00.1Z","status_code":200,"header_bytes":72,"body_bytes":231}
+
+POST /v1/chat/completions HTTP/1.1
+Host: replay.test
+Content-Type: application/json
+Content-Length: 166
+
+{"model":"gpt-4o","messages":[{"role":"user","content":"look up trajecta"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]}
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 231
+
+{"id":"chatcmpl-2","choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"trajecta\"}"}}]},"finish_reason":"tool_calls"}]}

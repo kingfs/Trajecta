@@ -47,6 +47,7 @@ func testJWTManager(t *testing.T, ttl time.Duration) *auth.JWTManager {
 }
 
 func TestEmbeddedMonitorUISmoke(t *testing.T) {
+	requireBuiltUI(t)
 	t.Parallel()
 
 	handler := appHandler()
@@ -161,7 +162,7 @@ func TestProviderPresetAPIHandlerReturnsSupportMatrix(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/provider-presets", nil)
 	rr := httptest.NewRecorder()
-	providerPresetAPIHandler().ServeHTTP(rr, req)
+	providerPresetAPIHandler(nil).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", rr.Code, rr.Body.String())
 	}
@@ -4586,7 +4587,7 @@ func TestAnalysisJobAPIHandlerListsDetailsAndCancels(t *testing.T) {
 		t.Fatalf("GetByRequestID() error = %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/traces/"+entry.ID+"/reparse", bytes.NewBufferString(`{"mode":"async","scan":true}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/traces/"+entry.ID+"/reanalyze", bytes.NewBufferString(`{"mode":"async","scan":true}`))
 	rr := httptest.NewRecorder()
 	traceAPIHandlerWithSuppression(st, nil, nil).ServeHTTP(rr, req)
 	if rr.Code != http.StatusAccepted {
@@ -5011,7 +5012,7 @@ func TestTraceRawAPIHandlerReturnsFileNotFoundError(t *testing.T) {
 	t.Parallel()
 
 	rr := httptest.NewRecorder()
-	handleTraceRaw(rr, filepath.Join(t.TempDir(), "missing.http"), store.LogEntry{ID: "missing"})
+	handleTraceRaw(rr, httptest.NewRequest(http.MethodGet, "/api/traces/missing/raw", nil), filepath.Join(t.TempDir(), "missing.http"), store.LogEntry{ID: "missing"})
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rr.Code)
 	}
@@ -5124,11 +5125,11 @@ func TestRoutingSettingsAPIHandlerRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode GET response: %v", err)
 	}
-	if got.ResponsesStrategy != "auto" || got.SelectionPolicy != router.PolicyP2C || got.PriorityMode != "compat" || got.PlanEngine != "legacy" {
+	if got.ResponsesStrategy != "auto" || got.SelectionPolicy != router.PolicyP2C || got.PriorityMode != "compat" {
 		t.Fatalf("default settings = %+v", got)
 	}
 
-	req = httptest.NewRequest(http.MethodPatch, "/api/settings/routing", strings.NewReader(`{"responses_strategy":"prefer_local_server","selection_policy":"first_available","priority_mode":"strict","plan_engine":"route"}`))
+	req = httptest.NewRequest(http.MethodPatch, "/api/settings/routing", strings.NewReader(`{"responses_strategy":"prefer_local_server","selection_policy":"first_available","priority_mode":"strict"}`))
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
@@ -5138,7 +5139,7 @@ func TestRoutingSettingsAPIHandlerRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode PATCH response: %v", err)
 	}
-	if got.ResponsesStrategy != "prefer_local_server" || got.SelectionPolicy != router.PolicyFirstAvailable || got.PriorityMode != "strict" || got.PlanEngine != "route" {
+	if got.ResponsesStrategy != "prefer_local_server" || got.SelectionPolicy != router.PolicyFirstAvailable || got.PriorityMode != "strict" {
 		t.Fatalf("patched settings = %+v", got)
 	}
 }

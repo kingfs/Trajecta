@@ -1,0 +1,17 @@
+Inspect hosted tool readiness
+
+Usage:
+  trajecta tools [flags]
+  trajecta tools [command]
+
+Available Commands:
+  status      Print offline hosted tool readiness for integration tests
+
+Flags:
+  -h, --help   help for tools
+
+Global Flags:
+  -c, --config string   path to the configuration file (default "config.yaml")
+      --format string   output format: text or json (default "text")
+
+Use "trajecta tools [command] --help" for more information about a command.

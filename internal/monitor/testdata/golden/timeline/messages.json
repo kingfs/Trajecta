@@ -1,0 +1,77 @@
+[
+  {
+    "message": "├─ system: You are concise.\n├─ user: read a.go\n├─ assistant: Reading.\n├─   tool call read_file [toolu_1]: {\"path\":\"a.go\"}\n└─ tool response read_file [toolu_1]: package a",
+    "method": "POST",
+    "time": "<volatile>",
+    "timeline_items": [
+      {
+        "body": "You are concise.",
+        "kind": "message",
+        "label": "System",
+        "role": "system",
+        "summary": "You are concise."
+      },
+      {
+        "body": "read a.go",
+        "kind": "message",
+        "label": "User",
+        "role": "user",
+        "summary": "read a.go"
+      },
+      {
+        "body": "Reading.",
+        "children": [
+          {
+            "body": "{\"path\":\"a.go\"}",
+            "id": "toolu_1",
+            "kind": "tool_call",
+            "label": "tool call",
+            "name": "read_file",
+            "summary": "{\"path\":\"a.go\"}"
+          }
+        ],
+        "kind": "message",
+        "label": "Assistant",
+        "role": "assistant",
+        "summary": "Reading."
+      },
+      {
+        "body": "package a",
+        "id": "toolu_1",
+        "kind": "tool_response",
+        "label": "tool response",
+        "name": "read_file",
+        "status": "ok",
+        "summary": "package a"
+      }
+    ],
+    "type": "request",
+    "url": "http://proxy.local/v1/messages"
+  },
+  {
+    "message": "├─ Thinking: Consider the file.\n├─ Final output: The file declares package a.\n└─ Finish Reason: end_turn",
+    "status_code": 200,
+    "time": "<volatile>",
+    "timeline_items": [
+      {
+        "body": "Consider the file.",
+        "kind": "thinking",
+        "label": "Thinking",
+        "summary": "Consider the file."
+      },
+      {
+        "body": "The file declares package a.",
+        "kind": "output",
+        "label": "Final output",
+        "summary": "The file declares package a."
+      },
+      {
+        "body": "end_turn",
+        "kind": "finish_reason",
+        "label": "Finish Reason",
+        "summary": "end_turn"
+      }
+    ],
+    "type": "response"
+  }
+]

@@ -85,12 +85,17 @@ func TestRetiredAPIOnlyEndpointsAnswer404(t *testing.T) {
 		t.Fatalf("GET trace detail = %d, want 200; body=%s", detailRR.Code, detailRR.Body.String())
 	}
 
+	// Task 3.47 removed the HTTP reparse entry; it must answer the tombstone
+	// 404 with the deprecation headers, and the CLI keeps the capability.
 	reparse := httptest.NewRequest(http.MethodPost, "/api/traces/"+entry.ID+"/reparse", bytes.NewBufferString(`{"mode":"sync"}`))
 	reparse.Header.Set("Authorization", "Bearer token")
 	reparseRR := httptest.NewRecorder()
 	mux.ServeHTTP(reparseRR, reparse)
-	if reparseRR.Code == http.StatusNotFound {
-		t.Fatalf("POST trace reparse = 404, want the surviving action to stay registered; body=%s", reparseRR.Body.String())
+	if reparseRR.Code != http.StatusNotFound {
+		t.Fatalf("POST trace reparse = %d, want tombstone 404; body=%s", reparseRR.Code, reparseRR.Body.String())
+	}
+	if reparseRR.Header().Get("Sunset") == "" {
+		t.Fatal("POST trace reparse 404 is missing the Sunset header")
 	}
 
 	// The routing inspector stays registered; without a live router it reports

@@ -5,9 +5,11 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/kingfs/Trajecta/internal/appdb"
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/legacymigrate"
 )
@@ -29,6 +31,7 @@ what current writers emit. Rewriting never touches the recorded payload.`,
 	}
 	cmd.PersistentFlags().StringVar(&root, "root", "", "cassette root directory (default: the configured trace output directory)")
 	cmd.AddCommand(newCassetteCensusCommand(runtime, &root))
+	cmd.AddCommand(newCassetteReconcileCommand(runtime, &root))
 	cmd.AddCommand(newCassetteRewriteCommand(runtime, &root))
 	cmd.AddCommand(newCassetteCheckCommand(runtime, &root))
 	return cmd
@@ -264,4 +267,47 @@ func printFailures(w io.Writer, failures []legacymigrate.FileFailure) {
 	for _, failure := range failures {
 		fmt.Fprintf(w, "  ! %s: %s\n", failure.Path, failure.Message)
 	}
+}
+
+func newCassetteReconcileCommand(runtime *cliRuntime, root *string) *cobra.Command {
+	var since string
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "reconcile",
+		Short: "Incrementally reconcile the index with the cassette vault",
+		Long: `reconcile compares the .http files on disk with the trace index and reports
+files the index has not seen, index rows whose file is gone, and rows outside
+the vault. It is a dry run unless --apply is passed; an applied run indexes the
+new files through the same recovery path as the startup sweep.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			_, cfg, err := runtime.prepare()
+			if err != nil {
+				return err
+			}
+			st, err := appdb.Open(cfg)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = st.Close() }()
+			var sinceTime time.Time
+			if strings.TrimSpace(since) != "" {
+				sinceTime, err = time.Parse(time.RFC3339, since)
+				if err != nil {
+					return usageErr("--since", "%q is not an RFC3339 timestamp", since)
+				}
+			}
+			report, err := st.ReconcileCassettes(sinceTime, dryRun)
+			if err != nil {
+				return err
+			}
+			return runtime.writeResult(cmd.OutOrStdout(), "cassettes reconcile", true, report, func(w io.Writer) error {
+				fmt.Fprintf(w, "scanned: %d\nadded: %d\nmissing: %d\norphan: %d\ndry run: %t\n", report.Scanned, report.Added, report.Missing, report.Orphan, report.DryRun)
+				return nil
+			}, nil)
+		},
+	}
+	cmd.Flags().StringVar(&since, "since", "", "only consider cassettes modified at or after this RFC3339 timestamp")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report the three counts without indexing anything")
+	return cmd
 }

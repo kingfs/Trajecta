@@ -158,7 +158,7 @@ func (s *StickyBindingStore) Bind(key string, targetID string) {
 // The value is client-supplied, so it must never be written to a log line, a
 // cassette, or the application database; diagnostics use session.Fingerprint
 // instead. The per-model binding key is session.Compose; both are the single
-// canonical implementation shared with pkg/route and the recorder.
+// canonical implementation shared with the recorder.
 func extractStickyKey(req *http.Request, body []byte) string {
 	if req == nil {
 		return extractStickyKeyFromBody(body)

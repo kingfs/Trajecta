@@ -1,0 +1,111 @@
+{
+  "ai_blocks": null,
+  "ai_content": "hello",
+  "ai_reasoning": "",
+  "audit": {
+    "credential": 0,
+    "findings": 1,
+    "masked": 0,
+    "other": 1,
+    "pii": 0,
+    "sensitive": 0,
+    "total": 1
+  },
+  "events": [
+    {
+      "body_bytes": 62,
+      "header_bytes": 111,
+      "message": "└─ user: hi",
+      "method": "POST",
+      "time": "<volatile>",
+      "timeline_items": [
+        {
+          "body": "hi",
+          "kind": "message",
+          "label": "User",
+          "role": "user",
+          "summary": "hi"
+        }
+      ],
+      "type": "request",
+      "url": "http://proxy.local/v1/chat/completions"
+    },
+    {
+      "body_bytes": 166,
+      "header_bytes": 72,
+      "message": "└─ Final output: hello",
+      "status_code": 200,
+      "time": "<volatile>",
+      "timeline_items": [
+        {
+          "body": "hello",
+          "kind": "output",
+          "label": "Final output",
+          "summary": "hello"
+        }
+      ],
+      "type": "response"
+    }
+  ],
+  "header": {
+    "layout": {
+      "is_stream": false,
+      "req_body_len": 62,
+      "req_header_len": 111,
+      "res_body_len": 166,
+      "res_header_len": 72
+    },
+    "meta": {
+      "client_ip": "127.0.0.1",
+      "content_length": 166,
+      "duration_ms": "<volatile>",
+      "endpoint": "/v1/chat/completions",
+      "method": "POST",
+      "model": "gpt-4o",
+      "operation": "chat_completions",
+      "provider": "openai",
+      "request_id": "req-golden-alpha-gpt-4o-1.http",
+      "status_code": 200,
+      "time": "<volatile>",
+      "ttft_ms": "<volatile>",
+      "url": "http://proxy.local/v1/chat/completions"
+    },
+    "usage": {
+      "completion_tokens": 2,
+      "prompt_tokens": 3,
+      "total_tokens": 5
+    },
+    "version": "LLM_PROXY_V3"
+  },
+  "id": "<volatile>",
+  "messages": [
+    {
+      "content": "hi",
+      "content_format": "markdown",
+      "message_type": "message",
+      "role": "user"
+    }
+  ],
+  "performance": {
+    "cache_ratio": 0,
+    "cached_tokens": 0,
+    "completion_tokens": 2,
+    "duration_ms": "<volatile>",
+    "failed_request": 0,
+    "prompt_tokens": 3,
+    "request_count": 1,
+    "status_code": 200,
+    "success_rate": 1,
+    "success_request": 1,
+    "tokens_per_sec": 41.666666666666664,
+    "total_tokens": 5,
+    "ttft_ms": "<volatile>"
+  },
+  "resources": 0,
+  "session": {
+    "session_id": "session-golden-1",
+    "session_source": "header"
+  },
+  "tool_calls": null,
+  "tools": null
+}

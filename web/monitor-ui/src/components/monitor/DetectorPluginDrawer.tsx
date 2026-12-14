@@ -54,9 +54,9 @@ const SECRETMASK_ID = "secretmask";
  * the header. The fact rows and the rule rows share the inset surface the
  * console uses for a labelled value on a card.
  */
-const BACKDROP = "nav-modal-backdrop plugin-drawer-backdrop fixed inset-0 z-[200] bg-[var(--scrim)] backdrop-blur-[3px]";
+const BACKDROP = "nav-modal-backdrop plugin-drawer-backdrop fixed inset-0 z-(--z-overlay) bg-[var(--scrim)] backdrop-blur-[3px]";
 const DRAWER =
-  "plugin-drawer fixed inset-y-0 right-0 z-[201] flex w-[min(94vw,28rem)] flex-col border-l border-border bg-card shadow-[var(--shadow-lg)] outline-none";
+  "plugin-drawer fixed inset-y-0 right-0 z-(--z-modal) flex w-[min(94vw,28rem)] flex-col border-l border-border bg-card shadow-[var(--shadow-lg)] outline-none";
 const HEAD = "plugin-drawer-head flex items-start justify-between gap-3 border-b border-border-subtle px-5 py-3.5";
 const HEAD_ACTIONS = "plugin-drawer-head-actions flex flex-none items-center gap-2.5";
 const TITLE = "plugin-drawer-title mt-0.5 flex flex-wrap items-center gap-2 font-sans text-base font-semibold break-words text-foreground";
@@ -68,7 +68,6 @@ const PII_HINT = "trace-subline m-0 text-xs leading-relaxed text-muted-foregroun
 const ALWAYS_ON_NOTE =
   "plugin-drawer-note detector-always-on-note m-0 rounded-md border border-success-border bg-success-soft px-2.5 py-2 text-xs leading-relaxed text-muted-foreground";
 const SECTION = "plugin-drawer-section grid gap-2";
-const SECTION_TITLE = "m-0 text-sm font-semibold text-foreground";
 const SECTION_HINT = "trace-subline plugin-drawer-section-hint m-0 text-xs leading-relaxed text-muted-foreground";
 const FACTS = "detector-facts grid gap-1.5";
 const FACT_ROW =
@@ -140,7 +139,7 @@ export function DetectorPluginDrawer({
             {item.always_on ? <p className={ALWAYS_ON_NOTE}>{t("plugins.detectionAlwaysOnHint")}</p> : null}
 
             <section className={SECTION}>
-              <h3 className={SECTION_TITLE}>{t("plugins.detectionRuntime")}</h3>
+              <h3 className="m-0 text-sm font-semibold text-foreground">{t("plugins.detectionRuntime")}</h3>
               <div className={FACTS}>
                 <div className={FACT_ROW}>
                   <span className={FACT_LABEL}>{t("plugins.detectionContract")}</span>
@@ -172,7 +171,7 @@ export function DetectorPluginDrawer({
             </section>
 
             <section className={SECTION}>
-              <h3 className={SECTION_TITLE}>{t("plugins.detectionPoints")}</h3>
+              <h3 className="m-0 text-sm font-semibold text-foreground">{t("plugins.detectionPoints")}</h3>
               <p className={SECTION_HINT}>{t("plugins.detectionPointsHint")}</p>
               {points.length ? (
                 <div className={POINTS}>
@@ -189,7 +188,7 @@ export function DetectorPluginDrawer({
 
             {item.id === SECRETMASK_ID ? (
               <section className={SECTION}>
-                <h3 className={SECTION_TITLE}>{t("plugins.detectionSettings")}</h3>
+                <h3 className="m-0 text-sm font-semibold text-foreground">{t("plugins.detectionSettings")}</h3>
                 <div className={SETTING_ROW}>
                   <div className={SETTING_TEXT}>
                     <strong className={SETTING_TITLE}>{t("plugins.detectionPiiToggle")}</strong>
@@ -208,7 +207,7 @@ export function DetectorPluginDrawer({
             ) : null}
 
             <section className={SECTION}>
-              <h3 className={SECTION_TITLE}>{t("plugins.detectionRules")}</h3>
+              <h3 className="m-0 text-sm font-semibold text-foreground">{t("plugins.detectionRules")}</h3>
               {rules.length ? (
                 <>
                   <p className={SECTION_HINT}>{t("plugins.detectionRulesCount", { count: rules.length })}</p>

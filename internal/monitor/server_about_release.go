@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"html"
 	"io"
 	"net/http"
@@ -169,7 +170,7 @@ func newReleaseChecker(feedURL string, build BuildInfo) *releaseChecker {
 	}
 	return &releaseChecker{
 		feedURL:   feedURL,
-		client:    &http.Client{Timeout: releaseCheckTimeout},
+		client:    httpx.NewClient(httpx.ClientOptions{Timeout: releaseCheckTimeout, UserAgent: "trajecta-release-check"}).HTTP(),
 		cache:     newReleaseCache(releaseCheckCacheTTL),
 		userAgent: ProductName + "/" + version,
 	}

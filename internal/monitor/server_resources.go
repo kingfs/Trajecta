@@ -1,9 +1,7 @@
 package monitor
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -77,51 +75,6 @@ func resourcesAPIHandler(st *store.Store) http.HandlerFunc {
 			Query:        filter.Query,
 			Window:       window,
 		})
-	}
-}
-
-type resourceBackfillRequest struct {
-	Window string `json:"window"`
-	Limit  int    `json:"limit"`
-}
-
-type resourceBackfillResponse struct {
-	Queued int    `json:"queued"`
-	Window string `json:"window"`
-}
-
-// resourceBackfillAPIHandler queues parse jobs for traces that have no resource
-// rows yet. The parse worker does the extraction, so the request only touches
-// the queue; the response reports how many traces were selected.
-func resourceBackfillAPIHandler(st *store.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
-			return
-		}
-		var req resourceBackfillRequest
-		if r.Body != nil {
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
-				return
-			}
-		}
-		window := strings.ToLower(strings.TrimSpace(req.Window))
-		var since time.Time
-		switch window {
-		case "", "all":
-			window = "all"
-		default:
-			var label string
-			label, since = parseAnalyticsWindow(window)
-			window = label
-		}
-		queued, err := st.EnqueueResourceBackfill(since, req.Limit)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "queue resource backfill: " + err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, resourceBackfillResponse{Queued: queued, Window: window})
 	}
 }
 

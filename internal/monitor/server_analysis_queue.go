@@ -2,11 +2,11 @@ package monitor
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/kingfs/Trajecta/internal/observeworker"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -93,8 +93,8 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 				current = settings.Get()
 			}
 			var patch analysisQueuePatch
-			if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid analysis queue payload"})
+			if err := httpx.DecodeJSON(w, r, &patch, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid analysis queue payload"})
 				return
 			}
 			current = mergeAnalysisQueuePatch(current, patch)

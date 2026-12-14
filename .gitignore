@@ -45,3 +45,16 @@ config/certs/
 formal/out/
 formal/tla/*_TTrace_*
 .worktrees/
+<<<<<<< HEAD
+=======
+docs/audit/assets/*.png
+# bench:monitor 的本地快照（不入库）
+internal/benchmonitor/out/
+
+# UI 度量快照（本地生成，不入库）
+web/monitor-ui/tools/ui_measure/out/
+
+# Monitor UI 构建产物：只在本地/CI 构建，仓库只保留占位 index.html
+internal/monitor/ui/dist/*
+!internal/monitor/ui/dist/index.html
+>>>>>>> review/pr-58

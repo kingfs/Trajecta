@@ -1,21 +1,30 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/app/dto"
+	"github.com/kingfs/Trajecta/internal/app/query"
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/detector"
+	"github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/mcpserver"
 	"github.com/kingfs/Trajecta/internal/monitor"
 	"github.com/kingfs/Trajecta/internal/observeworker"
+	"github.com/kingfs/Trajecta/internal/recorder"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/internal/transport/httpmonitor"
+	"github.com/kingfs/Trajecta/internal/usagecounter"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -77,9 +86,13 @@ func newManagementMuxWithSecretMappings(
 	store.SetSlowQueryThreshold(cfg.DebugSlowQueryThreshold())
 	// The build identity is injected at link time into this package (see the
 	// Taskfile's LDFLAGS), so it is handed to the Monitor from here rather than
-	// read there. The install ping is reported to the page verbatim: the browser
-	// is what sends it, and the page has to be able to say whether it will.
-	telemetry := cfg.TelemetrySettings()
+	// read there.
+	recorder.SetCapacityLimits(cfg.Trace.MinFreeBytes, cfg.Trace.ResponseBodyLimitBytes)
+	if traceStore != nil {
+		// Deprecated endpoints write their counts into the database through this
+		// flusher; without it the in-memory counters never become evidence.
+		usagecounter.Start(context.Background(), traceStore, time.Minute)
+	}
 	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{
 		Router:                           rtr,
 		ParserEngine:                     cfg.Analysis.ParserEngine,
@@ -108,15 +121,40 @@ func newManagementMuxWithSecretMappings(
 				Branch:  Branch,
 			},
 			UpdateCheckEnabled: cfg.UpdateCheckEnabled(),
-			Telemetry: monitor.TelemetryOptions{
-				Enabled:         telemetry.Enabled,
-				Provider:        telemetry.Provider,
-				Endpoint:        telemetry.Endpoint,
-				PathPrefix:      telemetry.PathPrefix,
-				IntervalSeconds: int(telemetry.Interval / time.Second),
-			},
 		},
 	})
+	// Task 1.15: the exact route is more specific than the legacy
+	// `/api/traces/` prefix dispatcher, so it wins for GET /api/traces/{id}.
+	// `?legacy=1` is forwarded to the old handler for one release.
+	if traceStore != nil {
+		provider := traceDetailProvider{store: traceStore, router: rtr}
+		mux.Handle("GET /api/traces/{id}", monitor.RequireMonitorAuth(
+			httpmonitor.NewTraceDetailHandler(provider, monitor.TraceDetailLegacy(traceStore, rtr)).ServeHTTP,
+			monitorVerifier,
+		))
+		// Task 1.37: the list read model moves to app/query; ?legacy=1 still
+		// reaches the Monitor handler for one release.
+		listProvider := traceListProvider{store: traceStore}
+		mux.Handle("GET /api/traces", monitor.RequireMonitorAuth(
+			httpmonitor.NewTraceListHandler(listProvider, monitor.TraceListLegacy(traceStore)).ServeHTTP,
+			monitorVerifier,
+		))
+		channelProvider := channelListProvider{store: traceStore}
+		mux.Handle("GET /api/channels", monitor.RequireMonitorAuth(
+			httpmonitor.NewChannelListHandler(channelProvider, monitor.ChannelListLegacy(traceStore)).ServeHTTP,
+			monitorVerifier,
+		))
+		modelProvider := modelListProvider{store: traceStore}
+		mux.Handle("GET /api/models", monitor.RequireMonitorAuth(
+			httpmonitor.NewModelListHandler(modelProvider, monitor.ModelListLegacy(traceStore)).ServeHTTP,
+			monitorVerifier,
+		))
+		sessionProvider := sessionListProvider{store: traceStore}
+		mux.Handle("GET /api/sessions", monitor.RequireMonitorAuth(
+			httpmonitor.NewSessionListHandler(sessionProvider, monitor.SessionListLegacy(traceStore)).ServeHTTP,
+			monitorVerifier,
+		))
+	}
 	return mux
 }
 
@@ -160,4 +198,68 @@ func logResolvedTargets(rtr *router.Router) {
 			"model_routing_hint", diagnostics.ModelRoutingHint,
 		)
 	}
+}
+
+// traceDetailProvider adapts the store + query package to the transport port.
+// It lives in cmd/server because that is the composition root: the transport
+// and the query package must not know about each other's wiring.
+type channelListProvider struct {
+	store *store.Store
+}
+
+func (p channelListProvider) ChannelList(ctx context.Context, window string) (query.ChannelListLegacyResponse, error) {
+	return query.LoadChannelListLegacy(ctx, p.store, window, monitor.DisplayLocation())
+}
+
+type modelListProvider struct {
+	store *store.Store
+}
+
+func (p modelListProvider) ModelList(ctx context.Context, window, q string) (query.ModelListLegacyResponse, error) {
+	return query.LoadModelListLegacy(ctx, p.store, window, q)
+}
+
+type sessionListProvider struct {
+	store *store.Store
+}
+
+func (p sessionListProvider) SessionList(ctx context.Context, values url.Values, page, pageSize int) (query.SessionListLegacyResponse, error) {
+	filter := query.ParseListFilter(values)
+	filter.Project = values.Get("project")
+	return query.LoadSessionListLegacy(ctx, p.store, page, pageSize, filter)
+}
+
+type traceListProvider struct {
+	store *store.Store
+}
+
+func (p traceListProvider) TraceList(ctx context.Context, values url.Values, page, pageSize int) (query.TraceListLegacyResponse, error) {
+	return query.LoadTraceListLegacy(ctx, p.store, nil, page, pageSize, query.ParseListFilter(values))
+}
+
+type traceDetailProvider struct {
+	store  *store.Store
+	router *router.Router
+}
+
+func (p traceDetailProvider) TraceDetail(ctx context.Context, id string) (map[string]any, dto.TraceDetail, error) {
+	entry, err := p.store.GetByID(id)
+	if err != nil {
+		return nil, dto.TraceDetail{}, err
+	}
+	detail, err := query.LoadTraceDetail(ctx, p.store, cassette.Shared(), entry)
+	if err != nil {
+		return nil, dto.TraceDetail{}, err
+	}
+	// Transitional: merge the legacy payload so every existing field (and the UI
+	// built on it) survives until the DTO reaches parity (Task 1.16).
+	legacyJSON, err := monitor.TraceDetailJSON(p.store, p.router, id)
+	if err != nil {
+		return nil, dto.TraceDetail{}, err
+	}
+	var legacy map[string]any
+	if err := json.Unmarshal(legacyJSON, &legacy); err != nil {
+		return nil, dto.TraceDetail{}, err
+	}
+	return legacy, detail, nil
 }

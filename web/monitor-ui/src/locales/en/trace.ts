@@ -107,6 +107,7 @@ export default {
   "resources.traceHint":
     "Local paths and URLs carried by this exchange, deduplicated by value. Only the accessed object is stored; file content is never kept.",
   "resources.count": "{count} resources",
+  "resources.noResources": "No resources recorded for this trace.",
   "resources.refresh": "Index resources",
   "resources.refreshing": "Indexing…",
   "resources.reparse": "Resource indexing",
@@ -152,6 +153,8 @@ export default {
   "traceDetail.backToSession": "Back to session",
   "traceDetail.backToList": "Back to list",
   "traceDetail.downloadHttp": "Download .http",
+  "traceDetail.truncatedHint": "This cassette exceeds the read limit; only the summary is shown.",
+  "traceDetail.rawClipped": "Large body clipped for display; download the full .http for everything.",
   "traceDetail.repairing": "Repairing",
   "traceDetail.repairStats": "Repair stats",
   "traceDetail.reanalyzing": "Reanalyzing",

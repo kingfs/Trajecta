@@ -17,17 +17,20 @@ import (
 	"sync/atomic"
 	"time"
 
+	appquery "github.com/kingfs/Trajecta/internal/app/query"
 	auditpkg "github.com/kingfs/Trajecta/internal/audit"
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/detector"
+	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/observeworker"
-	"github.com/kingfs/Trajecta/internal/reanalysis"
+	"github.com/kingfs/Trajecta/internal/platform/apierr"
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/internal/usagecounter"
 	"github.com/kingfs/Trajecta/pkg/observe"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
@@ -259,12 +262,12 @@ type detailResponse struct {
 	Session                *traceSessionView        `json:"session,omitempty"`
 	Header                 recordHeaderView         `json:"header"`
 	Events                 []recordEventView        `json:"events"`
-	Messages               []ChatMessage            `json:"messages"`
-	Tools                  []RequestTool            `json:"tools"`
+	Messages               []appquery.ChatMessage   `json:"messages"`
+	Tools                  []appquery.RequestTool   `json:"tools"`
 	AIContent              string                   `json:"ai_content"`
 	AIReasoning            string                   `json:"ai_reasoning"`
-	AIBlocks               []ContentBlock           `json:"ai_blocks"`
-	ToolCalls              []ToolCall               `json:"tool_calls"`
+	AIBlocks               []appquery.ContentBlock  `json:"ai_blocks"`
+	ToolCalls              []appquery.ToolCall      `json:"tool_calls"`
 	UpstreamCalls          []traceListItem          `json:"upstream_calls,omitempty"`
 	SelectedUpstreamHealth *traceUpstreamHealthView `json:"selected_upstream_health,omitempty"`
 	Performance            performanceView          `json:"performance"`
@@ -594,24 +597,6 @@ type AboutOptions struct {
 	// button, so this default is about air gaps, not about privacy. The
 	// release feed URL itself is a project constant.
 	UpdateCheckEnabled bool
-	// Telemetry is reported to the page verbatim. See TelemetryOptions.
-	Telemetry TelemetryOptions
-}
-
-// TelemetryOptions is the install ping, as the browser is told about it.
-//
-// It is a struct rather than a set of booleans because the page has to build a
-// request, and the shape it builds depends on the provider: a JSON POST, a
-// Measurement Protocol body, or an image whose path carries the version.
-type TelemetryOptions struct {
-	Enabled    bool   `json:"enabled"`
-	Provider   string `json:"provider"`
-	Endpoint   string `json:"endpoint"`
-	PathPrefix string `json:"path_prefix"`
-	// IntervalSeconds is the shortest gap between two pings from one browser. It
-	// is seconds rather than a duration string so the page reads no layout of
-	// Go's Duration JSON.
-	IntervalSeconds int `json:"interval_seconds"`
 }
 
 // displayLocation anchors every day-based window ("today") and every calendar
@@ -816,6 +801,9 @@ type usageTrendView struct {
 }
 
 func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
+	if st != nil {
+		cassette.Configure(st.OutputDir())
+	}
 	var opt RouteOptions
 	if len(opts) > 0 {
 		opt = opts[0]
@@ -893,8 +881,8 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	}), monitorVerifier))
 	mux.HandleFunc("/api/traces", monitorAuthRequired(listAPIHandler(st), monitorVerifier))
 	mux.HandleFunc("/api/traces/", monitorAuthRequired(traceAPIHandlerWithSuppression(st, opt.Router, suppressionCheckerFrom(opt.SecretSuppressions), opt.Detectors), monitorVerifier))
-	mux.HandleFunc("/api/resources", monitorAuthRequired(resourcesAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/resources/backfill", monitorAdminRequired(resourceBackfillAPIHandler(st), monitorVerifier))
+	mux.HandleFunc("/api/resources", monitorAuthRequired(usagecounter.Wrap("api.resources", goneWithSunset("api/resources was removed; use /api/traces/{id}/resources", "docs/MONITOR_GUIDE.md")), monitorVerifier))
+	mux.HandleFunc("/api/resources/backfill", monitorAdminRequired(usagecounter.Wrap("api.resources.backfill", goneWithSunset("api/resources/backfill was removed", "docs/MONITOR_GUIDE.md")), monitorVerifier))
 	// Project attribution: the directory a harness declared in its prompt, per
 	// session (the list this page reads) and per trace (the detail field).
 	mux.HandleFunc("/api/projects", monitorAuthRequired(projectsAPIHandler(st), monitorVerifier))
@@ -937,8 +925,8 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	mux.HandleFunc("/api/provider-model-detect", monitorAdminRequired(providerModelDetectAPIHandler(st, opt.ChannelService, opt.Router), monitorVerifier))
 	mux.HandleFunc("/api/channels", monitorAdminRequired(channelListCreateAPIHandler(st, opt.Router, opt.ChannelService), monitorVerifier))
 	mux.HandleFunc("/api/channels/", monitorAdminRequired(channelDetailAPIHandler(st, opt.Router, opt.ChannelService), monitorVerifier))
-	mux.HandleFunc("/api/provider-presets", monitorAuthRequired(providerPresetAPIHandler(), monitorVerifier))
-	mux.HandleFunc("/api/catalog/providers", monitorAuthRequired(providerCatalogAPIHandler(st), monitorVerifier))
+	mux.HandleFunc("/api/provider-presets", monitorAuthRequired(usagecounter.Wrap("api.provider_presets", providerPresetAPIHandler(st)), monitorVerifier))
+	mux.HandleFunc("/api/catalog/providers", monitorAuthRequired(usagecounter.Wrap("api.catalog.providers", deprecatedCatalogHandler(st)), monitorVerifier))
 	// Channel plugins gate the official catalog only; routing never depends on
 	// them. The management surface is admin-only like the other settings.
 	mux.HandleFunc("/api/plugins", monitorAdminRequired(pluginsAPIHandler(st), monitorVerifier))
@@ -952,9 +940,9 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	// The static XIR structure map (质量 → XIR 结构): metadata only, no traffic
 	// and no store reads, so any signed-in role can render it. The plugin
 	// overlay comes from the admin-only detector-plugins catalog above.
-	mux.HandleFunc("/api/xir/structure", monitorAuthRequired(xirStructureAPIHandler(), monitorVerifier))
-	mux.HandleFunc("/api/upstreams", monitorAuthRequired(upstreamListAPIHandler(st, opt.Router), monitorVerifier))
-	mux.HandleFunc("/api/upstreams/", monitorAuthRequired(upstreamDetailAPIHandler(st, opt.Router), monitorVerifier))
+	mux.HandleFunc("/api/xir/structure", monitorAuthRequired(usagecounter.Wrap("api.xir.structure", goneWithSunset("api/xir/structure was removed; see docs/XIR_STRUCTURE.md", "docs/XIR_STRUCTURE.md")), monitorVerifier))
+	mux.HandleFunc("/api/upstreams", monitorAuthRequired(usagecounter.Wrap("api.upstreams", upstreamListAPIHandler(st, opt.Router)), monitorVerifier))
+	mux.HandleFunc("/api/upstreams/", monitorAuthRequired(usagecounter.Wrap("api.upstreams.detail", upstreamDetailAPIHandler(st, opt.Router)), monitorVerifier))
 	// The system page is admin-only: it exposes process internals, the database
 	// statistics and (when armed) statement text.
 	mux.HandleFunc("/api/system/runtime", monitorAdminRequired(systemRuntimeAPIHandler(st), monitorVerifier))
@@ -1442,10 +1430,9 @@ func buildUpstreamItems(st *store.Store, rtr *router.Router, since time.Time, mo
 		}
 	}
 
-	// Routing state lives in the router's published snapshots only. The
-	// upstream_targets/upstream_models projection fallback was retired with the
-	// projection writes: without a router there are no upstreams to list, and
-	// legacy rows in those tables are never served.
+	// Routing state lives in the router's published snapshots only. The legacy
+	// projection fallback was retired with the projection writes: without a
+	// router there are no upstreams to list, and legacy rows are never served.
 	if rtr != nil {
 		for _, snapshot := range rtr.Snapshots() {
 			items = append(items, newUpstreamItemFromSnapshot(snapshot, analyticsByID[snapshot.ID]))
@@ -1800,6 +1787,7 @@ func sessionDetailAPIHandler(st *store.Store) http.HandlerFunc {
 				return
 			}
 			if parts[1] == "reanalyze" && r.Method == http.MethodPost {
+				usagecounter.Observe("api.session.reanalyze")
 				handleSessionReanalyze(w, r, st, sessionID)
 				return
 			}
@@ -1988,13 +1976,14 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 		case len(parts) == 1 && r.Method == http.MethodGet:
 			handleTraceDetail(w, r, st, absPath, entry, rtr)
 		case len(parts) == 2 && parts[1] == "raw" && r.Method == http.MethodGet:
-			handleTraceRaw(w, absPath, entry)
+			handleTraceRaw(w, r, absPath, entry)
 		case len(parts) == 2 && parts[1] == "observation" && r.Method == http.MethodGet:
 			handleTraceObservation(w, r, st, entry)
 		case len(parts) == 2 && parts[1] == "xir" && r.Method == http.MethodGet:
 			handleTraceXIR(w, r, absPath, entry, det, suppressed)
 		case len(parts) == 2 && parts[1] == "trajectory" && r.Method == http.MethodGet:
-			handleTraceTrajectory(w, r, entry)
+			usagecounter.Observe("api.trace.trajectory")
+			goneWithSunset("the single-trace trajectory API was removed; export the session instead", "docs/MONITOR_GUIDE.md")(w, r)
 		case len(parts) == 2 && parts[1] == "session-steps" && r.Method == http.MethodGet:
 			handleTraceSessionSteps(w, r, st, entry)
 		case len(parts) == 2 && parts[1] == "findings" && r.Method == http.MethodGet:
@@ -2015,45 +2004,20 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 		case len(parts) == 2 && parts[1] == "download" && r.Method == http.MethodGet:
 			serveTraceDownload(w, r, absPath)
 		case len(parts) == 2 && parts[1] == "reparse" && r.Method == http.MethodPost:
-			handleTraceReparse(w, r, st, entry)
+			usagecounter.Observe("api.trace.reparse")
+			goneWithSunset("the HTTP reparse entry was removed; use `trajecta analyze reparse`", "docs/MONITOR_GUIDE.md")(w, r)
 		// The "scan" action was retired (P3): CLI `analyze scan` and the MCP
 		// reanalyze tool call the reanalysis service directly.
 		case len(parts) == 2 && parts[1] == "repair-usage" && r.Method == http.MethodPost:
-			handleTraceRepairUsage(w, r, st, entry)
+			usagecounter.Observe("api.trace.repair_usage")
+			goneWithSunset("the HTTP repair-usage entry was removed; use `trajecta analyze repair-usage`", "docs/MONITOR_GUIDE.md")(w, r)
 		case len(parts) == 2 && parts[1] == "reanalyze" && r.Method == http.MethodPost:
+			usagecounter.Observe("api.trace.reanalyze")
 			handleTraceReanalyze(w, r, st, entry)
 		default:
 			http.NotFound(w, r)
 		}
 	}
-}
-
-func handleTraceReparse(w http.ResponseWriter, r *http.Request, st *store.Store, entry store.LogEntry) {
-	req, ok := decodeReanalysisRequest(w, r)
-	if !ok {
-		return
-	}
-	runTraceReanalysis(w, r, st, requestMode(req.Mode, "sync"), func(svc *reanalysis.Service) (store.AnalysisJobRecord, error) {
-		return svc.EnqueueTraceReparse(entry.ID, reanalysis.TraceOptions{Scan: req.Scan})
-	}, func(svc *reanalysis.Service) (reanalysis.Result, error) {
-		return svc.ReparseTrace(r.Context(), entry.ID, reanalysis.TraceOptions{Scan: req.Scan})
-	})
-}
-
-func handleTraceRepairUsage(w http.ResponseWriter, r *http.Request, st *store.Store, entry store.LogEntry) {
-	req, ok := decodeReanalysisRequest(w, r)
-	if !ok {
-		return
-	}
-	if req.RewriteCassette && requestMode(req.Mode, "sync") == "async" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "rewrite_cassette is only supported in sync mode"})
-		return
-	}
-	runTraceReanalysis(w, r, st, requestMode(req.Mode, "sync"), func(svc *reanalysis.Service) (store.AnalysisJobRecord, error) {
-		return svc.EnqueueTraceRepairUsage(entry.ID)
-	}, func(svc *reanalysis.Service) (reanalysis.Result, error) {
-		return svc.RepairTraceUsage(r.Context(), entry.ID, reanalysis.RepairUsageOptions{RewriteCassette: req.RewriteCassette})
-	})
 }
 
 func requestMode(mode string, fallback string) string {
@@ -2285,13 +2249,39 @@ func handleTracePerformance(w http.ResponseWriter, entry store.LogEntry) {
 	})
 }
 
+// maxCassetteBytes is the bounded-read budget. It is a variable so the
+// contract test can exercise the over-limit path with a small fixture.
+var maxCassetteBytes int64 = cassette.DefaultMaxBytes
+
+// writeCassetteTooLarge answers with a summary plus a download link instead of
+// a 5xx: the client asked for a trace that exists, and only its size is over
+// the read budget.
+func writeCassetteTooLarge(w http.ResponseWriter, entry store.LogEntry, absPath string) {
+	size := int64(0)
+	if info, err := os.Stat(absPath); err == nil {
+		size = info.Size()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":           entry.ID,
+		"truncated":    true,
+		"limit_bytes":  maxCassetteBytes,
+		"size_bytes":   size,
+		"download_url": "/api/traces/" + entry.ID + "/download",
+		"message":      "cassette exceeds the read limit; download the raw file instead",
+	})
+}
+
 func handleTraceDetail(w http.ResponseWriter, r *http.Request, st *store.Store, absPath string, entry store.LogEntry, rtr *router.Router) {
-	content, err := os.ReadFile(absPath)
+	content, err := cassette.Shared().ReadBoundedLimit(r.Context(), absPath, maxCassetteBytes)
 	if err != nil {
+		if errors.Is(err, cassette.ErrTooLarge) {
+			writeCassetteTooLarge(w, entry, absPath)
+			return
+		}
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
 		return
 	}
-	parsed, err := ParseLogFile(content)
+	parsed, err := appquery.LoadDetailDocument(content)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: " + err.Error()})
 		return
@@ -2368,7 +2358,7 @@ func handleTraceDetail(w http.ResponseWriter, r *http.Request, st *store.Store, 
 		resp.Resources = resourceCount
 	}
 	attachTracePreviews(resp.UpstreamCalls)
-	resp.Events = buildTimelineEventViews(parsed)
+	resp.Events = buildTimelineEventViews(buildTimelineDocument(content))
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -2395,13 +2385,17 @@ func traceResponsesAuditReference(ctx context.Context, st *store.Store, entry st
 	return responsesaudit.RequestAuditReference{}, false, nil
 }
 
-func handleTraceRaw(w http.ResponseWriter, absPath string, entry store.LogEntry) {
-	content, err := os.ReadFile(absPath)
+func handleTraceRaw(w http.ResponseWriter, r *http.Request, absPath string, entry store.LogEntry) {
+	content, err := cassette.Shared().ReadBoundedLimit(r.Context(), absPath, maxCassetteBytes)
 	if err != nil {
+		if errors.Is(err, cassette.ErrTooLarge) {
+			writeCassetteTooLarge(w, entry, absPath)
+			return
+		}
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
 		return
 	}
-	parsed, err := ParseLogFile(content)
+	parsed, err := appquery.LoadDetailDocument(content)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: " + err.Error()})
 		return
@@ -2417,7 +2411,7 @@ func handleTraceRaw(w http.ResponseWriter, absPath string, entry store.LogEntry)
 			Layout:  parsed.Header.Layout,
 			Usage:   parsed.Header.Usage,
 		},
-		Events: toEventViewsFromRecord(timelineEvents(parsed)),
+		Events: toEventViewsFromRecord(timelineEvents(buildTimelineDocument(content))),
 	}
 	writeJSON(w, http.StatusOK, payload)
 }
@@ -3154,33 +3148,7 @@ func parseListFilter(r *http.Request) store.ListFilter {
 	if r == nil {
 		return store.ListFilter{}
 	}
-	query := r.URL.Query()
-	// The window is opt-in rather than defaulted: `GET /api/traces` without the
-	// parameter means "every recorded request" and always has, and the console
-	// sends the parameter explicitly. Defaulting it here would silently
-	// reinterpret every existing caller's request as "today".
-	var since time.Time
-	if raw := strings.TrimSpace(query.Get("window")); raw != "" {
-		_, since = parseAnalyticsWindow(raw)
-	}
-	return store.ListFilter{
-		Since:             since,
-		Query:             strings.TrimSpace(query.Get("q")),
-		Provider:          strings.TrimSpace(query.Get("provider")),
-		Model:             strings.TrimSpace(query.Get("model")),
-		Endpoint:          strings.TrimSpace(query.Get("endpoint")),
-		SelectedUpstream:  strings.TrimSpace(query.Get("upstream")),
-		Harness:           strings.TrimSpace(query.Get("harness")),
-		Status:            strings.TrimSpace(query.Get("status")),
-		ObservationStatus: strings.TrimSpace(firstNonEmptyLocal(query.Get("observation"), query.Get("observation_status"))),
-		MissingUsage:      parseBool(query.Get("missing_usage")),
-		MinDurationMs:     int64(parseInt(query.Get("min_duration_ms"), 0)),
-		MaxDurationMs:     int64(parseInt(query.Get("max_duration_ms"), 0)),
-		MinTTFTMs:         int64(parseInt(query.Get("min_ttft_ms"), 0)),
-		MaxTTFTMs:         int64(parseInt(query.Get("max_ttft_ms"), 0)),
-		MinTokens:         parseInt(query.Get("min_tokens"), 0),
-		MaxTokens:         parseInt(query.Get("max_tokens"), 0),
-	}
+	return appquery.ParseListFilter(r.URL.Query())
 }
 
 func buildSessionBreakdown(traces []traceListItem) sessionBreakdownView {
@@ -3243,7 +3211,73 @@ func cachedTokens(entry store.LogEntry) int {
 func writeJSON(w http.ResponseWriter, status int, payload interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
+	if status >= 400 {
+		payload = withErrorCode(status, payload)
+	}
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+// withErrorCode adds the stable `code` field to a map-shaped error body. The
+// existing `error` string stays exactly as it was (screens and external scripts
+// read it); `code` is the machine-readable addition. Non-map payloads are left
+// alone: a typed response is not an error envelope.
+func withErrorCode(status int, payload interface{}) interface{} {
+	code := errorCodeForStatus(status)
+	switch typed := payload.(type) {
+	case map[string]string:
+		out := make(map[string]any, len(typed)+1)
+		for key, value := range typed {
+			out[key] = value
+		}
+		if _, ok := out["code"]; !ok {
+			out["code"] = code
+		}
+		return out
+	case map[string]any:
+		if _, ok := typed["code"]; ok {
+			return typed
+		}
+		out := make(map[string]any, len(typed)+1)
+		for key, value := range typed {
+			out[key] = value
+		}
+		out["code"] = code
+		return out
+	default:
+		return payload
+	}
+}
+
+// errorCodeForStatus is the status-to-code table for handlers that still write
+// a plain `{"error": "..."}` body. New code uses apierr and keeps the same
+// values, so a client can branch on `code` regardless of which writer answered.
+func errorCodeForStatus(status int) string {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return string(apierr.CodeInvalidRequest)
+	case http.StatusUnauthorized:
+		return "unauthorized"
+	case http.StatusForbidden:
+		return string(apierr.CodeForbidden)
+	case http.StatusNotFound:
+		return string(apierr.CodeNotFound)
+	case http.StatusMethodNotAllowed:
+		return "method_not_allowed"
+	case http.StatusConflict:
+		return string(apierr.CodeConflict)
+	case http.StatusRequestEntityTooLarge:
+		return string(apierr.CodeRequestTooLarge)
+	case http.StatusTooManyRequests:
+		return string(apierr.CodeRateLimited)
+	case http.StatusBadGateway:
+		return "bad_gateway"
+	case http.StatusServiceUnavailable:
+		return string(apierr.CodeUnavailable)
+	case http.StatusGatewayTimeout:
+		return "gateway_timeout"
+	default:
+		return string(apierr.CodeInternal)
+	}
 }
 
 // Page-size bounds for every list endpoint. They are exported because the MCP
@@ -3290,15 +3324,6 @@ func parseBool(v string) bool {
 	default:
 		return false
 	}
-}
-
-func firstNonEmptyLocal(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func pathClean(v string) string {

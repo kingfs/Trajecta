@@ -1,0 +1,45 @@
+package store
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/kingfs/Trajecta/internal/appdbmigrate"
+)
+
+func TestProjectReasonCheck(t *testing.T) {
+	migration, err := os.ReadFile(filepath.Join("..", "..", "ent", "postgres-migrations",
+		"20261213122000_trace_projects_reason_check.up.sql"))
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	for _, reason := range ProjectRejectionReasons {
+		if !strings.Contains(string(migration), "'"+reason+"'") {
+			t.Fatalf("migration CHECK does not include %q", reason)
+		}
+	}
+	if !strings.Contains(string(migration), "reason:") {
+		t.Fatal("migration does not preserve the old reason in evidence")
+	}
+
+	dsn := strings.TrimSpace(os.Getenv("TRAJECTA_TEST_POSTGRES_DSN"))
+	if dsn == "" {
+		t.Skip("skipped: set TRAJECTA_TEST_POSTGRES_DSN to verify the CHECK constraint")
+	}
+	if err := appdbmigrate.MigrateUp("postgres", dsn, 0); err != nil {
+		t.Fatalf("MigrateUp(postgres): %v", err)
+	}
+	st, err := NewWithDatabaseOptions(t.TempDir(), "postgres", dsn, 2, 2, DatabaseOptions{AutoMigrate: false})
+	if err != nil {
+		t.Fatalf("open postgres store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.db.ExecContext(context.Background(),
+		`INSERT INTO trace_projects (trace_id, session_id, status, root, root_key, source, reason, evidence, multiple_roots, created_at)
+		 VALUES ('t1', 's1', 'rejected', '', '', 'harness', 'mystery', '', false, now())`); err == nil {
+		t.Fatal("CHECK constraint accepted an out-of-vocabulary reason")
+	}
+}
