@@ -254,3 +254,45 @@ func TestTraceListNoFieldLoss(t *testing.T) {
 		t.Fatalf("items = %d, legacy = %d, want 100", len(currentItems), len(legacyItems))
 	}
 }
+
+type testModelProvider struct {
+	st *store.Store
+}
+
+func (p testModelProvider) ModelList(ctx context.Context, window, q string) (query.ModelListLegacyResponse, error) {
+	return query.LoadModelListLegacy(ctx, p.st, window, q)
+}
+
+// TestModelListNoFieldLoss is Task 1.38's parity check for GET /api/models.
+func TestModelListNoFieldLoss(t *testing.T) {
+	st, dir := openDiffStore(t)
+	for index := 0; index < 100; index++ {
+		addTrace(t, st, dir, index)
+	}
+	legacyMux := http.NewServeMux()
+	legacyMux.HandleFunc("/api/models", monitor.ModelListLegacy(st))
+	legacyRecorder := httptest.NewRecorder()
+	legacyMux.ServeHTTP(legacyRecorder, httptest.NewRequest(http.MethodGet, "/api/models?window=all", nil))
+	if legacyRecorder.Code != http.StatusOK {
+		t.Fatalf("legacy status = %d, body = %s", legacyRecorder.Code, legacyRecorder.Body.String())
+	}
+	var legacy map[string]any
+	if err := json.Unmarshal(legacyRecorder.Body.Bytes(), &legacy); err != nil {
+		t.Fatalf("decode legacy: %v", err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/models", httpmonitor.NewModelListHandler(testModelProvider{st: st}, nil))
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/models?window=all", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("new status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var current map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &current); err != nil {
+		t.Fatalf("decode new: %v", err)
+	}
+	result := compareJSON(t, legacy, current)
+	if len(result.Missing) > 0 || len(result.TypeChanged) > 0 {
+		t.Fatalf("field loss: missing=%v type_changed=%v", result.Missing, result.TypeChanged)
+	}
+}

@@ -88,3 +88,8 @@ func TraceListLegacy(st *store.Store) http.HandlerFunc {
 func SessionListLegacy(st *store.Store) http.HandlerFunc {
 	return sessionListAPIHandler(st)
 }
+
+// ModelListLegacy exposes the pre-transport model list for ?legacy=1.
+func ModelListLegacy(st *store.Store) http.HandlerFunc {
+	return modelListAPIHandler(st)
+}

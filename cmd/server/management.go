@@ -155,6 +155,11 @@ func newManagementMuxWithSecretMappings(
 			httpmonitor.NewTraceListHandler(listProvider, monitor.TraceListLegacy(traceStore)).ServeHTTP,
 			monitorVerifier,
 		))
+		modelProvider := modelListProvider{store: traceStore}
+		mux.Handle("GET /api/models", monitor.RequireMonitorAuth(
+			httpmonitor.NewModelListHandler(modelProvider, monitor.ModelListLegacy(traceStore)).ServeHTTP,
+			monitorVerifier,
+		))
 		sessionProvider := sessionListProvider{store: traceStore}
 		mux.Handle("GET /api/sessions", monitor.RequireMonitorAuth(
 			httpmonitor.NewSessionListHandler(sessionProvider, monitor.SessionListLegacy(traceStore)).ServeHTTP,
@@ -209,6 +214,14 @@ func logResolvedTargets(rtr *router.Router) {
 // traceDetailProvider adapts the store + query package to the transport port.
 // It lives in cmd/server because that is the composition root: the transport
 // and the query package must not know about each other's wiring.
+type modelListProvider struct {
+	store *store.Store
+}
+
+func (p modelListProvider) ModelList(ctx context.Context, window, q string) (query.ModelListLegacyResponse, error) {
+	return query.LoadModelListLegacy(ctx, p.store, window, q)
+}
+
 type sessionListProvider struct {
 	store *store.Store
 }
