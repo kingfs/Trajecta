@@ -194,7 +194,7 @@ Trajecta 自身的事件收件箱：
 
 #### 模型 `/models`
 
-模型页按两个问题拆成同一路由下的两个标签页，默认落在**模型广场**，`?tab=usage` 是**实时统计**。
+模型页分三个标签页：**清单**（默认，`?tab=inventory`）、**实时统计**（`?tab=usage`）与**模型别名**（`?tab=aliases`）。
 
 **创建渠道**弹窗分为两个标签页：
 
@@ -203,15 +203,15 @@ Trajecta 自身的事件收件箱：
 
 **渠道高级选项**可逐协议填写 `endpoints`（chat_completions / responses / messages / gemini），留空使用 Base URL；官方渠道由目录预填（创建时服务端也按 preset+plan 自动补齐），自定义渠道可自由填写。渠道卡片会显示具体套餐名称徽标（如 Coding Plan），它们使用各自的专用 coding endpoint 和 API key；渠道所属插件被停用时卡片显示「插件已停用」徽标（仅提示，不影响路由）。
 
-**模型广场**回答“当前平台能调用哪些模型”。数据来自 `GET /api/model-square`：按小写模型名聚合 `channel_models`，每个模型一张卡，卡上展示可用渠道的协议 badge（chat_completions / responses / messages / gemini），并列出声明该模型的所有渠道（渠道名 + 可用/停用圆点，芯片的 tooltip 给出渠道 ID、上游模型名与状态），并给出声明该模型的渠道总数。可调用 = 渠道本身启用、且该 channel-model 对路由可用（`channel.ModelRoutable`，即模型启用且未被最近一次成功同步判定为 removed）；默认只显示至少有一个可调用渠道的模型，分段控件切到“全部已配置”后连未启用、仅挂在停用渠道上或上游已移除的模型也会出现，便于对照配置。搜索覆盖模型名、显示名、渠道名、渠道 ID，以及 Argus 元数据中的模型名、供应商和描述；广场使用 `square_q` / `square_page`，与实时统计的 `q` / `page` 分开保存，切换标签页不会把一种列表的过滤条件带到另一种列表。卡片按可调用优先、可调用渠道数、渠道数、模型名排序，24 个/页；头部四张读数卡分别是模型数、可调用模型数、可用渠道数和已匹配元数据数。
+**清单**回答“当前平台能调用哪些模型”。数据来自 `GET /api/model-square`：按小写模型名聚合 `channel_models`，渲染成七列表格——模型、厂商、可用/总渠道数、上下文、最大输出、协议与状态；模型名链接到详情页，空清单给出「去渠道页」的入口。
 
-卡片的模型信息来自编译进二进制的 [Argus](https://github.com/kingfs/Argus) 静态模型库（`internal/modelinfo`），不访问网络：供应商、系列、中英文描述、上下文/最大输出、能力位、标签、官网与模型卡链接。匹配是保守的“可用则用”策略：精确 ID/别名优先，其次才是去掉路由前缀（`azure/gpt-4o`）、点分厂商命名空间（`us.anthropic.claude-…`）、日期/修订后缀（`-20240620-v1:0`）、`-latest` 与 `:free` 之类标签，最后把数字间的连字符改写为点（`claude-3-5-sonnet` → `claude-3.5-sonnet`）。没有匹配就不显示元数据，绝不猜一个别的模型；卡片仍会展示渠道自己声明的上下文窗口与最大输出。未匹配的卡片带“未收录”标记，详情页也会说明原因。
+模型的静态元数据来自编译进二进制的 [Argus](https://github.com/kingfs/Argus) 静态模型库（`internal/modelinfo`），不访问网络：供应商、系列、中英文描述、上下文/最大输出、能力位、标签、官网与模型卡链接。匹配是保守的“可用则用”策略：精确 ID/别名优先，其次才是去掉路由前缀（`azure/gpt-4o`）、点分厂商命名空间（`us.anthropic.claude-…`）、日期/修订后缀（`-20240620-v1:0`）、`-latest` 与 `:free` 之类标签，最后把数字间的连字符改写为点（`claude-3-5-sonnet` → `claude-3.5-sonnet`）。没有匹配就不显示元数据，绝不猜一个别的模型；详情页仍会展示渠道自己声明的上下文窗口与最大输出。
 
 **模型协议 wire name**：渠道详情里的模型卡可展开「协议」，按 `chat_completions` / `responses` / `messages` / `gemini` 设置 wire model 与启用状态；启用状态会覆盖模型原有 supports 声明，留空/无条目则回退到旧行为。
 
-**实时统计**保留原来的按窗口聚合：模型覆盖哪些渠道，以及请求数、错误数、Token、RPM/TPM 与趋势。它只显示窗口内真正有请求的模型——没有流量的模型属于广场，不再因为“有配置但没调用”而混进统计。窗口选择器只在这个标签页的页头出现，广场没有时间维度。
+**实时统计**（`GET /api/models`）按窗口聚合：顶部读数条给出窗口内模型数、请求数、失败数与 Token，下面每个有流量的模型一张卡，列出请求数、错误数、Token、RPM、TPM 与今日用量，18 张/页。没有流量的模型不进入这个列表——它属于清单；窗口选择器只在这个标签页的页头出现，清单没有时间维度。
 
-详情路由为 `/models/:model`，同样分**概览**与**实时统计**两页。概览顶部是模型信息卡（Argus 描述、能力、标签、官网/模型卡链接；未匹配时给出说明），随后是渠道支持列表与每个渠道的 Codex 配置卡；实时统计是汇总读数条、请求/Token 趋势和渠道用量。页头与渠道行按路由口径显示“可调用渠道数 / 渠道总数”，行状态同时考虑渠道启用、模型启用与 removed 判定（渠道已停用、已停用、上游已移除，其余按是否可调用显示），不再只显示模型级 `enabled`；完整的同步状态（含“未验证”）仍在渠道页的模型卡上；从实时统计或概览页的模型分布点进详情时默认落在实时统计，从广场点进时落在概览。详情页可编辑该模型的 `display_name`、`enabled`、`upstream_model`、`context_window`、`max_output_tokens`、`compact_history_item_threshold` 与 `profile_adoption_status`，以及三态的 `supports_responses` / `supports_chat_completions` / `supports_embeddings` 能力覆盖（模型级声明优先于 provider 级配置）。模型别名表仍在模型广场页底部折叠卡片中。
+详情路由为 `/models/:model`，一页三块：模型事实卡（Argus 描述、供应商/系列、上下文、最大输出、协议与可调用渠道数）、声明该模型的渠道列表（各行带可用/停用标记）与协议徽标。模型 id、显示名与渠道覆盖的编辑不在这一页；模型别名也在模型页的「模型别名」标签页，不在详情页。
 
 #### 插件 `/plugins`
 
@@ -274,9 +274,9 @@ Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET 
 - `events`：运行时事件收据变化（侧边栏未读角标与事件页）；
 - `system`：主机、进程与数据库采样到期，这是唯一真正周期性的读数，由服务端定时器产生，且只在有标签页停在系统页时采样，多个标签页共用一份。
 
-单条记录的详情读不注册主题：启用 `trace.minimal_cassette` 后 cassette prelude 不写 event；trace 详情仍从 raw 请求/响应生成 request/response 两段时间线，但没有其他 event。routing/usage 仍来自数据库索引，raw 字节完整。
+单条记录的详情读不注册主题：启用 `trace.minimal_cassette` 后 cassette prelude 不写 event，trace 详情的「时间线」标签页因此没有事件可列，显示空状态；routing/usage 仍来自数据库索引，raw 字节完整。
 
-`/api/traces/<id>` 及其 `raw`、`observation`、`xir`、`trajectory`、`findings`、`resources`、`performance` 子资源（`xir` 另含 `detections`：节点文本的规则/偏移/置信度，不含明文值），以及 `/api/sessions/<id>`、`/api/models/<id>`、`/api/channels/<id>`、`/api/upstreams/<id>`，都是已录制内容的快照。cassette 是详情的事实源，页面打开后不会因为别的请求被录制而变化；把它们挂在 `traffic` 前缀下会让每次录制都重新读取详情和五个子资源（其中 observation 还要现场重解析 cassette），读者看到的就是一个反复出现的「加载中」。这些页面只由它们自己的写操作（重解析、重分析、修复统计）显式失效并重取。列表和聚合读仍然按主题实时更新。
+`/api/traces/<id>` 及其 `raw`、`observation`、`xir`、`findings`、`resources`、`performance` 子资源（`xir` 另含 `detections`：节点文本的规则/偏移/置信度，不含明文值），以及 `/api/sessions/<id>`、`/api/models/<id>`、`/api/channels/<id>`、`/api/upstreams/<id>`，都是已录制内容的快照。cassette 是详情的事实源，页面打开后不会因为别的请求被录制而变化；把它们挂在 `traffic` 前缀下会让每次录制都重新读取详情和五个子资源（其中 observation 还要现场重解析 cassette），读者看到的就是一个反复出现的「加载中」。这些页面只由它们自己的写操作（重分析）显式失效并重取。列表和聚合读仍然按主题实时更新。
 
 侧边栏底部那一行里用一个图标显示这条连接的状态（连接中 / 已连接 / 断开重连中），与版本号和仓库图标同行，鼠标悬停给出文字说明；连接失败时浏览器控制台会打印一次端点与重试间隔。断线后前端按指数退避自动重连，最长 5 分钟一次，不需要手动刷新页面。
 
@@ -424,11 +424,11 @@ Deep link 支持 query 参数 `tab`（`conversation`、`timeline`、`usage`、`r
 
 请求失败时按顺序查看：
 
-1. trace detail 的 Routing & Conversation 与 Raw。
-2. trace 中的 routing context（独立 Routing 页已移除）。
+1. trace 详情的「会话」与「原始数据」标签页。
+2. trace 摘要条里的路由事实（状态码、endpoint、provider、项目），以及「会话」里审计折叠块的替换事件与发现项计数。
 3. Events 页面是否有 parser / analyzer / router / upstream 事件。
 4. 模型与渠道页面确认模型启用状态和渠道健康。
-5. 只有在派生结果明显不对时才运行 `Refresh analysis`；Token 统计异常时运行 `Repair stats`。
+5. 只有在派生结果明显不对时才点页头的「重分析」；Token 统计异常时用 `trajecta analyze repair-usage`（HTTP 入口已移除）。
 
 ## 前端与开发入口
 
