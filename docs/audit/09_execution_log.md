@@ -466,3 +466,53 @@
 `GET /api/models` 与 `GET /api/channels` 均切到 `app/query`：模型列表用 `LoadModelListLegacy`，渠道列表用 `LoadChannelListLegacy`（含 headers/proxy 脱敏、plugin 状态、usage/trends、per-channel 趋势回退）。Monitor 的渠道 GET 委托到 `app/query`，POST/PATCH/DELETE 仍留在旧 handler；transport 注册方法特定 GET 路由，`?legacy=1` 回退。`TestModelListNoFieldLoss`、`TestChannelListNoFieldLoss`（含 Authorization 脱敏）通过；`task test:contract` 全绿；`go test -short ./...` exit 0。`models/overview` golden 因日期漂移更新。
 
 **最终状态**：182/183。唯一未完成 3.52（死表/列 `_deprecated_*`）按用户确认无 Postgres DSN 阻塞；它不属于本轮目标的 5 项交付。D69（reveal）已按用户方案 B 记为不适用。
+
+## 整体进度总结（2026-12-14）
+
+### 原子任务
+
+| 口径 | 数量 |
+|---|---|
+| 原子任务总数 | **183** |
+| 已完成 | **182**（99.5%） |
+| 未完成 | **1**：`3.52` 死表/死列 `_deprecated_*` 重命名（无 Postgres DSN，用户确认阻塞） |
+
+### 本轮目标（用户 2026-12-13 决策）交付
+
+1. **30 天零调用计数**：`docs/audit/13_usage_count_runbook.md` + `trajecta usage counts --days 30 --format json` + 废弃端点打点（`41f04f41`）；生产验证由用户执行。
+2. **WS 资源 id/kind + 前端精确失效（2.12）**：`e0a07d2c`、`661478f0`。
+3. **UI 迁移/翻转/删除（3.8/2.24/3.66）**：默认八条路由 `next`（`258c4fb6`）；旧页与 5 个 shim、`ChartsImpl` 删除（`39ab554a`）；3.66 按用户确认以“首屏 <300KB 目标达成（20.6KB）”结案（`2e7be55e`）。
+4. **1.34–1.38**：probe 单核心（`8836ace0`）、store 拆分（`cbccbd3a`）、traces/sessions 列表（`219d4c3f`）、models/channels 读模型（`24e9dd8b`、`69515b4f`）。
+5. **D69**：reveal 按方案 B 记为不适用（后端无 reveal 端点）。
+
+### 验证证据（本会话实际执行）
+
+- `go test -short ./...` → exit 0
+- `task test:contract` → all suites OK（含 transport 8 组）
+- mock Playwright → 270 passed / 0 failed / 6 skipped；route-smoke 8 路由
+- `go build ./...`、前端 `typecheck`/`lint`/`unit`/`build` 绿
+- `task ui:measure` 可产出基线 JSON（首屏 20.6KB、总 JS 645KB）
+
+### 阶段退出标准（31 条未勾选，非原子任务）
+
+这些是 `09_task_checklist.md` 末尾的 Phase 退出/验收条目，不是 Task 编号任务。快速核对结果：
+
+**已有直接证据、可视为满足（未逐条重跑 CI 门禁）**
+- 架构收敛：`pkg/route` 已删除（0 文件）；`store.go` 674 行（≤800）；probe 三适配共用 `infra/probe`；`internal/monitor/parser.go` 不存在
+- 组件收敛：`PANEL_HEAD` 0；`ui/surface.tsx`、`ui/states.tsx` 不存在；导航 5 组；页面默认 `next`（`?ui=legacy` 回退保留）
+- 页面收敛：Batch A~I 的新页面已是默认；质量 3 tab、系统 6 tab、概览 4 KPI/2 图（3.8 迁移时验证）
+- 无 API 破坏：`task test:contract` 全绿
+- `task ui:measure` 可复现
+
+**未验证/待办（需单独一轮或用户环境）**
+- `3.52`：`_deprecated_*` 重命名（Postgres DSN）
+- Batch K 的 30 天零调用窗口：需用户生产数据后移除（3.46–3.51 已先落 tombstone/合并/删除）
+- Batch J 性能预算：keyset 深翻页 <300ms、总览 <1.5s、会话过滤 <500ms、bench:monitor 预算
+- Batch L 覆盖率缺口与 golden/属性/兼容测试进 CI
+- Batch M：axe critical=0、retention 运行、截图回归、bundle -20%（已按替代结论结案）
+- CI 门禁复核：`lint:decoders`、契约测试步骤（`ci.yml` 已调用 `scripts/run-contract-tests.sh`，未逐条核对 7 组）
+- 统计页 p95（数字段 <300ms/内容段 <800ms）与 `session_timeline`/`trace_preview` 清理断言
+
+### 结论
+
+代码层目标（用户 5 项决策）已全部交付并验证；清单剩余 1 个原子任务因环境（无 Postgres）阻塞，31 条阶段退出标准中大部分已由现有代码/测试满足，性能、覆盖率、axe、retention 与生产 30 天计数仍需单独验收。
