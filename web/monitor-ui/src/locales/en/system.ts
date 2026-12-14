@@ -1,4 +1,4 @@
-/* The system page and its tabs: TLS, network, host, database, queue and tools. */
+/* The system page and its tabs: network, host, database, queue and tools. */
 export default {
   "system.tabQueue": "Analysis queue",
   "system.queueTitle": "Parse and backfill queue",
@@ -230,7 +230,6 @@ export default {
   "system.actionDatabase": "Open database statistics",
   "system.actionSlow": "Open slow queries",
   "system.actionQueue": "Adjust queue policy",
-  "system.actionTLS": "Upload certificate",
   "system.actionProxy": "Configure proxy",
   "system.actionTools": "Configure server tools",
   "system.partialUnknown": "Partly unknown",
@@ -263,4 +262,15 @@ export default {
   "system.queueFailedDetail": "Failed {count}",
   "system.toolsExecutors": "Executors",
   "system.toolsAvailable": "Available executors",
+  "system.tabRuntime": "Runtime",
+  "system.statusProcess": "Process",
+  "system.statusDatabase": "Database",
+  "system.statusQueue": "Queue",
+  "system.statusSummary": "Status summary",
+  "system.projectsHealth": "Project detection health",
+  "system.projectsBackfill": "Backfill history",
+  "system.projectsBackfillStarted": "Backfill started",
+  "system.projectsBackfillFailed": "Backfill failed",
+  "system.projectDeclared": "Declared",
+  "system.projectRejected": "Rejected",
 };

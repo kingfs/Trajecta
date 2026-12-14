@@ -4515,7 +4515,18 @@ func TestRuntimeCreateRecordsHostedWebSearchToolFailure(t *testing.T) {
 
 func findExecutionEvent(events []audit.ExecutionEvent, eventType string, status string) *audit.ExecutionEvent {
 	for i := range events {
-		if events[i].EventType == eventType && events[i].Status == status {
+		if events[i].EventType != eventType {
+			continue
+		}
+		// "auto_triggered" is the historical action-shaped status; the closed
+		// vocabulary writes "started" and keeps the action in details.
+		if status == "auto_triggered" {
+			if events[i].Status == "started" && events[i].DetailsJSON["auto_triggered"] == true {
+				return &events[i]
+			}
+			continue
+		}
+		if events[i].Status == status {
 			return &events[i]
 		}
 	}

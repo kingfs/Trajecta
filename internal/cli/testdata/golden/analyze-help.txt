@@ -1,0 +1,22 @@
+Analyze recorded traces and rebuild derived observations
+
+Usage:
+  trajecta analyze [flags]
+  trajecta analyze [command]
+
+Available Commands:
+  backfill-exchanges Backfill exchange metadata in the DB index without rewriting cassettes
+  refresh            Refresh derived analysis for traces, sessions, or filtered request sets
+  regroup-findings   Give historical findings their value fingerprint and fold duplicate node rows
+  repair-usage       Re-extract usage from a recorded trace and repair derived token metrics
+  reparse            Rebuild Observation IR for a recorded trace
+  session            Build deterministic session analysis for recorded traces
+
+Flags:
+  -h, --help   help for analyze
+
+Global Flags:
+  -c, --config string   path to the configuration file (default "config.yaml")
+      --format string   output format: text or json (default "text")
+
+Use "trajecta analyze [command] --help" for more information about a command.

@@ -1,0 +1,23 @@
+Manage users, tokens, and auth database migrations
+
+Usage:
+  trajecta auth [flags]
+  trajecta auth [command]
+
+Available Commands:
+  create-token   Create an API token for an auth user
+  disable-user   disable user an auth user
+  enable-user    enable user an auth user
+  init-user      Create the initial auth user
+  migrate        Manage auth database migrations
+  reset-password Reset an auth user's password
+  set-role       Change an auth user's role
+
+Flags:
+  -h, --help   help for auth
+
+Global Flags:
+  -c, --config string   path to the configuration file (default "config.yaml")
+      --format string   output format: text or json (default "text")
+
+Use "trajecta auth [command] --help" for more information about a command.

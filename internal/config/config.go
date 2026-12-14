@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/platform/wildcard"
 	"github.com/kingfs/Trajecta/internal/redaction"
 
 	"gopkg.in/yaml.v3"
@@ -86,36 +87,6 @@ type Config struct {
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"update_check"`
 
-	// Telemetry is the anonymous install ping the Monitor UI sends. It is off
-	// unless it is switched on here: with no endpoint configured the browser
-	// never contacts anything, which is the default a local-first proxy has to
-	// keep. When it is on, the page reports the version, the commit, the
-	// platform and a random install id that is generated in and never leaves
-	// the browser. It never reports what was proxied, which models were used,
-	// which URLs were recorded or who is signed in - see docs/MONITOR_GUIDE.md.
-	Telemetry struct {
-		Enabled bool `yaml:"enabled"`
-		// Provider selects the request shape and defaults to "custom":
-		//   custom - POST the Ping payload as JSON (navigator.sendBeacon)
-		//   ga4    - POST a Google Analytics 4 Measurement Protocol body, for
-		//            an endpoint that already carries measurement_id and
-		//            api_secret in its query string
-		//   pixel  - GET an image whose path carries the version, which is what
-		//            a GoatCounter-style counter needs
-		Provider string `yaml:"provider"`
-		// Endpoint is where the ping is sent. Empty keeps the feature off even
-		// when enabled is true, so a half-filled section cannot phone home.
-		Endpoint string `yaml:"endpoint"`
-		// PathPrefix is the path the pixel provider reports under. The version
-		// is appended to it, so one counter reports a per-version breakdown:
-		// "/trajecta/install" becomes "/trajecta/install/v3.3.1".
-		PathPrefix string `yaml:"path_prefix"`
-		// Interval is the shortest gap between two pings from one browser. It
-		// defaults to 24h, which is what keeps a reload from being counted as
-		// another installation.
-		Interval time.Duration `yaml:"interval"`
-	} `yaml:"telemetry"`
-
 	MCP struct {
 		Enabled bool   `yaml:"enabled"`
 		Path    string `yaml:"path"`
@@ -163,6 +134,17 @@ type Config struct {
 		// finalisation was lost, so this only bounds how long an out-of-band
 		// cassette change stays invisible. Zero means DefaultSyncInterval.
 		SyncInterval time.Duration `yaml:"sync_interval"`
+		// RetentionDays deletes recordings older than this many days. Zero keeps
+		// them forever (the historical behaviour); the sweep lives in
+		// `trajecta db cleanup retention`, not in the proxy.
+		RetentionDays int `yaml:"retention_days"`
+		// ResponseBodyLimitBytes refuses to record a response body larger than
+		// this. Zero records everything. An over-limit exchange is not written
+		// truncated: recording stops and a system event explains why.
+		ResponseBodyLimitBytes int64 `yaml:"response_body_limit_bytes"`
+		// MinFreeBytes stops recording when the output filesystem has less free
+		// space than this. Zero disables the check.
+		MinFreeBytes int64 `yaml:"min_free_bytes"`
 	} `yaml:"trace"`
 
 	// Upstream/Upstreams are the in-memory routing projection built from the
@@ -329,7 +311,7 @@ type RouterConfig struct {
 		ProtocolConversion bool `yaml:"protocol_conversion"`
 		// ProtocolConversionEngine selects the conversion implementation.
 		// "xir" (default) uses the Exchange IR hub (pkg/xir/convert);
-		// "legacy" keeps pkg/protocolconvert's pkg/llm adapters as the
+		// "legacy" keeps pkg/protocol's pkg/llm adapters as the
 		// rollback path for one release cycle. An omitted key means "xir".
 		// Streaming conversion remains unsupported by both.
 		ProtocolConversionEngine string `yaml:"protocol_conversion_engine"`
@@ -342,12 +324,6 @@ type RouterConfig struct {
 		// tiers are reached only through failover. Strict is a deliberate
 		// behaviour change; keep compat unless the operator asks for it.
 		PriorityMode string `yaml:"priority_mode"`
-		// PlanEngine selects the candidate ranking implementation.
-		//
-		// "legacy" (default) uses the router's cost/xor of health and priority.
-		// "route" ranks the already-filtered candidates with pkg/route.Plan;
-		// it is opt-in while the pure planner is compared with the live path.
-		PlanEngine string `yaml:"plan_engine"`
 	} `yaml:"selection"`
 }
 
@@ -661,7 +637,7 @@ func Load(path string) (*Config, error) {
 	if err := validateRouterSelection(&cfg); err != nil {
 		return nil, err
 	}
-	if err := validateTelemetry(&cfg); err != nil {
+	if err := validateTraceRetention(&cfg); err != nil {
 		return nil, err
 	}
 	if err := validateChaosRules(&cfg); err != nil {
@@ -726,6 +702,21 @@ var validChaosActions = map[string]struct{}{
 // that was meant to simulate a failing provider took the handler down and handed the client a
 // torn connection instead of an error. `rate` is documented as 0.0 to 1.0, and a value above 1
 // silently turned "inject on 2% of requests" into "inject on all of them".
+// validateTraceRetention rejects a negative capacity/retention setting. Zero is
+// meaningful (unbounded), so only negatives are invalid.
+func validateTraceRetention(cfg *Config) error {
+	if cfg.Trace.RetentionDays < 0 {
+		return fmt.Errorf("trace.retention_days must be >= 0, got %d", cfg.Trace.RetentionDays)
+	}
+	if cfg.Trace.ResponseBodyLimitBytes < 0 {
+		return fmt.Errorf("trace.response_body_limit_bytes must be >= 0, got %d", cfg.Trace.ResponseBodyLimitBytes)
+	}
+	if cfg.Trace.MinFreeBytes < 0 {
+		return fmt.Errorf("trace.min_free_bytes must be >= 0, got %d", cfg.Trace.MinFreeBytes)
+	}
+	return nil
+}
+
 func validateChaosRules(cfg *Config) error {
 	for i, rule := range cfg.Chaos.Rules {
 		where := fmt.Sprintf("chaos.rules[%d]", i)
@@ -955,19 +946,8 @@ func validateRouterEnums(cfg *Config) error {
 	if epsilon := cfg.Router.Selection.Epsilon; epsilon != nil && (*epsilon < 0 || *epsilon > 1) {
 		return fmt.Errorf("router.selection.epsilon %v must be between 0 and 1", *epsilon)
 	}
-	if value := strings.TrimSpace(cfg.Router.Selection.PlanEngine); value != "" {
-		switch strings.ToLower(value) {
-		case "legacy", "route":
-		default:
-			return fmt.Errorf("router.selection.plan_engine %q is not supported; use legacy or route", value)
-		}
-	}
-	if value := strings.TrimSpace(cfg.Router.Selection.ProtocolConversionEngine); value != "" {
-		switch strings.ToLower(value) {
-		case "legacy", "xir":
-		default:
-			return fmt.Errorf("router.selection.protocol_conversion_engine %q is not supported; use legacy or xir", value)
-		}
+	if value := strings.TrimSpace(cfg.Router.Selection.ProtocolConversionEngine); value != "" && strings.ToLower(value) != "xir" {
+		return fmt.Errorf("router.selection.protocol_conversion_engine %q is not supported; the legacy engine was removed, use xir", value)
 	}
 	return nil
 }
@@ -1012,14 +992,12 @@ func applyEnvOverrides(cfg *Config) {
 	envBool(&cfg.Debug.PprofEnabled, "TRAJECTA_DEBUG_PPROF_ENABLED")
 	envDuration(&cfg.Debug.SlowQueryThreshold, "TRAJECTA_DEBUG_SLOW_QUERY_THRESHOLD")
 	envBool(&cfg.UpdateCheck.Enabled, "TRAJECTA_UPDATE_CHECK_ENABLED")
-	envBool(&cfg.Telemetry.Enabled, "TRAJECTA_TELEMETRY_ENABLED")
-	envString(&cfg.Telemetry.Provider, "TRAJECTA_TELEMETRY_PROVIDER")
-	envString(&cfg.Telemetry.Endpoint, "TRAJECTA_TELEMETRY_ENDPOINT")
-	envString(&cfg.Telemetry.PathPrefix, "TRAJECTA_TELEMETRY_PATH_PREFIX")
-	envDuration(&cfg.Telemetry.Interval, "TRAJECTA_TELEMETRY_INTERVAL")
 	envDuration(&cfg.ProviderProbe.Timeout, "TRAJECTA_PROVIDER_PROBE_TIMEOUT")
 	envStringPair(&cfg.Debug.OutputDir, &cfg.Trace.OutputDir, "TRAJECTA_OUTPUT_DIR")
 	envString(&cfg.Trace.OutputDir, "TRAJECTA_TRACE_OUTPUT_DIR")
+	envInt(&cfg.Trace.RetentionDays, "TRAJECTA_TRACE_RETENTION_DAYS")
+	envInt64(&cfg.Trace.ResponseBodyLimitBytes, "TRAJECTA_TRACE_RESPONSE_BODY_LIMIT_BYTES")
+	envInt64(&cfg.Trace.MinFreeBytes, "TRAJECTA_TRACE_MIN_FREE_BYTES")
 	envBool(&cfg.Debug.MaskKey, "TRAJECTA_MASK_KEY")
 	envBool(&cfg.SecretMasking.Enabled, "TRAJECTA_SECRET_MASKING_ENABLED")
 	envBool(&cfg.Analysis.AutoScanFindings, "TRAJECTA_ANALYSIS_AUTO_SCAN_FINDINGS")
@@ -1593,99 +1571,10 @@ func (c Config) TraceSyncInterval() time.Duration {
 // day rather than the container's, which is UTC.
 const DefaultMonitorTimezone = "Asia/Shanghai"
 
-// DefaultTelemetryInterval is the shortest gap between two install pings from
-// one browser. It is deliberately long: the number being counted is
-// installations, and a page reload is not a second installation.
-const DefaultTelemetryInterval = 24 * time.Hour
-
-// DefaultTelemetryPathPrefix is the pixel provider's path prefix. The version
-// is appended to it, so one counter answers both questions - how many
-// installations, and which version each of them runs.
-const DefaultTelemetryPathPrefix = "/trajecta/install"
-
-// TelemetryProvider values. A custom endpoint takes the Ping payload as JSON,
-// ga4 takes a Measurement Protocol body, and pixel is a GET image whose path
-// carries the version.
-const (
-	TelemetryProviderCustom = "custom"
-	TelemetryProviderGA4    = "ga4"
-	TelemetryProviderPixel  = "pixel"
-)
-
-// TelemetrySettings is the resolved telemetry section: the raw config with the
-// defaults filled in, and Enabled collapsed to false unless the section can
-// actually report somewhere.
-type TelemetrySettings struct {
-	Enabled    bool          `json:"enabled" yaml:"enabled"`
-	Provider   string        `json:"provider" yaml:"provider"`
-	Endpoint   string        `json:"endpoint" yaml:"endpoint"`
-	PathPrefix string        `json:"path_prefix" yaml:"path_prefix"`
-	Interval   time.Duration `json:"-" yaml:"interval"`
-}
-
 // UpdateCheckEnabled reports whether the About page may look up the newest
 // release. It defaults to true.
 func (c Config) UpdateCheckEnabled() bool {
 	return c.UpdateCheck.Enabled
-}
-
-// TelemetrySettings resolves the telemetry section.
-//
-// `enabled: true` with no endpoint stays off. A missing endpoint is the state a
-// half-filled configuration is in, and treating it as "on" would have the
-// Monitor UI build a request to nowhere on every page load; the About page
-// reports the same false, so the switch an operator sees is the switch that is
-// in effect.
-func (c Config) TelemetrySettings() TelemetrySettings {
-	settings := TelemetrySettings{
-		Enabled:    c.Telemetry.Enabled,
-		Provider:   strings.ToLower(strings.TrimSpace(c.Telemetry.Provider)),
-		Endpoint:   strings.TrimSpace(c.Telemetry.Endpoint),
-		PathPrefix: strings.TrimSpace(c.Telemetry.PathPrefix),
-		Interval:   c.Telemetry.Interval,
-	}
-	if settings.Provider == "" {
-		settings.Provider = TelemetryProviderCustom
-	}
-	if settings.PathPrefix == "" {
-		settings.PathPrefix = DefaultTelemetryPathPrefix
-	}
-	if settings.Interval <= 0 {
-		settings.Interval = DefaultTelemetryInterval
-	}
-	if settings.Endpoint == "" {
-		settings.Enabled = false
-	}
-	return settings
-}
-
-// validTelemetryProviders lists the request shapes the Monitor UI implements.
-// An unrecognised provider would fall through to the custom one and post a JSON
-// body at an endpoint that expected a pixel, which is a silent no-op at the
-// collector rather than a visible mistake, so Load rejects it.
-var validTelemetryProviders = map[string]struct{}{
-	TelemetryProviderCustom: {},
-	TelemetryProviderGA4:    {},
-	TelemetryProviderPixel:  {},
-}
-
-// validateTelemetry rejects a telemetry section that cannot do what it says.
-func validateTelemetry(cfg *Config) error {
-	if !cfg.Telemetry.Enabled {
-		return nil
-	}
-	provider := strings.ToLower(strings.TrimSpace(cfg.Telemetry.Provider))
-	if provider != "" {
-		if _, ok := validTelemetryProviders[provider]; !ok {
-			return fmt.Errorf("telemetry.provider %q is not supported; use one of custom, ga4, pixel", cfg.Telemetry.Provider)
-		}
-	}
-	// Deliberately not an error: `enabled: true` with no endpoint is off, and
-	// Validate() below reports it so a startup log line can say why.
-	if strings.TrimSpace(cfg.Telemetry.Endpoint) == "" {
-		slog.Warn("telemetry.enabled is true but telemetry.endpoint is empty; the anonymous install ping stays off until an endpoint is set")
-	}
-	return nil
 }
 
 // MonitorLocation resolves the configured Monitor timezone. An unset or
@@ -1830,7 +1719,7 @@ func (c Config) MatchResponsesModelProfile(model string) ResponsesModelProfileMa
 		}
 	}
 	for idx, profile := range profiles {
-		if !wildcardMatchString(profile.Pattern, model) {
+		if !wildcard.Match(profile.Pattern, model) {
 			continue
 		}
 		return ResponsesModelProfileMatch{
@@ -1842,47 +1731,6 @@ func (c Config) MatchResponsesModelProfile(model string) ResponsesModelProfileMa
 		}
 	}
 	return ResponsesModelProfileMatch{Index: -1, Source: "none"}
-}
-
-// wildcardMatchString matches a model-name pattern (`*`, `?`) case-insensitively, mirroring the
-// case-insensitive model-name comparisons used by routing and by the local Responses runtime
-// (internal/responses/runtime). Keep the two implementations in step: the proxy's parity gate
-// compares what this reports with what the runtime resolves for the same model.
-func wildcardMatchString(pattern string, value string) bool {
-	pattern = strings.ToLower(strings.TrimSpace(pattern))
-	value = strings.ToLower(strings.TrimSpace(value))
-	if pattern == "" {
-		return false
-	}
-	if pattern == "*" {
-		return true
-	}
-	pi, vi := 0, 0
-	star, match := -1, 0
-	for vi < len(value) {
-		if pi < len(pattern) && (pattern[pi] == '?' || pattern[pi] == value[vi]) {
-			pi++
-			vi++
-			continue
-		}
-		if pi < len(pattern) && pattern[pi] == '*' {
-			star = pi
-			match = vi
-			pi++
-			continue
-		}
-		if star != -1 {
-			pi = star + 1
-			match++
-			vi = match
-			continue
-		}
-		return false
-	}
-	for pi < len(pattern) && pattern[pi] == '*' {
-		pi++
-	}
-	return pi == len(pattern)
 }
 
 func (c Config) ResponsesFunctionExecutorsConfig() ResponsesFunctionExecutorConfig {

@@ -14,6 +14,7 @@ import (
 
 	appconfig "github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/transfer"
+	"github.com/kingfs/Trajecta/internal/usagecounter"
 )
 
 type exportOptions struct {
@@ -108,6 +109,10 @@ func runExportWithOptions(opts exportOptions, version string) int {
 		return code
 	}
 	defer closeStore()
+	usagecounter.Observe("cli.export")
+	if err := usagecounter.Flush(context.Background(), st, usagecounter.Default); err != nil {
+		slog.Warn("Export usage counter write failed", "error", err)
+	}
 
 	bundlePath, err := resolveExportBundlePath(exportTargetOptions{
 		Out:         opts.out,

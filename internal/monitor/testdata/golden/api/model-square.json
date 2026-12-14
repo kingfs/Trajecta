@@ -1,0 +1,156 @@
+{
+  "items": [
+    {
+      "available": true,
+      "available_channel_count": 1,
+      "channel_count": 1,
+      "channels": [
+        {
+          "api_type": "chat_completions",
+          "available": true,
+          "channel_enabled": true,
+          "channel_id": "alpha",
+          "channel_name": "Alpha",
+          "context_window": 128000,
+          "interfaces": {
+            "chat_completions": true,
+            "generate_content": false,
+            "messages": false,
+            "native_responses": false,
+            "responses_via_chat": true
+          },
+          "max_output_tokens": 16384,
+          "model_enabled": true,
+          "protocol_family": "openai_compatible",
+          "provider_preset": "openai",
+          "source": "manual",
+          "state": "unverified",
+          "upstream_model": "gpt-4o-2024-08-06"
+        }
+      ],
+      "display_name": "GPT-4o",
+      "facts": {
+        "aliases": [
+          "gpt-4o",
+          "openai/gpt-4o:batch",
+          "openai/gpt-4o:extended"
+        ],
+        "capabilities": [
+          "TextIn",
+          "TextOut",
+          "ImageIn",
+          "FileIn",
+          "FunctionCall",
+          "JsonMode",
+          "Chat",
+          "Multimodal"
+        ],
+        "context_length": 128000,
+        "description": "GPT-4o (\"o\" for \"omni\") is OpenAI's latest AI model, supporting both text and image inputs with text outputs. It maintains the intelligence level of [GPT-4 Turbo](/models/openai/gpt-4-turbo) while being twice as fast and 50% more cost-effective. GPT-4o also offers improved performance in processing non-English languages and enhanced visual capabilities.\n\nFor benchmarking against other models, it was briefly called [\"im-also-a-good-gpt2-chatbot\"](https://twitter.com/LiamFedus/status/1790064963966370209)\n\n#multimodal",
+        "description_cn": "GPT-4o（“o”代表“omni”）是 OpenAI 最新推出的 AI 模型，支持文本与图像输入，并生成文本输出。其智能水平与 [GPT-4 Turbo](/models/openai/gpt-4-turbo) 相当，但速度提升两倍，成本降低 50%。此外，GPT-4o 在非英语语言处理和视觉能力方面均有显著增强。\n\n在与其他模型的基准对比中，该模型曾短暂命名为 [\"im-also-a-good-gpt2-chatbot\"](https://twitter.com/LiamFedus/status/1790064963966370209)。\n\n#multimodal",
+        "developer": "openai",
+        "family": "GPT",
+        "id": "openai/gpt-4o",
+        "matched": true,
+        "max_output": 16384,
+        "name": "OpenAI: GPT-4o",
+        "provider": "OpenAI",
+        "query": "gpt-4o",
+        "series": "GPT-4o",
+        "summary": "GPT-4o（“o”代表“omni”）是 OpenAI 最新推出的 AI 模型，支持文本与图像输入，并生成文本输出。",
+        "tags": [
+          "chat",
+          "fast",
+          "file-input",
+          "gpt",
+          "structured-output",
+          "tool-use",
+          "turbo",
+          "vision"
+        ]
+      },
+      "model": "gpt-4o",
+      "protocols": [
+        "chat_completions"
+      ]
+    },
+    {
+      "available": true,
+      "available_channel_count": 1,
+      "channel_count": 1,
+      "channels": [
+        {
+          "api_type": "chat_completions",
+          "available": true,
+          "channel_enabled": true,
+          "channel_id": "alpha",
+          "channel_name": "Alpha",
+          "interfaces": {
+            "chat_completions": true,
+            "generate_content": false,
+            "messages": false,
+            "native_responses": false,
+            "responses_via_chat": true
+          },
+          "model_enabled": true,
+          "protocol_family": "openai_compatible",
+          "provider_preset": "openai",
+          "source": "manual",
+          "state": "unverified"
+        }
+      ],
+      "display_name": "GPT-4o mini",
+      "facts": {
+        "aliases": [
+          "gpt-4o-mini",
+          "openai/gpt-4o-mini:batch"
+        ],
+        "capabilities": [
+          "TextIn",
+          "TextOut",
+          "ImageIn",
+          "FileIn",
+          "FunctionCall",
+          "JsonMode",
+          "Chat",
+          "Multimodal"
+        ],
+        "context_length": 128000,
+        "description": "GPT-4o mini is OpenAI's newest model after [GPT-4 Omni](/models/openai/gpt-4o), supporting both text and image inputs with text outputs.\n\nAs their most advanced small model, it is many multiples more affordable than other recent frontier models, and more than 60% cheaper than [GPT-3.5 Turbo](/models/openai/gpt-3.5-turbo). It maintains SOTA intelligence, while being significantly more cost-effective.\n\nGPT-4o mini achieves an 82% score on MMLU and presently ranks higher than GPT-4 on chat preferences [common leaderboards](https://arena.lmsys.org/).\n\nCheck out the [launch announcement](https://openai.com/index/gpt-4o-mini-advancing-cost-efficient-intelligence/) to learn more.\n\n#multimodal",
+        "description_cn": "GPT-4o mini 是继 [GPT-4 Omni](/models/openai/gpt-4o) 之后 OpenAI 推出的最新模型，支持文本和图像输入，并生成文本输出。\n\n作为其最先进的小型模型，其成本远低于其他近期前沿模型，比 [GPT-3.5 Turbo](/models/openai/gpt-3.5-turbo) 便宜 60% 以上，同时保持业界领先的智能水平，性价比显著提升。\n\nGPT-4o mini 在 MMLU 基准测试中取得 82% 的得分，目前在主流聊天偏好排行榜上超越 GPT-4（参见 [常见排行榜](https://arena.lmsys.org/)）。\n\n了解更多详情，请查看 [发布公告](https://openai.com/index/gpt-4o-mini-advancing-cost-efficient-intelligence/)。\n\n#多模态",
+        "developer": "openai",
+        "family": "GPT",
+        "id": "openai/gpt-4o-mini",
+        "matched": true,
+        "max_output": 16384,
+        "name": "OpenAI: GPT-4o-mini",
+        "provider": "OpenAI",
+        "query": "gpt-4o-mini",
+        "series": "GPT-4o-mini",
+        "summary": "GPT-4o mini 是继 [GPT-4 Omni](/models/openai/gpt-4o) 之后 OpenAI 推出的最新模型，支持文本和图像输入，并生成文本输出。",
+        "tags": [
+          "chat",
+          "file-input",
+          "gpt",
+          "mini",
+          "structured-output",
+          "tool-use",
+          "turbo",
+          "vision"
+        ]
+      },
+      "model": "gpt-4o-mini",
+      "protocols": [
+        "chat_completions"
+      ]
+    }
+  ],
+  "refreshed_at": "<volatile>",
+  "scope": "enabled",
+  "summary": {
+    "available": 2,
+    "channels": 1,
+    "matched": 2,
+    "models": 2
+  }
+}

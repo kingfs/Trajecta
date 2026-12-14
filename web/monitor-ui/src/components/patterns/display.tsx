@@ -69,7 +69,7 @@ const COLLAPSE_HEAD =
  * head; they were styled by one descendant rule, which is why they share a
  * class string rather than a class name.
  */
-const COLLAPSE_HEAD_META = "font-sans text-[length:var(--text-sm)] text-faint";
+const COLLAPSE_HEAD_META = "font-sans text-sm text-faint";
 
 export function CollapsibleCard({ title, subtitle, defaultOpen = false, children, bodyClassName = "" }: CollapsibleCardProps) {
   const { t } = useI18n();
@@ -121,8 +121,8 @@ const STAT_CARD = cn(
   "[.hero-grid_&]:gap-0.5 [.hero-grid_&]:rounded-none [.hero-grid_&]:border-0 [.hero-grid_&]:border-r [.hero-grid_&]:border-border-subtle",
   "[.hero-grid_&]:bg-transparent [.hero-grid_&]:px-4 [.hero-grid_&]:py-3 [.hero-grid_&]:shadow-none [.hero-grid_&]:last:border-r-0",
   "[[data-slot=card]_.hero-grid_&]:px-4 [[data-slot=card]_.hero-grid_&]:py-2.5 [[data-slot=card]_.hero-grid_&]:first:pl-0 [[data-slot=card]_.hero-grid_&]:last:pr-0",
-  "[.hero-grid_&]:max-[900px]:border-b [.hero-grid_&]:max-[900px]:border-border-subtle [.hero-grid_&]:max-[900px]:even:border-r-0",
-  "[.hero-grid_&]:max-[900px]:nth-last-[-n+2]:border-b-0 [.hero-grid_&]:max-[720px]:px-3 [.hero-grid_&]:max-[720px]:py-2.5",
+  "[.hero-grid_&]:max-md:border-b [.hero-grid_&]:max-md:border-border-subtle [.hero-grid_&]:max-md:even:border-r-0",
+  "[.hero-grid_&]:max-md:nth-last-[-n+2]:border-b-0 [.hero-grid_&]:max-md:px-3 [.hero-grid_&]:max-md:py-2.5",
 );
 
 const STAT_LABEL = "font-sans text-label font-medium tracking-[0.06em] uppercase text-faint";
@@ -134,11 +134,11 @@ const STAT_LABEL = "font-sans text-label font-medium tracking-[0.06em] uppercase
  * the phone rule, which is what the sheet's specificity did.
  */
 const STAT_VALUE = cn(
-  "font-sans text-[1.625rem] leading-[1.15] font-semibold tracking-[-0.02em] [word-break:break-word] tabular-nums",
-  "[.hero-grid_.stat-card_&]:text-[1.5rem] [.hero-grid_.stat-card_&]:max-[720px]:text-[1.375rem]",
+  "font-sans text-2xl leading-[1.15] font-semibold tracking-[-0.02em] [word-break:break-word] tabular-nums",
+  "[.hero-grid_.stat-card_&]:text-2xl [.hero-grid_.stat-card_&]:max-md:text-xl",
 );
 
-const STAT_VALUE_MONO = cn("font-mono text-[1.25rem]", "[.hero-grid_.stat-card_&]:[&.mono]:text-[1.125rem]");
+const STAT_VALUE_MONO = cn("font-mono text-xl", "[.hero-grid_.stat-card_&]:[&.mono]:text-lg");
 
 const STAT_DETAIL = cn(
   "stat-detail font-sans text-sm leading-[1.45] text-faint",
@@ -234,8 +234,9 @@ export type MessageContentProps = {
  * rule, while a locator marks one exact value and refuses to mark a prefix of a
  * longer path.
  */
-const FIND_MARK = "content-find px-px rounded-[2px] bg-[color-mix(in_srgb,var(--warning-solid)_30%,transparent)] text-inherit";
-const HIT_MARK = "content-hit px-px rounded-[3px] bg-brand-soft text-brand-hover shadow-[inset_0_0_0_1px_var(--color-brand-border)]";
+const FIND_MARK = "content-find px-px rounded-(--radius-xs) bg-[color-mix(in_srgb,var(--warning-solid)_30%,transparent)] text-inherit";
+const HIT_MARK =
+  "content-hit px-px rounded-(--radius-xs) bg-brand-soft text-brand-hover shadow-[inset_0_0_0_1px_var(--color-brand-border)]";
 
 /*
  * The clamp is a stylesheet constant: `collapsedLines` decides whether a block
@@ -246,7 +247,7 @@ const MESSAGE_COLLAPSED = "message-content-collapsed max-h-[calc(10*1.55em)] ove
 
 const MESSAGE_EXPAND_BUTTON = cn(
   "message-expand-button min-h-[30px] cursor-pointer justify-self-start rounded-md border border-border-subtle bg-input",
-  "px-[0.62rem] py-[0.34rem] font-sans text-[0.78rem] leading-none text-brand",
+  "px-[0.62rem] py-[0.34rem] font-sans text-xs leading-none text-brand",
   "hover:border-border hover:bg-brand-soft",
 );
 

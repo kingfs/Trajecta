@@ -17,10 +17,10 @@ import (
 //
 // It holds the upstream write lock (upstreamMu) for its whole duration,
 // serializing Monitor configuration writes against bundle imports, which hold
-// the same lock for the whole merge. upstream_targets/upstream_models are
-// legacy projection tables with no writer left: neither the router nor the
-// channel probe writes them any more, and routing state is published in memory
-// only. The lock is kept so the two transaction writers stay serialized.
+// the same lock for the whole merge. The legacy projection tables have no
+// writer left: neither the router nor the channel probe writes them any more,
+// and routing state is published in memory only. The lock is kept so the two
+// transaction writers stay serialized.
 func (s *Store) ConfigurationTransaction(ctx context.Context, apply func(*Store, func() error) error) error {
 	if s == nil || s.db == nil || s.shared == nil {
 		return fmt.Errorf("configuration transaction: %w", errorsNewStoreClosed())

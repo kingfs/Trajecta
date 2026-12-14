@@ -8,18 +8,18 @@ import (
 )
 
 func TestBuildTimelineEventViewsFallsBackToRawSections(t *testing.T) {
-	parsed := &ParsedData{
-		Header: recordfile.RecordHeader{Meta: recordfile.MetaData{
+	document := &timelineDocument{
+		header: recordfile.RecordHeader{Meta: recordfile.MetaData{
 			Time:       time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC),
 			DurationMs: 1200,
 		}},
-		ChatMessages: []ChatMessage{{Role: "user", Content: "hi"}},
-		AIContent:    "hello",
+		request:  []timelineMessage{{role: "user", content: "hi"}},
+		response: timelineResponse{content: "hello"},
 	}
-	if events := timelineEvents(parsed); len(events) != 2 || events[0].Type != "request" || events[1].Type != "response" {
+	if events := timelineEvents(document); len(events) != 2 || events[0].Type != "request" || events[1].Type != "response" {
 		t.Fatalf("timelineEvents = %+v", events)
 	}
-	views := buildTimelineEventViews(parsed)
+	views := buildTimelineEventViews(document)
 	if len(views) != 2 {
 		t.Fatalf("views = %+v", views)
 	}

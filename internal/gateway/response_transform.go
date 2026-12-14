@@ -6,13 +6,13 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 )
 
 // ResponseConverter converts one buffered upstream response body to the
 // client protocol. The proxy's protocolConversion implements it.
 type ResponseConverter interface {
-	ConvertResponse([]byte) ([]byte, []protocolconvert.Warning, error)
+	ConvertResponse([]byte) ([]byte, []protocolconv.Warning, error)
 }
 
 // ResponseTransform applies a ResponseConverter to a successful upstream
@@ -27,7 +27,7 @@ type ResponseTransform struct {
 // Apply converts resp in place and returns it with the converted body and
 // warnings. A nil/non-2xx response or an empty 2xx body passes through
 // unchanged. The upstream body is closed whether conversion succeeds or fails.
-func (t ResponseTransform) Apply(resp *http.Response) (*http.Response, []protocolconvert.Warning, error) {
+func (t ResponseTransform) Apply(resp *http.Response) (*http.Response, []protocolconv.Warning, error) {
 	if resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return resp, nil, nil
 	}

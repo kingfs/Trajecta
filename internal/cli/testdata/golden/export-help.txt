@@ -1,0 +1,44 @@
+Export a time window of recordings (or everything) into one bundle file.
+
+--out is an output DIRECTORY. The bundle file is named after the moment it was
+written, e.g. trajecta-export-20261111T143255Z-all.tar.gz, and written inside
+that directory; when --out is omitted the default is <trace.output_dir>/backups.
+Pass --name to choose the file name yourself, or give --out a .tar/.tar.gz name
+to write exactly that file.
+
+The bundle carries the trace index, the recorded cassettes, the channel and
+model configuration, the LLM analysis results, the audit trail and the
+evaluation data. Derived tables that a cassette reparse can rebuild are not
+exported.
+
+The bundle is encrypted with a password derived through scrypt. When --password
+is omitted, a random password is generated and printed once at the end of the
+command; keep it, because it is not stored anywhere.
+
+Secrets (channel API keys, masked credential values) are decrypted with this
+deployment's local key on the way out and re-encrypted with the target's key on
+import, so the target never has to share this deployment's key file.
+
+Stop the server before exporting so the index and the cassettes cannot move
+under the export.
+
+Usage:
+  trajecta export [flags]
+
+Flags:
+      --all                  Export every recording instead of a time window
+      --allow-plaintext      Write the bundle unencrypted (it then contains decrypted credentials)
+      --compression string   Bundle compression: gzip or none (default "gzip")
+      --force                Overwrite an existing bundle file
+  -h, --help                 help for export
+      --log-file string      Write the full per-item log to this file as well
+      --name string          Bundle file name to use inside --out instead of the generated one
+      --out string           Directory to write the bundle into (default {{output_dir}}/backups)
+      --password string      Bundle password (default: generate a random one; env TRAJECTA_EXPORT_PASSWORD)
+      --since string         Include recordings at or after this time (RFC3339 or YYYY-MM-DD)
+      --source-name string   Label recorded in the manifest, e.g. home or office
+      --until string         Include recordings at or before this time (RFC3339 or YYYY-MM-DD)
+
+Global Flags:
+  -c, --config string   path to the configuration file (default "config.yaml")
+      --format string   output format: text or json (default "text")

@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import {
+  matchingResourceKeys,
   RealtimeStatus,
   realtimeSocketURL,
   registeredRealtimeQueries,
@@ -64,6 +65,18 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    // A record-scoped change invalidates exactly the detail keys whose URL
+    // names that record; list keys keep going through the topic flush.
+    const signalResource = (change: { kind?: string; id?: string }) => {
+      const keys = queryClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.queryKey as readonly unknown[]);
+      for (const key of matchingResourceKeys(keys, change.kind, change.id)) {
+        queryClient.invalidateQueries({ queryKey: key });
+      }
+    };
+
     const signal = (topic: string) => {
       pending.add(topic);
       if (flushTimer) {
@@ -104,14 +117,17 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         sendSubscription();
       };
       opened.onmessage = (event) => {
-        let topic = "";
+        let change: { topic?: string; kind?: string; id?: string } = {};
         try {
-          topic = JSON.parse(event.data)?.topic || "";
+          change = JSON.parse(event.data);
         } catch {
           return;
         }
-        if (topic) {
-          signal(topic);
+        if (change.kind && change.id) {
+          signalResource(change);
+        }
+        if (change.topic) {
+          signal(change.topic);
         }
       };
       opened.onclose = () => {

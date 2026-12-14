@@ -20,7 +20,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/upstream"
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 )
 
 func TestHandlerConvertsMessagesToChatWhenEnabled(t *testing.T) {
@@ -230,8 +230,8 @@ func TestConversionForSelectionRejectsCompressedBody(t *testing.T) {
 
 func TestConvertResponseBodyEmptyAndOversized(t *testing.T) {
 	conversion := &protocolConversion{
-		clientProtocol:   protocolconvert.ProtocolMessages,
-		upstreamProtocol: protocolconvert.ProtocolChatCompletions,
+		clientProtocol:   protocolconv.ProtocolMessages,
+		upstreamProtocol: protocolconv.ProtocolChatCompletions,
 		wireModel:        "m",
 	}
 	// Empty 2xx body passes through unconverted instead of failing.
@@ -285,7 +285,7 @@ func mustReadFile(t *testing.T, path string) []byte {
 // and it never counts as an upstream health failure. Three unsupported requests
 // would otherwise open the target's circuit breaker and make the following
 // valid native request fail.
-func TestHandlerConversionFailureIs400AndDoesNotPoisonHealth(t *testing.T) {
+func TestHandlerXIRConversionCarriesImageContentAndDoesNotPoisonHealth(t *testing.T) {
 	var mu sync.Mutex
 	upstreamCalls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -328,6 +328,8 @@ func TestHandlerConversionFailureIs400AndDoesNotPoisonHealth(t *testing.T) {
 	proxyServer := httptest.NewServer(handler)
 	defer proxyServer.Close()
 
+	// The XIR engine carries image blocks (the legacy engine refused them), so
+	// this body now converts and must not poison channel health either way.
 	badBody := `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":[{"type":"text","text":"hi"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAA"}}]}]}`
 	for i := 0; i < 3; i++ {
 		req, _ := http.NewRequest(http.MethodPost, proxyServer.URL+"/v1/messages", bytes.NewBufferString(badBody))
@@ -338,16 +340,13 @@ func TestHandlerConversionFailureIs400AndDoesNotPoisonHealth(t *testing.T) {
 		}
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusBadRequest {
-			t.Fatalf("request %d: status = %d, want 400 (body %s)", i, resp.StatusCode, body)
-		}
-		if !strings.Contains(string(body), "cannot represent") {
-			t.Errorf("request %d: body = %s, want the unsupported-content message", i, body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("request %d: status = %d, want 200 (body %s)", i, resp.StatusCode, body)
 		}
 	}
 	mu.Lock()
-	if upstreamCalls != 0 {
-		t.Errorf("unsupported requests reached the upstream %d times", upstreamCalls)
+	if upstreamCalls == 0 {
+		t.Errorf("converted requests never reached the upstream")
 	}
 	mu.Unlock()
 

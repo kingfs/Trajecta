@@ -1,0 +1,579 @@
+{
+  "tools": [
+    {
+      "description": "Get one reanalysis job by job_id.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "description": "analysis job id from list_analysis_jobs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_analysis_job"
+    },
+    {
+      "description": "Get one Trajecta system event detail by event_id.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "description": "system event id from list_system_events",
+            "type": "string"
+          },
+          "include_details": {
+            "description": "include details_json in the response",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_system_event"
+    },
+    {
+      "description": "Get one trace detail by trace_id, optionally including raw HTTP request and response bytes.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "include_raw": {
+            "description": "include raw HTTP request and response bytes",
+            "type": "boolean"
+          },
+          "trace_id": {
+            "description": "trace identifier from list_traces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_trace"
+    },
+    {
+      "description": "List reanalysis jobs with optional status and target filters.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "maximum jobs to return, default 50",
+            "type": "integer"
+          },
+          "status": {
+            "description": "optional job status filter",
+            "type": "string"
+          },
+          "target_id": {
+            "description": "optional target identifier filter",
+            "type": "string"
+          },
+          "target_type": {
+            "description": "optional target type filter: trace, session, or batch",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_analysis_jobs"
+    },
+    {
+      "description": "List credentials the proxy replaced with a format-preserving stand-in before the request left the machine. Each item carries the original value, the stand-in the upstream received, the rule that decided it and the trace id; storage_mode reports whether the values are encrypted at rest.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "description": "1-based page number",
+            "type": "integer"
+          },
+          "page_size": {
+            "description": "number of replacements per page, max 200",
+            "type": "integer"
+          },
+          "rule": {
+            "description": "optional rule name filter, such as openai.project_key",
+            "type": "string"
+          },
+          "trace_id": {
+            "description": "optional trace id, to list the replacements of one recording",
+            "type": "string"
+          },
+          "window": {
+            "description": "time window: today, 7d, 30d, or all",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_credential_masks"
+    },
+    {
+      "description": "List grouped sessions with pagination and optional provider/model/query filters.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "description": "optional model substring filter",
+            "type": "string"
+          },
+          "page": {
+            "description": "1-based page number",
+            "type": "integer"
+          },
+          "page_size": {
+            "description": "number of items per page, max 200",
+            "type": "integer"
+          },
+          "provider": {
+            "description": "optional provider filter",
+            "type": "string"
+          },
+          "q": {
+            "description": "optional free-text query filter",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_sessions"
+    },
+    {
+      "description": "List Trajecta runtime and analysis exception events with pagination and filters.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "description": "optional category filter",
+            "type": "string"
+          },
+          "page": {
+            "description": "1-based page number",
+            "type": "integer"
+          },
+          "page_size": {
+            "description": "number of events per page, max 200",
+            "type": "integer"
+          },
+          "q": {
+            "description": "optional free-text query filter",
+            "type": "string"
+          },
+          "severity": {
+            "description": "optional severity filter: info, warning, error, or critical",
+            "type": "string"
+          },
+          "source": {
+            "description": "optional source filter such as parser, analyzer, router, upstream, monitor, store, or mcp",
+            "type": "string"
+          },
+          "status": {
+            "description": "optional status filter: unread, read, resolved, ignored, or all",
+            "type": "string"
+          },
+          "window": {
+            "description": "time window: today, 7d, 30d, or all",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_system_events"
+    },
+    {
+      "description": "List deterministic audit findings for one trace, with optional severity and category filters.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "description": "optional category filter",
+            "type": "string"
+          },
+          "severity": {
+            "description": "optional severity filter",
+            "type": "string"
+          },
+          "trace_id": {
+            "description": "trace identifier from list_traces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id"
+        ],
+        "type": "object"
+      },
+      "name": "list_trace_findings"
+    },
+    {
+      "description": "List recorded traces with pagination and optional provider/model/query/Observation status/harness filters.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "description": "optional client harness id filter, for example claude-code or codex-cli",
+            "type": "string"
+          },
+          "model": {
+            "description": "optional model substring filter",
+            "type": "string"
+          },
+          "observation": {
+            "description": "optional Observation IR status filter: parsed, unsupported, failed, queued, running, or unparsed",
+            "type": "string"
+          },
+          "page": {
+            "description": "1-based page number",
+            "type": "integer"
+          },
+          "page_size": {
+            "description": "number of items per page, max 200",
+            "type": "integer"
+          },
+          "provider": {
+            "description": "optional provider filter",
+            "type": "string"
+          },
+          "q": {
+            "description": "optional free-text query filter",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_traces"
+    },
+    {
+      "description": "List upstream analytics with an optional time window and model filter.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "description": "optional model substring filter",
+            "type": "string"
+          },
+          "window": {
+            "description": "time window: today, 7d, 30d, or all",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_upstreams"
+    },
+    {
+      "description": "Return dangerous command and unsafe tool-call findings for one trace.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "trace_id": {
+            "description": "trace identifier from list_traces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id"
+        ],
+        "type": "object"
+      },
+      "name": "query_dangerous_tool_calls"
+    },
+    {
+      "description": "Return failed traces from a paginated trace scan using the same filters as list_traces.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "description": "optional model substring filter",
+            "type": "string"
+          },
+          "page": {
+            "description": "1-based page number to scan from list_traces",
+            "type": "integer"
+          },
+          "page_size": {
+            "description": "number of traces to scan, max 200",
+            "type": "integer"
+          },
+          "provider": {
+            "description": "optional provider filter",
+            "type": "string"
+          },
+          "q": {
+            "description": "optional free-text query filter",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "query_failures"
+    },
+    {
+      "description": "Return routing decision events for one trace, including candidates, selected upstream, outcome, and failure reason.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "trace_id": {
+            "description": "trace identifier from list_traces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id"
+        ],
+        "type": "object"
+      },
+      "name": "query_routing_decisions"
+    },
+    {
+      "description": "Return credential and sensitive-data findings for one trace.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "trace_id": {
+            "description": "trace identifier from list_traces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id"
+        ],
+        "type": "object"
+      },
+      "name": "query_sensitive_data_findings"
+    },
+    {
+      "description": "Find traces with routing.sticky.* cassette events, with optional status, upstream, previous upstream, and fingerprint filters.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "description": "1-based page number",
+            "type": "integer"
+          },
+          "page_size": {
+            "description": "number of matching sticky rows per page, max 200",
+            "type": "integer"
+          },
+          "previous_upstream_id": {
+            "description": "optional previous upstream id filter",
+            "type": "string"
+          },
+          "status": {
+            "description": "optional sticky status filter: hit, miss, bind, break, hold, spill, or rebalance",
+            "type": "string"
+          },
+          "sticky_key_fingerprint": {
+            "description": "optional sticky key fingerprint filter",
+            "type": "string"
+          },
+          "upstream_id": {
+            "description": "optional upstream id filter",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "query_sticky_routing"
+    },
+    {
+      "description": "Return unread warning/error/critical Trajecta system events ordered by severity and recency.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "maximum unread events to return, default 20, max 200",
+            "type": "integer"
+          },
+          "min_severity": {
+            "description": "minimum severity: info, warning, error, or critical",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "query_unread_system_events"
+    },
+    {
+      "description": "Run or enqueue controlled reanalysis for one session.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "async": {
+            "description": "enqueue and return without executing immediately; default false, which runs synchronously and returns the reanalysis result",
+            "type": "boolean"
+          },
+          "reparse": {
+            "description": "rebuild Observation IR for session traces, default true",
+            "type": "boolean"
+          },
+          "scan": {
+            "description": "run deterministic audit scan for session traces, default true",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "session identifier from list_sessions",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "name": "reanalyze_session"
+    },
+    {
+      "description": "Run or enqueue controlled reanalysis for one trace.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "async": {
+            "description": "enqueue and return without executing immediately; default false, which runs synchronously and returns the reanalysis result",
+            "type": "boolean"
+          },
+          "repair_usage": {
+            "description": "repair indexed usage before reparse/scan",
+            "type": "boolean"
+          },
+          "reparse": {
+            "description": "rebuild Observation IR, default true",
+            "type": "boolean"
+          },
+          "scan": {
+            "description": "run deterministic audit scan, default true",
+            "type": "boolean"
+          },
+          "trace_id": {
+            "description": "trace identifier from list_traces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id"
+        ],
+        "type": "object"
+      },
+      "name": "reanalyze_trace"
+    },
+    {
+      "description": "List persisted Responses tool-call audit records with optional filters. Raw payload JSON is returned only when include_payloads is true.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "call_id": {
+            "description": "tool call id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "description": "Responses conversation id",
+            "type": "string"
+          },
+          "include_payloads": {
+            "description": "include raw input_json, output_json, and metadata_json payloads",
+            "type": "boolean"
+          },
+          "limit": {
+            "description": "maximum records to return, default 100, max 500",
+            "type": "integer"
+          },
+          "request_audit_id": {
+            "description": "Responses request audit id",
+            "type": "string"
+          },
+          "response_id": {
+            "description": "Responses API response id",
+            "type": "string"
+          },
+          "status": {
+            "description": "tool call audit status",
+            "type": "string"
+          },
+          "tool_name": {
+            "description": "tool name",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "responses_audit_tool_calls"
+    },
+    {
+      "description": "Return Responses request audit, execution events, and upstream exchange summaries by response_id or request_audit_id.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "request_audit_id": {
+            "description": "Responses request audit id",
+            "type": "string"
+          },
+          "response_id": {
+            "description": "Responses API response id",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "responses_audit_trace"
+    },
+    {
+      "description": "Summarize clustered failures from a filtered trace scan by reason, status, model, provider, endpoint, upstream, and top failed traces.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "maximum grouped items per section, default 10",
+            "type": "integer"
+          },
+          "model": {
+            "description": "optional model substring filter",
+            "type": "string"
+          },
+          "page": {
+            "description": "1-based page number to scan from list_traces",
+            "type": "integer"
+          },
+          "page_size": {
+            "description": "number of traces to scan, max 200",
+            "type": "integer"
+          },
+          "provider": {
+            "description": "optional provider filter",
+            "type": "string"
+          },
+          "q": {
+            "description": "optional free-text query filter",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "summarize_failure_clusters"
+    },
+    {
+      "description": "Return compact Trajecta system event counts and newest events for agent triage.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "description": "optional status filter for newest events, default unread",
+            "type": "string"
+          },
+          "window": {
+            "description": "time window: today, 7d, 30d, or all",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "summarize_system_events"
+    }
+  ]
+}

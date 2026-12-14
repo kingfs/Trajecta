@@ -1,0 +1,8 @@
+{
+  "body": "{\"id\":\"chatcmpl-2\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\\\"trajecta\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+  "content_type": "application/json",
+  "is_stream": false,
+  "request_method": "POST",
+  "request_url": "/v1/chat/completions",
+  "status_code": 200
+}

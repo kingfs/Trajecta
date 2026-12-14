@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	appquery "github.com/kingfs/Trajecta/internal/app/query"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
@@ -206,11 +207,7 @@ func traceRequestPreview(ctx context.Context, path string) string {
 		return ""
 	}
 
-	endpoint := firstNonEmpty(parsed.Header.Meta.Endpoint, parsed.Header.Meta.URL)
-	messages := parseRequestMessagesViaAdapter(parsed.Header.Meta.Provider, endpoint, body)
-	if len(messages) == 0 {
-		messages = parseRequestMessages(parsed.Header.Meta.URL, body)
-	}
+	messages := appquery.LoadDetailRequestMessages(parsed.Header.Meta, body)
 	return firstUserMessagePreview(messages)
 }
 
@@ -237,7 +234,7 @@ func readFullContext(ctx context.Context, r io.Reader, buf []byte) error {
 // firstUserMessagePreview picks the first user message with text. System
 // prompts are skipped on purpose: every trace of one agent has the same one, so
 // it tells the operator nothing about what the user asked.
-func firstUserMessagePreview(messages []ChatMessage) string {
+func firstUserMessagePreview(messages []appquery.ChatMessage) string {
 	for _, message := range messages {
 		if !strings.EqualFold(strings.TrimSpace(message.Role), "user") {
 			continue

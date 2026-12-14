@@ -122,7 +122,6 @@ func newAnalyzeReparseCommand(runtime *Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "reparse",
 		Short:         "Rebuild Observation IR for a recorded trace",
-		Hidden:        true,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
@@ -177,7 +176,6 @@ func newAnalyzeRepairUsageCommand(runtime *Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "repair-usage",
 		Short:         "Re-extract usage from a recorded trace and repair derived token metrics",
-		Hidden:        true,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,

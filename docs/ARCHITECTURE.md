@@ -61,14 +61,13 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `internal/limit`：请求限流；`internal/redaction`：URL 与敏感参数脱敏；`internal/chaos`：配置驱动的故障注入（`action` 取 `delay`/`error`，大小写不敏感；`rate` 必须在 0.0~1.0，`status_code` 必须是 0 或 100~999，否则 `Load` 报错而不让规则静默失效或让 `WriteHeader` panic）。
 - `pkg/recordfile`：V2/V3 cassette 解析与写入。
 - `pkg/replay`：测试回放 transport。
-- `pkg/llm`：协议识别、adapter、usage 归一化与 stream `ResponsePipeline`；其 marshal 方法也供 `pkg/protocolconvert` 做请求/响应编码。
-- `pkg/protocolconvert`：直通优先的协议转换库（`Plan` 决策、请求/响应转换、finish reason 与 role 映射、结构化内容校验）；热路径仅在 `router.selection.protocol_conversion: true` 且没有可用原生候选时使用。
+- `pkg/llm`：协议识别、adapter、usage 归一化与 stream `ResponsePipeline`；它提供跨协议共享的类型与摘要，不再承担协议转换。
+- `pkg/protocol`：协议词表、`DetectFromPath` 入口识别、`Plan`/`PlanForRequest` 的直通/转换/拒绝决策与 `Warning`；请求/响应转换本身在 `pkg/xir/convert`，热路径仅在 `router.selection.protocol_conversion: true` 且没有可用原生候选时使用。
 - `pkg/observe`：Observation IR 定义与各协议 parser。
-- `pkg/xir`：Trajecta 2.0 的 Exchange IR（wire/semantic/audit 三视图）；`pkg/xir/wire` 是无损 span JSON 与 patch，`pkg/xir/codec/{chat,responses,messages,gemini}` 是四协议 codec，`pkg/xir/hook` 是 Hook 契约，`pkg/xir/convert` 是转换 hub，`pkg/xir/stream` 是 SSE 帧/装配原语，`pkg/xir/audit` 是审计投影。当前 `internal/router` 已通过 `pkg/xir.ParseEnvelope` 读取路由特征；其余转发/录制路径仍是 `pkg/llm`/`pkg/protocolconvert` 的事实源，尚未整体替换。
+- `pkg/xir`：Trajecta 2.0 的 Exchange IR（wire/semantic/audit 三视图）；`pkg/xir/wire` 是无损 span JSON 与 patch，`pkg/xir/codec/{chat,responses,messages,gemini}` 是四协议 codec，`pkg/xir/hook` 是 Hook 契约，`pkg/xir/convert` 是转换 hub，`pkg/xir/stream` 是 SSE 帧/装配原语，`pkg/xir/audit` 是审计投影。当前 `internal/router` 已通过 `pkg/xir.ParseEnvelope` 读取路由特征；其余转发/录制路径仍是 `pkg/llm` 的事实源，尚未整体替换。
 - `pkg/usage`：协议中立的 usage 模型与非零合并规则；供 XIR 与后续 Hook 使用。
 - `pkg/detect`：通用 span 扫描框架（Scanner/Match/Engine），不包含具体凭据规则；`pkg/detect/secretmask` 把 `pkg/secretmask` 适配成 Scanner。
 - `pkg/upstream`：可复用的 provider preset/endpoint/auth/模型发现包；当前 `internal/upstream` 仍是运行时事实源。
-- `pkg/route`：纯路由决策包（native/local/convert、compat/strict priority、亲和、失败分类）；当前 `internal/router` 仍是热路径事实源。
 - `pkg/session`：会话信号解析与 fingerprint，已用于 `internal/router` 的 sticky key。
 - `pkg/secretmask`：凭据与个人数据（当前为中国居民身份证号与手机号）形状识别与保形假值遮蔽——Ragel 编译的 DFA（`rules.rl` 是唯一模式来源）、规则元数据表、离线校验器、上下文评分与可逆假值 vault；生成的 `rules_ragel.go` 已提交且不手工编辑。数字类形状共用一条粗规则 `digit_run`，由 `scan.go` 的 `digitClasses` 细分类；PEM 私钥块由 `pem.go` 从 DFA 命中的头行原生扩展到配对 footer（标签必须一致，反向引用无法用 DFA 表达），不新增 DFA 状态。vault 的 `real -> fake` 映射由 `internal/store` 的 bbolt 文件持久化（默认开启），启动默认加载全部、首次遇到未知真值时回查，因此假值跨重启与上下文压缩保持稳定；正数 `load_limit` 可限制启动内存并形成识别窗口。
 - `ent/schema` 与 `ent/postgres-migrations`：ent 表结构定义与 checked-in Postgres migration。
@@ -99,7 +98,7 @@ Timeline 事件（如 `llm.output_text.delta`、`llm.reasoning.delta`、`llm.too
 
 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 
-- `pkg/llm`/`pkg/observe` 用于归一化摘要与观测；生产转换默认使用 `pkg/xir/convert`，`pkg/protocolconvert` 为 legacy 回退引擎。
+- `pkg/llm`/`pkg/observe` 用于归一化摘要与观测；生产转换只使用 `pkg/xir/convert`（`router.selection.protocol_conversion_engine` 仅接受 `xir`），没有 legacy 回退引擎。
 
 - proxy 无条件接受 `/v1/chat/completions`、`/v1/responses`、`/v1/messages`。
 
@@ -127,6 +126,8 @@ Timeline 事件（如 `llm.output_text.delta`、`llm.reasoning.delta`、`llm.too
 单行 SSE 帧的上限由 `recordfile.MaxStreamLineBytes`（4 MiB）统一：录制端一直按这个界限接收，读取端（`pkg/llm` 的 stream 解析、`pkg/observe`、Monitor 的三个 stream parser、runtime 的 `chatclient`）都不得低于它，凡是手里已有完整 body 的读取端按 body 长度放宽。录制端接受的帧必须能被读取端完整读出——上限偏小的一侧会静默丢帧（`bufio.Scanner` 返回 `ErrTooLong`，而这些解析不检查 `scanner.Err()`），表现为 cassette 完整、但 Monitor 与派生元数据里的内容和 usage 缺失。
 
 读取端继续支持 legacy `LLM_PROXY_V2`（固定 2KB JSON header block），并把改名前的 prelude magic `# llm-tracelab/v3` 同样识别为 V3；写入端只产出 `# trajecta/v3`。`LLM_PROXY_V3` 这个 meta header `version` 值是稳定的格式标识，刻意不随项目改名。cassette 保持人类可读；修改格式时先改 `pkg/recordfile`，再同步 recorder、monitor、replay。
+
+容量与保留是显式运维配置，不是隐式截断：`trace.retention_days`（0 = 永久保留）由 `trajecta db cleanup retention` 执行；`trace.response_body_limit_bytes`（0 = 不限）超限时**拒绝该次录制并写 `system_events`**，不写半截文件；`trace.min_free_bytes`（0 = 不检查）在输出盘余量不足时停止录制并告警。三个键的默认值都保持历史行为（无限制）。
 
 `trace.minimal_cassette` 是最小 prelude 模式；仓库跟踪的 `config/config.yaml` 默认开启，未写该键的旧配置保持完整 prelude：meta 只保留 `version`/`layout`/identity/endpoint/model/time/status 等解析所需字段，不写 event；routing/harness/usage 仍由 recorder 的完整 `LogInfo.Header` 写入 DB。默认 false，保留现有完整 prelude。
 
@@ -165,7 +166,7 @@ Monitor 的会话轨迹导出在 `{{output_dir}}/trajectory-cache/` 维护一个
 - 只有 commit 成功后才发布新路由快照，运行中的快照绝不描述数据库拒绝的配置。
 - 事务内不得再开事务（会返回 `store.ErrNestedTransaction`），也不得新增 `reloadMu` -> `upstreamMu` 的反向获取。
 
-`ConfigurationTransaction` 串行化管理配置写入：全程持有进程级配置锁、upstream 写锁与单个 SQL 事务，提交成功后才发布路由快照。router 不再写 `upstream_targets` / `upstream_models`（它们只是旧运行时快照与兼容投影），刷新结果只更新内存快照，因此一次配置提交之后不会再被后台刷新用旧数据覆盖。
+`ConfigurationTransaction` 串行化管理配置写入：全程持有进程级配置锁、upstream 写锁与单个 SQL 事务，提交成功后才发布路由快照。router 不再写 `upstream_targets` / `upstream_models`（已退役：新库不再创建，旧库保留但无读写；它们只是旧运行时快照与兼容投影），刷新结果只更新内存快照，因此一次配置提交之后不会再被后台刷新用旧数据覆盖。
 
 并发正确性还依赖几组没有集中声明的状态机：路由健康/熔断与 probation 名额（`Target.tryStart` 在同一次加锁内重验并占用名额）、sticky 绑定、限流器、解析/分析任务队列（claim 用 `UPDATE ... RETURNING`，完成/失败要求 `status='running'` 且 claim token 匹配，worker 运行中周期 reclaim）、历史回填游标、流式还原链、配置发布、渠道探测、TLS 与登录限流。完整的状态、事件、不变式与残余风险见 [隐式状态机清单](./STATE_MACHINES.md)；其中并发/崩溃交错部分另有 TLA+ 模型与 TLC 反例（`formal/`，从仓库根执行 `./formal/run.sh`）。修改这些状态转换时应先改模型与清单，再改代码。
 

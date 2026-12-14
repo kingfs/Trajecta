@@ -22,20 +22,6 @@ import (
 	"time"
 )
 
-// requestCleanupDerivedTables are the per-trace tables that are rebuilt from a
-// cassette. They reference a trace only through trace_id, so deleting the ids
-// removes every row that would otherwise become an orphan.
-var requestCleanupDerivedTables = []string{
-	"trace_observations",
-	"trace_findings",
-	"trace_resources",
-	"trace_projects",
-	"credential_mask_audits",
-	"credential_mask_event_states",
-	"analysis_runs",
-	"parse_jobs",
-}
-
 // requestCleanupReferenceTables point at a trace from a table an operator filled
 // on purpose - curated datasets, eval scores, the event feed. They are only
 // deleted when the caller explicitly opts in, because dropping them changes
@@ -372,12 +358,15 @@ func (s *Store) ApplyRequestCleanup(filter RequestCleanupFilter, opts RequestCle
 	}
 	result.DeletedUpstreamExchanges = deletedExchanges + deletedByPath
 
-	for _, table := range requestCleanupDerivedTables {
-		deleted, err := requestCleanupDeleteByColumn(tx, s, table, "trace_id", plan.TraceIDs)
+	for _, table := range derivedTables {
+		if table.TraceColumn == "" {
+			continue
+		}
+		deleted, err := requestCleanupDeleteByColumn(tx, s, table.Table, table.TraceColumn, plan.TraceIDs)
 		if err != nil {
 			return result, err
 		}
-		result.DeletedDerived[table] = deleted
+		result.DeletedDerived[table.Table] = deleted
 	}
 
 	if result.DeletedAnalysisJobs, err = requestCleanupDeleteAnalysisJobs(tx, s, plan.TraceIDs); err != nil {

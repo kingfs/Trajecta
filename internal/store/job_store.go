@@ -40,6 +40,17 @@ type ParseJobRecord struct {
 	UpdatedAt time.Time
 }
 
+// Analysis job lifecycle values. The SQL below still spells them inline (the
+// statements are static text); these constants are the single definition used
+// by the service layer, the migration test and the checker.
+const (
+	AnalysisJobStatusQueued    = "queued"
+	AnalysisJobStatusRunning   = "running"
+	AnalysisJobStatusCompleted = "completed"
+	AnalysisJobStatusFailed    = "failed"
+	AnalysisJobStatusCanceled  = "canceled"
+)
+
 func (s *Store) EnqueueParseJob(traceID string) error {
 	return s.EnqueueParseJobInLane(traceID, ParsePriorityFresh)
 }
@@ -361,6 +372,18 @@ func (s *Store) ReclaimStaleAnalysisJobs(olderThan time.Time) (int64, error) {
 	return count, nil
 }
 
+// HeartbeatParseJob refreshes the claim timestamp of a job that is still being
+// parsed. The stale-job reclaimer compares updated_at, so without this a parse
+// longer than staleJobAfter would be reclaimed and run twice.
+func (s *Store) HeartbeatParseJob(id int64, attempts int) error {
+	_, err := s.db.Exec(`
+		UPDATE parse_jobs
+		SET updated_at = ?
+		WHERE id = ? AND status = 'running' AND attempts = ?
+	`, time.Now().UTC(), id, attempts)
+	return err
+}
+
 func (s *Store) MarkParseJobDone(id int64, attempts int) error {
 	s.notifyChange(ChangeTraffic)
 	_, err := s.db.Exec(`
@@ -368,6 +391,20 @@ func (s *Store) MarkParseJobDone(id int64, attempts int) error {
 		SET status = 'parsed', last_error = '', updated_at = ?
 		WHERE id = ? AND status = 'running' AND attempts = ?
 	`, time.Now().UTC(), id, attempts)
+	return err
+}
+
+// MarkParseJobDegraded records that the observation is committed but the
+// findings pass failed. The job is not requeued: a reanalysis recomputes
+// findings without re-reading the cassette, and the status tells the Monitor
+// why a parsed trace has no findings.
+func (s *Store) MarkParseJobDegraded(id int64, attempts int, lastError string) error {
+	s.notifyChange(ChangeTraffic)
+	_, err := s.db.Exec(`
+		UPDATE parse_jobs
+		SET status = 'degraded', last_error = ?, updated_at = ?
+		WHERE id = ? AND status = 'running' AND attempts = ?
+	`, lastError, time.Now().UTC(), id, attempts)
 	return err
 }
 

@@ -69,6 +69,20 @@ tasks:
       - bun install --frozen-lockfile
       - bun run test:ui:real
 
+  ui:regression:
+    desc: Capture/compare the eight core route screenshots (visual regression)
+    dir: web/monitor-ui
+    cmds:
+      - bunx playwright test --config playwright.regression.config.js
+
+  ui:measure:
+    desc: Capture page measurements and the first-load budget from the fixture server (writes tools/ui_measure/out/latest.json)
+    dir: web/monitor-ui
+    # Dependencies come from `bun install` (CI does it once); running it from
+    # inside the task fails in sandboxes that deny bun its temp directory.
+    cmds:
+      - bunx playwright test --config playwright.ui-measure.config.js
+
   ui:screenshots:
     desc: Regenerate the README screenshots (images/ and images/en/) from the fixture server
     dir: web/monitor-ui
@@ -129,6 +143,26 @@ tasks:
     cmds:
       - go vet ./...
 
+  lint:decoders:
+    desc: Reject JSON request-body decoders that bypass platform/httpx
+    cmds:
+      - sh scripts/check-json-decoders.sh
+
+  lint:httpclients:
+    desc: Reject outbound HTTP clients that bypass platform/httpx
+    cmds:
+      - sh scripts/check-http-clients.sh
+
+  lint:ui-tokens:
+    desc: Reject new arbitrary UI utilities or breakpoints
+    cmds:
+      - sh scripts/check-ui-tokens.sh
+
+  lint:url-state:
+    desc: Reject new setOrDeleteParam call sites
+    cmds:
+      - sh scripts/check-url-state.sh
+
   test:
     desc: Run unit tests
     cmds:
@@ -166,6 +200,11 @@ tasks:
     desc: Run unit tests without the Postgres integration paths (go test -short)
     cmds:
       - go test -short ./...
+
+  test:contract:
+    desc: Run the contract golden suites (replay / cassette / SSE / API / MCP / CLI / error codes)
+    cmds:
+      - sh scripts/run-contract-tests.sh
 
   verify:state-machines:
     desc: Exhaustively model-check the implicit state machines with TLC (needs .tla/tla2tools.jar)
@@ -216,6 +255,16 @@ tasks:
     desc: Run credential/PII detection, masking and restore benchmarks
     cmds:
       - go test -count=1 -run '^$' -bench=. -benchmem ./pkg/secretmask
+
+  bench:monitor:
+    desc: Seed the 1/100 dataset and measure the five Monitor read endpoints (writes internal/benchmonitor/out/latest.json)
+    cmds:
+      - env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run TestBenchMonitorReport -count=1 -v
+
+  bench:monitor:gate:
+    desc: Serial perf gate - measure, then compare p95 against baseline.json (same machine as the baseline only)
+    cmds:
+      - env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run 'TestBenchMonitorReport|TestBaselineBudget' -count=1 -p 1 -v
 
   bench:gate:
     desc: Run hot-path allocation gates (TestAllocGate* ordinary tests, also run by go test ./...)
@@ -286,8 +335,12 @@ tasks:
       - go run ./cmd/server -c {{.CONFIG}}
 
   docker:build:
-    desc: Build Docker image
+    desc: Build the embedded Monitor UI, then the Docker image
     cmds:
+      # The image embeds internal/monitor/ui/dist, and since Task 0.24 the repo
+      # only commits the placeholder index.html. Without this build a clean
+      # checkout produces an image that serves the placeholder page.
+      - task: ui:build
       - >-
         eval "$(./scripts/docker-build-env.sh)" &&
         docker build

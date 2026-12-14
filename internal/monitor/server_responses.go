@@ -1,13 +1,13 @@
 package monitor
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -252,7 +252,7 @@ func responsesFunctionExecutorsAPIHandler(state *ResponsesFunctionExecutorState)
 			writeJSON(w, http.StatusOK, state.summary())
 		case http.MethodPost:
 			var req responsesFunctionExecutorUpdateRequest
-			dec := json.NewDecoder(r.Body)
+			dec := httpx.NewDecoder(w, r, httpx.DefaultMaxBodyBytes)
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&req); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid function executor configuration payload"})
@@ -498,7 +498,7 @@ func responsesModelExchangeFromUpstream(exchange responsesUpstreamExchange) resp
 		RequestAuditID:   exchange.RequestAuditID,
 		TraceID:          exchange.TraceID,
 		CassettePath:     exchange.CassettePath,
-		ExchangeKind:     firstNonEmptyLocal(exchange.ExchangeKind, "model"),
+		ExchangeKind:     firstNonEmpty(exchange.ExchangeKind, "model"),
 		ExchangeRole:     exchange.ExchangeRole,
 		ParentExchangeID: exchange.ParentExchangeID,
 		SequenceIndex:    exchange.SequenceIndex,
@@ -521,21 +521,21 @@ func responsesEntryExchangeFromAudit(trace responsesaudit.RequestAuditTrace, cas
 		}
 		meta := responsesRecordMeta(cassette.Header.Meta)
 		return &responsesExchangeView{
-			ID:               firstNonEmptyLocal(cassette.ExchangeID, meta.ExchangeID),
-			ResponseID:       firstNonEmptyLocal(meta.ResponseID, trace.RequestAudit.ResponseID, trace.FinalResponse.ResponseID),
-			RequestAuditID:   firstNonEmptyLocal(meta.RequestAuditID, trace.RequestAudit.ID),
-			TraceID:          firstNonEmptyLocal(cassette.TraceID, meta.RequestID),
+			ID:               firstNonEmpty(cassette.ExchangeID, meta.ExchangeID),
+			ResponseID:       firstNonEmpty(meta.ResponseID, trace.RequestAudit.ResponseID, trace.FinalResponse.ResponseID),
+			RequestAuditID:   firstNonEmpty(meta.RequestAuditID, trace.RequestAudit.ID),
+			TraceID:          firstNonEmpty(cassette.TraceID, meta.RequestID),
 			CassettePath:     cassette.CassettePath,
-			ExchangeKind:     firstNonEmptyLocal(cassette.ExchangeKind, meta.ExchangeKind, "entry"),
-			ExchangeRole:     firstNonEmptyLocal(cassette.ExchangeRole, meta.ExchangeRole, "client_request"),
-			ParentExchangeID: firstNonEmptyLocal(cassette.ParentExchangeID, meta.ParentExchangeID),
+			ExchangeKind:     firstNonEmpty(cassette.ExchangeKind, meta.ExchangeKind, "entry"),
+			ExchangeRole:     firstNonEmpty(cassette.ExchangeRole, meta.ExchangeRole, "client_request"),
+			ParentExchangeID: firstNonEmpty(cassette.ParentExchangeID, meta.ParentExchangeID),
 			SequenceIndex:    firstNonZero(cassette.SequenceIndex, meta.SequenceIndex),
 			Model:            meta.Model,
 			Provider:         meta.Provider,
-			Endpoint:         firstNonEmptyLocal(meta.Endpoint, trace.RequestAudit.Path),
+			Endpoint:         firstNonEmpty(meta.Endpoint, trace.RequestAudit.Path),
 			StatusCode:       firstNonZero(meta.StatusCode, trace.FinalResponse.StatusCode),
 			CompletedAt:      trace.FinalResponse.CompletedAt,
-			ErrorText:        firstNonEmptyLocal(meta.Error, trace.FinalResponse.ErrorText),
+			ErrorText:        firstNonEmpty(meta.Error, trace.FinalResponse.ErrorText),
 		}
 	}
 	if trace.RequestAudit.ID == "" && trace.RequestAudit.ResponseID == "" && trace.FinalResponse.ResponseID == "" {
@@ -543,16 +543,16 @@ func responsesEntryExchangeFromAudit(trace responsesaudit.RequestAuditTrace, cas
 	}
 	return &responsesExchangeView{
 		ID:             trace.RequestAudit.ID,
-		ResponseID:     firstNonEmptyLocal(trace.RequestAudit.ResponseID, trace.FinalResponse.ResponseID),
+		ResponseID:     firstNonEmpty(trace.RequestAudit.ResponseID, trace.FinalResponse.ResponseID),
 		RequestAuditID: trace.RequestAudit.ID,
 		ExchangeKind:   "entry",
 		ExchangeRole:   "client_request",
 		Model:          trace.FinalResponse.Model,
-		Endpoint:       firstNonEmptyLocal(trace.FinalResponse.Endpoint, trace.RequestAudit.Path),
+		Endpoint:       firstNonEmpty(trace.FinalResponse.Endpoint, trace.RequestAudit.Path),
 		StatusCode:     trace.FinalResponse.StatusCode,
 		StartedAt:      trace.RequestAudit.CreatedAt,
 		CompletedAt:    trace.FinalResponse.CompletedAt,
-		ErrorText:      firstNonEmptyLocal(trace.RequestAudit.ErrorText, trace.FinalResponse.ErrorText),
+		ErrorText:      firstNonEmpty(trace.RequestAudit.ErrorText, trace.FinalResponse.ErrorText),
 	}
 }
 
@@ -571,13 +571,13 @@ func responsesApplyCassetteMetadata(exchange *responsesUpstreamExchange, cassett
 		return
 	}
 	meta := responsesRecordMeta(cassette.Header.Meta)
-	exchange.ExchangeKind = firstNonEmptyLocal(exchange.ExchangeKind, cassette.ExchangeKind, meta.ExchangeKind, "model")
-	exchange.ExchangeRole = firstNonEmptyLocal(exchange.ExchangeRole, cassette.ExchangeRole, meta.ExchangeRole)
-	exchange.ParentExchangeID = firstNonEmptyLocal(exchange.ParentExchangeID, cassette.ParentExchangeID, meta.ParentExchangeID)
+	exchange.ExchangeKind = firstNonEmpty(exchange.ExchangeKind, cassette.ExchangeKind, meta.ExchangeKind, "model")
+	exchange.ExchangeRole = firstNonEmpty(exchange.ExchangeRole, cassette.ExchangeRole, meta.ExchangeRole)
+	exchange.ParentExchangeID = firstNonEmpty(exchange.ParentExchangeID, cassette.ParentExchangeID, meta.ParentExchangeID)
 	exchange.SequenceIndex = firstNonZero(exchange.SequenceIndex, cassette.SequenceIndex, meta.SequenceIndex)
-	exchange.Provider = firstNonEmptyLocal(exchange.Provider, meta.Provider)
-	exchange.Model = firstNonEmptyLocal(exchange.Model, meta.Model)
-	exchange.Endpoint = firstNonEmptyLocal(exchange.Endpoint, meta.Endpoint)
+	exchange.Provider = firstNonEmpty(exchange.Provider, meta.Provider)
+	exchange.Model = firstNonEmpty(exchange.Model, meta.Model)
+	exchange.Endpoint = firstNonEmpty(exchange.Endpoint, meta.Endpoint)
 }
 
 func responsesFinalResponseFromAudit(response responsesaudit.FinalResponseView) *responsesFinalResponseView {
@@ -601,8 +601,8 @@ func responsesFinalResponseFromAudit(response responsesaudit.FinalResponseView) 
 func responsesRawCassetteFromAudit(cassette responsesaudit.RawCassetteView) responsesRawCassetteView {
 	meta := responsesRecordMeta(cassette.Header.Meta)
 	return responsesRawCassetteView{
-		ExchangeID:       firstNonEmptyLocal(cassette.ExchangeID, meta.ExchangeID),
-		TraceID:          firstNonEmptyLocal(cassette.TraceID, meta.RequestID),
+		ExchangeID:       firstNonEmpty(cassette.ExchangeID, meta.ExchangeID),
+		TraceID:          firstNonEmpty(cassette.TraceID, meta.RequestID),
 		CassettePath:     cassette.CassettePath,
 		ExchangeKind:     meta.ExchangeKind,
 		ExchangeRole:     meta.ExchangeRole,

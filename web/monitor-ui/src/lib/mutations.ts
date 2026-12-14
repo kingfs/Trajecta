@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import type { z } from "zod";
+import { toast } from "@/components/ui/sonner";
 import type { JSONPayload } from "./api";
 import { useI18n } from "./i18n.tsx";
 

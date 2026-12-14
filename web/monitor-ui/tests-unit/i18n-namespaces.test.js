@@ -72,7 +72,15 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
+<<<<<<< HEAD
       assert.equal(seen.size, 2438, `${language} flattened key count changed`);
+=======
+      // 2531: the page-rewrite branch's 2562 keys minus the 31 keys of the
+      // Monitor TLS page that v3.6.1 removed (TLS is terminated in-process by
+      // internal/tlsutil, so there is no certificate page to caption), plus the
+      // keys the five-tab system page needs in place of the deleted six-tab set.
+      assert.equal(seen.size, 2531, `${language} flattened key count changed`);
+>>>>>>> review/pr-58
     }
   });
 });

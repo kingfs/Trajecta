@@ -168,7 +168,7 @@ func TestStatsAvgUsesLatestRow(t *testing.T) {
 // Rate helpers are pure arithmetic; pin the edge semantics they share.
 func TestRateWindowMinutes(t *testing.T) {
 	from := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
-	to := from.Add(30 * time.Minute)
+	to := from.Add(time.Duration(30) * time.Minute)
 	if got := rateWindowMinutes(from, to); got != 30 {
 		t.Fatalf("rateWindowMinutes = %v, want 30", got)
 	}
@@ -338,7 +338,7 @@ func TestPostgresRateQueries(t *testing.T) {
 	now := time.Now().UTC()
 	seedRateLog(t, st, dir, "pg-current.http", now.Add(-10*time.Second), 40, model)
 	seedRateLog(t, st, dir, "pg-old.http", now.Add(-10*time.Minute), 7, model)
-	since := now.Add(-20 * time.Minute)
+	since := now.Add(-time.Duration(30) * time.Minute)
 
 	stats, err := st.Stats(ListFilter{Model: model, Since: since})
 	if err != nil {

@@ -2,6 +2,8 @@
  * Query parameters accepted by `apiURL`: `URLSearchParams` passes through, a
  * plain object covers the string/number/boolean flags the pages build.
  */
+import { apiErrorFromResponse } from "./api/errors.ts";
+
 export type QueryParams = Record<string, string | number | boolean | null | undefined> | URLSearchParams | null;
 
 /** Options accepted by the low-level JSON request helpers. */
@@ -154,7 +156,7 @@ export const apiPaths = {
   providerProbeReport: "/api/provider-probe/report",
   providerProbeApply: "/api/provider-probe/report/apply",
   providerPresets: "/api/provider-presets",
-  providerCatalog: "/api/catalog/providers",
+  providerCatalog: "/api/provider-presets?include_hidden=1",
   // Channel plugins: the vendor catalog units gated by the plugins page.
   plugins: "/api/plugins",
   plugin: (pluginID: string | number | boolean | undefined) => `/api/plugins/${encodePathPart(pluginID)}`,
@@ -272,13 +274,7 @@ export async function requestJSON<T = JSONPayload>(
     ) {
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
     }
-    const err = new Error(payload.error || payload.error_text || `request failed: ${response.status}`) as Error & {
-      payload: JSONPayload;
-      status: number;
-    };
-    err.payload = payload;
-    err.status = response.status;
-    throw err;
+    throw apiErrorFromResponse(response.status, payload);
   }
   return payload as T;
 }
@@ -333,4 +329,22 @@ export async function downloadBlob(path: string): Promise<Blob> {
     throw new Error(payload.error || `request failed: ${response.status}`);
   }
   return response.blob();
+}
+
+// Hand a blob to the browser as a file. The anchor and the object URL must
+// outlive the click: removing the anchor or revoking the URL in the same task
+// cancels the download in Chromium before it has copied the blob, which shows
+// up as a truncated or missing file on a fast machine.
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  window.setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, 10_000);
 }

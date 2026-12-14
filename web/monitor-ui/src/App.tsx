@@ -1,9 +1,10 @@
-import { Component, type FormEvent, lazy, type ReactNode, Suspense, useState } from "react";
+import { type FormEvent, lazy, type ReactNode, Suspense, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { pickUi, useUiVariant } from "@/app/featureFlags";
 import { AppShell } from "@/components/AppShell";
+import { MonitorErrorBoundary } from "@/components/MonitorErrorBoundary";
 import { RealtimeProvider } from "@/components/RealtimeProvider";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
@@ -13,10 +14,11 @@ import { useI18n } from "@/lib/i18n";
 // markdown and the locale files are already separate chunks; this is the last
 // large split and it is what makes a page edit invalidate one chunk only.
 const AccessPage = lazy(() => import("@/routes/AccessPage").then((m) => ({ default: m.AccessPage })));
+const RoutingPage = lazy(() => import("@/features/routing/RoutingPage").then((m) => ({ default: m.RoutingPage })));
 const ProviderDetailPage = lazy(() => import("@/routes/ChannelDetailPage").then((m) => ({ default: m.ProviderDetailPage })));
 const ProvidersPage = lazy(() => import("@/routes/ChannelsPage").then((m) => ({ default: m.ProvidersPage })));
 const EventsPage = lazy(() => import("@/routes/EventsPage").then((m) => ({ default: m.EventsPage })));
-const LivePage = lazy(() => import("@/routes/LivePage").then((m) => ({ default: m.LivePage })));
+const LiveRedirect = lazy(() => import("@/routes/LivePage").then((m) => ({ default: m.LiveRedirect })));
 const ModelDetailPage = lazy(() => import("@/routes/ModelDetailPage").then((m) => ({ default: m.ModelDetailPage })));
 const ModelsPage = lazy(() => import("@/routes/ModelsPage").then((m) => ({ default: m.ModelsPage })));
 const OverviewPage = lazy(() => import("@/routes/OverviewPage").then((m) => ({ default: m.OverviewPage })));
@@ -25,8 +27,7 @@ const SessionDetailPage = lazy(() => import("@/routes/SessionDetailPage").then((
 const SystemPage = lazy(() => import("@/routes/SystemPage").then((m) => ({ default: m.SystemPage })));
 const TraceDetailPage = lazy(() => import("@/routes/TraceDetailPage").then((m) => ({ default: m.TraceDetailPage })));
 const TrafficPage = lazy(() => import("@/routes/TrafficPage").then((m) => ({ default: m.TrafficPage })));
-const UpstreamDetailPage = lazy(() => import("@/routes/UpstreamDetailPage").then((m) => ({ default: m.UpstreamDetailPage })));
-const AboutPage = lazy(() => import("@/routes/AboutPage").then((m) => ({ default: m.AboutPage })));
+const AboutRedirect = lazy(() => import("@/routes/AboutPage").then((m) => ({ default: m.AboutRedirect })));
 const PluginsPage = lazy(() => import("@/routes/PluginsPage").then((m) => ({ default: m.PluginsPage })));
 
 /**
@@ -55,7 +56,7 @@ function BrandHeader() {
     <div className="mb-6 flex items-center gap-3">
       <span
         aria-hidden="true"
-        className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-sm font-semibold text-primary-foreground shadow-sm"
+        className="grid size-9 place-items-center rounded-(--radius-md) bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-sm font-semibold text-primary-foreground shadow-sm"
       >
         T
       </span>
@@ -68,6 +69,8 @@ function BrandHeader() {
 }
 
 export default function App() {
+  const ui = useUiVariant();
+
   const { t } = useI18n();
   const location = useLocation();
   const auth = useAuth();
@@ -165,33 +168,33 @@ export default function App() {
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<Navigate to="/overview" replace />} />
-              <Route path="/overview" element={<OverviewPage />} />
-              <Route path="/live" element={<LivePage />} />
+              <Route path="/overview" element={pickUi(ui, <OverviewPage />, <OverviewPage />)} />
+              <Route path="/live" element={<LiveRedirect />} />
 
-              <Route path="/traces" element={<TrafficPage />} />
-              <Route path="/traces/:traceID" element={<TraceDetailPage />} />
-              <Route path="/sessions/:sessionID" element={<SessionDetailPage />} />
-              <Route path="/events" element={<EventsPage />} />
-              <Route path="/audit" element={<QualityPage />} />
+              <Route path="/traces" element={pickUi(ui, <TrafficPage />, <TrafficPage />)} />
+              <Route path="/traces/:traceID" element={pickUi(ui, <TraceDetailPage />, <TraceDetailPage />)} />
+              <Route path="/sessions/:sessionID" element={pickUi(ui, <SessionDetailPage />, <SessionDetailPage />)} />
+              <Route path="/events" element={pickUi(ui, <EventsPage />, <EventsPage />)} />
+              <Route path="/audit" element={pickUi(ui, <QualityPage />, <QualityPage />)} />
 
               {/* /channels is canonical. The page component is still named after the
                 stored record (a channel is the provider) and so is its module. */}
-              <Route path="/channels" element={<ProvidersPage />} />
-              <Route path="/channels/:channelID" element={<ProviderDetailPage />} />
-              <Route path="/models" element={<ModelsPage />} />
-              <Route path="/models/:model" element={<ModelDetailPage />} />
-              <Route path="/plugins" element={<PluginsPage />} />
-              <Route path="/connect" element={<AccessPage />} />
+              <Route path="/channels" element={pickUi(ui, <ProvidersPage />, <ProvidersPage />)} />
+              <Route path="/channels/:channelID" element={pickUi(ui, <ProviderDetailPage />, <ProviderDetailPage />)} />
+              <Route path="/models" element={pickUi(ui, <ModelsPage />, <ModelsPage />)} />
+              <Route path="/models/:model" element={pickUi(ui, <ModelDetailPage />, <ModelDetailPage />)} />
+              <Route path="/plugins" element={pickUi(ui, <PluginsPage />, <PluginsPage />)} />
+              <Route path="/connect" element={pickUi(ui, <AccessPage />, <AccessPage />)} />
 
-              <Route path="/system" element={<SystemPage />} />
-              <Route path="/about" element={<AboutPage />} />
-              <Route path="/upstreams/:upstreamID" element={<UpstreamDetailPage />} />
+              <Route path="/system" element={pickUi(ui, <SystemPage />, <SystemPage />)} />
+              <Route path="/about" element={<AboutRedirect />} />
 
               {/* Pre-redesign addresses. Everything below redirects, preserving the
                 query string, so bookmarks, external links and the trace detail
                 "back" links keep working. */}
               <Route path="/requests" element={<LegacyRedirect to="/traces" />} />
               <Route path="/sessions" element={<LegacyRedirect to="/traces" tab="sessions" />} />
+              <Route path="/projects" element={<LegacyRedirect to="/traces" tab="projects" />} />
               <Route path="/analysis" element={<LegacyRedirect to="/audit" tab="analysis" />} />
               <Route path="/tokens" element={<LegacyRedirect to="/connect" tab="tokens" />} />
               {/* The channel page used to be /providers, and the routing settings
@@ -200,7 +203,7 @@ export default function App() {
                 window (or an old tab) still lands somewhere sensible. */}
               <Route path="/providers" element={<LegacyRedirect to="/channels" />} />
               <Route path="/providers/:providerID" element={<LegacyRedirect to="/channels/:providerID" />} />
-              <Route path="/routing" element={<LegacyRedirect to="/channels" />} />
+              <Route path="/routing" element={<RoutingPage />} />
               <Route path="*" element={<Navigate to="/overview" replace />} />
             </Routes>
           </Suspense>
@@ -233,40 +236,4 @@ function LegacyRedirect({ to, tab }: { to: string; tab?: string }) {
   }
   const query = search.toString();
   return <Navigate to={query ? `${path}?${query}` : path} replace />;
-}
-
-type ErrorBoundaryProps = { children: ReactNode };
-type ErrorBoundaryState = { error: Error | null };
-
-class MonitorErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  constructor(props: ErrorBoundaryProps) {
-    super(props);
-    this.state = { error: null };
-  }
-
-  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
-    return { error: error instanceof Error ? error : new Error(String(error)) };
-  }
-
-  override componentDidCatch(error: unknown) {
-    console.error("Monitor page render failed", error);
-  }
-
-  override render() {
-    if (this.state.error) {
-      return (
-        <div className="shell shell-list">
-          <Card as="section">
-            <div className="panel-head">
-              <div>
-                <h2>Unable to render this page</h2>
-              </div>
-            </div>
-            <p className="event-message">{this.state.error.message || "The monitor UI hit a rendering error."}</p>
-          </Card>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
 }

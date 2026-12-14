@@ -1,11 +1,11 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { toast } from "sonner";
 import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Switch } from "@/components/patterns/switch-control";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "@/components/ui/sonner";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, patchJSON, postJSON, requestJSON } from "@/lib/api";
@@ -34,7 +34,6 @@ type RoutingSettings = {
   responses_strategy: string;
   selection_policy: string;
   priority_mode: string;
-  plan_engine: string;
 };
 
 type RatesSettings = {
@@ -119,7 +118,6 @@ export function RoutingSettingsPanel() {
     responses_strategy: "auto",
     selection_policy: "p2c",
     priority_mode: "compat",
-    plan_engine: "legacy",
   });
   const [loadError, setLoadError] = useState("");
 
@@ -202,18 +200,6 @@ export function RoutingSettingsPanel() {
             </SelectContent>
           </Select>
         </div>
-        <div className="flex flex-col gap-1.5 text-label font-semibold tracking-[0.08em] text-faint uppercase filter-label">
-          {t("routing.planEngine")}
-          <Select value={settings.plan_engine || "legacy"} onValueChange={(next) => update("plan_engine", next)}>
-            <SelectTrigger aria-label={t("routing.planEngine")} className="min-w-[180px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="legacy">{t("routing.planLegacy")}</SelectItem>
-              <SelectItem value="route">{t("routing.planRoute")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
         <Button variant="ghost" type="submit" disabled={save.isPending}>
           {t("common.save")}
         </Button>
@@ -223,10 +209,10 @@ export function RoutingSettingsPanel() {
   );
 }
 
-// RatesAlertsPanel is the RPM/TPM threshold form added upstream. It used to be a
-// second card inside RoutingSettingsPanel; the standalone routing page is gone,
-// so it is exported separately and the caller owns the card shell, exactly like
-// the other relocated panels.
+// RatesAlertsPanel is the RPM/TPM threshold form added upstream. This file is
+// the panel library of the routing surface: /routing mounts the settings, rates
+// and inspector panels in its 策略/限流/检查器 tabs, so each panel is exported
+// separately and the caller owns the card shell.
 export function RatesAlertsPanel() {
   const { t } = useI18n();
   const [settings, setSettings] = useState<RatesSettings>({ enabled: false, max_rpm: 0, max_tpm: 0, severity: "warning" });

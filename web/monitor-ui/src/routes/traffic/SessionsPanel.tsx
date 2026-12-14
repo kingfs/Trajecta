@@ -1,35 +1,28 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { SessionList } from "@/components/monitor/SessionList";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
-import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SessionsTable } from "@/features/traffic/SessionsTable";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type SessionList as SessionListData, sessionListSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { formatRawNumber, formatTokenCount, normalizeListWindow, setOrDeleteParam, summarizeSessionItems } from "@/lib/monitor";
+import { formatRawNumber, formatTokenCount, normalizeListWindow, summarizeSessionItems } from "@/lib/monitor";
+
+import { setUrlParam } from "@/lib/url/param";
 
 const PAGE_SIZE = 50;
 
 /*
- * The new visual system, written as utilities so the panel keeps its shape once
- * the legacy sheet is gone. Every legacy class token stays on its element: the
- * smoke suite queries `panel-head`, `filter-bar` and `filter-chip`, and the
- * sibling panels share these same strings.
- *
  * The frame does not clip: the session list inside keeps a sticky column head,
  * and an `overflow-hidden` ancestor would turn that into a scroll container the
- * head sticks to instead of the viewport.
+ * head sticks to instead of the viewport. `filter-bar`/`filter-chip` stay on
+ * their elements: they are the smoke suite's hooks.
  */
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const SECTION_TITLE = "text-base font-semibold tracking-[-0.01em] text-foreground";
-const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
 
@@ -90,9 +83,9 @@ export function SessionsPanel() {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
     next.set("page", "1");
-    setOrDeleteParam(next, "q", filters.query);
-    setOrDeleteParam(next, "provider", filters.provider);
-    setOrDeleteParam(next, "model", filters.model);
+    setUrlParam(next, "q", filters.query);
+    setUrlParam(next, "provider", filters.provider);
+    setUrlParam(next, "model", filters.model);
     setSearchParams(next);
   };
   const clearProject = () => {
@@ -130,10 +123,11 @@ export function SessionsPanel() {
       </StatStrip>
       <p className={`${MUTED} system-note m-0`}>{t("sessions.pageScope")}</p>
 
-      <Card as="section" className={PANEL}>
-        <div className={`${PANEL_HEAD} panel-head`}>
-          <div className="min-w-0">
-            <h2 className={SECTION_TITLE}>{t("sessions.recentTitle")}</h2>
+      <Panel
+        className="mb-0"
+        title={
+          <>
+            <h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">{t("sessions.recentTitle")}</h2>
             {project ? (
               <div className="filter-chip-row mt-2 flex flex-wrap items-center gap-2">
                 <span
@@ -152,48 +146,51 @@ export function SessionsPanel() {
                 </span>
               </div>
             ) : null}
-          </div>
-          <div className={`${TAG_ROW} panel-head-actions`}>
-            <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />
-          </div>
-        </div>
-        <div className={PANEL_BODY}>
-          <form className={FILTER_BAR} onSubmit={applyFilters}>
-            <Input
-              className="min-w-[260px]"
-              type="search"
-              placeholder={t("sessions.search")}
-              value={filters.query}
-              onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
-            />
-            <Input
-              className="min-w-[180px]"
-              type="text"
-              placeholder={t("sessions.provider")}
-              value={filters.provider}
-              onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
-            />
-            <Input
-              className="min-w-[180px]"
-              type="text"
-              placeholder={t("sessions.model")}
-              value={filters.model}
-              onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
-            />
-            <Button variant="ghost" type="submit">
-              {t("common.apply")}
-            </Button>
-            <Button variant="ghost" type="button" onClick={resetFilters}>
-              {t("common.reset")}
-            </Button>
-          </form>
+          </>
+        }
+        actions={<Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />}
+      >
+        <form className={FILTER_BAR} onSubmit={applyFilters}>
+          <Input
+            className="min-w-[260px]"
+            type="search"
+            placeholder={t("sessions.search")}
+            value={filters.query}
+            onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+          />
+          <Input
+            className="min-w-[180px]"
+            type="text"
+            placeholder={t("sessions.provider")}
+            value={filters.provider}
+            onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
+          />
+          <Input
+            className="min-w-[180px]"
+            type="text"
+            placeholder={t("sessions.model")}
+            value={filters.model}
+            onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
+          />
+          <Button variant="ghost" type="submit">
+            {t("common.apply")}
+          </Button>
+          <Button variant="ghost" type="button" onClick={resetFilters}>
+            {t("common.reset")}
+          </Button>
+        </form>
 
-          {error ? <EmptyState title={t("sessions.loadError")} detail={error} tone="danger" /> : null}
-          {loading && !data ? <EmptyState title={t("sessions.loading")} detail={t("sessions.loadingDetail")} /> : null}
+        {error ? <EmptyState title={t("sessions.loadError")} detail={error} tone="danger" /> : null}
+        {loading && !data ? <EmptyState title={t("sessions.loading")} detail={t("sessions.loadingDetail")} /> : null}
 
-          <SessionList items={items} />
-        </div>
-      </Card>
+        <SessionsTable
+          items={items}
+          page={data?.page ?? page}
+          pageSize={data?.page_size ?? PAGE_SIZE}
+          total={data?.total ?? 0}
+          onPage={goToPage}
+        />
+      </Panel>
     </>
   );
 }

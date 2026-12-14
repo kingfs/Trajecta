@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	appquery "github.com/kingfs/Trajecta/internal/app/query"
 	"net/http"
 	"net/url"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/modelinfo"
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/providerprobe"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -657,10 +659,16 @@ func modelSpecSuggestionFromSpec(model llmspecs.Model) modelSpecSuggestion {
 	}
 }
 
-func providerPresetAPIHandler() http.HandlerFunc {
+func providerPresetAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.NotFound(w, r)
+			return
+		}
+		// The two catalog endpoints were merged (Task 3.49): the presets route
+		// answers the plugin-catalog payload when asked for hidden entries.
+		if r.URL.Query().Get("include_hidden") == "1" {
+			providerCatalogAPIHandler(st).ServeHTTP(w, r)
 			return
 		}
 		matrix := upstream.PresetSupportMatrix()
@@ -726,8 +734,8 @@ func providerProbeAPIHandler() http.HandlerFunc {
 			return
 		}
 		var req providerProbeRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid provider probe payload"})
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid provider probe payload"})
 			return
 		}
 		proxySettings := netproxy.DefaultSettings()
@@ -772,8 +780,8 @@ func providerProbeReportAPIHandler(st *store.Store, channelService *channel.Serv
 		}
 		var req providerProbeReportRequest
 		if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid provider probe report payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid provider probe report payload"})
 				return
 			}
 		}
@@ -801,8 +809,8 @@ func providerProbeReportApplyAPIHandlerUncommitted(st *store.Store, rtr *router.
 		}
 		var req providerProbeReportRequest
 		if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid provider probe report apply payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid provider probe report apply payload"})
 				return
 			}
 		}
@@ -832,61 +840,18 @@ func channelListCreateAPIHandlerUncommitted(st *store.Store, rtr *router.Router,
 		}
 		switch r.Method {
 		case http.MethodGet:
-			windowLabel, since := parseAnalyticsWindow(r.URL.Query().Get("window"))
-			bucketSize, bucketCount := analyticsBucketSpec(windowLabel)
-			channels, err := st.ListChannelConfigs()
+			// Task 1.38: the list read model lives in app/query; the write
+			// branches below stay here.
+			payload, err := appquery.LoadChannelListLegacy(r.Context(), st, r.URL.Query().Get("window"), DisplayLocation())
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
-			models, err := st.ListChannelModels("", false)
-			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-				return
-			}
-			counts := channelModelCounts(models)
-			// The list only needs the summary and the trend series of each
-			// channel, which one grouped pass each can produce for the whole
-			// list. A channel with no rows at all is absent from the trend map,
-			// so it keeps its own query, and a failed grouped pass falls back to
-			// the per-channel path the same way.
-			summaries, summariesErr := st.GetChannelUsageSummaries(since)
-			trends, trendsErr := st.GetChannelUsageTrendsBatch(since, bucketSize, bucketCount, DisplayLocation())
-			channelSummary := func(channelID string) store.UsageSummaryRecord {
-				if summariesErr == nil {
-					return summaries[channelID]
-				}
-				summary, err := st.GetChannelUsageSummary(channelID, since)
-				if err != nil {
-					return store.UsageSummaryRecord{}
-				}
-				return summary
-			}
-			channelTrends := func(channelID string) []store.UsageTrendRecord {
-				if trendsErr == nil {
-					if series, ok := trends[channelID]; ok {
-						return series
-					}
-				}
-				series, err := st.GetChannelUsageTrends(channelID, since, bucketSize, bucketCount, DisplayLocation())
-				if err != nil {
-					return nil
-				}
-				return series
-			}
-			items := make([]channelItem, 0, len(channels))
-			for _, record := range channels {
-				item := channelItemFromRecord(st, record, counts[record.ID], enabledChannelModelCount(record, models, record.ID))
-				item.Summary = usageSummaryViewFromRecord(channelSummary(record.ID))
-				item.Trends = usageTrendViews(channelTrends(record.ID))
-				items = append(items, item)
-			}
-			annotateChannelItemsPluginState(r.Context(), st, items)
-			writeJSON(w, http.StatusOK, channelListResponse{Items: items, RefreshedAt: time.Now().UTC()})
+			writeJSON(w, http.StatusOK, payload)
 		case http.MethodPost:
 			var req channelUpsertRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid channel payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid channel payload"})
 				return
 			}
 			if err := normalizeChannelProxySettings(&req, netproxy.DefaultSettings()); err != nil {
@@ -1094,8 +1059,8 @@ func modelAliasListCreateAPIHandler(st *store.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, modelAliasListResponse{Items: items, RefreshedAt: time.Now().UTC()})
 		case http.MethodPost:
 			var req modelAliasUpsertRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid model alias payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid model alias payload"})
 				return
 			}
 			record, err := st.UpsertModelAlias(modelAliasRecordFromRequest(req, store.ModelAliasRecord{}))
@@ -1121,8 +1086,8 @@ func modelAliasValidateAPIHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		var req modelAliasUpsertRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid model alias payload"})
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid model alias payload"})
 			return
 		}
 		record := normalizeModelAliasPreview(modelAliasRecordFromRequest(req, store.ModelAliasRecord{}))
@@ -1171,8 +1136,8 @@ func modelAliasDetailAPIHandler(st *store.Store) http.HandlerFunc {
 				return
 			}
 			var req modelAliasUpsertRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid model alias payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid model alias payload"})
 				return
 			}
 			req.ID = id
@@ -1814,14 +1779,6 @@ func modelItemFromRecord(record store.ModelCatalogAnalyticsRecord) modelItem {
 		Summary:             usageSummaryViewFromRecord(record.Summary),
 		Today:               usageSummaryViewFromRecord(record.Today),
 	}
-}
-
-func channelModelCounts(models []store.ChannelModelRecord) map[string]int {
-	counts := map[string]int{}
-	for _, model := range models {
-		counts[model.ChannelID]++
-	}
-	return counts
 }
 
 func upstreamListAPIHandler(st *store.Store, rtr *router.Router) http.HandlerFunc {

@@ -30,8 +30,8 @@ func TestBackgroundWritesPublishTrafficChanges(t *testing.T) {
 		deadline := time.After(2 * time.Second)
 		for {
 			select {
-			case topic := <-changes:
-				if topic == ChangeTraffic {
+			case change := <-changes:
+				if change.Topic == ChangeTraffic {
 					return
 				}
 			case <-deadline:
@@ -75,12 +75,54 @@ func TestBackgroundWritesPublishTrafficChanges(t *testing.T) {
 	waitForTopic("a parse job transition")
 }
 
-func drain(ch <-chan string) {
+func drain(ch <-chan Change) {
 	for {
 		select {
 		case <-ch:
 		default:
 			return
+		}
+	}
+}
+
+// TestTraceChangeCarriesResourceID pins the 2.12 contract: a recorded request
+// publishes "traffic" plus kind=trace and its trace id, so a detail read can be
+// invalidated exactly.
+func TestTraceChangeCarriesResourceID(t *testing.T) {
+	st, err := newSQLiteTestStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	changes, stop := st.SubscribeChanges(32)
+	t.Cleanup(stop)
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "detail.http")
+	if err := os.WriteFile(path, []byte("# trajecta/v3\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	header := recordfile.RecordHeader{Version: "LLM_PROXY_V3"}
+	header.Meta.RequestID = "req_detail"
+	header.Meta.Time = time.Now().UTC()
+	header.Meta.Method = http.MethodPost
+	header.Meta.StatusCode = http.StatusOK
+	if err := st.UpsertLogWithGrouping(path, header, GroupingInfo{}); err != nil {
+		t.Fatalf("UpsertLogWithGrouping: %v", err)
+	}
+	entry, err := st.GetByRequestID("req_detail")
+	if err != nil {
+		t.Fatalf("GetByRequestID: %v", err)
+	}
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case change := <-changes:
+			if change.Kind == "trace" && change.ID == entry.ID {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("no trace resource change for %s", entry.ID)
 		}
 	}
 }

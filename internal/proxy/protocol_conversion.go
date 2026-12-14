@@ -11,7 +11,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/upstream"
 	"github.com/kingfs/Trajecta/pkg/llm"
-	"github.com/kingfs/Trajecta/pkg/protocolconvert"
+	protocolconv "github.com/kingfs/Trajecta/pkg/protocol"
 )
 
 // protocolConversionRequestError marks a deterministic, client-caused
@@ -34,14 +34,12 @@ func conversionRequestError(format string, args ...any) error {
 // the wire model name. It is non-nil only when conversion is enabled in
 // config and Plan decided to convert for this selection.
 type protocolConversion struct {
-	clientProtocol   protocolconvert.Protocol
-	upstreamProtocol protocolconvert.Protocol
+	clientProtocol   protocolconv.Protocol
+	upstreamProtocol protocolconv.Protocol
 	wireModel        string
 	vertex           bool
-	// engine selects pkg/protocolconvert (legacy) or pkg/xir/convert (xir).
-	engine           string
-	requestWarnings  []protocolconvert.Warning
-	responseWarnings []protocolconvert.Warning
+	requestWarnings  []protocolconv.Warning
+	responseWarnings []protocolconv.Warning
 }
 
 // UpstreamProtocol names the wire protocol of the body ConvertRequest produces.
@@ -67,7 +65,7 @@ func (h *Handler) conversionForSelection(r *http.Request, selection *router.Sele
 	if selection == nil || selection.Target == nil || r == nil || r.URL == nil {
 		return nil, nil
 	}
-	client, err := protocolconvert.DetectFromPath(r.URL.Path)
+	client, err := protocolconv.DetectFromPath(r.URL.Path)
 	if err != nil {
 		// Endpoints without conversion vocabulary (models, embeddings,
 		// tokenize) are never converted.
@@ -78,14 +76,14 @@ func (h *Handler) conversionForSelection(r *http.Request, selection *router.Sele
 	// a second, different translation in the forwarding path would bypass all
 	// of it, so that entrypoint never converts; a chat-only upstream is reached
 	// through the runtime's own Chat Completions orchestration.
-	if client == protocolconvert.ProtocolResponses {
+	if client == protocolconv.ProtocolResponses {
 		return nil, nil
 	}
 	caps := selection.Target.Upstream.ProtocolCapabilitiesForModel(selection.Request.ModelName)
-	decision, err := protocolconvert.PlanForRequest(protocolconvert.PlanRequest{
+	decision, err := protocolconv.PlanForRequest(protocolconv.PlanRequest{
 		Client: client,
 		Caps:   caps,
-		Mode:   protocolconvert.ModePassthroughPreferred,
+		Mode:   protocolconv.ModePassthroughPreferred,
 		Stream: selection.Request.Stream,
 	})
 	if err != nil {
@@ -145,14 +143,13 @@ func (h *Handler) conversionForSelection(r *http.Request, selection *router.Sele
 		upstreamProtocol: decision.UpstreamProtocol,
 		wireModel:        wireModel,
 		vertex:           isVertexTarget(selection.Target),
-		engine:           h.conversionEngine,
 	}, nil
 }
 
 // ConvertRequest implements gateway.Converter.
-func (c *protocolConversion) ConvertRequest(body []byte) ([]byte, []protocolconvert.Warning, error) {
+func (c *protocolConversion) ConvertRequest(body []byte) ([]byte, []protocolconv.Warning, error) {
 	converted, err := c.convertRequestBody(body)
-	return converted, append([]protocolconvert.Warning(nil), c.requestWarnings...), err
+	return converted, append([]protocolconv.Warning(nil), c.requestWarnings...), err
 }
 
 // UpstreamPath implements gateway.Converter.
@@ -217,31 +214,12 @@ func responseConversionEvent(c *protocolConversion, start time.Time) recorder.Re
 // client-visible body; the result is what goes upstream. A warning whose loss
 // changes the answer is a refusal, not a silent degradation.
 func (c *protocolConversion) convertRequestBody(body []byte) ([]byte, error) {
-	if c.engine == "xir" {
-		converted, warnings, err := c.convertRequestBodyXIR(body)
-		if err != nil {
-			return nil, err
-		}
-		c.requestWarnings = warnings
-		return converted, nil
-	}
-	result, err := protocolconvert.ConvertRequest(body, c.clientProtocol, c.upstreamProtocol, c.wireModel, c.vertex)
+	converted, warnings, err := c.convertRequestBodyXIR(body)
 	if err != nil {
-		return nil, &protocolConversionRequestError{err: err}
+		return nil, err
 	}
-	if fatal := result.FatalWarnings(); len(fatal) > 0 {
-		return nil, &protocolConversionRequestError{err: fmt.Errorf("protocol conversion refused: %s", describeFatalWarnings(fatal))}
-	}
-	c.requestWarnings = result.Warnings
-	return result.Body, nil
-}
-
-func describeFatalWarnings(warnings []protocolconvert.Warning) string {
-	parts := make([]string, 0, len(warnings))
-	for _, warning := range warnings {
-		parts = append(parts, warning.Field)
-	}
-	return fmt.Sprintf("the request carries %s, which the conversion IR cannot carry faithfully; use a native passthrough target", strings.Join(parts, ", "))
+	c.requestWarnings = warnings
+	return converted, nil
 }
 
 // upstreamPath is the path the converted request must be sent to. For Gemini
@@ -281,18 +259,10 @@ func (c *protocolConversion) convertResponseBody(resp *http.Response, maxBytes i
 
 // ConvertResponse implements gateway.ResponseConverter. The engine choice and
 // loss ledger stay here; the response envelope/buffering lives in gateway.
-func (c *protocolConversion) ConvertResponse(body []byte) ([]byte, []protocolconvert.Warning, error) {
-	if c.engine == "xir" {
-		converted, warnings, err := c.convertResponseBodyXIR(body)
-		c.responseWarnings = warnings
-		return converted, warnings, err
-	}
-	result, err := protocolconvert.ConvertResponse(body, c.upstreamProtocol, c.clientProtocol, c.wireModel, c.vertex)
-	if err != nil {
-		return nil, nil, fmt.Errorf("protocol conversion: convert %s response to %s: %w", c.upstreamProtocol, c.clientProtocol, err)
-	}
-	c.responseWarnings = result.Warnings
-	return result.Body, result.Warnings, nil
+func (c *protocolConversion) ConvertResponse(body []byte) ([]byte, []protocolconv.Warning, error) {
+	converted, warnings, err := c.convertResponseBodyXIR(body)
+	c.responseWarnings = warnings
+	return converted, warnings, err
 }
 
 var _ gateway.ResponseConverter = (*protocolConversion)(nil)

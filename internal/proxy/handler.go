@@ -39,6 +39,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/routeplan"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/internal/usagecounter"
 	"github.com/kingfs/Trajecta/pkg/llm"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 	"github.com/kingfs/Trajecta/pkg/session"
@@ -287,9 +288,6 @@ type Handler struct {
 	maskRef *maskerHolder
 	// detectorRuntime supplies the enabled detection plugins to the masker.
 	detectorRuntime *detector.Runtime
-	// conversionEngine selects the protocol conversion implementation:
-	// "legacy" (default) or "xir".
-	conversionEngine string
 }
 
 // maskerHolder lets the request-side masker be replaced after construction while
@@ -570,7 +568,6 @@ func newHandler(cfg *config.Config, st *store.Store, functionExecutorManager *fu
 		responsesBuilder: buildLocalResponses,
 		secretVault:      secretVault,
 		maskRef:          maskRef,
-		conversionEngine: strings.ToLower(strings.TrimSpace(cfg.Router.Selection.ProtocolConversionEngine)),
 	}, nil
 }
 
@@ -773,6 +770,11 @@ func NewHandlerWithAuth(cfg *config.Config, st *store.Store, rtr *router.Router,
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	normalizeClientEntrypoint(r)
+	// The tokenize/detokenize aliases are compatibility surface without a
+	// first-class caller; counting them here is enough to decide the window.
+	if r.URL.Path == "/tokenize" || r.URL.Path == "/detokenize" {
+		usagecounter.Observe("proxy.tokenize")
+	}
 
 	// /healthz is the only path answered before authentication: a container
 	// runtime or load balancer cannot hold an operator token, and previously
@@ -2800,6 +2802,7 @@ func (h *Handler) serveOpenAIModelDetail(w http.ResponseWriter, r *http.Request,
 }
 
 func (h *Handler) serveOllamaShow(w http.ResponseWriter, r *http.Request, start time.Time) {
+	usagecounter.Observe("ollama.show")
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeRequestBodyError(w, r, err)

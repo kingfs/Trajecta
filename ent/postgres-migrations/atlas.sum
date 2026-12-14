@@ -1,4 +1,4 @@
-h1:bBIfY/ziZipR6A3+hX5qK/a5k1RBlHeVrSJ5+tMgduE=
+h1:zbYgAID8haDMhqfMwjTrziZpsyX6zcRKLAK28M7jIXA=
 20260622122251_init_postgres_schema.up.sql h1:7lbLKcBmjAOx39ZaBSxhO1vStgVir8vtGkw0J8OFbaU=
 20260622130545_add_runtime_store_tables.up.sql h1:KMW/0oh0mGqxIeNgomZLBMusEM2GyIx4HGj+pI/Ni0w=
 20260622163432_add_channel_api_surface.up.sql h1:NLf8JWve8TTnzlswQtHlbyuRWeTnS/Wrg7STSN2hYFM=
@@ -32,3 +32,7 @@ h1:bBIfY/ziZipR6A3+hX5qK/a5k1RBlHeVrSJ5+tMgduE=
 20261124100000_add_parse_job_priority.up.sql h1:DgLjW27DjZTzpjHk3RvRxlaLpeFnOFTgmdG1r6Da0VM=
 20261202120000_add_finding_match_hash.up.sql h1:pCuzlR/6UQ8KxoqTuSVJPRozaaXa87aTb9m0AVxDND4=
 20261208120000_compat_noop.up.sql h1:bn7pICJ7FXi70TjteUecRBrtvWNfs98OzCM11WoavBA=
+20261213120000_execution_events_status_check.up.sql h1:YZK3He3N2Y1FUlHtjCJrBR6XcTRCVxKSudcsP/kwOyY=
+20261213121000_analysis_jobs_status_check.up.sql h1:m/+tG07DBh2FB7maFk5yILpunyve9Fk0xhKC+v6T2AY=
+20261213122000_trace_projects_reason_check.up.sql h1:c3aHZ0JCTW4lo6n6tA9Im0A/IA3rM8bP/aDwFGuKGzM=
+20261213123000_app_settings_version.up.sql h1:/8KHrJCSdzhHbvEpKpf07fcm99gEbO9hvXlchKC3BzY=

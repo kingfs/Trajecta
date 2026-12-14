@@ -1,4 +1,4 @@
-/* The system page and its tabs: TLS, network, host, database, queue and tools. */
+/* The system page and its tabs: network, host, database, queue and tools. */
 export default {
   "system.tabQueue": "分析队列",
   "system.queueTitle": "解析与回填队列",
@@ -222,7 +222,6 @@ export default {
   "system.actionDatabase": "查看数据库统计",
   "system.actionSlow": "打开慢查询",
   "system.actionQueue": "调整队列策略",
-  "system.actionTLS": "上传证书",
   "system.actionProxy": "配置出站代理",
   "system.actionTools": "配置服务端工具",
   "system.partialUnknown": "部分未知",
@@ -255,4 +254,15 @@ export default {
   "system.queueFailedDetail": "失败 {count}",
   "system.toolsExecutors": "执行器",
   "system.toolsAvailable": "可用执行器",
+  "system.tabRuntime": "运行时",
+  "system.statusProcess": "进程",
+  "system.statusDatabase": "数据库",
+  "system.statusQueue": "队列",
+  "system.statusSummary": "状态摘要",
+  "system.projectsHealth": "项目识别健康",
+  "system.projectsBackfill": "历史回填",
+  "system.projectsBackfillStarted": "回填已启动",
+  "system.projectsBackfillFailed": "回填失败",
+  "system.projectDeclared": "已识别",
+  "system.projectRejected": "拒绝",
 };

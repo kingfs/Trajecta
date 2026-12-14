@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -49,6 +50,7 @@ func newDBCleanupCommand(runtime *Runtime) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(newDBCleanupRequestsCommand(runtime))
+	cmd.AddCommand(newDBCleanupRetentionCommand(runtime))
 	return cmd
 }
 
@@ -555,4 +557,88 @@ func cleanupPathWithin(root string, abs string) bool {
 		return false
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
+}
+
+// dbCleanupRetentionOptions holds the resolved flags of `db cleanup retention`.
+type dbCleanupRetentionOptions struct {
+	configPath string
+	format     string
+	stdout     io.Writer
+	days       int
+	before     string
+	apply      bool
+	dryRun     bool
+}
+
+func newDBCleanupRetentionCommand(runtime *Runtime) *cobra.Command {
+	opts := dbCleanupRetentionOptions{}
+	cmd := &cobra.Command{
+		Use:   "retention",
+		Short: "Delete recordings older than trace.retention_days (dry run unless --apply)",
+		Long: `Delete cassettes and every row derived from them once they are older than
+trace.retention_days. The cutoff can be overridden with --before. The command is
+a dry run unless --apply is passed and reports the trace, cassette and byte
+counts either way.
+
+The sweep reuses the request-cleanup cascade, so observations, findings,
+resources, project rows, mask audits, analysis runs, parse jobs and the session
+summaries rebuilt from the remaining logs are all covered. Stop serve first.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.configPath = runtime.ConfigPath()
+			opts.format = runtime.OutputFormat()
+			opts.stdout = cmd.OutOrStdout()
+			cfg, err := config.Load(opts.configPath)
+			if err != nil {
+				return err
+			}
+			cutoff, err := retentionCutoff(opts, cfg.Trace.RetentionDays)
+			if err != nil {
+				return err
+			}
+			st, err := appdb.Open(cfg)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = st.Close() }()
+			if opts.apply && opts.dryRun {
+				return UsageError("--apply and --dry-run are mutually exclusive", "dry-run")
+			}
+			report, err := st.ApplyRetention(context.Background(), store.RetentionOptions{Cutoff: cutoff, DryRun: !opts.apply})
+			if err != nil {
+				return err
+			}
+			return WriteResultWithState(stdoutOrDefault(opts.stdout), opts.format, "db.cleanup.retention", true, report, nil, func(w io.Writer) error {
+				fmt.Fprintf(w, "cutoff: %s\n", report.Cutoff.Format(time.RFC3339))
+				fmt.Fprintf(w, "dry run: %t\n", report.DryRun)
+				fmt.Fprintf(w, "traces: %d\ncassettes: %d\nbytes: %d\n", report.Traces, report.Cassettes, report.Bytes)
+				if report.DeletedLogs > 0 {
+					fmt.Fprintf(w, "deleted logs: %d\n", report.DeletedLogs)
+				}
+				if len(report.FailedRemovals) > 0 {
+					fmt.Fprintf(w, "failed removals: %d\n", len(report.FailedRemovals))
+				}
+				return nil
+			})
+		},
+	}
+	cmd.Flags().IntVar(&opts.days, "days", 0, "Retention window in days (default: trace.retention_days)")
+	cmd.Flags().StringVar(&opts.before, "before", "", "Delete recordings recorded before this RFC3339 timestamp (overrides --days)")
+	cmd.Flags().BoolVar(&opts.apply, "apply", false, "Actually delete; without it the command is a dry run")
+	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "Explicitly report what would be deleted (the default)")
+	return cmd
+}
+
+func retentionCutoff(opts dbCleanupRetentionOptions, configuredDays int) (time.Time, error) {
+	if strings.TrimSpace(opts.before) != "" {
+		return parseCleanupTime(opts.before, "before")
+	}
+	days := opts.days
+	if days <= 0 {
+		days = configuredDays
+	}
+	if days <= 0 {
+		return time.Time{}, UsageError("retention requires --days, --before, or trace.retention_days", "days")
+	}
+	return time.Now().UTC().AddDate(0, 0, -days), nil
 }

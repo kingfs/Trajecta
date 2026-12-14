@@ -2,33 +2,24 @@ package monitor
 
 import (
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	appquery "github.com/kingfs/Trajecta/internal/app/query"
 	"github.com/kingfs/Trajecta/internal/sessionsteps"
 	"github.com/kingfs/Trajecta/internal/store"
-	"github.com/kingfs/Trajecta/internal/trajectory"
 )
 
-// sessionStepsCacheDir holds the throwaway step views. It is deliberately not
-// `*.http`, so the cassette indexer ignores it, and it lives beside the
-// trajectory cache because both are derived and both can be deleted while the
-// server is stopped.
-const sessionStepsCacheDir = "session-steps-cache"
-
-// sessionStepsCache returns the derived cache for the step views, or nil when
-// the store has no output directory configured.
-func sessionStepsCache(st *store.Store) *trajectory.Cache {
+// sessionStepsCache returns the process cache for the step views. The 0.49
+// decision gate chose SKIP (no session_timeline table), so the second request
+// for the same window is served from a 30-second in-process cache rather than
+// a persisted read model.
+func sessionStepsCache(st *store.Store) sessionsteps.Cache {
 	if st == nil {
 		return nil
 	}
-	dir := strings.TrimSpace(st.OutputDir())
-	if dir == "" {
-		return nil
-	}
-	return trajectory.NewCache(filepath.Join(dir, sessionStepsCacheDir))
+	return appquery.DefaultSessionTimelineCache()
 }
 
 // sessionStepsOptions reads the window parameters. The defaults are the ones
@@ -42,6 +33,14 @@ func sessionStepsOptions(r *http.Request, focus string) sessionsteps.Options {
 		if parsed, err := strconv.Atoi(value); err == nil && parsed > 0 {
 			options.Limit = parsed
 		}
+	}
+	// The default is the index half so the page paints numbers immediately;
+	// section=content is the second request that reads cassettes.
+	switch strings.TrimSpace(query.Get("section")) {
+	case "", "numbers":
+		options.SkipContent = true
+	case "content":
+		options.SkipContent = false
 	}
 	options.BeforeTraceID = strings.TrimSpace(query.Get("before"))
 	options.AfterTraceID = strings.TrimSpace(query.Get("after"))

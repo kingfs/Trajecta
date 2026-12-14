@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/platform/wildcard"
 	responsesruntime "github.com/kingfs/Trajecta/internal/responses/runtime"
 	"github.com/kingfs/Trajecta/internal/router"
 )
@@ -178,44 +179,7 @@ func profileMatchesModel(name string, pattern string, model string) bool {
 	if name != "" && name == model {
 		return true
 	}
-	return wildcardMatchString(pattern, model)
-}
-
-func wildcardMatchString(pattern string, value string) bool {
-	pattern = strings.TrimSpace(pattern)
-	value = strings.TrimSpace(value)
-	if pattern == "" {
-		return false
-	}
-	if pattern == "*" {
-		return true
-	}
-	pi, vi := 0, 0
-	star, match := -1, 0
-	for vi < len(value) {
-		if pi < len(pattern) && (pattern[pi] == '?' || pattern[pi] == value[vi]) {
-			pi++
-			vi++
-			continue
-		}
-		if pi < len(pattern) && pattern[pi] == '*' {
-			star = pi
-			match = vi
-			pi++
-			continue
-		}
-		if star != -1 {
-			pi = star + 1
-			match++
-			vi = match
-			continue
-		}
-		return false
-	}
-	for pi < len(pattern) && pattern[pi] == '*' {
-		pi++
-	}
-	return pi == len(pattern)
+	return wildcard.Match(pattern, model)
 }
 
 func firstNonEmpty(values ...string) string {

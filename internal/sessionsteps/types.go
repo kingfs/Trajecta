@@ -102,6 +102,9 @@ type Window struct {
 	HasAfter  bool `json:"has_after"`
 	// ContentPending counts the steps whose cassette was not read.
 	ContentPending int `json:"content_pending"`
+	// ContentDeferred marks a numbers-only response: the caller asked for the
+	// index half first and will request ?section=content for the turns.
+	ContentDeferred bool `json:"content_deferred,omitempty"`
 	// BudgetMS is the cassette budget this view was built with.
 	BudgetMS int `json:"budget_ms"`
 }

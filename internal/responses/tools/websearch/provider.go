@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"io"
 	"net/http"
 	"net/url"
@@ -120,10 +121,8 @@ func NewSearXNGProvider(opts Options) (*SearXNGProvider, error) {
 	}
 
 	return &SearXNGProvider{
-		baseURL: baseURL,
-		client: &http.Client{
-			Timeout: timeout,
-		},
+		baseURL:    baseURL,
+		client:     httpx.NewClient(httpx.ClientOptions{Timeout: timeout, UserAgent: userAgent}).HTTP(),
 		userAgent:  userAgent,
 		maxResults: normalizeMaxResults(opts.MaxResults, defaultMaxResults),
 	}, nil
@@ -167,7 +166,7 @@ func (p *SearXNGProvider) Search(ctx context.Context, query Query) (Result, erro
 	}
 
 	var payload searxngResponse
-	decoder := json.NewDecoder(resp.Body)
+	decoder := json.NewDecoder(resp.Body) // httpx-allowlist: input is bounded before this decode (see scripts/check-json-decoders.sh)
 	if err := decoder.Decode(&payload); err != nil {
 		return Result{}, fmt.Errorf("decode searxng search response: %w", err)
 	}

@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
@@ -15,11 +15,37 @@ import { cn } from "@/lib/utils";
  * renders the label visually hidden by default - the bars stay as compact as
  * they are - and visible where a form has the room for it.
  */
-export function FilterBar({ children, actions, className }: { children: ReactNode; actions?: ReactNode; className?: string }) {
+export function FilterBar({
+  children,
+  actions,
+  activeCount = 0,
+  collapsible = true,
+  className,
+}: {
+  children: ReactNode;
+  actions?: ReactNode;
+  /** Number of applied filters, shown on the collapsed toggle. */
+  activeCount?: number;
+  /** Below `md` the fields fold behind one button; desktop keeps the single row. */
+  collapsible?: boolean;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
   return (
-    <div className={cn("flex flex-wrap items-center gap-2", className)}>
-      {children}
-      {actions ? <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div> : null}
+    <div data-slot="filter-bar" className={cn("grid gap-2", className)}>
+      {collapsible ? (
+        <div className="flex items-center gap-2 md:hidden">
+          <Button type="button" variant="subtle" size="sm" aria-expanded={expanded} onClick={() => setExpanded((current) => !current)}>
+            {t("common.filtersCount", { count: activeCount })}
+          </Button>
+          {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
+        </div>
+      ) : null}
+      <div data-slot="filter-bar-fields" className={cn("flex flex-wrap items-center gap-2", collapsible && !expanded && "max-md:hidden")}>
+        {children}
+        {actions ? <div className="ml-auto hidden flex-wrap items-center gap-2 md:flex">{actions}</div> : null}
+      </div>
     </div>
   );
 }

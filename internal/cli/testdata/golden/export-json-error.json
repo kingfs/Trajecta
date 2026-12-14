@@ -1,0 +1,11 @@
+{
+  "error": {
+    "category": "usage",
+    "code": "USAGE_ERROR",
+    "message": "unknown command \"__unknown__\" for \"trajecta export\"",
+    "retryable": false,
+    "safe_to_retry": false
+  },
+  "ok": false,
+  "warnings": []
+}

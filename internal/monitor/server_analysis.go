@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	"github.com/kingfs/Trajecta/internal/store"
 	"net/http"
@@ -190,7 +191,7 @@ func analysisBatchReanalyzeAPIHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		var req batchReanalysisRequest
-		decoder := json.NewDecoder(r.Body)
+		decoder := httpx.NewDecoder(w, r, httpx.DefaultMaxBodyBytes)
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
@@ -329,7 +330,7 @@ func decodeReanalysisRequest(w http.ResponseWriter, r *http.Request) (reanalysis
 	if r.Body == nil || r.ContentLength == 0 {
 		return req, true
 	}
-	decoder := json.NewDecoder(r.Body)
+	decoder := httpx.NewDecoder(w, r, httpx.DefaultMaxBodyBytes)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})

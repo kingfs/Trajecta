@@ -1,0 +1,13 @@
+{
+  "body": {
+    "error": {
+      "code": "invalid_encrypted_content",
+      "message": "The encrypted content could not be verified.",
+      "param": null,
+      "type": "invalid_request_error"
+    }
+  },
+  "content_type": "application/json",
+  "status": 400,
+  "x_trajecta_error_source": "proxy"
+}

@@ -80,6 +80,12 @@ database:
 
 trace:
   output_dir: "./data/traces"
+  # 0 = 永久保留；正数由 `trajecta db cleanup retention` 清理。
+  retention_days: 0
+  # 0 = 不限制响应体大小；超限时停止录制并写事件，不写半截文件。
+  response_body_limit_bytes: 0
+  # 0 = 不检查磁盘余量；不足时停止录制并写事件，不截断。
+  min_free_bytes: 0
   # How often the background reconciliation walks the cassette directory. A
   # cassette is indexed when it is written, so this is a backstop for files that
   # appeared while the process was down; on a large install each pass re-reads
@@ -159,22 +165,18 @@ router:
     sticky_max_cost_ratio: 2.0
     # Opt-in protocol conversion: when true, the router may fall back to an
     # upstream that cannot serve the client's protocol natively, and the proxy
-    # converts the request/response between protocols,
-    # selected by protocol_conversion_engine.
+    # converts the request/response between protocols.
     # Default true. A selectable native candidate always wins, so conversion is
     # only a fallback for a model no native target serves. Set false to restore
     # passthrough-only behaviour. Streaming requests and the /v1/responses
     # entrypoint never convert, and content the IR cannot carry is rejected
     # with 400.
     protocol_conversion: true
-    # xir (default) uses the Exchange IR hub (pkg/xir/convert); legacy keeps
-    # pkg/protocolconvert's pkg/llm adapters as the rollback path for one
-    # release cycle. Both are non-streaming only.
+    # Engine selector: only `xir` is accepted (the Exchange IR hub in
+    # pkg/xir/convert; an omitted key means xir). The legacy engine and
+    # pkg/protocolconvert were removed and config.Load rejects any other
+    # value.
     protocol_conversion_engine: xir
-    # Candidate ranking engine: legacy (default) keeps the router's cost
-    # comparison. route ranks the already-filtered candidates with
-    # pkg/route.Plan; it is opt-in while the pure planner is compared.
-    plan_engine: legacy
 
 debug:
   output_dir: "./data/traces"
@@ -186,24 +188,6 @@ debug:
 # setting, so there is no endpoint to configure.
 update_check:
   enabled: true
-
-# Anonymous install telemetry. The Monitor UI sender was removed: no page sends
-# an install ping any more. These keys are kept for configuration compatibility
-# (they are still validated and returned verbatim by /api/about, together with
-# the server-generated install_id under app_settings key "telemetry.install_id"),
-# but with no sender, configuring them produces no outbound request.
-#
-#   provider: "custom"  POST a JSON payload (your own collector)
-#   provider: "ga4"     Google Analytics 4 Measurement Protocol
-#   provider: "pixel"   GET an image at "<path_prefix>/<version>"
-#
-# See docs/MONITOR_GUIDE.md (匿名装机上报) for the current compatibility facts.
-telemetry:
-  enabled: false
-  provider: "custom"
-  endpoint: ""
-  path_prefix: "/trajecta/install"
-  interval: 24h
 
 # Credentials and personal data (currently the Chinese resident identity
 # number and mainland mobile numbers) found in a request body are replaced with

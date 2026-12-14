@@ -1,11 +1,12 @@
 package upstream
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"io"
+	infraprobe "github.com/kingfs/Trajecta/internal/infra/probe"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"net/http"
-	"time"
 )
 
 // OpenAI Compatible Models Response Structure
@@ -34,26 +35,25 @@ func DiscoverModelsResolved(resolved ResolvedUpstream, client *http.Client) ([]s
 	resolved.ApplyAuthHeaders(req.Header)
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
+	headers := make(map[string]string, len(req.Header))
+	for key := range req.Header {
+		headers[key] = req.Header.Get(key)
 	}
-	defer resp.Body.Close()
-
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read response body failed: %w", err)
+	probed := infraprobe.Run(context.Background(), infraprobe.ProtocolChatCompletions, infraprobe.Target{
+		URL:          targetURL,
+		Method:       http.MethodGet,
+		Headers:      headers,
+		HTTPClient:   client,
+		MaxBodyBytes: 8 << 20,
+	})
+	if probed.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("upstream status: %d", probed.StatusCode)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("upstream status: %s", resp.Status)
-	}
-	return extractModelNames(bodyBytes)
+	return extractModelNames(probed.Raw)
 }
 
 func defaultConnectivityHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: 10 * time.Second,
-	}
+	return httpx.NewClient(httpx.ClientOptions{UserAgent: "trajecta-upstream-check"}).HTTP()
 }
 
 func extractModelNames(body []byte) ([]string, error) {
