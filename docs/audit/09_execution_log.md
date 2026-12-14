@@ -456,3 +456,7 @@
 ### 1.37 完成说明（D90）
 
 `GET /api/traces`、`GET /api/sessions` 已切到 `app/query`（`LoadTraceListLegacy`/`LoadSessionListLegacy` + `ParseListFilter`），transport 注册在 `httpmonitor/router.go`，`?legacy=1` 保留 Monitor 旧 handler；100 条 trace 的新旧 JSON 字段集合由 `TestTraceListNoFieldLoss` 守护。`GET /api/sessions/{id}/steps` 仍由 Monitor 调用 `internal/sessionsteps`——它本来就是独立读模型（不读 store 聚合），没有第二份实现可合并，故未搬动（偏差 D90）。
+
+### 1.38 现状（D91）
+
+`GET /api/models` 已切到 `app/query.LoadModelListLegacy` + `httpmonitor.NewModelListHandler`（`TestModelListNoFieldLoss` 100 条 trace 字段集合一致，`?legacy=1` 回退）。`GET /api/channels` 仍由 Monitor 旧 handler 提供：渠道列表的 JSON 还包含脱敏后的 `headers`/`proxy`、plugin 启用态、模型接口并集、recent failures/probe runs 与 usage/trends，整体搬迁需要把 `channelItem` 及其脱敏/插件/接口计算一并迁入 `app/query`（或抽共享 view 包），属于一次独立重构；未在未完成脱敏等价验证前硬搬。写路径（POST/PATCH/DELETE）按任务要求继续留在旧 handler。
