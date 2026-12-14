@@ -15,18 +15,18 @@
         "avg_tpm": "<volatile>",
         "avg_ttft": 40,
         "cached_tokens": 0,
-        "completion_tokens": 2,
+        "completion_tokens": 6,
         "current_rpm": 0,
         "current_tpm": 0,
         "failed_request": 0,
         "last_seen": "<volatile>",
         "missing_usage_request": 0,
-        "prompt_tokens": 3,
+        "prompt_tokens": 9,
         "rates_sampled_at": "<volatile>",
-        "request_count": 1,
+        "request_count": 3,
         "success_rate": 100,
-        "success_request": 1,
-        "total_tokens": 5
+        "success_request": 3,
+        "total_tokens": 15
       },
       "today": {
         "avg_duration_ms": "<volatile>",
@@ -34,18 +34,18 @@
         "avg_tpm": "<volatile>",
         "avg_ttft": 40,
         "cached_tokens": 0,
-        "completion_tokens": 2,
+        "completion_tokens": 6,
         "current_rpm": 0,
         "current_tpm": 0,
         "failed_request": 0,
         "last_seen": "<volatile>",
         "missing_usage_request": 0,
-        "prompt_tokens": 3,
+        "prompt_tokens": 9,
         "rates_sampled_at": "<volatile>",
-        "request_count": 1,
+        "request_count": 3,
         "success_rate": 100,
-        "success_request": 1,
-        "total_tokens": 5
+        "success_request": 3,
+        "total_tokens": 15
       }
     }
   ],

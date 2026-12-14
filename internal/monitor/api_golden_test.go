@@ -81,7 +81,13 @@ func TestAPIGolden(t *testing.T) {
 // recorded exchanges in two sessions, one finding and one system event.
 func seedAPIGoldenDataset(t *testing.T, st *store.Store, outputDir string) string {
 	t.Helper()
-	now := time.Now().UTC().Truncate(time.Second)
+	// The endpoints under test read the display day ("today") and a 7-day
+	// window, so a seed anchored to time.Now() moves with the wall clock: with
+	// offsets of -2h/-90m/-30m, a run near the day boundary puts one or two of
+	// the three traces into the previous day's bucket, and the frozen counts no
+	// longer match. Anchoring to the start of the display day keeps every trace
+	// inside today's bucket at any hour, so the counts below are stable.
+	anchor := startOfDisplayDay(time.Now()).Add(time.Second)
 
 	channels := []store.ChannelConfigRecord{
 		{ID: "alpha", Name: "Alpha", BaseURL: "https://alpha.invalid/v1", ProviderPreset: "openai", APIType: "chat_completions", ProtocolFamily: "openai_compatible", HeadersJSON: "{}", Enabled: true},
@@ -111,9 +117,9 @@ func seedAPIGoldenDataset(t *testing.T, st *store.Store, outputDir string) strin
 		status    int
 		body      string
 	}{
-		{file: "alpha-gpt-4o-1.http", sessionID: "session-golden-1", recorded: now.Add(-2 * time.Hour), status: 200, body: `{"id":"chatcmpl-golden-1","choices":[{"index":0,"message":{"role":"assistant","content":"hello"}}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`},
-		{file: "alpha-gpt-4o-2.http", sessionID: "session-golden-1", recorded: now.Add(-90 * time.Minute), status: 200, body: `{"id":"chatcmpl-golden-2","choices":[{"index":0,"message":{"role":"assistant","content":"again"}}],"usage":{"prompt_tokens":4,"completion_tokens":1,"total_tokens":5}}`},
-		{file: "alpha-gpt-4o-mini-1.http", sessionID: "session-golden-2", recorded: now.Add(-30 * time.Minute), status: 200, body: `{"id":"chatcmpl-golden-3","choices":[{"index":0,"message":{"role":"assistant","content":"mini"}}],"usage":{"prompt_tokens":2,"completion_tokens":2,"total_tokens":4}}`},
+		{file: "alpha-gpt-4o-1.http", sessionID: "session-golden-1", recorded: anchor, status: 200, body: `{"id":"chatcmpl-golden-1","choices":[{"index":0,"message":{"role":"assistant","content":"hello"}}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`},
+		{file: "alpha-gpt-4o-2.http", sessionID: "session-golden-1", recorded: anchor.Add(time.Second), status: 200, body: `{"id":"chatcmpl-golden-2","choices":[{"index":0,"message":{"role":"assistant","content":"again"}}],"usage":{"prompt_tokens":4,"completion_tokens":1,"total_tokens":5}}`},
+		{file: "alpha-gpt-4o-mini-1.http", sessionID: "session-golden-2", recorded: anchor.Add(2 * time.Second), status: 200, body: `{"id":"chatcmpl-golden-3","choices":[{"index":0,"message":{"role":"assistant","content":"mini"}}],"usage":{"prompt_tokens":2,"completion_tokens":2,"total_tokens":4}}`},
 	}
 
 	var firstTraceID string
@@ -148,7 +154,7 @@ func seedAPIGoldenDataset(t *testing.T, st *store.Store, outputDir string) strin
 		t.Fatalf("SaveFindings() error = %v", err)
 	}
 
-	eventTime := now.Add(-time.Hour)
+	eventTime := anchor.Add(time.Second)
 	if _, err := st.UpsertSystemEvent(store.SystemEvent{
 		ID:          "event-golden-1",
 		Fingerprint: "fingerprint-golden-1",

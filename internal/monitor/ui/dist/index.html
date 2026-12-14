@@ -1,28 +1,16 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>trajecta monitor</title>
-    <!-- Set the theme before the stylesheet paints. Kept as a same-origin
-         asset because the Monitor CSP does not allow inline scripts. -->
-    <script src="/theme-init.js"></script>
-    <script type="module" crossorigin src="/assets/index-Ax6JEMH9.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-hePW80VL.js">
-    <link rel="modulepreload" crossorigin href="/assets/charts-CvMEtjtb.js">
-    <link rel="modulepreload" crossorigin href="/assets/markdown-Da8pqLDg.js">
-    <link rel="modulepreload" crossorigin href="/assets/tanstack-BoSeNU-j.js">
-    <link rel="modulepreload" crossorigin href="/assets/contracts-D7j8HUYg.js">
-    <link rel="modulepreload" crossorigin href="/assets/react-D3-7JqZ1.js">
-    <link rel="modulepreload" crossorigin href="/assets/icons-CfBYZIA9.js">
-    <link rel="modulepreload" crossorigin href="/assets/radix-BmOYg6zm.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-C--2GH7a.js">
-    <link rel="modulepreload" crossorigin href="/assets/utils-C5tUlVLR.js">
-    <link rel="modulepreload" crossorigin href="/assets/i18n-B4vqf2Kc.js">
-    <link rel="modulepreload" crossorigin href="/assets/motion-vZxgsJBc.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-DRITkpKs.css">
+    <meta charset="utf-8" />
+    <title>Trajecta Monitor</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!--
+      占位页：仓库只提交这一个占位 index.html，其余 dist 产物在 .gitignore 中。
+      `bun run build` 会把本文件覆盖成真实构建产物（含根挂载点与带 hash 的资源引用），
+      提交前不要把它留在版本库里；Go 侧 requireBuiltUI 以「根挂载点 + assets 目录」
+      判断 UI 是否真的构建过。
+    -->
+    <p>Monitor UI 尚未构建。请在 <code>web/monitor-ui</code> 运行 <code>bun run build</code> 后重新构建服务端二进制。</p>
   </body>
 </html>
