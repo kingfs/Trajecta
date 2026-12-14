@@ -192,6 +192,7 @@
 
 - `internal/observeworker/worker.go:335 -> processJob()`：`SaveObservation()` → `PersistTraceDerivations()`（内部 `SaveTraceResources()` + `SaveTraceProject()`）→ `scanFindings()` → `MarkParseJobDone()`，**5 次独立写**。
 - 中途崩溃留下"观察已写、资源/项目未写、job 仍 running"；靠 `ReclaimStaleParseJobs()`（5min）与各表 upsert 幂等补偿。
+- **同一份派生状态还有第二个写者**（v3 补充）：`internal/reanalysis/service.go:587/618` 独立写 `SaveObservation`/`SaveFindings`，与解析 worker 不共享事务、不共享互斥。任何"解析产物原子化"的改造必须把 reanalysis 一起算进去，否则不变量只修了一半。
 
 ### R-02 `[可靠性]` 派生失败降级为日志，job 仍完成
 
@@ -208,7 +209,7 @@
 
 | 位置 | 缺口 |
 |---|---|
-| `internal/monitor/server_model_detect.go:97` | `json.Decoder` **未限制 body 大小**（对比 `serveResponses` 用了 `MaxBytesReader`） |
+| `internal/monitor/server_model_detect.go:97` | `json.Decoder` **未限制 body 大小**（对比 `serveResponses` 用了 `MaxBytesReader`）。v3 实测：这不是单点——`internal/monitor` 下 18 个文件用裸 `json.NewDecoder(r.Body)`，仅 3 个文件出现过 `MaxBytesReader`（含 `POST /api/channels`），应按类修（共享 `DecodeJSON`） |
 | `store.ValidateModelAlias()` | 只检测**一跳**环；A→B→C→A 可通过 |
 | `monitor/*` 多个 handler | `parseInt(query)` 非法值静默归 1（可接受但无告警） |
 | `handler.go -> modelDetailKnown()` | 未覆盖 `upstream_model` 映射 |
@@ -270,7 +271,7 @@
 | # | 事项 | 依据 | 量级 |
 |---|---|---|---|
 | 1 | 详情/观察/审计路径加 cassette 大小上限 + 流式解析 | P-01 | 小 |
-| 2 | `processJob` 的 5 次写合并进一个事务（或两阶段：写完再标记） | R-01 | 中 |
+| 2 | `processJob` 改**两段式**：observation+派生一个事务；findings 独立、失败写事件并标 `degraded`（不要 5 表同事务，见 07 §3.1 P0-5） | R-01/R-02 | 中 |
 | 3 | **落地容量/保留三键**（`trace.response_body_limit_bytes`、`trace.retention_days`、`trace.min_free_bytes`）或删除相关文档承诺 | R-06 / M | 中 |
 | 4 | `internal/monitor/ui/dist` 移出版本库，构建生成 | D-03 | 小 |
 | 5 | 删除死组件/死 Hook/死依赖（4 组件 + 1 Hook + 2 依赖） | D-07 | 小 |

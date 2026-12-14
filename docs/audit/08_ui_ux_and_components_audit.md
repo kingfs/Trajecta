@@ -2,6 +2,7 @@
 
 > **审计范围**：`06_product_and_design_critique.md` 中判定为保留方向、但仍需重塑的核心页面——概览、流量（请求/会话/项目）、Trace 详情、Session 详情、渠道、模型、质量、系统。
 > **证据**：当前 `main` 前端源码（`web/monitor-ui/src`，**128 个 tsx / 33,006 行**；其中 `components/` 子树 80 个 / 13,415 行）+ 本地运行时截图（1440×900 桌面、390×844 移动）+ DOM 盒模型/计算样式度量。
+> **事实核验**：见 `12_fact_check_06_08.md`；本文组件/源码断言可复核，页面尺寸类为本地实测、不可从仓库复现。
 > **截图来源**：本地 SQLite 部署 + mock 上游，27 条合成 trace、1 个渠道、3 个模型；仅用于布局与密度审查，不代表生产数据。截图在 `docs/audit/assets/`。
 > **口径提示**：本文的组件调用方计数多为 import/提及文件数，与 `01 §6.2` 的「排除同目录导入的文件计数」口径不同，可能相差 1–3；页面高度/字号/圆角等为 Playwright 实测（1440×900 / 390×844），不是代码静态推导。
 > **方法声明**：本报告不以"我觉得不好看"为依据；每条硬伤都对应可复现的尺寸、组件路径、DOM 结构或源码行。截图见每页附录。
@@ -206,7 +207,7 @@
 | D-4 | **摘要信息 7 个 pill + 5 个 token badge**，移动端换行不均：缓存命中率单独掉到第二行 | 快照：token 行 y=414，缓存命中率 y=448 | 视觉参差；信息重复（total = input + output 已可推） |
 | D-5 | **"会话" tab 里还有一层工具栏**：搜索、只看失败、渲染 Markdown、展开全部、显示 1/1 步 | 快照 e227-e233 | 三层工具栏（页面/ tab / 面板） |
 | D-6 | **"修复统计"与"重分析"并列**，用户不知道差异 | 按钮文案；06 §1.3-7 | 误操作；两个动作语义重叠 |
-| D-7 | **打开详情即并发 6 个请求、其中 3 个重解析文件**（06 §1.3-1） | 04 链路 6；05 P-01 | 首屏慢；内存峰值；切 tab 走缓存 |
+| D-7 | **打开详情即并发 6 个请求、其中 4 个整文件读/重解析**（06 §1.3-1） | 04 链路 6；05 P-01 | 首屏慢；内存峰值；切 tab 走缓存 |
 | D-8 | **加载态是文字**：`EmptyState("加载中")`，不是 skeleton | `TraceDetailPage.tsx:442/803/1617` | 布局跳动；对话区闪烁 |
 
 #### Step C：删减 / 合并
@@ -465,6 +466,7 @@
 - `components/` 子树 **80 个 tsx / 13,415 行**（全 `src` 为 128 个 / 33,006 行）；`components/monitor/` 23 个 / 7,499 行，占子树 56%。
 - 真正的公共层（`ui/` + `patterns/`）并不小，但**采用率断层**：新原语（Panel/Surface/Badge/AsyncBoundary/EmptyRegion）只有 0~5 个调用方，旧原语（Card/InlineTag/EmptyState/PANEL_HEAD）有 22~49 个。
 - 这不是"缺组件"，而是"缺强制采用 + 缺迁移"。下面的表按 UI 类别给出唯一底座。
+- 计数口径：本报告是 **import/提及口径**（`00_INDEX` §3 允许 ±3）；例如 `EmptyState` 本报告 49、`01` 的调用方口径 46；`InlineTag` 本报告 45、`01` 的 `badges` 模块调用方 43（同一族的不同命名粒度）。差异来自同目录/间接引用，不是事实冲突。
 
 ### 3.2 聚类表
 
@@ -473,9 +475,9 @@
 | **页面容器 / 面板** | `ui/card.tsx`（32 调用）、`ui/surface.tsx`（**0 调用**）、`patterns/surface.ts`（`PANEL`/`PANEL_HEAD`/`PANEL_BODY`）、22 份本地 `const PANEL_HEAD`（`routes/*`、`components/monitor/*`） | `Card` 是统一 padding 的盒子；`Surface` 是无 header 的区域；`Panel` 有 header/body；页面又各自复制 `PANEL_HEAD`，差异只在 `mb-0`/`panel-head` | **保留 `Card`（独立内容）+ `Panel`（有头/体的页面区块）**；删 `ui/surface.tsx` 的 `Surface`（0 调用）；所有本地 `PANEL_HEAD` 删除，改用 `Panel` 的 `header/actions` 或共享 `PanelHead` |
 | **KPI / 统计** | `patterns/stat-strip.tsx`（`Stat`/`StatStrip`，20 调用）、`ui/metric-tile.tsx`（1 调用）、`ui/data-bars.tsx`、`ui/sparkline.tsx`、`patterns/display.tsx` | `Stat` 是 label/value/detail；`MetricTile` 多 spark/emphasis；`StatStrip` 支持 4/5/6/8 列；概览用 8 列导致标签换行 | **保留 `StatStrip` + `Stat`**；把 `spark`/`emphasis` 作为 `Stat` 可选属性，删 `MetricTile`（仅 Live 用）；`StatStrip` 最多 6 列，页面不得传 8 |
 | **表格 / 列表** | `patterns/data-table.tsx`（435 行，2 调用）、`ui/table.tsx`（仅被 data-table 用）、手写 `<table>`：`DetectorStatsSection.tsx:99`、`DetectorSandboxDialog.tsx:150`、`StepsStatsTable.tsx:237`（501 行）、`RequestList.tsx`（723 行）、`SessionList`、`BreakdownList`、`ResourceTree`、`TrajectoryLedger` | `DataTable` 有排序/分页/语义表头；手写表各有 CSS；`RequestList` 是 5 列卡片行，不是表格；`StepsStatsTable` 是带时间条的专用表 | **`DataTable` 为唯一公开表格**；`ui/table` 降为内部原语；手写表改用 `ui/table` 原语（保留 `StepsStatsTable` 的时间条）；`RequestList`/`SessionList` 抽 `TraceRow`/`SessionRow`，但只是 feature 内组件，不升公共 |
-| **筛选 / 表单** | `patterns/filter-bar.tsx`（**3 调用**）、`patterns/url-state.ts`（nuqs：1 处直接 import，2 个页面调用）、裸 `useSearchParams`（20 文件）、`setOrDeleteParam`（19 文件）、22 个文件 / 30 处 `<form>`、`ui/input`/`select`/`checkbox`/`switch`/`textarea`、`ui/form.tsx`（**0 调用**） | 三套 URL 读写；筛选栏组件只有 3 个页面用；其余 18 个页面手写表单；`ui/form` + `react-hook-form` 完全没用 | **`useUrlFilters`（nuqs）为唯一 URL 状态**；`FilterBar` + `FilterField` 为唯一筛选布局；删 `ui/form.tsx` + `react-hook-form` 依赖；表单仍用受控 `useState`（不要引入 RHF） |
+| **筛选 / 表单** | `patterns/filter-bar.tsx`（**3 调用**）、`patterns/url-state.ts`（nuqs：1 处直接 import，2 个页面调用）、裸 `useSearchParams`（20 文件）、`setOrDeleteParam`（19 文件）、22 个文件 / 30 处 `<form>`、`ui/input`/`select`/`checkbox`/`switch`/`textarea`、`ui/form.tsx`（**0 调用**） | 2 种 URL 机制 + 1 个写辅助；筛选栏组件只有 3 个页面用；其余 18 个页面手写表单；`ui/form` + `react-hook-form` 完全没用 | **`useUrlFilters`（nuqs）为唯一 URL 状态**；`FilterBar` + `FilterField` 为唯一筛选布局；删 `ui/form.tsx` + `react-hook-form` 依赖；表单仍用受控 `useState`（不要引入 RHF） |
 | **弹层 / 抽屉** | `ui/dialog.tsx`、`ui/alert-dialog.tsx`、`ui/sheet.tsx`、`patterns/confirm-dialog.tsx`（8 调用）、`monitor/PluginDetailDrawer.tsx`（raw Radix）、`monitor/DetectorPluginDrawer.tsx`（raw Radix）、`monitor/DetectorSandboxDialog.tsx`、`monitor/DetectorPluginConflictDialog.tsx`、`routes/about/UpdateCheckDialog.tsx`、页面内 Dialog（`ChannelsPage`、`TokensPanel`、`ProjectsPanel`、`ChannelDetailPage`） | 模态宽 480/560/720/760；抽屉 460/28rem；两套 raw Radix 抽屉重复 `ui/sheet`；z 200/201；确认框 480 | **`Dialog`（模态）+ `Sheet`（抽屉）+ `useConfirm`（确认）三件套**；两个 raw drawer 改为 `Sheet` 内容；`UpdateCheckDialog` 内容进 System；页面内 Dialog 只组合 `Dialog`，不再自定义尺寸/遮罩 |
-| **通知 / 反馈** | `patterns/notify.ts`（1 调用）、直接 `import { toast } from "sonner"`（9 文件）、`ui/sonner.tsx`、`patterns/empty-state.tsx`（49 文件）、`patterns/error-state.tsx`（2 页面）、`patterns/async-boundary.tsx`（2 页面）、`ui/states.tsx`（EmptyRegion/LoadingRegion/ErrorRegion，1~2 调用）、`patterns/skeleton.tsx`、`ui/skeleton.tsx`、`common/LoadingOverlay.tsx` | 两套 toast；5 层状态/空态/骨架；`AsyncBoundary` 设计正确但只 2 个页面用；`LoadingOverlay` 是全局遮罩 | **`notify()` 唯一 toast**；**`AsyncBoundary` 唯一四态容器**；`EmptyState`/`ErrorState`/`Skeleton` 作为其原语；删 `ui/states.tsx`（或降为 internal）；`LoadingOverlay` 保留为全局兜底但页面必须用 `AsyncBoundary` |
+| **通知 / 反馈** | `patterns/notify.ts`（1 调用）、直接 `import { toast } from "sonner"`（10 个业务文件，不含 `lib/mutations.ts` 共享封装）、`ui/sonner.tsx`、`patterns/empty-state.tsx`（01 调用方口径 46 / 本报告 import 口径 49）、`patterns/error-state.tsx`（2 页面）、`patterns/async-boundary.tsx`（2 页面）、`ui/states.tsx`（EmptyRegion/LoadingRegion/ErrorRegion，1~2 调用）、`patterns/skeleton.tsx`、`ui/skeleton.tsx`、`common/LoadingOverlay.tsx` | 两套 toast；5 层状态/空态/骨架；`AsyncBoundary` 设计正确但只 2 个页面用；`LoadingOverlay` 是全局遮罩 | **`notify()` 唯一 toast**；**`AsyncBoundary` 唯一四态容器**；`EmptyState`/`ErrorState`/`Skeleton` 作为其原语；删 `ui/states.tsx`（或降为 internal）；`LoadingOverlay` 保留为全局兜底但页面必须用 `AsyncBoundary` |
 | **标签 / Badge** | `ui/badge.tsx`（5 调用）、`patterns/badges.tsx` 的 `InlineTag`（45 调用）、`MiniToken`、`LatencyMetric` | `Badge` 是新原语（token 对比度好），`InlineTag` 是旧实现；45 vs 5 说明新原语没被采用；`MiniToken`/`LatencyMetric` 是领域组合 | **`Badge` 唯一标签原语**；`InlineTag` 迁移到 `Badge`（保留 tone 映射）；`MiniToken`/`LatencyMetric` 保留为 feature 组合，内部用 `Badge` |
 | **图标** | `lucide-react` 42 个 import（43 个文件提及） | 唯一图标库，风格一致 | **保留**；补 `icon-sm/md/lg` 尺寸 token；禁止 emoji/其他库 |
 | **图表** | `patterns/charts.tsx`、`patterns/charts-impl.tsx`（357 行）、`common/ChartsImpl.tsx`（0 调用，1 行 shim） | recharts 封装；shim 只为 chunk 名；4 图并排、11px 轴 | **保留 `charts.tsx`**；删 `ChartsImpl` shim（同步改 smoke 正则）；图表最多 2 列，轴字号 12px |
@@ -525,7 +527,7 @@
 
 | 项 | 实测 | 说明 |
 |---|---:|---|
-| 任意 Tailwind utility | **380 处** | 其中 138 `tracking-[...]`、55 `leading-[...]` 属于合理微调；剩余约 188 处是真正的尺寸/层级绕过 |
+| 任意 Tailwind utility | **380 处** | 其中 138 `tracking-[...]`、55 `leading-[...]` 属于合理微调；剩余约 188 处是真正的尺寸/层级绕过。**口径**：`01` 的 223 = 28 `text-[…]` + 195 `w-[…]`；本表 380 = 全部任意 utility，两者不是同一分母 |
 | 任意 z-index | **29 处 / 13 种值**：1/2/3/4/5/6/15/90/100/200/201/300/1200 | 无 token；弹层/遮罩/toast 各自硬编码 |
 | 任意圆角 | **18 处 / 10 种值**：1/2/3/4/5/8/9/10/18px | Tokens 是 4/6/8/12/16；页面出现 2/3/5/9/10/18 |
 | 任意字号 | **28 处 / 18 种值**：8.5/9/9.5/10/10.5/11.5/12.5/13.5... | Tokens 注释写"12px 是下限"，XIR 图仍用 8.5~11.5；图表轴 11px |
@@ -533,7 +535,7 @@
 | 硬编码 hex | **0 处**（注释除外） | 颜色纪律很好；不要把它当问题 |
 | 断点写法 | **12 种**：`sm/md/lg/xl` + `max-[720px]/[900px]/[1100px]` + `min-[721px]/[760px]/[900px]/[901px]/[1100px]` | 同一产品出现 viewport/container/任意值三套；缺统一表 |
 | 控件高度 | 26/27/28/32/34/40/52px | Button default 32、sm 28、lg 40；Segmented 27；侧栏 toggle 26；账户 52 |
-| Toast 入口 | 2 套 | `patterns/notify.ts` 1 调用；`sonner` 直接 11 文件（13 个 import 含 `notify.ts`/`ui/sonner.tsx`） |
+| Toast 入口 | 2 套 | `patterns/notify.ts` 1 调用；`sonner` 直接 11 个 consumer（业务文件口径 10，含 `lib/mutations.ts` 时为 11；13 个 import 含 `notify.ts`/`ui/sonner.tsx`） |
 | 弹层实现 | 9 种 | Dialog/AlertDialog/Sheet/Confirm + 2 raw drawers + 2 custom dialogs + page dialogs |
 | 字号下限 | 12px（token） vs 8.5px（实际） | XIR 图/导航 badge/图表轴是主要违规点 |
 

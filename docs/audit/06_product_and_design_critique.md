@@ -1,7 +1,9 @@
 # 06 产品功能与架构诊断报告
 
 > **审计基线**：`ce933908`（2026-12-11），输入为 `01_inventory_and_stack.md` ~ `05_debt_and_bottlenecks.md`（v2 修订版）。
-> **⚠ 文档性质**：本文含**项目所有者口述的业务数据**（部署规模、使用体感、不可破约束）与**主观架构判断/行业对标**，这些不是代码事实；代码事实一律以 `01–05`（v2）为准。文中出现的 `trace_timeline`、`app/query`、`domain/trace` 等均为**目标态提案**（以“建议/改为/删除后/新增”等措辞标识），在代码中不存在。
+> **事实核验**：见 `12_fact_check_06_08.md`（2026-12-12）；本文的代码事实引用已按 v2 基线对齐。
+> **⚠ 文档性质**：本文含**项目所有者口述的业务数据**（部署规模、使用体感、不可破约束）与**主观架构判断/行业对标**，这些不是代码事实；代码事实一律以 `01–05`（v2）为准。文中出现的 `session_timeline`、`trace_preview`、`app/query`、`domain/*` 等均为**目标态提案**（以“建议/改为/删除后/新增”等措辞标识），在代码中不存在。
+> **v3 修订（2026-12-12）**：① 读模型粒度从 trace 改回会话（`session_timeline`）+ 预览窄表（`trace_preview`）；② 解析产物原子性改“两段式”，不把检测器塞进同一事务；③ 目标分层图的依赖方向改为依赖倒置（`domain ← infra`，端口在 `domain`）。修正明细见 `07` 文首与 `12` §9。
 > **业务校准**（2026-12-12，来自项目所有者）：
 > - 产品是**个人/小团队工作台**，网关、观测、回放三条线都在用，**缺一不可**；
 > - 真实部署在**公司内网**，2~5 人共用一套，**所有人都是 admin**；
@@ -23,7 +25,7 @@
 
 1. **数据面是资产，不要重写。** `internal/proxy`、`pkg/recordfile`、`pkg/replay`、`pkg/secretmask`、`internal/router` 的核心逻辑在 5,000/天的量级下没有结构性问题（05 §6 也确认了 13 项"不是问题"）。重写它们只会把稳定变成不稳定。
 2. **Monitor 是主战场，但它的"读模型"是现场拼出来的。** 打开一个 trace 会并发 6 个请求（detail/raw/observation/findings/resources/performance），其中 4 个（detail/raw/observation/findings）会各自 `os.ReadFile` 一次（04 链路 6、05 P-01），会话统计每次用 4 秒/4 并发现场解析（05 P-06）。在你"每请求约 100 步"的量级下，这不是"慢一点"，而是**每次点统计都在重做一遍解析**。
-3. **功能冗余不是"功能太多"，而是"同一对象有多个入口/多套实现"。** 3 套协议解析器（+ Monitor 视图层）、2 个探测核心 + 1 个发现 + 1 个包装、3 层路由、2 套转换、3 套 URL 状态、3 套格式化、`PANEL_HEAD` 抄了 22 遍（01 §5、05 D-05/D-08）。这些是"AI 方言"的实体化，不是产品能力。
+3. **功能冗余不是"功能太多"，而是"同一对象有多个入口/多套实现"。** 3 套协议解析器（+ Monitor 视图层）、2 个探测核心 + 1 个发现 + 1 个包装、3 层路由、2 套转换、2 种 URL 机制 + 1 个写辅助、3 处格式化实现（37 个唯一 `format*`）、`PANEL_HEAD` 抄了 22 遍（01 §5、05 D-05/D-08）。这些是"AI 方言"的实体化，不是产品能力。
 4. **最危险的缺陷是可靠性/资源类，不是风格类。** 解析产物 5 次独立写、findings 失败被吞（05 R-01/R-02）、详情读无大小上限（05 P-01）、容量/保留策略完全未实现（05 R-06）、明文真值无访问审计。这些会在真实流量下咬人。
 5. **在 2~5 人全 admin 的现实下，不要做 RBAC/多租户。** 但必须留 `Principal / Scope / Project` 的缝，并把"查看明文"从"列表默认返回"改成"显式 reveal + 审计"。这是**低成本、高收益**的安全姿势，不是过度设计。
 
@@ -53,7 +55,7 @@
 | 维度 | 成熟产品常见做法（代表产品） | Trajecta 现状 | 判断 |
 |---|---|---|---|
 | **核心对象模型** | Workspace/Project → Trace → Span/Generation → Session/Thread（Langfuse、LangSmith、Helicone、Phoenix） | 有 trace / exchange / observation / session，但**三套解析器 + 多套视图模型**（01 §5.1、05 D-03） | 🔄 对象齐全，缺"唯一读模型" |
-| **Trace 详情 IA** | 一个 trace 页：顶部摘要 + 瀑布/时间线 + 输入输出 + 用量 + 元数据；重内容按需加载 | **9 个 tab**，conversation/protocol/trajectory/stats/tools/audit/resources/request/raw（无 xir tab）；一次加载并发 6 个请求，其中 3 个会重读文件（02 §4、04 链路 6） | 🔄 **最大 IA 债** |
+| **Trace 详情 IA** | 一个 trace 页：顶部摘要 + 瀑布/时间线 + 输入输出 + 用量 + 元数据；重内容按需加载 | **9 个 tab**，conversation/protocol/trajectory/stats/tools/audit/resources/request/raw（无 xir tab）；一次加载并发 6 个请求，其中 4 个会重读文件（02 §4、04 链路 6） | 🔄 **最大 IA 债** |
 | **统计/轨迹** | ingest 时物化 span/step；页面只读聚合结果（Langfuse observations、LangSmith runs） | `sessionsteps.Build()` 每次 4 秒/4 并发现场解析（05 P-06） | 🔄 **最大性能债** |
 | **会话/线程** | Trace 聚合为 Session/Thread，默认展示时间线 + 用量 + 错误 | 7 个 tab（timeline/trajectory/stats/traces/audit/performance/analysis），与 trace 详情重复（02 §4） | 🔄 合并为 3 个 |
 | **总览** | 一个 dashboard，时间范围 + live 开关 + 可保存视图 | Overview 与 Live 两页，指标高度重合（02 §11.2-21） | 🔄 合并 |
@@ -68,8 +70,8 @@
 
 > 每条都指向 01~05 的具体位置；"行业常识"指同类产品的默认交互，不是绝对真理。
 
-1. **同一个 trace 拆 9 个 tab，详情一次加载并发 6 个请求、其中 3 个读盘。**
-   - 证据：`TraceDetailPage.tsx` 2,992 行、9 tab（02 §4）；打开页面并发 detail/raw/observation/findings/resources/performance 六个请求，其中 detail/raw/observation 各自 `os.ReadFile`（04 链路 6、05 P-01）。切 tab 本身走 Query 缓存，不重复请求。
+1. **同一个 trace 拆 9 个 tab，详情一次加载并发 6 个请求、其中 4 个读盘。**
+   - 证据：`TraceDetailPage.tsx` 2,992 行、9 tab（02 §4）；打开页面并发 detail/raw/observation/findings/resources/performance 六个请求，其中 detail/raw/observation/findings 各自整文件读 cassette（findings 经 `xirFindings → Inspector.InspectFile`；resources/performance 只读索引行）（04 链路 6、05 P-01）。切 tab 本身走 Query 缓存，不重复请求。
    - 为什么反直觉：用户以为"切 tab 是看同一份数据的另一面"，实际是打开页面就要解析多份子资源。文件越大、步骤越多，越慢。
    - 行业做法：一次 `GET /api/traces/{id}` 返回摘要 + 对话 + 用量；timeline/raw 作为子资源懒加载；多个视图共享同一个解析缓存。
 
@@ -97,8 +99,8 @@
    - 为什么反直觉：findings 是"问题"，masks 是"安全审计"，mappings 是"配置"，analysis 是"任务"，health 是"系统状态"，lineage 是"调用链"，XIR 是"开发者文档"——它们不该是同级 tab。
    - 行业做法：Issues（findings）+ Security（masks/suppressions）+ Analysis（jobs/health），lineage 内联到 trace/session，XIR 结构移到 `docs/`。
 
-7. **请求详情操作区同时有"重分析 / 重解析 / 修 usage"三个按钮。**
-   - 证据：`POST /api/traces/{id}/{reanalyze|reparse|repair-usage}`（02 §4）。
+7. **请求详情把"重分析 / 资源解析 / 修复统计"三个修复类动作放在不同角落，用户不知道差异。**
+   - 证据：头部有"修复统计"（`repair-usage`）与"重分析"（`reanalyze`），资源 tab 另有"资源解析"（`reparse`）；三个 API 都在 `POST /api/traces/{id}/{reanalyze|reparse|repair-usage}`（02 §4、`TraceDetailPage.tsx:714-724/922`）。
    - 为什么反直觉：绝大多数日常场景只需要"重新分析"；"修 usage"是数据修复，属于运维动作，不该出现在日常详情页。
    - 行业做法：一个"重新分析"；修复类动作放到 admin/CLI。
 
@@ -113,7 +115,7 @@
    - 行业做法：统一 Issues/Events，按 severity/source 过滤；解析失败和 findings 失败都是 source。
 
 10. **明文真值默认同权限返回，且没有访问审计。**
-    - 证据：`credential_mask_audits` 存 `original_value` / `stand_in_value`（03 §1.6）；`GET /api/secret-masks` 对任意 admin 返回明文（02 §5）；无 TTL、无 reveal 事件（05 R-06）。
+    - 证据：`credential_mask_audits` 存 `original_value` / `stand_in_value`（03 §1.6）；`GET /api/secret-masks` **和 `/api/secret-mappings`** 都对任意 admin 返回真值/假值（02 §5）；无 TTL、无 reveal 事件（05 R-06）。
     - 为什么反直觉：用户以为"遮蔽"是安全措施，但审计表本身是明文库；2~5 人全 admin 时，等于所有人都能看。
     - 约束：明文必须保留（用户明确要求）。所以不是加密/删除，而是**列表默认打码、显式 reveal、reveal 写审计、加保留策略**。
 
@@ -129,16 +131,16 @@
 | 4 | **2 套协议转换**：`pkg/xir/convert`、`pkg/protocolconvert` | 01 §5.1-3 | 保留 XIR；legacy 一个 release 后删 |
 | 5 | **2 套持久化**：raw SQL、ent（13 实体） | 01 §5.1-1；03 §2 | 新代码 raw SQL；ent 冻结收缩，不再新增实体 |
 | 6 | **3 套迁移入口**：`appdbmigrate`、`migrate`、`legacymigrate`；CLI 上 `migrate`/`db migrate`/`upgrade` | 01 §5.1-7；05 D-06 | 统一命名与分组；保留别名 |
-| 7 | **3 套 URL 状态**：裸 `useSearchParams`(20 文件)、nuqs(3)、`setOrDeleteParam`(19) | 01 §5.2-2；03 §5 | 统一到 nuqs + 一个 `useUrlFilters` |
+| 7 | **2 种 URL 机制 + 1 个写辅助**：裸 `useSearchParams`(20 文件)、nuqs（1 直接 import + 1 adapter，2 个页面用其 hook）、`setOrDeleteParam`(19 文件，配合 `useSearchParams` 的写辅助) | 01 §5.2-2；03 §5 | 统一到 nuqs + 一个 `useUrlFilters`；`setOrDeleteParam` 删除 |
 | 8 | **3 套格式化 / 37 个唯一 `format*`**：`lib/monitor.ts`、`routes/system/format.tsx`、`lib/sessionSteps.ts` | 01 §5.2-1；03 §6.15 | 一个 `lib/format.ts`；保留逐页空值语义的迁移表 |
 | 9 | **22 份 `PANEL_HEAD`**、18 份 `PANEL_BODY`、16 份 `SECTION_TITLE` | 05 D-08 | 一个 `<Panel>` / `<PanelHead>` 组件 |
 | 10 | **9 种弹层**：dialog/alert-dialog/sheet/confirm + 5 个定制 | 01 §5.2-4 | 一个 `<Modal>` API + 3 个变体 |
-| 11 | **4 种表格**：`data-table`、`ui/table`、3 处手写 `<table>` | 01 §5.2-5 | 列表页统一 `DataTable`；小静态表保留 `<table>`；删 `ui/table` |
+| 11 | **3 套表格**：`data-table`、`ui/table`（仅被 data-table 引用）、3 处手写 `<table>` | 01 §5.2-5 | 列表页统一 `DataTable`；小静态表保留 `<table>`；`ui/table` 降为 `DataTable` 内部原语，不直接给页面用 |
 | 12 | **5 层状态/空态/骨架**：`ui/states`、`patterns/{empty-state,error-state,async-boundary}`、2 套 skeleton、`LoadingOverlay` | 01 §5.2-6 | 一个 `AsyncState` + `Skeleton` |
 | 13 | **2 套通知**：`patterns/notify.ts`(1 调用)、直接 `toast`(10 文件) | 01 §5.2-7 | 统一走 `notify.ts` |
 | 14 | **2 套模型读模型**：`/api/models`、`/api/model-square` | 02 §11.1-1 | 一个聚合查询 + 两个视图 |
 | 15 | **2 套预设目录**：`/api/provider-presets`、`/api/catalog/providers` | 02 §11.1-2 | 合并，`?include_hidden=` |
-| 16 | **2 套会话指标/轨迹**：`sessionanalysis`、`sessionsteps`、`trajectory` | 02 §11.1-6/7 | 一个 `trace_timeline` 读模型 |
+| 16 | **2 套会话指标/轨迹**：`sessionanalysis`、`sessionsteps`、`trajectory` | 02 §11.1-6/7 | 一个 `session_timeline` 读模型（按会话，不按 trace） |
 | 17 | **2 套"全局资源目录"**：trace 级有 UI，全局 API 无 UI | 02 §12 | 全局 API 标记 deprecated，保留表 |
 | 18 | **2 套"修 usage"入口**：详情页按钮 + CLI | 02 §4、§10 | 只留 CLI/admin |
 
@@ -171,7 +173,7 @@
 | **Models** | 广场 / 使用 / 详情 | 一个 Models 页：Inventory / Usage / Aliases | 共用一份聚合查询 |
 | **System** | System + About + 项目健康 + 队列 | System 一个页：Runtime / DB / Queue / TLS / Tools / About | 运维信息集中；About 不占一级导航 |
 
-**加载策略**：首屏只请求摘要（trace header + conversation + usage）；Timeline/Raw/Audit 懒加载；列表只读 `trace_timeline` 的 preview，不读 cassette。这样即使一个请求有 100 步，首屏也不会等 4 秒。
+**加载策略**：首屏只请求摘要（trace header + conversation + usage）；Timeline/Raw/Audit 懒加载；列表只读 `trace_preview` 的 80 字预览，不读 cassette。这样即使一个请求有 100 步，首屏也不会等 4 秒。
 
 ---
 
@@ -221,7 +223,7 @@
 | 测试回放 transport | ✅ | `pkg/replay` | 保持；加 golden replay |
 | V2→V3 cassette 改写 | ✅ | `internal/migrate` | 保持只读兼容；不再扩展 |
 | 旧部署整体升级 | 🔄 | `cmd/trajecta/run.go` | 合并入口；默认 dry-run；与 `db migrate` 区分命名 |
-| cassette 普查/改写/校验 | 🔄 | `cmd/trajecta/cassettes.go` | 合并为一个 `cassettes` 组；补 `Short`/输出格式 |
+| cassette 普查/改写/校验 | 🔄 | `cmd/trajecta/cassettes.go` | 合并为一个 `cassettes` 组；统一输出格式与退出码（`census` 已有 `Short`，不列为半成品） |
 | 仓库重排 | 🔄 | `internal/legacymigrate` | 保留但标"破坏性运维"；强制备份/停服/干跑；长期冻结 |
 | SQLite 归档 | ✂️ | `cmd/trajecta/sqlite.go` | 老部署迁移完成后删；当前只修 bug |
 | 目录对账 Sync | 🔄 | `store.Sync()`；05 P-05 | 改为手动/增量；默认关闭全量 walk |
@@ -244,17 +246,17 @@
 | 功能 | 处置 | 依据（代码事实） | 目标动作 |
 |---|---|---|---|
 | 请求列表 | 🔄 | `listAPIHandler()`；05 P-02/P-04 | 预计算 preview；keyset；虚拟滚动 |
-| 列表预览 | 🔄 | `attachTracePreviews()`；05 P-02 | 改为读 `trace_timeline` 的 preview；禁止列表随机读盘 |
+| 列表预览 | 🔄 | `attachTracePreviews()`；05 P-02 | 改为读 `trace_preview` 窄表；未命中才回落到现有 2s 预算，禁止列表现场重解析 |
 | 请求详情（9 tab） | 🔄 | `TraceDetailPage.tsx` 2,992 行；04 链路 6 | 重塑为 4 主 tab + 懒加载；一个 trace DTO |
 | 详情-对话视图 | ✅ | `TraceConversation.tsx` | 保留为主视图；拆子组件 |
 | 详情-协议视图 | ✂️ | `TraceDetailPage.tsx` | 合并进 Raw/Conversation 的协议切换 |
 | 详情-原始 HTTP | ✅ | `/raw`、`/download` | 保留；流式读 + 大小提示 |
 | 详情-统计 | 🔄 | `sessionsteps.Build()`；05 P-06 | 读预计算 timeline；不要现场解析 |
 | 详情-工具 | ✂️ | `ToolSchemaForm`/`SessionStepsPanel` | 合并进对话/时间线 |
-| 详情-审计投影 | 🔄 | `audit.Inspector`；05 P-01 | 作为按需 debug 视图；与 findings 合并入口 |
+| 详情-审计投影 | 🔄 | 审计 tab 用 findings + `detail.audit` + `CredentialMasks`；`GET /api/traces/{id}/xir` 是服务端端点、无 UI 调用（05 v2 勘误 #6） | 把审计 tab 明确定义为"findings + 遮蔽事件"；`/xir` 标为 debug/API-only，或删除 |
 | 详情-资源 | ✅ | `TraceResources`/`ResourceTree` | 保留；虚拟滚动 |
 | 详情-轨迹 | 🔄 | `TrajectoryTimeline`/`sessionsteps` | 与统计共用 timeline 读模型 |
-| 详情-重分析/重解析/修 usage | ✂️ | `TraceDetailPage.tsx` 三个按钮 | 只留"重新分析"；repair 移 CLI/admin |
+| 详情-重分析/资源解析/修复统计 | ✂️ | `TraceDetailPage.tsx`：头部 repair/reanalyze，资源 tab reparse | 只留"重新分析"；repair/reparse 移 CLI/admin 或资源面板 |
 | 单 trace 轨迹 API | ✂️ | 前端 **未定义** `apiPaths.traceTrajectory`（只有 `sessionTrajectory`），端点无 UI 调用；服务端仍注册 | 标记 deprecated；下个版本删 |
 | 会话列表 | ✅ | `sessionListAPIHandler()` | 保持；summary 读路径 |
 | 会话详情（7 tab） | 🔄 | `SessionDetailPage.tsx` | 3 tab：时间线/用量/请求；审计折叠 |
@@ -263,7 +265,7 @@
 | 项目归属 | ✅ | `internal/projectid` | 保留；证据上限 |
 | 项目识别健康 | 🔄 | `/api/projects/detection` | 移入 System health；不作为独立 tab |
 | 项目别名合并 | ✅ | `project_aliases` | 保留 |
-| 历史项目回填 | 🔄 | `POST /api/projects/backfill` | 移入 System/运维；进度可视化 |
+| 历史项目回填 | 🔄 | UI 实际调 `POST /api/settings/analysis-queue/reset-backfill`（`ProjectsPanel.tsx:230`）；`POST /api/projects/backfill` 无 UI 调用 | 移入 System/运维；进度可视化；两个端点收敛为一个 |
 | 全局资源目录 | ✂️ | `/api/resources` 0 UI | 标记 deprecated；保留表，删 API/backfill |
 
 ### 2.6 质量、分析与安全审计（02 §5）
@@ -380,7 +382,7 @@
 |---|---:|---|
 | ✅ 设计合理（保留） | 70 | 数据面透传、录制/回放、路由/健康/sticky、遮蔽引擎、Findings、TLS、系统面板、MCP |
 | 🔄 设计欠佳（按行业规范重塑） | 43 | 详情 9 tab、统计/轨迹、会话 7 tab、Overview/Live、渠道/模型 IA、列表预览、事件/项目健康 |
-| ✂️ 功能冗余（砍掉/合并） | 12 | Ollama show、tokenize、SQLite 归档、telemetry、协议视图、工具 tab、三个修复按钮、单 trace 轨迹 API、全局资源目录、XIR 结构图、插件目录、上游详情页 |
+| ✂️ 功能冗余（砍掉/合并） | 12 | Ollama show、tokenize、SQLite 归档、telemetry、协议视图、工具 tab、重复修复动作（repair/reparse）、单 trace 轨迹 API、全局资源目录、XIR 结构图、插件目录、上游详情页 |
 | ❌ 设计错误（必须修正） | 1（功能行）+ 6 项独立横切 | 模型别名语义；解析事务、body 上限、事件状态词汇、容量保留、详情读上限、明文访问审计（X-05 与功能行同源，不重复计） |
 
 ---
@@ -391,7 +393,7 @@
 
 | 表/字段 | 现状 | 为什么是硬伤 | 目标 |
 |---|---|---|---|
-| `logs`（57 列：DDL 55 + 运行时 2） | 身份、时间、模型、状态、usage、session、exchange、routing、sticky、harness、分组全在一张表；索引偏多（05 P-09） | 每加一个功能就加列/加索引；写入放大；读模型和索引混在一起；未来迁移风险高 | **冻结**：不再加列；新事实进卫星表（`trace_timeline` 等）；旧列只读 |
+| `logs`（57 列：DDL 55 + 运行时 2） | 身份、时间、模型、状态、usage、session、exchange、routing、sticky、harness、分组全在一张表；索引偏多（05 P-09） | 每加一个功能就加列/加索引；写入放大；读模型和索引混在一起；未来迁移风险高 | **冻结**：不再加列；新事实进卫星表（`session_timeline`/`trace_preview` 等）；旧列只读 |
 | `logs.path`（主键） | 文件路径即主键；`trajecta layout apply` 必须同步改 `logs.path` 与 `upstream_exchanges.cassette_path`（04 链路 3）；`trace_id` 已有唯一索引 `logs_trace_id_key` | 文件一移动，索引就可能断；跨表事务只保证单文件；外部 mv 直接让详情 404 | 保留物理主键以兼容；**把 layout 重排标为破坏性运维**，强制停服/备份/干跑；trace_id 查询沿用现有唯一索引，不重复加索引 |
 | `upstream_targets` / `upstream_models` | 无生产读写的死表（02 §12；03 §8-2），但 `schema_bootstrap.go`/`legacymigrate`/CLI 仍有兼容引用 | 旧部署可能仍有数据；新代码已不读；schema 噪音 | 先清理兼容引用并标记 deprecated；Phase 3 再 rename/drop；不在 Phase 0 直接改名 |
 | `channel_configs.allow_unknown_models` | DDL 注释 deprecated；仅 transfer 读写（03 §8-3） | 旧语义残留；用户以为还有开关 | 停止 transfer 传输；一个 release 后 drop |
@@ -402,7 +404,7 @@
 | `credential_mask_audits` | 明文真值 + 假值同表；无 TTL、无访问审计（03 §1.6） | 安全审计表本身是明文库；2~5 人全 admin 时等于全员可见 | 保留明文；列表打码；reveal 写事件；加保留配置；暂不拆表（行宽不是当前瓶颈） |
 | `session_summaries` | 派生读模型；`model`/`q` 过滤仍回 logs（config 注释） | 会话列表的常见过滤会退化 | 保留；如实测慢，再加 `session_models(session_id, model, count)`；不提前建 |
 | 仅 1 个外键（`api_tokens_users_tokens` → `users`） | 其余关系靠 `cleanup.go` 的显式列表（03 §4） | 孤儿行风险；清理顺序靠人记 | 新表加 FK；旧表保留显式 cleanup + 定期 integrity check |
-| 索引偏多（05 P-09：`logs` 上 6 条 `CREATE INDEX` 语句，其中 1 条是 `trace_id` 唯一索引；另有主键） | 05 P-09 | 写放大；部分索引可能从未被用 | 用 `pg_stat_user_indexes` 实测；删零使用；只加查询实证需要的复合索引 |
+| 索引偏多（05 P-09：SQLite `logs` 6 条 `CREATE INDEX`；Postgres `logs` 9 条；另有主键/唯一索引） | 05 P-09 | 写放大；部分索引可能从未被用 | 用 `pg_stat_user_indexes` 实测；删零使用；只加查询实证需要的复合索引 |
 | 时间列 | SQLite `datetime` / Postgres 历史类型混用 | 跨库迁移与比较易错 | 新表统一 `TIMESTAMPTZ`/UTC；旧表不动 |
 | `app_settings` 11 键（10 个功能性配置键 + `responses.function_executors.config_snapshot`） | 无 schema/version，键值语义靠代码 | 热配置漂移；迁移无门 | 每个键加 `version` + 校验函数；写入走 `ConfigurationTransaction` |
 
@@ -412,13 +414,13 @@
 
 | 契约 | 现状 | 风险 | 目标 |
 |---|---|---|---|
-| 解析产物原子性 | `processJob()` 5 次独立写（05 R-01） | 崩溃留下半成品；靠 5 分钟回收与 upsert 补偿 | 一个事务写 observation/findings/resources/project/timeline；失败整体回滚并重试 |
+| 解析产物原子性 | `processJob()` 5 次独立写（05 R-01） | 崩溃留下半成品；靠 5 分钟回收与 upsert 补偿 | **两段式（v3 修正）**：observation + 时间线数字一个事务；findings 独立写、失败写事件并标 `degraded`。**不要**把检测器塞进同一事务——一个 detector bug 会回滚已可用的观察结果，并把长事务推过 5 分钟回收线 |
 | findings 失败可见 | `scanFindings()` 失败只 warn，job 仍 done（05 R-02） | "已解析"但无 findings；用户无法发现 | 失败写 `system_events`；job 标记 `degraded`；可重试 |
 | 会话汇总 | `session_summaries` 异步重建；有 parity 测试 | 过滤路径与汇总路径可能不一致 | 保留 parity 测试；新增过滤走 `session_models` 时同样加 parity |
 | 观察幂等 | `SaveObservation()` upsert by `trace_id` | 重复解析覆盖 | 保留；加 `builder_version` |
 | 资源去重 | 唯一 `(kind, value_hash)` | 全局表膨胀 | 保留；加 `last_seen_at` 清理策略 |
 | 审计唯一 | `(trace_id, event_index)` | 重试/并发可能冲突（05 R-05） | 改为稳定 `event_id`（录制侧生成）；保留兼容列 |
-| 列表预览 | 每次随机读盘（05 P-02） | 200 次读、2s 预算、超时无预览 | 解析时写 preview 到 `trace_timeline`；列表只读 DB |
+| 列表预览 | 每次随机读盘（05 P-02） | 200 次读、2s 预算、超时无预览 | finalize 后写 preview 到 `trace_preview`（落库前遮蔽）；列表只读 DB |
 
 ### 3.3 前端全局状态的硬伤
 
@@ -427,12 +429,12 @@
 | 问题 | 证据 | 后果 | 目标 |
 |---|---|---|---|
 | URL 状态两套机制 + 一个写辅助 | 裸 `useSearchParams`(20)、nuqs（1 直接 import + 1 adapter）、`setOrDeleteParam`(19，写辅助)（01 §5.2-2） | 同一 filter 可能被两处读写；刷新后筛选丢失 | 一个 `useUrlFilters`（nuqs）；URL 是筛选/分页/tab 的唯一持久状态 |
-| 服务端状态无统一 key | `useJSON` 35 文件；WS 按根路径前缀失效（03 §5） | 事件密集时整域重取；新端点不在白名单就永不刷新 | 一个 query key factory；WS 按资源 key 精确失效 |
+| 服务端状态无统一 key | `useJSON` 35 文件；WS 按资源根前缀批量失效集合查询，`/{id}` 详情被 `REALTIME_SNAPSHOT_ROOTS` 排除（03 §5、`lib/realtime.ts`） | 集合域会在事件密集时反复重取；新端点不在白名单就永不刷新；详情不会自动刷新 | 一个 query key factory；WS 按资源 key 精确失效，详情单独订阅 |
 | 页面兼任五职 | `TraceDetailPage` 2,992 行 / 10 `useState` / 4 `useMemo`（05 D-03） | 任一状态变化重渲染整页与 9 个 tab | 页面壳 + 子面板；每个 tab 自己的 query；路由级 code split |
 | 格式化三套 | 37 个唯一 `format*`（01 §5.2-1） | 同一数字在两页显示不同（0 / — / -） | 一个 `lib/format.ts`；逐页迁移空值语义，不全局替换 |
 | 样式常量复制 | `PANEL_HEAD` ×22、`PANEL_BODY` ×18（05 D-08） | 改一次视觉规格要改 22 个文件 | `<Panel>`/`<PanelHead>`；tokens 扩展少量语义变量 |
 | 弹层九种 | 4 原语 + 5 定制（01 §5.2-4） | 无统一 API；焦点/ESC/滚动行为不一致 | `<Modal>` + `ConfirmDialog`/`Drawer`/`Sheet` 三个变体 |
-| 表格四套 | `data-table`、`ui/table`、3 处手写（01 §5.2-5） | 抽象没被采用 | 列表页统一 `DataTable`；小静态表保留 `<table>`；删 `ui/table` |
+| 表格三套 | `data-table`、`ui/table`（仅被 data-table 引用）、3 处手写（01 §5.2-5） | 抽象没被采用 | 列表页统一 `DataTable`；小静态表保留 `<table>`；`ui/table` 降为 `DataTable` 内部原语 |
 | 状态/空态五层 | `ui/states`、`patterns/*`、2 套 skeleton（01 §5.2-6） | 新代码不知道用哪个 | 一个 `AsyncState` + `EmptyState` + `Skeleton` |
 | 零虚拟滚动 | `@tanstack/react-virtual` 0 引用（01 §3.2、05 P-08） | 长列表一次性渲染全部 DOM | 请求列表/会话列表/资源树用虚拟滚动 |
 | 401 全局登出 | `requestJSON()` 收到 401 即派发 `trajecta:unauthorized`，但**排除** `login`/`status`/`check` 三条握手路径（`UNAUTHORIZED_SILENT_PATHS`）（04 链路 4） | 登录/状态探测不会误登出；其他路径的 401 仍会踢人，权限不足若误写 401 会误伤 | 后端统一 403；前端只对"会话失效"401 登出 |
@@ -440,7 +442,7 @@
 ### 3.4 目标分层架构（Mermaid）
 
 > 形态：**模块化单体**，一个进程、两个监听（数据面 + 控制面），不引入微服务/消息队列。
-> 依赖方向：`transport → app → domain → infra`；`domain` 不反向依赖 `infra`；`transport` 不直接碰 SQL/文件。
+> 依赖方向（v3 修正）：`transport → app → domain ← infra`。端口接口定义在 `domain`，由 `infra` 实现、在装配处（`cmd/*`）注入；`domain` 不 import `infra`；`transport` 不直接碰 SQL/文件。
 
 ```mermaid
 flowchart TB
@@ -469,6 +471,7 @@ flowchart TB
         RESP["responses<br/>本地 runtime"]
         TRACE["trace<br/>observation / findings / timeline"]
         SESS["session<br/>会话 / 项目"]
+        PORT["ports<br/>仓储 / 文件 / 上游 / 密钥"]
     end
 
     subgraph Infra["基础设施层 infra/"]
@@ -494,15 +497,18 @@ flowchart TB
     CMD --> RESP
     ANA --> TRACE
 
-    ROUTE --> STORE
-    PROTO --> UP
-    REC --> CASS
-    MASK --> BOLT
-    TRACE --> STORE
-    TRACE --> CASS
-    SESS --> STORE
-    RESP --> STORE
-    RESP --> UP
+    ROUTE --> PORT
+    PROTO --> PORT
+    REC --> PORT
+    MASK --> PORT
+    TRACE --> PORT
+    SESS --> PORT
+    RESP --> PORT
+
+    STORE -.->|实现| PORT
+    CASS -.->|实现| PORT
+    BOLT -.->|实现| PORT
+    UP -.->|实现| PORT
 ```
 
 ### 3.5 层间边界规则
@@ -510,15 +516,17 @@ flowchart TB
 | 层 | 可以依赖 | 禁止 | 典型职责 |
 |---|---|---|---|
 | `transport` | `app`、`platform` | 直接 `database/sql`、直接 `os.ReadFile`、直接 `router` 内部状态 | 解析 HTTP、鉴权、限流、DTO、错误映射 |
-| `app` | `domain`、`infra` 的端口接口 | 反向依赖 `transport`、页面 DTO | 用例编排、事务边界、缓存策略、读模型组装 |
-| `domain` | `platform`、纯 Go 包 | `infra` 实现、HTTP 类型、SQL | 路由评分、协议模型、遮蔽规则、cassette 语义 |
-| `infra` | 驱动/文件系统/网络 | 业务规则 | 仓储实现、迁移、cassette 读写、bbolt、上游客户端 |
+| `app` | `domain`（含其端口接口） | 反向依赖 `transport`、页面 DTO | 用例编排、事务边界、缓存策略、读模型组装 |
+| `domain` | `platform`、纯 Go 包 | `infra`（含其类型）、HTTP 类型、SQL | 路由评分、协议模型、遮蔽规则、cassette 语义、**端口接口** |
+| `infra` | 驱动/文件系统/网络、`domain` 的端口接口（用于实现它） | 业务规则 | 仓储实现、迁移、cassette 读写、bbolt、上游客户端 |
 | `platform` | 标准库/少量基础库 | 任何业务包 | 错误码、校验、ID、时钟、HTTP client、日志 |
+
+> 装配是唯一例外：把 `infra` 的实现注入 `app`/`domain` 只发生在 `cmd/*` 与启动代码，不构成 `domain → infra` 的反向依赖。
 
 **关键边界**：
 - 数据面 `httpdata` 只能通过 `app/gateway` 做转发；不能直接 import `monitor`。
 - 控制面 `httpmonitor` 只能通过 `app/query` / `app/command`；不能直接读 `logs` 表拼页面 DTO。
-- `domain/trace` 是唯一"trace 读模型"的语义来源；`monitor/parser.go` 删除后，不存在第四套视图模型。
+- `domain/trace` 是唯一"trace 读模型"的语义来源；`monitor/parser.go` 删除后，不再有独立的第二套视图层，只剩 XIR/observe 语义模型。
 - `domain/masking` 是唯一"真值/假值"边界；任何页面不得绕过它直接读 bbolt。
 - `infra/cassette` 是唯一文件读取入口；详情、审计、timeline、trajectory 共用它，带大小上限与缓存。
 
@@ -528,9 +536,10 @@ flowchart TB
 2. **禁止在 handler 里写 SQL**：现在 `monitor` 有 79 条路由，`server.go` 混着 handler、中间件、SPA（05 D-01）。目标是把 SQL 全部收进 `infra/store` 的仓储方法。
 3. **读模型可缓存**：列表/详情/总览按 `(resource, filter, version)` 缓存；TTL 短（5~30s），失效由写路径/WS 显式触发，不靠"根路径白名单"。
 4. **重内容懒加载**：trace 摘要是首屏；timeline/raw/audit 是子资源；不要把 9 个 tab 的数据一次性塞进详情响应。
-5. **预计算优先**：能在解析时算一次的（step、preview、usage、finding 计数），不要在页面打开时算。
-6. **分页下沉**：列表、会话、模型广场一律 SQL 分页；深翻页用 keyset；不要把全量加载到内存再切。
-7. **大小上限**：cassette 读取、raw 下载、审计投影都有 `max_bytes`；超限返回摘要 + 下载链接，不 OOM。
+5. **数字先返回，内容后到**（v3 新增）：凡是 `logs` 索引里已有的数字（时长、ttft、token、状态），一次 SQL 就能给，**不要**为了拼内容把它和 cassette 扫描绑在同一个响应里；内容（turn 分组、预览、工具明细）走第二段，命中缓存则秒回。
+6. **预计算优先，但只预计算必要的**：能在解析时算一次的（step、preview、usage、finding 计数），不要在页面打开时算；粒度按**会话**，不按 trace（一个 trace 就是一个 step）。
+7. **分页下沉**：列表、会话、模型广场一律 SQL 分页；深翻页用 keyset；不要把全量加载到内存再切。
+8. **大小上限**：cassette 读取、raw 下载、审计投影都有 `max_bytes`；超限返回摘要 + 下载链接，不 OOM。
 
 ---
 
@@ -540,10 +549,10 @@ flowchart TB
 
 | 优先级 | 事项 | 依据 | 预期收益 |
 |---|---|---|---|
-| P0 | 解析产物一个事务 + findings 失败可见 + timeline 预计算 | X-01、05 R-01/R-02、P-06 | 统计页从 4s 级降到亚秒级；数据不丢 |
+| P0 | 解析产物**两段式**（observation+派生一个事务；findings 独立、失败可见）+ 统计页**数字先返回** | X-01、05 R-01/R-02、P-06 | 统计页从 4s 级降到亚秒级；一个 detector bug 不再报废整条记录 |
 | P0 | cassette 读取统一上限（共享缓存在 Phase 1） | X-06、05 P-01 | 详情/审计不再 OOM；4 tab 逐步只读一次 |
 | P0 | 容量/保留配置落地 | X-04、05 R-06 | 磁盘可治理；符合文档承诺 |
-| P0 | 模型探测 body 上限、别名语义、事件状态词汇 | X-02/X-03/X-05 | 修 3 个明确的正确性问题 |
+| P0 | **全部 14 个裸 JSON 解码点**限长、别名语义、事件状态词汇 | X-02/X-03/X-05 | 修 3 个明确的正确性问题（body 上限按类修，不只修 1 个端点） |
 | P1 | trace 详情 IA 重塑（9 tab → 4 主 tab） | §1.3-1、02 §4 | 用户"看得清"；减少无效请求 |
 | P1 | 会话详情 7 tab → 3 tab | §1.3、02 §4 | 同上 |
 | P1 | 渠道/模型词汇与入口收敛 | §1.3-3/4、05 D-06 | 降低认知负担 |

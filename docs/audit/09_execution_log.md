@@ -452,3 +452,7 @@
 | 3.66 | ✅ 用户 2026-12-13 确认：以“首屏 <300KB 目标已远达标（20.6KB）”结案；-20% 相对 19KB 基线不适用，已登记 D87 |
 
 **当前可交付状态**：177/183（96.7%）；`go test -short ./...` exit 0；contract 8 组；mock Playwright 270/0；route-smoke 8 路由；typecheck/lint/unit/build 绿；无未提交改动。
+
+### 1.37 完成说明（D90）
+
+`GET /api/traces`、`GET /api/sessions` 已切到 `app/query`（`LoadTraceListLegacy`/`LoadSessionListLegacy` + `ParseListFilter`），transport 注册在 `httpmonitor/router.go`，`?legacy=1` 保留 Monitor 旧 handler；100 条 trace 的新旧 JSON 字段集合由 `TestTraceListNoFieldLoss` 守护。`GET /api/sessions/{id}/steps` 仍由 Monitor 调用 `internal/sessionsteps`——它本来就是独立读模型（不读 store 聚合），没有第二份实现可合并，故未搬动（偏差 D90）。

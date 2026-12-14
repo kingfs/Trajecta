@@ -1400,7 +1400,7 @@ Task 0.1→0.5（安全网）
     - `go test ./internal/store ./internal/reanalysis ./internal/sessionanalysis -count=1` 绿。
     - `go test ./internal/monitor -run TestAPIGolden -count=1` 绿。
 
-- [ ] [Task 1.37] Monitor 绞杀 A：traces/sessions 读模型接管
+- [x] [Task 1.37] Monitor 绞杀 A：traces/sessions 读模型接管
   - **执行模式**：串行
   - **前置依赖**：Task 1.24、Task 1.16
   - **目录权限**：允许写入 `internal/transport/httpmonitor/router.go`、`traces.go`、`sessions.go`（新增）、`cmd/server/management.go`；严格只读 `internal/monitor/**`（旧 handler 保留）。
