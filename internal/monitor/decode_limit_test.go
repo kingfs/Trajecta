@@ -30,6 +30,28 @@ func TestOversizedManagementBodyIsRejected(t *testing.T) {
 	}
 }
 
+// TestOversizedChannelModelPatchIsRejected covers the one request reader that
+// used to bypass httpx with an unbounded io.ReadAll: the per-model PATCH still
+// has to reject an oversized body with 413 before touching the store.
+func TestOversizedChannelModelPatchIsRejected(t *testing.T) {
+	st, err := newTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	mux := http.NewServeMux()
+	registerRoutesForTest(mux, st)
+
+	body := `{"enabled":false,"padding":"` + strings.Repeat("a", 2<<20) + `"}`
+	request := httptest.NewRequest(http.MethodPatch, "/api/channels/alpha/models/gpt-4o", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413 (body: %s)", recorder.Code, recorder.Body.String())
+	}
+}
+
 // TestMalformedManagementBodyIsRejected pins the other half of the decode
 // contract: invalid JSON and an absent body stay a 400 with the handler's JSON
 // error envelope, the same shape the old json.NewDecoder path produced.

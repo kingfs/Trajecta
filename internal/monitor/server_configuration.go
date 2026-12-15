@@ -958,7 +958,7 @@ func channelDetailAPIHandlerUncommitted(st *store.Store, rtr *router.Router, cha
 				http.NotFound(w, r)
 				return
 			}
-			req, err := decodeChannelProbeRequest(r)
+			req, err := decodeChannelProbeRequest(w, r)
 			if err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
