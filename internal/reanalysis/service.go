@@ -420,14 +420,14 @@ func (s *Service) repairUsage(traceID string, opts RepairUsageOptions) (UsageRep
 }
 
 func (s *Service) createTraceJob(jobType string, traceID string, steps []string) (store.AnalysisJobRecord, error) {
-	return s.createTraceJobWithStatus(jobType, traceID, steps, "queued")
+	return s.createTraceJobWithStatus(jobType, traceID, steps, store.AnalysisJobStatusQueued)
 }
 
 // createTraceJobRunning creates a job that this call executes inline. Creating
 // it already running is what keeps the background worker from claiming the same
 // row between the insert and the inline run: the worker only claims 'queued'.
 func (s *Service) createTraceJobRunning(jobType string, traceID string, steps []string) (store.AnalysisJobRecord, error) {
-	return s.createTraceJobWithStatus(jobType, traceID, steps, "running")
+	return s.createTraceJobWithStatus(jobType, traceID, steps, store.AnalysisJobStatusRunning)
 }
 
 func (s *Service) createTraceJobWithStatus(jobType string, traceID string, steps []string, status string) (store.AnalysisJobRecord, error) {
@@ -457,11 +457,11 @@ func (s *Service) createTraceJobWithStatus(jobType string, traceID string, steps
 }
 
 func (s *Service) createSessionJob(sessionID string, opts SessionOptions) (store.AnalysisJobRecord, error) {
-	return s.createSessionJobWithStatus(sessionID, opts, "queued")
+	return s.createSessionJobWithStatus(sessionID, opts, store.AnalysisJobStatusQueued)
 }
 
 func (s *Service) createSessionJobRunning(sessionID string, opts SessionOptions) (store.AnalysisJobRecord, error) {
-	return s.createSessionJobWithStatus(sessionID, opts, "running")
+	return s.createSessionJobWithStatus(sessionID, opts, store.AnalysisJobStatusRunning)
 }
 
 func (s *Service) createSessionJobWithStatus(sessionID string, opts SessionOptions, status string) (store.AnalysisJobRecord, error) {
@@ -499,11 +499,11 @@ func (s *Service) createSessionJobWithStatus(sessionID string, opts SessionOptio
 }
 
 func (s *Service) createBatchJob(opts BatchOptions) (store.AnalysisJobRecord, error) {
-	return s.createBatchJobWithStatus(opts, "queued")
+	return s.createBatchJobWithStatus(opts, store.AnalysisJobStatusQueued)
 }
 
 func (s *Service) createBatchJobRunning(opts BatchOptions) (store.AnalysisJobRecord, error) {
-	return s.createBatchJobWithStatus(opts, "running")
+	return s.createBatchJobWithStatus(opts, store.AnalysisJobStatusRunning)
 }
 
 func (s *Service) createBatchJobWithStatus(opts BatchOptions, status string) (store.AnalysisJobRecord, error) {
@@ -553,7 +553,7 @@ func (s *Service) createBatchJobWithStatus(opts BatchOptions, status string) (st
 // markInlineJobRunning stamps the fields the worker's claim would have set, so
 // attempts and started_at are recorded exactly once for an inline execution.
 func markInlineJobRunning(job *store.AnalysisJobRecord, status string, now time.Time) {
-	if job == nil || status != "running" {
+	if job == nil || status != store.AnalysisJobStatusRunning {
 		return
 	}
 	job.Attempts = 1

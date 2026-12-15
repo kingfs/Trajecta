@@ -1148,7 +1148,7 @@ func (r *Runtime) Compact(ctx context.Context, req protocol.CompactResponseReque
 	r.recordExecutionEvent(ctx, audit.ExecutionEvent{
 		EventType: "response.compact",
 		Phase:     "compact",
-		Status:    NormalizeExecutionEventStatus(legacyExecutionStatusModelCallStarted),
+		Status:    ExecutionEventStarted,
 		DetailsJSON: map[string]any{
 			"target_response_id":  req.ResponseID,
 			"compact_response_id": respID,
@@ -1347,24 +1347,13 @@ func (r *Runtime) applyAutoCompactDecision(ctx context.Context, req protocol.Cre
 		ConversationID: audit.CodexConversationID(compactResp.Metadata),
 		EventType:      "response.compact",
 		Phase:          "compact",
-		Status:         NormalizeExecutionEventStatus(legacyExecutionStatusAutoTriggered),
+		Status:         ExecutionEventStarted,
 		// Kept for one release so a reader that looks for the old action flag
 		// still finds it while the status column uses the closed vocabulary.
-		DetailsJSON: eventDetailsWith(eventDetails, "auto_triggered", true),
+		DetailsJSON: mergeEventDetails(eventDetails, map[string]any{"auto_triggered": true}),
 	})
 	req.PreviousResponseID = compactResp.ID
 	return req, compactedHistory, nil
-}
-
-// eventDetailsWith copies a details map and adds one key. The caller keeps its
-// original map (eventDetails is shared with the event above).
-func eventDetailsWith(details map[string]any, key string, value any) map[string]any {
-	out := make(map[string]any, len(details)+1)
-	for k, v := range details {
-		out[k] = v
-	}
-	out[key] = value
-	return out
 }
 
 func autoCompactIncrementalStreamEligible(req protocol.CreateResponseRequest, webSearchReady bool) bool {
