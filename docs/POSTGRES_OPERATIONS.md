@@ -529,7 +529,7 @@ LIMIT 1000;
 
 当前事实：`ent/postgres-migrations/*.up.sql` 里没有任何 `PARTITION` 语句，`logs`、`trace_observations`、`request_audits`、`execution_events`、`upstream_exchanges`、`tool_call_audits`、`system_events` 等都是普通表；`internal/appdbmigrate` 实现了 up/down 与并发索引优化，但 CLI 的 `db migrate down` 明确拒绝执行（包内 `MigrateDown` 目前没有 CLI 调用者），也不包含分区或归档逻辑。
 
-代码里也没有按时间删除、搬迁或导出历史行的 retention/archive job。`internal/store` 中可验证的删除路径全部是派生数据重建，不删除 raw `.http` cassette：
+代码里没有按时间搬迁或导出历史行的 archive job，也没有自动 retention：按时间的清理只能由运维手动执行 `trajecta db cleanup retention --apply`（默认 dry-run）。该命令按 `logs.recorded_at` 复用 request-cleanup 级联删除 `logs`、派生表与 `upstream_exchanges`，再只删除 `output_dir` 内 `.http` 路径对应的 cassette；`system_events` 等 operator 数据默认保留。`internal/store` 本身不删除 raw `.http` cassette：retention 的 store 阶段只删除数据库行并返回 cassette 路径，由 `internal/retention` 在路径校验后删除。`internal/store` 中其余可验证的删除路径如下：
 
 - `RebuildSessionSummaries` / `RebuildSessionSummary`：删除并按 `logs` 重建 `session_summaries`。
 - `SaveObservation` / `SaveObservationAndDerived`：按 `trace_id` upsert `trace_observations` 的紧凑摘要（并维护 `parser_versions` 与 `parse_jobs`）；后者把资源与项目派生索引并入同一事务。两者都不再触碰已移除的 `semantic_nodes`；`SaveFindings`：按 `trace_id` 删除并重写 `trace_findings`，并在同一事务里把该 trace 的 `parse_jobs.status='degraded'` 恢复为 `parsed`。
