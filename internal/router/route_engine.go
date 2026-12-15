@@ -28,10 +28,10 @@ func (r *Router) pickRoute(candidates []*Target, req RequestFeatures) (*Target, 
 	}
 	snap := route.Snapshot{Targets: make([]route.Target, 0, len(candidates))}
 	for _, target := range candidates {
-		target.mu.Lock()
+		target.mu.RLock()
 		inflight := target.inflight
 		latency := target.ttftFastMs
-		target.mu.Unlock()
+		target.mu.RUnlock()
 		snap.Targets = append(snap.Targets, route.Target{
 			ID:           target.ID,
 			ChannelID:    target.ChannelID,
