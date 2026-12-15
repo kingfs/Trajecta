@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"container/list"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"sync"
+
+	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
 // Reader is the cached read path over one output directory. The package-level
@@ -135,20 +138,78 @@ func (r *Reader) ReadBoundedLimit(ctx context.Context, path string, maxBytes int
 	return data, nil
 }
 
+// DefaultMaxMetaBytes bounds the raw prelude returned by Reader.ReadMeta. A
+// prelude is a meta line plus one line per event, so 1 MiB is far above any
+// recording the proxy produces while still bounding a corrupt file.
+const DefaultMaxMetaBytes int64 = 1 << 20
+
+const legacyV2MetaPrefix = `{"version":"LLM_PROXY_V2`
+
 // ReadMeta reads only the prelude; the meta line is small and always fresh.
+// It stops at the blank line that terminates a V3 prelude and never loads the
+// exchange body. A legacy V2 prelude is a fixed 2 KiB JSON header block and
+// returns that block. A V3 prelude that does not terminate within
+// DefaultMaxMetaBytes fails with ErrTooLarge instead of returning a truncated
+// window; a file that ends inside its prelude fails with
+// recordfile.ErrUnusablePrelude.
 func (r *Reader) ReadMeta(path string) ([]byte, error) {
 	if err := r.checkPath(path); err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open cassette %s: %w", path, err)
 	}
-	// The prelude ends at the blank line the recorder writes after the events.
-	if index := bytes.Index(data, []byte("\n\n")); index >= 0 {
-		return data[:index+1], nil
+	defer file.Close()
+
+	data, err := readMetaBytes(file)
+	if err != nil {
+		return nil, fmt.Errorf("read cassette prelude %s: %w", path, err)
 	}
 	return data, nil
+}
+
+func readMetaBytes(source io.Reader) ([]byte, error) {
+	// Read in bounded chunks so a corrupt file with no terminator never grows
+	// the buffer past the limit.
+	const chunkSize = 32 << 10
+	meta := make([]byte, 0, chunkSize)
+	buffer := make([]byte, chunkSize)
+	searchFrom := 0
+	for {
+		n, readErr := source.Read(buffer)
+		if n > 0 {
+			meta = append(meta, buffer[:n]...)
+			// A legacy V2 prelude is a fixed header block, not a blank-line
+			// terminated one; check it before scanning for a terminator that
+			// could only live in the exchange body.
+			if bytes.HasPrefix(meta, []byte(legacyV2MetaPrefix)) {
+				if len(meta) >= recordfile.LegacyHeaderLen {
+					return meta[:recordfile.LegacyHeaderLen], nil
+				}
+			} else if index := bytes.Index(meta[searchFrom:], []byte("\n\n")); index >= 0 {
+				end := searchFrom + index + 1
+				if int64(end) > DefaultMaxMetaBytes {
+					return nil, fmt.Errorf("%w: prelude exceeds %d bytes", ErrTooLarge, DefaultMaxMetaBytes)
+				}
+				return meta[:end], nil
+			}
+			// Keep one trailing byte so a terminator split across chunks is found.
+			searchFrom = len(meta) - 1
+			if int64(len(meta)) > DefaultMaxMetaBytes {
+				return nil, fmt.Errorf("%w: prelude exceeds %d bytes without a terminator", ErrTooLarge, DefaultMaxMetaBytes)
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				if bytes.HasPrefix(meta, []byte(legacyV2MetaPrefix)) {
+					return nil, fmt.Errorf("prelude ends before its %d-byte header block", recordfile.LegacyHeaderLen)
+				}
+				return nil, fmt.Errorf("%w: prelude has no terminating blank line", recordfile.ErrUnusablePrelude)
+			}
+			return nil, readErr
+		}
+	}
 }
 
 // Stream opens the file for a raw download, bypassing the cache.
@@ -235,7 +296,7 @@ func cacheKeyFor(info os.FileInfo) string {
 func isFinalized(data []byte) bool {
 	return bytes.HasPrefix(data, []byte("# trajecta/v3")) ||
 		bytes.HasPrefix(data, []byte("# llm-tracelab/v3")) ||
-		bytes.HasPrefix(data, []byte(`{"version":"LLM_PROXY_V2`))
+		bytes.HasPrefix(data, []byte(legacyV2MetaPrefix))
 }
 
 // requestScope shares one read between the handlers of a single HTTP request.

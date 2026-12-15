@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
 func TestReaderCachesFinalizedOnly(t *testing.T) {
@@ -186,6 +188,114 @@ func TestReaderReadMetaAndStream(t *testing.T) {
 	if !bytes.Equal(streamed, raw) {
 		t.Fatal("Stream() did not return the whole file")
 	}
+}
+
+func TestReaderReadMetaStopsAtPreludeOnLargeBody(t *testing.T) {
+	dir := t.TempDir()
+	path := writeCassette(t, dir)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	terminator := bytes.Index(raw, []byte("\n\n"))
+	if terminator < 0 {
+		t.Fatal("cassette has no prelude terminator")
+	}
+	largeBody := bytes.Repeat([]byte("x"), 4<<20)
+	combined := append(append([]byte(nil), raw...), largeBody...)
+	if err := os.WriteFile(path, combined, 0o600); err != nil {
+		t.Fatalf("write large cassette: %v", err)
+	}
+	reader := NewReader(ReaderOptions{Root: dir})
+	meta, err := reader.ReadMeta(path)
+	if err != nil {
+		t.Fatalf("ReadMeta() error = %v", err)
+	}
+	if !bytes.Equal(meta, raw[:terminator+1]) {
+		t.Fatalf("ReadMeta() returned %d bytes, want the %d-byte prelude", len(meta), terminator+1)
+	}
+	// The helper must stop at the terminator instead of consuming the body.
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	defer file.Close()
+	counter := &countingReader{reader: file}
+	if _, err := readMetaBytes(counter); err != nil {
+		t.Fatalf("readMetaBytes() error = %v", err)
+	}
+	if counter.bytesRead >= int64(len(combined)) {
+		t.Fatalf("readMetaBytes read %d bytes of the %d-byte file", counter.bytesRead, len(combined))
+	}
+}
+
+func TestReaderReadMetaRejectsUnterminatedPreludeOverLimit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "unterminated.http")
+	content := append([]byte("# trajecta/v3\n# meta: {}\n"), bytes.Repeat([]byte("x"), int(DefaultMaxMetaBytes)+1)...)
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatalf("write unterminated cassette: %v", err)
+	}
+	reader := NewReader(ReaderOptions{Root: dir})
+	meta, err := reader.ReadMeta(path)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("ReadMeta() error = %v, want ErrTooLarge", err)
+	}
+	if meta != nil {
+		t.Fatalf("ReadMeta() returned %d bytes with the error", len(meta))
+	}
+}
+
+func TestReaderReadMetaRejectsTruncatedPrelude(t *testing.T) {
+	dir := t.TempDir()
+	path := writeCassette(t, dir)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	terminator := bytes.Index(raw, []byte("\n\n"))
+	if terminator < 0 {
+		t.Fatal("cassette has no prelude terminator")
+	}
+	if err := os.WriteFile(path, raw[:terminator], 0o600); err != nil {
+		t.Fatalf("write truncated cassette: %v", err)
+	}
+	reader := NewReader(ReaderOptions{Root: dir})
+	if _, err := reader.ReadMeta(path); !errors.Is(err, recordfile.ErrUnusablePrelude) {
+		t.Fatalf("ReadMeta() error = %v, want ErrUnusablePrelude", err)
+	}
+}
+
+func TestReaderReadMetaLegacyV2Header(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "legacy.http")
+	header := []byte(`{"version":"LLM_PROXY_V2","meta":{"request_id":"req-legacy"}}`)
+	block := make([]byte, recordfile.LegacyHeaderLen)
+	copy(block, header)
+	block[len(header)] = '\n'
+	payload := append(append([]byte(nil), block...), []byte("POST /v1/chat/completions HTTP/1.1\r\n\r\n{}")...)
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatalf("write legacy cassette: %v", err)
+	}
+	reader := NewReader(ReaderOptions{Root: dir})
+	meta, err := reader.ReadMeta(path)
+	if err != nil {
+		t.Fatalf("ReadMeta() error = %v", err)
+	}
+	if !bytes.Equal(meta, block) {
+		t.Fatalf("ReadMeta() returned %d bytes, want the %d-byte legacy header", len(meta), recordfile.LegacyHeaderLen)
+	}
+}
+
+type countingReader struct {
+	reader    io.Reader
+	bytesRead int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.reader.Read(p)
+	c.bytesRead += int64(n)
+	return n, err
 }
 
 func TestReaderConcurrentSingleflight(t *testing.T) {
