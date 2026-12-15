@@ -95,6 +95,9 @@ jobs:
       with:
         version: v2.15.0
 
+    - name: HTTP client guard
+      run: sh scripts/check-http-clients.sh
+
     - name: Test
       run: go test -v ./...
 

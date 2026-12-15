@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 )
 
 const (
@@ -120,10 +122,8 @@ func NewSearXNGProvider(opts Options) (*SearXNGProvider, error) {
 	}
 
 	return &SearXNGProvider{
-		baseURL: baseURL,
-		client: &http.Client{
-			Timeout: timeout,
-		},
+		baseURL:    baseURL,
+		client:     httpx.NewClient(httpx.ClientOptions{Timeout: timeout, UserAgent: userAgent}).HTTP(),
 		userAgent:  userAgent,
 		maxResults: normalizeMaxResults(opts.MaxResults, defaultMaxResults),
 	}, nil

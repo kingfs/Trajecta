@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 )
 
 // releaseCheckStatus values. The page switches on these instead of on an HTTP
@@ -169,7 +171,7 @@ func newReleaseChecker(feedURL string, build BuildInfo) *releaseChecker {
 	}
 	return &releaseChecker{
 		feedURL:   feedURL,
-		client:    &http.Client{Timeout: releaseCheckTimeout},
+		client:    httpx.NewClient(httpx.ClientOptions{Timeout: releaseCheckTimeout, UserAgent: "trajecta-release-check"}).HTTP(),
 		cache:     newReleaseCache(releaseCheckCacheTTL),
 		userAgent: ProductName + "/" + version,
 	}
