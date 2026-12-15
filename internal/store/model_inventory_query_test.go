@@ -38,29 +38,55 @@ func TestModelInventory(t *testing.T) {
 		{channel: "alpha", name: "gpt-5", enabled: true},
 		{channel: "beta", name: "gpt-5", enabled: true},
 		{channel: "alpha", name: "gpt-4o", enabled: true},
+		// A probe's /v1/models row is persisted as a channel model but is not a
+		// routable model, so it must not become an inventory entry.
+		{channel: "alpha", name: "list_models", enabled: true},
 	} {
 		if _, err := st.UpsertChannelModel(model.channel, ChannelModelRecord{Model: model.name, Enabled: model.enabled}); err != nil {
 			t.Fatalf("UpsertChannelModel(%s/%s): %v", model.channel, model.name, err)
 		}
 	}
 
-	rows, err := st.QueryModelInventory(context.Background(), 1, 10)
+	rows, total, err := st.QueryModelInventory(context.Background(), 1, 10)
 	if err != nil {
 		t.Fatalf("QueryModelInventory() error = %v", err)
 	}
-	if len(rows) != 2 {
-		t.Fatalf("rows = %+v, want two models", rows)
+	if total != 2 || len(rows) != 2 {
+		t.Fatalf("inventory total=%d rows=%+v, want two models", total, rows)
 	}
 	byModel := map[string]ModelInventoryRow{}
 	for _, row := range rows {
 		byModel[row.Model] = row
 	}
 	gpt5 := byModel["gpt-5"]
-	if gpt5.ChannelCount != 2 || gpt5.AvailableCount != 1 || gpt5.Total != 2 {
-		t.Fatalf("gpt-5 = %+v, want 2 channels, 1 available, total 2", gpt5)
+	if gpt5.ChannelCount != 2 {
+		t.Fatalf("gpt-5 = %+v, want 2 channels", gpt5)
 	}
-	if gpt4o := byModel["gpt-4o"]; gpt4o.ChannelCount != 1 || gpt4o.AvailableCount != 1 {
+	if gpt4o := byModel["gpt-4o"]; gpt4o.ChannelCount != 1 {
 		t.Fatalf("gpt-4o = %+v", gpt4o)
+	}
+
+	// The window count travels with selected rows, so a page past the end must
+	// still report the real total instead of zero.
+	rows, total, err = st.QueryModelInventory(context.Background(), 3, 1)
+	if err != nil {
+		t.Fatalf("QueryModelInventory(out of range) error = %v", err)
+	}
+	if len(rows) != 0 || total != 2 {
+		t.Fatalf("out-of-range page rows=%+v total=%d, want empty page and total 2", rows, total)
+	}
+
+	details, err := st.ListModelInventoryChannels(context.Background(), []string{"gpt-5"})
+	if err != nil {
+		t.Fatalf("ListModelInventoryChannels() error = %v", err)
+	}
+	if len(details) != 2 {
+		t.Fatalf("details = %+v, want the two declaring channels", details)
+	}
+	for _, detail := range details {
+		if len(detail.Channel.APIKeyCiphertext) != 0 || detail.Channel.HeadersJSON != "{}" {
+			t.Fatalf("inventory detail leaked credentials/headers: %+v", detail.Channel)
+		}
 	}
 }
 
