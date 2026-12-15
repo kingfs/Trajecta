@@ -111,7 +111,7 @@ jobs:
     - name: Race tests (hot packages)
       run: |
         go test -race -count=1 \
-          ./internal/proxy ./internal/router ./internal/recorder ./pkg/secretmask \
+          ./internal/platform/httpx ./internal/proxy ./internal/router ./internal/recorder ./pkg/secretmask \
           ./internal/auth ./internal/transfer ./internal/cli
 
     # AllocGate 分配门禁（TestAllocGate*）是普通 Go 测试，已随上一步

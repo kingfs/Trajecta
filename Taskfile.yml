@@ -337,6 +337,7 @@ tasks:
     cmds:
       - task: fmt:check
       - task: lint
+      - task: lint:httpclients
       - task: test:short
 
   check:full:

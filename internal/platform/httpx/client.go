@@ -21,7 +21,7 @@ type ClientOptions struct {
 	// without this package importing it. Nil means a default transport.
 	Transport http.RoundTripper
 	// MaxRetries is the number of extra attempts for an idempotent request.
-	// Zero means two retries.
+	// Zero means two retries; a negative value disables retries.
 	MaxRetries int
 	// RetryBackoff is the base delay; zero means 100ms.
 	RetryBackoff time.Duration
@@ -47,20 +47,24 @@ func NewClient(options ClientOptions) *Client {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	transport := options.Transport
-	if transport == nil {
-		transport = http.DefaultTransport
-	}
 	retries := options.MaxRetries
-	if retries <= 0 {
+	if retries == 0 {
 		retries = 2
+	}
+	if retries < 0 {
+		retries = 0
 	}
 	backoff := options.RetryBackoff
 	if backoff <= 0 {
 		backoff = 100 * time.Millisecond
 	}
 	return &Client{
-		http:         &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: options.CheckRedirect},
+		// Leave Transport nil when the caller provided none: http.Client then
+		// resolves the current http.DefaultTransport per request. That matters
+		// for the process-wide netproxy install and for the test loopback guard,
+		// both of which replace http.DefaultTransport after some packages have
+		// already built their clients.
+		http:         &http.Client{Timeout: timeout, Transport: options.Transport, CheckRedirect: options.CheckRedirect},
 		userAgent:    options.UserAgent,
 		maxRetries:   retries,
 		retryBackoff: backoff,
@@ -71,13 +75,18 @@ func NewClient(options ClientOptions) *Client {
 // means no proxy; the caller passes the netproxy policy so a channel-level
 // override is never bypassed.
 func ProxyTransport(proxy func(*http.Request) (*url.URL, error)) *http.Transport {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := &http.Transport{}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
+		transport = base.Clone()
+	}
 	transport.Proxy = proxy
 	return transport
 }
 
 // HTTP exposes the underlying *http.Client for callers whose signature already
-// takes one. Prefer Do/GetJSON so retry and timeout policy stay in one place.
+// takes one. The returned client keeps the timeout, transport and redirect
+// policy, but it bypasses Do's retry loop and User-Agent default; use Do or
+// GetJSON where those matter.
 func (c *Client) HTTP() *http.Client { return c.http }
 
 // Do sends one request, retrying only when the request is idempotent
@@ -86,6 +95,9 @@ func (c *Client) HTTP() *http.Client { return c.http }
 func (c *Client) Do(request *http.Request) (*http.Response, error) {
 	if request == nil {
 		return nil, fmt.Errorf("httpx: request is nil")
+	}
+	if request.Header == nil {
+		request.Header = make(http.Header)
 	}
 	if c.userAgent != "" && request.Header.Get("User-Agent") == "" {
 		request.Header.Set("User-Agent", c.userAgent)
@@ -102,7 +114,9 @@ func (c *Client) Do(request *http.Request) (*http.Response, error) {
 			return nil, lastErr
 		}
 		if attempt > 0 {
-			time.Sleep(c.retryBackoff * time.Duration(attempt))
+			if !sleepRetry(request.Context(), c.retryBackoff*time.Duration(attempt)) {
+				return nil, request.Context().Err()
+			}
 			if request.GetBody != nil {
 				body, err := request.GetBody()
 				if err != nil {
@@ -130,6 +144,24 @@ func (c *Client) Do(request *http.Request) (*http.Response, error) {
 		return response, nil
 	}
 	return nil, lastErr
+}
+
+func sleepRetry(ctx context.Context, delay time.Duration) bool {
+	if delay <= 0 {
+		return ctx == nil || ctx.Err() == nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	if ctx == nil {
+		<-timer.C
+		return true
+	}
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // GetJSON fetches one URL and decodes the JSON body into out.

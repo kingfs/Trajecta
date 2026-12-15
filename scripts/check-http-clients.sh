@@ -7,9 +7,16 @@
 # never retries. Allowlisted paths below carry that reason.
 set -eu
 
-violations="$(grep -rn '&http\.Client{\|http\.DefaultClient' --include='*.go' internal cmd pkg \
+violations="$(grep -rn -E 'http\.Client\{|http\.DefaultClient|http\.(Get|Post|Head)\(|new\(http\.Client\)' --include='*.go' internal cmd pkg \
 	| grep -v '_test\.go:' || true)"
 
+# Allowlisted paths, each for a concrete reason:
+# - internal/platform/httpx/: the shared client itself
+# - internal/netproxy/: builds the proxy transport and its own wrapper client
+# - internal/proxy/: the SSE data plane, which must keep its own transport
+# - internal/testnet/: the test loopback guard
+# - internal/responses/tools/mcp/: existing POST path with a request-context timeout
+# - internal/responses/runtime/tokenize_counter.go: existing POST path with a request-context timeout
 for prefix in \
 	internal/platform/httpx/ \
 	internal/netproxy/ \

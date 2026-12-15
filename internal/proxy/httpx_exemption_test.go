@@ -11,11 +11,13 @@ import (
 	"testing"
 )
 
-// TestDataPlaneExemption pins the three properties that keep the forwarding
-// path out of the shared client: no overall timeout (a long SSE stream must not
-// be cut), no automatic retry (a routed request must not be sent twice), and no
-// dependency on internal/platform/httpx (whose policy is the opposite of what
-// streaming needs). The third is structural; the second is exercised below.
+// TestDataPlaneExemption pins the structural half of the data-plane exemption:
+// internal/proxy does not depend on internal/platform/httpx (whose timeout and
+// retry policy is the opposite of what streaming needs), and a non-retryable
+// upstream 400 reaches the client after exactly one call. The streaming
+// properties themselves are covered by TestForwardedStreamReachesTheClientAsItIsProduced,
+// and the per-request channel proxy override by
+// TestChannelProxyRoutesOnlyThatChannelsTraffic.
 func TestDataPlaneExemption(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {

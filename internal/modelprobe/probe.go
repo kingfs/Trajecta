@@ -272,8 +272,9 @@ func RunForced(ctx context.Context, target Target, protocols []Protocol, client 
 }
 
 func defaultHTTPClient() *http.Client {
-	// The probe uses the shared client's timeout/UA/redirect policy; it keeps
-	// the raw *http.Client because its callers pass one through.
+	// The probe uses the shared client's timeout and redirect policy; it keeps
+	// the raw *http.Client because its callers pass one through. The shared
+	// retry and User-Agent defaults are only applied by Client.Do/GetJSON.
 	return httpx.NewClient(httpx.ClientOptions{
 		Timeout:   15 * time.Second,
 		UserAgent: "trajecta-model-probe",
