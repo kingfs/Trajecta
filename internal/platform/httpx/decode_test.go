@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -53,10 +54,23 @@ func TestDecodeJSONReportsMalformedBodiesAs400(t *testing.T) {
 }
 
 func TestDecodeJSONRejectsAnEmptyBody(t *testing.T) {
-	request := httptest.NewRequest(http.MethodPost, "/api/x", http.NoBody)
-	var payload map[string]any
-	if err := DecodeJSON(nil, request, &payload, DefaultMaxBodyBytes); err == nil {
-		t.Fatal("DecodeJSON() accepted an empty body")
+	requestWithoutBody := httptest.NewRequest(http.MethodPost, "/api/x", strings.NewReader(`{"name":"alpha"}`))
+	requestWithoutBody.Body = nil
+	cases := []struct {
+		name    string
+		request *http.Request
+	}{
+		{name: "http.NoBody", request: httptest.NewRequest(http.MethodPost, "/api/x", http.NoBody)},
+		{name: "nil request", request: nil},
+		{name: "nil body", request: requestWithoutBody},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var payload map[string]any
+			if err := DecodeJSON(nil, testCase.request, &payload, DefaultMaxBodyBytes); err == nil {
+				t.Fatal("DecodeJSON() accepted an empty body")
+			}
+		})
 	}
 }
 
@@ -71,9 +85,87 @@ func TestDecodeJSONDoesNotReadBeyondTheLimit(t *testing.T) {
 	}
 	// httptest.NewRequest wraps a reader in io.NopCloser without a ContentLength,
 	// so the only bound is MaxBytesReader. Reaching 413 proves it stopped early;
-	// the allocation gate is the RSS test in the task's acceptance.
+	// TestDecodeJSONBoundsAllocationForAHundredMegabyteBody is the allocation gate.
 	if status := StatusForError(err); status != http.StatusRequestEntityTooLarge {
 		t.Fatalf("StatusForError() = %d, want 413", status)
+	}
+}
+
+func TestDecodeJSONBoundsAllocationForAHundredMegabyteBody(t *testing.T) {
+	const bodySize = 100 << 20
+	request := httptest.NewRequest(http.MethodPost, "/api/x",
+		io.MultiReader(strings.NewReader(`{"payload":"`), io.LimitReader(zeroReader{}, bodySize)))
+
+	var payload map[string]any
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	err := DecodeJSON(nil, request, &payload, DefaultMaxBodyBytes)
+	runtime.ReadMemStats(&after)
+
+	if err == nil {
+		t.Fatal("DecodeJSON() accepted a 100 MiB body")
+	}
+	if status := StatusForError(err); status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("StatusForError() = %d, want 413", status)
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 50<<20 {
+		t.Fatalf("DecodeJSON() allocated %.1f MiB for a 100 MiB body, want under 50 MiB",
+			float64(allocated)/(1<<20))
+	}
+}
+
+func TestNewDecoderSupportsDisallowUnknownFields(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/api/x",
+		strings.NewReader(`{"name":"alpha","unexpected":true}`))
+	var payload struct {
+		Name string `json:"name"`
+	}
+	decoder := NewDecoder(nil, request, DefaultMaxBodyBytes)
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(&payload)
+	if err == nil {
+		t.Fatal("NewDecoder() accepted an unknown field with DisallowUnknownFields")
+	}
+	if !strings.Contains(err.Error(), "unknown field") {
+		t.Fatalf("NewDecoder() error = %v, want an unknown-field error", err)
+	}
+	if status := StatusForError(err); status != http.StatusBadRequest {
+		t.Fatalf("StatusForError() = %d, want 400", status)
+	}
+}
+
+func TestNewDecoderRejectsAnOversizedBodyWith413(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/api/x",
+		strings.NewReader(`{"payload":"`+strings.Repeat("a", 4096)+`"}`))
+	var payload map[string]any
+	err := NewDecoder(nil, request, 64).Decode(&payload)
+	if err == nil {
+		t.Fatal("NewDecoder() accepted a body over the limit")
+	}
+	if status := StatusForError(err); status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("StatusForError() = %d, want 413", status)
+	}
+}
+
+func TestNewDecoderHandlesAMissingRequestOrBody(t *testing.T) {
+	requestWithoutBody := httptest.NewRequest(http.MethodPost, "/api/x", strings.NewReader(`{"name":"alpha"}`))
+	requestWithoutBody.Body = nil
+	cases := []struct {
+		name    string
+		request *http.Request
+	}{
+		{name: "nil request", request: nil},
+		{name: "nil body", request: requestWithoutBody},
+		{name: "http.NoBody", request: httptest.NewRequest(http.MethodPost, "/api/x", http.NoBody)},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var payload map[string]any
+			if err := NewDecoder(nil, testCase.request, DefaultMaxBodyBytes).Decode(&payload); err == nil {
+				t.Fatal("NewDecoder() accepted an empty body")
+			}
+		})
 	}
 }
 

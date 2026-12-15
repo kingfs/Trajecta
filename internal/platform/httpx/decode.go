@@ -23,19 +23,19 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any, limit int64) er
 	if r == nil || r.Body == nil || r.Body == http.NoBody {
 		return errors.New("empty request body")
 	}
-	if limit <= 0 {
-		limit = DefaultMaxBodyBytes
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
-	return decoder.Decode(dst)
+	return NewDecoder(w, r, limit).Decode(dst)
 }
 
 // NewDecoder returns a bounded JSON decoder for callers that need decoder
 // options (DisallowUnknownFields) or more than one Decode call. Prefer
-// DecodeJSON for a single value.
+// DecodeJSON for a single value. As with DecodeJSON, a nil request or body
+// yields a decoder that reports EOF on its first Decode instead of panicking.
 func NewDecoder(w http.ResponseWriter, r *http.Request, limit int64) *json.Decoder {
 	if limit <= 0 {
 		limit = DefaultMaxBodyBytes
+	}
+	if r == nil || r.Body == nil {
+		return json.NewDecoder(http.MaxBytesReader(w, http.NoBody, limit))
 	}
 	return json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 }
