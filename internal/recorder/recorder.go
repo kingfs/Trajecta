@@ -549,6 +549,13 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 	if info.File == nil {
 		return nil
 	}
+	// Enforce the response budget before any finalisation work. On rejection
+	// the guard closes the recording file and removes the record-first file,
+	// so the deferred Close below belongs to the successful path only.
+	if err := r.ensureResponseBodyWithinLimit(info); err != nil {
+		r.recordCapacityEvent(info.Header.Meta.TraceID, err)
+		return err
+	}
 	defer info.File.Close()
 
 	events := recordfile.BuildEvents(info.Header)
@@ -565,10 +572,6 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 	if info.MinimalCassette {
 		preludeHeader = minimalCassetteHeader(info.Header)
 		preludeEvents = nil
-	}
-	if err := r.ensureResponseBodyWithinLimit(info); err != nil {
-		r.recordCapacityEvent(info.Header.Meta.TraceID, err)
-		return err
 	}
 	prelude, err := recordfile.MarshalPrelude(preludeHeader, preludeEvents)
 	if err != nil {

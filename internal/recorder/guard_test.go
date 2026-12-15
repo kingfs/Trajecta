@@ -147,4 +147,40 @@ func TestGuardStopsInsteadOfTruncating(t *testing.T) {
 			t.Fatalf("over-limit refusal event missing: %+v", page.Items)
 		}
 	})
+
+	t.Run("a failed removal is reported instead of silently leaving the recording", func(t *testing.T) {
+		SetCapacityLimits(0, 10)
+		t.Cleanup(func() { SetCapacityLimits(0, 0) })
+
+		recordDir := t.TempDir()
+		// os.Remove refuses a non-empty directory, so this is a portable way to
+		// exercise the cleanup failure path.
+		path := filepath.Join(recordDir, "cannot-remove.http")
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "child"), []byte("x"), 0o600); err != nil {
+			t.Fatalf("write child: %v", err)
+		}
+		file, err := os.OpenFile(filepath.Join(recordDir, "handle"), os.O_RDWR|os.O_CREATE, 0o600)
+		if err != nil {
+			t.Fatalf("open handle: %v", err)
+		}
+		recorder := New(recordDir, false, st)
+		err = recorder.UpdateLogFile(&LogInfo{
+			File: file,
+			Path: path,
+			Header: RecordHeader{
+				Version: "LLM_PROXY_V3",
+				Meta:    MetaData{RequestID: "req-guard-remove", Time: time.Now().UTC(), Method: http.MethodPost},
+				Layout:  LayoutInfo{ResBodyLen: 100},
+			},
+		})
+		if err == nil || !strings.Contains(err.Error(), "remove") {
+			t.Fatalf("UpdateLogFile() error = %v, want the failed removal in the error", err)
+		}
+		if _, writeErr := file.Write([]byte("x")); writeErr == nil {
+			t.Fatal("recording file was still open after the capacity refusal")
+		}
+	})
 }

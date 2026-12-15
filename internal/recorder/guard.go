@@ -80,7 +80,10 @@ func (r *Recorder) ensureFreeSpace(dir string) error {
 
 // ensureResponseBodyWithinLimit refuses a response larger than
 // trace.response_body_limit_bytes and removes the record-first file, so the
-// cassette tree never holds a recording that contradicts the policy.
+// cassette tree never holds a recording that contradicts the policy. The
+// recording file is closed before it is removed because some platforms refuse
+// to unlink an open file; UpdateLogFile therefore only defers Close on the
+// successful path.
 func (r *Recorder) ensureResponseBodyWithinLimit(info *LogInfo) error {
 	_, bodyLimit := CapacityLimits()
 	if bodyLimit <= 0 || info == nil {
@@ -89,12 +92,20 @@ func (r *Recorder) ensureResponseBodyWithinLimit(info *LogInfo) error {
 	if info.Header.Layout.ResBodyLen <= bodyLimit {
 		return nil
 	}
+	detail := fmt.Sprintf("res_body_len=%d limit_bytes=%d", info.Header.Layout.ResBodyLen, bodyLimit)
+	if info.File != nil {
+		_ = info.File.Close()
+	}
 	if info.Path != "" {
-		_ = os.Remove(info.Path)
+		if err := os.Remove(info.Path); err != nil && !os.IsNotExist(err) {
+			// Do not hide a left-behind recording behind a misleading "removed"
+			// message: the event and the returned error both carry the reason.
+			detail += fmt.Sprintf("; remove %s: %v", info.Path, err)
+		}
 	}
 	return &capacityError{
 		reason: "response_body_too_large",
-		detail: fmt.Sprintf("res_body_len=%d limit_bytes=%d", info.Header.Layout.ResBodyLen, bodyLimit),
+		detail: detail,
 	}
 }
 
