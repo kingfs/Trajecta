@@ -923,6 +923,10 @@ func isSecretChannelHeader(key string) bool {
 //
 // Close is idempotent: the second call does nothing, so a defer next to an explicit close
 // does not flush a closed handle.
+// DB exposes the store's rebinding database for schema checks and migrations.
+// Application code must keep using the typed store methods.
+func (s *Store) DB() *rebindingDB { return s.db }
+
 func (s *Store) Close() error {
 	if s == nil || !s.closed.CompareAndSwap(false, true) {
 		return nil

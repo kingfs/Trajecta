@@ -619,3 +619,28 @@ SELECT pg_stat_statements_reset();
 - [ ] 回填问题：按记录的范围和幂等键撤销派生字段或重建 summary。
 - [ ] schema dirty 或数据破坏：停止写入，按备份/PITR/审阅过的手工计划恢复。
 - [ ] 不使用 `db migrate down` 作为生产快速回滚。
+
+
+## 索引审计（Task 1.20）
+
+用 `psql -f scripts/postgres/index-audit.sql` 采集。报告必须同时给出**统计窗口、采样日期、实例规模**（连接数、库大小、表数），否则"零使用"不构成删除依据：
+
+- `safe_drop`：`pg_stat_user_indexes.idx_scan = 0` 且既非唯一也非主键；
+- `needs_review`：零使用但唯一/主键，或可能服务低频报表，需人工确认。
+
+`logs` 索引基线：Postgres 9 条、SQLite 7 条（1.21 增加 keyset 复合索引）（SQLite 侧由 `internal/store/index_audit_test.go` 的 `TestIndexCountBaseline` 守护）。增删索引时必须同步更新该基线，并在本文件记录当次统计窗口。
+
+注意：统计窗口取自 `pg_stat_database.stats_reset`；实例刚重启或刚建索引时 `idx_scan=0` 不代表未使用。
+
+
+## EXPLAIN 基线（Task 1.22）
+
+用 `psql -f scripts/postgres/explain-baseline.sql` 在 Task 0.11 种子库上采集 `EXPLAIN (ANALYZE, BUFFERS)`。三条查询对应：
+
+| 查询 | 用途 | 决定 |
+|---|---|---|
+| 总览近 30 天聚合 | 首页总览 | 是否值得加 `overview_daily`（3.40） |
+| trace 列表近 7 天 keyset 页 | 流量列表 | 索引是否足够，或需覆盖索引 |
+| 会话 steps 数字段 | 轨迹/统计首屏 | 是否值得加 `session_models`（3.41） |
+
+每次采集记录扫描方式、行数、buffers、执行时间。**先看计划，再加表**；没有 EXPLAIN 数据就新增汇总表属于违反 07 §2.5。
