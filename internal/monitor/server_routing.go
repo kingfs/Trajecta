@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/routeplan"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -86,8 +87,8 @@ func routingSettingsAPIHandler(st *store.Store, rtr *router.Router) http.Handler
 				return
 			}
 			var req routingSettingsView
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing settings payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid routing settings payload"})
 				return
 			}
 			settings = mergeRoutingSettings(settings, req)
@@ -134,8 +135,8 @@ func routingInspectAPIHandler(st *store.Store, rtr *router.Router) http.HandlerF
 			return
 		}
 		var req routingInspectRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid routing inspect payload"})
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid routing inspect payload"})
 			return
 		}
 		if rtr == nil {

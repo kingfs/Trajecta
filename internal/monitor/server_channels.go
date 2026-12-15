@@ -9,21 +9,21 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/kingfs/Trajecta/internal/channel"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 	pkgupstream "github.com/kingfs/Trajecta/pkg/upstream"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 )
 
-func decodeChannelProbeRequest(r *http.Request) (channelProbeRequest, error) {
+func decodeChannelProbeRequest(w http.ResponseWriter, r *http.Request) (channelProbeRequest, error) {
 	var req channelProbeRequest
 	if r == nil || r.Body == nil || r.Body == http.NoBody {
 		return req, nil
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
 		return channelProbeRequest{}, errors.New("invalid probe payload")
 	}
 	return req, nil
@@ -64,8 +64,8 @@ func handleChannelConfig(w http.ResponseWriter, r *http.Request, st *store.Store
 			return
 		}
 		var req channelUpsertRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid channel payload"})
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid channel payload"})
 			return
 		}
 		existingProxy, _ := channel.ChannelProxySettings(existing)
@@ -139,8 +139,8 @@ func handleChannelModels(w http.ResponseWriter, r *http.Request, st *store.Store
 		writeJSON(w, http.StatusOK, channelModelsResponse{Items: items, RefreshedAt: time.Now().UTC()})
 	case http.MethodPost:
 		var req channelModelCreateRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid model payload"})
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid model payload"})
 			return
 		}
 		enabled := true
@@ -173,8 +173,8 @@ func handleChannelModelsBatch(w http.ResponseWriter, r *http.Request, st *store.
 		return
 	}
 	var req channelModelBatchPatchRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid model payload"})
+	if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+		writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid model payload"})
 		return
 	}
 	models := normalizeModelList(req.Models)
@@ -216,9 +216,12 @@ func handleChannelModel(w http.ResponseWriter, r *http.Request, st *store.Store,
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
-	bodyBytes, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid model payload"})
+	// Decode through the bounded helper first. json.RawMessage keeps the
+	// original bytes (at most DefaultMaxBodyBytes) so the capability null
+	// detection below can still see explicit nulls.
+	var bodyBytes json.RawMessage
+	if err := httpx.DecodeJSON(w, r, &bodyBytes, httpx.DefaultMaxBodyBytes); err != nil {
+		writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid model payload"})
 		return
 	}
 	var req channelModelPatchRequest

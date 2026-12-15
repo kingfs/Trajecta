@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/detector"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/identify"
 )
@@ -107,8 +108,8 @@ func detectorPluginDetailAPIHandler(st *store.Store, rt *detector.Runtime, mappi
 			return
 		}
 		var req detectorPluginPatchRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid plugin payload"})
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid plugin payload"})
 			return
 		}
 		if req.Enabled == nil && req.Settings == nil {
