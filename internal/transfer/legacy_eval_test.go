@@ -83,10 +83,18 @@ func writeLegacyEvalBundle(t *testing.T, path string) {
 
 func legacyTableReport(t *testing.T, res *ImportResult, name string) TableImportReport {
 	t.Helper()
-	for _, rep := range res.Tables {
-		if rep.Name == name {
-			return rep
+	var found *TableImportReport
+	for i := range res.Tables {
+		if res.Tables[i].Name != name {
+			continue
 		}
+		if found != nil {
+			t.Fatalf("import report has more than one entry for table %q: %+v", name, res.Tables)
+		}
+		found = &res.Tables[i]
+	}
+	if found != nil {
+		return *found
 	}
 	t.Fatalf("import report has no entry for table %q (tables: %+v)", name, res.Tables)
 	return TableImportReport{}
