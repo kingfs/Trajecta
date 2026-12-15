@@ -89,6 +89,25 @@ func TestPostgresPathIndex(t *testing.T) {
 		t.Fatalf("CountRefs() = %+v, want one row in each table", refs)
 	}
 
+	colonPaths, err := index.ListPaths(ctx)
+	if err != nil {
+		t.Fatalf("ListPaths() error = %v", err)
+	}
+	if len(colonPaths) != 0 {
+		t.Fatalf("ListPaths() on colon-free rows = %v, want empty", colonPaths)
+	}
+	if _, err := scratch.ExecContext(ctx,
+		`INSERT INTO logs (path, trace_id) VALUES ('/app/data/traces/mock:39099/x.http', 'trace-colon')`); err != nil {
+		t.Fatalf("seed colon path: %v", err)
+	}
+	colonPaths, err = index.ListPaths(ctx)
+	if err != nil {
+		t.Fatalf("ListPaths() with colon row error = %v", err)
+	}
+	if len(colonPaths) != 1 || colonPaths[0] != "/app/data/traces/mock:39099/x.http" {
+		t.Fatalf("ListPaths() = %v, want only the colon path", colonPaths)
+	}
+
 	refs, err = index.MovePath(ctx, oldPath, newPath)
 	if err != nil {
 		t.Fatalf("MovePath() error = %v", err)

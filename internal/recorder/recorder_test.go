@@ -446,6 +446,41 @@ func TestTracePathSegmentBoundsAnOverLongModelName(t *testing.T) {
 	}
 }
 
+// TestPrepareLogFileSanitizesColonsInPathSegments pins that a host:port site
+// and a model name carrying ':' become portable directory names. The cassette
+// path is imported from bundles and restored on Windows, where ':' cannot
+// appear in a file name.
+func TestPrepareLogFileSanitizesColonsInPathSegments(t *testing.T) {
+	dir := t.TempDir()
+	rec := New(dir, false, nil)
+	body := []byte(`{"model":"mock:gpt","messages":[]}`)
+	req, err := http.NewRequest(http.MethodPost, "http://proxy.local/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("http.NewRequest() error = %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	info, err := rec.PrepareLogFileWithOptionsAndBody(req, PrepareOptions{
+		SiteURL:   "http://127.0.0.1:39099/v1",
+		WireModel: "mock:gpt",
+	}, body)
+	if err != nil {
+		t.Fatalf("PrepareLogFileWithOptionsAndBody() error = %v", err)
+	}
+	defer info.File.Close()
+
+	rel := strings.TrimPrefix(filepath.ToSlash(info.Path), filepath.ToSlash(dir)+"/")
+	if strings.ContainsRune(rel, ':') {
+		t.Fatalf("cassette path %q still carries a colon", info.Path)
+	}
+	if !strings.Contains(rel, "127.0.0.1_39099/") {
+		t.Fatalf("cassette path %q does not carry the sanitized site host", info.Path)
+	}
+	if !strings.Contains(rel, "/mock_gpt/") {
+		t.Fatalf("cassette path %q does not carry the sanitized model", info.Path)
+	}
+}
+
 // TestUpdateLogFileStreamsTheRecordInsteadOfBufferingIt pins both halves of the
 // finalisation contract.
 //
