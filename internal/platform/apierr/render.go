@@ -3,6 +3,7 @@ package apierr
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 // Family selects the wire envelope. The code and status are shared; only the
@@ -14,6 +15,7 @@ const (
 	Anthropic Family = "anthropic"
 	Gemini    Family = "gemini"
 	Ollama    Family = "ollama"
+	Monitor   Family = "monitor"
 )
 
 // Render returns the protocol-shaped body for one error, including the trailing
@@ -22,9 +24,14 @@ func Render(family Family, err *Error) []byte {
 	if err == nil {
 		err = New(CodeInternal)
 	}
-	message := err.Message
+	status := err.effectiveStatus()
+	code := err.Code
+	if code == "" {
+		code = CodeInternal
+	}
+	message := strings.TrimSpace(err.Message)
 	if message == "" {
-		message = http.StatusText(err.Status)
+		message = http.StatusText(status)
 	}
 	var payload any
 	switch family {
@@ -32,35 +39,58 @@ func Render(family Family, err *Error) []byte {
 		payload = map[string]any{
 			"type": "error",
 			"error": map[string]any{
-				"type":    anthropicType(err.Status),
+				"type":    anthropicType(status),
 				"message": message,
 			},
 		}
 	case Gemini:
 		payload = map[string]any{
 			"error": map[string]any{
-				"code":    err.Status,
+				"code":    status,
 				"message": message,
-				"status":  googleStatus(err.Status),
+				"status":  googleStatus(status),
 			},
 		}
 	case Ollama:
 		payload = map[string]any{"error": message}
+	case Monitor:
+		payload = monitorPayload(code, message, err.Details)
 	default:
 		payload = map[string]any{
 			"error": map[string]any{
 				"message": message,
-				"type":    openAIType(err.Status),
-				"code":    string(err.Code),
+				"type":    openAIType(status),
+				"code":    string(code),
 				"param":   nil,
 			},
 		}
 	}
 	body, marshalErr := json.Marshal(payload)
 	if marshalErr != nil {
-		return []byte(message)
+		// Details are caller-supplied values. A value that cannot be encoded
+		// must not turn the response into a non-JSON body; drop the optional
+		// details and keep the envelope.
+		if family == Monitor {
+			if retry, retryErr := json.Marshal(monitorPayload(code, message, nil)); retryErr == nil {
+				return append(retry, '\n')
+			}
+		}
+		body, _ = json.Marshal(map[string]string{"error": message})
 	}
 	return append(body, '\n')
+}
+
+func monitorPayload(code Code, message string, details map[string]any) any {
+	if details == nil {
+		details = map[string]any{}
+	}
+	return map[string]any{
+		"error": map[string]any{
+			"code":    string(code),
+			"message": message,
+			"details": details,
+		},
+	}
 }
 
 // Write renders the error and sets the status/headers both listeners use.
@@ -70,8 +100,12 @@ func Write(w http.ResponseWriter, family Family, err *Error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("X-Trajecta-Error-Source", "proxy")
-	w.WriteHeader(err.Status)
+	if family != Monitor {
+		// The header tells a caller whether the proxy itself or an upstream
+		// answered. A Monitor response is not part of that distinction.
+		w.Header().Set("X-Trajecta-Error-Source", "proxy")
+	}
+	w.WriteHeader(err.effectiveStatus())
 	_, _ = w.Write(Render(family, err))
 }
 
