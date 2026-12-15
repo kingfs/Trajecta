@@ -5,10 +5,10 @@ package monitor
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -73,7 +73,7 @@ func networkProxySettingsAPIHandler(st *store.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, newNetworkProxySettingsView(settings))
 		case http.MethodPatch:
 			var req networkProxySettingsView
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid network proxy settings payload"})
 				return
 			}

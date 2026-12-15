@@ -14,6 +14,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/modelinfo"
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/providerprobe"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -726,8 +727,8 @@ func providerProbeAPIHandler() http.HandlerFunc {
 			return
 		}
 		var req providerProbeRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid provider probe payload"})
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid provider probe payload"})
 			return
 		}
 		proxySettings := netproxy.DefaultSettings()
@@ -772,8 +773,8 @@ func providerProbeReportAPIHandler(st *store.Store, channelService *channel.Serv
 		}
 		var req providerProbeReportRequest
 		if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid provider probe report payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid provider probe report payload"})
 				return
 			}
 		}
@@ -801,8 +802,8 @@ func providerProbeReportApplyAPIHandlerUncommitted(st *store.Store, rtr *router.
 		}
 		var req providerProbeReportRequest
 		if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid provider probe report apply payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid provider probe report apply payload"})
 				return
 			}
 		}
@@ -885,8 +886,8 @@ func channelListCreateAPIHandlerUncommitted(st *store.Store, rtr *router.Router,
 			writeJSON(w, http.StatusOK, channelListResponse{Items: items, RefreshedAt: time.Now().UTC()})
 		case http.MethodPost:
 			var req channelUpsertRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid channel payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid channel payload"})
 				return
 			}
 			if err := normalizeChannelProxySettings(&req, netproxy.DefaultSettings()); err != nil {
@@ -1094,8 +1095,8 @@ func modelAliasListCreateAPIHandler(st *store.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, modelAliasListResponse{Items: items, RefreshedAt: time.Now().UTC()})
 		case http.MethodPost:
 			var req modelAliasUpsertRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid model alias payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid model alias payload"})
 				return
 			}
 			record, err := st.UpsertModelAlias(modelAliasRecordFromRequest(req, store.ModelAliasRecord{}))
@@ -1121,8 +1122,8 @@ func modelAliasValidateAPIHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		var req modelAliasUpsertRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid model alias payload"})
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid model alias payload"})
 			return
 		}
 		record := normalizeModelAliasPreview(modelAliasRecordFromRequest(req, store.ModelAliasRecord{}))
@@ -1171,8 +1172,8 @@ func modelAliasDetailAPIHandler(st *store.Store) http.HandlerFunc {
 				return
 			}
 			var req modelAliasUpsertRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid model alias payload"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid model alias payload"})
 				return
 			}
 			req.ID = id
