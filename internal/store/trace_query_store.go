@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -756,4 +757,86 @@ func buildLogFilterClause(filter ListFilter, alias string) (string, []any) {
 	}
 
 	return strings.Join(clauses, " AND "), args
+}
+
+// Stats summarizes the traces the filter selects, the same rows ListPage and
+// ListTraceIDs return for that filter, so the monitor can show one set of
+// numbers next to its list.
+//
+// The window is one aggregate pass (total, success, mean TTFT, token sum and
+// MAX(recorded_at) together). The monitor list page asks for it on every render,
+// so the previous four separate aggregates over the same rows were four times
+// the scan cost, and the result is cached per filter for statsCacheTTL. Only the
+// trailing-60s rates are a second statement, and that one reads the recorded_at
+// index range rather than the window.
+func (s *Store) Stats(filter ListFilter) (Stats, error) {
+	whereSQL, whereArgs := buildLogFilterClause(filter, "")
+	whereSQL = andSQL(whereSQL, clientVisibleLogClause(""))
+	if whereSQL == "" {
+		whereSQL = "1 = 1"
+	}
+	cacheKey := fmt.Sprintf("%+v", filter)
+	if cached, ok := s.cachedStats(cacheKey); ok {
+		return cached, nil
+	}
+	var (
+		total         int
+		successCount  int
+		avgTTFT       float64
+		totalTokens   int
+		lastSeenValue any
+	)
+	// MAX(recorded_at) rides in the same pass: the average-rate span end is the
+	// latest row, and reading it separately re-scanned the whole window.
+	if err := s.db.QueryRow(`
+		SELECT
+			COUNT(*) AS total_request,
+			COALESCE(SUM(CASE WHEN status_code >= 200 AND status_code < 300 THEN 1 ELSE 0 END), 0) AS success_request,
+			COALESCE(AVG(CASE WHEN status_code >= 200 AND status_code < 300 THEN ttft_ms END), 0) AS avg_ttft,
+			COALESCE(SUM(CASE WHEN status_code >= 200 AND status_code < 300 THEN total_tokens ELSE 0 END), 0) AS total_tokens,
+			MAX(recorded_at) AS last_seen
+		FROM logs
+		WHERE `+whereSQL, whereArgs...).Scan(&total, &successCount, &avgTTFT, &totalTokens, &lastSeenValue); err != nil {
+		return Stats{}, err
+	}
+
+	stats := Stats{
+		TotalRequest:   total,
+		SuccessRequest: successCount,
+		FailedRequest:  total - successCount,
+	}
+	if total > 0 {
+		stats.SuccessRate = 100.0 * float64(successCount) / float64(total)
+	}
+	if successCount > 0 {
+		stats.AvgTTFT = int(math.Round(avgTTFT))
+		stats.TotalTokens = totalTokens
+	}
+	currentRPM, currentTPM, err := s.currentRatesSuccessTokens(whereSQL, whereArgs)
+	if err != nil {
+		return Stats{}, err
+	}
+	stats.CurrentRPM = currentRPM
+	stats.CurrentTPM = currentTPM
+	sampledAt := time.Now().UTC()
+	// No rows is the zero summary: keep RatesSampledAt at the zero value so
+	// an empty store still compares equal to (Stats{}).
+	if total > 0 {
+		stats.RatesSampledAt = sampledAt
+	}
+	if !filter.Since.IsZero() {
+		// Same data-derived span end as Overview/Usage (latest row, not
+		// wall-clock): a window whose traffic ended hours ago still reports
+		// the rate the traffic actually sustained.
+		referenceTime := sampledAt
+		if latestTime, err := timeParseNullableValue(lastSeenValue); err != nil {
+			return Stats{}, err
+		} else if !latestTime.IsZero() {
+			referenceTime = latestTime
+		}
+		windowMinutes := rateWindowMinutes(filter.Since, referenceTime)
+		stats.AvgRPM, stats.AvgTPM = rateAvg(total, totalTokens, windowMinutes)
+	}
+	s.storeCachedStats(cacheKey, stats)
+	return stats, nil
 }

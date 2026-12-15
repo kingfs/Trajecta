@@ -151,7 +151,7 @@ Trajecta 热表优先级：
 - 统计信息与真实基数偏离时先 `ANALYZE`，必要时调整列统计目标，比较估计行数与实际行数。数据倾斜需要单独分析。
 - `IS NOT DISTINCT FROM` 的执行计划不能直接等同于普通 btree 等值条件；按语义区分 `IS NULL` 与 `=`，在目标 Postgres 版本实测计划。
 - 查索引同时看首列、复合顺序、谓词和查询形状，不能只比索引数量。`parse_jobs(trace_id)` 已有迁移，不再作为缺失索引建议；核对实例 migration 状态与实际索引。
-- `logs.parent_exchange_id` 用于清理路径的 `IN (...)` 查询（`internal/store/cleanup.go`、`internal/store/store.go`），不能以没有 `= ?` 查询推断索引无用。删除任何索引前，覆盖完整业务周期检查统计重置时间、执行计划和写入成本。
+- `logs.parent_exchange_id` 用于清理路径的 `IN (...)` 查询（`internal/store/cleanup.go`、`internal/store/trace_query_store.go`），不能以没有 `= ?` 查询推断索引无用。删除任何索引前，覆盖完整业务周期检查统计重置时间、执行计划和写入成本。
 - semantic_nodes 已被迁移删除，旧表调优不属于当前运行前提。迁移恢复见 [旧部署迁移](./LEGACY_MIGRATION.md)。
 - Compose 的 `postgres` 服务设置 `shm_size: "1gb"`；调整后用 `docker compose -f docker-compose.yml up -d --force-recreate postgres` 重建容器，避免自动叠加本地开发 override。
 
@@ -539,7 +539,7 @@ LIMIT 1000;
 
 ## 应用侧读写连接池与语句超时
 
-应用只通过配置管理自己的连接池，不会替实例调 `shared_buffers`、`work_mem` 等参数。Postgres 下可以给 Monitor/MCP 的读路径单独开一个只读池，避免慢看板占满写入路径的连接（配置键在 `database` 下，实现在 `internal/config/config.go` 与 `internal/store/store.go`）：
+应用只通过配置管理自己的连接池，不会替实例调 `shared_buffers`、`work_mem` 等参数。Postgres 下可以给 Monitor/MCP 的读路径单独开一个只读池，避免慢看板占满写入路径的连接（配置键在 `database` 下，实现在 `internal/config/config.go` 与 `internal/store/store_database.go`）：
 
 | 配置键 | 环境变量 | 默认 | 作用 |
 | --- | --- | --- | --- |
