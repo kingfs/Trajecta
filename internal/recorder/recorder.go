@@ -261,6 +261,10 @@ func (r *Recorder) PrepareLogFileWithOptionsAndBody(req *http.Request, opts Prep
 	if err := os.MkdirAll(dirPath, 0o700); err != nil {
 		return nil, err
 	}
+	if err := r.ensureFreeSpace(dirPath); err != nil {
+		r.recordCapacityEvent("", err)
+		return nil, err
+	}
 
 	fileName := fmt.Sprintf("%s_%d.http", now.Format("20060102_150405"), now.Nanosecond())
 	logPath := filepath.Join(dirPath, fileName)
@@ -544,6 +548,13 @@ func minimalCassetteHeader(header RecordHeader) RecordHeader {
 func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 	if info.File == nil {
 		return nil
+	}
+	// Enforce the response budget before any finalisation work. On rejection
+	// the guard closes the recording file and removes the record-first file,
+	// so the deferred Close below belongs to the successful path only.
+	if err := r.ensureResponseBodyWithinLimit(info); err != nil {
+		r.recordCapacityEvent(info.Header.Meta.TraceID, err)
+		return err
 	}
 	defer info.File.Close()
 

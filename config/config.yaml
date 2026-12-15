@@ -80,6 +80,16 @@ database:
 
 trace:
   output_dir: "./data/traces"
+  # 0 = keep forever. A positive value is reserved for automatic retention
+  # cleanup, which is not implemented yet (tracked as P-28).
+  retention_days: 0
+  # 0 = no response body size limit. When a response exceeds this, recording is
+  # refused and a system event is written; the cassette is never written
+  # truncated and the partial file is removed.
+  response_body_limit_bytes: 0
+  # 0 = no free-space check. When the output filesystem drops below this many
+  # bytes, recording is refused and a system event is written.
+  min_free_bytes: 0
   # How often the background reconciliation walks the cassette directory. A
   # cassette is indexed when it is written, so this is a backstop for files that
   # appeared while the process was down; on a large install each pass re-reads
