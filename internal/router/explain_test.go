@@ -1,6 +1,8 @@
 package router
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +12,7 @@ import (
 )
 
 // explainTestRouter builds a static, deterministic router for Explain tests.
-func explainTestRouter(t *testing.T, targets ...config.UpstreamTargetConfig) *Router {
+func explainTestRouter(t testing.TB, targets ...config.UpstreamTargetConfig) *Router {
 	t.Helper()
 	cfg := &config.Config{Upstreams: targets}
 	cfg.Router.Selection.Policy = PolicyFirstAvailable
@@ -586,5 +588,29 @@ func TestExplainAnnotatesProtocolConversion(t *testing.T) {
 	})
 	if streaming.Result.Plan.ProtocolConversion != nil {
 		t.Fatalf("streaming request must not report a conversion: %+v", streaming.Result.Plan)
+	}
+}
+
+// TestExplainMatchesHotPath pins that the inspector and the forwarding path
+// share one selection core after the route engine was removed: the target the
+// explain endpoint names is the target Select returns for the same request.
+func TestExplainMatchesHotPath(t *testing.T) {
+	rtr := explainTestRouter(t,
+		explainTestTarget("only", 100, "https://only.example/v1", "chat_completions", "gpt-5"),
+	)
+	body := `{"model":"gpt-5","messages":[{"role":"user","content":"hi"}]}`
+	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	selection, err := rtr.Select(request)
+	if err != nil {
+		t.Fatalf("Select() error = %v", err)
+	}
+	explained := rtr.Explain(ExplainRequest{RawPath: "/v1/chat/completions", Body: []byte(body)})
+	if explained.Error != "" {
+		t.Fatalf("Explain() error = %q", explained.Error)
+	}
+	// The two paths name the target with different id formats ("only" vs
+	// "only:default"), so compare the target they chose rather than the strings.
+	if !strings.HasPrefix(explained.Result.Plan.SelectedRouteTargetID, selection.Target.ID) {
+		t.Fatalf("Explain chose %q, Select chose %q", explained.Result.Plan.SelectedRouteTargetID, selection.Target.ID)
 	}
 }

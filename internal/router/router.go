@@ -190,7 +190,7 @@ type Target struct {
 	allowUndeclaredModels bool
 	Upstream              upstream.ResolvedUpstream
 
-	mu                sync.Mutex
+	mu                sync.RWMutex
 	inflight          int64
 	inflightStreaming int64
 	inflightNonStream int64
@@ -2707,18 +2707,34 @@ func countsAsUpstreamTimeout(outcome Outcome) bool {
 }
 
 func (r *Router) expectedCost(target *Target, req RequestFeatures) float64 {
-	target.mu.Lock()
-	defer target.mu.Unlock()
+	// One read lock and one snapshot: the cost comparison walks every
+	// candidate, and taking a write lock per candidate serialised concurrent
+	// selects on a counter update that only needs read access.
+	target.mu.RLock()
+	inflight := target.inflight
+	inflightStreaming := target.inflightStreaming
+	ttftFastMs := target.ttftFastMs
+	ttftSlowMs := target.ttftSlowMs
+	reqLatencyFastMs := target.reqLatencyFastMs
+	reqLatencySlowMs := target.reqLatencySlowMs
+	errorRate := target.errorRate
+	timeoutRate := target.timeoutRate
+	consecutiveFailures := target.consecutiveFailures
+	healthState := target.healthState
+	weight := target.Weight
+	capacityHint := target.CapacityHint
+	target.mu.RUnlock()
+
 	prefillCost := estimatePrefillCost(req)
 	decodeCost := estimateDecodeCost(req)
-	queuePressure := 0.35*norm(float64(target.inflight), 8) +
-		0.35*norm(target.ttftFastMs, 1200) +
-		0.20*maxFloat(0, norm(target.ttftFastMs, 1200)-norm(target.ttftSlowMs, 1200))
-	decodePressure := 0.40*norm(float64(target.inflightStreaming), 6) +
-		0.35*norm(target.reqLatencyFastMs, 4000) +
-		0.25*maxFloat(0, norm(target.reqLatencyFastMs, 4000)-norm(target.reqLatencySlowMs, 4000))
-	healthPenalty := 0.45*target.errorRate + 0.35*target.timeoutRate + 0.10*norm(float64(target.consecutiveFailures), 4)
-	switch target.healthState {
+	queuePressure := 0.35*norm(float64(inflight), 8) +
+		0.35*norm(ttftFastMs, 1200) +
+		0.20*maxFloat(0, norm(ttftFastMs, 1200)-norm(ttftSlowMs, 1200))
+	decodePressure := 0.40*norm(float64(inflightStreaming), 6) +
+		0.35*norm(reqLatencyFastMs, 4000) +
+		0.25*maxFloat(0, norm(reqLatencyFastMs, 4000)-norm(reqLatencySlowMs, 4000))
+	healthPenalty := 0.45*errorRate + 0.35*timeoutRate + 0.10*norm(float64(consecutiveFailures), 4)
+	switch healthState {
 	case HealthDegraded:
 		healthPenalty += 0.25
 	case HealthProbation:
@@ -2726,8 +2742,8 @@ func (r *Router) expectedCost(target *Target, req RequestFeatures) float64 {
 	case HealthOpen:
 		healthPenalty += 10
 	}
-	occupancy := 0.45*norm(float64(target.inflight), 8) + 0.55*norm(float64(target.inflightStreaming), 6)
-	capacity := math.Max(1, target.Weight*target.CapacityHint)
+	occupancy := 0.45*norm(float64(inflight), 8) + 0.55*norm(float64(inflightStreaming), 6)
+	capacity := math.Max(1, weight*capacityHint)
 	cost := (queuePressure*prefillCost + decodePressure*decodeCost + occupancy + healthPenalty) / capacity
 	if cost < r.costs.MinCostFloor {
 		return r.costs.MinCostFloor
