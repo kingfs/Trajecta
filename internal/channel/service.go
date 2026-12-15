@@ -882,16 +882,10 @@ func ChannelModelCapabilities(models []store.ChannelModelRecord, aliases []store
 	if len(out) == 0 {
 		return nil
 	}
-	for _, alias := range aliases {
-		aliasName := strings.ToLower(strings.TrimSpace(alias.Alias))
-		targetModel := strings.ToLower(strings.TrimSpace(alias.TargetModel))
-		aliasChannelID := strings.TrimSpace(alias.ChannelID)
-		if aliasName == "" || targetModel == "" {
-			continue
-		}
-		if aliasChannelID != "" && aliasChannelID != channelID {
-			continue
-		}
+	// Use the same effective, one-hop alias map the router projects so a legacy
+	// chain cannot give the dropped alias name the capabilities of the target it
+	// no longer resolves to.
+	for aliasName, targetModel := range channelModelAliases(models, aliases, channelID) {
 		if caps, ok := out[targetModel]; ok {
 			out[aliasName] = caps
 		}
@@ -950,24 +944,8 @@ func channelModelNamesWithAliases(models []store.ChannelModelRecord, aliases []s
 	if len(aliases) == 0 || len(modelNames) == 0 {
 		return modelNames
 	}
-	supported := make(map[string]struct{}, len(modelNames))
-	for _, model := range modelNames {
-		supported[model] = struct{}{}
-	}
 	out := append([]string(nil), modelNames...)
-	for _, alias := range aliases {
-		aliasName := strings.ToLower(strings.TrimSpace(alias.Alias))
-		targetModel := strings.ToLower(strings.TrimSpace(alias.TargetModel))
-		aliasChannelID := strings.TrimSpace(alias.ChannelID)
-		if aliasName == "" || targetModel == "" {
-			continue
-		}
-		if aliasChannelID != "" && aliasChannelID != channelID {
-			continue
-		}
-		if _, ok := supported[targetModel]; !ok {
-			continue
-		}
+	for aliasName := range channelModelAliases(models, aliases, channelID) {
 		out = append(out, aliasName)
 	}
 	return normalizeModels(out)
@@ -1067,6 +1045,21 @@ func channelModelAliases(models []store.ChannelModelRecord, aliases []store.Mode
 			continue
 		}
 		out[aliasName] = targetModel
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	// An alias whose name is the target of another effective alias belongs to a
+	// legacy/imported chain. Drop it here as well, matching the router guard, so
+	// every projection of the same channel agrees on which aliases still resolve.
+	targets := make(map[string]struct{}, len(out))
+	for _, targetModel := range out {
+		targets[targetModel] = struct{}{}
+	}
+	for alias := range out {
+		if _, isTarget := targets[alias]; isTarget {
+			delete(out, alias)
+		}
 	}
 	if len(out) == 0 {
 		return nil
