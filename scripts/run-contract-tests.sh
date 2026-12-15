@@ -4,9 +4,10 @@
 #
 # These are the surfaces a downstream user or script depends on byte for byte:
 # replay reads both cassette layouts, the recorder writes a frozen cassette,
-# the proxy forwards a streamed response unchanged, the MCP tool schemas stay
-# callable by name, and the CLI keeps its help text, error envelope and exit
-# codes. Add a suite here when a new contract golden lands.
+# the proxy forwards a streamed response unchanged, the Monitor read APIs keep
+# their JSON shapes, the MCP tool schemas stay callable by name, and the CLI
+# keeps its help text, error envelope and exit codes. Add a suite here when a
+# new contract golden lands.
 set -eu
 
 log_file="$(mktemp)"
@@ -27,6 +28,7 @@ suite() {
 suite replay      go test ./pkg/replay -run TestGolden -count=1
 suite cassette     go test ./internal/recorder -run TestCassetteBytesGolden -count=1
 suite sse          go test ./internal/proxy -run TestSSEOrderGolden -count=1
+suite api-json     go test ./internal/monitor -run TestAPIGolden -count=1
 suite mcp-schema   go test ./internal/mcpserver -run TestToolSchemaSnapshot -count=1
 suite cli          go test ./internal/cli -run TestCLIContractSnapshot -count=1
 suite cli-help     go test ./internal/cli -run TestCLIHelpSnapshots -count=1

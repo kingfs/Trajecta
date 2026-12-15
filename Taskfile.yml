@@ -163,7 +163,7 @@ tasks:
       - env -u GOROOT go test ./internal/responses/httpapi ./internal/responses/runtime -count=1
 
   test:contract:
-    desc: Run the contract golden suites (replay / cassette / SSE / MCP / CLI)
+    desc: Run the contract golden suites (replay / cassette / SSE / Monitor API JSON / MCP / CLI)
     cmds:
       - sh scripts/run-contract-tests.sh
 

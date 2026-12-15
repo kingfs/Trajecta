@@ -1,0 +1,23 @@
+{
+  "id": "<volatile>",
+  "items": [
+    {
+      "category": "credential",
+      "confidence": 0.9,
+      "created_at": "<volatile>",
+      "description": "A sk- value was found in the user message.",
+      "detector": "",
+      "detector_version": "",
+      "evidence_path": "request.body.messages[0].content",
+      "id": "<volatile>",
+      "node_id": "node-1",
+      "severity": "high",
+      "source": "analyzer",
+      "title": "Credential-shaped value in the request",
+      "trace_id": "<volatile>"
+    }
+  ],
+  "page": 1,
+  "page_size": 10,
+  "total": 1
+}

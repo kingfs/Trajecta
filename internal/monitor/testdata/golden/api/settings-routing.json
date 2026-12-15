@@ -1,0 +1,8 @@
+{
+  "plan_engine": "legacy",
+  "priority_mode": "compat",
+  "responses_strategy": "auto",
+  "route_plan_log_level": "normal",
+  "selection_policy": "p2c",
+  "updated_at": "<volatile>"
+}
