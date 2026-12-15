@@ -76,7 +76,7 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 不导出：
 
 - `trace_observations`、`trace_findings`、`parse_jobs`、`analysis_jobs`、`parser_versions`、`session_summaries`、`resources`、`trace_resources`、`trace_projects`、`session_projects`：都能由 cassette 重建（项目归属由解析时的 prompt 声明推导），目标侧部署后由 `Sync` / `analyze refresh` 重新生成；导入结束后会自动为最近 5000 条 trace 排队一次项目回填，`serve` 启动后由解析 worker 消费；
-- `semantic_nodes`：已由迁移 `20261111000000_drop_semantic_nodes` 废弃，运行时代码不再读写；
+- `semantic_nodes`：已由迁移 `20261111000000_drop_semantic_nodes` 废弃，运行时代码不再读写；旧版本导出的 bundle 若仍携带该表，导入时**容忍跳过**（见下文「冲突与跳过」），不报错也不写库；
 - `datasets`、`dataset_examples`、`eval_runs`、`scores`、`experiment_runs`：eval 功能已整体退役，导出不再产出这五张表；旧版本导出的 bundle 若仍携带它们，导入时**容忍跳过**（见下文「冲突与跳过」），不报错也不写库；
 - `users`、`api_tokens`：每套部署独立鉴权，不做合并；
 - `upstream_targets`、`upstream_models`：legacy 投影，运行时不写；
@@ -135,6 +135,8 @@ cassettes/<相对路径>.http           # 位于最后，流式复制
 | `model_catalog.model` 已存在 | 取更早的首次出现、更晚的最后出现/最后使用 |
 | `responses` / `analysis_runs` 已存在 | 跳过（`analysis_runs` 以 `trace_id+kind+analyzer+analyzer_version+created_at` 判重） |
 | 旧 bundle 携带已退役的 eval 表（`datasets` / `dataset_examples` / `eval_runs` / `scores` / `experiment_runs`） | 容忍跳过：整表读尽、按表记一条 legacy-skipped 日志，行数计入报告的 `skipped_legacy`，不写库、不报错；其余表正常合并 |
+| 旧 bundle 携带已删除的 `semantic_nodes` 表 | 容忍跳过：整表读尽、按表记一条 legacy-skipped 日志，行数计入报告的 `skipped_legacy`，不写库、不报错；其余表正常合并 |
+| 旧 bundle 的 `channel_configs` 行携带已退役的 `allow_unknown_models` 字段 | 字段被忽略并记一条 warning，渠道按当前默认值落库；新 bundle 不再写出该字段 |
 | cassette 文件已存在且大小与 mtime 一致 | 跳过 |
 | cassette 文件已存在但内容不同 | 覆盖并计为 updated；`--keep-existing-files` 改为保留目标并记冲突 |
 
