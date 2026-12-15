@@ -86,6 +86,24 @@ type ResourcePage struct {
 // other traces may share it and the aggregate counts are computed from the
 // relations that remain.
 func (s *Store) SaveTraceResources(traceID string, accesses []ResourceAccess) error {
+	if s == nil || s.db == nil {
+		return errors.New("save trace resources: database is not configured")
+	}
+	s.notifyChange(ChangeTraffic)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := s.saveTraceResourcesTx(tx, traceID, accesses); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// saveTraceResourcesTx is the body of SaveTraceResources without its own
+// transaction, so it can join the observation transaction.
+func (s *Store) saveTraceResourcesTx(tx *sql.Tx, traceID string, accesses []ResourceAccess) error {
 	traceID = strings.TrimSpace(traceID)
 	if traceID == "" {
 		return errors.New("save trace resources: trace id is required")
@@ -97,12 +115,6 @@ func (s *Store) SaveTraceResources(traceID string, accesses []ResourceAccess) er
 	// old trace cannot move the catalogue's last_seen to today.
 	seenAt := s.traceRecordedAt(traceID)
 	now := time.Now().UTC()
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
 
 	// The old relation is read before it is replaced so a value that the new
 	// parse no longer sees can drop its catalogue row when this trace was its
@@ -182,7 +194,8 @@ func (s *Store) SaveTraceResources(traceID string, accesses []ResourceAccess) er
 			return fmt.Errorf("delete orphan resource: %w", err)
 		}
 	}
-	return tx.Commit()
+
+	return nil
 }
 
 // ListTraceResources returns the resources of one trace in first-appearance
