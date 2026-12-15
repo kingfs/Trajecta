@@ -54,15 +54,18 @@
 
 ## 6. 解析任务队列（`internal/store/job_store.go`、`observeworker`）
 
-- 状态：`status ∈ {queued, running, parsed, failed}`、`priority ∈ {fresh, backfill}`、`attempts`、`updated_at`（claim 租约）。
-- 事件：入队/重入队（fresh 录制、历史扫描、资源回填、导入）、claim（`UPDATE ... RETURNING`，attempts+1）、完成、失败（attempts 与上限比较）、stale reclaim、进程崩溃。
+- 状态：`status ∈ {queued, running, parsed, degraded, failed}`、`priority ∈ {fresh, backfill}`、`attempts`、`updated_at`（claim 租约）。
+- 事件：入队/重入队（fresh 录制、历史扫描、资源回填、导入）、claim（`UPDATE ... RETURNING`，attempts+1）、完成、失败（attempts 与上限比较）、findings 失败/恢复、stale reclaim、进程崩溃。
 - 迁移与不变式：
   - 入队不得把 `running` 行打回 `queued`，也不得清零 attempts/刷新租约；
-  - `SaveObservation` 只把任务写成 `parsed`，绝不写 `unsupported`；
+  - observation 与资源、项目派生索引由 `SaveObservationAndDerived` 在同一事务提交：任一派生写入失败或 ctx 取消会整体回滚，任务仍是 `running`，由 worker 按失败路径重排；session 项目 rollup 在提交后重建，失败只告警；
+  - `SaveObservation`/`SaveObservationAndDerived` 只把任务写成 `parsed`，绝不写 `unsupported`；
   - 完成/失败/释放都要求 `status='running' AND attempts=claim.attempts`，陈旧 worker 的写入被忽略；
+  - findings 不在上述事务内：检测器或 `SaveFindings` 失败把任务标为 `degraded` 并写 operator 可见的 `system_events`，不重排；因为 observation 事务已把任务提升为 `parsed`，`MarkParseJobDegraded` 接受 `running` 与 `parsed`，但仍校验 attempts 防止旧 claim 覆盖新 claim；
+  - 成功的 `SaveFindings` 在同一事务里把该 trace 的 `degraded` 恢复为 `parsed` 并清空 `last_error`（人工重分析即修复）；空 findings 同样会替换旧 findings 并触发修复；
   - fresh 与 backfill 分车道 claim，fresh 不被历史队列饿死；
   - 5 分钟未更新的 running 行可被 reclaim；真正活过 5 分钟的 worker 可能重复解析（幂等），但不能再改写新 claim 的状态。
-- 验证：`formal/tla/JobQueue.tla`；`internal/store/job_invariants_test.go`。
+- 验证：`formal/tla/JobQueue.tla`；`internal/store/job_invariants_test.go`、`internal/store/observation_tx_test.go`、`internal/observeworker/atomic_worker_test.go`。
 
 ## 7. 分析任务队列（`analysis_jobs`）
 
