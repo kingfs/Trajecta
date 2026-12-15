@@ -1,7 +1,7 @@
 // Schema bootstrapping for the two supported drivers: creating the tables, columns and
 // indexes that a database created before a given column or index existed still needs.
 // These run once at startup and take the write lock, so they are deliberately kept
-// apart from the query and write paths in store.go.
+// apart from the query and write paths in the rest of the store package.
 
 package store
 

@@ -156,7 +156,7 @@ func postgresSchemaReach(t *testing.T, src string) string {
 	for _, match := range helperCallRe.FindAllStringSubmatch(branch, -1) {
 		body, ok := functionBody(src, match[1])
 		if !ok {
-			t.Fatalf("initSchema's Postgres branch calls s.%s() but no such method is defined in store.go", match[1])
+			t.Fatalf("initSchema's Postgres branch calls s.%s() but no such method is defined in the store package", match[1])
 		}
 		reach += "\n" + body
 	}
