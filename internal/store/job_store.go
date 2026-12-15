@@ -382,6 +382,26 @@ func (s *Store) MarkParseJobDone(id int64, attempts int) error {
 	return err
 }
 
+// MarkParseJobDegraded records that the observation is committed but the
+// findings pass failed. The job is not requeued: a reanalysis recomputes
+// findings without re-reading the cassette, and the status tells the Monitor
+// why a parsed trace has no findings.
+//
+// The observation write already promoted the row from running to parsed (it
+// upserts parse_jobs inside its own transaction), so this also accepts a parsed
+// row: matching only 'running' here would silently drop the degraded marker on
+// every real parse. The attempts check keeps a stale worker from rewriting a
+// row that a newer claim owns.
+func (s *Store) MarkParseJobDegraded(id int64, attempts int, lastError string) error {
+	s.notifyChange(ChangeTraffic)
+	_, err := s.db.Exec(`
+		UPDATE parse_jobs
+		SET status = 'degraded', last_error = ?, updated_at = ?
+		WHERE id = ? AND status IN ('running', 'parsed') AND attempts = ?
+	`, lastError, time.Now().UTC(), id, attempts)
+	return err
+}
+
 func (s *Store) MarkParseJobFailed(id int64, lastError string) error {
 	s.notifyChange(ChangeTraffic)
 	_, err := s.db.Exec(`

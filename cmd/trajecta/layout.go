@@ -29,7 +29,12 @@ why a vault can drift between shapes over time.
 Only the directory layout changes here; cassette contents and the replay format
 are untouched. The move plan is derived from the model name recorded in each
 cassette prelude, because that is the only reliable separator between the site
-segment and a model path.`,
+segment and a model path.
+
+sanitize-paths is the one-time repair for an older vault whose directory
+segments still carry ':' (a host:port upstream). It replaces those colons with
+'_' and repoints the same trace-index columns; new recordings already write the
+sanitized form.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
@@ -38,6 +43,7 @@ segment and a model path.`,
 	cmd.PersistentFlags().StringVar(&root, "root", "", "cassette root directory (default: the configured trace output directory)")
 	cmd.AddCommand(newLayoutPlanCommand(runtime, &root))
 	cmd.AddCommand(newLayoutApplyCommand(runtime, &root))
+	cmd.AddCommand(newLayoutSanitizeCommand(runtime, &root))
 	return cmd
 }
 

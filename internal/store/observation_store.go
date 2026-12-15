@@ -192,6 +192,21 @@ func (s *Store) LoadObservationMetadata(traceIDs []string) (map[string]Observati
 
 func (s *Store) SaveObservation(obs observe.TraceObservation) error {
 	s.notifyChange(ChangeTraffic)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.saveObservationTx(tx, obs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// saveObservationTx is the body of SaveObservation without the transaction
+// boundary, so a caller that must also write derived indexes can commit one
+// atomic unit (see SaveObservationAndDerived).
+func (s *Store) saveObservationTx(tx *sql.Tx, obs observe.TraceObservation) error {
 	if obs.TraceID == "" {
 		return errors.New("save observation: trace id is required")
 	}
@@ -204,12 +219,6 @@ func (s *Store) SaveObservation(obs observe.TraceObservation) error {
 	if err != nil {
 		return err
 	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 
 	if _, err := s.execTx(tx, `
 		INSERT INTO parser_versions (parser, version, created_at)
@@ -276,7 +285,7 @@ func (s *Store) SaveObservation(obs observe.TraceObservation) error {
 	`, obs.TraceID, "parsed", now, now); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) GetObservationSummary(traceID string) (ObservationSummary, error) {
@@ -411,6 +420,18 @@ func (s *Store) SaveFindings(traceID string, findings []observe.Finding) error {
 			) VALUES `+strings.Join(values, ", "), args...); err != nil {
 			return err
 		}
+	}
+	// A findings pass that failed earlier left the job degraded; a successful
+	// rewrite (typically a reanalysis) is the repair, so clear the flag. The
+	// repair is part of the same transaction as the findings: committing the
+	// rows but failing to clear the flag would leave a trace that has findings
+	// and still reports degraded.
+	if _, err := s.execTx(tx, `
+		UPDATE parse_jobs
+		SET status = 'parsed', last_error = '', updated_at = ?
+		WHERE trace_id = ? AND status = 'degraded'
+	`, time.Now().UTC(), strings.TrimSpace(traceID)); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

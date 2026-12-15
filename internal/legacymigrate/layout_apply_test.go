@@ -43,6 +43,16 @@ func (f *fakePathIndex) CountRefs(_ context.Context, cassettePath string) (PathR
 	return f.rows[cassettePath], nil
 }
 
+func (f *fakePathIndex) ListPaths(_ context.Context) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	paths := make([]string, 0, len(f.rows))
+	for cassettePath := range f.rows {
+		paths = append(paths, cassettePath)
+	}
+	return paths, nil
+}
+
 func (f *fakePathIndex) MovePath(_ context.Context, oldPath, newPath string) (PathRefs, error) {
 	if f.moveErr != nil {
 		return PathRefs{}, f.moveErr
