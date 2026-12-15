@@ -13,6 +13,7 @@ import (
 
 	appconfig "github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/transfer"
+	"github.com/kingfs/Trajecta/internal/usagecounter"
 )
 
 type importOptions struct {
@@ -93,6 +94,10 @@ func runImportWithOptions(opts importOptions, bundle string) int {
 		return code
 	}
 	defer closeStore()
+	usagecounter.Observe("cli.import")
+	if err := usagecounter.Flush(context.Background(), st, usagecounter.Default); err != nil {
+		slog.Warn("Import usage counter write failed", "error", err)
+	}
 
 	log, err := transfer.NewLogger(opts.stdout, opts.logFile)
 	if err != nil {

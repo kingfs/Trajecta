@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"log/slog"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/internal/usagecounter"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -80,6 +82,11 @@ func newManagementMuxWithSecretMappings(
 	// read there. The install ping is reported to the page verbatim: the browser
 	// is what sends it, and the page has to be able to say whether it will.
 	telemetry := cfg.TelemetrySettings()
+	if traceStore != nil {
+		// Deprecated endpoints write their counts into the database through this
+		// flusher; without it the in-memory counters never become evidence.
+		usagecounter.Start(context.Background(), traceStore, time.Minute)
+	}
 	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{
 		Router:                           rtr,
 		ParserEngine:                     cfg.Analysis.ParserEngine,

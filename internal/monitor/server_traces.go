@@ -21,6 +21,7 @@ import (
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/internal/usagecounter"
 	"github.com/kingfs/Trajecta/pkg/observe"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
@@ -398,6 +399,7 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 		case len(parts) == 2 && parts[1] == "xir" && r.Method == http.MethodGet:
 			handleTraceXIR(w, r, absPath, entry, det, suppressed)
 		case len(parts) == 2 && parts[1] == "trajectory" && r.Method == http.MethodGet:
+			usagecounter.Observe("api.trace.trajectory")
 			handleTraceTrajectory(w, r, entry)
 		case len(parts) == 2 && parts[1] == "session-steps" && r.Method == http.MethodGet:
 			handleTraceSessionSteps(w, r, st, entry)
