@@ -33,10 +33,10 @@ func TestAPIGolden(t *testing.T) {
 	mux := http.NewServeMux()
 	registerRoutesForTest(mux, st)
 
-	// Timestamps, window bounds and rate denominators move with the clock; the
-	// rest of the payload is fixed by the seed.
+	// Timestamps, window bounds and the wall-clock-relative rates move with the
+	// clock; the rest of the payload is fixed by the seed.
 	baseOptions := []testgolden.Option{
-		testgolden.WithVolatileKeys("since", "until", "from", "to", "window_start", "window_end", "generated_at", "first_seen", "last_seen", "avg_rpm", "avg_tpm", "rpm", "tpm"),
+		testgolden.WithVolatileKeys("since", "until", "from", "to", "window_start", "window_end", "generated_at", "first_seen", "last_seen", "avg_rpm", "avg_tpm", "rpm", "tpm", "current_rpm", "current_tpm"),
 	}
 	// The store mints a random UUID per trace. Those ids cannot be pinned by a
 	// seed, so the endpoints that expose them blank them while still asserting

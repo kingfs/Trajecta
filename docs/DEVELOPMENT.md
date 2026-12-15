@@ -17,7 +17,7 @@
 | `task test:short` | `go test -short ./...`；部分 Postgres 用例仅在未配置 DSN 时跳过 |
 | `task test` | `go test ./...` |
 | `task test:race` | `go test -race ./...` |
-| `task test:contract` | `scripts/run-contract-tests.sh`：replay 双格式、cassette 字节、SSE 帧序、MCP 工具 schema、CLI help/错误信封/退出码五组契约 golden |
+| `task test:contract` | `scripts/run-contract-tests.sh`：replay 双格式、cassette 字节、SSE 帧序、Monitor API JSON、MCP 工具 schema、CLI help/错误信封/退出码六组契约 golden |
 | `task test:cover` | `go test -coverprofile=coverage.out ./...` |
 | `task test:e2e` | `go test ./internal/proxy ./internal/monitor ./cmd/server ./cmd/trajecta ./unittest` |
 | `task atif:validate` | `python3 scripts/validate_atif.py {{.CLI_ARGS}}`（需先安装 `scripts/atif-requirements.txt`） |

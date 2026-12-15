@@ -4,9 +4,10 @@
 #
 # These are the surfaces a downstream user or script depends on byte for byte:
 # replay reads both cassette layouts, the recorder writes a frozen cassette,
-# the proxy forwards a streamed response unchanged, the MCP tool schemas stay
-# callable by name, and the CLI keeps its help text, error envelope and exit
-# codes. Add a suite here when a new contract golden lands.
+# the proxy forwards a streamed response unchanged, the Monitor read APIs keep
+# their JSON shapes, the MCP tool schemas stay callable by name, and the CLI
+# keeps its help text, error envelope and exit codes. Add a suite here when a
+# new contract golden lands.
 set -eu
 
 log_file="$(mktemp)"
