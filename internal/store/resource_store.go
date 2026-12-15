@@ -113,7 +113,10 @@ func (s *Store) saveTraceResourcesTx(tx *sql.Tx, traceID string, accesses []Reso
 	}
 	// The trace's own timestamp, not the time of the reparse, so re-indexing an
 	// old trace cannot move the catalogue's last_seen to today.
-	seenAt := s.traceRecordedAt(traceID)
+	// Read it through the transaction: the caller already holds a connection,
+	// and borrowing a second one from the pool can starve a single-connection
+	// SQLite configuration (or observe a different snapshot on Postgres).
+	seenAt := s.traceRecordedAtTx(tx, traceID)
 	now := time.Now().UTC()
 
 	// The old relation is read before it is replaced so a value that the new
@@ -323,11 +326,12 @@ func (s *Store) ListResources(filter ResourceFilter) (ResourcePage, error) {
 	}, nil
 }
 
-// traceRecordedAt reads the trace's own timestamp, falling back to now when the
-// log row is gone (a cassette indexed without an entry, or a deleted trace).
-func (s *Store) traceRecordedAt(traceID string) time.Time {
+// traceRecordedAtTx reads the trace's own timestamp inside the caller's
+// transaction, falling back to now when the log row is gone (a cassette indexed
+// without an entry, or a deleted trace).
+func (s *Store) traceRecordedAtTx(tx *sql.Tx, traceID string) time.Time {
 	var raw any
-	if err := s.db.QueryRow(`SELECT recorded_at FROM logs WHERE trace_id = ?`, traceID).Scan(&raw); err != nil {
+	if err := s.queryRowTx(tx, `SELECT recorded_at FROM logs WHERE trace_id = ?`, traceID).Scan(&raw); err != nil {
 		return time.Now().UTC()
 	}
 	at, err := timeParseValue(raw)

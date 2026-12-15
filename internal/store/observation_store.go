@@ -207,7 +207,6 @@ func (s *Store) SaveObservation(obs observe.TraceObservation) error {
 // boundary, so a caller that must also write derived indexes can commit one
 // atomic unit (see SaveObservationAndDerived).
 func (s *Store) saveObservationTx(tx *sql.Tx, obs observe.TraceObservation) error {
-	s.notifyChange(ChangeTraffic)
 	if obs.TraceID == "" {
 		return errors.New("save observation: trace id is required")
 	}
@@ -422,19 +421,19 @@ func (s *Store) SaveFindings(traceID string, findings []observe.Finding) error {
 			return err
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
 	// A findings pass that failed earlier left the job degraded; a successful
-	// rewrite (typically a reanalysis) is the repair, so clear the flag.
-	if _, err := s.db.Exec(`
+	// rewrite (typically a reanalysis) is the repair, so clear the flag. The
+	// repair is part of the same transaction as the findings: committing the
+	// rows but failing to clear the flag would leave a trace that has findings
+	// and still reports degraded.
+	if _, err := s.execTx(tx, `
 		UPDATE parse_jobs
 		SET status = 'parsed', last_error = '', updated_at = ?
 		WHERE trace_id = ? AND status = 'degraded'
 	`, time.Now().UTC(), strings.TrimSpace(traceID)); err != nil {
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 // dedupeFindingsByKey folds findings that share the (trace_id, finding_id)
