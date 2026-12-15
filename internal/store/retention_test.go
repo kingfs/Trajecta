@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -58,8 +59,15 @@ func TestRetentionCascade(t *testing.T) {
 	if report.Traces != 1 || report.Cassettes != 1 || report.Bytes <= 0 || report.DeletedLogs != 1 {
 		t.Fatalf("report = %+v", report)
 	}
-	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
-		t.Fatalf("old cassette still exists: %v", err)
+	if !slices.Contains(report.CassettePaths, oldPath) {
+		t.Fatalf("report.CassettePaths = %v, want the old cassette", report.CassettePaths)
+	}
+	if slices.Contains(report.CassettePaths, newPath) {
+		t.Fatalf("report.CassettePaths = %v, must not include the new cassette", report.CassettePaths)
+	}
+	// The store reports the delete set and never unlinks cassettes itself.
+	if _, err := os.Stat(oldPath); err != nil {
+		t.Fatalf("store removed the cassette: %v", err)
 	}
 	if _, err := os.Stat(newPath); err != nil {
 		t.Fatalf("new cassette was removed: %v", err)
@@ -74,6 +82,80 @@ func TestRetentionCascade(t *testing.T) {
 	}
 	if err := st.db.QueryRow(`SELECT COUNT(*) FROM logs WHERE trace_id = ?`, newID).Scan(&logs); err != nil || logs != 1 {
 		t.Fatalf("new logs = %d, err = %v", logs, err)
+	}
+}
+
+func TestRetentionIncludesChildExchangesAndCassettes(t *testing.T) {
+	st := retentionStore(t)
+	base := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	parent := cleanupInsertLog(t, st, cleanupLogSpec{
+		requestID:      "retention-parent",
+		sessionID:      "s-retention",
+		statusCode:     200,
+		model:          "gpt-4o",
+		requestAuditID: "audit-retention",
+		responseID:     "resp-retention",
+		recordedAt:     base.Add(-48 * time.Hour),
+	})
+	child := cleanupInsertLog(t, st, cleanupLogSpec{
+		requestID:        "retention-child",
+		sessionID:        "s-retention",
+		statusCode:       200,
+		model:            "gpt-4o",
+		exchangeKind:     "model",
+		requestAuditID:   "audit-retention",
+		responseID:       "resp-retention",
+		parentExchangeID: "entry:resp-retention",
+		recordedAt:       base.Add(-time.Hour),
+	})
+	parentPath := tracePath(t, st, parent.ID)
+	childPath := tracePath(t, st, child.ID)
+
+	report, err := st.ApplyRetention(context.Background(), RetentionOptions{Cutoff: base.Add(-24 * time.Hour)})
+	if err != nil {
+		t.Fatalf("ApplyRetention() error = %v", err)
+	}
+	if report.Traces != 2 || report.DeletedLogs != 2 {
+		t.Fatalf("report = %+v, want the expired parent and its child", report)
+	}
+	if !slices.Contains(report.CassettePaths, parentPath) || !slices.Contains(report.CassettePaths, childPath) {
+		t.Fatalf("report.CassettePaths = %v, want both cassettes", report.CassettePaths)
+	}
+	var remaining int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM logs WHERE trace_id IN (?, ?)`, parent.ID, child.ID).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("remaining logs = %d, err = %v", remaining, err)
+	}
+}
+
+func TestRetentionCutoffComparesStoredTimeLayout(t *testing.T) {
+	st := retentionStore(t)
+	base := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	oldID := cleanupInsertLog(t, st, cleanupLogSpec{
+		requestID:  "retention-same-day-old",
+		statusCode: 200,
+		model:      "gpt-4o",
+		recordedAt: base.Add(-2 * time.Hour),
+	}).ID
+	newID := cleanupInsertLog(t, st, cleanupLogSpec{
+		requestID:  "retention-same-day-new",
+		statusCode: 200,
+		model:      "gpt-4o",
+		recordedAt: base.Add(time.Hour),
+	}).ID
+
+	report, err := st.ApplyRetention(context.Background(), RetentionOptions{Cutoff: base})
+	if err != nil {
+		t.Fatalf("ApplyRetention() error = %v", err)
+	}
+	if report.Traces != 1 || report.DeletedLogs != 1 {
+		t.Fatalf("report = %+v, want only the recording before the same-day cutoff", report)
+	}
+	var oldLogs, newLogs int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM logs WHERE trace_id = ?`, oldID).Scan(&oldLogs); err != nil || oldLogs != 0 {
+		t.Fatalf("old logs = %d, err = %v", oldLogs, err)
+	}
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM logs WHERE trace_id = ?`, newID).Scan(&newLogs); err != nil || newLogs != 1 {
+		t.Fatalf("new logs = %d, err = %v", newLogs, err)
 	}
 }
 

@@ -314,6 +314,22 @@ func (s *Store) UpdateLogUsage(traceID string, usage recordfile.UsageInfo) error
 	return nil
 }
 
+// WithCassetteIndexLock runs fn while holding the same lock Store.Sync takes
+// around its directory walk. Out-of-band cassette maintenance (the retention
+// sweep) uses it so a file cannot be unlinked in the middle of a sync pass and
+// re-indexed just before it disappears. The callback must not call Sync.
+func (s *Store) WithCassetteIndexLock(fn func() error) error {
+	if s == nil {
+		return errors.New("store is not open")
+	}
+	if fn == nil {
+		return nil
+	}
+	s.shared.syncMu.Lock()
+	defer s.shared.syncMu.Unlock()
+	return fn()
+}
+
 func (s *Store) Sync() error {
 	s.shared.syncMu.Lock()
 	defer s.shared.syncMu.Unlock()

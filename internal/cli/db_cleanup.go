@@ -5,14 +5,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/appdb"
+	"github.com/kingfs/Trajecta/internal/cassettefiles"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/retention"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -512,51 +512,12 @@ func cleanupCassetteFiles(outputDir string, paths []string, keep bool) cleanupCa
 	if len(paths) == 0 {
 		return result
 	}
-	root := filepath.Clean(outputDir)
-	rootAbs, rootErr := filepath.Abs(root)
-	for _, path := range paths {
-		if !strings.EqualFold(filepath.Ext(path), ".http") {
-			result.skipped = append(result.skipped, path)
-			continue
-		}
-		abs, err := filepath.Abs(path)
-		if err != nil {
-			result.failures = append(result.failures, fmt.Sprintf("%s: %v", path, err))
-			continue
-		}
-		if rootErr != nil || !cleanupPathWithin(rootAbs, abs) {
-			result.skipped = append(result.skipped, path)
-			continue
-		}
-		info, err := os.Stat(abs)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			result.failures = append(result.failures, fmt.Sprintf("%s: %v", path, err))
-			continue
-		}
-		size := info.Size()
-		if err := os.Remove(abs); err != nil {
-			result.failures = append(result.failures, fmt.Sprintf("%s: %v", path, err))
-			continue
-		}
-		result.deleted++
-		result.freedBytes += size
-	}
+	removed := cassettefiles.Remove(outputDir, paths)
+	result.deleted = removed.Deleted
+	result.freedBytes = removed.FreedBytes
+	result.failures = removed.Failures
+	result.skipped = removed.Skipped
 	return result
-}
-
-// cleanupPathWithin reports whether abs sits at or below root.
-func cleanupPathWithin(root string, abs string) bool {
-	if root == "" {
-		return false
-	}
-	rel, err := filepath.Rel(root, abs)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
 
 // dbCleanupRetentionOptions holds the resolved flags of `db cleanup retention`.
@@ -582,44 +543,25 @@ counts either way.
 
 The sweep reuses the request-cleanup cascade, so observations, findings,
 resources, project rows, mask audits, analysis runs, parse jobs and the session
-summaries rebuilt from the remaining logs are all covered. Stop serve first.`,
+summaries rebuilt from the remaining logs are all covered. Stop serve first:
+a running serve sweeps at startup and hourly when trace.retention_days is
+positive, and the two processes do not coordinate their deletes.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.configPath = runtime.ConfigPath()
 			opts.format = runtime.OutputFormat()
 			opts.stdout = cmd.OutOrStdout()
-			cfg, err := config.Load(opts.configPath)
+			code, wrote, err := runDBCleanupRetentionWithOptions(opts)
 			if err != nil {
 				return err
 			}
-			cutoff, err := retentionCutoff(opts, cfg.Trace.RetentionDays)
-			if err != nil {
-				return err
-			}
-			st, err := appdb.Open(cfg)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = st.Close() }()
-			if opts.apply && opts.dryRun {
-				return UsageError("--apply and --dry-run are mutually exclusive", "dry-run")
-			}
-			report, err := st.ApplyRetention(context.Background(), store.RetentionOptions{Cutoff: cutoff, DryRun: !opts.apply})
-			if err != nil {
-				return err
-			}
-			return WriteResultWithState(stdoutOrDefault(opts.stdout), opts.format, "db.cleanup.retention", true, report, nil, func(w io.Writer) error {
-				fmt.Fprintf(w, "cutoff: %s\n", report.Cutoff.Format(time.RFC3339))
-				fmt.Fprintf(w, "dry run: %t\n", report.DryRun)
-				fmt.Fprintf(w, "traces: %d\ncassettes: %d\nbytes: %d\n", report.Traces, report.Cassettes, report.Bytes)
-				if report.DeletedLogs > 0 {
-					fmt.Fprintf(w, "deleted logs: %d\n", report.DeletedLogs)
-				}
-				if len(report.FailedRemovals) > 0 {
-					fmt.Fprintf(w, "failed removals: %d\n", len(report.FailedRemovals))
-				}
+			if code == 0 {
 				return nil
-			})
+			}
+			if wrote {
+				runtime.MarkResultWritten()
+			}
+			return ExitErrorFromCode(code)
 		},
 	}
 	cmd.Flags().IntVar(&opts.days, "days", 0, "Retention window in days (default: trace.retention_days)")
@@ -629,7 +571,94 @@ summaries rebuilt from the remaining logs are all covered. Stop serve first.`,
 	return cmd
 }
 
+func validateDBCleanupRetentionOptions(opts dbCleanupRetentionOptions) error {
+	if opts.apply && opts.dryRun {
+		return UsageError("--apply and --dry-run are mutually exclusive", "dry-run")
+	}
+	if opts.days < 0 {
+		return UsageError("--days must not be negative", "days")
+	}
+	return nil
+}
+
+// runDBCleanupRetentionWithOptions runs the command and reports its exit code,
+// whether it already wrote a result envelope, and any validation error that the
+// command layer must surface as a usage error.
+func runDBCleanupRetentionWithOptions(opts dbCleanupRetentionOptions) (int, bool, error) {
+	if err := validateDBCleanupRetentionOptions(opts); err != nil {
+		return 0, false, err
+	}
+	cfg, err := config.Load(opts.configPath)
+	if err != nil {
+		slog.Error("Failed to load config", "path", opts.configPath, "error", err)
+		return 1, false, nil
+	}
+	cutoff, err := retentionCutoff(opts, cfg.Trace.RetentionDays)
+	if err != nil {
+		return 0, false, err
+	}
+	st, err := appdb.Open(cfg)
+	if err != nil {
+		slog.Error("Open trace store failed", "error", err)
+		return 1, false, nil
+	}
+	defer func() { _ = st.Close() }()
+
+	report, err := retention.Sweep(context.Background(), st, cfg.TraceOutputDir(), retention.Options{
+		Cutoff: cutoff,
+		DryRun: !opts.apply,
+	})
+	if err != nil {
+		slog.Error("Retention sweep failed", "error", err)
+		return 1, false, nil
+	}
+	var warnings []string
+	if len(report.FailedRemovals) > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d cassette file(s) could not be deleted; the index rows are already gone and a later sync may re-index them", len(report.FailedRemovals)))
+	}
+	if len(report.SkippedCassettes) > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d cassette path(s) were skipped because they are outside the trace output dir or not .http files", len(report.SkippedCassettes)))
+	}
+	ok := len(report.FailedRemovals) == 0
+	if err := WriteResultWithState(stdoutOrDefault(opts.stdout), opts.format, "db.cleanup.retention", ok, report, warnings, func(w io.Writer) error {
+		writeDBCleanupRetentionText(w, report)
+		return nil
+	}); err != nil {
+		slog.Error("Write db cleanup retention result failed", "error", err)
+		return 1, false, nil
+	}
+	if !ok {
+		return 1, true, nil
+	}
+	return 0, true, nil
+}
+
+func writeDBCleanupRetentionText(w io.Writer, report retention.Report) {
+	fmt.Fprintf(w, "cutoff: %s\n", report.Cutoff.Format(time.RFC3339))
+	fmt.Fprintf(w, "dry run: %t\n", report.DryRun)
+	fmt.Fprintf(w, "traces: %d\ncassettes: %d\nbytes: %d\n", report.Traces, report.Cassettes, report.Bytes)
+	if !report.DryRun {
+		if report.DeletedLogs > 0 {
+			fmt.Fprintf(w, "deleted logs: %d\n", report.DeletedLogs)
+		}
+		fmt.Fprintf(w, "deleted cassettes: %d\n", report.DeletedCassettes)
+		fmt.Fprintf(w, "freed bytes: %d\n", report.FreedCassetteBytes)
+	}
+	if len(report.FailedRemovals) > 0 {
+		fmt.Fprintf(w, "failed removals: %d\n", len(report.FailedRemovals))
+		for _, failure := range report.FailedRemovals {
+			fmt.Fprintf(w, "  %s\n", failure)
+		}
+	}
+	if len(report.SkippedCassettes) > 0 {
+		fmt.Fprintf(w, "skipped cassettes: %d (outside the trace output dir or not .http files)\n", len(report.SkippedCassettes))
+	}
+}
+
 func retentionCutoff(opts dbCleanupRetentionOptions, configuredDays int) (time.Time, error) {
+	if opts.days < 0 {
+		return time.Time{}, UsageError("--days must not be negative", "days")
+	}
 	if strings.TrimSpace(opts.before) != "" {
 		return parseCleanupTime(opts.before, "before")
 	}
