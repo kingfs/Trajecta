@@ -1,0 +1,8 @@
+{
+  "body": "{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"hello\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5}}",
+  "content_type": "application/json",
+  "is_stream": false,
+  "request_method": "POST",
+  "request_url": "/v1/chat/completions",
+  "status_code": 200
+}

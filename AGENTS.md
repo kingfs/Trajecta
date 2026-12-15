@@ -115,6 +115,7 @@ The byte layout is owned by `docs/ARCHITECTURE.md:114-130` (section `## 录制�
 - Formatting check without edits: `task fmt:check`
 - Lint: `task lint`
 - Test: `task test`
+- Contract goldens (replay/cassette/SSE/MCP/CLI): `task test:contract`
 - Short check: `task check:quick`
 - Full check: `task check:full`
 - Race tests: `task test:race`

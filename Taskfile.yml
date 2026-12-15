@@ -162,6 +162,11 @@ tasks:
     cmds:
       - env -u GOROOT go test ./internal/responses/httpapi ./internal/responses/runtime -count=1
 
+  test:contract:
+    desc: Run the contract golden suites (replay / cassette / SSE / MCP / CLI)
+    cmds:
+      - sh scripts/run-contract-tests.sh
+
   test:short:
     desc: Run unit tests without the Postgres integration paths (go test -short)
     cmds:

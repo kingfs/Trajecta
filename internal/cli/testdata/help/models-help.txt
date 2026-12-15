@@ -1,0 +1,17 @@
+Inspect model-related local configuration
+
+Usage:
+  trajecta models [flags]
+  trajecta models [command]
+
+Available Commands:
+  codex-config Generate a Codex profile TOML suggestion from local Responses model profiles
+
+Flags:
+  -h, --help   help for models
+
+Global Flags:
+  -c, --config string   path to the configuration file (default "config.yaml")
+      --format string   output format: text or json (default "text")
+
+Use "trajecta models [command] --help" for more information about a command.
