@@ -15,11 +15,11 @@ package monitor
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/detector"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
@@ -125,7 +125,7 @@ func detectorSandboxAPIHandler(suppressions SecretSuppressionAdmin) http.Handler
 			return
 		}
 		var req detectorTestRequest
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, sandboxBodyLimit+1024))
+		decoder := httpx.NewDecoder(w, r, sandboxBodyLimit+1024)
 		if err := decoder.Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid sandbox payload"})
 			return

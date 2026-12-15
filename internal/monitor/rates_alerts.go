@@ -6,11 +6,11 @@
 package monitor
 
 import (
-	"encoding/json"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -50,7 +50,7 @@ func ratesAlertsSettingsAPIHandler(st *store.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, newRatesAlertsSettingsView(settings))
 		case http.MethodPatch:
 			var req ratesAlertsSettingsView
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid rates alerts settings payload"})
 				return
 			}

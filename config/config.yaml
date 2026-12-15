@@ -80,8 +80,9 @@ database:
 
 trace:
   output_dir: "./data/traces"
-  # 0 = keep forever. A positive value is reserved for automatic retention
-  # cleanup, which is not implemented yet (tracked as P-28).
+  # 0 = keep forever. A positive value is only the default cutoff for the
+  # manual `trajecta db cleanup retention` command (dry run unless --apply);
+  # configuration never triggers an automatic delete.
   retention_days: 0
   # 0 = no response body size limit. When a response exceeds this, recording is
   # refused and a system event is written; the cassette is never written
