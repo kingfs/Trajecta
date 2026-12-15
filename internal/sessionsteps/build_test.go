@@ -627,27 +627,28 @@ func TestBudgetLeavesLaterStepsWithNumbersOnly(t *testing.T) {
 			resBody: finalResponse("ok", 100, 10, 0),
 		}))
 	}
-	// The first read is the real parse, so the window is guaranteed to hold one
-	// parsed step. Every later read blocks until the shared budget cancels it,
-	// so the pending side is enforced by the deadline rather than by beating a
-	// sleep against a timer. That is the degradation the page reports as
-	// "N steps unparsed": the numbers stay, the content does not.
-	//
-	// The budget is only scheduling headroom for the first worker to start and
-	// finish that real read on a loaded machine; widening it does not let the
-	// later reads complete, because they never return before ctx.Done().
+	// The test supplies a far-future deadline and cancels it itself, so
+	// extractAll uses this context instead of installing its own budget timer
+	// and the split cannot depend on a worker winning a race against a
+	// wall-clock timer. The first read is the real parse; the second read
+	// cancels the context and blocks until it is observed. That leaves at least
+	// one parsed step and at least one pending step on every machine,
+	// regardless of scheduling delay. It is the degradation the page reports
+	// as "N steps unparsed": the numbers stay, the content does not.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	defer cancel()
 	var calls atomic.Int32
 	readFactsFn = func(ctx context.Context, registry *observe.Registry, entry store.LogEntry) facts {
 		if calls.Add(1) == 1 {
 			return readFacts(ctx, registry, entry)
 		}
+		cancel()
 		<-ctx.Done()
 		return facts{}
 	}
 	t.Cleanup(func() { readFactsFn = readFacts })
 
-	view, err := Build(context.Background(), "sess", entries, Options{
-		Budget:  500 * time.Millisecond,
+	view, err := Build(ctx, "sess", entries, Options{
 		Workers: 1,
 		Now:     fixedClock(base),
 	})
@@ -688,6 +689,32 @@ func TestBudgetLeavesLaterStepsWithNumbersOnly(t *testing.T) {
 	}
 	if !warned {
 		t.Fatalf("warnings = %+v, want the content-pending warning", view.Warnings)
+	}
+}
+
+func TestExtractAllAppliesBudgetDeadline(t *testing.T) {
+	var deadline time.Time
+	var hasDeadline bool
+	readFactsFn = func(ctx context.Context, _ *observe.Registry, _ store.LogEntry) facts {
+		deadline, hasDeadline = ctx.Deadline()
+		return facts{}
+	}
+	t.Cleanup(func() { readFactsFn = readFacts })
+
+	const budget = time.Hour
+	start := time.Now()
+	extractAll(context.Background(), []stepInput{{}}, Options{
+		Budget:  budget,
+		Workers: 1,
+	})
+	end := time.Now()
+	if !hasDeadline {
+		t.Fatal("extraction did not install a budget deadline")
+	}
+	// context.WithTimeout computes the deadline while extractAll is running,
+	// so it must fall between start+budget and end+budget.
+	if deadline.Before(start.Add(budget)) || deadline.After(end.Add(budget)) {
+		t.Fatalf("deadline = %v, want between %v and %v", deadline, start.Add(budget), end.Add(budget))
 	}
 }
 
