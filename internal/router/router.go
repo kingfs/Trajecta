@@ -1082,7 +1082,7 @@ func (r *Router) AggregatedModels() []string {
 			}
 			continue
 		}
-		target.mu.Lock()
+		target.mu.RLock()
 		for model := range target.models {
 			if model == "" {
 				continue
@@ -1093,7 +1093,7 @@ func (r *Router) AggregatedModels() []string {
 			seen[model] = struct{}{}
 			out = append(out, model)
 		}
-		target.mu.Unlock()
+		target.mu.RUnlock()
 	}
 	slices.Sort(out)
 	return out
@@ -1213,9 +1213,9 @@ func (r *Router) HasNativeResponsesTargetWithBody(req *http.Request, body []byte
 		// some other model made every chat-only model look like it had a native
 		// Responses upstream, so the local Responses runtime was never selected
 		// and /v1/responses answered 502 instead of translating.
-		target.mu.Lock()
+		target.mu.RLock()
 		servesModel := target.supportsModelLocked(features.ModelName)
-		target.mu.Unlock()
+		target.mu.RUnlock()
 		if !servesModel || !target.Upstream.SupportsResponsesAPIForModel(features.ModelName) {
 			continue
 		}
@@ -1271,9 +1271,9 @@ func (r *Router) EarliestAvailabilityFor(req *http.Request, body []byte) (time.T
 			continue
 		}
 		if decision.HealthState == HealthOpen {
-			target.mu.Lock()
+			target.mu.RLock()
 			openUntil := target.openUntil
-			target.mu.Unlock()
+			target.mu.RUnlock()
 			consider(openUntil)
 		}
 		if decision.ModelHealthState == HealthOpen && decision.ModelOpenUntil != nil {
@@ -1649,13 +1649,13 @@ func (r *Router) stickyRebalanceTarget(available []*Target, bound *Target, req R
 // capacity. It is only used to decide whether a sticky binding is worth
 // keeping; the forwarding path keeps using the full expectedCost.
 func (r *Router) targetLatencyCost(target *Target, req RequestFeatures) float64 {
-	target.mu.Lock()
+	target.mu.RLock()
 	ttftFast := target.ttftFastMs
 	ttftSlow := target.ttftSlowMs
 	latencyFast := target.reqLatencyFastMs
 	latencySlow := target.reqLatencySlowMs
 	capacity := math.Max(1, target.Weight*target.CapacityHint)
-	target.mu.Unlock()
+	target.mu.RUnlock()
 
 	queuePressure := 0.35*norm(ttftFast, 1200) +
 		0.20*maxFloat(0, norm(ttftFast, 1200)-norm(ttftSlow, 1200))
@@ -1676,8 +1676,8 @@ func stickyTargetBusy(target *Target) bool {
 	if target == nil {
 		return false
 	}
-	target.mu.Lock()
-	defer target.mu.Unlock()
+	target.mu.RLock()
+	defer target.mu.RUnlock()
 	return target.inflight > 0
 }
 
@@ -1960,9 +1960,9 @@ func (r *Router) noCandidateFailure(model, endpoint string) (string, string) {
 			disabledOn = append(disabledOn, target.ChannelID)
 			continue
 		}
-		target.mu.Lock()
+		target.mu.RLock()
 		_, enabled := target.models[key]
-		target.mu.Unlock()
+		target.mu.RUnlock()
 		if enabled {
 			enabledOn = append(enabledOn, target.ChannelID)
 		}
@@ -2102,8 +2102,8 @@ func (r *Router) rebuildCatalog() {
 // lock: the copy is taken under the target's lock, so it cannot race with the refresh
 // path that replaces the set.
 func (t *Target) modelNames() []string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.mu.RLock()
+	defer t.mu.RUnlock()
 	models := make([]string, 0, len(t.models))
 	for model := range t.models {
 		models = append(models, model)
@@ -2184,8 +2184,8 @@ func (t *Target) inheritRuntimeState(old *Target) {
 	if t == nil || old == nil {
 		return
 	}
-	old.mu.Lock()
-	defer old.mu.Unlock()
+	old.mu.RLock()
+	defer old.mu.RUnlock()
 	t.consecutiveFailures = old.consecutiveFailures
 	t.openUntil = old.openUntil
 	t.lastRefreshAt = old.lastRefreshAt

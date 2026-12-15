@@ -32,8 +32,8 @@ func randomExplainTargets(rng *rand.Rand) []config.UpstreamTargetConfig {
 }
 
 // TestExplainProperty runs the inspector against 1,000 random candidate sets:
-// the chosen target must always be one of the plan's selectable candidates (or
-// the plan must be explicably empty), and it must never panic.
+// every set has at least one enabled target serving the requested model, so
+// Explain must succeed and choose one of the plan's selectable candidates.
 func TestExplainProperty(t *testing.T) {
 	rng := rand.New(rand.NewSource(42))
 	for iteration := 0; iteration < 1000; iteration++ {
@@ -44,12 +44,11 @@ func TestExplainProperty(t *testing.T) {
 			Body:    []byte(`{"model":"gpt-5","messages":[{"role":"user","content":"hi"}]}`),
 		})
 		if result.Error != "" {
-			// An explicable failure is fine; a panic or a silent nil result is not.
-			continue
+			t.Fatalf("iteration %d: Explain() error = %q", iteration, result.Error)
 		}
 		selected := result.Result.Plan.SelectedRouteTargetID
 		if selected == "" {
-			continue
+			t.Fatalf("iteration %d: Explain selected no target for an enabled candidate set", iteration)
 		}
 		found := false
 		for _, candidate := range result.Result.Candidates {
@@ -64,29 +63,28 @@ func TestExplainProperty(t *testing.T) {
 	}
 }
 
-// TestExplainDegenerateCandidateSets pins the empty/disabled pool: Explain must
-// answer with a plan (or an explicable error), never panic.
+// TestExplainDegenerateCandidateSets pins the empty and all-disabled pools: an
+// empty router must explain without naming a target, and a pool whose only
+// target is disabled must be rejected by the constructor instead of producing a
+// half-built router.
 func TestExplainDegenerateCandidateSets(t *testing.T) {
-	// An empty pool has no selectable candidate. Whatever the constructor
-	// decides, Explain must answer without panicking and must not name a target.
 	rtr, err := New(&config.Config{})
-	if err == nil {
-		result := rtr.Explain(ExplainRequest{RawPath: "/v1/chat/completions", Body: []byte(`{"model":"gpt-5"}`)})
-		if result.Result.Plan.SelectedRouteTargetID != "" {
-			t.Fatalf("empty router selected %q", result.Result.Plan.SelectedRouteTargetID)
-		}
+	if err != nil {
+		t.Fatalf("New(empty) error = %v", err)
+	}
+	result := rtr.Explain(ExplainRequest{RawPath: "/v1/chat/completions", Body: []byte(`{"model":"gpt-5"}`)})
+	if result.Result.Plan.SelectedRouteTargetID != "" {
+		t.Fatalf("empty router selected %q", result.Result.Plan.SelectedRouteTargetID)
+	}
+	if result.Error == "" {
+		t.Fatal("empty router Explain() returned no error, want an explicable failure")
 	}
 
 	disabled := false
 	target := explainTestTarget("disabled", 10, "https://disabled.example/v1", "chat_completions", "gpt-5")
 	target.Enabled = &disabled
-	disabledRouter, err := New(&config.Config{Upstreams: []config.UpstreamTargetConfig{target}})
-	if err != nil {
-		return
-	}
-	result := disabledRouter.Explain(ExplainRequest{RawPath: "/v1/chat/completions", Body: []byte(`{"model":"gpt-5"}`)})
-	if result.Result.Plan.SelectedRouteTargetID != "" {
-		t.Fatalf("disabled-only pool selected %q", result.Result.Plan.SelectedRouteTargetID)
+	if _, err := New(&config.Config{Upstreams: []config.UpstreamTargetConfig{target}}); err == nil {
+		t.Fatal("New() accepted an all-disabled upstream pool")
 	}
 }
 
@@ -104,11 +102,11 @@ func TestExplainScoreRankingInvariant(t *testing.T) {
 			Body:    []byte(`{"model":"gpt-5","messages":[{"role":"user","content":"hi"}]}`),
 		})
 		if result.Error != "" {
-			continue
+			t.Fatalf("iteration %d: Explain() error = %q", iteration, result.Error)
 		}
 		selected := result.Result.Plan.SelectedRouteTargetID
 		if selected == "" {
-			continue
+			t.Fatalf("iteration %d: Explain selected no target for an enabled candidate set", iteration)
 		}
 		ranks := make(map[int]string)
 		selectedRank := 0

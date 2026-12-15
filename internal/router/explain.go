@@ -567,9 +567,9 @@ func (r *Router) targetModelDisabled(targetID string, model string) bool {
 		if target == nil || target.ID != targetID {
 			continue
 		}
-		target.mu.Lock()
+		target.mu.RLock()
 		_, disabled := target.disabledModels[key]
-		target.mu.Unlock()
+		target.mu.RUnlock()
 		return disabled
 	}
 	return false

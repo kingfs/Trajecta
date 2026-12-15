@@ -592,25 +592,60 @@ func TestExplainAnnotatesProtocolConversion(t *testing.T) {
 }
 
 // TestExplainMatchesHotPath pins that the inspector and the forwarding path
-// share one selection core after the route engine was removed: the target the
-// explain endpoint names is the target Select returns for the same request.
+// agree on the chosen target across both plan engines and both priority modes:
+// the target the explain endpoint names is the target Select returns for the
+// same request.
 func TestExplainMatchesHotPath(t *testing.T) {
-	rtr := explainTestRouter(t,
-		explainTestTarget("only", 100, "https://only.example/v1", "chat_completions", "gpt-5"),
-	)
+	targets := []config.UpstreamTargetConfig{
+		explainTestTarget("primary", 100, "https://primary.example/v1", "chat_completions", "gpt-5"),
+		explainTestTarget("backup", 10, "https://backup.example/v1", "chat_completions", "gpt-5"),
+	}
+	// Different weights make the two targets diverge between cost-first
+	// (compat) and tier-first (strict) selection, so agreeing on one target is
+	// evidence the two paths share the selection core rather than luck.
+	targets[0].Weight = 1
+	targets[1].Weight = 8
 	body := `{"model":"gpt-5","messages":[{"role":"user","content":"hi"}]}`
-	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
-	selection, err := rtr.Select(request)
-	if err != nil {
-		t.Fatalf("Select() error = %v", err)
-	}
-	explained := rtr.Explain(ExplainRequest{RawPath: "/v1/chat/completions", Body: []byte(body)})
-	if explained.Error != "" {
-		t.Fatalf("Explain() error = %q", explained.Error)
-	}
-	// The two paths name the target with different id formats ("only" vs
-	// "only:default"), so compare the target they chose rather than the strings.
-	if !strings.HasPrefix(explained.Result.Plan.SelectedRouteTargetID, selection.Target.ID) {
-		t.Fatalf("Explain chose %q, Select chose %q", explained.Result.Plan.SelectedRouteTargetID, selection.Target.ID)
+
+	for _, testCase := range []struct {
+		name         string
+		planEngine   string
+		priorityMode string
+	}{
+		{name: "legacy compat", planEngine: "legacy", priorityMode: "compat"},
+		{name: "route compat", planEngine: "route", priorityMode: "compat"},
+		{name: "legacy strict", planEngine: "legacy", priorityMode: "strict"},
+		{name: "route strict", planEngine: "route", priorityMode: "strict"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			cfg := &config.Config{Upstreams: targets}
+			cfg.Router.Selection.Policy = PolicyFirstAvailable
+			cfg.Router.Selection.PlanEngine = testCase.planEngine
+			cfg.Router.Selection.PriorityMode = testCase.priorityMode
+			rtr, err := New(cfg)
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+			if err := rtr.Initialize(); err != nil {
+				t.Fatalf("Initialize() error = %v", err)
+			}
+
+			explained := rtr.Explain(ExplainRequest{RawPath: "/v1/chat/completions", Body: []byte(body)})
+			if explained.Error != "" {
+				t.Fatalf("Explain() error = %q", explained.Error)
+			}
+			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+			selection, err := rtr.Select(request)
+			if err != nil {
+				t.Fatalf("Select() error = %v", err)
+			}
+			defer rtr.Release(selection)
+			if got, want := explained.Result.Plan.SelectedRouteTargetID, selection.Target.RouteTargetID; got != want {
+				t.Fatalf("Explain chose %q, Select chose %q", got, want)
+			}
+			if got, want := explained.Result.Plan.SelectedCandidateID, selection.Target.ID; got != want {
+				t.Fatalf("Explain chose candidate %q, Select chose %q", got, want)
+			}
+		})
 	}
 }
