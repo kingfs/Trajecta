@@ -85,15 +85,23 @@ func (s *importState) report(name string) *TableImportReport {
 
 func (s *importState) flushTableReports() {
 	s.result.Tables = make([]TableImportReport, 0, len(s.byName))
-	reported := make(map[string]bool, len(tableExportOrder))
+	reported := make(map[string]bool, len(tableExportOrder)+len(legacyEvalImportTables))
 	for _, name := range tableExportOrder {
 		if r, ok := s.byName[name]; ok {
 			s.result.Tables = append(s.result.Tables, *r)
-			reported[name] = true
 		}
+		reported[name] = true
 	}
-	// A table the current format no longer knows (an older bundle's
-	// semantic_nodes) still gets its own report line.
+	// Retired eval tables are not part of the export order any more; a legacy
+	// bundle that carried them still gets one report per skipped table.
+	for _, name := range legacyEvalImportTables {
+		if r, ok := s.byName[name]; ok {
+			s.result.Tables = append(s.result.Tables, *r)
+		}
+		reported[name] = true
+	}
+	// Any other table the current format no longer knows (an older bundle's
+	// semantic_nodes) still gets its own report line, in a stable order.
 	extra := make([]string, 0, len(s.byName))
 	for name := range s.byName {
 		if !reported[name] {
@@ -103,13 +111,6 @@ func (s *importState) flushTableReports() {
 	sort.Strings(extra)
 	for _, name := range extra {
 		s.result.Tables = append(s.result.Tables, *s.byName[name])
-	}
-	// Retired eval tables are not part of the export order any more; a legacy
-	// bundle that carried them still gets one report per skipped table.
-	for _, name := range legacyEvalImportTables {
-		if r, ok := s.byName[name]; ok {
-			s.result.Tables = append(s.result.Tables, *r)
-		}
 	}
 }
 
@@ -224,6 +225,9 @@ func (s *importState) handleChannelConfigs(body io.Reader, size int64, target []
 		if err != nil {
 			return err
 		}
+		if src.AllowUnknownModels {
+			s.result.warn("channel %s: retired model-discovery flag ignored", src.ID)
+		}
 		dstID, existed, err := s.resolver.resolve(src, target, targetByID, targetByKey)
 		if err != nil {
 			return err
@@ -242,9 +246,6 @@ func (s *importState) handleChannelConfigs(body io.Reader, size int64, target []
 			return fmt.Errorf("re-encrypt headers for channel %q: %w", src.ID, err)
 		}
 		rep.Inserted++
-		if src.AllowUnknownModels {
-			s.result.warn("channel %s: retired model-discovery flag ignored", src.ID)
-		}
 		s.result.ChannelsCreated = append(s.result.ChannelsCreated, dstID)
 		return s.exec(`
 			INSERT INTO channel_configs (

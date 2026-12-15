@@ -139,6 +139,9 @@ func TestBundleCompat(t *testing.T) {
 	target := newTargetStore(t)
 	result := importOnce(t, target, old)
 
+	if !strings.Contains(strings.Join(result.Warnings, "\n"), "retired model-discovery flag ignored") {
+		t.Fatalf("import warnings = %+v, want the retired allow_unknown_models flag reported", result.Warnings)
+	}
 	var importedFlag bool
 	if err := target.TransferQueryRow(context.Background(),
 		`SELECT allow_unknown_models FROM channel_configs WHERE id = ?`, source.channelID).Scan(&importedFlag); err != nil {
@@ -168,6 +171,9 @@ func TestBundleIdempotent(t *testing.T) {
 	importOnce(t, target, old)
 	second := importOnce(t, target, old)
 
+	if !strings.Contains(strings.Join(second.Warnings, "\n"), "retired model-discovery flag ignored") {
+		t.Fatalf("second import warnings = %+v, want the retired allow_unknown_models flag reported for a merged channel", second.Warnings)
+	}
 	var inserted, updated int64
 	for _, table := range second.Tables {
 		inserted += table.Inserted
