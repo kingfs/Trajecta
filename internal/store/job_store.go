@@ -40,6 +40,17 @@ type ParseJobRecord struct {
 	UpdatedAt time.Time
 }
 
+// Analysis job lifecycle values. The SQL below still spells them inline (the
+// statements are static text); these constants are the Go-side definition used
+// by service callers and the migration tests.
+const (
+	AnalysisJobStatusQueued    = "queued"
+	AnalysisJobStatusRunning   = "running"
+	AnalysisJobStatusCompleted = "completed"
+	AnalysisJobStatusFailed    = "failed"
+	AnalysisJobStatusCanceled  = "canceled"
+)
+
 func (s *Store) EnqueueParseJob(traceID string) error {
 	return s.EnqueueParseJobInLane(traceID, ParsePriorityFresh)
 }
@@ -421,7 +432,7 @@ func (s *Store) CreateAnalysisJob(job AnalysisJobRecord) (AnalysisJobRecord, err
 		return AnalysisJobRecord{}, errors.New("create analysis job: target id is required")
 	}
 	if strings.TrimSpace(job.Status) == "" {
-		job.Status = "queued"
+		job.Status = AnalysisJobStatusQueued
 	}
 	if strings.TrimSpace(job.StepsJSON) == "" {
 		job.StepsJSON = "[]"

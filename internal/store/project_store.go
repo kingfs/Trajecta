@@ -39,6 +39,13 @@ const (
 	ProjectRejected ProjectStatus = "rejected"
 )
 
+// ProjectRejectionReasons is the closed vocabulary for
+// trace_projects.reason. "unknown" is the migration's landing spot for a
+// historical value that matches none of the parser's reasons.
+var ProjectRejectionReasons = []string{
+	"empty", "placeholder", "relative", "home_relative", "system_root", "unreadable", "unknown",
+}
+
 // ProjectRecord is what one trace says about its project, as the extractor
 // found it: at most one effective root, or the reason a candidate was rejected.
 type ProjectRecord struct {
