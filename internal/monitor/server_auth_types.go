@@ -1,4 +1,5 @@
 // server_auth_types.go holds the auth request/response view types and token projections.
+
 package monitor
 
 import (

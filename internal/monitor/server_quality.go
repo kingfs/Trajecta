@@ -1,4 +1,5 @@
 // server_quality.go holds the findings read model, its grouping helpers and the quality handlers.
+
 package monitor
 
 import (

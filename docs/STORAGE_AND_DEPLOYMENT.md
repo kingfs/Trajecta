@@ -52,7 +52,7 @@ Raw cassette (.http, LLM_PROXY_V3)
   -> analysis_runs
 ```
 
-> 语义节点树（原 `semantic_nodes` 表）不再持久化：Protocol/详情视图在打开单条 trace 时用 `observeworker.ReparseTrace` 从 cassette 实时重解析（`internal/monitor/server.go` 的 `handleTraceObservation`）。`Store.SaveObservation` 只写 `trace_observations` 的紧凑摘要（`internal/store/observation_store.go`）。
+> 语义节点树（原 `semantic_nodes` 表）不再持久化：Protocol/详情视图在打开单条 trace 时用 `observeworker.ReparseTrace` 从 cassette 实时重解析（`internal/monitor/server_traces.go` 的 `handleTraceObservation`）。`Store.SaveObservation` 只写 `trace_observations` 的紧凑摘要（`internal/store/observation_store.go`）。
 
 - Raw cassette 保存 raw request、raw response、`# meta:` prelude 和基础 `# event:` timeline，是 replay 与 trace detail 视图的事实源。
 - 应用数据库保存结构化状态与索引，只服务于列表、过滤与聚合。数据库不是 replay 依赖：`pkg/replay` 在没有任何数据库的情况下也能回放 cassette。
@@ -259,7 +259,7 @@ trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 
 ## 数据体积与归档策略
 
-- 语义节点树不落库：Protocol/详情视图在打开单条 trace 时用 `observeworker.ReparseTrace` 从 cassette 实时重解析（见 `internal/monitor/server.go` 的 `handleTraceObservation`），数据库只保留 `trace_observations` 的紧凑摘要；没有独立的 blob 或 sidecar 存储，原始字节只保留在 cassette，多模态数据只索引 metadata。
+- 语义节点树不落库：Protocol/详情视图在打开单条 trace 时用 `observeworker.ReparseTrace` 从 cassette 实时重解析（见 `internal/monitor/server_traces.go` 的 `handleTraceObservation`），数据库只保留 `trace_observations` 的紧凑摘要；没有独立的 blob 或 sidecar 存储，原始字节只保留在 cassette，多模态数据只索引 metadata。
 - 应用库只存索引与聚合：`logs` 存路径、长度与指标，`request_audits` 存 `body_preview`/`body_sha256` 等摘要字段，不存完整 body。
 - `semantic_nodes`（旧数据的 115 GB 量级来源）已由迁移 `20261111000000_drop_semantic_nodes` 正式 DROP：新库不再建表，已有旧库升级时数据随表一并删除（down 迁移只重建空表，不恢复数据，不可逆）。运行时代码、必需表检查与任何命令都不再读写该表；删除前请确认已有备份，因为删掉后只能靠重解析 cassette 重建，而新版代码本身已不再落这张表。
 - `overview_metric_buckets` / `overview_metric_bucket_members` 已由迁移 `20261009120000_drop_overview_metric_tables` 正式 DROP，同样只重建空表。

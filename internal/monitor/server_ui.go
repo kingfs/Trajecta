@@ -1,4 +1,5 @@
 // server_ui.go holds the embedded Monitor UI handler and static asset serving.
+
 package monitor
 
 import (

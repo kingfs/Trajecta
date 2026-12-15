@@ -1,4 +1,5 @@
 // server_sessions.go holds the session list and detail handlers and their view types.
+
 package monitor
 
 import (

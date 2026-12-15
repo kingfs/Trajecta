@@ -1,4 +1,5 @@
 // server_traces.go holds the trace list, detail, raw, XIR and performance handlers and their view types.
+
 package monitor
 
 import (

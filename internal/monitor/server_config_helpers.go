@@ -1,4 +1,5 @@
 // server_config_helpers.go holds the channel, model and upstream configuration helpers and their view types.
+
 package monitor
 
 import (
