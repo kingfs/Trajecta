@@ -163,6 +163,18 @@ type Config struct {
 		// finalisation was lost, so this only bounds how long an out-of-band
 		// cassette change stays invisible. Zero means DefaultSyncInterval.
 		SyncInterval time.Duration `yaml:"sync_interval"`
+		// RetentionDays is the operator's retention window in days. Zero keeps
+		// recordings forever (the historical behaviour). This change only
+		// validates and exposes the setting: automatic cleanup is a separate
+		// task (P-28) and is not wired into the recorder yet.
+		RetentionDays int `yaml:"retention_days"`
+		// ResponseBodyLimitBytes refuses to record a response body larger than
+		// this. Zero records everything. An over-limit exchange is not written
+		// truncated: recording stops and a system event explains why.
+		ResponseBodyLimitBytes int64 `yaml:"response_body_limit_bytes"`
+		// MinFreeBytes stops recording when the output filesystem has less free
+		// space than this. Zero disables the check.
+		MinFreeBytes int64 `yaml:"min_free_bytes"`
 	} `yaml:"trace"`
 
 	// Upstream/Upstreams are the in-memory routing projection built from the
@@ -664,6 +676,9 @@ func Load(path string) (*Config, error) {
 	if err := validateTelemetry(&cfg); err != nil {
 		return nil, err
 	}
+	if err := validateTraceRetention(&cfg); err != nil {
+		return nil, err
+	}
 	if err := validateChaosRules(&cfg); err != nil {
 		return nil, err
 	}
@@ -716,6 +731,21 @@ func warnLegacyChannelEnv() {
 var validChaosActions = map[string]struct{}{
 	"delay": {},
 	"error": {},
+}
+
+// validateTraceRetention rejects a negative capacity/retention setting. Zero is
+// meaningful (unbounded), so only negatives are invalid.
+func validateTraceRetention(cfg *Config) error {
+	if cfg.Trace.RetentionDays < 0 {
+		return fmt.Errorf("trace.retention_days must be >= 0, got %d", cfg.Trace.RetentionDays)
+	}
+	if cfg.Trace.ResponseBodyLimitBytes < 0 {
+		return fmt.Errorf("trace.response_body_limit_bytes must be >= 0, got %d", cfg.Trace.ResponseBodyLimitBytes)
+	}
+	if cfg.Trace.MinFreeBytes < 0 {
+		return fmt.Errorf("trace.min_free_bytes must be >= 0, got %d", cfg.Trace.MinFreeBytes)
+	}
+	return nil
 }
 
 // validateChaosRules rejects fault-injection rules that cannot do what they say, the same way
@@ -980,7 +1010,7 @@ func validateRouterEnums(cfg *Config) error {
 // startup. Order is load-bearing where two variables write the same field, so the
 // calls are in the order the blocks were written: TRAJECTA_OUTPUT_DIR seeds both
 // output directories and TRAJECTA_TRACE_OUTPUT_DIR then overrides the trace one,
-// and the bootstrap-upstream variables extend one entry in turn. The surface is 57
+// and the bootstrap-upstream variables extend one entry in turn. The surface is 60
 // variables, so each is one call rather than a near-identical block; the typed
 // helpers that follow hold the parsing rules.
 func applyEnvOverrides(cfg *Config) {
@@ -1008,6 +1038,9 @@ func applyEnvOverrides(cfg *Config) {
 	envInt(&cfg.Database.ReadMaxIdleConns, "TRAJECTA_DATABASE_READ_MAX_IDLE_CONNS")
 	envDuration(&cfg.Database.ReadStatementTimeout, "TRAJECTA_DATABASE_READ_STATEMENT_TIMEOUT")
 	envDuration(&cfg.Trace.SyncInterval, "TRAJECTA_TRACE_SYNC_INTERVAL")
+	envInt(&cfg.Trace.RetentionDays, "TRAJECTA_TRACE_RETENTION_DAYS")
+	envInt64(&cfg.Trace.ResponseBodyLimitBytes, "TRAJECTA_TRACE_RESPONSE_BODY_LIMIT_BYTES")
+	envInt64(&cfg.Trace.MinFreeBytes, "TRAJECTA_TRACE_MIN_FREE_BYTES")
 	envString(&cfg.Monitor.Timezone, "TRAJECTA_MONITOR_TIMEZONE")
 	envBool(&cfg.Debug.PprofEnabled, "TRAJECTA_DEBUG_PPROF_ENABLED")
 	envDuration(&cfg.Debug.SlowQueryThreshold, "TRAJECTA_DEBUG_SLOW_QUERY_THRESHOLD")

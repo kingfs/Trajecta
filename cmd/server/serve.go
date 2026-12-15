@@ -238,6 +238,11 @@ func runServeWithConfig(configPath string) int {
 	// A personal token handed to an SDK only needs the forwarding plane. The
 	// scoped verifier keeps a proxy token out of /mcp even though both surfaces
 	// share the same auth store.
+	// The recorder's capacity policy is process-wide and operator-set once at
+	// startup: trace.min_free_bytes refuses a recording before it starts and
+	// trace.response_body_limit_bytes refuses one whose response is over budget.
+	// Both refuse rather than truncate; the cassette is the evidence of record.
+	recorder.SetCapacityLimits(cfg.Trace.MinFreeBytes, cfg.Trace.ResponseBodyLimitBytes)
 	handler, err := proxy.NewHandlerWithAuth(cfg, traceStore, rtr, auth.ScopedVerifier(authStore, auth.ScopeProxy), functionExecutorManager)
 	if err != nil {
 		slog.Error("Failed to create proxy handler", "error", err)
