@@ -694,6 +694,29 @@ func TestRuntimeTargetsProjectsPerModelCapabilities(t *testing.T) {
 	}
 }
 
+// A legacy or imported chain must be projected with the same one-hop rule as
+// the router: the dropped middle alias keeps its own model's capabilities
+// instead of inheriting the target it no longer resolves to.
+func TestChannelModelCapabilitiesDropsLegacyAliasChains(t *testing.T) {
+	yes := 1
+	no := 0
+	models := []store.ChannelModelRecord{
+		{Model: "b", Source: "manual", Enabled: true, SupportsResponses: &yes, SupportsChatCompletions: &no},
+		{Model: "c", Source: "manual", Enabled: true, SupportsResponses: &no, SupportsChatCompletions: &yes},
+	}
+	aliases := []store.ModelAliasRecord{
+		{Alias: "a", TargetModel: "b", Enabled: true},
+		{Alias: "b", TargetModel: "c", Enabled: true},
+	}
+	caps := ChannelModelCapabilities(models, aliases, "")
+	if a, ok := caps["a"]; !ok || a.Responses == nil || !*a.Responses || a.ChatCompletions == nil || *a.ChatCompletions {
+		t.Fatalf("alias a capabilities = %+v, want its one-hop target b override", caps["a"])
+	}
+	if b, ok := caps["b"]; !ok || b.Responses == nil || !*b.Responses || b.ChatCompletions == nil || *b.ChatCompletions {
+		t.Fatalf("legacy chain alias b capabilities = %+v, want b's own override", caps["b"])
+	}
+}
+
 func TestProbeDefaultsToDisabledAndPreservesManualChoices(t *testing.T) {
 	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"new"},{"id":"enabled"},{"id":"disabled"}]}`))
