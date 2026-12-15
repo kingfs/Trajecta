@@ -1,8 +1,8 @@
-// Package retention owns the filesystem half of the retention sweep and the
-// serve-side scheduler. The store deletes the database rows and reports the
-// cassette paths it removed from the index; this package applies the same
-// output-directory containment and .http checks the manual request cleanup
-// uses before unlinking those files.
+// Package retention owns the filesystem half of the manual retention command.
+// The store deletes the database rows and reports the cassette paths it removed
+// from the index; this package applies the same output-directory containment
+// and .http checks the manual request cleanup uses before unlinking those
+// files. Nothing here runs on a timer or from serve startup.
 package retention
 
 import (
@@ -32,8 +32,7 @@ type Report struct {
 }
 
 // Sweep deletes expired recordings and their cassettes. A dry run only counts.
-// The store delete and the file removal run under the cassette index lock so a
-// periodic Sync cannot re-index a file between the two steps.
+// Callers must stop serve before an applied sweep.
 func Sweep(ctx context.Context, st *store.Store, outputDir string, opts Options) (Report, error) {
 	report := Report{}
 	if st == nil {
@@ -42,25 +41,22 @@ func Sweep(ctx context.Context, st *store.Store, outputDir string, opts Options)
 	if outputDir == "" {
 		outputDir = st.OutputDir()
 	}
-	err := st.WithCassetteIndexLock(func() error {
-		stored, err := st.ApplyRetention(ctx, store.RetentionOptions{
-			Cutoff:    opts.Cutoff,
-			DryRun:    opts.DryRun,
-			BatchSize: opts.BatchSize,
-		})
-		if err != nil {
-			return err
-		}
-		report.RetentionReport = stored
-		if opts.DryRun {
-			return nil
-		}
-		removed := cassettefiles.Remove(outputDir, stored.CassettePaths)
-		report.DeletedCassettes = removed.Deleted
-		report.FreedCassetteBytes = removed.FreedBytes
-		report.FailedRemovals = removed.Failures
-		report.SkippedCassettes = removed.Skipped
-		return nil
+	stored, err := st.ApplyRetention(ctx, store.RetentionOptions{
+		Cutoff:    opts.Cutoff,
+		DryRun:    opts.DryRun,
+		BatchSize: opts.BatchSize,
 	})
-	return report, err
+	if err != nil {
+		return report, err
+	}
+	report.RetentionReport = stored
+	if opts.DryRun {
+		return report, nil
+	}
+	removed := cassettefiles.Remove(outputDir, stored.CassettePaths)
+	report.DeletedCassettes = removed.Deleted
+	report.FreedCassetteBytes = removed.FreedBytes
+	report.FailedRemovals = removed.Failures
+	report.SkippedCassettes = removed.Skipped
+	return report, nil
 }

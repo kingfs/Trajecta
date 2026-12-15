@@ -535,17 +535,16 @@ func newDBCleanupRetentionCommand(runtime *Runtime) *cobra.Command {
 	opts := dbCleanupRetentionOptions{}
 	cmd := &cobra.Command{
 		Use:   "retention",
-		Short: "Delete recordings older than trace.retention_days (dry run unless --apply)",
+		Short: "Manually delete recordings older than trace.retention_days (dry run unless --apply)",
 		Long: `Delete cassettes and every row derived from them once they are older than
 trace.retention_days. The cutoff can be overridden with --before. The command is
 a dry run unless --apply is passed and reports the trace, cassette and byte
-counts either way.
+counts either way. It is the only retention trigger: serve never schedules this
+cleanup and configuration alone deletes nothing.
 
 The sweep reuses the request-cleanup cascade, so observations, findings,
 resources, project rows, mask audits, analysis runs, parse jobs and the session
-summaries rebuilt from the remaining logs are all covered. Stop serve first:
-a running serve sweeps at startup and hourly when trace.retention_days is
-positive, and the two processes do not coordinate their deletes.`,
+summaries rebuilt from the remaining logs are all covered. Stop serve first.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.configPath = runtime.ConfigPath()

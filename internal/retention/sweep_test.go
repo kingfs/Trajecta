@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
@@ -113,37 +112,5 @@ func TestSweepIncludesChildCassetteAndRejectsOutsidePath(t *testing.T) {
 	}
 	if _, err := os.Stat(outsidePath); err != nil {
 		t.Fatalf("Sweep removed a path outside the output dir: %v", err)
-	}
-}
-
-func TestStartSchedulerSweepsAtStartup(t *testing.T) {
-	st := retentionTestStore(t)
-	dir := t.TempDir()
-	oldPath := writeRetentionCassette(t, st, dir, "scheduler-old.http", time.Now().UTC().AddDate(0, 0, -2), "", "", "", "")
-
-	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-	StartScheduler(ctx, st, SchedulerOptions{
-		OutputDir:     dir,
-		RetentionDays: 1,
-		Interval:      time.Hour,
-	}, &wg)
-	defer func() {
-		cancel()
-		wg.Wait()
-	}()
-
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(oldPath); os.IsNotExist(err) {
-			page, listErr := st.ListSystemEvents(store.SystemEventFilter{Source: "retention", Page: 1, PageSize: 20})
-			if listErr == nil && page.Total > 0 {
-				return
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("scheduler did not sweep the expired recording and record an event")
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }

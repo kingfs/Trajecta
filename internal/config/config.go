@@ -164,9 +164,9 @@ type Config struct {
 		// cassette change stays invisible. Zero means DefaultSyncInterval.
 		SyncInterval time.Duration `yaml:"sync_interval"`
 		// RetentionDays is the operator's retention window in days. Zero keeps
-		// recordings forever (the historical behaviour). A positive value makes
-		// serve run the retention sweep at startup and hourly; the manual entry
-		// point is `trajecta db cleanup retention` (dry run unless --apply).
+		// recordings forever (the historical behaviour). A positive value is
+		// only the default cutoff for the manual `trajecta db cleanup retention`
+		// command; it never schedules or triggers a delete by itself.
 		RetentionDays int `yaml:"retention_days"`
 		// ResponseBodyLimitBytes refuses to record a response body larger than
 		// this. Zero records everything. An over-limit exchange is not written

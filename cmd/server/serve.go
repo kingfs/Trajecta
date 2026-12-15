@@ -28,7 +28,6 @@ import (
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	"github.com/kingfs/Trajecta/internal/recorder"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
-	"github.com/kingfs/Trajecta/internal/retention"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/tlsutil"
@@ -288,15 +287,6 @@ func runServeWithConfig(configPath string) int {
 	// pass re-reads every prelude, so the interval is configurable and defaults to
 	// the much longer trace.sync_interval rather than five minutes.
 	startTraceStoreBackgroundSync(syncCtx, traceStore, cfg.TraceSyncInterval(), &background)
-
-	// trace.retention_days > 0 enables the same sweep as
-	// `trajecta db cleanup retention`: once at startup, then hourly. The sweep
-	// shares the trace-index sync lock, so a periodic Sync cannot re-index a
-	// cassette while the sweep is removing it. Zero keeps recordings forever.
-	retention.StartScheduler(syncCtx, traceStore, retention.SchedulerOptions{
-		OutputDir:     cfg.TraceOutputDir(),
-		RetentionDays: cfg.Trace.RetentionDays,
-	}, &background)
 
 	// Finalising a recording rewrites the whole cassette to put its prelude in
 	// front of the record, then writes the trace index row and enqueues the parse
