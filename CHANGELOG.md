@@ -6,14 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-15
+
 ### Security
 - Bundle import validates cassette paths from both tar entries and database rows and confines filesystem operations to the output root, including temporary files and rollback; new cassette files and directories are private. Export reports manifest encoding errors before opening the output file instead of panicking.
 
 ### Performance
+- `router.expectedCost` takes one read lock and snapshots the target counters, so concurrent selections no longer serialize on a per-candidate write lock while comparing cost.
 - Token verification coalesces best-effort `last_used_at` writes within one minute per tracked token per auth store (bounded to 4096 entries). Authentication still checks the database on every request; a failed usage write can retry on the next request.
 
 ### Added
 - `trace.retention_days` now supplies the default window for the manual `trajecta db cleanup retention [--days N | --before RFC3339] [--apply]` command (dry run by default). The command reuses the request-cleanup cascade for `logs`, derived rows, `upstream_exchanges` and session summaries, and removes only `.http` cassettes inside the configured trace output directory. Retention is never scheduled: `serve` does not delete recordings on a timer, and configuration alone triggers nothing.
+- `trace.response_body_limit_bytes`, `trace.min_free_bytes` and `trace.retention_days` (plus the matching `TRAJECTA_TRACE_*` environment variables) add explicit recording capacity policy. All default to 0 (unlimited, historical behaviour). An over-limit response is never truncated: the partial cassette is removed, no index row is written and a `system_events` record explains why; a low-free-space refusal stops the recording and writes the same kind of event; `retention_days` only supplies the default cutoff for the manual `db cleanup retention` command.
+- `trajecta layout sanitize-paths` is the one-time repair for cassettes recorded while directory segments could contain `:` (normally an upstream announced as `host:port`). It scans the vault and the trace index, replaces `:` with `_`, and repoints `logs.path` and `upstream_exchanges.cassette_path` in the same per-move transaction as `layout apply`; it is a dry run unless `--apply` is passed, never overwrites a conflicting target, and is safe to rerun.
 - OpenCode 渠道插件：新增 `opencode`（Zen，按量付费）与 `opencode_go`（Go 订阅）两个可见 preset，内置官方端点（`/inference` 与 `/inference/go` 的 OpenAI Chat/Responses、Anthropic Messages、Gemini generateContent）、Bearer 鉴权、模型发现与 OpenCode 客户端身份头。OpenCode 网关自 2026-09 起要求每个 chat/Responses/Messages 请求带 `x-opencode-session`（缺失时 400 `MissingSessionID`），并按该 id 路由与 prompt cache；`pkg/upstream/opencode.go` 在转发、本地 Responses runtime、模型探针与渠道探针四条路径上按请求派生该头（客户端已带则沿用），preset 的静态头携带 OpenCode 的 `User-Agent` 与 `x-opencode-client`。Zen 的免费 `-free` 对话模型只对 OpenCode 客户端开放，其他客户端应使用付费模型或 Go 套餐。
 - `docs/STATE_MACHINES.md`、`docs/FORMAL_AUDIT.md` 与 `formal/`：把项目里的隐式状态机（路由健康、probation 名额、sticky、限流、解析/分析任务、回填游标、流式还原、配置发布、探测、TLS、登录限流、导入）整理成状态/事件/不变式清单，并用 TLA+（`formal/tla/*.tla`）建模、用 TLC 穷举检查；审计结果逐条记录修复状态与残余风险，模型包含 `RouterHealth`、`JobQueue`、`KeyRotation`、`PluginConfig`、`OutputIndices`、`LocalRetry`。`formal/run.sh` 对修复前的缺陷模型断言必须找到反例、对修复后的设计断言必须穷举通过。
 - 审计页的 findings 与凭据替换按值归并：同一个值在多个节点重复出现时，findings 通过 `match_hash` 合并为一张卡并列出全部 `locations`（逐个可定位）。analyzer 先把“消息节点与其文本 part 文本相同”的父子重复折叠为更精确的一处，审计读再跳过 analyzer 已经证明同规则同值的 XIR 项，因此 `occurrence_count` 等于读者能跳到的位置数；同一 original 的多条替换记录通过 `value_hash` 合并并列出全部偏移。`match_hash` 是 store 用本地密钥对匹配字节做的域分隔 HMAC-SHA256 截断值（没有本地密钥时退化为域分隔 SHA-256，与遮蔽映射索引同一规则），不存明文、不进入 URL；历史 trace 的跨节点合并需要一次 `analyze reparse`/`reanalyze` 写入 hash；`db secret rotate` 会在同一事务里清空该指纹（换 key 后旧值不再可比），随后同样退回按位置归并。过滤在归并之后应用，`category`/`severity` 视图不会重新露出已被归并的 XIR 副本。新增 `trajecta analyze regroup-findings`：一次性的历史回填，挑选指纹仍为空的凭据/个人数据 finding，重解析 cassette 后重写该 trace 的 findings（默认 dry run，只写 `trace_findings`，`--limit`/`--sleep` 限速；Postgres 上可跟在运行中的 `serve` 后面跑，SQLite 建议先停 `serve`）。
@@ -29,6 +34,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 - 新增契约 golden 套件与 CI 步骤（`task test:contract`）：replay 同时覆盖 V3 与旧版 V2 两种 cassette、recorder 的 V3 字节（full/minimal 两种 prelude）、SSE 帧序（chat 与 Responses 原生）、MCP 工具 schema，以及 CLI 五个命令组的 help/JSON 错误信封/退出码。任何一处字节或契约变化都会以 reviewed diff 的形式出现在 PR 里，而不是悄悄破坏下游脚本。
 ### Changed
+- Cassette directory segments now replace `:` with `_` at write time (the site host is normally `host:port`). Export/import normalize older bundles the same way while still rejecting a Windows drive prefix, so a bundle from a pre-fix deployment can be restored into the new layout.
+- Transfer bundles no longer write the retired `channel_configs.allow_unknown_models` field; importing an older bundle tolerates the field with a warning, and a dropped `semantic_nodes` table is read, counted as legacy-skipped and ignored instead of failing the import.
+- The Monitor HTTP server and the application store were split into domain files without changing behaviour; the read API goldens and PostgreSQL integration suite pin the result.
 - Monitor 与 LLM 代理改为进程内原生 TLS，compose 不再有反向代理：Monitor 监听器始终 HTTPS（`monitor.tls_cert`/`monitor.tls_key`，compose 默认指向 `/certs/active.crt` 与 `/certs/active.key`），代理默认明文、可用 `server.tls_cert`/`server.tls_key` 开启 HTTPS，只保留两个宿主端口（`TRAJECTA_HOST_SERVER_PORT` 默认 `8080`、`TRAJECTA_HOST_MONITOR_PORT` 默认 `8443`）。证书对按文件 mtime 热重载，配置的 pair 缺失时生成自签名占位；`server.tls_*` 仍会被 Monitor 继承，旧配置保持两个监听器都 HTTPS。
 - Refresh documentation against the current implementation: native-first XIR conversion, automatic observation scans, queue settings, keyring backups, Monitor navigation and CLI/CI contracts. Remove the historical audit report and duplicate skill references; consolidate SQL and masking implementation descriptions without removing protocol snapshots or formal models.
 - Remove unreachable TLS helpers and obsolete migration-script documentation; keep analytics parity and derived-queue test helpers out of production source files.
@@ -41,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - 移除「系统 → TLS 证书」页与其后端：`internal/tlscert`、`GET|PUT /api/tls/certificate`、`tls.cert_dir`/`tls.caddy_admin_url`/`tls.caddyfile_path`、`TRAJECTA_TLS_*` 环境变量与 `app_settings` 的 `tls.certificate` 行；证书改为文件挂载，由 `internal/tlsutil` 直接读取；升级时把旧 `caddy-certs` 卷里的 `active.crt`/`active.key` 复制到 `./config/certs`。
 
 ### Fixed
+- Bundle import preserves `channel_configs.model_discovery`. The v3.6.1 importer wrote it; the P-23 change removed it from the INSERT together with the retired `allow_unknown_models` column, silently turning an exported `static_only` or `disabled` channel into `list_models`. The column is restored and covered by an import/export round-trip test.
 - Project alias deletion now runs through the registered Monitor handler. Remove the unregistered delete-only handler and test DELETE on the same handler as GET/POST, including missing-key validation.
 
 - Keep Monitor live-page queue depths fresh through traffic notifications and five-second sampling, sample in-flight requests before recording completes, and preserve the live window when returning from trace details.

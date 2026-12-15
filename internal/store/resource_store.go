@@ -86,6 +86,24 @@ type ResourcePage struct {
 // other traces may share it and the aggregate counts are computed from the
 // relations that remain.
 func (s *Store) SaveTraceResources(traceID string, accesses []ResourceAccess) error {
+	if s == nil || s.db == nil {
+		return errors.New("save trace resources: database is not configured")
+	}
+	s.notifyChange(ChangeTraffic)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := s.saveTraceResourcesTx(tx, traceID, accesses); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// saveTraceResourcesTx is the body of SaveTraceResources without its own
+// transaction, so it can join the observation transaction.
+func (s *Store) saveTraceResourcesTx(tx *sql.Tx, traceID string, accesses []ResourceAccess) error {
 	traceID = strings.TrimSpace(traceID)
 	if traceID == "" {
 		return errors.New("save trace resources: trace id is required")
@@ -95,14 +113,11 @@ func (s *Store) SaveTraceResources(traceID string, accesses []ResourceAccess) er
 	}
 	// The trace's own timestamp, not the time of the reparse, so re-indexing an
 	// old trace cannot move the catalogue's last_seen to today.
-	seenAt := s.traceRecordedAt(traceID)
+	// Read it through the transaction: the caller already holds a connection,
+	// and borrowing a second one from the pool can starve a single-connection
+	// SQLite configuration (or observe a different snapshot on Postgres).
+	seenAt := s.traceRecordedAtTx(tx, traceID)
 	now := time.Now().UTC()
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
 
 	// The old relation is read before it is replaced so a value that the new
 	// parse no longer sees can drop its catalogue row when this trace was its
@@ -182,7 +197,8 @@ func (s *Store) SaveTraceResources(traceID string, accesses []ResourceAccess) er
 			return fmt.Errorf("delete orphan resource: %w", err)
 		}
 	}
-	return tx.Commit()
+
+	return nil
 }
 
 // ListTraceResources returns the resources of one trace in first-appearance
@@ -310,11 +326,12 @@ func (s *Store) ListResources(filter ResourceFilter) (ResourcePage, error) {
 	}, nil
 }
 
-// traceRecordedAt reads the trace's own timestamp, falling back to now when the
-// log row is gone (a cassette indexed without an entry, or a deleted trace).
-func (s *Store) traceRecordedAt(traceID string) time.Time {
+// traceRecordedAtTx reads the trace's own timestamp inside the caller's
+// transaction, falling back to now when the log row is gone (a cassette indexed
+// without an entry, or a deleted trace).
+func (s *Store) traceRecordedAtTx(tx *sql.Tx, traceID string) time.Time {
 	var raw any
-	if err := s.db.QueryRow(`SELECT recorded_at FROM logs WHERE trace_id = ?`, traceID).Scan(&raw); err != nil {
+	if err := s.queryRowTx(tx, `SELECT recorded_at FROM logs WHERE trace_id = ?`, traceID).Scan(&raw); err != nil {
 		return time.Now().UTC()
 	}
 	at, err := timeParseValue(raw)

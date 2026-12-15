@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kingfs/Trajecta/internal/cassettepath"
 	"github.com/kingfs/Trajecta/internal/redaction"
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -167,8 +168,10 @@ func (r *Recorder) persistMaskAudit(records []store.CredentialMaskAuditRecord) e
 // Slashes are kept because a model slug such as `qwen/qwen3.6-35b-a3b` nests
 // legitimately, but an empty, `.` or `..` component is path structure rather than
 // a name and is dropped, control characters and backslashes (a separator on
-// Windows) are removed, and the result is bounded so an over-long model name
-// cannot fail the mkdir with ENAMETOOLONG.
+// Windows) are removed, colons are replaced with underscores (a site host is
+// normally "host:port", and a colon makes the directory unportable and
+// unrestorable from a bundle), and the result is bounded so an over-long model
+// name cannot fail the mkdir with ENAMETOOLONG.
 func tracePathSegment(value string, limit int) string {
 	parts := strings.Split(value, "/")
 	safe := make([]string, 0, len(parts))
@@ -184,6 +187,7 @@ func tracePathSegment(value string, limit int) string {
 			}
 		}, part)
 		part = strings.Trim(part, " ")
+		part = cassettepath.SanitizeSegment(part)
 		if part == "" || part == "." || part == ".." {
 			continue
 		}

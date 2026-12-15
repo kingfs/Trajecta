@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/cassettepath"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -455,11 +456,24 @@ func (s *importState) writeCassetteFile(hdr *tar.Header, body io.Reader, rel str
 
 func validateCassetteRelativePath(rel string) (string, error) {
 	rel = strings.ReplaceAll(rel, "\\", "/")
-	if rel == "." || !fs.ValidPath(rel) || strings.ContainsAny(rel, ":\x00") {
+	if rel == "." || !fs.ValidPath(rel) || strings.ContainsRune(rel, '\x00') || hasWindowsDrivePrefix(rel) {
 		return "", errors.New("path must be a clean relative path without a volume prefix")
 	}
+	rel, _ = cassettepath.SanitizeRelativePath(rel)
 	if !strings.HasSuffix(rel, ".http") {
 		return "", errors.New("cassette path must end in .http")
 	}
 	return rel, nil
+}
+
+// hasWindowsDrivePrefix reports whether the first component looks like a
+// Windows drive. Other colons (notably the "host:port" site segment an older
+// deployment recorded) are safe to replace with underscores, but a drive
+// prefix keeps its special meaning to the OS and is still rejected.
+func hasWindowsDrivePrefix(rel string) bool {
+	if len(rel) < 2 || rel[1] != ':' {
+		return false
+	}
+	first := rel[0]
+	return (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z')
 }

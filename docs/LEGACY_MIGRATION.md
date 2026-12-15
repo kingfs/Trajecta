@@ -162,6 +162,7 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 | `trajecta upgrade` | 上述流程串联 | 需 `--apply` |
 | `trajecta layout plan` | 只读地报告 cassette 目录布局的搬迁计划 | 否 |
 | `trajecta layout apply` | 执行搬迁计划：重命名 cassette 并同步索引路径 | 需 `--apply` |
+| `trajecta layout sanitize-paths` | 一次性修复旧 cassette 目录段中的 `:` 为 `_` 并同步索引路径 | 需 `--apply` |
 | `trajecta version` | 打印构建信息 | 否 |
 
 退出码：`0` 成功；`1` 命令已执行但发现问题（失败行、缺失主键、结构错误、需要人工处理的表）；`3` 用法或前置条件错误（例如目标数据库不是 Postgres）。
@@ -199,6 +200,8 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 ## 整理 cassette 目录布局（可选）
 
 录制端一直按 `<upstream site host>/<model>/<YYYY>/<MM>/<DD>/<name>.http` 写文件，但两类历史数据会偏离这个形状：模型名本身含 `/`（例如 `feature/gpt-5.6-sol`），以及当时没有解析出 upstream 的录制（只有 `<model>/<YYYY>/<MM>/<DD>`，prelude 里的 `meta.url` 是相对的 `/v1/responses`，真实 site 已经无法恢复）。
+
+从 v3.7.0 开始，site host 与模型段里的 `:` 在写入时改成 `_`（例如 `mock:39099` 写成 `mock_39099`）。旧版本已经写下的含 `:` 目录不在 `layout plan` 的处理范围内，用下面的 `layout sanitize-paths` 一次性修复；修复后可正常导出，并由任何版本导入。
 
 `layout plan` 只读地给出搬迁计划，不会创建、移动、改名或删除任何文件：
 
@@ -241,6 +244,21 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 - `--db-prefix` 用于数据库里存的前缀与本地路径不同的场景，例如服务跑在容器里、索引里是 `/app/data/traces/...` 而宿主机上是 `/data/gateway/data/traces`：`--root /data/gateway/data/traces --db-prefix /app/data/traces`。
 - `--no-db` 只搬文件不动索引，会给出一条告警；不带它时若配置解析不到 Postgres，命令直接拒绝执行（宁可不搬，也不留下索引与文件不一致的状态）。
 - 搬迁不改变 mtime 与 size，因此索引的 freshness 字段仍然有效，下一次增量 `Sync()` 会跳过这些文件。
+
+### 修复 cassette 路径中的冒号（一次性）
+
+旧部署的 `<upstream site host>` 常是 `host:port`，目录名里带 `:`；transfer bundle 的导入路径校验会把它当作盘符前缀，导致这类录制无法还原。`layout sanitize-paths` 把 cassette 根目录下（以及索引里）相对路径段中的 `:` 全部改成 `_`，并在每个 move 的同一事务里改写 `logs.path` 和 `upstream_exchanges.cassette_path`：
+
+```bash
+./trajecta layout sanitize-paths                              # dry run
+./trajecta layout sanitize-paths --sample 20 --format json    # 看完整报告
+./trajecta layout sanitize-paths --apply                      # 真正执行
+./trajecta layout sanitize-paths --apply --db-prefix /app/data/traces
+```
+
+它同时扫描 vault（未入索引的文件）与索引（文件已改名但索引还没更新的中断状态），所以重复执行是安全的，`resumed` 会把索引补齐。搬空的旧冒号目录会在 apply 之后删除，仍含其它文件的目录保留。两端都存在时报告 `target-exists` 且不覆盖；`--db-prefix` 用于本地 `--root` 与数据库里记录的前缀不同（容器路径）的场景；`--limit` 可以先处理一批；`--no-db` 只搬文件、不动索引，会给出告警。设置 `--db-prefix` 后，索引中仍有带 `:` 但不属于该前缀的行会被统计并告警，不会改动它们。
+
+该命令默认 dry run，运行前先停 `serve`。
 
 ## 派生表的 trace id 修复
 

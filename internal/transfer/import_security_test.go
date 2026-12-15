@@ -61,6 +61,7 @@ func writeSecurityBundleWithType(t *testing.T, cassetteType byte, entries ...sec
 func TestValidateCassetteRelativePath(t *testing.T) {
 	for input, want := range map[string]string{
 		"trace.http": "trace.http", "nested/trace.http": "nested/trace.http", `nested\trace.http`: "nested/trace.http",
+		"mock:39099/mock-gpt/2026/12/15/a.http": "mock_39099/mock-gpt/2026/12/15/a.http",
 	} {
 		got, err := validateCassetteRelativePath(input)
 		if err != nil || got != want {
