@@ -201,7 +201,7 @@ type channelConfigRow struct {
 	Weight             float64 `json:"weight"`
 	CapacityHint       float64 `json:"capacity_hint"`
 	ModelDiscovery     string  `json:"model_discovery"`
-	AllowUnknownModels bool    `json:"allow_unknown_models"`
+	AllowUnknownModels bool    `json:"allow_unknown_models,omitempty"`
 	CreatedAt          string  `json:"created_at"`
 	UpdatedAt          string  `json:"updated_at"`
 	LastProbeAt        *string `json:"last_probe_at"`
@@ -213,21 +213,20 @@ type channelConfigRow struct {
 	ProxyJSON          string  `json:"proxy_json"`
 }
 
-const channelConfigScan = `id, name, description, source, base_url, provider_preset, plan, protocol_family, routing_profile, api_version, deployment, project, location, model_resource, api_key_ciphertext, api_key_hint, headers_json, enabled, priority, weight, capacity_hint, model_discovery, allow_unknown_models, created_at, updated_at, last_probe_at, last_probe_status, last_probe_error, api_type, mode, capabilities_json, proxy_json`
+const channelConfigScan = `id, name, description, source, base_url, provider_preset, plan, protocol_family, routing_profile, api_version, deployment, project, location, model_resource, api_key_ciphertext, api_key_hint, headers_json, enabled, priority, weight, capacity_hint, model_discovery, created_at, updated_at, last_probe_at, last_probe_status, last_probe_error, api_type, mode, capabilities_json, proxy_json`
 
 func scanChannelConfig(rows *sql.Rows) (channelConfigRow, error) {
 	var r channelConfigRow
 	var enabled any
 	var lastProbeAt any
 	var apiKeyCipher []byte
-	var allowUnknown any
 	var createdAt any
 	var updatedAt any
 	err := rows.Scan(
 		&r.ID, &r.Name, &r.Description, &r.Source, &r.BaseURL, &r.ProviderPreset, &r.Plan, &r.ProtocolFamily,
 		&r.RoutingProfile, &r.APIVersion, &r.Deployment, &r.Project, &r.Location, &r.ModelResource,
 		&apiKeyCipher, &r.APIKeyHint, &r.HeadersJSON,
-		&enabled, &r.Priority, &r.Weight, &r.CapacityHint, &r.ModelDiscovery, &allowUnknown,
+		&enabled, &r.Priority, &r.Weight, &r.CapacityHint, &r.ModelDiscovery,
 		&createdAt, &updatedAt, &lastProbeAt,
 		&r.LastProbeStatus, &r.LastProbeError, &r.APIType, &r.Mode, &r.CapabilitiesJSON, &r.ProxyJSON,
 	)
@@ -235,7 +234,6 @@ func scanChannelConfig(rows *sql.Rows) (channelConfigRow, error) {
 		return r, err
 	}
 	r.Enabled = anyBool(enabled)
-	r.AllowUnknownModels = anyBool(allowUnknown)
 	r.CreatedAt = anyTimeString(createdAt)
 	r.UpdatedAt = anyTimeString(updatedAt)
 	r.LastProbeAt = ptrTimeString(lastProbeAt)
