@@ -144,6 +144,11 @@ func TestReaderReadBoundedLimit(t *testing.T) {
 	if _, err := reader.ReadBoundedLimit(context.Background(), path, 10); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("ReadBoundedLimit() error = %v, want ErrTooLarge", err)
 	}
+	// The budget is checked before the body is loaded, so the over-limit call
+	// neither reads nor caches the file.
+	if stats := reader.Stats(); stats.Misses != 0 || stats.Hits != 0 || stats.Reads != 0 || stats.Bytes != 0 {
+		t.Fatalf("stats = %+v, want no read for an over-limit call", stats)
+	}
 	data, err := reader.ReadBoundedLimit(context.Background(), path, 1<<20)
 	if err != nil {
 		t.Fatalf("ReadBoundedLimit() error = %v", err)
@@ -151,9 +156,177 @@ func TestReaderReadBoundedLimit(t *testing.T) {
 	if !bytes.HasPrefix(data, []byte("# trajecta/v3")) {
 		t.Fatalf("unexpected cassette head: %q", data[:14])
 	}
-	// The full file was cached by the rejected call; a larger limit is a hit.
-	if stats := reader.Stats(); stats.Misses != 1 || stats.Hits != 1 {
-		t.Fatalf("stats = %+v, want one miss and one hit", stats)
+	if stats := reader.Stats(); stats.Misses != 1 || stats.Reads != 1 || stats.Hits != 0 || stats.Bytes <= 0 {
+		t.Fatalf("stats = %+v, want one miss and one disk read", stats)
+	}
+}
+
+func TestReaderDoesNotMixSameSizeFilesByPath(t *testing.T) {
+	dir := t.TempDir()
+	first := writeCassetteNamed(t, dir, "first.http")
+	raw, err := readTestFile(first)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	second := writeCassetteNamed(t, dir, "second.http")
+	modified := append([]byte(nil), raw...)
+	modified[len(modified)-1] ^= 0xff
+	if err := os.WriteFile(second, modified, 0o600); err != nil {
+		t.Fatalf("write second cassette: %v", err)
+	}
+	info, err := os.Stat(first)
+	if err != nil {
+		t.Fatalf("stat first cassette: %v", err)
+	}
+	if err := os.Chtimes(second, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatalf("set second mtime: %v", err)
+	}
+	if info2, err := os.Stat(second); err != nil || info2.Size() != info.Size() || info2.ModTime().UnixNano() != info.ModTime().UnixNano() {
+		t.Fatalf("second cassette does not share size and mtime with the first: %v", err)
+	}
+
+	reader := NewReader(ReaderOptions{Root: dir})
+	for _, tc := range []struct {
+		path string
+		want []byte
+	}{
+		{path: first, want: raw},
+		{path: second, want: modified},
+	} {
+		got, err := reader.ReadBounded(context.Background(), tc.path)
+		if err != nil {
+			t.Fatalf("ReadBounded(%s) error = %v", tc.path, err)
+		}
+		if !bytes.Equal(got, tc.want) {
+			t.Fatalf("ReadBounded(%s) returned the other file's bytes", tc.path)
+		}
+	}
+	if stats := reader.Stats(); stats.Misses != 2 || stats.Hits != 0 {
+		t.Fatalf("stats = %+v, want one miss per path", stats)
+	}
+}
+
+func TestCacheKeyIncludesPath(t *testing.T) {
+	path := writeCassette(t, t.TempDir())
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat cassette: %v", err)
+	}
+	if cacheKeyFor(path, info) == cacheKeyFor(path+"-other", info) {
+		t.Fatal("cache key ignored the path and can collide across files without an inode")
+	}
+}
+
+func TestConfigureEnforcesRootOnSharedReader(t *testing.T) {
+	dir := t.TempDir()
+	path := writeCassette(t, dir)
+	outsideDir := t.TempDir()
+	outside := writeCassette(t, outsideDir)
+
+	sharedMu.RLock()
+	previous := sharedReader
+	sharedMu.RUnlock()
+	t.Cleanup(func() {
+		sharedMu.Lock()
+		sharedReader = previous
+		sharedMu.Unlock()
+	})
+
+	Configure(dir)
+	first := Shared()
+	second := Shared()
+	if first != second {
+		t.Fatal("Shared() returned different readers")
+	}
+	if _, err := Shared().ReadBounded(context.Background(), path); err != nil {
+		t.Fatalf("ReadBounded(inside root) error = %v", err)
+	}
+	if _, err := Shared().ReadBounded(context.Background(), outside); err == nil {
+		t.Fatal("Shared().ReadBounded accepted a path outside the configured root")
+	}
+	if _, err := Shared().ReadMeta(outside); err == nil {
+		t.Fatal("Shared().ReadMeta accepted a path outside the configured root")
+	}
+	stream, err := Shared().Stream(outside)
+	if err == nil {
+		stream.Close()
+		t.Fatal("Shared().Stream accepted a path outside the configured root")
+	}
+}
+
+func TestReaderReadMetaRejectsNonCassette(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "in-progress.http")
+	payload := []byte("POST /v1/chat/completions HTTP/1.1\r\nHost: example.test\r\n\r\n{\"body\":\"x\"}\n\nmore")
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatalf("write non-cassette: %v", err)
+	}
+	reader := NewReader(ReaderOptions{Root: dir})
+	if _, err := reader.ReadMeta(path); !errors.Is(err, recordfile.ErrUnusablePrelude) {
+		t.Fatalf("ReadMeta() error = %v, want ErrUnusablePrelude", err)
+	}
+	if _, err := reader.ReadBounded(context.Background(), path); err != nil {
+		t.Fatalf("ReadBounded() error = %v", err)
+	}
+	if stats := reader.Stats(); stats.Bytes != 0 {
+		t.Fatalf("non-cassette was cached: %+v", stats)
+	}
+}
+
+func TestReaderConcurrentCacheQuota(t *testing.T) {
+	dir := t.TempDir()
+	paths := make([]string, 4)
+	for index := range paths {
+		paths[index] = writeCassetteNamed(t, dir, fmt.Sprintf("trace-%d.http", index))
+	}
+	info, err := os.Stat(paths[0])
+	if err != nil {
+		t.Fatalf("stat cassette: %v", err)
+	}
+	quota := info.Size() * 2
+	reader := NewReader(ReaderOptions{Root: dir, CacheQuota: quota})
+
+	const workers = 16
+	start := make(chan struct{})
+	errs := make(chan error, workers)
+	var wg sync.WaitGroup
+	for worker := 0; worker < workers; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for _, path := range paths {
+				if _, err := reader.ReadBounded(context.Background(), path); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("ReadBounded() error = %v", err)
+	}
+
+	stats := reader.Stats()
+	if stats.Bytes > quota {
+		t.Fatalf("cached bytes = %d, quota = %d", stats.Bytes, quota)
+	}
+	reader.mu.Lock()
+	actual := int64(0)
+	for _, entry := range reader.cache {
+		actual += int64(len(entry.data))
+	}
+	orderLen := reader.order.Len()
+	cacheLen := len(reader.cache)
+	reader.mu.Unlock()
+	if actual != stats.Bytes {
+		t.Fatalf("Stats.Bytes = %d, cached entries hold %d bytes", stats.Bytes, actual)
+	}
+	if orderLen != cacheLen {
+		t.Fatalf("LRU has %d entries but cache has %d", orderLen, cacheLen)
 	}
 }
 
@@ -161,7 +334,7 @@ func TestReaderReadMetaAndStream(t *testing.T) {
 	dir := t.TempDir()
 	path := writeCassette(t, dir)
 	reader := NewReader(ReaderOptions{Root: dir})
-	raw, err := os.ReadFile(path)
+	raw, err := readTestFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}
@@ -193,7 +366,7 @@ func TestReaderReadMetaAndStream(t *testing.T) {
 func TestReaderReadMetaStopsAtPreludeOnLargeBody(t *testing.T) {
 	dir := t.TempDir()
 	path := writeCassette(t, dir)
-	raw, err := os.ReadFile(path)
+	raw, err := readTestFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}
@@ -249,7 +422,7 @@ func TestReaderReadMetaRejectsUnterminatedPreludeOverLimit(t *testing.T) {
 func TestReaderReadMetaRejectsTruncatedPrelude(t *testing.T) {
 	dir := t.TempDir()
 	path := writeCassette(t, dir)
-	raw, err := os.ReadFile(path)
+	raw, err := readTestFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}
@@ -301,7 +474,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 func TestReaderConcurrentSingleflight(t *testing.T) {
 	dir := t.TempDir()
 	path := writeCassette(t, dir)
-	expected, err := os.ReadFile(path)
+	expected, err := readTestFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}
@@ -420,7 +593,7 @@ func TestReaderCacheInvalidationByMtime(t *testing.T) {
 func TestReaderCacheInvalidationByInode(t *testing.T) {
 	dir := t.TempDir()
 	path := writeCassette(t, dir)
-	original, err := os.ReadFile(path)
+	original, err := readTestFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}

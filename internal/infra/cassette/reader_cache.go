@@ -15,7 +15,10 @@ import (
 
 // Reader is the cached read path over one output directory. The package-level
 // ReadBounded/Stream stay for one-off callers; long-lived readers use this type
-// so a detail request and its raw download share one read.
+// so repeated reads of the same recording within one HTTP request share a disk
+// read, and a finalized recording is served from the bounded LRU. A raw
+// download deliberately bypasses both the cache and the request scope and
+// streams the file from disk.
 //
 // Only finalized recordings are cached. A recording is written record-first and
 // gets its prelude during finalize, so a file that does not start with a known
@@ -27,8 +30,8 @@ type Reader struct {
 	quota    int64
 
 	mu    sync.Mutex
-	cache map[string]*list.Element
-	order *list.List // front = most recently used
+	cache map[string]*cacheEntry
+	order *list.List // front = most recently used; holds cached (ready) entries only
 	bytes int64
 
 	stats Stats
@@ -58,30 +61,34 @@ type cacheEntry struct {
 	data  []byte
 	ready chan struct{}
 	err   error
+	// elem is set while the entry is in the LRU. Entries that are still loading
+	// are in cache (so concurrent readers can share the read) but not in order,
+	// because they do not hold cached bytes yet and must not be evicted.
+	elem *list.Element
 }
 
-var sharedReader struct {
-	reader *Reader
-}
+var (
+	sharedMu     sync.RWMutex
+	sharedReader = NewReader(ReaderOptions{})
+)
 
 // Configure installs the process-wide reader for one output directory. The
-// Monitor calls it once at startup; tests that do not configure one fall back
-// to an uncached reader over the caller's path.
+// Monitor calls it once at startup. The configured root is enforced for every
+// path passed to Shared(). Tests that never configure a reader use the default
+// reader, which has no root check.
 func Configure(root string) {
-	// The shared reader caches by file identity and deliberately does not
-	// re-enforce the output-directory boundary: paths come from the cassette
-	// index, and tests use arbitrary temp directories. EnsureWithinRoot stays
-	// available for callers that accept an operator-supplied path.
-	_ = root
-	sharedReader.reader = NewReader(ReaderOptions{})
+	reader := NewReader(ReaderOptions{Root: root})
+	sharedMu.Lock()
+	sharedReader = reader
+	sharedMu.Unlock()
 }
 
-// Shared returns the configured reader, or a fresh uncached-by-root reader.
+// Shared returns the process-wide reader.
 func Shared() *Reader {
-	if sharedReader.reader != nil {
-		return sharedReader.reader
-	}
-	return NewReader(ReaderOptions{})
+	sharedMu.RLock()
+	reader := sharedReader
+	sharedMu.RUnlock()
+	return reader
 }
 
 // NewReader builds a reader. A nil error is impossible today, but the
@@ -99,7 +106,7 @@ func NewReader(options ReaderOptions) *Reader {
 		root:     options.Root,
 		maxBytes: maxBytes,
 		quota:    quota,
-		cache:    make(map[string]*list.Element),
+		cache:    make(map[string]*cacheEntry),
 		order:    list.New(),
 	}
 }
@@ -113,7 +120,9 @@ func (r *Reader) Stats() Stats {
 	return stats
 }
 
-// ReadBounded returns the file, from the request scope, the LRU, or disk.
+// ReadBounded returns the file, from the request scope, the LRU, or disk. The
+// returned slice may be shared with the cache and other readers of the same
+// request; callers must not modify it.
 func (r *Reader) ReadBounded(ctx context.Context, path string) ([]byte, error) {
 	if err := r.checkPath(path); err != nil {
 		return nil, err
@@ -125,9 +134,28 @@ func (r *Reader) ReadBounded(ctx context.Context, path string) ([]byte, error) {
 }
 
 // ReadBoundedLimit applies a caller-specific budget on top of the cached read.
-// The cache stores the full file, so an over-limit call returns ErrTooLarge
-// without holding a partial body.
+// The file size is checked before the read, so a file larger than the budget is
+// rejected with ErrTooLarge without loading the body or placing it in the
+// cache. A caller budget larger than Reader.MaxBytes is still capped by it.
 func (r *Reader) ReadBoundedLimit(ctx context.Context, path string, maxBytes int64) ([]byte, error) {
+	if err := r.checkPath(path); err != nil {
+		return nil, err
+	}
+	limit := r.maxBytes
+	if limit <= 0 {
+		limit = DefaultMaxBytes
+	}
+	if maxBytes > 0 && maxBytes < limit {
+		limit = maxBytes
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("stat cassette %s: %w", path, err)
+	}
+	if info.Size() > limit {
+		return nil, fmt.Errorf("%w: %s is larger than %d bytes", ErrTooLarge, path, limit)
+	}
+
 	data, err := r.ReadBounded(ctx, path)
 	if err != nil {
 		return nil, err
@@ -138,12 +166,12 @@ func (r *Reader) ReadBoundedLimit(ctx context.Context, path string, maxBytes int
 	return data, nil
 }
 
-// DefaultMaxMetaBytes bounds the raw prelude returned by Reader.ReadMeta. A
-// prelude is a meta line plus one line per event, so 1 MiB is far above any
-// recording the proxy produces while still bounding a corrupt file.
-const DefaultMaxMetaBytes int64 = 1 << 20
+// DefaultMaxMetaBytes bounds the raw prelude returned by Reader.ReadMeta. It
+// matches recordfile.MaxPreludeBytes so a cassette the format parser accepts is
+// not rejected by the reader on a different, smaller bound.
+const DefaultMaxMetaBytes int64 = recordfile.MaxPreludeBytes
 
-const legacyV2MetaPrefix = `{"version":"LLM_PROXY_V2`
+const legacyV2MetaPrefix = `{"version":"LLM_PROXY_V2"`
 
 // ReadMeta reads only the prelude; the meta line is small and always fresh.
 // It stops at the blank line that terminates a V3 prelude and never loads the
@@ -176,33 +204,49 @@ func readMetaBytes(source io.Reader) ([]byte, error) {
 	meta := make([]byte, 0, chunkSize)
 	buffer := make([]byte, chunkSize)
 	searchFrom := 0
+	kind := preludeUnknown
 	for {
 		n, readErr := source.Read(buffer)
 		if n > 0 {
 			meta = append(meta, buffer[:n]...)
-			// A legacy V2 prelude is a fixed header block, not a blank-line
-			// terminated one; check it before scanning for a terminator that
-			// could only live in the exchange body.
-			if bytes.HasPrefix(meta, []byte(legacyV2MetaPrefix)) {
+			if kind == preludeUnknown {
+				kind = classifyPreludeHead(meta)
+				if kind == preludeV3 {
+					searchFrom = 0
+				}
+			}
+			switch kind {
+			case preludeInvalid:
+				return nil, fmt.Errorf("%w: prelude does not start with a cassette magic", recordfile.ErrUnusablePrelude)
+			case preludeLegacyV2:
+				// A legacy V2 prelude is a fixed header block, not a blank-line
+				// terminated one; check it before scanning for a terminator that
+				// could only live in the exchange body.
 				if len(meta) >= recordfile.LegacyHeaderLen {
 					return meta[:recordfile.LegacyHeaderLen], nil
 				}
-			} else if index := bytes.Index(meta[searchFrom:], []byte("\n\n")); index >= 0 {
-				end := searchFrom + index + 1
-				if int64(end) > DefaultMaxMetaBytes {
-					return nil, fmt.Errorf("%w: prelude exceeds %d bytes", ErrTooLarge, DefaultMaxMetaBytes)
+			case preludeV3:
+				if index := bytes.Index(meta[searchFrom:], []byte("\n\n")); index >= 0 {
+					end := searchFrom + index + 1
+					if int64(end) > DefaultMaxMetaBytes {
+						return nil, fmt.Errorf("%w: prelude exceeds %d bytes", ErrTooLarge, DefaultMaxMetaBytes)
+					}
+					return meta[:end], nil
 				}
-				return meta[:end], nil
-			}
-			// Keep one trailing byte so a terminator split across chunks is found.
-			searchFrom = len(meta) - 1
-			if int64(len(meta)) > DefaultMaxMetaBytes {
-				return nil, fmt.Errorf("%w: prelude exceeds %d bytes without a terminator", ErrTooLarge, DefaultMaxMetaBytes)
+				// Keep one trailing byte so a terminator split across chunks is found.
+				searchFrom = len(meta) - 1
+				if int64(len(meta)) > DefaultMaxMetaBytes {
+					return nil, fmt.Errorf("%w: prelude exceeds %d bytes without a terminator", ErrTooLarge, DefaultMaxMetaBytes)
+				}
+			case preludeUnknown:
+				// Still inside the magic prefix; keep the boundary byte for a
+				// prefix split across reads.
+				searchFrom = len(meta) - 1
 			}
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
-				if bytes.HasPrefix(meta, []byte(legacyV2MetaPrefix)) {
+				if kind == preludeLegacyV2 {
 					return nil, fmt.Errorf("prelude ends before its %d-byte header block", recordfile.LegacyHeaderLen)
 				}
 				return nil, fmt.Errorf("%w: prelude has no terminating blank line", recordfile.ErrUnusablePrelude)
@@ -210,6 +254,36 @@ func readMetaBytes(source io.Reader) ([]byte, error) {
 			return nil, readErr
 		}
 	}
+}
+
+type preludeKind uint8
+
+const (
+	preludeUnknown preludeKind = iota
+	preludeV3
+	preludeLegacyV2
+	preludeInvalid
+)
+
+// classifyPreludeHead tells the three cassette prelude layouts apart from the
+// leading bytes. preludeUnknown means the bytes read so far are a prefix of a
+// known magic and the caller needs more data.
+func classifyPreludeHead(data []byte) preludeKind {
+	v3Current := []byte(recordfile.FileMagic + "\n")
+	v3Legacy := []byte(recordfile.LegacyFileMagic + "\n")
+	legacy := []byte(legacyV2MetaPrefix)
+	switch {
+	case bytes.HasPrefix(data, v3Current), bytes.HasPrefix(data, v3Legacy):
+		return preludeV3
+	case bytes.HasPrefix(data, legacy):
+		return preludeLegacyV2
+	}
+	for _, prefix := range [][]byte{v3Current, v3Legacy, legacy} {
+		if len(data) < len(prefix) && bytes.HasPrefix(prefix, data) {
+			return preludeUnknown
+		}
+	}
+	return preludeInvalid
 }
 
 // Stream opens the file for a raw download, bypassing the cache.
@@ -225,39 +299,44 @@ func (r *Reader) read(path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("stat cassette %s: %w", path, err)
 	}
-	key := cacheKeyFor(info)
+	key := cacheKeyFor(path, info)
 	r.mu.Lock()
-	if element, ok := r.cache[key]; ok {
-		entry := element.Value.(*cacheEntry)
+	if entry, ok := r.cache[key]; ok {
 		r.mu.Unlock()
 		<-entry.ready
 		if entry.err == nil {
 			r.mu.Lock()
-			r.order.MoveToFront(element)
-			r.stats.Hits++
+			if r.cache[key] == entry && entry.elem != nil {
+				r.order.MoveToFront(entry.elem)
+				r.stats.Hits++
+			}
 			r.mu.Unlock()
 		}
 		return entry.data, entry.err
 	}
 	entry := &cacheEntry{key: key, ready: make(chan struct{})}
-	r.cache[key] = r.order.PushFront(entry)
+	r.cache[key] = entry
 	r.stats.Misses++
+	r.stats.Reads++
 	r.mu.Unlock()
 
 	data, readErr := ReadBounded(path, r.maxBytes)
 	entry.data = data
 	entry.err = readErr
-	close(entry.ready)
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if readErr != nil || !isFinalized(data) {
 		// A recording still in progress must not enter the LRU.
-		r.removeLocked(key)
+		r.removeLocked(entry)
+		r.mu.Unlock()
+		close(entry.ready)
 		return data, readErr
 	}
+	entry.elem = r.order.PushFront(entry)
 	r.bytes += int64(len(data))
 	r.evictLocked()
+	r.mu.Unlock()
+	close(entry.ready)
 	return data, readErr
 }
 
@@ -267,16 +346,18 @@ func (r *Reader) evictLocked() {
 		if element == nil {
 			return
 		}
-		entry := element.Value.(*cacheEntry)
-		r.bytes -= int64(len(entry.data))
-		r.removeLocked(entry.key)
+		r.removeLocked(element.Value.(*cacheEntry))
 	}
 }
 
-func (r *Reader) removeLocked(key string) {
-	if element, ok := r.cache[key]; ok {
-		delete(r.cache, key)
-		r.order.Remove(element)
+func (r *Reader) removeLocked(entry *cacheEntry) {
+	if r.cache[entry.key] == entry {
+		delete(r.cache, entry.key)
+	}
+	if entry.elem != nil {
+		r.order.Remove(entry.elem)
+		entry.elem = nil
+		r.bytes -= int64(len(entry.data))
 	}
 }
 
@@ -287,15 +368,16 @@ func (r *Reader) checkPath(path string) error {
 	return EnsureWithinRoot(r.root, path)
 }
 
-func cacheKeyFor(info os.FileInfo) string {
-	return fmt.Sprintf("%d:%d:%d", inodeOf(info), info.Size(), info.ModTime().UnixNano())
+func cacheKeyFor(path string, info os.FileInfo) string {
+	// The path is part of the key because on platforms without a usable inode
+	// (and for distinct hard links) the file identity alone can collide.
+	return fmt.Sprintf("%s\x00%d:%d:%d", path, inodeOf(info), info.Size(), info.ModTime().UnixNano())
 }
 
 // isFinalized reports whether the file starts with a cassette prelude. A
 // record-first file starts with the raw request line and is not cacheable.
 func isFinalized(data []byte) bool {
-	return bytes.HasPrefix(data, []byte("# trajecta/v3")) ||
-		bytes.HasPrefix(data, []byte("# llm-tracelab/v3")) ||
+	return recordfile.IsV3Prelude(data) ||
 		bytes.HasPrefix(data, []byte(legacyV2MetaPrefix))
 }
 

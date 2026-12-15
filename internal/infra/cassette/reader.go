@@ -1,8 +1,8 @@
 // Package cassette is the single read entry point for recorded `.http` files.
 //
-// Every detail, audit, timeline and export path used to call os.ReadFile, so a
-// single large cassette was read whole, several times per request, with no
-// bound. The reader keeps the two shapes callers actually need: bounded bytes
+// Every detail, audit, timeline and export path used to read a cassette whole,
+// several times per request, with no bound. The reader keeps the two shapes
+// callers actually need: bounded bytes
 // (metadata views and parse-on-demand) and a stream (raw download). Reader adds
 // an LRU cache of finalized recordings, request-scoped singleflight and
 // inode-aware invalidation on top of the package-level helpers.

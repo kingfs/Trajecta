@@ -13,7 +13,22 @@ import (
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
+// readTestFile reads the expected bytes through os.Open and io.ReadAll, because
+// the package keeps unbounded whole-file reads out of its source and tests alike.
+func readTestFile(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)
+}
+
 func writeCassette(t *testing.T, dir string) string {
+	return writeCassetteNamed(t, dir, "trace.http")
+}
+
+func writeCassetteNamed(t *testing.T, dir, name string) string {
 	t.Helper()
 	requestBody := `{"model":"gpt-4o","messages":[]}`
 	requestHeader := "POST /v1/chat/completions HTTP/1.1\r\nHost: example.test\r\nContent-Length: " + strconv.Itoa(len(requestBody)) + "\r\n\r\n"
@@ -36,7 +51,7 @@ func writeCassette(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatalf("MarshalPrelude() error = %v", err)
 	}
-	path := filepath.Join(dir, "trace.http")
+	path := filepath.Join(dir, name)
 	payload := prelude
 	payload = append(payload, []byte(requestHeader+requestBody+"\n"+responseHeader+responseBody)...)
 	if err := os.WriteFile(path, payload, 0o600); err != nil {
@@ -70,9 +85,26 @@ func TestReadBoundedRejectsOverLimit(t *testing.T) {
 	}
 }
 
+func TestReadBoundedEmptyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty.http")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatalf("write empty cassette: %v", err)
+	}
+	data, err := ReadBounded(path, 1<<20)
+	if err != nil {
+		t.Fatalf("ReadBounded() error = %v", err)
+	}
+	if len(data) != 0 {
+		t.Fatalf("ReadBounded() returned %d bytes for an empty file", len(data))
+	}
+	if _, err := ReadMeta(path); !errors.Is(err, recordfile.ErrUnusablePrelude) {
+		t.Fatalf("ReadMeta() error = %v, want ErrUnusablePrelude", err)
+	}
+}
+
 func TestStreamReturnsTheWholeFile(t *testing.T) {
 	path := writeCassette(t, t.TempDir())
-	expected, err := os.ReadFile(path)
+	expected, err := readTestFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}
@@ -102,7 +134,7 @@ func TestEnsureWithinRoot(t *testing.T) {
 
 func TestReadMetaRejectsTruncatedPrelude(t *testing.T) {
 	path := writeCassette(t, t.TempDir())
-	raw, err := os.ReadFile(path)
+	raw, err := readTestFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}
@@ -133,7 +165,7 @@ func TestReadMetaRejectsTruncatedPrelude(t *testing.T) {
 
 func TestReadBoundedKeepsTruncatedBodyVerbatim(t *testing.T) {
 	path := writeCassette(t, t.TempDir())
-	raw, err := os.ReadFile(path)
+	raw, err := readTestFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}
