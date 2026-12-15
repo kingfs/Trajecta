@@ -1,0 +1,587 @@
+{
+  "items": [
+    {
+      "api_type": "chat_completions",
+      "base_url": "https://alpha.invalid/v1",
+      "capabilities": {},
+      "capacity_hint": 1,
+      "created_at": "<volatile>",
+      "enabled": true,
+      "enabled_model_count": 2,
+      "id": "alpha",
+      "last_probe_at": "<volatile>",
+      "mode": "",
+      "model_count": 2,
+      "model_discovery": "list_models",
+      "name": "Alpha",
+      "plugin_enabled": false,
+      "priority": 0,
+      "protocol_family": "openai_compatible",
+      "provider_preset": "openai",
+      "proxy": {
+        "enabled": false,
+        "http_proxy": "",
+        "https_proxy": "",
+        "no_proxy": ""
+      },
+      "routing_profile": "",
+      "secret_storage_mode": "encrypted-local",
+      "source": "manual",
+      "summary": {
+        "avg_duration_ms": "<volatile>",
+        "avg_rpm": "<volatile>",
+        "avg_tpm": "<volatile>",
+        "avg_ttft": 0,
+        "cached_tokens": 0,
+        "completion_tokens": 0,
+        "current_rpm": 0,
+        "current_tpm": 0,
+        "failed_request": 0,
+        "last_seen": "<volatile>",
+        "missing_usage_request": 0,
+        "prompt_tokens": 0,
+        "rates_sampled_at": "<volatile>",
+        "request_count": 0,
+        "success_rate": 0,
+        "success_request": 0,
+        "total_tokens": 0
+      },
+      "trends": [
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        }
+      ],
+      "updated_at": "<volatile>",
+      "weight": 1
+    },
+    {
+      "api_type": "chat_completions",
+      "base_url": "https://beta.invalid/v1",
+      "capabilities": {},
+      "capacity_hint": 1,
+      "created_at": "<volatile>",
+      "enabled": false,
+      "enabled_model_count": 1,
+      "id": "beta",
+      "last_probe_at": "<volatile>",
+      "mode": "",
+      "model_count": 1,
+      "model_discovery": "list_models",
+      "name": "Beta",
+      "plugin_enabled": false,
+      "priority": 0,
+      "protocol_family": "openai_compatible",
+      "provider_preset": "openrouter",
+      "proxy": {
+        "enabled": false,
+        "http_proxy": "",
+        "https_proxy": "",
+        "no_proxy": ""
+      },
+      "routing_profile": "",
+      "secret_storage_mode": "encrypted-local",
+      "source": "manual",
+      "summary": {
+        "avg_duration_ms": "<volatile>",
+        "avg_rpm": "<volatile>",
+        "avg_tpm": "<volatile>",
+        "avg_ttft": 0,
+        "cached_tokens": 0,
+        "completion_tokens": 0,
+        "current_rpm": 0,
+        "current_tpm": 0,
+        "failed_request": 0,
+        "last_seen": "<volatile>",
+        "missing_usage_request": 0,
+        "prompt_tokens": 0,
+        "rates_sampled_at": "<volatile>",
+        "request_count": 0,
+        "success_rate": 0,
+        "success_request": 0,
+        "total_tokens": 0
+      },
+      "trends": [
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        },
+        {
+          "failed_request": 0,
+          "missing_usage_request": 0,
+          "model_count": 0,
+          "request_count": 0,
+          "rpm": "<volatile>",
+          "time": "<volatile>",
+          "total_tokens": 0,
+          "tpm": "<volatile>"
+        }
+      ],
+      "updated_at": "<volatile>",
+      "weight": 1
+    }
+  ],
+  "refreshed_at": "<volatile>"
+}

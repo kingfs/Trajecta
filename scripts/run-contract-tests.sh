@@ -27,6 +27,7 @@ suite() {
 suite replay      go test ./pkg/replay -run TestGolden -count=1
 suite cassette     go test ./internal/recorder -run TestCassetteBytesGolden -count=1
 suite sse          go test ./internal/proxy -run TestSSEOrderGolden -count=1
+suite api-json     go test ./internal/monitor -run TestAPIGolden -count=1
 suite mcp-schema   go test ./internal/mcpserver -run TestToolSchemaSnapshot -count=1
 suite cli          go test ./internal/cli -run TestCLIContractSnapshot -count=1
 suite cli-help     go test ./internal/cli -run TestCLIHelpSnapshots -count=1
