@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -626,17 +627,27 @@ func TestBudgetLeavesLaterStepsWithNumbersOnly(t *testing.T) {
 			resBody: finalResponse("ok", 100, 10, 0),
 		}))
 	}
-	// One read costs more than half the budget, so with a single worker the
-	// later steps cannot be reached in time. This is the degradation the page
-	// reports as "N steps unparsed": the numbers stay, the content does not.
+	// The first read is the real parse, so the window is guaranteed to hold one
+	// parsed step. Every later read blocks until the shared budget cancels it,
+	// so the pending side is enforced by the deadline rather than by beating a
+	// sleep against a timer. That is the degradation the page reports as
+	// "N steps unparsed": the numbers stay, the content does not.
+	//
+	// The budget is only scheduling headroom for the first worker to start and
+	// finish that real read on a loaded machine; widening it does not let the
+	// later reads complete, because they never return before ctx.Done().
+	var calls atomic.Int32
 	readFactsFn = func(ctx context.Context, registry *observe.Registry, entry store.LogEntry) facts {
-		time.Sleep(60 * time.Millisecond)
-		return readFacts(ctx, registry, entry)
+		if calls.Add(1) == 1 {
+			return readFacts(ctx, registry, entry)
+		}
+		<-ctx.Done()
+		return facts{}
 	}
 	t.Cleanup(func() { readFactsFn = readFacts })
 
 	view, err := Build(context.Background(), "sess", entries, Options{
-		Budget:  100 * time.Millisecond,
+		Budget:  500 * time.Millisecond,
 		Workers: 1,
 		Now:     fixedClock(base),
 	})
