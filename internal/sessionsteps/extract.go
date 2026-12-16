@@ -73,7 +73,7 @@ var readFactsFn = readFacts
 // model never disagrees with what an opened trace shows.
 func readFacts(ctx context.Context, registry *observe.Registry, entry store.LogEntry) facts {
 	var out facts
-	content, err := cassette.ReadBounded(entry.LogPath, cassette.DefaultMaxBytes)
+	content, err := cassette.Shared().ReadBounded(context.Background(), entry.LogPath)
 	if err != nil {
 		out.readFailed = true
 		return out

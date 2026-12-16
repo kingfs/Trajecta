@@ -5011,7 +5011,7 @@ func TestTraceRawAPIHandlerReturnsFileNotFoundError(t *testing.T) {
 	t.Parallel()
 
 	rr := httptest.NewRecorder()
-	handleTraceRaw(rr, filepath.Join(t.TempDir(), "missing.http"), store.LogEntry{ID: "missing"})
+	handleTraceRaw(rr, httptest.NewRequest(http.MethodGet, "/api/traces/missing/raw", nil), filepath.Join(t.TempDir(), "missing.http"), store.LogEntry{ID: "missing"})
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rr.Code)
 	}

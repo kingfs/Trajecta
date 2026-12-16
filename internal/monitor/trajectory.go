@@ -166,7 +166,7 @@ func readTrajectoryExchanges(ctx context.Context, entries []store.LogEntry) ([]t
 // gap in the trajectory, exactly as before.
 func readTrajectoryExchange(entry store.LogEntry) trajectory.Exchange {
 	ex := trajectory.Exchange{TraceID: entry.ID, Time: entry.Header.Meta.Time, Model: entry.Header.Meta.Model, Endpoint: entry.Header.Meta.Endpoint, StatusCode: entry.Header.Meta.StatusCode, DurationMs: entry.Header.Meta.DurationMs, ExchangeKind: entry.Header.Meta.ExchangeKind}
-	content, readErr := cassette.ReadBounded(entry.LogPath, cassette.DefaultMaxBytes)
+	content, readErr := cassette.Shared().ReadBounded(context.Background(), entry.LogPath)
 	if readErr != nil {
 		ex.Error = "Recorded cassette is missing or unreadable"
 		return ex

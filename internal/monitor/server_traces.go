@@ -393,7 +393,7 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 		case len(parts) == 1 && r.Method == http.MethodGet:
 			handleTraceDetail(w, r, st, absPath, entry, rtr)
 		case len(parts) == 2 && parts[1] == "raw" && r.Method == http.MethodGet:
-			handleTraceRaw(w, absPath, entry)
+			handleTraceRaw(w, r, absPath, entry)
 		case len(parts) == 2 && parts[1] == "observation" && r.Method == http.MethodGet:
 			handleTraceObservation(w, r, st, entry)
 		case len(parts) == 2 && parts[1] == "xir" && r.Method == http.MethodGet:
@@ -656,7 +656,7 @@ func writeCassetteTooLarge(w http.ResponseWriter, entry store.LogEntry, absPath 
 }
 
 func handleTraceDetail(w http.ResponseWriter, r *http.Request, st *store.Store, absPath string, entry store.LogEntry, rtr *router.Router) {
-	content, err := cassette.ReadBounded(absPath, maxCassetteBytes)
+	content, err := cassette.Shared().ReadBoundedLimit(r.Context(), absPath, maxCassetteBytes)
 	if err != nil {
 		if errors.Is(err, cassette.ErrTooLarge) {
 			writeCassetteTooLarge(w, entry, absPath)
@@ -769,8 +769,8 @@ func traceResponsesAuditReference(ctx context.Context, st *store.Store, entry st
 	return responsesaudit.RequestAuditReference{}, false, nil
 }
 
-func handleTraceRaw(w http.ResponseWriter, absPath string, entry store.LogEntry) {
-	content, err := cassette.ReadBounded(absPath, maxCassetteBytes)
+func handleTraceRaw(w http.ResponseWriter, r *http.Request, absPath string, entry store.LogEntry) {
+	content, err := cassette.Shared().ReadBoundedLimit(r.Context(), absPath, maxCassetteBytes)
 	if err != nil {
 		if errors.Is(err, cassette.ErrTooLarge) {
 			writeCassetteTooLarge(w, entry, absPath)
