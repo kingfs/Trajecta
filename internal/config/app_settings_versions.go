@@ -11,8 +11,8 @@ import (
 // check and a version story.
 type AppSettingSpec struct {
 	Version int
-	// Validate checks the payload of the current version and every migrated
-	// payload before it is stored or decoded.
+	// Validate checks the payload of the current version when it is written and
+	// every migrated payload before it is decoded.
 	Validate func(payload []byte) error
 	// Migrate upgrades an older payload to Version. Nil means the payload shape
 	// did not change between 0 and 1.

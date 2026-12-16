@@ -44,8 +44,8 @@ type RetentionReport struct {
 	RemovedSessionSummaries  int            `json:"removed_session_summaries,omitempty"`
 	PrunedResources          int            `json:"pruned_resources,omitempty"`
 
-	// CassettePaths is the machine-readable delete set, not serialized: the CLI
-	// and the server's scheduled sweep report their own counts after removing it.
+	// CassettePaths is the machine-readable delete set, not serialized: the
+	// manual CLI sweep reports its own counts after removing it.
 	CassettePaths []string `json:"-"`
 }
 

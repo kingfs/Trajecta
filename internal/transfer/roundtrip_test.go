@@ -184,6 +184,40 @@ func TestExportImportRoundTrip(t *testing.T) {
 	}
 }
 
+func TestImportPreservesAppSettingVersion(t *testing.T) {
+	source := newFixture(t)
+	if err := source.store.SaveAppSettingJSON(context.Background(), "rates.alerts", map[string]string{"enabled": "true"}); err != nil {
+		t.Fatalf("SaveAppSettingJSON() error = %v", err)
+	}
+	bundle := filepath.Join(t.TempDir(), "settings.tar.gz")
+	if _, err := Export(context.Background(), source.store, source.dir, ExportOptions{
+		Since:    ptrTime(source.recordedAt.Add(-time.Hour)),
+		Until:    ptrTime(source.recordedAt.Add(time.Hour)),
+		Out:      bundle,
+		Password: "pw",
+	}); err != nil {
+		t.Fatalf("Export() error = %v", err)
+	}
+
+	target := newTargetStore(t)
+	if _, err := Import(context.Background(), target, targetDir(t, target), ImportOptions{
+		Bundle:   bundle,
+		Password: "pw",
+		Apply:    true,
+	}); err != nil {
+		t.Fatalf("Import() error = %v", err)
+	}
+
+	var version int
+	if err := target.TransferQueryRow(context.Background(),
+		`SELECT version FROM app_settings WHERE setting_key = ?`, "rates.alerts").Scan(&version); err != nil {
+		t.Fatalf("read imported app setting version: %v", err)
+	}
+	if version != 1 {
+		t.Fatalf("imported app setting version = %d, want 1", version)
+	}
+}
+
 func TestExportReturnsManifestEncodingError(t *testing.T) {
 	start, err := time.Parse(time.RFC3339, "0000-01-01T00:00:00+01:00")
 	if err != nil {

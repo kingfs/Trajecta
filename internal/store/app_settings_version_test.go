@@ -2,10 +2,14 @@ package store
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kingfs/Trajecta/internal/appdbmigrate"
+	"github.com/kingfs/Trajecta/internal/config"
 )
 
 func TestAppSettingsVersion(t *testing.T) {
@@ -15,7 +19,38 @@ func TestAppSettingsVersion(t *testing.T) {
 		t.Fatalf("open store: %v", err)
 	}
 	defer st.Close()
+	assertAppSettingsVersion(t, st)
+}
+
+func TestAppSettingsVersionPostgres(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("TRAJECTA_TEST_POSTGRES_DSN"))
+	if dsn == "" {
+		t.Skip("set TRAJECTA_TEST_POSTGRES_DSN to a disposable Postgres test database DSN")
+	}
+	if err := appdbmigrate.MigrateUp("postgres", dsn, 0); err != nil {
+		t.Fatalf("MigrateUp(postgres) error = %v", err)
+	}
+	st, err := NewWithDatabaseOptions(t.TempDir(), "postgres", dsn, 2, 2, DatabaseOptions{AutoMigrate: false})
+	if err != nil {
+		t.Fatalf("NewWithDatabaseOptions(postgres) error = %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = st.db.ExecContext(context.Background(),
+			`DELETE FROM app_settings WHERE setting_key IN ('routing.settings', 'rates.alerts')`)
+		_ = st.Close()
+	})
+	assertAppSettingsVersion(t, st)
+}
+
+func assertAppSettingsVersion(t *testing.T, st *Store) {
+	t.Helper()
 	ctx := context.Background()
+	// The Postgres integration test shares one database across runs; remove the
+	// two fixed keys this test owns before seeding its legacy and future rows.
+	if _, err := st.db.ExecContext(ctx,
+		`DELETE FROM app_settings WHERE setting_key IN ('routing.settings', 'rates.alerts')`); err != nil {
+		t.Fatalf("clear app settings: %v", err)
+	}
 
 	// A legacy row has version 0; reading it must succeed and upgrade the row
 	// in place.
@@ -48,6 +83,16 @@ func TestAppSettingsVersion(t *testing.T) {
 	if _, err := st.LoadAppSettingJSON(ctx, "rates.alerts", &ignored); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Fatalf("future version error = %v", err)
 	}
+	// A write must not downgrade a row written by a newer binary either.
+	if err := st.SaveAppSettingJSON(ctx, "rates.alerts", map[string]string{"enabled": "true"}); err == nil || !strings.Contains(err.Error(), "newer") {
+		t.Fatalf("future version write error = %v", err)
+	}
+	if err := st.db.QueryRowContext(ctx, `SELECT version FROM app_settings WHERE setting_key = 'rates.alerts'`).Scan(&version); err != nil {
+		t.Fatalf("read future version: %v", err)
+	}
+	if version != 99 {
+		t.Fatalf("future row was overwritten, version = %d", version)
+	}
 
 	// Writes must go through a registered key and its validator.
 	if err := st.SaveAppSettingJSON(ctx, "not.registered", map[string]string{"a": "b"}); err == nil {
@@ -58,5 +103,41 @@ func TestAppSettingsVersion(t *testing.T) {
 	}
 	if err := st.SaveAppSettingJSON(ctx, "routing.settings", map[string]string{"responses_strategy": "native_only"}); err != nil {
 		t.Fatalf("SaveAppSettingJSON(registered) error = %v", err)
+	}
+	if err := st.db.QueryRowContext(ctx, `SELECT version FROM app_settings WHERE setting_key = 'routing.settings'`).Scan(&version); err != nil {
+		t.Fatalf("read saved version: %v", err)
+	}
+	if version != 1 {
+		t.Fatalf("saved version = %d, want 1", version)
+	}
+}
+
+func TestResponsesFunctionExecutorSnapshotUsesAppSettingVersion(t *testing.T) {
+	st := configTransactionTestStore(t)
+	ctx := context.Background()
+
+	if err := st.SaveResponsesFunctionExecutorConfigSnapshot(ctx, config.ResponsesFunctionExecutorConfig{
+		Enabled: true,
+		Timeout: 7 * time.Second,
+	}); err != nil {
+		t.Fatalf("SaveResponsesFunctionExecutorConfigSnapshot() error = %v", err)
+	}
+
+	var version int
+	if err := st.db.QueryRowContext(ctx,
+		`SELECT version FROM app_settings WHERE setting_key = ?`,
+		responsesFunctionExecutorConfigSnapshotKey).Scan(&version); err != nil {
+		t.Fatalf("read snapshot version: %v", err)
+	}
+	if version != 1 {
+		t.Fatalf("snapshot version = %d, want 1", version)
+	}
+
+	got, ok, err := st.LoadResponsesFunctionExecutorConfigSnapshot(ctx)
+	if err != nil || !ok {
+		t.Fatalf("LoadResponsesFunctionExecutorConfigSnapshot() = %v, %v", ok, err)
+	}
+	if !got.Enabled || got.Timeout != 7*time.Second {
+		t.Fatalf("loaded snapshot = %+v", got)
 	}
 }

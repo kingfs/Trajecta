@@ -359,7 +359,7 @@ func (s *Store) ApplyRequestCleanup(filter RequestCleanupFilter, opts RequestCle
 	result.DeletedUpstreamExchanges = deletedExchanges + deletedByPath
 
 	for _, table := range derivedTables {
-		if table.TraceColumn == "" {
+		if table.TraceColumn == "" || !table.Rebuildable {
 			continue
 		}
 		deleted, err := requestCleanupDeleteByColumn(tx, s, table.Table, table.TraceColumn, plan.TraceIDs)
