@@ -41,7 +41,7 @@ task migrate:db:up  # apply Postgres migrations (only when database.auto_migrate
 | `task build` / `task build:go` | Build everything, or the backend only |
 | `task ui:build` | Install UI deps and rebuild `internal/monitor/ui/dist` |
 | `task ui:test` / `task ui:test:real` | Playwright UI tests against mocks, or against a real fixture server |
-| `task check:quick` | `fmt:check` + `lint` + `test:short` |
+| `task check:quick` | `fmt:check` + `lint` + `lint:httpclients` + `lint:decoders` + `test:short` |
 | `task check:full` | `check:quick` + `test` + `test:e2e` + `test:race` + `build:all` |
 
 `docs/DEVELOPMENT.md` (Chinese) has the full command matrix and explains what each verification level covers.
