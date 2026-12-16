@@ -141,6 +141,10 @@ const (
 // process that died without finishing it.
 const staleJobAfter = 5 * time.Minute
 
+// parseHeartbeatInterval is a variable so tests can shorten it; production
+// must stay well below staleJobAfter (5 minutes).
+var parseHeartbeatInterval = 60 * time.Second
+
 func (w *Worker) Run(ctx context.Context) {
 	if w == nil || w.store == nil {
 		return
@@ -348,6 +352,19 @@ func (w *Worker) processJob(ctx context.Context, job store.ParseJobRecord, maxAt
 		}
 		return err
 	}
+	heartbeatCtx, stopHeartbeat := context.WithCancel(ctx)
+	heartbeatDone := make(chan struct{})
+	go func() {
+		defer close(heartbeatDone)
+		w.heartbeatParseJob(heartbeatCtx, job)
+	}()
+	// Stop the heartbeat when the parse finishes or the worker is cancelled,
+	// and wait for it so a returned processJob leaves no goroutine behind.
+	defer func() {
+		stopHeartbeat()
+		<-heartbeatDone
+	}()
+
 	obs, err := ReparseTraceWithEngine(ctx, w.store, w.registry, w.parserEngine, job.TraceID)
 	if err != nil {
 		return fail(err)
@@ -373,6 +390,24 @@ func (w *Worker) processJob(ctx context.Context, job store.ParseJobRecord, maxAt
 		return err
 	}
 	return nil
+}
+
+// heartbeatParseJob keeps the running claim fresh while a cassette is parsed,
+// so the stale-job reclaimer cannot hand a job that is still being processed to
+// a second worker.
+func (w *Worker) heartbeatParseJob(ctx context.Context, job store.ParseJobRecord) {
+	ticker := time.NewTicker(parseHeartbeatInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := w.store.HeartbeatParseJob(job.ID, job.Attempts); err != nil {
+				slog.Warn("Parse job heartbeat failed", "job_id", job.ID, "error", err)
+			}
+		}
+	}
 }
 
 // scanFindings runs the observation detectors over a freshly parsed exchange.
