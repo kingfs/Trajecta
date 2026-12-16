@@ -129,6 +129,11 @@ tasks:
     cmds:
       - go vet ./...
 
+  lint:decoders:
+    desc: Reject JSON request-body decoders that bypass platform/httpx
+    cmds:
+      - sh scripts/check-json-decoders.sh
+
   lint:httpclients:
     desc: Reject outbound HTTP clients that bypass platform/httpx
     cmds:
@@ -338,6 +343,7 @@ tasks:
       - task: fmt:check
       - task: lint
       - task: lint:httpclients
+      - task: lint:decoders
       - task: test:short
 
   check:full:

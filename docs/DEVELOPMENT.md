@@ -63,7 +63,7 @@ task run
 ```
 
 - `task fmt`：格式化 Go 代码后再提交。
-- `task check:quick`：格式检查 + lint + 短测试，不改写任何文件，是提交前的最小质量门。
+- `task check:quick`：格式检查 + lint（含 `lint:httpclients` / `lint:decoders` 护栏）+ 短测试，不改写任何文件，是提交前的最小质量门。
 - `task build:go`：只重编译后端，适合纯后端改动。
 - `task run`：用 `CONFIG` 指定的配置启动代理与 Monitor。
 
@@ -73,7 +73,7 @@ task run
 
 `-short` 不保证跳过全部 Postgres 用例；部分套件仅检查 DSN。快速检查使用隔离环境，数据库操作始终指向可丢弃测试库。
 
-- `task check:quick` = `fmt:check` + `lint` + `test:short`；`task check` 与它相同。
+- `task check:quick` = `fmt:check` + `lint` + `lint:httpclients` + `lint:decoders` + `test:short`；`task check` 与它相同。
 - `task check:full` = `check:quick` + `test` + `test:e2e` + `test:race` + `build:all`：发布前或大范围改动。
 - `task test:race`：全套单元测试加 Go race detector；代理、路由、录制、存储或 streaming 改动必须补跑。
 - `task test:e2e`：本地端到端测试，覆盖 `internal/proxy`、`internal/monitor`、`cmd/server`、`cmd/trajecta`、`unittest`，不依赖外部网络。
@@ -83,6 +83,10 @@ task run
 - `task test:codex-fixtures`：离线 Codex Responses fixture runner；fixture 清单、覆盖范围与 runner 契约见 [Codex Responses fixtures](../tests/fixtures/codex/README.md)。
 
 所有测试都不应依赖真实 provider 网络或真实 API key。
+
+### 请求体解码护栏（`internal/platform/httpx`）
+
+处理请求体的 JSON 解码统一使用 `internal/platform/httpx` 的 `DecodeJSON` / `NewDecoder`，它们内部包了 `http.MaxBytesReader`，避免已认证客户端用超大请求体撑爆内存。`scripts/check-json-decoders.sh`（`task lint:decoders`，已接入 `task check:quick` 与 CI）扫描 `internal`、`cmd`、`pkg` 中的裸 `json.NewDecoder`；解码对象不是 HTTP 请求体（如上游响应、已解析字符串）或输入在解码前已明确限长的调用点，必须在同一行加 `httpx-allowlist: <理由>` 注释。该门禁只覆盖 `json.NewDecoder`，不覆盖 `io.ReadAll` + `json.Unmarshal` 的组合。
 
 ### 出网护栏（`internal/testnet`）
 
