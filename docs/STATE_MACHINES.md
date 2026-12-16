@@ -55,7 +55,7 @@
 ## 6. 解析任务队列（`internal/store/job_store.go`、`observeworker`）
 
 - 状态：`status ∈ {queued, running, parsed, degraded, failed}`、`priority ∈ {fresh, backfill}`、`attempts`、`updated_at`（claim 租约）。
-- 事件：入队/重入队（fresh 录制、历史扫描、资源回填、导入）、claim（`UPDATE ... RETURNING`，attempts+1）、完成、失败（attempts 与上限比较）、findings 失败/恢复、stale reclaim、进程崩溃。
+- 事件：入队/重入队（fresh 录制、历史扫描、资源回填、导入）、claim（`UPDATE ... RETURNING`，attempts+1）、running 租约心跳（解析期间每 60 秒）、完成、失败（attempts 与上限比较）、findings 失败/恢复、stale reclaim、进程崩溃。
 - 迁移与不变式：
   - 入队不得把 `running` 行打回 `queued`，也不得清零 attempts/刷新租约；
   - observation 与资源、项目派生索引由 `SaveObservationAndDerived` 在同一事务提交：任一派生写入失败或 ctx 取消会整体回滚，任务仍是 `running`，由 worker 按失败路径重排；session 项目 rollup 在提交后重建，失败只告警；
@@ -64,8 +64,9 @@
   - findings 不在上述事务内：检测器或 `SaveFindings` 失败把任务标为 `degraded` 并写 operator 可见的 `system_events`，不重排；因为 observation 事务已把任务提升为 `parsed`，`MarkParseJobDegraded` 接受 `running` 与 `parsed`，但仍校验 attempts 防止旧 claim 覆盖新 claim；
   - 成功的 `SaveFindings` 在同一事务里把该 trace 的 `degraded` 恢复为 `parsed` 并清空 `last_error`（人工重分析即修复）；空 findings 同样会替换旧 findings 并触发修复；
   - fresh 与 backfill 分车道 claim，fresh 不被历史队列饿死；
-  - 5 分钟未更新的 running 行可被 reclaim；真正活过 5 分钟的 worker 可能重复解析（幂等），但不能再改写新 claim 的状态。
-- 验证：`formal/tla/JobQueue.tla`；`internal/store/job_invariants_test.go`、`internal/store/observation_tx_test.go`、`internal/observeworker/atomic_worker_test.go`。
+  - 解析期间 worker 每 60 秒调用 `HeartbeatParseJob(id, claim.attempts)` 刷新 `running` 行的 `updated_at`；只匹配 `status='running' AND attempts=claim.attempts`，失去 claim 的旧 worker 不会刷新新 claim。心跳失败只记 warn，不 panic、不重排；
+  - 只有超过 5 分钟未更新的 `running` 行才会被 reclaim；存活 worker 的心跳让解析时间本身不再触发回收。心跳连续失败或进程崩溃超过 5 分钟后仍可能重复解析（幂等），但陈旧 worker 不能再改写新 claim 的状态。
+- 验证：`formal/tla/JobQueue.tla`；`internal/store/job_invariants_test.go`、`internal/store/job_lease_test.go`、`internal/store/observation_tx_test.go`、`internal/observeworker/atomic_worker_test.go`、`internal/observeworker/job_heartbeat_test.go`。
 
 ## 7. 分析任务队列（`analysis_jobs`）
 
@@ -75,6 +76,7 @@
   - 同步执行路径创建任务时即为 `running`（attempts=1、started_at 已填），worker 只 claim `queued`，因此同一任务只有一个执行者；
   - `completed/failed` 只在 `status='running'` 时生效，取消后晚到的完成不会复活任务；
   - worker 启动时与运行中每 60 秒 reclaim stale；关闭时把已 claim 未执行的批次释放回队列。
+- 已知边界：`analysis_jobs` 没有租约心跳，单次会话或批量重分析运行超过 5 分钟仍会被 reclaim，并可能被第二个 worker 重复执行；当前心跳只覆盖解析任务队列。
 - 验证：`TestAnalysisJobCancelBeatsCompletion`、`TestAnalysisJobHasOneOwner`、`TestAnalysisJob...` 及 `reanalysis` 包测试。
 
 ## 8. 历史扫描游标（`analysis.backfill`）

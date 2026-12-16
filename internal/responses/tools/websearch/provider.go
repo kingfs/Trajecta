@@ -167,7 +167,7 @@ func (p *SearXNGProvider) Search(ctx context.Context, query Query) (Result, erro
 	}
 
 	var payload searxngResponse
-	decoder := json.NewDecoder(resp.Body)
+	decoder := json.NewDecoder(resp.Body) // httpx-allowlist: decodes a SearXNG upstream response, not a client request body
 	if err := decoder.Decode(&payload); err != nil {
 		return Result{}, fmt.Errorf("decode searxng search response: %w", err)
 	}
