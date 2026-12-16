@@ -142,13 +142,13 @@ func TestConfigurationTransactionSerializesConcurrentWriters(t *testing.T) {
 func TestDeleteAppSettingRemovesOnlyTheRequestedKey(t *testing.T) {
 	st := configTransactionTestStore(t)
 	ctx := context.Background()
-	if err := st.SaveAppSettingJSON(ctx, "keep", map[string]string{"value": "keep"}); err != nil {
+	if err := st.SaveAppSettingJSON(ctx, "rates.alerts", map[string]string{"value": "rates.alerts"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveAppSettingJSON(ctx, "drop", map[string]string{"value": "drop"}); err != nil {
+	if err := st.SaveAppSettingJSON(ctx, "network.proxy", map[string]string{"value": "network.proxy"}); err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := st.DeleteAppSetting(ctx, "drop")
+	deleted, err := st.DeleteAppSetting(ctx, "network.proxy")
 	if err != nil {
 		t.Fatalf("DeleteAppSetting() error = %v", err)
 	}
@@ -156,17 +156,17 @@ func TestDeleteAppSettingRemovesOnlyTheRequestedKey(t *testing.T) {
 		t.Fatal("DeleteAppSetting() reported no deletion for an existing key")
 	}
 	var out map[string]string
-	found, err := st.LoadAppSettingJSON(ctx, "drop", &out)
+	found, err := st.LoadAppSettingJSON(ctx, "network.proxy", &out)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if found {
 		t.Fatalf("deleted setting is still readable: %v", out)
 	}
-	if found, err := st.LoadAppSettingJSON(ctx, "keep", &out); err != nil || !found {
+	if found, err := st.LoadAppSettingJSON(ctx, "rates.alerts", &out); err != nil || !found {
 		t.Fatalf("unrelated setting changed: found=%v err=%v", found, err)
 	}
-	deleted, err = st.DeleteAppSetting(ctx, "drop")
+	deleted, err = st.DeleteAppSetting(ctx, "network.proxy")
 	if err != nil {
 		t.Fatalf("DeleteAppSetting() error = %v", err)
 	}
