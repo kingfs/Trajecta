@@ -694,10 +694,9 @@ func TestRuntimeTargetsProjectsPerModelCapabilities(t *testing.T) {
 	}
 }
 
-// A legacy or imported chain must be projected with the same one-hop rule as
-// the router: the dropped middle alias keeps its own model's capabilities
-// instead of inheriting the target it no longer resolves to.
-func TestChannelModelCapabilitiesDropsLegacyAliasChains(t *testing.T) {
+// A historical or imported chain is kept as stored: each alias inherits the
+// capability override of the model it names directly, never a second hop.
+func TestChannelModelCapabilitiesKeepsLegacyAliasChainTargets(t *testing.T) {
 	yes := 1
 	no := 0
 	models := []store.ChannelModelRecord{
@@ -710,10 +709,29 @@ func TestChannelModelCapabilitiesDropsLegacyAliasChains(t *testing.T) {
 	}
 	caps := ChannelModelCapabilities(models, aliases, "")
 	if a, ok := caps["a"]; !ok || a.Responses == nil || !*a.Responses || a.ChatCompletions == nil || *a.ChatCompletions {
-		t.Fatalf("alias a capabilities = %+v, want its one-hop target b override", caps["a"])
+		t.Fatalf("alias a capabilities = %+v, want its direct target b override", caps["a"])
 	}
-	if b, ok := caps["b"]; !ok || b.Responses == nil || !*b.Responses || b.ChatCompletions == nil || *b.ChatCompletions {
-		t.Fatalf("legacy chain alias b capabilities = %+v, want b's own override", caps["b"])
+	if b, ok := caps["b"]; !ok || b.Responses == nil || *b.Responses || b.ChatCompletions == nil || !*b.ChatCompletions {
+		t.Fatalf("legacy chain alias b capabilities = %+v, want its direct target c override", caps["b"])
+	}
+}
+
+// Legacy chains are reported at configuration load instead of being dropped.
+// Only enabled rows in the same channel scope participate.
+func TestLegacyAliasChainAliases(t *testing.T) {
+	aliases := []store.ModelAliasRecord{
+		{Alias: "a", TargetModel: "b", Enabled: true},
+		{Alias: "b", TargetModel: "c", Enabled: true},
+		{Alias: "d", TargetModel: "c", Enabled: true},
+		{Alias: "x", TargetModel: "y", Enabled: true, ChannelID: "other"},
+		{Alias: "y", TargetModel: "z", Enabled: true},
+		{Alias: "off", TargetModel: "b", Enabled: false},
+	}
+	if got, want := legacyAliasChainAliases(aliases, ""), []string{"a", "b"}; !slices.Equal(got, want) {
+		t.Fatalf("legacyAliasChainAliases(global) = %v, want %v", got, want)
+	}
+	if got, want := legacyAliasChainAliases(aliases, "other"), []string{"a", "b", "x", "y"}; !slices.Equal(got, want) {
+		t.Fatalf("legacyAliasChainAliases(other) = %v, want %v", got, want)
 	}
 }
 

@@ -74,7 +74,7 @@ func networkProxySettingsAPIHandler(st *store.Store) http.HandlerFunc {
 		case http.MethodPatch:
 			var req networkProxySettingsView
 			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid network proxy settings payload"})
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid network proxy settings payload"})
 				return
 			}
 			settings := netproxy.Settings{

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -2993,20 +2992,9 @@ func normalizeModelAliases(aliases map[string]string) map[string]string {
 		}
 		out[alias] = targetModel
 	}
-	// Only one hop is supported. A stored chain (created before the write-time
-	// guard, or by an import) is truncated to "no resolution" rather than being
-	// followed silently: the request keeps the client's model name, which is the
-	// same result as an alias that does not match.
-	targets := make(map[string]struct{}, len(out))
-	for _, targetModel := range out {
-		targets[targetModel] = struct{}{}
-	}
-	for alias := range out {
-		if _, isTarget := targets[alias]; isTarget {
-			slog.Warn("model alias chain dropped; only one hop is supported", "alias", alias)
-			delete(out, alias)
-		}
-	}
+	// New chains are rejected by the store's one-hop write check. Historical
+	// rows are left untouched and keep resolving by a single map lookup, so a
+	// stored chain never follows a second hop here.
 	if len(out) == 0 {
 		return nil
 	}

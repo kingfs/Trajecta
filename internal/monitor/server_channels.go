@@ -24,7 +24,7 @@ func decodeChannelProbeRequest(w http.ResponseWriter, r *http.Request) (channelP
 		return req, nil
 	}
 	if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
-		return channelProbeRequest{}, errors.New("invalid probe payload")
+		return channelProbeRequest{}, err
 	}
 	return req, nil
 }

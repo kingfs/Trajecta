@@ -194,7 +194,7 @@ func analysisBatchReanalyzeAPIHandler(st *store.Store) http.HandlerFunc {
 		decoder := httpx.NewDecoder(w, r, httpx.DefaultMaxBodyBytes)
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid json: " + err.Error()})
 			return
 		}
 		opts := reanalysis.BatchOptions{
@@ -333,7 +333,7 @@ func decodeReanalysisRequest(w http.ResponseWriter, r *http.Request) (reanalysis
 	decoder := httpx.NewDecoder(w, r, httpx.DefaultMaxBodyBytes)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+		writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid json: " + err.Error()})
 		return reanalysisRequest{}, false
 	}
 	return req, true

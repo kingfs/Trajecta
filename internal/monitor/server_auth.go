@@ -61,7 +61,7 @@ func authLoginAPIHandler(authStore *auth.Store, jwtManager *auth.JWTManager, ttl
 		}
 		var req loginRequest
 		if err := httpx.DecodeJSON(w, r, &req, loginBodyLimit); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid login payload"})
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid login payload"})
 			return
 		}
 		key := loginAttemptKey(r, req.Username)
@@ -346,7 +346,7 @@ func authChangePasswordAPIHandler(authStore *auth.Store) http.HandlerFunc {
 		}
 		var req changePasswordRequest
 		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid password payload"})
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid password payload"})
 			return
 		}
 		if err := authStore.VerifyPassword(r.Context(), principal.Username, req.CurrentPassword); err != nil {
@@ -408,7 +408,7 @@ func handleCreateAuthToken(w http.ResponseWriter, r *http.Request, authStore *au
 	}
 	var req createTokenRequest
 	if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid token payload"})
+		writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid token payload"})
 		return
 	}
 	var ttl time.Duration

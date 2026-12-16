@@ -51,7 +51,7 @@ func ratesAlertsSettingsAPIHandler(st *store.Store) http.HandlerFunc {
 		case http.MethodPatch:
 			var req ratesAlertsSettingsView
 			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid rates alerts settings payload"})
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid rates alerts settings payload"})
 				return
 			}
 			settings, err := st.SaveRatesAlertsSettings(r.Context(), store.RatesAlertsSettings{

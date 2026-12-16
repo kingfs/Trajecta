@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -186,6 +187,13 @@ func (s *Service) RuntimeTargets() ([]config.UpstreamTargetConfig, error) {
 			}
 		}
 		models = enabledModels
+		if chains := legacyAliasChainAliases(aliases, channel.ID); len(chains) > 0 {
+			// Historical alias chains stay in the database and keep their old
+			// resolution. Warn once per configuration load so the operator can
+			// turn them into one-hop aliases when they next edit the channel.
+			slog.Warn("model alias chain present; keeping historical resolution; edit the aliases to one hop",
+				"channel_id", channel.ID, "aliases", chains)
+		}
 		protocolAliases := channelModelProtocolAliases(models)
 		headers := map[string]string{}
 		if strings.TrimSpace(channel.HeadersJSON) != "" {
@@ -883,11 +891,15 @@ func ChannelModelCapabilities(models []store.ChannelModelRecord, aliases []store
 	if len(out) == 0 {
 		return nil
 	}
-	// Use the same effective, one-hop alias map the router projects so a legacy
-	// chain cannot give the dropped alias name the capabilities of the target it
-	// no longer resolves to.
+	// Aliases inherit the capability override of the model they name directly.
+	// Snapshot the model map first so a legacy chain resolves one hop per alias
+	// and the result does not depend on map iteration order.
+	modelCaps := make(map[string]config.UpstreamCapabilitiesConfig, len(out))
+	for name, caps := range out {
+		modelCaps[name] = caps
+	}
 	for aliasName, targetModel := range channelModelAliases(models, aliases, channelID) {
-		if caps, ok := out[targetModel]; ok {
+		if caps, ok := modelCaps[targetModel]; ok {
 			out[aliasName] = caps
 		}
 	}
@@ -1050,21 +1062,64 @@ func channelModelAliases(models []store.ChannelModelRecord, aliases []store.Mode
 	if len(out) == 0 {
 		return nil
 	}
-	// An alias whose name is the target of another effective alias belongs to a
-	// legacy/imported chain. Drop it here as well, matching the router guard, so
-	// every projection of the same channel agrees on which aliases still resolve.
-	targets := make(map[string]struct{}, len(out))
-	for _, targetModel := range out {
-		targets[targetModel] = struct{}{}
-	}
-	for alias := range out {
-		if _, isTarget := targets[alias]; isTarget {
-			delete(out, alias)
-		}
-	}
-	if len(out) == 0 {
+	return out
+}
+
+// legacyAliasChainAliases returns the enabled alias names that participate in
+// an alias chain for one channel. Historical chains are kept as stored and are
+// still expanded by a single map lookup; this helper only finds them so the
+// configuration load can warn the operator.
+func legacyAliasChainAliases(aliases []store.ModelAliasRecord, channelID string) []string {
+	if len(aliases) == 0 {
 		return nil
 	}
+	applicable := make(map[string]struct{}, len(aliases))
+	for _, alias := range aliases {
+		if !alias.Enabled {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(alias.Alias))
+		targetModel := strings.ToLower(strings.TrimSpace(alias.TargetModel))
+		aliasChannelID := strings.TrimSpace(alias.ChannelID)
+		if name == "" || targetModel == "" {
+			continue
+		}
+		if aliasChannelID != "" && aliasChannelID != channelID {
+			continue
+		}
+		applicable[name] = struct{}{}
+	}
+	if len(applicable) == 0 {
+		return nil
+	}
+	chains := make(map[string]struct{})
+	for _, alias := range aliases {
+		if !alias.Enabled {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(alias.Alias))
+		targetModel := strings.ToLower(strings.TrimSpace(alias.TargetModel))
+		aliasChannelID := strings.TrimSpace(alias.ChannelID)
+		if name == "" || targetModel == "" {
+			continue
+		}
+		if aliasChannelID != "" && aliasChannelID != channelID {
+			continue
+		}
+		if _, ok := applicable[targetModel]; !ok {
+			continue
+		}
+		chains[name] = struct{}{}
+		chains[targetModel] = struct{}{}
+	}
+	if len(chains) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(chains))
+	for name := range chains {
+		out = append(out, name)
+	}
+	slices.Sort(out)
 	return out
 }
 

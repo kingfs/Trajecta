@@ -960,7 +960,7 @@ func channelDetailAPIHandlerUncommitted(st *store.Store, rtr *router.Router, cha
 			}
 			req, err := decodeChannelProbeRequest(w, r)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid probe payload"})
 				return
 			}
 			svc := effectiveChannelService(st, channelService)

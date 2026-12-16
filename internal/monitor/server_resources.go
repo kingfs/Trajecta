@@ -105,7 +105,7 @@ func resourceBackfillAPIHandler(st *store.Store) http.HandlerFunc {
 			// a decoder that returns io.EOF means "no request body", not a bad
 			// payload.
 			if err := httpx.NewDecoder(w, r, httpx.DefaultMaxBodyBytes).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid request body"})
 				return
 			}
 		}

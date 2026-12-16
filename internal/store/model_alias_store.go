@@ -134,8 +134,8 @@ func (s *Store) ValidateModelAlias(record ModelAliasRecord) error {
 
 // ensureOneHopAlias enforces the alias semantics the UI documents: an alias
 // resolves exactly one hop, so neither end of the new row may already be an
-// alias. A chain is rejected at write time instead of being silently truncated
-// at request time.
+// alias. A chain is rejected at write time; historical rows are left untouched
+// and are not migrated or rewritten.
 //
 // Only enabled rows that can apply to the same channel are a chain: a disabled
 // alias is not projected into routing, and two channel-scoped aliases on

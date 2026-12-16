@@ -237,8 +237,8 @@ func TestLoginRejectsRepeatedFailuresAndOversizedBodies(t *testing.T) {
 	bigReq.Header.Set("Origin", "http://example.com")
 	bigRR := httptest.NewRecorder()
 	mux.ServeHTTP(bigRR, bigReq)
-	if bigRR.Code != http.StatusBadRequest {
-		t.Fatalf("oversized login = %d, want 400", bigRR.Code)
+	if bigRR.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized login = %d, want 413", bigRR.Code)
 	}
 
 	for i := 0; i < loginMaxFailures; i++ {

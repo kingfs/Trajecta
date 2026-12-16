@@ -173,7 +173,7 @@ func secretSuppressionCreateAPIHandler(admin SecretSuppressionAdmin, w http.Resp
 	}
 	var request secretSuppressionCreateRequest
 	if err := httpx.DecodeJSON(w, r, &request, 64<<10); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid suppression body: " + err.Error()})
+		writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid suppression body: " + err.Error()})
 		return
 	}
 	row, err := admin.AddSuppression(request.Rule, request.Real, request.Reason)

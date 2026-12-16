@@ -2,35 +2,26 @@ package router
 
 import "testing"
 
-func TestModelAliasChainIsTruncated(t *testing.T) {
+// Stored chains are historical data: the write-time guard rejects new ones, but
+// an existing row is not truncated or rewritten during routing normalization.
+func TestModelAliasChainIsPreserved(t *testing.T) {
 	normalized := normalizeModelAliases(map[string]string{"a": "b", "b": "c", "x": "y"})
-	if normalized["a"] != "b" || normalized["x"] != "y" {
-		t.Fatalf("one-hop aliases lost: %+v", normalized)
-	}
-	if _, ok := normalized["b"]; ok {
-		t.Fatalf("chained alias b->c survived normalization: %+v", normalized)
+	if normalized["a"] != "b" || normalized["b"] != "c" || normalized["x"] != "y" {
+		t.Fatalf("historical alias rows changed during normalization: %+v", normalized)
 	}
 }
 
 func TestModelAliasCycleAndFanInNormalization(t *testing.T) {
-	// A direct cycle leaves no alias that has a defined one-hop target.
+	// Resolution is a single map lookup, so a stored cycle is harmless here and
+	// must not be rewritten on read.
 	cycle := normalizeModelAliases(map[string]string{"a": "b", "b": "a", "x": "y"})
-	if _, ok := cycle["a"]; ok {
-		t.Fatalf("cycle alias a survived normalization: %+v", cycle)
-	}
-	if _, ok := cycle["b"]; ok {
-		t.Fatalf("cycle alias b survived normalization: %+v", cycle)
-	}
-	if cycle["x"] != "y" {
-		t.Fatalf("unrelated one-hop alias lost: %+v", cycle)
+	if cycle["a"] != "b" || cycle["b"] != "a" || cycle["x"] != "y" {
+		t.Fatalf("historical cycle rows changed during normalization: %+v", cycle)
 	}
 
-	// Fan-in is not a chain: only the alias that is itself a target is dropped.
+	// Fan-in is not a chain and must stay untouched as well.
 	fanIn := normalizeModelAliases(map[string]string{"a": "c", "b": "c", "c": "d"})
-	if fanIn["a"] != "c" || fanIn["b"] != "c" {
-		t.Fatalf("fan-in aliases lost: %+v", fanIn)
-	}
-	if _, ok := fanIn["c"]; ok {
-		t.Fatalf("chained alias c->d survived normalization: %+v", fanIn)
+	if fanIn["a"] != "c" || fanIn["b"] != "c" || fanIn["c"] != "d" {
+		t.Fatalf("fan-in alias rows changed during normalization: %+v", fanIn)
 	}
 }

@@ -127,7 +127,7 @@ func detectorSandboxAPIHandler(suppressions SecretSuppressionAdmin) http.Handler
 		var req detectorTestRequest
 		decoder := httpx.NewDecoder(w, r, sandboxBodyLimit+1024)
 		if err := decoder.Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid sandbox payload"})
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid sandbox payload"})
 			return
 		}
 		if len(req.Body) > sandboxBodyLimit {

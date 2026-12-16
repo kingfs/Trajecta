@@ -255,7 +255,7 @@ func responsesFunctionExecutorsAPIHandler(state *ResponsesFunctionExecutorState)
 			dec := httpx.NewDecoder(w, r, httpx.DefaultMaxBodyBytes)
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid function executor configuration payload"})
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid function executor configuration payload"})
 				return
 			}
 			validateOnly := true
