@@ -8,13 +8,13 @@ package monitor
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 	pkgupstream "github.com/kingfs/Trajecta/pkg/upstream"
 )
@@ -232,8 +232,8 @@ func pluginDetailAPIHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		var req pluginPatchRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Enabled == nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid plugin payload: enabled is required"})
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil || req.Enabled == nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid plugin payload: enabled is required"})
 			return
 		}
 		var settings channelPluginSettings

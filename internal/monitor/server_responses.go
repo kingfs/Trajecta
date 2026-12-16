@@ -1,13 +1,13 @@
 package monitor
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -252,7 +252,7 @@ func responsesFunctionExecutorsAPIHandler(state *ResponsesFunctionExecutorState)
 			writeJSON(w, http.StatusOK, state.summary())
 		case http.MethodPost:
 			var req responsesFunctionExecutorUpdateRequest
-			dec := json.NewDecoder(r.Body)
+			dec := httpx.NewDecoder(w, r, httpx.DefaultMaxBodyBytes)
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&req); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid function executor configuration payload"})

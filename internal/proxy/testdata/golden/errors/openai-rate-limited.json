@@ -1,0 +1,13 @@
+{
+  "body": {
+    "error": {
+      "code": "rate_limited",
+      "message": "Rate limit exceeded.",
+      "param": null,
+      "type": "rate_limit_error"
+    }
+  },
+  "content_type": "application/json",
+  "status": 429,
+  "x_trajecta_error_source": "proxy"
+}

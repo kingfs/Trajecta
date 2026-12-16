@@ -121,7 +121,7 @@ func (s *Store) ValidateModelAlias(record ModelAliasRecord) error {
 	if record.ID == "" {
 		record.ID = stableModelAliasID(record)
 	}
-	if err := s.ensureNoDirectAliasCycle(record); err != nil {
+	if err := s.ensureOneHopAlias(record); err != nil {
 		return err
 	}
 	if record.Enabled {
@@ -132,17 +132,44 @@ func (s *Store) ValidateModelAlias(record ModelAliasRecord) error {
 	return nil
 }
 
-func (s *Store) ensureNoDirectAliasCycle(record ModelAliasRecord) error {
-	var existingID string
-	err := s.db.QueryRow(`SELECT id FROM model_aliases
-		WHERE alias = ? AND target_model = ? AND id <> ? LIMIT 1`, record.TargetModel, record.Alias, record.ID).Scan(&existingID)
-	if errors.Is(err, sql.ErrNoRows) {
+// ensureOneHopAlias enforces the alias semantics the UI documents: an alias
+// resolves exactly one hop, so neither end of the new row may already be an
+// alias. A chain is rejected at write time instead of being silently truncated
+// at request time.
+//
+// Only enabled rows that can apply to the same channel are a chain: a disabled
+// alias is not projected into routing, and two channel-scoped aliases on
+// different channels never meet. The check is therefore scoped the same way as
+// the routing projection, and disabling an existing legacy chain is allowed.
+func (s *Store) ensureOneHopAlias(record ModelAliasRecord) error {
+	if !record.Enabled {
 		return nil
 	}
-	if err != nil {
+	var existing string
+	// The target must not itself be an alias: A->B->C.
+	err := s.db.QueryRow(`SELECT id FROM model_aliases
+		WHERE alias = ? AND id <> ? AND enabled = ?
+			AND (channel_id = '' OR ? = '' OR channel_id = ?) LIMIT 1`,
+		record.TargetModel, record.ID, true, record.ChannelID, record.ChannelID).Scan(&existing)
+	if err == nil {
+		return fmt.Errorf("model alias %q cannot target %q: the target is itself an alias (only one hop is supported)", record.Alias, record.TargetModel)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	return fmt.Errorf("direct model alias cycle with %s", existingID)
+	// The new alias must not already be someone's target: B is the target of A,
+	// so adding B->C would create A->B->C.
+	err = s.db.QueryRow(`SELECT id FROM model_aliases
+		WHERE target_model = ? AND id <> ? AND enabled = ?
+			AND (channel_id = '' OR ? = '' OR channel_id = ?) LIMIT 1`,
+		record.Alias, record.ID, true, record.ChannelID, record.ChannelID).Scan(&existing)
+	if err == nil {
+		return fmt.Errorf("model alias %q is already the target of another alias; adding %q would create a chain (only one hop is supported)", record.Alias, record.TargetModel)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	return nil
 }
 
 func (s *Store) ensureNoDuplicateActiveModelAlias(record ModelAliasRecord) error {

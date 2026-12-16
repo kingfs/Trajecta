@@ -39,6 +39,13 @@ const (
 	ProjectRejected ProjectStatus = "rejected"
 )
 
+// ProjectRejectionReasons is the closed vocabulary for
+// trace_projects.reason. "unknown" is the migration's landing spot for a
+// historical value that matches none of the parser's reasons.
+var ProjectRejectionReasons = []string{
+	"empty", "placeholder", "relative", "home_relative", "system_root", "unreadable", "unknown",
+}
+
 // ProjectRecord is what one trace says about its project, as the extractor
 // found it: at most one effective root, or the reason a candidate was rejected.
 type ProjectRecord struct {
@@ -146,10 +153,6 @@ type ProjectPage struct {
 // removes any previous row, which is what a reparse that no longer finds a
 // declaration must do.
 func (s *Store) SaveTraceProject(traceID string, sessionID string, record *ProjectRecord) error {
-	traceID = strings.TrimSpace(traceID)
-	if traceID == "" {
-		return errors.New("save trace project: trace id is required")
-	}
 	if s == nil || s.db == nil {
 		return errors.New("save trace project: database is not configured")
 	}
@@ -158,6 +161,22 @@ func (s *Store) SaveTraceProject(traceID string, sessionID string, record *Proje
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := s.saveTraceProjectTx(tx, traceID, sessionID, record); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// saveTraceProjectTx is the body of SaveTraceProject without its own
+// transaction, so it can join the observation transaction.
+func (s *Store) saveTraceProjectTx(tx *sql.Tx, traceID string, sessionID string, record *ProjectRecord) error {
+	traceID = strings.TrimSpace(traceID)
+	if traceID == "" {
+		return errors.New("save trace project: trace id is required")
+	}
+	if s == nil || s.db == nil {
+		return errors.New("save trace project: database is not configured")
+	}
 
 	if _, err := s.execTx(tx, `DELETE FROM trace_projects WHERE trace_id = ?`, traceID); err != nil {
 		return err
@@ -184,7 +203,8 @@ func (s *Store) SaveTraceProject(traceID string, sessionID string, record *Proje
 			return err
 		}
 	}
-	return tx.Commit()
+
+	return nil
 }
 
 // GetTraceProject returns the project declaration of one trace, if any.

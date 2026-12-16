@@ -129,6 +129,11 @@ tasks:
     cmds:
       - go vet ./...
 
+  lint:httpclients:
+    desc: Reject outbound HTTP clients that bypass platform/httpx
+    cmds:
+      - sh scripts/check-http-clients.sh
+
   test:
     desc: Run unit tests
     cmds:
@@ -332,6 +337,7 @@ tasks:
     cmds:
       - task: fmt:check
       - task: lint
+      - task: lint:httpclients
       - task: test:short
 
   check:full:

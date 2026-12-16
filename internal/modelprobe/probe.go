@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/redaction"
 	"github.com/kingfs/Trajecta/internal/upstream"
 )
@@ -271,14 +272,18 @@ func RunForced(ctx context.Context, target Target, protocols []Protocol, client 
 }
 
 func defaultHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: 15 * time.Second,
+	// The probe uses the shared client's timeout and redirect policy; it keeps
+	// the raw *http.Client because its callers pass one through. The shared
+	// retry and User-Agent defaults are only applied by Client.Do/GetJSON.
+	return httpx.NewClient(httpx.ClientOptions{
+		Timeout:   15 * time.Second,
+		UserAgent: "trajecta-model-probe",
 		// A redirect from a model endpoint is never what the gateway will see;
 		// report the 3xx instead of following it and losing the classification.
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
-	}
+	}).HTTP()
 }
 
 func copyDeclared(in map[Protocol]bool) map[Protocol]bool {

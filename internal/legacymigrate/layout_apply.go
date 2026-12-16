@@ -135,6 +135,10 @@ func (r *LayoutApplyReport) Failed() bool { return r != nil && r.FailedMoves > 0
 type cassettePathIndex interface {
 	CountRefs(ctx context.Context, cassettePath string) (PathRefs, error)
 	MovePath(ctx context.Context, oldPath, newPath string) (PathRefs, error)
+	// ListPaths returns every stored cassette path that contains a colon. It is
+	// used by the one-time path repair to find index rows whose file has
+	// already been moved (or whose file is missing) so a rerun can finish it.
+	ListPaths(ctx context.Context) ([]string, error)
 	Close() error
 }
 
@@ -221,6 +225,34 @@ func (p *postgresPathIndex) MovePath(ctx context.Context, oldPath, newPath strin
 		return PathRefs{}, fmt.Errorf("commit index transaction: %w", err)
 	}
 	return refs, nil
+}
+
+// ListPaths returns the distinct cassette paths that still contain a colon.
+// Only the two columns that store a cassette path are consulted:
+// logs.path and upstream_exchanges.cassette_path. request_audits.path is an
+// HTTP path and is deliberately not included.
+func (p *postgresPathIndex) ListPaths(ctx context.Context) ([]string, error) {
+	rows, err := p.db.QueryContext(ctx, `
+		SELECT path FROM logs WHERE position(':' in path) > 0
+		UNION
+		SELECT cassette_path FROM upstream_exchanges
+		WHERE cassette_path IS NOT NULL AND position(':' in cassette_path) > 0`)
+	if err != nil {
+		return nil, fmt.Errorf("list cassette paths with colons: %w", err)
+	}
+	defer rows.Close()
+	var paths []string
+	for rows.Next() {
+		var stored string
+		if err := rows.Scan(&stored); err != nil {
+			return nil, fmt.Errorf("scan cassette path: %w", err)
+		}
+		paths = append(paths, stored)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate cassette paths: %w", err)
+	}
+	return paths, nil
 }
 
 // layoutApplyTask is one validated plan entry.

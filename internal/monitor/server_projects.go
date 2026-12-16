@@ -1,13 +1,13 @@
 package monitor
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -198,8 +198,11 @@ func projectBackfillAPIHandler(st *store.Store) http.HandlerFunc {
 		}
 		var req projectBackfillRequest
 		if r.Body != nil {
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+			// The body is optional here, so keep the old empty-body behaviour:
+			// a decoder that returns io.EOF means "no request body", not a bad
+			// payload.
+			if err := httpx.NewDecoder(w, r, httpx.DefaultMaxBodyBytes).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid request body"})
 				return
 			}
 		}
@@ -354,8 +357,8 @@ func projectAliasesAPIHandler(st *store.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, resp)
 		case http.MethodPost:
 			var req projectAliasRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid request body"})
 				return
 			}
 			err := st.SaveProjectAlias(store.ProjectAlias{

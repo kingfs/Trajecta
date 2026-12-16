@@ -1,5 +1,5 @@
-// Package httpx holds the shared HTTP plumbing: bounded JSON decoding today,
-// the single outbound client later. It depends on the standard library only.
+// Package httpx holds the shared HTTP plumbing: bounded JSON decoding and the
+// single outbound client. It depends on the standard library only.
 package httpx
 
 import (

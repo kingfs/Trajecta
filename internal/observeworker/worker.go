@@ -3,6 +3,7 @@ package observeworker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 
 	"log/slog"
@@ -351,19 +352,23 @@ func (w *Worker) processJob(ctx context.Context, job store.ParseJobRecord, maxAt
 	if err != nil {
 		return fail(err)
 	}
-	if err := w.store.SaveObservation(obs); err != nil {
+	sessionID, err := w.store.SessionIDForTrace(job.TraceID)
+	if err != nil {
 		return fail(err)
 	}
-	// The derived indexes are part of parsing, not a detector: the resource
-	// index answers which paths and URLs the exchange carried, the project index
-	// answers which project the client said it was working in, and the trace
-	// detail and list pages read both. Saving them here is what makes them
-	// automatic - an audit that only ran behind `analyze scan` would be empty
-	// for every normally recorded trace.
-	if err := PersistTraceDerivations(w.store, job.TraceID, obs); err != nil {
+	// The observation and the two indexes derived from it are one unit: a crash
+	// between them used to leave a trace that looked parsed but had no resources
+	// and no project, with nothing that would retry it. Findings stay outside
+	// this transaction; a detector failure must not roll the observation back.
+	if err := w.store.SaveObservationAndDerived(ctx, obs, StoreResourceAccesses(obs), sessionID, projectRecordFor(obs)); err != nil {
 		return fail(err)
 	}
-	w.scanFindings(ctx, job.TraceID, obs)
+	// The session rollup is derived from the rows just committed; a failure is a
+	// read-model gap, not a reason to reparse the cassette.
+	if err := w.store.RebuildSessionProject(sessionID); err != nil {
+		slog.Warn("Session project rollup failed", "trace_id", job.TraceID, "session_id", sessionID, "error", err)
+	}
+	w.scanFindings(ctx, job, obs)
 	if err := w.store.MarkParseJobDone(job.ID, job.Attempts); err != nil {
 		return err
 	}
@@ -371,10 +376,11 @@ func (w *Worker) processJob(ctx context.Context, job store.ParseJobRecord, maxAt
 }
 
 // scanFindings runs the observation detectors over a freshly parsed exchange.
-// A failure here is logged rather than failing the parse job: the observation
-// and resource index are already stored, and a reanalysis can recompute the
-// findings without re-reading the cassette from a failed job.
-func (w *Worker) scanFindings(ctx context.Context, traceID string, obs observe.TraceObservation) {
+// It also persists an empty result, so a reparse replaces stale findings. A
+// failure here does not fail or requeue the parse job: the observation and
+// derived indexes are already committed. The job is marked degraded and an
+// operator-visible event is recorded; a later successful scan repairs it.
+func (w *Worker) scanFindings(ctx context.Context, job store.ParseJobRecord, obs observe.TraceObservation) {
 	if !w.autoScan || w.detectors == nil {
 		return
 	}
@@ -383,22 +389,68 @@ func (w *Worker) scanFindings(ctx context.Context, traceID string, obs observe.T
 		return
 	}
 	findings, err := snap.Runner().Analyze(ctx, obs)
+	if err == nil {
+		err = w.store.SaveFindings(obs.TraceID, findings)
+	}
 	if err != nil {
-		slog.Warn("Auto findings scan failed", "trace_id", traceID, "error", err)
-		return
+		w.recordFindingsFailure(job, err)
 	}
-	if len(findings) == 0 {
-		return
+}
+
+// recordFindingsFailure keeps the "parsed" trace honest. The observation is
+// already committed, so the job is not requeued: the job is marked degraded
+// instead, and an operator-visible event says which detector run failed.
+func (w *Worker) recordFindingsFailure(job store.ParseJobRecord, cause error) {
+	slog.Warn("Auto findings scan failed", "trace_id", job.TraceID, "job_id", job.ID, "error", cause)
+	if _, err := w.store.UpsertSystemEvent(store.SystemEvent{
+		Fingerprint: "parse:findings_failed:" + job.TraceID,
+		Source:      "parse_worker",
+		Category:    "analysis",
+		Severity:    "warning",
+		Title:       "Findings scan failed",
+		Message:     cause.Error(),
+		TraceID:     job.TraceID,
+		JobID:       fmt.Sprintf("%d", job.ID),
+	}); err != nil {
+		slog.Warn("Record findings failure event failed", "trace_id", job.TraceID, "error", err)
 	}
-	if err := w.store.SaveFindings(traceID, findings); err != nil {
-		slog.Warn("Save auto findings failed", "trace_id", traceID, "error", err)
+	if err := w.store.MarkParseJobDegraded(job.ID, job.Attempts, cause.Error()); err != nil {
+		slog.Warn("Mark parse job degraded failed", "job_id", job.ID, "error", err)
+	}
+}
+
+// projectRecordFor adapts the project declaration to the write shape without
+// making the store depend on projectid.
+func projectRecordFor(obs observe.TraceObservation) *store.ProjectRecord {
+	outcome := projectid.Extract(obs)
+	switch {
+	case outcome.Declaration != nil:
+		return &store.ProjectRecord{
+			Root:          outcome.Declaration.Root,
+			RootKey:       outcome.Declaration.Key,
+			Source:        string(outcome.Declaration.Source),
+			MultipleRoots: outcome.Declaration.MultipleRoots,
+		}
+	case len(outcome.Rejections) > 0:
+		// Keep the reason, not just the absence of a project: a harness that
+		// changed its prompt format must be distinguishable from traffic that
+		// declares nothing at all.
+		rejection := outcome.Rejections[0]
+		return &store.ProjectRecord{
+			Rejected: true,
+			Source:   string(rejection.Source),
+			Reason:   string(rejection.Reason),
+			Evidence: rejection.Evidence,
+		}
+	default:
+		return nil
 	}
 }
 
 // PersistTraceDerivations writes the indexes derived from one parsed exchange:
-// the resources it named and the project it declared. Every writer that turns a
-// cassette into an observation calls this - the parse worker and the
-// reanalysis service - so a reparse cannot leave one index ahead of the other.
+// the resources it named and the project it declared. The reanalysis service
+// calls this; the parse worker writes the same data atomically with the
+// observation through Store.SaveObservationAndDerived.
 func PersistTraceDerivations(st *store.Store, traceID string, obs observe.TraceObservation) error {
 	if err := st.SaveTraceResources(traceID, StoreResourceAccesses(obs)); err != nil {
 		return err
@@ -417,29 +469,7 @@ func PersistTraceProject(st *store.Store, traceID string, obs observe.TraceObser
 	if err != nil {
 		return err
 	}
-	outcome := projectid.Extract(obs)
-	var record *store.ProjectRecord
-	switch {
-	case outcome.Declaration != nil:
-		record = &store.ProjectRecord{
-			Root:          outcome.Declaration.Root,
-			RootKey:       outcome.Declaration.Key,
-			Source:        string(outcome.Declaration.Source),
-			MultipleRoots: outcome.Declaration.MultipleRoots,
-		}
-	case len(outcome.Rejections) > 0:
-		// Keep the reason, not just the absence of a project: a harness that
-		// changed its prompt format must be distinguishable from traffic that
-		// declares nothing at all.
-		rejection := outcome.Rejections[0]
-		record = &store.ProjectRecord{
-			Rejected: true,
-			Source:   string(rejection.Source),
-			Reason:   string(rejection.Reason),
-			Evidence: rejection.Evidence,
-		}
-	}
-	if err := st.SaveTraceProject(traceID, sessionID, record); err != nil {
+	if err := st.SaveTraceProject(traceID, sessionID, projectRecordFor(obs)); err != nil {
 		return err
 	}
 	return st.RebuildSessionProject(sessionID)

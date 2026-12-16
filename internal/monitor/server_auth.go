@@ -2,7 +2,6 @@ package monitor
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/auth"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 )
 
 const (
@@ -59,9 +59,8 @@ func authLoginAPIHandler(authStore *auth.Store, jwtManager *auth.JWTManager, ttl
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "auth store not configured"})
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, loginBodyLimit)
 		var req loginRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := httpx.DecodeJSON(w, r, &req, loginBodyLimit); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid login payload"})
 			return
 		}
@@ -346,7 +345,7 @@ func authChangePasswordAPIHandler(authStore *auth.Store) http.HandlerFunc {
 			return
 		}
 		var req changePasswordRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid password payload"})
 			return
 		}
@@ -408,7 +407,7 @@ func handleCreateAuthToken(w http.ResponseWriter, r *http.Request, authStore *au
 		return
 	}
 	var req createTokenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid token payload"})
 		return
 	}

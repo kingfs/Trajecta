@@ -1148,7 +1148,7 @@ func (r *Runtime) Compact(ctx context.Context, req protocol.CompactResponseReque
 	r.recordExecutionEvent(ctx, audit.ExecutionEvent{
 		EventType: "response.compact",
 		Phase:     "compact",
-		Status:    "model_call_started",
+		Status:    ExecutionEventStarted,
 		DetailsJSON: map[string]any{
 			"target_response_id":  req.ResponseID,
 			"compact_response_id": respID,
@@ -1347,8 +1347,10 @@ func (r *Runtime) applyAutoCompactDecision(ctx context.Context, req protocol.Cre
 		ConversationID: audit.CodexConversationID(compactResp.Metadata),
 		EventType:      "response.compact",
 		Phase:          "compact",
-		Status:         "auto_triggered",
-		DetailsJSON:    eventDetails,
+		Status:         ExecutionEventStarted,
+		// Kept for one release so a reader that looks for the old action flag
+		// still finds it while the status column uses the closed vocabulary.
+		DetailsJSON: mergeEventDetails(eventDetails, map[string]any{"auto_triggered": true}),
 	})
 	req.PreviousResponseID = compactResp.ID
 	return req, compactedHistory, nil

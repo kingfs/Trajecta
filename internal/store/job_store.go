@@ -40,6 +40,17 @@ type ParseJobRecord struct {
 	UpdatedAt time.Time
 }
 
+// Analysis job lifecycle values. The SQL below still spells them inline (the
+// statements are static text); these constants are the Go-side definition used
+// by service callers and the migration tests.
+const (
+	AnalysisJobStatusQueued    = "queued"
+	AnalysisJobStatusRunning   = "running"
+	AnalysisJobStatusCompleted = "completed"
+	AnalysisJobStatusFailed    = "failed"
+	AnalysisJobStatusCanceled  = "canceled"
+)
+
 func (s *Store) EnqueueParseJob(traceID string) error {
 	return s.EnqueueParseJobInLane(traceID, ParsePriorityFresh)
 }
@@ -371,6 +382,26 @@ func (s *Store) MarkParseJobDone(id int64, attempts int) error {
 	return err
 }
 
+// MarkParseJobDegraded records that the observation is committed but the
+// findings pass failed. The job is not requeued: a reanalysis recomputes
+// findings without re-reading the cassette, and the status tells the Monitor
+// why a parsed trace has no findings.
+//
+// The observation write already promoted the row from running to parsed (it
+// upserts parse_jobs inside its own transaction), so this also accepts a parsed
+// row: matching only 'running' here would silently drop the degraded marker on
+// every real parse. The attempts check keeps a stale worker from rewriting a
+// row that a newer claim owns.
+func (s *Store) MarkParseJobDegraded(id int64, attempts int, lastError string) error {
+	s.notifyChange(ChangeTraffic)
+	_, err := s.db.Exec(`
+		UPDATE parse_jobs
+		SET status = 'degraded', last_error = ?, updated_at = ?
+		WHERE id = ? AND status IN ('running', 'parsed') AND attempts = ?
+	`, lastError, time.Now().UTC(), id, attempts)
+	return err
+}
+
 func (s *Store) MarkParseJobFailed(id int64, lastError string) error {
 	s.notifyChange(ChangeTraffic)
 	_, err := s.db.Exec(`
@@ -401,7 +432,7 @@ func (s *Store) CreateAnalysisJob(job AnalysisJobRecord) (AnalysisJobRecord, err
 		return AnalysisJobRecord{}, errors.New("create analysis job: target id is required")
 	}
 	if strings.TrimSpace(job.Status) == "" {
-		job.Status = "queued"
+		job.Status = AnalysisJobStatusQueued
 	}
 	if strings.TrimSpace(job.StepsJSON) == "" {
 		job.StepsJSON = "[]"
