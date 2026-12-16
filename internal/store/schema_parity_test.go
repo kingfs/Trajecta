@@ -32,7 +32,7 @@ var sqliteOnlyTables = map[string]string{
 	"app_schema_status": "SQLite startup-schema marker; Postgres tracks versions in schema_migrations",
 }
 
-var createTablePattern = regexp.MustCompile(`(?i)CREATE TABLE(?: IF NOT EXISTS)?\s+"?([a-zA-Z_]+)"?`)
+var createTablePattern = regexp.MustCompile(`(?i)CREATE TABLE(?: IF NOT EXISTS)?\s+"?([a-zA-Z0-9_]+)"?`)
 
 func TestSQLiteTableSetMatchesPostgresMigrations(t *testing.T) {
 	dir := t.TempDir()

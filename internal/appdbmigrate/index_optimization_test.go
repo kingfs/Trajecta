@@ -33,20 +33,24 @@ func TestNoConcurrentlyInVersionedMigrations(t *testing.T) {
 }
 
 func TestKeysetIndexInOptimizationList(t *testing.T) {
-	found := false
+	const name = "tracelog_recent_client_visible_idx"
 	for _, statement := range PostgresIndexOptimizationStatements() {
-		upper := strings.ToUpper(statement.SQL)
-		if !strings.Contains(upper, "RECORDED_AT") || !strings.Contains(upper, "TRACE_ID") {
+		if statement.Name != name {
 			continue
 		}
-		if !strings.Contains(upper, "CONCURRENTLY") || !strings.Contains(upper, "IF NOT EXISTS") {
-			t.Fatalf("keyset index is not concurrent/idempotent: %s", statement.SQL)
+		normalized := strings.ToUpper(strings.Join(strings.Fields(statement.SQL), " "))
+		for _, want := range []string{
+			"CREATE INDEX CONCURRENTLY IF NOT EXISTS",
+			`ON "LOGS" ("RECORDED_AT" DESC, "TRACE_ID" DESC)`,
+			`WHERE COALESCE("EXCHANGE_KIND", '') IN ('', 'ENTRY', 'PROXY')`,
+		} {
+			if !strings.Contains(normalized, want) {
+				t.Fatalf("keyset index missing %q: %s", want, statement.SQL)
+			}
 		}
-		found = true
+		return
 	}
-	if !found {
-		t.Fatal("no keyset index (recorded_at, trace_id) in the optimization list")
-	}
+	t.Fatalf("no %s in the optimization list", name)
 }
 
 func TestOptimizeIndexesIdempotent(t *testing.T) {

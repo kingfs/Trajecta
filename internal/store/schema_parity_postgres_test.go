@@ -1,4 +1,4 @@
-package appdbmigrate
+package store
 
 import (
 	"context"
@@ -9,26 +9,27 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/internal/appdbmigrate"
 )
 
-// TestSchemaParity compares the SQLite startup schema with the Postgres
-// migration schema: table names, column names, nullability and primary keys.
-// Types and default expressions are dialect-specific and are only compared for
-// presence, not spelling.
+// TestSchemaParity compares the live SQLite startup schema with the schema a
+// Postgres deployment gets from the checked-in migrations: table names, column
+// names, nullability and primary keys. Types and default expressions are
+// dialect-specific and are only compared for presence, not spelling.
 //
-// Known asymmetries (retired eval tables, Postgres-only history, SQLite's
-// schema marker) are listed with their reason in the store-side test and are
-// skipped here by the same names.
+// The table-set exceptions live in postgresOnlyTables/sqliteOnlyTables with
+// their reasons, so the static table-set test and this live check cannot drift
+// apart. shapeSkip below records the pending shape-only exceptions.
 func TestSchemaParity(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("TRAJECTA_TEST_POSTGRES_DSN"))
 	if dsn == "" {
-		t.Skip("skipped: set TRAJECTA_TEST_POSTGRES_DSN to a disposable Postgres test database DSN")
+		t.Skip("set TRAJECTA_TEST_POSTGRES_DSN to a disposable Postgres test database DSN")
 	}
-	if err := MigrateUp("postgres", dsn, 0); err != nil {
+	if err := appdbmigrate.MigrateUp("postgres", dsn, 0); err != nil {
 		t.Fatalf("MigrateUp(postgres): %v", err)
 	}
-	sqliteStore, err := store.NewWithDatabase(t.TempDir(), "sqlite", filepath.Join(t.TempDir(), "parity.sqlite3"), 2, 2)
+	dir := t.TempDir()
+	sqliteStore, err := NewWithDatabase(dir, "sqlite", filepath.Join(dir, "parity.sqlite3"), 2, 2)
 	if err != nil {
 		t.Fatalf("open sqlite store: %v", err)
 	}
@@ -40,20 +41,21 @@ func TestSchemaParity(t *testing.T) {
 	}
 	defer pg.Close()
 
-	skip := map[string]bool{
-		"app_schema_status": true,
+	shapeSkip := map[string]string{
 		// schema_migrations is created by the migration runner, not by an
 		// *.up.sql file; SQLite records its own version in app_schema_status.
-		"schema_migrations": true,
-		"api_tokens":        true, "users": true,
-		"datasets": true, "dataset_examples": true, "eval_runs": true,
-		"experiment_runs": true, "scores": true, "semantic_nodes": true,
-		"upstream_targets": true, "upstream_models": true,
-		"overview_metric_buckets": true, "overview_metric_bucket_members": true,
+		"schema_migrations": "created by the migration runner; SQLite records its version in app_schema_status",
 		// Postgres keys parser_versions on a surrogate id plus a unique index
 		// on (parser, version); SQLite keys it on PRIMARY KEY(parser, version).
 		// Equivalent uniqueness, and the application never reads the surrogate.
-		"parser_versions": true,
+		"parser_versions": "Postgres has a surrogate id plus unique (parser, version); SQLite has PRIMARY KEY(parser, version)",
+	}
+	skip := map[string]bool{}
+	for table := range postgresOnlyTables {
+		skip[table] = true
+	}
+	for table := range shapeSkip {
+		skip[table] = true
 	}
 
 	sqliteTables := sqliteColumnShape(t, sqliteStore)
@@ -70,6 +72,15 @@ func TestSchemaParity(t *testing.T) {
 		}
 		drift = append(drift, compareColumnMaps(table, pgColumns, sqliteColumns)...)
 	}
+	for table := range sqliteTables {
+		if _, ok := postgresTables[table]; ok {
+			continue
+		}
+		if sqliteOnlyTables[table] != "" {
+			continue
+		}
+		drift = append(drift, "missing in postgres: table "+table)
+	}
 	sort.Strings(drift)
 	if len(drift) > 0 {
 		t.Fatalf("schema parity drift:\n%s", strings.Join(drift, "\n"))
@@ -81,25 +92,31 @@ type columnShape struct {
 	Primary  bool
 }
 
-func sqliteColumnShape(t *testing.T, st *store.Store) map[string]map[string]columnShape {
+func sqliteColumnShape(t *testing.T, st *Store) map[string]map[string]columnShape {
 	t.Helper()
-	tables := map[string]map[string]columnShape{}
-	rows, err := st.DB().QueryContext(context.Background(),
+	rows, err := st.db.QueryContext(context.Background(),
 		`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
 	if err != nil {
 		t.Fatalf("list sqlite tables: %v", err)
 	}
-	defer rows.Close()
 	var names []string
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
+			_ = rows.Close()
 			t.Fatalf("scan table: %v", err)
 		}
 		names = append(names, name)
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		t.Fatalf("iterate sqlite tables: %v", err)
+	}
+	_ = rows.Close()
+
+	tables := map[string]map[string]columnShape{}
 	for _, table := range names {
-		info, err := st.DB().QueryContext(context.Background(), `PRAGMA table_info("`+table+`")`)
+		info, err := st.db.QueryContext(context.Background(), `PRAGMA table_info("`+table+`")`)
 		if err != nil {
 			t.Fatalf("pragma %s: %v", table, err)
 		}
@@ -117,6 +134,10 @@ func sqliteColumnShape(t *testing.T, st *store.Store) map[string]map[string]colu
 			// NOT NULL. Treat a primary-key column as non-nullable so the
 			// comparison reflects the logical contract, not PRAGMA's quirk.
 			columns[name] = columnShape{Nullable: notNull == 0 && pk == 0, Primary: pk > 0}
+		}
+		if err := info.Err(); err != nil {
+			_ = info.Close()
+			t.Fatalf("iterate pragma %s: %v", table, err)
 		}
 		_ = info.Close()
 		tables[table] = columns
@@ -157,6 +178,9 @@ func postgresColumnShape(t *testing.T, db *sql.DB) map[string]map[string]columnS
 			tables[table] = map[string]columnShape{}
 		}
 		tables[table][column] = columnShape{Nullable: nullable, Primary: primary}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate information_schema: %v", err)
 	}
 	return tables
 }
