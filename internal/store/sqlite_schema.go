@@ -797,6 +797,9 @@ func (s *Store) applySQLiteSchemaUpgrades() error {
 		`CREATE INDEX IF NOT EXISTS tracelog_session_id_recorded_at ON logs(session_id, recorded_at);`,
 		`CREATE INDEX IF NOT EXISTS tracelog_session_recorded_trace ON logs(session_id, recorded_at DESC, trace_id DESC) WHERE session_id <> '';`,
 		`CREATE INDEX IF NOT EXISTS tracelog_request_id ON logs(request_id);`,
+		// Keyset pagination (Task 1.18): the total order is recorded_at then
+		// trace_id, and the list always filters to client-visible exchanges.
+		`CREATE INDEX IF NOT EXISTS tracelog_recent_client_visible ON logs(recorded_at DESC, trace_id DESC) WHERE COALESCE(exchange_kind, '') IN ('', 'entry', 'proxy');`,
 		`CREATE INDEX IF NOT EXISTS idx_parse_jobs_status_trace ON parse_jobs(status, trace_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_system_events_last_seen_id ON system_events(last_seen_at DESC, id DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_system_events_status_last_seen_id ON system_events(status, last_seen_at DESC, id DESC);`,
