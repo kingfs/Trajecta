@@ -64,6 +64,60 @@ func TestHeartbeatParseJobRefreshesOnlyTheMatchingRunningClaim(t *testing.T) {
 	}
 }
 
+// A live parse must not be reclaimed just because it has been running longer
+// than the stale cutoff: the heartbeat keeps its lease fresh. Once the
+// heartbeat stops (the worker died), the same row still becomes reclaimable.
+func TestJobLeaseHeartbeatPreventsReclaimUntilItStops(t *testing.T) {
+	st, err := newSQLiteTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	defer st.Close()
+
+	if err := st.EnqueueParseJob("lease-live"); err != nil {
+		t.Fatalf("EnqueueParseJob() error = %v", err)
+	}
+	claimed, err := st.ClaimParseJobs(1)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("ClaimParseJobs() = %v, %v", claimed, err)
+	}
+	job := claimed[0]
+
+	// Age the claim so that only the heartbeat can keep it out of reclaim.
+	past := time.Now().UTC().Add(-time.Hour)
+	if _, err := st.db.Exec(`UPDATE parse_jobs SET updated_at = ? WHERE id = ?`, past, job.ID); err != nil {
+		t.Fatalf("age parse job: %v", err)
+	}
+	if err := st.HeartbeatParseJob(job.ID, job.Attempts); err != nil {
+		t.Fatalf("HeartbeatParseJob() error = %v", err)
+	}
+	reclaimed, err := st.ReclaimStaleParseJobs(time.Now().UTC().Add(-5 * time.Minute))
+	if err != nil {
+		t.Fatalf("ReclaimStaleParseJobs(live) error = %v", err)
+	}
+	if reclaimed != 0 {
+		t.Fatalf("reclaimed = %d, want 0 while the heartbeat is live", reclaimed)
+	}
+	if running := findParseJobByStatus(t, st, "running", "lease-live"); running.ID != job.ID {
+		t.Fatalf("live claim = %+v, want job %d still running", running, job.ID)
+	}
+
+	// Stop heartbeating: the lease expires and the row is reclaimed.
+	if _, err := st.db.Exec(`UPDATE parse_jobs SET updated_at = ? WHERE id = ?`, past, job.ID); err != nil {
+		t.Fatalf("age parse job after heartbeat stopped: %v", err)
+	}
+	reclaimed, err = st.ReclaimStaleParseJobs(time.Now().UTC().Add(-5 * time.Minute))
+	if err != nil {
+		t.Fatalf("ReclaimStaleParseJobs(stopped) error = %v", err)
+	}
+	if reclaimed != 1 {
+		t.Fatalf("reclaimed = %d, want 1 after the heartbeat stopped", reclaimed)
+	}
+	if queued := findParseJobByStatus(t, st, "queued", "lease-live"); queued.Attempts != job.Attempts {
+		t.Fatalf("reclaimed claim attempts = %d, want %d", queued.Attempts, job.Attempts)
+	}
+}
+
 func findParseJobByStatus(t *testing.T, st *Store, status, traceID string) ParseJobRecord {
 	t.Helper()
 	jobs, err := st.ListParseJobs(status, 10)

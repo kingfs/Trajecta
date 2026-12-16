@@ -103,6 +103,14 @@ func TestHeartbeatDuringParse(t *testing.T) {
 	}
 }
 
+// The heartbeat must fire well inside the stale cutoff. Raising the interval
+// past staleJobAfter would silently bring back duplicate parses of live jobs.
+func TestParseHeartbeatIntervalStaysInsideStaleCutoff(t *testing.T) {
+	if parseHeartbeatInterval <= 0 || parseHeartbeatInterval >= staleJobAfter {
+		t.Fatalf("parseHeartbeatInterval = %v, want a positive interval below staleJobAfter (%v)", parseHeartbeatInterval, staleJobAfter)
+	}
+}
+
 func findParseJobForTrace(t *testing.T, st *store.Store, status, traceID string) store.ParseJobRecord {
 	t.Helper()
 	jobs, err := st.ListParseJobs(status, 10)
