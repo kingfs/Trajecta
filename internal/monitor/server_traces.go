@@ -17,6 +17,7 @@ import (
 
 	auditpkg "github.com/kingfs/Trajecta/internal/audit"
 	"github.com/kingfs/Trajecta/internal/detector"
+	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
 	"github.com/kingfs/Trajecta/internal/router"
@@ -392,7 +393,7 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 		case len(parts) == 1 && r.Method == http.MethodGet:
 			handleTraceDetail(w, r, st, absPath, entry, rtr)
 		case len(parts) == 2 && parts[1] == "raw" && r.Method == http.MethodGet:
-			handleTraceRaw(w, absPath, entry)
+			handleTraceRaw(w, r, absPath, entry)
 		case len(parts) == 2 && parts[1] == "observation" && r.Method == http.MethodGet:
 			handleTraceObservation(w, r, st, entry)
 		case len(parts) == 2 && parts[1] == "xir" && r.Method == http.MethodGet:
@@ -632,9 +633,35 @@ func handleTracePerformance(w http.ResponseWriter, entry store.LogEntry) {
 	})
 }
 
+// maxCassetteBytes is the bounded-read budget. It is a variable so the
+// contract test can exercise the over-limit path with a small fixture.
+var maxCassetteBytes int64 = cassette.DefaultMaxBytes
+
+// writeCassetteTooLarge answers with a summary plus a download link instead of
+// a 5xx: the client asked for a trace that exists, and only its size is over
+// the read budget.
+func writeCassetteTooLarge(w http.ResponseWriter, entry store.LogEntry, absPath string) {
+	size := int64(0)
+	if info, err := os.Stat(absPath); err == nil {
+		size = info.Size()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":           entry.ID,
+		"truncated":    true,
+		"limit_bytes":  maxCassetteBytes,
+		"size_bytes":   size,
+		"download_url": "/api/traces/" + entry.ID + "/download",
+		"message":      "cassette exceeds the read limit; download the raw file instead",
+	})
+}
+
 func handleTraceDetail(w http.ResponseWriter, r *http.Request, st *store.Store, absPath string, entry store.LogEntry, rtr *router.Router) {
-	content, err := os.ReadFile(absPath)
+	content, err := cassette.Shared().ReadBoundedLimit(r.Context(), absPath, maxCassetteBytes)
 	if err != nil {
+		if errors.Is(err, cassette.ErrTooLarge) {
+			writeCassetteTooLarge(w, entry, absPath)
+			return
+		}
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
 		return
 	}
@@ -742,9 +769,13 @@ func traceResponsesAuditReference(ctx context.Context, st *store.Store, entry st
 	return responsesaudit.RequestAuditReference{}, false, nil
 }
 
-func handleTraceRaw(w http.ResponseWriter, absPath string, entry store.LogEntry) {
-	content, err := os.ReadFile(absPath)
+func handleTraceRaw(w http.ResponseWriter, r *http.Request, absPath string, entry store.LogEntry) {
+	content, err := cassette.Shared().ReadBoundedLimit(r.Context(), absPath, maxCassetteBytes)
 	if err != nil {
+		if errors.Is(err, cassette.ErrTooLarge) {
+			writeCassetteTooLarge(w, entry, absPath)
+			return
+		}
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
 		return
 	}

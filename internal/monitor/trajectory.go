@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"mime"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 
+	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/trajectory"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
@@ -166,7 +166,7 @@ func readTrajectoryExchanges(ctx context.Context, entries []store.LogEntry) ([]t
 // gap in the trajectory, exactly as before.
 func readTrajectoryExchange(entry store.LogEntry) trajectory.Exchange {
 	ex := trajectory.Exchange{TraceID: entry.ID, Time: entry.Header.Meta.Time, Model: entry.Header.Meta.Model, Endpoint: entry.Header.Meta.Endpoint, StatusCode: entry.Header.Meta.StatusCode, DurationMs: entry.Header.Meta.DurationMs, ExchangeKind: entry.Header.Meta.ExchangeKind}
-	content, readErr := os.ReadFile(entry.LogPath)
+	content, readErr := cassette.Shared().ReadBounded(context.Background(), entry.LogPath)
 	if readErr != nil {
 		ex.Error = "Recorded cassette is missing or unreadable"
 		return ex

@@ -8,10 +8,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/kingfs/Trajecta/internal/detector"
+	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 	"github.com/kingfs/Trajecta/pkg/xir"
 	"github.com/kingfs/Trajecta/pkg/xir/audit"
@@ -66,7 +66,7 @@ func (i *Inspector) detectEngine() engineResolver {
 
 // InspectFile reads one cassette and returns its audit projection.
 func (i *Inspector) InspectFile(ctx context.Context, path string) (*Result, error) {
-	content, err := os.ReadFile(path)
+	content, err := cassette.Shared().ReadBounded(context.Background(), path)
 	if err != nil {
 		return nil, err
 	}

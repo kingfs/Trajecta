@@ -5,10 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"unicode/utf8"
 
+	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/observe"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
@@ -73,7 +73,7 @@ var readFactsFn = readFacts
 // model never disagrees with what an opened trace shows.
 func readFacts(ctx context.Context, registry *observe.Registry, entry store.LogEntry) facts {
 	var out facts
-	content, err := os.ReadFile(entry.LogPath)
+	content, err := cassette.Shared().ReadBounded(context.Background(), entry.LogPath)
 	if err != nil {
 		out.readFailed = true
 		return out
