@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/kingfs/Trajecta/internal/config"
 )
 
 func (s *Store) SaveAppSettingJSON(ctx context.Context, key string, value any) error {
@@ -19,16 +21,37 @@ func (s *Store) SaveAppSettingJSON(ctx context.Context, key string, value any) e
 	if key == "" {
 		return errors.New("setting key is required")
 	}
+	spec, ok := config.AppSettingSpecFor(key)
+	if !ok {
+		return fmt.Errorf("setting %q is not registered; add it to app_settings_versions.go", key)
+	}
 	payload, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("marshal app setting %q: %w", key, err)
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO app_settings (setting_key, value_json, updated_at)
-		VALUES (?, ?, CURRENT_TIMESTAMP)
+	if spec.Validate != nil {
+		if err := spec.Validate(payload); err != nil {
+			return fmt.Errorf("validate app setting %q: %w", key, err)
+		}
+	}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO app_settings (setting_key, value_json, version, updated_at)
+		VALUES (?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(setting_key) DO UPDATE SET
 			value_json = excluded.value_json,
-			updated_at = excluded.updated_at`, key, string(payload)); err != nil {
+			version = excluded.version,
+			updated_at = excluded.updated_at
+		WHERE app_settings.version <= excluded.version`, key, string(payload), spec.Version)
+	if err != nil {
 		return fmt.Errorf("save app setting %q: %w", key, err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("save app setting %q: %w", key, err)
+	}
+	if affected == 0 {
+		// The row exists at a version this binary does not understand. Never
+		// overwrite it with an older payload shape.
+		return fmt.Errorf("setting %q has a newer version than the supported version %d", key, spec.Version)
 	}
 	return nil
 }
@@ -45,12 +68,28 @@ func (s *Store) LoadAppSettingJSON(ctx context.Context, key string, out any) (bo
 		return false, errors.New("setting output is required")
 	}
 	var raw string
-	if err := s.db.QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE setting_key = ?`, key).Scan(&raw); err != nil {
+	var version int
+	if err := s.db.QueryRowContext(ctx, `SELECT value_json, version FROM app_settings WHERE setting_key = ?`, key).Scan(&raw, &version); err != nil {
 		if err == sql.ErrNoRows {
 			return false, nil
 		}
 		return false, fmt.Errorf("load app setting %q: %w", key, err)
 	}
+	migrated, currentVersion, err := config.MigrateAppSettingPayload(key, version, []byte(raw))
+	if err != nil {
+		return false, err
+	}
+	if currentVersion != version {
+		// Legacy row (version 0): persist the upgraded payload so the next read
+		// takes the fast path. Guard on the version and payload we actually
+		// read: another writer may have upgraded or replaced the row in the
+		// meantime, and a read must never clobber that write.
+		if _, err := s.db.ExecContext(ctx, `UPDATE app_settings SET value_json = ?, version = ? WHERE setting_key = ? AND version = ? AND value_json = ?`,
+			string(migrated), currentVersion, key, version, raw); err != nil {
+			return false, fmt.Errorf("upgrade app setting %q: %w", key, err)
+		}
+	}
+	raw = string(migrated)
 	if err := json.Unmarshal([]byte(raw), out); err != nil {
 		return false, fmt.Errorf("decode app setting %q: %w", key, err)
 	}

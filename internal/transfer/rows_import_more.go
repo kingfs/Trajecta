@@ -120,8 +120,8 @@ func (s *importState) handleAppSettings(body io.Reader, size int64) error {
 			return nil
 		}
 		rep.Inserted++
-		return s.exec(`INSERT INTO app_settings (setting_key, value_json, updated_at) VALUES (?, ?, ?)`,
-			src.Key, src.ValueJSON, src.UpdatedAt)
+		return s.exec(`INSERT INTO app_settings (setting_key, value_json, version, updated_at) VALUES (?, ?, ?, ?)`,
+			src.Key, src.ValueJSON, src.Version, src.UpdatedAt)
 	})
 }
 

@@ -399,15 +399,16 @@ func scanProjectAlias(rows *sql.Rows) (projectAliasRow, error) {
 type appSettingRow struct {
 	Key       string `json:"setting_key"`
 	ValueJSON string `json:"value_json"`
+	Version   int    `json:"version"`
 	UpdatedAt string `json:"updated_at"`
 }
 
-const appSettingScan = `setting_key, value_json, updated_at`
+const appSettingScan = `setting_key, value_json, version, updated_at`
 
 func scanAppSetting(rows *sql.Rows) (appSettingRow, error) {
 	var r appSettingRow
 	var updatedAt any
-	err := rows.Scan(&r.Key, &r.ValueJSON, &updatedAt)
+	err := rows.Scan(&r.Key, &r.ValueJSON, &r.Version, &updatedAt)
 	if err != nil {
 		return r, err
 	}

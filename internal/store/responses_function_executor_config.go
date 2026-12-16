@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -44,18 +42,7 @@ type responsesFunctionExecutorProcessSnapshot struct {
 // SaveResponsesFunctionExecutorConfigSnapshot stores only the non-sensitive
 // Responses function executor configuration fields needed by Monitor.
 func (s *Store) SaveResponsesFunctionExecutorConfigSnapshot(ctx context.Context, cfg config.ResponsesFunctionExecutorConfig) error {
-	if s == nil || s.db == nil {
-		return errorsNewStoreClosed()
-	}
-	payload, err := json.Marshal(newResponsesFunctionExecutorConfigSnapshot(cfg))
-	if err != nil {
-		return fmt.Errorf("marshal responses function executor config snapshot: %w", err)
-	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO app_settings (setting_key, value_json, updated_at)
-		VALUES (?, ?, CURRENT_TIMESTAMP)
-		ON CONFLICT(setting_key) DO UPDATE SET
-			value_json = excluded.value_json,
-			updated_at = excluded.updated_at`, responsesFunctionExecutorConfigSnapshotKey, string(payload)); err != nil {
+	if err := s.SaveAppSettingJSON(ctx, responsesFunctionExecutorConfigSnapshotKey, newResponsesFunctionExecutorConfigSnapshot(cfg)); err != nil {
 		return fmt.Errorf("save responses function executor config snapshot: %w", err)
 	}
 	return nil
@@ -64,19 +51,13 @@ func (s *Store) SaveResponsesFunctionExecutorConfigSnapshot(ctx context.Context,
 // LoadResponsesFunctionExecutorConfigSnapshot returns the persisted safe
 // snapshot. The bool is false when no snapshot has been saved.
 func (s *Store) LoadResponsesFunctionExecutorConfigSnapshot(ctx context.Context) (config.ResponsesFunctionExecutorConfig, bool, error) {
-	if s == nil || s.db == nil {
-		return config.ResponsesFunctionExecutorConfig{}, false, errorsNewStoreClosed()
-	}
-	var raw string
-	if err := s.db.QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE setting_key = ?`, responsesFunctionExecutorConfigSnapshotKey).Scan(&raw); err != nil {
-		if err == sql.ErrNoRows {
-			return config.ResponsesFunctionExecutorConfig{}, false, nil
-		}
+	var snapshot responsesFunctionExecutorConfigSnapshot
+	found, err := s.LoadAppSettingJSON(ctx, responsesFunctionExecutorConfigSnapshotKey, &snapshot)
+	if err != nil {
 		return config.ResponsesFunctionExecutorConfig{}, false, fmt.Errorf("load responses function executor config snapshot: %w", err)
 	}
-	var snapshot responsesFunctionExecutorConfigSnapshot
-	if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
-		return config.ResponsesFunctionExecutorConfig{}, false, fmt.Errorf("decode responses function executor config snapshot: %w", err)
+	if !found {
+		return config.ResponsesFunctionExecutorConfig{}, false, nil
 	}
 	cfg, err := snapshot.toConfig()
 	if err != nil {
