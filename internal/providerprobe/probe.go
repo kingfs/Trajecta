@@ -11,8 +11,8 @@ import (
 	"path"
 	"sort"
 	"strings"
-	"time"
 
+	infraprobe "github.com/kingfs/Trajecta/internal/infra/probe"
 	"github.com/kingfs/Trajecta/internal/netproxy"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/upstream"
@@ -98,7 +98,7 @@ func Probe(ctx context.Context, target ProbeTarget, client *http.Client) (Report
 		return report, err
 	}
 	if client == nil {
-		client = httpx.NewClient(httpx.ClientOptions{Timeout: 10 * time.Second, UserAgent: "trajecta-provider-probe"}).HTTP()
+		client = httpx.NewClient(httpx.ClientOptions{UserAgent: "trajecta-provider-probe"}).HTTP()
 	}
 	resolver, err := netproxy.Compile(target.Proxy)
 	if err != nil {
@@ -189,23 +189,61 @@ func runEndpointProbe(ctx context.Context, target ProbeTarget, spec upstream.Pro
 	// stable across runs.
 	upstream.ApplyOpenCodeHeaders(req.Header, target.BaseURL, []byte(spec.Body))
 
-	resp, err := client.Do(req)
-	if err != nil {
-		probe.Error = err.Error()
+	headers := make(map[string]string, len(req.Header))
+	for key := range req.Header {
+		headers[key] = req.Header.Get(key)
+	}
+	probed := infraprobe.Run(ctx, infraprobe.Protocol(protocolForFamily(spec.ProtocolFamily)), infraprobe.Target{
+		URL:        targetURL,
+		Method:     spec.Method,
+		Body:       []byte(spec.Body),
+		Headers:    headers,
+		HTTPClient: client,
+	})
+	if probed.StatusCode == 0 {
+		probe.Error = firstNonEmpty(errorText(probed.Err), probed.Suggestion, "probe transport failed")
 		return probe
 	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
-	probe.StatusCode = resp.StatusCode
-	probe.StatusText = resp.Status
-	probe.Exists = endpointExists(resp.StatusCode)
+	probe.StatusCode = probed.StatusCode
+	// Keep the "404 Not Found" shape the old client response reported.
+	probe.StatusText = fmt.Sprintf("%d %s", probed.StatusCode, http.StatusText(probed.StatusCode))
+	probe.Exists = endpointExists(probed.StatusCode)
 	if probe.Exists {
 		probe.Status = EndpointStatusExists
 		return probe
 	}
 	probe.Status = EndpointStatusMissing
 	return probe
+}
+
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func protocolForFamily(family string) string {
+	switch strings.ToLower(strings.TrimSpace(family)) {
+	case "messages", "anthropic":
+		return "messages"
+	case "gemini", "generate_content", "google":
+		return "generate_content"
+	case "responses":
+		return "responses"
+	default:
+		return "chat_completions"
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func buildSuggestion(scores map[string]float64, capabilities map[string]struct{}) CapabilitySuggestion {
