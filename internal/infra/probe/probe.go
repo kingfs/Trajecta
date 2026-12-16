@@ -6,6 +6,7 @@
 package probe
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -33,8 +34,10 @@ type Target struct {
 	APIKey  string
 	Model   string
 	// Headers are protocol-appropriate auth headers, already resolved by the
-	// caller (a channel may use x-api-key instead of bearer).
-	Headers map[string]string
+	// caller (a channel may use x-api-key instead of bearer). The whole
+	// http.Header shape is kept so repeated header values survive the adapter
+	// hop.
+	Headers http.Header
 	// Timeout bounds the single attempt; zero means 10s.
 	Timeout time.Duration
 	// HTTPClient is injected so callers can apply the shared client policy.
@@ -50,7 +53,9 @@ type Target struct {
 	URL string
 	// Body overrides the minimal protocol payload when non-nil.
 	Body []byte
-	// MaxBodyBytes bounds the captured response body (default 4096).
+	// MaxBodyBytes bounds the captured response body (default 4096). A body read
+	// failure after the status line is reported through Result.Err while the
+	// status classification still follows the HTTP status.
 	MaxBodyBytes int64
 }
 
@@ -76,9 +81,9 @@ type Result struct {
 	StatusCode  int
 	ContentType string
 	Suggestion  string
-	// Err is the underlying build or transport error when no HTTP answer was
-	// received. Adapters that classify failures by error text or unwrap a
-	// network error read it here.
+	// Err is the underlying build or transport error, including a response body
+	// read failure after the status line. Adapters that return transport errors
+	// to the caller read it here.
 	Err     error
 	Latency time.Duration
 	Body    string
@@ -120,10 +125,13 @@ func Run(ctx context.Context, protocol Protocol, target Target) Result {
 	if limit <= 0 {
 		limit = 4096
 	}
-	body, _ := io.ReadAll(io.LimitReader(response.Body, limit))
+	body, readErr := io.ReadAll(io.LimitReader(response.Body, limit))
 	result.Raw = body
 	result.Body = truncate(string(body), 512)
 	result.Class, result.OK, result.Suggestion = classifyStatus(response.StatusCode, result.Body)
+	if readErr != nil {
+		result.Err = readErr
+	}
 	return result
 }
 
@@ -138,19 +146,19 @@ func buildRequest(ctx context.Context, protocol Protocol, target Target) (*http.
 		if method == "" {
 			method = http.MethodPost
 		}
-		request, err := http.NewRequestWithContext(ctx, method, target.URL, strings.NewReader(string(target.Body)))
+		request, err := http.NewRequestWithContext(ctx, method, target.URL, bytes.NewReader(target.Body))
 		if err != nil {
 			return nil, err
 		}
 		applyHeaders(request, target)
 		return request, nil
 	}
-	if target.Path != "" && target.Body != nil {
+	if target.Path != "" {
 		method := target.Method
 		if method == "" {
 			method = http.MethodPost
 		}
-		request, err := http.NewRequestWithContext(ctx, method, base+target.Path, strings.NewReader(string(target.Body)))
+		request, err := http.NewRequestWithContext(ctx, method, base+target.Path, bytes.NewReader(target.Body))
 		if err != nil {
 			return nil, err
 		}
@@ -187,8 +195,11 @@ func buildRequest(ctx context.Context, protocol Protocol, target Target) (*http.
 }
 
 func applyHeaders(request *http.Request, target Target) {
-	for key, value := range target.Headers {
-		request.Header.Set(key, value)
+	for key, values := range target.Headers {
+		request.Header.Del(key)
+		for _, value := range values {
+			request.Header.Add(key, value)
+		}
 	}
 	if target.APIKey != "" && request.Header.Get("Authorization") == "" && request.Header.Get("x-api-key") == "" {
 		request.Header.Set("Authorization", "Bearer "+target.APIKey)

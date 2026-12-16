@@ -189,15 +189,11 @@ func runEndpointProbe(ctx context.Context, target ProbeTarget, spec upstream.Pro
 	// stable across runs.
 	upstream.ApplyOpenCodeHeaders(req.Header, target.BaseURL, []byte(spec.Body))
 
-	headers := make(map[string]string, len(req.Header))
-	for key := range req.Header {
-		headers[key] = req.Header.Get(key)
-	}
 	probed := infraprobe.Run(ctx, infraprobe.Protocol(protocolForFamily(spec.ProtocolFamily)), infraprobe.Target{
 		URL:        targetURL,
 		Method:     spec.Method,
 		Body:       []byte(spec.Body),
-		Headers:    headers,
+		Headers:    req.Header,
 		HTTPClient: client,
 	})
 	if probed.StatusCode == 0 {

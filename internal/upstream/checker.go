@@ -36,14 +36,10 @@ func DiscoverModelsResolved(resolved ResolvedUpstream, client *http.Client) ([]s
 	resolved.ApplyAuthHeaders(req.Header)
 	req.Header.Set("Content-Type", "application/json")
 
-	headers := make(map[string]string, len(req.Header))
-	for key := range req.Header {
-		headers[key] = req.Header.Get(key)
-	}
 	probed := infraprobe.Run(context.Background(), infraprobe.ProtocolChatCompletions, infraprobe.Target{
 		URL:          targetURL,
 		Method:       http.MethodGet,
-		Headers:      headers,
+		Headers:      req.Header,
 		HTTPClient:   client,
 		MaxBodyBytes: 8 << 20,
 	})

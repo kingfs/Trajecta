@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -123,5 +124,113 @@ func TestRawBodyIsKeptBeyondDisplayTruncation(t *testing.T) {
 	}
 	if string(result.Raw) != payload {
 		t.Fatalf("raw body was truncated: got %d bytes, want %d", len(result.Raw), len(payload))
+	}
+}
+
+func TestPathOverrideWithoutBody(t *testing.T) {
+	type seenRequest struct {
+		method string
+		path   string
+	}
+	seen := make(chan seenRequest, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- seenRequest{method: r.Method, path: r.URL.Path}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	result := Run(context.Background(), ProtocolChatCompletions, Target{
+		BaseURL: server.URL,
+		Path:    "/custom/models",
+		Method:  http.MethodGet,
+	})
+	if !result.OK || result.Class != ClassSuccess {
+		t.Fatalf("result = %+v", result)
+	}
+	got := <-seen
+	if got.method != http.MethodGet || got.path != "/custom/models" {
+		t.Fatalf("request = %+v, want GET /custom/models", got)
+	}
+}
+
+func TestHeadersPreserveRepeatedValuesAndOverrideDefaults(t *testing.T) {
+	seen := make(chan http.Header, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+
+	result := Run(context.Background(), ProtocolChatCompletions, Target{
+		BaseURL: server.URL + "/v1",
+		Model:   "gpt-5",
+		APIKey:  "sk-fallback",
+		Headers: http.Header{
+			"X-Feature":     {"one", "two"},
+			"Content-Type":  {"text/plain"},
+			"Authorization": {"Bearer explicit"},
+		},
+	})
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	headers := <-seen
+	if values := headers.Values("X-Feature"); len(values) != 2 || values[0] != "one" || values[1] != "two" {
+		t.Fatalf("X-Feature = %#v, want both values", values)
+	}
+	if got := headers.Get("Content-Type"); got != "text/plain" {
+		t.Fatalf("Content-Type = %q, want the caller override", got)
+	}
+	if got := headers.Get("Authorization"); got != "Bearer explicit" {
+		t.Fatalf("Authorization = %q, want the caller value", got)
+	}
+}
+
+type failingBody struct {
+	data []byte
+	err  error
+}
+
+func (b *failingBody) Read(p []byte) (int, error) {
+	if len(b.data) > 0 {
+		n := copy(p, b.data)
+		b.data = b.data[n:]
+		return n, nil
+	}
+	return 0, b.err
+}
+
+func (b *failingBody) Close() error { return nil }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestBodyReadErrorIsReportedOnTheResult(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       &failingBody{data: []byte(`{"ok":`), err: errors.New("connection reset")},
+			Request:    request,
+		}, nil
+	})}
+	result := Run(context.Background(), ProtocolChatCompletions, Target{
+		URL:        "http://probe.invalid/chat/completions",
+		Method:     http.MethodPost,
+		Body:       []byte(`{}`),
+		HTTPClient: client,
+	})
+	if !result.OK || result.Class != ClassSuccess || result.StatusCode != http.StatusOK {
+		t.Fatalf("result = %+v", result)
+	}
+	if result.Err == nil || !strings.Contains(result.Err.Error(), "connection reset") {
+		t.Fatalf("Err = %v, want the body read failure", result.Err)
+	}
+	if string(result.Raw) != `{"ok":` {
+		t.Fatalf("Raw = %q, want the partial body", string(result.Raw))
 	}
 }

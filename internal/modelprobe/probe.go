@@ -452,10 +452,6 @@ func runOne(ctx context.Context, target Target, protocol Protocol, client *http.
 	// OpenCode's gateway refuses a chat, Responses or Messages request without
 	// x-opencode-session; the probe is a stateless call, so it derives one.
 	target.Resolved.ApplyOpenCodeHeaders(headerRequest.Header, body)
-	headers := make(map[string]string, len(headerRequest.Header))
-	for key := range headerRequest.Header {
-		headers[key] = headerRequest.Header.Get(key)
-	}
 
 	// The modelprobe classification reads whole error/success bodies, so it
 	// asks for the same 8 KiB the probe used to read instead of the 512-byte
@@ -465,7 +461,7 @@ func runOne(ctx context.Context, target Target, protocol Protocol, client *http.
 		Path:         path,
 		Method:       http.MethodPost,
 		Body:         body,
-		Headers:      headers,
+		Headers:      headerRequest.Header,
 		HTTPClient:   client,
 		MaxBodyBytes: 8 << 10,
 	})
