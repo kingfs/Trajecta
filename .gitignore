@@ -37,6 +37,7 @@ __pycache__/
 
 # 本地性能趋势快照（不入库）
 bench-results/
+internal/benchmonitor/out/
 # The listener certificate pair is a local secret, never committed
 config/certs/
 

@@ -29,6 +29,8 @@
 | `task bench:xir:trend` | `scripts/bench-xir-trend.sh`：跑上述基准并生成 `bench-results/<UTC 时间>/` 快照，与上一份快照做 benchstat 对比 |
 | `task bench:convert` | `go test -run '^$' -bench 'BenchmarkConversion' -benchmem ./pkg/xir/convert` + `go test -run '^$' -bench 'BenchmarkHandlerConversion\|BenchmarkHandlerNativePassthrough' -benchmem ./internal/proxy` |
 | `task bench:secretmask` | `go test -count=1 -run '^$' -bench=. -benchmem ./pkg/secretmask` |
+| `task bench:monitor` | `env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run TestBenchMonitorReport -count=1 -v`：造 1/100 数据并测量五个 Monitor 读端点，写 `internal/benchmonitor/out/latest.json`（`out/` 不入库） |
+| `task bench:monitor:gate` | 先 `env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run '^TestBenchMonitorReport$' -count=1 -p 1 -v` 重测，再 `env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run '^TestBaselineBudget$' -count=1 -p 1 -v` 与 `baseline.json` 比较 p95，退化超过 20% 失败 |
 | `task bench:gate` | `go test -run 'AllocGate' ./pkg/... ./internal/gateway ./internal/router -count=1` |
 | `task bench:smoke` | `go test -run '^$' -bench . -benchtime 1x ./pkg/xir ./pkg/session ./pkg/recordfile ./pkg/secretmask ./internal/gateway ./internal/router` |
 | `task deps:verify` | `go mod verify` + `go list -mod=readonly ./...` |
@@ -78,7 +80,7 @@ task run
 - `task test:race`：全套单元测试加 Go race detector；代理、路由、录制、存储或 streaming 改动必须补跑。
 - `task test:e2e`：本地端到端测试，覆盖 `internal/proxy`、`internal/monitor`、`cmd/server`、`cmd/trajecta`、`unittest`，不依赖外部网络。
 - `task test:cover`：写 `coverage.out`。
-- `task bench`：全部 benchmark；`task bench:core` 只跑热路径包（`internal/proxy`、`internal/router`、`internal/store`、`internal/gateway`、`pkg/llm`、`pkg/recordfile`、`pkg/replay`、`pkg/secretmask`、`pkg/session`、`pkg/xir`）。`task bench:convert` 在同一批请求体上对比 legacy 与 xir 两个转换引擎（库级 `pkg/xir/convert` + 处理器级 `internal/proxy`，含原生直通基线）；`task bench:xir` 跑真实 agent 流量语料（`internal/benchcorpus`：2 KiB 短会话 → 256 KiB 多步 trajectory，含稀疏/密集敏感值），覆盖转换、wire 解析、审计投影与逐节点检测、热路径遮蔽（byte vs IR）以及 256 KiB 端到端；`task bench:xir:trend` 把结果落到 `bench-results/`（gitignore）并与上一份快照对比，用于跟踪性能变化；`task bench:secretmask` 只跑检测、遮蔽与还原，覆盖 4 KiB–512 KiB 请求、凭据密度、流式分片与一次完整往返，用来量化代理开启 `secret_masking` 后每个请求增加的耗时。`task bench:gate` 与 `task bench:smoke` 是分配门禁与基准冒烟，见下文[性能与分配门禁](#性能与分配门禁)。
+- `task bench`：全部 benchmark；`task bench:core` 只跑热路径包（`internal/proxy`、`internal/router`、`internal/store`、`internal/gateway`、`pkg/llm`、`pkg/recordfile`、`pkg/replay`、`pkg/secretmask`、`pkg/session`、`pkg/xir`）。`task bench:convert` 在同一批请求体上对比 legacy 与 xir 两个转换引擎（库级 `pkg/xir/convert` + 处理器级 `internal/proxy`，含原生直通基线）；`task bench:xir` 跑真实 agent 流量语料（`internal/benchcorpus`：2 KiB 短会话 → 256 KiB 多步 trajectory，含稀疏/密集敏感值），覆盖转换、wire 解析、审计投影与逐节点检测、热路径遮蔽（byte vs IR）以及 256 KiB 端到端；`task bench:xir:trend` 把结果落到 `bench-results/`（gitignore）并与上一份快照对比，用于跟踪性能变化；`task bench:secretmask` 只跑检测、遮蔽与还原，覆盖 4 KiB–512 KiB 请求、凭据密度、流式分片与一次完整往返，用来量化代理开启 `secret_masking` 后每个请求增加的耗时；`task bench:monitor` 与 `task bench:monitor:gate` 是 Monitor 读端点的相对基线门禁，见下文[Monitor 性能基线](#monitor-性能基线benchmonitor)。`task bench:gate` 与 `task bench:smoke` 是分配门禁与基准冒烟，见下文[性能与分配门禁](#性能与分配门禁)。
 - `task lint:vet`：单独跑 `go vet ./...`，与 golangci-lint 互补。
 - `task test:codex-fixtures`：离线 Codex Responses fixture runner；fixture 清单、覆盖范围与 runner 契约见 [Codex Responses fixtures](../tests/fixtures/codex/README.md)。
 
@@ -135,6 +137,24 @@ CI 在 `go test -v ./...` 之后另有一步 benchmark smoke（`-benchtime 1x`�
 2. 上限 = 新基线 + 约 25% 余量向上取整；零分配路径保持 0。
 3. 同步更新门禁注释里的基线、上限与测量日期。
 4. **提高上限必须在 PR 说明理由**（为什么新增分配是必要的、考虑过哪些替代方案）；优化降低了分配时则应主动下调上限，而不是留着旧余量。
+
+## Monitor 性能基线（`bench:monitor`）
+
+Monitor 的五个读端点（trace 列表、trace 详情、会话 steps、会话列表、总览）用**相对基线**做门禁，不用绝对毫秒数：同一份 1/100 数据（18,000 trace / 180 会话）在本机串行跑出的 p95 与提交在 `internal/benchmonitor/baseline.json` 里的基线比较，**退化超过 20% 即失败**。
+
+```bash
+task bench:monitor        # 造 1/100 数据 + 写 internal/benchmonitor/out/latest.json（out/ 不入库）
+task bench:monitor:gate   # 串行重测并执行 TestBaselineBudget（-p 1）
+```
+
+- `bench:monitor:gate` 分两条命令串行执行：Go 按测试源码顺序运行，`baseline_test.go` 里的 `TestBaselineBudget` 会排在 `http_bench_test.go` 的 `TestBenchMonitorReport` 前面，单条 `-run` 组合会在测量前先比较上一份 `out/latest.json`；拆开后保证先重测、后比较。
+- 性能预算测试默认跳过：`TestBaselineBudget` 只在 `TRAJECTA_BENCH_MONITOR=1` 时运行，普通 `go test ./...` 与 CI 不会跑墙钟门禁。`TestBenchMonitorReport` 在普通测试里只做度量冒烟且不写 `out/latest.json`，只有 `task bench:monitor`（该 env 打开）才写报告。
+- `out/latest.json` 不存在时门禁 **skip**。
+- 基线文件里的 `scale` 必须与生成器一致（`Scale = 100`）；改数据形状要同时改两者。
+- **只有接受一次有意为之的退化**时才重录基线：`task bench:monitor` 后把 `out/latest.json` 里的 p50/p95 抄进 `baseline.json` 并把 `recorded_at` 改成重录日期，在 PR 里写明原因与替代方案；否则先优化查询，不允许「调大基线糊过去」。绝对延迟与机器相关，换机器或更换 runner 时先重录基线并说明原因，门禁只在录制基线的同一台机器上有意义。
+- 数据由 `internal/benchmonitor.Seed` 用固定 seed 生成，同 seed 两次运行内容一致（trace id 是 store 生成的随机 UUID，不属于数据形状，不进内容哈希）。
+- `internal/benchmonitor/distribution.json` 记录同一份数据的形状（cassette 尺寸、每会话 step 数），用 `TRAJECTA_BENCH_FULL_SEED=1 go test ./internal/benchmonitor -run TestWriteDistribution` 重新生成；数据形状变了必须与 `baseline.json`、`scale` 一起更新。
+- main 的 trace 读路径通过 `cassette.Source` 按 section 流式读取（无文件大小上限），不再走旧的整文件 reader 缓存，因此本门禁只比较五个端点的延迟与堆占用，不设 cache 命中率门槛。
 
 ## 前端开发与 UI 测试
 
