@@ -875,7 +875,13 @@ test("a traffic push does not reload the trace on screen", async ({ page }) => {
       ),
     )
     .toBe(true);
-  expect(reads.some((url) => url.searchParams.get("view") === "trees")).toBe(false);
+  // Nothing else is prefetched: no protocol trees, and none of the other
+  // tabs' sub-resources (raw, findings, resources, performance) nor the same
+  // observation twice.
+  expect(reads.map((url) => url.pathname).sort()).toEqual([
+    "/api/traces/trace-routed",
+    "/api/traces/trace-routed/observation",
+  ]);
   const settled = reads.length;
 
   await pushRealtimeTopic("traffic");
