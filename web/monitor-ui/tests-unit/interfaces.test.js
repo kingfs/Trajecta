@@ -78,18 +78,18 @@ describe("activeInterfaceChips / interfaceChipsOrUnknown", () => {
 });
 
 describe("imageCapabilityChip / interfaceChipsWithImage", () => {
-  it("shows the badge when image input is enabled or inherits (auto)", () => {
+  it("shows the badge only when image input is explicitly enabled", () => {
     assert.equal(imageCapabilityChip(true)?.key, "image");
-    assert.equal(imageCapabilityChip(undefined)?.key, "image");
-    assert.equal(imageCapabilityChip(null)?.key, "image");
   });
 
-  it("hides the badge only when image input is explicitly disabled", () => {
+  it("hides the badge when image input is disabled or inherits (auto)", () => {
     assert.equal(imageCapabilityChip(false), null);
+    assert.equal(imageCapabilityChip(undefined), null);
+    assert.equal(imageCapabilityChip(null), null);
   });
 
-  it("appends the image chip after the model interfaces", () => {
-    const chips = interfaceChipsWithImage({ chat_completions: true }, undefined);
+  it("appends the image chip after the model interfaces only when enabled", () => {
+    const chips = interfaceChipsWithImage({ chat_completions: true }, true);
     assert.deepEqual(
       chips.map((chip) => chip.key),
       ["chat_completions", "image"],
@@ -97,6 +97,11 @@ describe("imageCapabilityChip / interfaceChipsWithImage", () => {
     const disabled = interfaceChipsWithImage({ chat_completions: true }, false);
     assert.deepEqual(
       disabled.map((chip) => chip.key),
+      ["chat_completions"],
+    );
+    const auto = interfaceChipsWithImage({ chat_completions: true }, undefined);
+    assert.deepEqual(
+      auto.map((chip) => chip.key),
       ["chat_completions"],
     );
   });

@@ -90,18 +90,18 @@ export function interfaceChipsOrUnknown(interfaces: JSONPayload): InterfaceChip[
 }
 
 /**
- * The tri-state image-input capability. Only an explicit `false` hides the
- * badge; an absent (or null) column inherits the channel default ("auto") and
- * `true` enables it explicitly.
+ * The tri-state image-input capability. Only an explicit `true` shows the
+ * badge: an absent (or null) column inherits the channel default ("auto") and a
+ * `false` column has image input disabled, so neither is displayed.
  */
 export function imageCapabilityChip(supportsImage: unknown): InterfaceChip | null {
-  if (supportsImage === false) {
+  if (supportsImage !== true) {
     return null;
   }
   return { key: "image", active: true, labelKey: "models.imageBadge", tone: "accent" };
 }
 
-/** The model's interface chips plus the image-input badge when it is enabled or auto. */
+/** The model's interface chips plus the image-input badge when image input is enabled. */
 export function interfaceChipsWithImage(interfaces: JSONPayload, supportsImage: unknown): InterfaceChip[] {
   const chips = interfaceChipsOrUnknown(interfaces);
   const image = imageCapabilityChip(supportsImage);
