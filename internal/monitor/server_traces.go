@@ -27,13 +27,16 @@ import (
 )
 
 type listResponse struct {
-	Items       []traceListItem `json:"items"`
-	Stats       LogStats        `json:"stats"`
-	Page        int             `json:"page"`
-	PageSize    int             `json:"page_size"`
-	Total       int             `json:"total"`
-	TotalPages  int             `json:"total_pages"`
-	RefreshedAt time.Time       `json:"refreshed_at"`
+	Items      []traceListItem `json:"items"`
+	Stats      LogStats        `json:"stats"`
+	Page       int             `json:"page"`
+	PageSize   int             `json:"page_size"`
+	Total      int             `json:"total"`
+	TotalPages int             `json:"total_pages"`
+	// NextCursor is the keyset position after the last item of a full page.
+	// It is additive: the page/page_size contract above is unchanged.
+	NextCursor  string    `json:"next_cursor,omitempty"`
+	RefreshedAt time.Time `json:"refreshed_at"`
 }
 
 type traceListItem struct {
@@ -313,8 +316,22 @@ func listAPIHandler(st *store.Store) http.HandlerFunc {
 
 		page := parseInt(r.URL.Query().Get("page"), 1)
 		pageSize := parsePageSize(r.URL.Query().Get("page_size"))
+		cursor, err := store.DecodeCursor(r.URL.Query().Get("cursor"))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if !cursor.RecordedAt.IsZero() && page > 1 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cursor and page>1 are mutually exclusive"})
+			return
+		}
 		filter := parseListFilter(r)
-		result, err := st.ListPage(page, pageSize, filter)
+		var result store.ListPageResult
+		if !cursor.RecordedAt.IsZero() {
+			result, err = st.ListPageAfter(pageSize, filter, cursor)
+		} else {
+			result, err = st.ListPage(page, pageSize, filter)
+		}
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "query error: " + err.Error()})
 			return
@@ -360,6 +377,13 @@ func listAPIHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		attachTracePreviews(resp.Items)
+		if len(result.Items) > 0 && len(result.Items) == result.PageSize {
+			last := result.Items[len(result.Items)-1]
+			resp.NextCursor = store.EncodeCursor(store.TraceCursor{
+				RecordedAt: last.Header.Meta.Time,
+				TraceID:    last.ID,
+			})
+		}
 		writeJSON(w, http.StatusOK, resp)
 	}
 }
