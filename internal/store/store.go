@@ -363,6 +363,11 @@ type ListPageResult struct {
 	Page       int
 	PageSize   int
 	TotalPages int
+	// HasMore reports whether another page exists after this one. A full page
+	// alone does not prove that: when the filtered count is an exact multiple of
+	// pageSize, the last page is full and the keyset position must not be
+	// offered as a next_cursor that can only lead to an empty page.
+	HasMore bool
 }
 
 type ListFilter struct {

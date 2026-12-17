@@ -27,6 +27,10 @@ func (s *Store) ListRoutingPage(page int, pageSize int, filter ListFilter) (List
 }
 
 func (s *Store) listPage(page int, pageSize int, filter ListFilter, clientVisibleOnly bool) (ListPageResult, error) {
+	return s.listPageQuery(page, pageSize, filter, clientVisibleOnly, TraceCursor{})
+}
+
+func (s *Store) listPageQuery(page int, pageSize int, filter ListFilter, clientVisibleOnly bool, cursor TraceCursor) (ListPageResult, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -39,26 +43,44 @@ func (s *Store) listPage(page int, pageSize int, filter ListFilter, clientVisibl
 	if clientVisibleOnly {
 		predicates = append(predicates, clientVisibleTraceLogPredicate())
 	}
+	// Total describes the whole filtered set, on the cursor path as on the
+	// offset path: the cursor only selects which page is returned.
 	total, err := s.client.TraceLog.Query().Where(predicates...).Count(ctx)
 	if err != nil {
 		return ListPageResult{}, err
 	}
 
-	offset := (page - 1) * pageSize
-	rows, err := s.client.TraceLog.Query().
-		Where(predicates...).
-		Order(tracelog.ByRecordedAt(entsql.OrderDesc())).
-		Limit(pageSize).
-		Offset(offset).
-		All(ctx)
+	keyset := !cursor.RecordedAt.IsZero()
+	listPredicates := predicates
+	if keyset {
+		listPredicates = append(append([]predicate.TraceLog{}, predicates...), traceKeysetPredicate(cursor))
+	}
+	listQuery := s.client.TraceLog.Query().
+		Where(listPredicates...).
+		Order(
+			tracelog.ByRecordedAt(entsql.OrderDesc()),
+			tracelog.ByTraceID(entsql.OrderDesc()),
+		).
+		// Read one extra row to tell a full page apart from the last full
+		// page. The extra row is dropped before the response is built.
+		Limit(pageSize + 1)
+	if !keyset {
+		listQuery = listQuery.Offset((page - 1) * pageSize)
+	}
+	rows, err := listQuery.All(ctx)
 	if err != nil {
 		return ListPageResult{}, err
+	}
+	hasMore := len(rows) > pageSize
+	if hasMore {
+		rows = rows[:pageSize]
 	}
 
 	result := ListPageResult{
 		Page:     page,
 		PageSize: pageSize,
 		Total:    total,
+		HasMore:  hasMore,
 	}
 	for _, row := range rows {
 		result.Items = append(result.Items, logEntryFromTraceLog(row))
