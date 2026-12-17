@@ -43,6 +43,9 @@ type Options struct {
 	Workers int
 	// Registry selects the observation parsers; nil means the default set.
 	Registry *observe.Registry
+	// SkipContent returns the index-only half: totals and window from the
+	// indexed rows, no cassette read and no turns.
+	SkipContent bool
 	// Cache, when non-nil, stores the assembled view by window.
 	Cache Cache
 	// Now is the clock, injectable for tests.
@@ -71,6 +74,9 @@ func Build(ctx context.Context, sessionID string, entries []store.LogEntry, opts
 		return view, nil
 	}
 	key := cacheKey(sessionID, ordered, opts)
+	if opts.SkipContent {
+		key = ""
+	}
 	if opts.Cache != nil && key != "" {
 		if data, ok := opts.Cache.Load(key); ok {
 			var cached View
@@ -96,6 +102,16 @@ func Build(ctx context.Context, sessionID string, entries []store.LogEntry, opts
 	items := make([]stepInput, 0, view.Window.Returned)
 	for _, entry := range ordered[windowStart:windowEnd] {
 		items = append(items, stepInput{entry: entry})
+	}
+	if opts.SkipContent {
+		view.Window.ContentPending = view.Window.Returned
+		view.Window.ContentDeferred = true
+		view.Warnings = append(view.Warnings, Warning{
+			Code:    WarningContentPending,
+			Message: "content was deferred; request section=content for turns and previews",
+			Count:   view.Window.Returned,
+		})
+		return view, nil
 	}
 	extractAll(ctx, items, opts)
 	unreadable := 0

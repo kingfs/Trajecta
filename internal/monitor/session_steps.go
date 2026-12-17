@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -35,7 +36,7 @@ func sessionStepsCache(st *store.Store) *trajectory.Cache {
 // the page uses: one hundred steps ending at the focused trace. The cassette
 // budget is larger than the trace list previews' two seconds because this read
 // is an explicit action - a reader opened the tab and is waiting for it.
-func sessionStepsOptions(r *http.Request, focus string) sessionsteps.Options {
+func sessionStepsOptions(r *http.Request, focus string) (sessionsteps.Options, error) {
 	query := r.URL.Query()
 	options := sessionsteps.Options{FocusTraceID: focus}
 	if value := strings.TrimSpace(query.Get("limit")); value != "" {
@@ -50,7 +51,18 @@ func sessionStepsOptions(r *http.Request, focus string) sessionsteps.Options {
 			options.Budget = time.Duration(parsed) * time.Millisecond
 		}
 	}
-	return options
+	// The default is the index half so the page paints numbers immediately;
+	// section=content is the second request that reads cassettes.
+	section := strings.TrimSpace(query.Get("section"))
+	switch section {
+	case "", "numbers":
+		options.SkipContent = true
+	case "content":
+		options.SkipContent = false
+	default:
+		return sessionsteps.Options{}, fmt.Errorf("invalid section %q: want numbers or content", section)
+	}
+	return options, nil
 }
 
 // handleTraceSessionSteps renders the step model of the session a trace
@@ -61,7 +73,11 @@ func handleTraceSessionSteps(w http.ResponseWriter, r *http.Request, st *store.S
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 		return
 	}
-	options := sessionStepsOptions(r, entry.ID)
+	options, err := sessionStepsOptions(r, entry.ID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	options.Cache = sessionStepsCache(st)
 
 	sessionID := strings.TrimSpace(entry.SessionID)
@@ -102,14 +118,18 @@ func handleSessionSteps(w http.ResponseWriter, r *http.Request, st *store.Store,
 		http.NotFound(w, r)
 		return
 	}
+	options, err := sessionStepsOptions(r, "")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	options.FocusTraceID = ""
+	options.Cache = sessionStepsCache(st)
 	entries, err := st.ListTracesBySession(sessionID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	options := sessionStepsOptions(r, "")
-	options.FocusTraceID = ""
-	options.Cache = sessionStepsCache(st)
 	view, err := sessionsteps.Build(r.Context(), sessionID, entries, options)
 	if err != nil {
 		if r.Context().Err() != nil {

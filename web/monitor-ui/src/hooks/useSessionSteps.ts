@@ -24,8 +24,8 @@ export const STEP_PAGE_SIZE = 100;
 
 export function useSessionSteps({ traceID, sessionID }: JSONPayload) {
   const baseURL = useMemo(() => {
-    if (traceID) return apiPaths.traceSessionSteps(traceID, { limit: STEP_PAGE_SIZE });
-    if (sessionID) return apiPaths.sessionSteps(sessionID, { limit: STEP_PAGE_SIZE });
+    if (traceID) return apiPaths.traceSessionSteps(traceID, { limit: STEP_PAGE_SIZE, section: "content" });
+    if (sessionID) return apiPaths.sessionSteps(sessionID, { limit: STEP_PAGE_SIZE, section: "content" });
     return null;
   }, [traceID, sessionID]);
   const { data: firstPage, loading, error } = useJSON(baseURL, [traceID, sessionID]);
@@ -58,8 +58,8 @@ export function useSessionSteps({ traceID, sessionID }: JSONPayload) {
   const fetchPage = useCallback(
     async (cursor: JSONPayload) => {
       const path = traceID
-        ? apiPaths.traceSessionSteps(traceID, { limit: STEP_PAGE_SIZE, ...cursor })
-        : apiPaths.sessionSteps(sessionID, { limit: STEP_PAGE_SIZE, ...cursor });
+        ? apiPaths.traceSessionSteps(traceID, { limit: STEP_PAGE_SIZE, section: "content", ...cursor })
+        : apiPaths.sessionSteps(sessionID, { limit: STEP_PAGE_SIZE, section: "content", ...cursor });
       return requestJSON(path);
     },
     [traceID, sessionID],

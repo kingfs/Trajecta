@@ -84,7 +84,7 @@ func TestTraceSessionStepsAPIHandlerReturnsDerivedTurns(t *testing.T) {
 	}
 	// The list is newest first; focusing the newest trace keeps both steps.
 	focus := entries[0]
-	req := httptest.NewRequest(http.MethodGet, "/api/traces/"+focus.ID+"/session-steps?limit=10", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/traces/"+focus.ID+"/session-steps?limit=10&section=content", nil)
 	rr := httptest.NewRecorder()
 	handleTraceSessionSteps(rr, req, st, focus)
 	if rr.Code != http.StatusOK {
@@ -173,7 +173,7 @@ func TestSessionStepsAPIHandlerPagesBackwards(t *testing.T) {
 	}
 	// The list is newest first, so the middle entry is the second step.
 	before := entries[1].ID
-	req := httptest.NewRequest(http.MethodGet, "/api/sessions/sess-page/steps?limit=1&before="+before, nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions/sess-page/steps?limit=1&before="+before+"&section=content", nil)
 	rr := httptest.NewRecorder()
 	handleSessionSteps(rr, req, st, "sess-page")
 	if rr.Code != http.StatusOK {
