@@ -1,4 +1,4 @@
-package monitor
+package query
 
 import (
 	"context"
@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-func previewTestItems(paths ...string) []traceListItem {
-	items := make([]traceListItem, len(paths))
+func previewTestItems(paths ...string) []TraceListItem {
+	items := make([]TraceListItem, len(paths))
 	for i, path := range paths {
-		items[i] = traceListItem{logPath: path}
+		items[i] = TraceListItem{LogPath: path}
 	}
 	return items
 }
@@ -43,15 +43,15 @@ func TestAttachTracePreviewsFastReaderKeepsOutput(t *testing.T) {
 	items := append(previewTestItems("a.http", "b.http"), previewTestItems("a.http")...)
 	missesBefore := tracePreviewDeadlineMisses.Load()
 
-	attachTracePreviewsWith(items, reader, time.Second)
+	AttachTracePreviewsWith(items, reader, time.Second)
 
 	if got := calls.Load(); got != 2 {
 		t.Fatalf("reader calls = %d, want 2 (one per distinct cassette)", got)
 	}
 	want := map[string]string{"a.http": "preview:a.http", "b.http": "preview:b.http"}
 	for i, item := range items {
-		if item.RequestPreview != want[item.logPath] {
-			t.Fatalf("item %d preview = %q, want %q", i, item.RequestPreview, want[item.logPath])
+		if item.RequestPreview != want[item.LogPath] {
+			t.Fatalf("item %d preview = %q, want %q", i, item.RequestPreview, want[item.LogPath])
 		}
 	}
 	if misses := tracePreviewDeadlineMisses.Load() - missesBefore; misses != 0 {
@@ -70,7 +70,7 @@ func TestAttachTracePreviewsHonoursHardBudget(t *testing.T) {
 	missesBefore := tracePreviewDeadlineMisses.Load()
 
 	start := time.Now()
-	attachTracePreviewsWith(items, func(context.Context, string) string {
+	AttachTracePreviewsWith(items, func(context.Context, string) string {
 		<-release // ignores ctx on purpose: the collector must not wait for it
 		return "late"
 	}, 30*time.Millisecond)
@@ -79,7 +79,7 @@ func TestAttachTracePreviewsHonoursHardBudget(t *testing.T) {
 	waitForTracePreviewSlots(t)
 
 	if elapsed > time.Second {
-		t.Fatalf("attachTracePreviewsWith returned after %v, want the 30ms budget to bound it", elapsed)
+		t.Fatalf("AttachTracePreviewsWith returned after %v, want the 30ms budget to bound it", elapsed)
 	}
 	for i, item := range items {
 		if item.RequestPreview != "" {
@@ -101,14 +101,14 @@ func TestAttachTracePreviewsCancelsSlowReaderWithoutLeak(t *testing.T) {
 	inFlight := atomic.Int64{}
 
 	start := time.Now()
-	attachTracePreviewsWith(items, func(ctx context.Context, _ string) string {
+	AttachTracePreviewsWith(items, func(ctx context.Context, _ string) string {
 		inFlight.Add(1)
 		defer inFlight.Add(-1)
 		<-ctx.Done()
 		return ""
 	}, 30*time.Millisecond)
 	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("attachTracePreviewsWith returned after %v, want the 30ms budget to bound it", elapsed)
+		t.Fatalf("AttachTracePreviewsWith returned after %v, want the 30ms budget to bound it", elapsed)
 	}
 
 	// Workers notice the cancelled context and exit; poll instead of sleeping a
@@ -148,9 +148,9 @@ func TestAttachTracePreviewsBoundsConcurrentReads(t *testing.T) {
 	for i := 0; i < concurrentResponses; i++ {
 		items := previewTestItems("a.http", "b.http", "c.http", "d.http", "e.http", "f.http", "g.http", "h.http")
 		wg.Add(1)
-		go func(items []traceListItem) {
+		go func(items []TraceListItem) {
 			defer wg.Done()
-			attachTracePreviewsWith(items, reader, 2*time.Second)
+			AttachTracePreviewsWith(items, reader, 2*time.Second)
 		}(items)
 	}
 	wg.Wait()

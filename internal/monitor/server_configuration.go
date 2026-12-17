@@ -52,21 +52,6 @@ type providerPresetFormDefaults struct {
 	ModelDiscovery   []string `json:"model_discovery"`
 }
 
-type upstreamPerf struct {
-	ID             string  `json:"id"`
-	BaseURL        string  `json:"base_url,omitempty"`
-	ProviderPreset string  `json:"provider_preset,omitempty"`
-	RequestCount   int     `json:"request_count"`
-	SuccessRequest int     `json:"success_request"`
-	FailedRequest  int     `json:"failed_request"`
-	SuccessRate    float64 `json:"success_rate"`
-	TotalTokens    int     `json:"total_tokens"`
-	AvgTTFT        int     `json:"avg_ttft"`
-	HealthState    string  `json:"health_state,omitempty"`
-	ErrorRate      float64 `json:"error_rate,omitempty"`
-	TimeoutRate    float64 `json:"timeout_rate,omitempty"`
-}
-
 type upstreamListResponse struct {
 	Items           []upstreamItem            `json:"items"`
 	RoutingFailures routingFailureSummaryView `json:"routing_failures"`

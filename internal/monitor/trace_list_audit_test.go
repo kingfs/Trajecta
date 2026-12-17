@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -174,17 +173,9 @@ func TestTraceDetailAuditMatchesListTally(t *testing.T) {
 		t.Fatalf("list item has no audit tally")
 	}
 
-	entry, err := st.GetByID(traceID)
-	if err != nil {
-		t.Fatalf("GetByID() error = %v", err)
-	}
-	absPath, err := filepath.Abs(entry.LogPath)
-	if err != nil {
-		t.Fatalf("Abs() error = %v", err)
-	}
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/traces/"+traceID, nil)
-	handleTraceDetail(recorder, request, st, absPath, entry, nil)
+	traceAPIHandlerWithSuppression(st, nil, nil).ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("handleTraceDetail status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -257,7 +248,7 @@ func mustListRecent(t *testing.T, st *store.Store, limit int) []store.LogEntry {
 func traceIDForFile(t *testing.T, items []traceListItem, name string) string {
 	t.Helper()
 	for _, item := range items {
-		if strings.HasSuffix(item.logPath, name) {
+		if strings.HasSuffix(item.LogPath, name) {
 			return item.ID
 		}
 	}

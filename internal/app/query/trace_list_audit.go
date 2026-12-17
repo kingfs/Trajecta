@@ -1,4 +1,4 @@
-package monitor
+package query
 
 import (
 	"strings"
@@ -11,17 +11,17 @@ import (
 // rows are built, so every endpoint that renders a RequestList gets the same
 // numbers without teaching traceListItemFromEntry to query or read a cassette.
 
-// attachTraceAudit fills the Audit field of every row (and of the upstream calls
+// AttachTraceAudit fills the Audit field of every row (and of the upstream calls
 // nested under it) with the tally of its persisted audit events. It runs one
 // grouped query per source for the whole page instead of one per trace.
-func attachTraceAudit(st *store.Store, lists ...[]traceListItem) error {
+func AttachTraceAudit(st *store.Store, lists ...[]TraceListItem) error {
 	if st == nil {
 		return nil
 	}
 	ids := make([]string, 0, 16)
 	seen := make(map[string]struct{}, 16)
 	for _, items := range lists {
-		eachTraceItem(items, func(item *traceListItem) {
+		eachTraceItem(items, func(item *TraceListItem) {
 			id := strings.TrimSpace(item.ID)
 			if id == "" {
 				return
@@ -46,7 +46,7 @@ func attachTraceAudit(st *store.Store, lists ...[]traceListItem) error {
 		return err
 	}
 
-	views := make(map[string]*traceAuditView, len(ids))
+	views := make(map[string]*TraceAuditView, len(ids))
 	for traceID, counts := range findings {
 		view := ensureTraceAuditView(views, traceID)
 		for _, count := range counts {
@@ -72,7 +72,7 @@ func attachTraceAudit(st *store.Store, lists ...[]traceListItem) error {
 	}
 
 	for _, items := range lists {
-		eachTraceItem(items, func(item *traceListItem) {
+		eachTraceItem(items, func(item *TraceListItem) {
 			view := views[item.ID]
 			if view == nil {
 				item.Audit = nil
@@ -94,11 +94,11 @@ func attachTraceAudit(st *store.Store, lists ...[]traceListItem) error {
 	return nil
 }
 
-func ensureTraceAuditView(views map[string]*traceAuditView, traceID string) *traceAuditView {
+func ensureTraceAuditView(views map[string]*TraceAuditView, traceID string) *TraceAuditView {
 	if view, ok := views[traceID]; ok {
 		return view
 	}
-	view := &traceAuditView{}
+	view := &TraceAuditView{}
 	views[traceID] = view
 	return view
 }
@@ -127,7 +127,7 @@ func isPIIMaskEvent(kind string, rule string) bool {
 
 // eachTraceItem visits a slice and everything nested under it. The callback gets
 // a pointer into the caller's backing array, so writes stick.
-func eachTraceItem(items []traceListItem, visit func(*traceListItem)) {
+func eachTraceItem(items []TraceListItem, visit func(*TraceListItem)) {
 	for i := range items {
 		visit(&items[i])
 		if len(items[i].UpstreamCalls) > 0 {

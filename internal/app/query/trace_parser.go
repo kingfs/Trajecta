@@ -1,4 +1,4 @@
-package monitor
+package query
 
 import (
 	"bufio"
@@ -198,7 +198,7 @@ func ParseLogFile(content []byte) (*ParsedData, error) {
 }
 
 // ParseTraceSections parses the two body sections of a cassette whose prelude
-// has already been read. The monitor's streaming handlers use it with a
+// has already been read. The trace read model uses it with a
 // cassette.Source, so detail views never have to load the whole file; the
 // prelude supplies the header and events and the response sections carry the
 // request and response bodies.
@@ -1689,4 +1689,10 @@ func firstNonEmptyString(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// FirstNonEmpty exposes the trace parser's trimming fallback to the Monitor's
+// other read views so they keep using one definition of "present".
+func FirstNonEmpty(values ...string) string {
+	return firstNonEmpty(values...)
 }

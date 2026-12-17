@@ -2,9 +2,7 @@ package monitor
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -15,10 +13,11 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/detector"
 	"github.com/kingfs/Trajecta/internal/observeworker"
-	"github.com/kingfs/Trajecta/internal/platform/apierr"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/internal/transport/httpmonitor"
 	"github.com/kingfs/Trajecta/pkg/observe"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
@@ -422,75 +421,7 @@ func parseListFilter(r *http.Request) store.ListFilter {
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload interface{}) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	if status >= 400 {
-		payload = withErrorCode(status, payload)
-	}
-	_ = json.NewEncoder(w).Encode(payload)
-}
-
-// withErrorCode adds the stable `code` field to a map-shaped error body. The
-// existing `error` string stays exactly as it was (screens and external scripts
-// read it); `code` is the machine-readable addition. Non-map payloads are left
-// alone: a typed response is not an error envelope.
-func withErrorCode(status int, payload interface{}) interface{} {
-	code := errorCodeForStatus(status)
-	switch typed := payload.(type) {
-	case map[string]string:
-		out := make(map[string]any, len(typed)+1)
-		for key, value := range typed {
-			out[key] = value
-		}
-		if _, ok := out["code"]; !ok {
-			out["code"] = code
-		}
-		return out
-	case map[string]any:
-		if _, ok := typed["code"]; ok {
-			return typed
-		}
-		out := make(map[string]any, len(typed)+1)
-		for key, value := range typed {
-			out[key] = value
-		}
-		out["code"] = code
-		return out
-	default:
-		return payload
-	}
-}
-
-// errorCodeForStatus is the status-to-code table for handlers that still write
-// a plain `{"error": "..."}` body. New code uses apierr and keeps the same
-// values, so a client can branch on `code` regardless of which writer answered.
-func errorCodeForStatus(status int) apierr.Code {
-	switch status {
-	case http.StatusBadRequest, http.StatusUnprocessableEntity:
-		return apierr.CodeInvalidRequest
-	case http.StatusUnauthorized:
-		return apierr.CodeMonitorUnauthorized
-	case http.StatusForbidden:
-		return apierr.CodeForbidden
-	case http.StatusNotFound:
-		return apierr.CodeNotFound
-	case http.StatusMethodNotAllowed:
-		return apierr.CodeMethodNotAllowed
-	case http.StatusConflict:
-		return apierr.CodeConflict
-	case http.StatusRequestEntityTooLarge:
-		return apierr.CodeRequestTooLarge
-	case http.StatusTooManyRequests:
-		return apierr.CodeRateLimited
-	case http.StatusBadGateway:
-		return apierr.CodeBadGateway
-	case http.StatusServiceUnavailable:
-		return apierr.CodeUnavailable
-	case http.StatusGatewayTimeout:
-		return apierr.CodeGatewayTimeout
-	default:
-		return apierr.CodeInternal
-	}
+	httpmonitor.WriteJSON(w, status, payload)
 }
 
 // Page-size bounds for every list endpoint. They are exported because the MCP
@@ -549,12 +480,5 @@ func firstNonEmptyLocal(values ...string) string {
 }
 
 func pathClean(v string) string {
-	if v == "" {
-		return "/"
-	}
-	clean := filepath.ToSlash(filepath.Clean(v))
-	if !strings.HasPrefix(clean, "/") {
-		clean = "/" + clean
-	}
-	return clean
+	return httpx.CleanPath(v)
 }
