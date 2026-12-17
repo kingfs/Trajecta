@@ -7,10 +7,16 @@ import (
 	"testing"
 )
 
-// regressionThreshold is the relative slowdown that blocks a change. The gate
-// is "20% worse than the recorded baseline" rather than an absolute millisecond
-// budget, because machine speed varies.
+// regressionThreshold is the relative slowdown of the typical (p50) latency
+// that blocks a change. It is relative rather than an absolute millisecond
+// budget because machine speed varies.
 const regressionThreshold = 1.20
+
+// tailRegressionThreshold is the looser cap on p95. Wall-clock p95 on 50
+// samples is noisy: a couple of GC or scheduler pauses move it by well over
+// 20% on an otherwise unchanged build, so the tail guard only catches a large
+// regression while p50 carries the tight 20% gate.
+const tailRegressionThreshold = 1.50
 
 type baselineFile struct {
 	Scale      int    `json:"scale"`
@@ -58,13 +64,14 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // TestBaselineBudget compares the latest bench:monitor report against the
-// committed baseline. A relative slowdown above 20% fails.
+// committed baseline. A p50 slowdown above 20% or a p95 slowdown above 50%
+// fails.
 //
 // It only runs in the dedicated, serial `task bench:monitor:gate`, which sets
 // TRAJECTA_BENCH_MONITOR. Latency is wall-clock and the committed baseline was
 // recorded on one machine, so comparing it inside a plain `go test ./...` (or on
 // any differently sized runner) would fail or pass by hardware rather than by a
-// regression; the 20% gate is meaningful only against the machine that recorded
+// regression; the gate is meaningful only against the machine that recorded
 // the baseline.
 func TestBaselineBudget(t *testing.T) {
 	if os.Getenv("TRAJECTA_BENCH_MONITOR") != "1" {
@@ -86,15 +93,27 @@ func TestBaselineBudget(t *testing.T) {
 		t.Fatalf("report scale = %d, baseline scale = %d", latest.Scale, baseline.Scale)
 	}
 
-	for name, endpoint := range latest.Endpoints {
-		recorded, ok := baseline.Endpoints[name]
+	// Iterate the baseline, not the report: a report that silently lost an
+	// endpoint would otherwise pass by measuring fewer things.
+	for name, recorded := range baseline.Endpoints {
+		endpoint, ok := latest.Endpoints[name]
 		if !ok {
-			t.Fatalf("endpoint %s is missing from baseline.json", name)
+			t.Errorf("latest report is missing baseline endpoint %s", name)
+			continue
 		}
-		limit := recorded.P95Ms * regressionThreshold
-		if endpoint.P95Ms > limit {
-			t.Errorf("%s p95 = %.3fms, baseline %.3fms, limit %.3fms (%.0f%% worse); regenerate the baseline only for an accepted regression, and explain why in the PR",
-				name, endpoint.P95Ms, recorded.P95Ms, limit, (endpoint.P95Ms/recorded.P95Ms-1)*100)
+		if endpoint.Count == 0 || endpoint.P95Ms <= 0 {
+			t.Errorf("latest report has no samples for %s: %+v", name, endpoint)
+			continue
+		}
+		p50Limit := recorded.P50Ms * regressionThreshold
+		if endpoint.P50Ms > p50Limit {
+			t.Errorf("%s p50 = %.3fms, baseline %.3fms, limit %.3fms (%.0f%% worse); regenerate the baseline only for an accepted regression, and explain why in the PR",
+				name, endpoint.P50Ms, recorded.P50Ms, p50Limit, (endpoint.P50Ms/recorded.P50Ms-1)*100)
+		}
+		p95Limit := recorded.P95Ms * tailRegressionThreshold
+		if endpoint.P95Ms > p95Limit {
+			t.Errorf("%s p95 = %.3fms, baseline %.3fms, limit %.3fms (%.0f%% worse)",
+				name, endpoint.P95Ms, recorded.P95Ms, p95Limit, (endpoint.P95Ms/recorded.P95Ms-1)*100)
 		}
 	}
 }

@@ -30,7 +30,7 @@
 | `task bench:convert` | `go test -run '^$' -bench 'BenchmarkConversion' -benchmem ./pkg/xir/convert` + `go test -run '^$' -bench 'BenchmarkHandlerConversion\|BenchmarkHandlerNativePassthrough' -benchmem ./internal/proxy` |
 | `task bench:secretmask` | `go test -count=1 -run '^$' -bench=. -benchmem ./pkg/secretmask` |
 | `task bench:monitor` | `env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run TestBenchMonitorReport -count=1 -v`：造 1/100 数据并测量五个 Monitor 读端点，写 `internal/benchmonitor/out/latest.json`（`out/` 不入库） |
-| `task bench:monitor:gate` | 先 `env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run '^TestBenchMonitorReport$' -count=1 -p 1 -v` 重测，再 `env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run '^TestBaselineBudget$' -count=1 -p 1 -v` 与 `baseline.json` 比较 p95，退化超过 20% 失败 |
+| `task bench:monitor:gate` | 先 `env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run '^TestBenchMonitorReport$' -count=1 -p 1 -v` 重测，再 `env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run '^TestBaselineBudget$' -count=1 -p 1 -v` 与 `baseline.json` 比较：p50 退化超过 20% 或 p95 退化超过 50% 失败 |
 | `task bench:gate` | `go test -run 'AllocGate' ./pkg/... ./internal/gateway ./internal/router -count=1` |
 | `task bench:smoke` | `go test -run '^$' -bench . -benchtime 1x ./pkg/xir ./pkg/session ./pkg/recordfile ./pkg/secretmask ./internal/gateway ./internal/router` |
 | `task deps:verify` | `go mod verify` + `go list -mod=readonly ./...` |
@@ -140,7 +140,7 @@ CI 在 `go test -v ./...` 之后另有一步 benchmark smoke（`-benchtime 1x`�
 
 ## Monitor 性能基线（`bench:monitor`）
 
-Monitor 的五个读端点（trace 列表、trace 详情、会话 steps、会话列表、总览）用**相对基线**做门禁，不用绝对毫秒数：同一份 1/100 数据（18,000 trace / 180 会话）在本机串行跑出的 p95 与提交在 `internal/benchmonitor/baseline.json` 里的基线比较，**退化超过 20% 即失败**。
+Monitor 的五个读端点（trace 列表、trace 详情、会话 steps、会话列表、总览）用**相对基线**做门禁，不用绝对毫秒数：同一份 1/100 数据（18,000 trace / 180 会话）在本机串行跑出的延迟与提交在 `internal/benchmonitor/baseline.json` 里的基线比较，**p50 退化超过 20% 即失败**；p95 作为尾部兜底，只有退化超过 50% 才失败（50 个样本的墙钟 p95 受 GC/调度噪声影响，20% 的阈值会误报）。
 
 ```bash
 task bench:monitor        # 造 1/100 数据 + 写 internal/benchmonitor/out/latest.json（out/ 不入库）
@@ -148,11 +148,12 @@ task bench:monitor:gate   # 串行重测并执行 TestBaselineBudget（-p 1）
 ```
 
 - `bench:monitor:gate` 分两条命令串行执行：Go 按测试源码顺序运行，`baseline_test.go` 里的 `TestBaselineBudget` 会排在 `http_bench_test.go` 的 `TestBenchMonitorReport` 前面，单条 `-run` 组合会在测量前先比较上一份 `out/latest.json`；拆开后保证先重测、后比较。
-- 性能预算测试默认跳过：`TestBaselineBudget` 只在 `TRAJECTA_BENCH_MONITOR=1` 时运行，普通 `go test ./...` 与 CI 不会跑墙钟门禁。`TestBenchMonitorReport` 在普通测试里只做度量冒烟且不写 `out/latest.json`，只有 `task bench:monitor`（该 env 打开）才写报告。
+- 性能预算测试默认跳过：`TestBaselineBudget` 只在 `TRAJECTA_BENCH_MONITOR=1` 时运行，普通 `go test ./...` 与 CI 不会跑墙钟门禁。全量 `TestBenchMonitorReport` 同样只在 `TRAJECTA_BENCH_MONITOR=1` 时运行（只有 `task bench:monitor` 打开它并写 `out/latest.json`），否则每次测试都要造 18,000 个 cassette；普通测试只跑 `TestBenchMonitorSmoke`（300 trace / 30 会话的小数据，检查五个端点可读且 7d/30d 窗口确实能查到数据）。
 - `out/latest.json` 不存在时门禁 **skip**。
 - 基线文件里的 `scale` 必须与生成器一致（`Scale = 100`）；改数据形状要同时改两者。
-- **只有接受一次有意为之的退化**时才重录基线：`task bench:monitor` 后把 `out/latest.json` 里的 p50/p95 抄进 `baseline.json` 并把 `recorded_at` 改成重录日期，在 PR 里写明原因与替代方案；否则先优化查询，不允许「调大基线糊过去」。绝对延迟与机器相关，换机器或更换 runner 时先重录基线并说明原因，门禁只在录制基线的同一台机器上有意义。
-- 数据由 `internal/benchmonitor.Seed` 用固定 seed 生成，同 seed 两次运行内容一致（trace id 是 store 生成的随机 UUID，不属于数据形状，不进内容哈希）。
+- **只有接受一次有意为之的退化**时才重录基线：`task bench:monitor` 后把 `out/latest.json` 里的 p50/p95 抄进 `baseline.json` 并把 `recorded_at` 改成重录日期，在 PR 里写明原因与替代方案；否则先优化查询，不允许「调大基线糊过去」。绝对延迟与机器相关，换机器或更换 runner 时先重录基线并说明原因，门禁只在录制基线的同一台机器上有意义；录制前确认机器空闲并至少重跑一次，避免把一次性的调度噪声写进基线。
+- 数据由 `internal/benchmonitor.Seed` 用固定 seed 生成。trace id 是 store 生成的随机 UUID，时间锚点取运行时当前时间（这样 7d/30d 的相对窗口不会随着时间推移把数据整体筛空），二者都不进内容哈希，因此同一 seed 的数据形状与 `content_hash` 稳定。
+- 报告默认用 SQLite 生成数据（不依赖外部服务）；生产环境的 Postgres 查询计划差异不在本门禁覆盖范围内。
 - `internal/benchmonitor/distribution.json` 记录同一份数据的形状（cassette 尺寸、每会话 step 数），用 `TRAJECTA_BENCH_FULL_SEED=1 go test ./internal/benchmonitor -run TestWriteDistribution` 重新生成；数据形状变了必须与 `baseline.json`、`scale` 一起更新。
 - main 的 trace 读路径通过 `cassette.Source` 按 section 流式读取（无文件大小上限），不再走旧的整文件 reader 缓存，因此本门禁只比较五个端点的延迟与堆占用，不设 cache 命中率门槛。
 

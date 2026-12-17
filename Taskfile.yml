@@ -238,7 +238,7 @@ tasks:
       - env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run TestBenchMonitorReport -count=1 -v
 
   bench:monitor:gate:
-    desc: Serial perf gate - measure, then compare p95 against baseline.json (same machine as the baseline only)
+    desc: Serial perf gate - measure, then compare p50/p95 against baseline.json (same machine as the baseline only)
     cmds:
       - env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run '^TestBenchMonitorReport$' -count=1 -p 1 -v
       - env TRAJECTA_BENCH_MONITOR=1 go test ./internal/benchmonitor -run '^TestBaselineBudget$' -count=1 -p 1 -v

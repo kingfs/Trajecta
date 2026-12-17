@@ -145,29 +145,89 @@ type memoryReport struct {
 	HeapInuseMB float64 `json:"heap_inuse_mb"`
 }
 
+type endpointPath struct {
+	name string
+	path string
+}
+
+// benchEndpoints lists the five Monitor reads under the same relative windows
+// the console uses. Session steps and trace detail are session/trace scoped.
+func benchEndpoints(env *benchEnv) []endpointPath {
+	return []endpointPath{
+		{name: "traces_list", path: "/api/traces?limit=50&window=7d"},
+		{name: "trace_detail", path: "/api/traces/" + env.traceID},
+		{name: "session_steps", path: "/api/sessions/" + env.session + "/steps"},
+		{name: "sessions_list", path: "/api/sessions?limit=50&window=7d"},
+		{name: "overview", path: "/api/overview?window=30d&sections=traffic"},
+	}
+}
+
+// TestBenchMonitorSmoke keeps the read paths alive in the ordinary test suite
+// on a small dataset. It also asserts that the windowed endpoints actually see
+// seeded rows: a fixed timestamp anchor would make them measure empty
+// responses once the anchor aged out of the window.
+func TestBenchMonitorSmoke(t *testing.T) {
+	env := newBenchEnv(t, smokeOptions(t))
+	for _, endpoint := range benchEndpoints(env) {
+		body := env.getJSON(t, endpoint.path)
+		switch endpoint.name {
+		case "traces_list":
+			var list struct {
+				Total int `json:"total"`
+			}
+			if err := json.Unmarshal(body, &list); err != nil {
+				t.Fatalf("decode %s: %v", endpoint.name, err)
+			}
+			if list.Total == 0 {
+				t.Fatalf("%s returned no traces under window=7d; the seed anchor is outside the window", endpoint.name)
+			}
+		case "sessions_list":
+			var list struct {
+				Total int `json:"total"`
+			}
+			if err := json.Unmarshal(body, &list); err != nil {
+				t.Fatalf("decode %s: %v", endpoint.name, err)
+			}
+			if list.Total == 0 {
+				t.Fatalf("%s returned no sessions under window=7d; the seed anchor is outside the window", endpoint.name)
+			}
+		case "overview":
+			var overview struct {
+				Summary struct {
+					RequestCount int `json:"request_count"`
+				} `json:"summary"`
+			}
+			if err := json.Unmarshal(body, &overview); err != nil {
+				t.Fatalf("decode %s: %v", endpoint.name, err)
+			}
+			if overview.Summary.RequestCount == 0 {
+				t.Fatalf("%s counted no requests under window=30d; the seed anchor is outside the window", endpoint.name)
+			}
+		}
+	}
+}
+
 // TestBenchMonitorReport writes internal/benchmonitor/out/latest.json, the
-// snapshot `task bench:monitor` compares against baseline.json.
+// snapshot `task bench:monitor` compares against baseline.json. The full 1/100
+// dataset costs tens of seconds, so only the dedicated task (which sets the
+// env) runs it; the ordinary suite runs TestBenchMonitorSmoke instead.
 func TestBenchMonitorReport(t *testing.T) {
 	if testing.Short() {
 		t.Skip("bench report is skipped in -short mode")
 	}
+	if os.Getenv("TRAJECTA_BENCH_MONITOR") != "1" {
+		t.Skip("full bench report is opt-in; run `task bench:monitor`")
+	}
 	env := newBenchEnv(t, DefaultOptions(t.TempDir()))
-	const iterations = 20
+	const iterations = 50
 
 	report := benchReport{
 		Scale:       Scale,
 		SeedSeconds: env.seedTime.Seconds(),
 		Endpoints:   map[string]latencyStats{},
 	}
-	paths := map[string]string{
-		"traces_list":   "/api/traces?limit=50&window=7d",
-		"trace_detail":  "/api/traces/" + env.traceID,
-		"session_steps": "/api/sessions/" + env.session + "/steps",
-		"sessions_list": "/api/sessions?limit=50&window=7d",
-		"overview":      "/api/overview?window=30d&sections=traffic",
-	}
-	for name, path := range paths {
-		report.Endpoints[name] = measure(t, env, path, iterations)
+	for _, endpoint := range benchEndpoints(env) {
+		report.Endpoints[endpoint.name] = measure(t, env, endpoint.path, iterations)
 	}
 
 	// A short concurrent phase, because the RSS budget is about the streaming
@@ -190,6 +250,9 @@ func TestBenchMonitorReport(t *testing.T) {
 	}
 	wg.Wait()
 
+	// Collect first so the budget reflects retained heap, not whatever garbage
+	// happens to be waiting for the next GC.
+	runtime.GC()
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	report.Memory = memoryReport{HeapInuseMB: float64(mem.HeapInuse) / (1 << 20)}
@@ -197,21 +260,18 @@ func TestBenchMonitorReport(t *testing.T) {
 		t.Fatalf("heap in use = %.1f MB, want < 512 MB", report.Memory.HeapInuseMB)
 	}
 
-	// The report is machine-specific (these are wall-clock latencies), so a
-	// plain `go test ./...` must not leave one behind for TestBaselineBudget to
-	// compare against on a differently sized runner. Only the dedicated
-	// `task bench:monitor` (which sets the env) writes it.
-	if os.Getenv("TRAJECTA_BENCH_MONITOR") == "1" {
-		if err := os.MkdirAll("out", 0o755); err != nil {
-			t.Fatalf("create out directory: %v", err)
-		}
-		encoded, err := json.MarshalIndent(report, "", "  ")
-		if err != nil {
-			t.Fatalf("encode report: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join("out", "latest.json"), append(encoded, '\n'), 0o644); err != nil {
-			t.Fatalf("write report: %v", err)
-		}
+	// The report is machine-specific (these are wall-clock latencies), so only
+	// the dedicated task writes it; the env gate above keeps a different-sized
+	// runner from comparing its numbers against this baseline.
+	if err := os.MkdirAll("out", 0o755); err != nil {
+		t.Fatalf("create out directory: %v", err)
+	}
+	encoded, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		t.Fatalf("encode report: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join("out", "latest.json"), append(encoded, '\n'), 0o644); err != nil {
+		t.Fatalf("write report: %v", err)
 	}
 	t.Logf("bench report: %+v", report.Endpoints)
 }
@@ -254,6 +314,15 @@ func BenchmarkOverview(b *testing.B) {
 			b.Fatalf("GET overview: status=%d err=%v", status, err)
 		}
 	}
+}
+
+func smokeOptions(tb testing.TB) Options {
+	tb.Helper()
+	opts := DefaultOptions(tb.TempDir())
+	opts.Traces = 300
+	opts.Sessions = 30
+	opts.StepsPerSession = 10
+	return opts
 }
 
 func smallBenchOptions(tb testing.TB) Options {
