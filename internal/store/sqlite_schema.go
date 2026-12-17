@@ -213,6 +213,7 @@ var sqliteSchemaStatements = []string{
 			supports_responses INTEGER NULL,
 			supports_chat_completions INTEGER NULL,
 			supports_embeddings INTEGER NULL,
+			supports_image INTEGER NULL,
 			context_window INTEGER NULL,
 			max_output_tokens INTEGER NULL,
 			compact_history_item_threshold INTEGER NULL,
@@ -779,6 +780,9 @@ func (s *Store) applySQLiteSchemaUpgrades() error {
 		return err
 	}
 	if err := s.ensureColumn("channel_models", "protocols_json", "TEXT NOT NULL DEFAULT '{}'"); err != nil {
+		return err
+	}
+	if err := s.ensureColumn("channel_models", "supports_image", "INTEGER NULL"); err != nil {
 		return err
 	}
 	if err := s.ensureSessionSummariesSchema(); err != nil {

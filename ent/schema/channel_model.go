@@ -28,6 +28,7 @@ func (ChannelModel) Fields() []ent.Field {
 		field.Int("supports_responses").Optional().Nillable(),
 		field.Int("supports_chat_completions").Optional().Nillable(),
 		field.Int("supports_embeddings").Optional().Nillable(),
+		field.Int("supports_image").Optional().Nillable(),
 		field.Int("context_window").Optional().Nillable(),
 		field.Int("max_output_tokens").Optional().Nillable(),
 		field.Int("compact_history_item_threshold").Optional().Nillable(),

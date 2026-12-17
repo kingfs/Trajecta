@@ -181,6 +181,33 @@ func (_u *ChannelModelUpdate) ClearSupportsEmbeddings() *ChannelModelUpdate {
 	return _u
 }
 
+// SetSupportsImage sets the "supports_image" field.
+func (_u *ChannelModelUpdate) SetSupportsImage(v int) *ChannelModelUpdate {
+	_u.mutation.ResetSupportsImage()
+	_u.mutation.SetSupportsImage(v)
+	return _u
+}
+
+// SetNillableSupportsImage sets the "supports_image" field if the given value is not nil.
+func (_u *ChannelModelUpdate) SetNillableSupportsImage(v *int) *ChannelModelUpdate {
+	if v != nil {
+		_u.SetSupportsImage(*v)
+	}
+	return _u
+}
+
+// AddSupportsImage adds value to the "supports_image" field.
+func (_u *ChannelModelUpdate) AddSupportsImage(v int) *ChannelModelUpdate {
+	_u.mutation.AddSupportsImage(v)
+	return _u
+}
+
+// ClearSupportsImage clears the value of the "supports_image" field.
+func (_u *ChannelModelUpdate) ClearSupportsImage() *ChannelModelUpdate {
+	_u.mutation.ClearSupportsImage()
+	return _u
+}
+
 // SetContextWindow sets the "context_window" field.
 func (_u *ChannelModelUpdate) SetContextWindow(v int) *ChannelModelUpdate {
 	_u.mutation.ResetContextWindow()
@@ -515,6 +542,15 @@ func (_u *ChannelModelUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if _u.mutation.SupportsEmbeddingsCleared() {
 		_spec.ClearField(channelmodel.FieldSupportsEmbeddings, field.TypeInt)
 	}
+	if value, ok := _u.mutation.SupportsImage(); ok {
+		_spec.SetField(channelmodel.FieldSupportsImage, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedSupportsImage(); ok {
+		_spec.AddField(channelmodel.FieldSupportsImage, field.TypeInt, value)
+	}
+	if _u.mutation.SupportsImageCleared() {
+		_spec.ClearField(channelmodel.FieldSupportsImage, field.TypeInt)
+	}
 	if value, ok := _u.mutation.ContextWindow(); ok {
 		_spec.SetField(channelmodel.FieldContextWindow, field.TypeInt, value)
 	}
@@ -747,6 +783,33 @@ func (_u *ChannelModelUpdateOne) AddSupportsEmbeddings(v int) *ChannelModelUpdat
 // ClearSupportsEmbeddings clears the value of the "supports_embeddings" field.
 func (_u *ChannelModelUpdateOne) ClearSupportsEmbeddings() *ChannelModelUpdateOne {
 	_u.mutation.ClearSupportsEmbeddings()
+	return _u
+}
+
+// SetSupportsImage sets the "supports_image" field.
+func (_u *ChannelModelUpdateOne) SetSupportsImage(v int) *ChannelModelUpdateOne {
+	_u.mutation.ResetSupportsImage()
+	_u.mutation.SetSupportsImage(v)
+	return _u
+}
+
+// SetNillableSupportsImage sets the "supports_image" field if the given value is not nil.
+func (_u *ChannelModelUpdateOne) SetNillableSupportsImage(v *int) *ChannelModelUpdateOne {
+	if v != nil {
+		_u.SetSupportsImage(*v)
+	}
+	return _u
+}
+
+// AddSupportsImage adds value to the "supports_image" field.
+func (_u *ChannelModelUpdateOne) AddSupportsImage(v int) *ChannelModelUpdateOne {
+	_u.mutation.AddSupportsImage(v)
+	return _u
+}
+
+// ClearSupportsImage clears the value of the "supports_image" field.
+func (_u *ChannelModelUpdateOne) ClearSupportsImage() *ChannelModelUpdateOne {
+	_u.mutation.ClearSupportsImage()
 	return _u
 }
 
@@ -1113,6 +1176,15 @@ func (_u *ChannelModelUpdateOne) sqlSave(ctx context.Context) (_node *ChannelMod
 	}
 	if _u.mutation.SupportsEmbeddingsCleared() {
 		_spec.ClearField(channelmodel.FieldSupportsEmbeddings, field.TypeInt)
+	}
+	if value, ok := _u.mutation.SupportsImage(); ok {
+		_spec.SetField(channelmodel.FieldSupportsImage, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedSupportsImage(); ok {
+		_spec.AddField(channelmodel.FieldSupportsImage, field.TypeInt, value)
+	}
+	if _u.mutation.SupportsImageCleared() {
+		_spec.ClearField(channelmodel.FieldSupportsImage, field.TypeInt)
 	}
 	if value, ok := _u.mutation.ContextWindow(); ok {
 		_spec.SetField(channelmodel.FieldContextWindow, field.TypeInt, value)

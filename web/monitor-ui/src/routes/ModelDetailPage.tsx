@@ -17,7 +17,13 @@ import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL, patchJSON, postJSON } from "@/lib/api";
 import { type ModelDetail, type ModelFacts, type ModelListItem, modelDetailSchema, type UsageSummary } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { buildModelDetectPayload, detectAppliedLabels, interfaceChipsOrUnknown, summarizeDetectResult } from "@/lib/interfaces";
+import {
+  buildModelDetectPayload,
+  detectAppliedLabels,
+  imageCapabilityChip,
+  interfaceChipsWithImage,
+  summarizeDetectResult,
+} from "@/lib/interfaces";
 import { modelCapabilityChips, modelContextWindow, modelDescription, modelMaxOutput, safeExternalURL } from "@/lib/modelFacts";
 import {
   buildProviderLink,
@@ -79,6 +85,7 @@ type ModelChannel = NonNullable<ModelDetail["channels"]>[number] & {
   profile_adoption_status?: string;
   profile_source?: string;
   supports_embeddings?: boolean | null;
+  supports_image?: boolean | null;
 };
 
 type ModelSpecSuggestion = {
@@ -106,6 +113,7 @@ type ModelConfigForm = {
   supports_responses: CapabilityValue;
   supports_chat_completions: CapabilityValue;
   supports_embeddings: CapabilityValue;
+  supports_image: CapabilityValue;
   context_window: string;
   max_output_tokens: string;
   compact_history_item_threshold: string;
@@ -158,6 +166,9 @@ export function ModelDetailPage() {
                 {t("models.availableChannels", { count: formatCount(detail.data?.available_channel_count || 0) })}
               </InlineTag>
               <InlineTag>{t("models.channels", { count: formatCount(modelItem?.channel_count ?? 0) })}</InlineTag>
+              {channels.some((item) => imageCapabilityChip(item.supports_image) !== null) ? (
+                <InlineTag tone="accent">{t("models.imageBadge")}</InlineTag>
+              ) : null}
             </div>
           </div>
           <div className="detail-meta-strip flex flex-wrap items-center gap-2">
@@ -448,7 +459,7 @@ function ModelChannelSupportRow({ item, windowValue, t }: { item: ModelChannel; 
       </div>
       <InlineTag tone={supportState.tone}>{supportState.label}</InlineTag>
       <span className={`channel-interface-chips-compact ${ROW_CELL} [overflow-wrap:anywhere]`}>
-        {interfaceChipsOrUnknown(item.interfaces)
+        {interfaceChipsWithImage(item.interfaces, item.supports_image)
           .map((chip) => t(chip.labelKey))
           .join(" · ")}
       </span>
@@ -495,7 +506,7 @@ function ModelChannelRow({ item, windowValue, t }: { item: ModelChannel; windowV
       </div>
       <InlineTag tone={supportState.tone}>{supportState.label}</InlineTag>
       <span className={`channel-interface-chips-compact ${ROW_CELL} [overflow-wrap:anywhere]`}>
-        {interfaceChipsOrUnknown(item.interfaces)
+        {interfaceChipsWithImage(item.interfaces, item.supports_image)
           .map((chip) => t(chip.labelKey))
           .join(" · ")}
       </span>
@@ -543,6 +554,7 @@ function ModelConfigCard({
     item.supports_responses,
     item.supports_chat_completions,
     item.supports_embeddings,
+    item.supports_image,
   ]);
 
   const update = <K extends keyof ModelConfigForm>(key: K, value: ModelConfigForm[K]) => {
@@ -628,7 +640,7 @@ function ModelConfigCard({
         </div>
       </div>
       <div className={`channel-interface-chips ${CHIP_ROW}`}>
-        {interfaceChipsOrUnknown(item.interfaces).map((chip) => (
+        {interfaceChipsWithImage(item.interfaces, item.supports_image).map((chip) => (
           <InlineTag key={chip.key} tone={chip.tone}>
             {t(chip.labelKey)}
           </InlineTag>
@@ -795,6 +807,19 @@ function ModelConfigCard({
                 </SelectContent>
               </Select>
             </div>
+            <div className={ADVANCED_FIELD}>
+              <span className={LABEL}>{t("models.imageInput")}</span>
+              <Select value={form.supports_image} onValueChange={(next) => update("supports_image", next as CapabilityValue)}>
+                <SelectTrigger aria-label={t("models.imageInput")} className="w-full">
+                  <SelectValue placeholder={t("models.imageAuto")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">{t("models.imageAuto")}</SelectItem>
+                  <SelectItem value="on">{t("models.capabilitySupported")}</SelectItem>
+                  <SelectItem value="off">{t("models.capabilityUnsupported")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </>
       ) : null}
@@ -809,6 +834,7 @@ function modelConfigFormFromItem(item: Partial<ModelChannel>): ModelConfigForm {
     supports_responses: capabilityFormValue(item.supports_responses),
     supports_chat_completions: capabilityFormValue(item.supports_chat_completions),
     supports_embeddings: capabilityFormValue(item.supports_embeddings),
+    supports_image: capabilityFormValue(item.supports_image),
     context_window: item.context_window ? String(item.context_window) : "",
     max_output_tokens: item.max_output_tokens ? String(item.max_output_tokens) : "",
     compact_history_item_threshold: item.compact_history_item_threshold ? String(item.compact_history_item_threshold) : "",
@@ -825,6 +851,7 @@ function modelConfigPayload(form: ModelConfigForm) {
     supports_responses: capabilityPayloadValue(form.supports_responses),
     supports_chat_completions: capabilityPayloadValue(form.supports_chat_completions),
     supports_embeddings: capabilityPayloadValue(form.supports_embeddings),
+    supports_image: capabilityPayloadValue(form.supports_image),
     context_window: intOrZero(form.context_window),
     max_output_tokens: intOrZero(form.max_output_tokens),
     compact_history_item_threshold: intOrZero(form.compact_history_item_threshold),

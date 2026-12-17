@@ -65,6 +65,7 @@ type ChannelModelRecord struct {
 	SupportsResponses           *int
 	SupportsChatCompletions     *int
 	SupportsEmbeddings          *int
+	SupportsImage               *int
 	ContextWindow               *int
 	MaxOutputTokens             *int
 	CompactHistoryItemThreshold *int
@@ -94,6 +95,8 @@ type ChannelModelProfilePatch struct {
 	ClearSupportsChatCompletions bool
 	SupportsEmbeddings           *bool
 	ClearSupportsEmbeddings      bool
+	SupportsImage                *bool
+	ClearSupportsImage           bool
 	ContextWindow                *int
 	MaxOutputTokens              *int
 	CompactHistoryItemThreshold  *int
@@ -412,6 +415,7 @@ func (s *Store) ReplaceChannelModels(channelID string, records []ChannelModelRec
 			SetNillableSupportsResponses(record.SupportsResponses).
 			SetNillableSupportsChatCompletions(record.SupportsChatCompletions).
 			SetNillableSupportsEmbeddings(record.SupportsEmbeddings).
+			SetNillableSupportsImage(record.SupportsImage).
 			SetNillableContextWindow(record.ContextWindow).
 			SetNillableMaxOutputTokens(record.MaxOutputTokens).
 			SetNillableCompactHistoryItemThreshold(record.CompactHistoryItemThreshold).
@@ -469,6 +473,7 @@ func (s *Store) UpsertChannelModel(channelID string, record ChannelModelRecord) 
 		SetNillableSupportsResponses(record.SupportsResponses).
 		SetNillableSupportsChatCompletions(record.SupportsChatCompletions).
 		SetNillableSupportsEmbeddings(record.SupportsEmbeddings).
+		SetNillableSupportsImage(record.SupportsImage).
 		SetNillableContextWindow(record.ContextWindow).
 		SetNillableMaxOutputTokens(record.MaxOutputTokens).
 		SetNillableCompactHistoryItemThreshold(record.CompactHistoryItemThreshold).
@@ -666,6 +671,7 @@ func channelModelCreateBuilder(client *dao.Client, channelID string, record Chan
 		SetNillableSupportsResponses(record.SupportsResponses).
 		SetNillableSupportsChatCompletions(record.SupportsChatCompletions).
 		SetNillableSupportsEmbeddings(record.SupportsEmbeddings).
+		SetNillableSupportsImage(record.SupportsImage).
 		SetNillableContextWindow(record.ContextWindow).
 		SetNillableMaxOutputTokens(record.MaxOutputTokens).
 		SetNillableCompactHistoryItemThreshold(record.CompactHistoryItemThreshold).
@@ -739,6 +745,12 @@ func (s *Store) UpdateChannelModelProfile(channelID string, model string, patch 
 		update.ClearSupportsEmbeddings()
 	case patch.SupportsEmbeddings != nil:
 		update.SetSupportsEmbeddings(boolToCapabilityInt(*patch.SupportsEmbeddings))
+	}
+	switch {
+	case patch.ClearSupportsImage:
+		update.ClearSupportsImage()
+	case patch.SupportsImage != nil:
+		update.SetSupportsImage(boolToCapabilityInt(*patch.SupportsImage))
 	}
 	if patch.ContextWindow != nil {
 		update.SetContextWindow(*patch.ContextWindow)
@@ -1308,6 +1320,10 @@ func channelModelRecordFromEnt(row *dao.ChannelModel) ChannelModelRecord {
 	if row.SupportsEmbeddings != nil {
 		value := *row.SupportsEmbeddings
 		record.SupportsEmbeddings = &value
+	}
+	if row.SupportsImage != nil {
+		value := *row.SupportsImage
+		record.SupportsImage = &value
 	}
 	if row.ContextWindow != nil {
 		value := *row.ContextWindow

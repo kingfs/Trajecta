@@ -4858,6 +4858,8 @@ type ChannelModelMutation struct {
 	addsupports_chat_completions      *int
 	supports_embeddings               *int
 	addsupports_embeddings            *int
+	supports_image                    *int
+	addsupports_image                 *int
 	context_window                    *int
 	addcontext_window                 *int
 	max_output_tokens                 *int
@@ -5366,6 +5368,76 @@ func (m *ChannelModelMutation) ResetSupportsEmbeddings() {
 	m.supports_embeddings = nil
 	m.addsupports_embeddings = nil
 	delete(m.clearedFields, channelmodel.FieldSupportsEmbeddings)
+}
+
+// SetSupportsImage sets the "supports_image" field.
+func (m *ChannelModelMutation) SetSupportsImage(i int) {
+	m.supports_image = &i
+	m.addsupports_image = nil
+}
+
+// SupportsImage returns the value of the "supports_image" field in the mutation.
+func (m *ChannelModelMutation) SupportsImage() (r int, exists bool) {
+	v := m.supports_image
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSupportsImage returns the old "supports_image" field's value of the ChannelModel entity.
+// If the ChannelModel object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChannelModelMutation) OldSupportsImage(ctx context.Context) (v *int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSupportsImage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSupportsImage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSupportsImage: %w", err)
+	}
+	return oldValue.SupportsImage, nil
+}
+
+// AddSupportsImage adds i to the "supports_image" field.
+func (m *ChannelModelMutation) AddSupportsImage(i int) {
+	if m.addsupports_image != nil {
+		*m.addsupports_image += i
+	} else {
+		m.addsupports_image = &i
+	}
+}
+
+// AddedSupportsImage returns the value that was added to the "supports_image" field in this mutation.
+func (m *ChannelModelMutation) AddedSupportsImage() (r int, exists bool) {
+	v := m.addsupports_image
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearSupportsImage clears the value of the "supports_image" field.
+func (m *ChannelModelMutation) ClearSupportsImage() {
+	m.supports_image = nil
+	m.addsupports_image = nil
+	m.clearedFields[channelmodel.FieldSupportsImage] = struct{}{}
+}
+
+// SupportsImageCleared returns if the "supports_image" field was cleared in this mutation.
+func (m *ChannelModelMutation) SupportsImageCleared() bool {
+	_, ok := m.clearedFields[channelmodel.FieldSupportsImage]
+	return ok
+}
+
+// ResetSupportsImage resets all changes to the "supports_image" field.
+func (m *ChannelModelMutation) ResetSupportsImage() {
+	m.supports_image = nil
+	m.addsupports_image = nil
+	delete(m.clearedFields, channelmodel.FieldSupportsImage)
 }
 
 // SetContextWindow sets the "context_window" field.
@@ -5985,7 +6057,7 @@ func (m *ChannelModelMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ChannelModelMutation) Fields() []string {
-	fields := make([]string, 0, 21)
+	fields := make([]string, 0, 22)
 	if m.channel_id != nil {
 		fields = append(fields, channelmodel.FieldChannelID)
 	}
@@ -6009,6 +6081,9 @@ func (m *ChannelModelMutation) Fields() []string {
 	}
 	if m.supports_embeddings != nil {
 		fields = append(fields, channelmodel.FieldSupportsEmbeddings)
+	}
+	if m.supports_image != nil {
+		fields = append(fields, channelmodel.FieldSupportsImage)
 	}
 	if m.context_window != nil {
 		fields = append(fields, channelmodel.FieldContextWindow)
@@ -6073,6 +6148,8 @@ func (m *ChannelModelMutation) Field(name string) (ent.Value, bool) {
 		return m.SupportsChatCompletions()
 	case channelmodel.FieldSupportsEmbeddings:
 		return m.SupportsEmbeddings()
+	case channelmodel.FieldSupportsImage:
+		return m.SupportsImage()
 	case channelmodel.FieldContextWindow:
 		return m.ContextWindow()
 	case channelmodel.FieldMaxOutputTokens:
@@ -6124,6 +6201,8 @@ func (m *ChannelModelMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldSupportsChatCompletions(ctx)
 	case channelmodel.FieldSupportsEmbeddings:
 		return m.OldSupportsEmbeddings(ctx)
+	case channelmodel.FieldSupportsImage:
+		return m.OldSupportsImage(ctx)
 	case channelmodel.FieldContextWindow:
 		return m.OldContextWindow(ctx)
 	case channelmodel.FieldMaxOutputTokens:
@@ -6214,6 +6293,13 @@ func (m *ChannelModelMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSupportsEmbeddings(v)
+		return nil
+	case channelmodel.FieldSupportsImage:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSupportsImage(v)
 		return nil
 	case channelmodel.FieldContextWindow:
 		v, ok := value.(int)
@@ -6323,6 +6409,9 @@ func (m *ChannelModelMutation) AddedFields() []string {
 	if m.addsupports_embeddings != nil {
 		fields = append(fields, channelmodel.FieldSupportsEmbeddings)
 	}
+	if m.addsupports_image != nil {
+		fields = append(fields, channelmodel.FieldSupportsImage)
+	}
 	if m.addcontext_window != nil {
 		fields = append(fields, channelmodel.FieldContextWindow)
 	}
@@ -6346,6 +6435,8 @@ func (m *ChannelModelMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedSupportsChatCompletions()
 	case channelmodel.FieldSupportsEmbeddings:
 		return m.AddedSupportsEmbeddings()
+	case channelmodel.FieldSupportsImage:
+		return m.AddedSupportsImage()
 	case channelmodel.FieldContextWindow:
 		return m.AddedContextWindow()
 	case channelmodel.FieldMaxOutputTokens:
@@ -6381,6 +6472,13 @@ func (m *ChannelModelMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddSupportsEmbeddings(v)
+		return nil
+	case channelmodel.FieldSupportsImage:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSupportsImage(v)
 		return nil
 	case channelmodel.FieldContextWindow:
 		v, ok := value.(int)
@@ -6420,6 +6518,9 @@ func (m *ChannelModelMutation) ClearedFields() []string {
 	if m.FieldCleared(channelmodel.FieldSupportsEmbeddings) {
 		fields = append(fields, channelmodel.FieldSupportsEmbeddings)
 	}
+	if m.FieldCleared(channelmodel.FieldSupportsImage) {
+		fields = append(fields, channelmodel.FieldSupportsImage)
+	}
 	if m.FieldCleared(channelmodel.FieldContextWindow) {
 		fields = append(fields, channelmodel.FieldContextWindow)
 	}
@@ -6454,6 +6555,9 @@ func (m *ChannelModelMutation) ClearField(name string) error {
 		return nil
 	case channelmodel.FieldSupportsEmbeddings:
 		m.ClearSupportsEmbeddings()
+		return nil
+	case channelmodel.FieldSupportsImage:
+		m.ClearSupportsImage()
 		return nil
 	case channelmodel.FieldContextWindow:
 		m.ClearContextWindow()
@@ -6498,6 +6602,9 @@ func (m *ChannelModelMutation) ResetField(name string) error {
 		return nil
 	case channelmodel.FieldSupportsEmbeddings:
 		m.ResetSupportsEmbeddings()
+		return nil
+	case channelmodel.FieldSupportsImage:
+		m.ResetSupportsImage()
 		return nil
 	case channelmodel.FieldContextWindow:
 		m.ResetContextWindow()

@@ -174,6 +174,7 @@ type modelsProfileAdoptionCandidate struct {
 	SupportsResponses           string `json:"supports_responses"`
 	SupportsChatCompletions     string `json:"supports_chat_completions"`
 	SupportsEmbeddings          string `json:"supports_embeddings"`
+	SupportsImage               string `json:"supports_image"`
 	Eligible                    bool   `json:"eligible"`
 	BlockedReason               string `json:"blocked_reason,omitempty"`
 }
@@ -510,6 +511,7 @@ func buildModelsProfileAdoptionReport(runtimeAdoptionEnabled bool, match appconf
 			SupportsResponses:       triStateCapability(channelModel.SupportsResponses),
 			SupportsChatCompletions: triStateCapability(channelModel.SupportsChatCompletions),
 			SupportsEmbeddings:      triStateCapability(channelModel.SupportsEmbeddings),
+			SupportsImage:           triStateCapability(channelModel.SupportsImage),
 		}
 		if channelModel.ContextWindow != nil {
 			candidate.ContextWindowTokens = *channelModel.ContextWindow

@@ -29,6 +29,8 @@ const (
 	FieldSupportsChatCompletions = "supports_chat_completions"
 	// FieldSupportsEmbeddings holds the string denoting the supports_embeddings field in the database.
 	FieldSupportsEmbeddings = "supports_embeddings"
+	// FieldSupportsImage holds the string denoting the supports_image field in the database.
+	FieldSupportsImage = "supports_image"
 	// FieldContextWindow holds the string denoting the context_window field in the database.
 	FieldContextWindow = "context_window"
 	// FieldMaxOutputTokens holds the string denoting the max_output_tokens field in the database.
@@ -70,6 +72,7 @@ var Columns = []string{
 	FieldSupportsResponses,
 	FieldSupportsChatCompletions,
 	FieldSupportsEmbeddings,
+	FieldSupportsImage,
 	FieldContextWindow,
 	FieldMaxOutputTokens,
 	FieldCompactHistoryItemThreshold,
@@ -172,6 +175,11 @@ func BySupportsChatCompletions(opts ...sql.OrderTermOption) OrderOption {
 // BySupportsEmbeddings orders the results by the supports_embeddings field.
 func BySupportsEmbeddings(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSupportsEmbeddings, opts...).ToFunc()
+}
+
+// BySupportsImage orders the results by the supports_image field.
+func BySupportsImage(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSupportsImage, opts...).ToFunc()
 }
 
 // ByContextWindow orders the results by the context_window field.

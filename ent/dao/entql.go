@@ -170,6 +170,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			channelmodel.FieldSupportsResponses:           {Type: field.TypeInt, Column: channelmodel.FieldSupportsResponses},
 			channelmodel.FieldSupportsChatCompletions:     {Type: field.TypeInt, Column: channelmodel.FieldSupportsChatCompletions},
 			channelmodel.FieldSupportsEmbeddings:          {Type: field.TypeInt, Column: channelmodel.FieldSupportsEmbeddings},
+			channelmodel.FieldSupportsImage:               {Type: field.TypeInt, Column: channelmodel.FieldSupportsImage},
 			channelmodel.FieldContextWindow:               {Type: field.TypeInt, Column: channelmodel.FieldContextWindow},
 			channelmodel.FieldMaxOutputTokens:             {Type: field.TypeInt, Column: channelmodel.FieldMaxOutputTokens},
 			channelmodel.FieldCompactHistoryItemThreshold: {Type: field.TypeInt, Column: channelmodel.FieldCompactHistoryItemThreshold},
@@ -1262,6 +1263,11 @@ func (f *ChannelModelFilter) WhereSupportsChatCompletions(p entql.IntP) {
 // WhereSupportsEmbeddings applies the entql int predicate on the supports_embeddings field.
 func (f *ChannelModelFilter) WhereSupportsEmbeddings(p entql.IntP) {
 	f.Where(p.Field(channelmodel.FieldSupportsEmbeddings))
+}
+
+// WhereSupportsImage applies the entql int predicate on the supports_image field.
+func (f *ChannelModelFilter) WhereSupportsImage(p entql.IntP) {
+	f.Where(p.Field(channelmodel.FieldSupportsImage))
 }
 
 // WhereContextWindow applies the entql int predicate on the context_window field.

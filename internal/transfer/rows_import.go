@@ -304,14 +304,14 @@ func (s *importState) handleChannelModels(body io.Reader, size int64) error {
 			return s.exec(`
 				INSERT INTO channel_models (
 					channel_id, model, display_name, source, enabled,
-					supports_responses, supports_chat_completions, supports_embeddings,
+					supports_responses, supports_chat_completions, supports_embeddings, supports_image,
 					context_window, max_output_tokens, compact_history_item_threshold,
 					upstream_model, profile_source, profile_adoption_status,
 					input_modalities_json, output_modalities_json, raw_model_json,
 					protocols_json, first_seen_at, last_seen_at, last_probe_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				src.ChannelID, src.Model, src.DisplayName, src.Source, src.Enabled,
-				nilIfInt64Ptr(src.SupportsResponses), nilIfInt64Ptr(src.SupportsChatCompletions), nilIfInt64Ptr(src.SupportsEmbeddings),
+				nilIfInt64Ptr(src.SupportsResponses), nilIfInt64Ptr(src.SupportsChatCompletions), nilIfInt64Ptr(src.SupportsEmbeddings), nilIfInt64Ptr(src.SupportsImage),
 				nilIfInt64Ptr(src.ContextWindow), nilIfInt64Ptr(src.MaxOutputTokens), nilIfInt64Ptr(src.CompactHistoryItemThreshold),
 				src.UpstreamModel, src.ProfileSource, src.ProfileAdoptionStatus,
 				orElseJSON(src.InputModalitiesJSON, "[]"), orElseJSON(src.OutputModalitiesJSON, "[]"), orElseJSON(src.RawModelJSON, "{}"),
@@ -329,14 +329,14 @@ func (s *importState) handleChannelModels(body io.Reader, size int64) error {
 		return s.exec(`
 			UPDATE channel_models SET
 				display_name = ?, source = ?, enabled = ?,
-				supports_responses = ?, supports_chat_completions = ?, supports_embeddings = ?,
+				supports_responses = ?, supports_chat_completions = ?, supports_embeddings = ?, supports_image = ?,
 				context_window = ?, max_output_tokens = ?, compact_history_item_threshold = ?,
 				upstream_model = ?, profile_source = ?, profile_adoption_status = ?,
 				input_modalities_json = ?, output_modalities_json = ?, raw_model_json = ?,
 				protocols_json = ?, first_seen_at = ?, last_seen_at = ?, last_probe_at = ?
 			WHERE channel_id = ? AND model = ?`,
 			merged.DisplayName, merged.Source, merged.Enabled,
-			nilIfInt64Ptr(merged.SupportsResponses), nilIfInt64Ptr(merged.SupportsChatCompletions), nilIfInt64Ptr(merged.SupportsEmbeddings),
+			nilIfInt64Ptr(merged.SupportsResponses), nilIfInt64Ptr(merged.SupportsChatCompletions), nilIfInt64Ptr(merged.SupportsEmbeddings), nilIfInt64Ptr(merged.SupportsImage),
 			nilIfInt64Ptr(merged.ContextWindow), nilIfInt64Ptr(merged.MaxOutputTokens), nilIfInt64Ptr(merged.CompactHistoryItemThreshold),
 			merged.UpstreamModel, merged.ProfileSource, merged.ProfileAdoptionStatus,
 			merged.InputModalitiesJSON, merged.OutputModalitiesJSON, merged.RawModelJSON,
@@ -349,19 +349,19 @@ func (s *importState) handleChannelModels(body io.Reader, size int64) error {
 func (s *importState) loadChannelModel(channelID, model string) (channelModelRow, bool, error) {
 	var r channelModelRow
 	var id, enabled any
-	var supportsResponses, supportsChat, supportsEmbeddings any
+	var supportsResponses, supportsChat, supportsEmbeddings, supportsImage any
 	var contextWindow, maxOutputTokens, compactThreshold any
 	var firstSeenAt, lastSeenAt, lastProbeAt any
 	row := s.view.TransferQueryRow(s.ctx, `
 		SELECT id, channel_id, model, display_name, source, enabled,
-			supports_responses, supports_chat_completions, supports_embeddings,
+			supports_responses, supports_chat_completions, supports_embeddings, supports_image,
 			context_window, max_output_tokens, compact_history_item_threshold,
 			upstream_model, profile_source, profile_adoption_status,
 			input_modalities_json, output_modalities_json, raw_model_json,
 			protocols_json, first_seen_at, last_seen_at, last_probe_at
 		FROM channel_models WHERE channel_id = ? AND model = ?`, channelID, model)
 	err := row.Scan(&id, &r.ChannelID, &r.Model, &r.DisplayName, &r.Source, &enabled,
-		&supportsResponses, &supportsChat, &supportsEmbeddings,
+		&supportsResponses, &supportsChat, &supportsEmbeddings, &supportsImage,
 		&contextWindow, &maxOutputTokens, &compactThreshold,
 		&r.UpstreamModel, &r.ProfileSource, &r.ProfileAdoptionStatus,
 		&r.InputModalitiesJSON, &r.OutputModalitiesJSON, &r.RawModelJSON,
@@ -374,6 +374,7 @@ func (s *importState) loadChannelModel(channelID, model string) (channelModelRow
 	r.SupportsResponses = ptrInt64(supportsResponses)
 	r.SupportsChatCompletions = ptrInt64(supportsChat)
 	r.SupportsEmbeddings = ptrInt64(supportsEmbeddings)
+	r.SupportsImage = ptrInt64(supportsImage)
 	r.ContextWindow = ptrInt64(contextWindow)
 	r.MaxOutputTokens = ptrInt64(maxOutputTokens)
 	r.CompactHistoryItemThreshold = ptrInt64(compactThreshold)
@@ -396,6 +397,7 @@ func mergeChannelModel(dst, src channelModelRow) (channelModelRow, bool) {
 	mergePtr(&dst.SupportsResponses, src.SupportsResponses)
 	mergePtr(&dst.SupportsChatCompletions, src.SupportsChatCompletions)
 	mergePtr(&dst.SupportsEmbeddings, src.SupportsEmbeddings)
+	mergePtr(&dst.SupportsImage, src.SupportsImage)
 	mergePtr(&dst.ContextWindow, src.ContextWindow)
 	mergePtr(&dst.MaxOutputTokens, src.MaxOutputTokens)
 	mergePtr(&dst.CompactHistoryItemThreshold, src.CompactHistoryItemThreshold)

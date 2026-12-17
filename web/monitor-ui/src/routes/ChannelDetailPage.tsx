@@ -34,7 +34,7 @@ import {
   channelInterfaceUnion,
   detectAppliedLabels,
   detectProtocolChips,
-  interfaceChipsOrUnknown,
+  interfaceChipsWithImage,
   summarizeDetectResult,
 } from "../lib/interfaces";
 import {
@@ -1330,7 +1330,7 @@ function ProviderModelRow({
         {state === "unverified" ? <InlineTag tone="gold">{t("channelDetail.upstreamNameHint")}</InlineTag> : null}
         {item.enabled && !providerEnabled ? <InlineTag tone="gold">{t("channelDetail.blockedProviderDisabled")}</InlineTag> : null}
       </div>
-      <InterfaceChipRow chips={interfaceChipsOrUnknown(item.interfaces)} />
+      <InterfaceChipRow chips={interfaceChipsWithImage(item.interfaces, item.supports_image)} />
       <ModelProtocolEditor item={item} onSave={onSaveProtocols} saving={savingProtocols} />
       {detecting ? (
         <ModelTestPending labelKey="channelDetail.detecting" />

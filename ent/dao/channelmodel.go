@@ -33,6 +33,8 @@ type ChannelModel struct {
 	SupportsChatCompletions *int `json:"supports_chat_completions,omitempty"`
 	// SupportsEmbeddings holds the value of the "supports_embeddings" field.
 	SupportsEmbeddings *int `json:"supports_embeddings,omitempty"`
+	// SupportsImage holds the value of the "supports_image" field.
+	SupportsImage *int `json:"supports_image,omitempty"`
 	// ContextWindow holds the value of the "context_window" field.
 	ContextWindow *int `json:"context_window,omitempty"`
 	// MaxOutputTokens holds the value of the "max_output_tokens" field.
@@ -69,7 +71,7 @@ func (*ChannelModel) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case channelmodel.FieldEnabled:
 			values[i] = new(sql.NullBool)
-		case channelmodel.FieldID, channelmodel.FieldSupportsResponses, channelmodel.FieldSupportsChatCompletions, channelmodel.FieldSupportsEmbeddings, channelmodel.FieldContextWindow, channelmodel.FieldMaxOutputTokens, channelmodel.FieldCompactHistoryItemThreshold:
+		case channelmodel.FieldID, channelmodel.FieldSupportsResponses, channelmodel.FieldSupportsChatCompletions, channelmodel.FieldSupportsEmbeddings, channelmodel.FieldSupportsImage, channelmodel.FieldContextWindow, channelmodel.FieldMaxOutputTokens, channelmodel.FieldCompactHistoryItemThreshold:
 			values[i] = new(sql.NullInt64)
 		case channelmodel.FieldChannelID, channelmodel.FieldModel, channelmodel.FieldDisplayName, channelmodel.FieldSource, channelmodel.FieldUpstreamModel, channelmodel.FieldProfileSource, channelmodel.FieldProfileAdoptionStatus, channelmodel.FieldInputModalitiesJSON, channelmodel.FieldOutputModalitiesJSON, channelmodel.FieldRawModelJSON, channelmodel.FieldProtocolsJSON:
 			values[i] = new(sql.NullString)
@@ -146,6 +148,13 @@ func (_m *ChannelModel) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.SupportsEmbeddings = new(int)
 				*_m.SupportsEmbeddings = int(value.Int64)
+			}
+		case channelmodel.FieldSupportsImage:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field supports_image", values[i])
+			} else if value.Valid {
+				_m.SupportsImage = new(int)
+				*_m.SupportsImage = int(value.Int64)
 			}
 		case channelmodel.FieldContextWindow:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -292,6 +301,11 @@ func (_m *ChannelModel) String() string {
 	builder.WriteString(", ")
 	if v := _m.SupportsEmbeddings; v != nil {
 		builder.WriteString("supports_embeddings=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.SupportsImage; v != nil {
+		builder.WriteString("supports_image=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")

@@ -189,6 +189,7 @@ var (
 		{Name: "supports_responses", Type: field.TypeInt, Nullable: true},
 		{Name: "supports_chat_completions", Type: field.TypeInt, Nullable: true},
 		{Name: "supports_embeddings", Type: field.TypeInt, Nullable: true},
+		{Name: "supports_image", Type: field.TypeInt, Nullable: true},
 		{Name: "context_window", Type: field.TypeInt, Nullable: true},
 		{Name: "max_output_tokens", Type: field.TypeInt, Nullable: true},
 		{Name: "compact_history_item_threshold", Type: field.TypeInt, Nullable: true},

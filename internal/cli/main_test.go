@@ -790,8 +790,9 @@ func TestModelsCodexConfigCommandReportsProfileAdoptionWouldChangeWithoutChangin
 	}
 	contextWindow := 4096
 	supportsChat := 1
+	supportsImage := 1
 	if err := st.ReplaceChannelModels("openai-primary", []store.ChannelModelRecord{
-		{Model: "gpt-5", Source: "manual", Enabled: true, SupportsChatCompletions: &supportsChat, ContextWindow: &contextWindow, ProfileAdoptionStatus: "adopted"},
+		{Model: "gpt-5", Source: "manual", Enabled: true, SupportsChatCompletions: &supportsChat, SupportsImage: &supportsImage, ContextWindow: &contextWindow, ProfileAdoptionStatus: "adopted"},
 	}); err != nil {
 		t.Fatalf("ReplaceChannelModels() error = %v", err)
 	}
@@ -826,7 +827,7 @@ responses_server:
 	if len(report.Fields) != 1 || report.Fields[0].RuntimeValue != 0 || report.Fields[0].CandidateValue != 4096 || report.Fields[0].Status != "would_adopt_with_runtime_opt_in" {
 		t.Fatalf("field diff = %+v", report.Fields)
 	}
-	if len(report.Candidates) != 1 || !report.Candidates[0].Eligible || report.Candidates[0].SupportsChatCompletions != "true" {
+	if len(report.Candidates) != 1 || !report.Candidates[0].Eligible || report.Candidates[0].SupportsChatCompletions != "true" || report.Candidates[0].SupportsImage != "true" {
 		t.Fatalf("candidates = %+v", report.Candidates)
 	}
 	if len(envelope.Result.Warnings) == 0 || !containsStringFragment(envelope.Result.Warnings, "no responses_server.model_profiles entry matched model") {
@@ -1297,6 +1298,7 @@ type modelsCodexConfigEnvelopeForTest struct {
 					SupportsResponses       string `json:"supports_responses"`
 					SupportsChatCompletions string `json:"supports_chat_completions"`
 					SupportsEmbeddings      string `json:"supports_embeddings"`
+					SupportsImage           string `json:"supports_image"`
 					Eligible                bool   `json:"eligible"`
 					BlockedReason           string `json:"blocked_reason"`
 				} `json:"candidates"`

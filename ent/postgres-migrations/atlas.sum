@@ -1,4 +1,4 @@
-h1:+tHEjdWdo5IqpctqVixS0HpbU6YwpDjiu/61x70+51g=
+h1:RyOxKX3r4r3d8UxViPIhwDg1IHToWrDApPmY77o9UGc=
 20260622122251_init_postgres_schema.up.sql h1:7lbLKcBmjAOx39ZaBSxhO1vStgVir8vtGkw0J8OFbaU=
 20260622130545_add_runtime_store_tables.up.sql h1:KMW/0oh0mGqxIeNgomZLBMusEM2GyIx4HGj+pI/Ni0w=
 20260622163432_add_channel_api_surface.up.sql h1:NLf8JWve8TTnzlswQtHlbyuRWeTnS/Wrg7STSN2hYFM=
@@ -36,3 +36,4 @@ h1:+tHEjdWdo5IqpctqVixS0HpbU6YwpDjiu/61x70+51g=
 20261213121000_analysis_jobs_status_check.up.sql h1:oiAtScA3C2GMTR4dLgGNxIS6mP1auKzGohWz9C+N5to=
 20261213122000_trace_projects_reason_check.up.sql h1:t/hp/wkGg94XREbY5YaKMnxQaTRoT/IfRVoIxBtfI+8=
 20261213123000_app_settings_version.up.sql h1:6oMKr4yeJzkSDgGBfGkT1PvUg0q5koN4vTspICXLU0g=
+20261213124000_channel_models_supports_image.up.sql h1:K/nOkKdXnYIq9KHv5cFJMEt045av730/HuWSp95kFL8=

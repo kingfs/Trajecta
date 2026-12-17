@@ -26,7 +26,7 @@
 ## 数据模型
 
 - `channel_configs`（渠道主配置）：`id`、`name`、`description`、`source`、`base_url`、`provider_preset`、`plan`（preset 的套餐 ID，如 `coding`/`token`，空为按量默认）、`api_type`、`mode`、`capabilities_json`、`protocol_family`、`routing_profile`、`api_version`、`deployment`、`project`、`location`、`model_resource`、`api_key_ciphertext`、`api_key_hint`、`headers_json`、`enabled`、`priority`、`weight`、`capacity_hint`、`model_discovery`、`created_at`、`updated_at`、`last_probe_at`、`last_probe_status`、`last_probe_error`。
-- `channel_models`（渠道与模型的供应/启用关系）：唯一键 `(channel_id, model)`；字段包括 `display_name`、`source`（`static` / `discovered` / `manual` / `trace`）、`enabled`、`supports_responses` / `supports_chat_completions` / `supports_embeddings`（三态 `INTEGER NULL`，`NULL` 表示继承渠道级能力）、`context_window`、`max_output_tokens`、`compact_history_item_threshold`、`upstream_model`、`profile_source`、`profile_adoption_status`、输入/输出模态 JSON、`raw_model_json` 与 `first_seen_at` / `last_seen_at` / `last_probe_at`。
+- `channel_models`（渠道与模型的供应/启用关系）：唯一键 `(channel_id, model)`；字段包括 `display_name`、`source`（`static` / `discovered` / `manual` / `trace`）、`enabled`、`supports_responses` / `supports_chat_completions` / `supports_embeddings`（三态 `INTEGER NULL`，`NULL` 表示继承渠道级能力）与 `supports_image`（三态 `INTEGER NULL`，`NULL` 表示未声明/auto；仅展示元数据，不参与路由或协议能力推导）、`context_window`、`max_output_tokens`、`compact_history_item_threshold`、`upstream_model`、`profile_source`、`profile_adoption_status`、输入/输出模态 JSON、`raw_model_json` 与 `first_seen_at` / `last_seen_at` / `last_probe_at`。
 - `model_aliases`：`id`、`alias`、`target_model`、`channel_id`（空表示全局别名）、`enabled`、`description`、`source`、时间戳。
   `channel_id` 非空时表示该别名只允许在该渠道展开；别名只支持一跳：写入时拒绝会形成链的别名（目标本身已是别名，或该别名已是其他别名的目标），只比较可在同一渠道生效的启用行，禁用别名不参与；同一 `alias + channel` 重复激活目标返回 `model alias conflict`。旧库或导入中已存在的链保持原样：不迁移、不重写、不删除；读取仍按存入时的映射进行，每个请求只做一次别名展开，不跟随第二跳；服务启动或配置重载发现链时记录告警，管理员在 Monitor 中主动编辑别名时才受单跳写入校验约束。
 - `model_catalog`：按模型保存展示元信息（`display_name`、`family`、`vendor`、`description`、标签、首末出现时间），它不是路由事实来源；可路由性由 `channel_models.enabled` 与 router 内存快照决定。
@@ -63,7 +63,7 @@ SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` �
 - `PATCH /api/channels/{id}/models/{model}`、`DELETE /api/channels/{id}/models/{model}`
 
 `GET /api/channels/{id}` 返回配置摘要、模型数量、用量摘要、趋势、模型用量、最近失败与最近探测记录。
-渠道启停通过 `PATCH /api/channels/{id}` 的 `enabled` 字段完成；`PATCH /api/channels/{id}/models/{model}` 支持 `display_name`、`enabled`、三态能力覆盖（显式 `null` 表示清除回继承）、`context_window`、`max_output_tokens`、`upstream_model` 等。
+渠道启停通过 `PATCH /api/channels/{id}` 的 `enabled` 字段完成；`PATCH /api/channels/{id}/models/{model}` 支持 `display_name`、`enabled`、三态能力覆盖（`supports_responses` / `supports_chat_completions` / `supports_embeddings` 的显式 `null` 表示清除回继承，`supports_image` 的显式 `null` 表示回到未声明/auto）、`context_window`、`max_output_tokens`、`upstream_model` 等。
 
 渠道（Channel）与探测：
 

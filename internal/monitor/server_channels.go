@@ -251,6 +251,8 @@ func handleChannelModel(w http.ResponseWriter, r *http.Request, st *store.Store,
 		ClearSupportsChatCompletions: explicitNull("supports_chat_completions"),
 		SupportsEmbeddings:           req.SupportsEmbeddings,
 		ClearSupportsEmbeddings:      explicitNull("supports_embeddings"),
+		SupportsImage:                req.SupportsImage,
+		ClearSupportsImage:           explicitNull("supports_image"),
 		ContextWindow:                req.ContextWindow,
 		MaxOutputTokens:              req.MaxOutputTokens,
 		CompactHistoryItemThreshold:  req.CompactHistoryItemThreshold,
@@ -362,6 +364,7 @@ func enrichModelChannelItemFromRecord(item *modelChannelItem, channelRecord stor
 	item.SupportsResponses = capabilityBool(record.SupportsResponses)
 	item.SupportsChatCompletions = capabilityBool(record.SupportsChatCompletions)
 	item.SupportsEmbeddings = capabilityBool(record.SupportsEmbeddings)
+	item.SupportsImage = capabilityBool(record.SupportsImage)
 	item.Interfaces = channel.EffectiveModelInterfaces(channelRecord, record)
 	item.ContextWindow = record.ContextWindow
 	item.MaxOutputTokens = record.MaxOutputTokens
@@ -411,6 +414,7 @@ func enrichChannelItemAnalytics(st *store.Store, item *channelItem, channelRecor
 				state := channel.ModelAvailability(channelRecord, record)
 				row.State = string(state)
 				row.Routable = channel.ModelRoutable(channelRecord, record)
+				row.SupportsImage = capabilityBool(record.SupportsImage)
 			} else {
 				// A model that only appears in traffic has no channel row yet;
 				// enabling it creates a manual row, which is unverified.

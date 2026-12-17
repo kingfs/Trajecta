@@ -255,6 +255,7 @@ type channelModelRow struct {
 	SupportsResponses           *int64  `json:"supports_responses"`
 	SupportsChatCompletions     *int64  `json:"supports_chat_completions"`
 	SupportsEmbeddings          *int64  `json:"supports_embeddings"`
+	SupportsImage               *int64  `json:"supports_image"`
 	ContextWindow               *int64  `json:"context_window"`
 	MaxOutputTokens             *int64  `json:"max_output_tokens"`
 	CompactHistoryItemThreshold *int64  `json:"compact_history_item_threshold"`
@@ -273,12 +274,12 @@ type channelModelRow struct {
 func scanChannelModel(rows *sql.Rows) (channelModelRow, error) {
 	var r channelModelRow
 	var id, enabled any
-	var supportsResponses, supportsChat, supportsEmbeddings any
+	var supportsResponses, supportsChat, supportsEmbeddings, supportsImage any
 	var contextWindow, maxOutputTokens, compactThreshold any
 	var firstSeenAt, lastSeenAt, lastProbeAt any
 	err := rows.Scan(
 		&id, &r.ChannelID, &r.Model, &r.DisplayName, &r.Source, &enabled,
-		&supportsResponses, &supportsChat, &supportsEmbeddings,
+		&supportsResponses, &supportsChat, &supportsEmbeddings, &supportsImage,
 		&contextWindow, &maxOutputTokens, &compactThreshold,
 		&r.UpstreamModel, &r.ProfileSource, &r.ProfileAdoptionStatus,
 		&r.InputModalitiesJSON, &r.OutputModalitiesJSON, &r.RawModelJSON, &r.ProtocolsJSON,
@@ -292,6 +293,7 @@ func scanChannelModel(rows *sql.Rows) (channelModelRow, error) {
 	r.SupportsResponses = ptrInt64(supportsResponses)
 	r.SupportsChatCompletions = ptrInt64(supportsChat)
 	r.SupportsEmbeddings = ptrInt64(supportsEmbeddings)
+	r.SupportsImage = ptrInt64(supportsImage)
 	r.ContextWindow = ptrInt64(contextWindow)
 	r.MaxOutputTokens = ptrInt64(maxOutputTokens)
 	r.CompactHistoryItemThreshold = ptrInt64(compactThreshold)
