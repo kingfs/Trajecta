@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Changed
+- Monitor session steps endpoints (`GET /api/traces/{id}/session-steps` and `GET /api/sessions/{id}/steps`) now default to `section=numbers`: they read only the `logs` index, skip the cassette pass and derived window cache, and return session totals/window metadata with empty `turns` and `content_deferred=true`. `section=content` keeps the previous full turn/preview response, which the current Monitor UI sends explicitly; any other `section` value returns 400.
+
 ## [3.7.2] - 2026-12-17
 
 ### Added

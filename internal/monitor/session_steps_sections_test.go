@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,9 +80,22 @@ func TestSessionStepsSections(t *testing.T) {
 			check(t, base, true)
 			check(t, base+"?section=numbers", true)
 			check(t, base+"?section=content", false)
-			// An unknown section is not a numbers request: the reference
-			// semantics leave the content pass on, and the tests lock that in.
-			check(t, base+"?section=bogus", false)
+			// An unknown section must be rejected, not silently treated as one
+			// of the two passes.
+			invalid := httptest.NewRecorder()
+			mux.ServeHTTP(invalid, httptest.NewRequest(http.MethodGet, base+"?section=bogus", nil))
+			if invalid.Code != http.StatusBadRequest {
+				t.Fatalf("GET %s?section=bogus status = %d, want 400 (body: %s)", base, invalid.Code, invalid.Body.String())
+			}
+			var failure struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(invalid.Body.Bytes(), &failure); err != nil {
+				t.Fatalf("decode invalid-section response: %v", err)
+			}
+			if !strings.Contains(failure.Error, "section") {
+				t.Fatalf("invalid-section error = %q, want it to name the section parameter", failure.Error)
+			}
 		})
 	}
 }

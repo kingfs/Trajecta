@@ -10,6 +10,21 @@ import (
 	"github.com/kingfs/Trajecta/pkg/observe"
 )
 
+type stepViewCacheProbe struct {
+	loads  int
+	stores int
+}
+
+func (c *stepViewCacheProbe) Load(string) ([]byte, bool) {
+	c.loads++
+	return nil, false
+}
+
+func (c *stepViewCacheProbe) Store(string, []byte) error {
+	c.stores++
+	return nil
+}
+
 func TestBuildNumbersOnlyDoesNotTouchCassettes(t *testing.T) {
 	dir := t.TempDir()
 	base := time.Date(2026, 4, 20, 9, 0, 0, 0, time.UTC)
@@ -28,8 +43,10 @@ func TestBuildNumbersOnlyDoesNotTouchCassettes(t *testing.T) {
 	}
 	t.Cleanup(func() { readFactsFn = readFacts })
 
+	cache := &stepViewCacheProbe{}
 	view, err := Build(context.Background(), "sess-numbers", []store.LogEntry{entry}, Options{
 		SkipContent: true,
+		Cache:       cache,
 		Now:         fixedClock(base),
 	})
 	if err != nil {
@@ -37,6 +54,9 @@ func TestBuildNumbersOnlyDoesNotTouchCassettes(t *testing.T) {
 	}
 	if got := reads.Load(); got != 0 {
 		t.Fatalf("numbers-only build read %d cassettes; it must not enter the cassette path", got)
+	}
+	if cache.loads != 0 || cache.stores != 0 {
+		t.Fatalf("numbers-only build touched the window cache: loads=%d stores=%d", cache.loads, cache.stores)
 	}
 	if !view.Window.ContentDeferred {
 		t.Fatal("numbers-only view did not mark content as deferred")
