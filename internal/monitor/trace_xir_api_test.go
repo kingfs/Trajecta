@@ -16,13 +16,26 @@ func TestHandleTraceXIRReturnsAuditProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "trace.http")
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
-		t.Fatal(err)
+	outputDir := t.TempDir()
+	st, err := newTestStore(outputDir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
 	}
+	defer st.Close()
+	writeTraceFixture(t, outputDir, "trace.http", raw)
+	syncStore(t, st)
+	page, err := st.ListRoutingPage(1, 10, store.ListFilter{})
+	if err != nil {
+		t.Fatalf("ListRoutingPage() error = %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("indexed traces = %d, want 1", len(page.Items))
+	}
+	mux := http.NewServeMux()
+	registerRoutesForTest(mux, st)
 	rr := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/traces/t/xir", nil)
-	handleTraceXIR(rr, req, path, store.LogEntry{ID: "t"}, nil, nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/traces/"+page.Items[0].ID+"/xir", nil)
+	mux.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
 	}

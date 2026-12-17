@@ -45,25 +45,6 @@ type projectListResponse struct {
 	RefreshedAt        time.Time         `json:"refreshed_at"`
 }
 
-// projectView is the project attached to one session or one trace.
-type projectView struct {
-	Root    string `json:"root"`
-	RootKey string `json:"root_key"`
-	Source  string `json:"source,omitempty"`
-	// LatestRoot is set when the session changed directory after it started;
-	// Root stays the project the session belongs to.
-	LatestRoot  string `json:"latest_root,omitempty"`
-	SwitchCount int    `json:"switch_count,omitempty"`
-	// MultipleRoots is trace-scoped: the request declared more than one root
-	// and the last one was used.
-	MultipleRoots bool `json:"multiple_roots,omitempty"`
-	// Status is "rejected" when a declaration block carried no usable root;
-	// Reason and Evidence then say why. A declared project leaves them empty.
-	Status   string `json:"status,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	Evidence string `json:"evidence,omitempty"`
-}
-
 func projectViewFromSession(item store.SessionProject) *projectView {
 	root, rootKey := item.CanonicalRoot, item.CanonicalKey
 	if root == "" {
@@ -79,21 +60,6 @@ func projectViewFromSession(item store.SessionProject) *projectView {
 		LatestRoot:  item.LatestRoot,
 		SwitchCount: item.SwitchCount,
 	}
-}
-
-func projectViewFromTrace(item store.TraceProject) *projectView {
-	view := &projectView{
-		Root:          item.Root,
-		RootKey:       item.RootKey,
-		Source:        item.Source,
-		MultipleRoots: item.MultipleRoots,
-	}
-	if item.Status == store.ProjectRejected {
-		view.Status = string(store.ProjectRejected)
-		view.Reason = item.Reason
-		view.Evidence = item.Evidence
-	}
-	return view
 }
 
 // attachSessionProjects fills the project of a page of session rows in one

@@ -1,37 +1,13 @@
-package monitor
+package httpmonitor
 
 import (
-	"errors"
-	"io"
 	"net/http"
-	"os"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/kingfs/Trajecta/internal/app/query"
 	auditpkg "github.com/kingfs/Trajecta/internal/audit"
-	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
-	"github.com/kingfs/Trajecta/internal/store"
-	"github.com/kingfs/Trajecta/pkg/recordfile"
 	xiraudit "github.com/kingfs/Trajecta/pkg/xir/audit"
 )
-
-// openTraceSource opens one cassette through the unified reader. Size is not a
-// failure condition: the source reads only the prelude and the sections the
-// handler asks for. A missing file keeps the historical 404; a file that is not
-// a usable cassette (or a path outside the configured trace root) is an
-// unreadable recording, never an availability decision based on its size.
-func openTraceSource(w http.ResponseWriter, absPath string) (*cassette.Source, bool) {
-	source, err := cassette.OpenTrace(absPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
-			return nil, false
-		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: trace cassette is unreadable"})
-		return nil, false
-	}
-	return source, true
-}
 
 // writeSliceField writes a JSON array field, preserving the nil-versus-empty
 // distinction of json.Marshal. Each element is encoded separately, so one very
@@ -51,7 +27,7 @@ func writeSliceField[T any](o *jsonObjectWriter, name string, items []T) {
 // writeTraceDetailStream emits the trace detail in its established shape. The
 // large string fields are streamed from memory and the arrays are written one
 // element at a time; the response is never assembled into one giant []byte.
-func writeTraceDetailStream(w http.ResponseWriter, resp detailResponse) {
+func writeTraceDetailStream(w http.ResponseWriter, resp *query.DetailResponse) {
 	sw := newStreamJSONWriter(w, http.StatusOK)
 	o := sw.object()
 	o.string("id", resp.ID)
@@ -96,19 +72,19 @@ func writeTraceDetailStream(w http.ResponseWriter, resp detailResponse) {
 // writeTraceRawStream writes the raw request and response directly from their
 // section readers. This path never loads a body into memory: the two protocol
 // strings are escaped chunk by chunk straight from the cassette file.
-func writeTraceRawStream(w http.ResponseWriter, entry store.LogEntry, prelude *recordfile.ParsedPrelude, request, response io.Reader, events []recordEventView) {
+func writeTraceRawStream(w http.ResponseWriter, raw *query.RawTrace) {
 	sw := newStreamJSONWriter(w, http.StatusOK)
 	o := sw.object()
-	o.string("id", entry.ID)
-	o.stringReader("request_protocol", request)
-	o.stringReader("response_protocol", response)
-	o.value("header", recordHeaderView{
-		Version: prelude.Header.Version,
-		Meta:    prelude.Header.Meta,
-		Layout:  prelude.Header.Layout,
-		Usage:   prelude.Header.Usage,
+	o.string("id", raw.ID)
+	o.stringReader("request_protocol", raw.Request)
+	o.stringReader("response_protocol", raw.Response)
+	o.value("header", query.RecordHeaderView{
+		Version: raw.Prelude.Header.Version,
+		Meta:    raw.Prelude.Header.Meta,
+		Layout:  raw.Prelude.Header.Layout,
+		Usage:   raw.Prelude.Header.Usage,
 	})
-	writeSliceField(o, "events", events)
+	writeSliceField(o, "events", raw.Events)
 	o.close()
 	sw.finish()
 }
@@ -118,7 +94,7 @@ func writeTraceRawStream(w http.ResponseWriter, entry store.LogEntry, prelude *r
 // (includeNodes and includeTrees both true) has the full
 // observationDetailResponse shape; the per-tab views omit the half the caller
 // does not render.
-func writeObservationStream(w http.ResponseWriter, payload observationDetailResponse, includeNodes, includeTrees bool) {
+func writeObservationStream(w http.ResponseWriter, payload *query.ObservationDetailResponse, includeNodes, includeTrees bool) {
 	sw := newStreamJSONWriter(w, http.StatusOK)
 	o := sw.object()
 	o.string("id", payload.ID)
@@ -140,77 +116,7 @@ func writeObservationStream(w http.ResponseWriter, payload observationDetailResp
 	sw.finish()
 }
 
-// compactObservationNodeList is the conversation/audit view's deduplication
-// pass. The parser repeats a message's text on both the message node and its
-// text child, and repeats the child's JSON in its raw field. A conversation
-// only needs the text once and only needs raw for tool calls/results, so this
-// pass drops the duplicate text on the parent and the redundant raw on the
-// large text carriers. It never truncates a value: the full text remains on
-// the child node and the full raw remains on the request/response tree view.
-func compactObservationNodeList(nodes []observationNodeView) {
-	if len(nodes) == 0 {
-		return
-	}
-	hasChildren := make(map[string]bool, len(nodes))
-	childTexts := make(map[string]map[string]struct{}, len(nodes))
-	for i := range nodes {
-		node := &nodes[i]
-		if node.ParentID == "" {
-			continue
-		}
-		hasChildren[node.ParentID] = true
-		if node.TextPreview == "" {
-			continue
-		}
-		if childTexts[node.ParentID] == nil {
-			childTexts[node.ParentID] = make(map[string]struct{})
-		}
-		childTexts[node.ParentID][node.TextPreview] = struct{}{}
-	}
-	for i := range nodes {
-		node := &nodes[i]
-		if node.TextPreview != "" && childTexts[node.ID] != nil {
-			if _, duplicate := childTexts[node.ID][node.TextPreview]; duplicate {
-				node.TextPreview = ""
-			}
-		}
-		switch node.NormalizedType {
-		case "message":
-			if hasChildren[node.ID] || node.TextPreview != "" {
-				node.Raw = nil
-			}
-		case "text", "reasoning":
-			if node.TextPreview != "" {
-				node.Raw = nil
-			}
-		}
-	}
-}
-
-// compactObservationTreeList trims only the row preview of a tree node. The
-// protocol tree's dialog reads raw, which is left untouched; the preview has
-// always been a one-line row hint and 4 KiB is far beyond what a row can show.
-func compactObservationTreeList(nodes []observationNodeView) {
-	for i := range nodes {
-		if len(nodes[i].TextPreview) > 4096 {
-			nodes[i].TextPreview = truncateUTF8Bytes(nodes[i].TextPreview, 4096)
-		}
-		compactObservationTreeList(nodes[i].Children)
-	}
-}
-
-func truncateUTF8Bytes(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut] + "…"
-}
-
-func writeObservationNodeField(o *jsonObjectWriter, name string, nodes []observationNodeView) {
+func writeObservationNodeField(o *jsonObjectWriter, name string, nodes []query.ObservationNodeView) {
 	if nodes == nil {
 		o.null(name)
 		return
@@ -220,13 +126,13 @@ func writeObservationNodeField(o *jsonObjectWriter, name string, nodes []observa
 	array.close()
 }
 
-func writeObservationNodes(array *jsonArrayWriter, nodes []observationNodeView) {
+func writeObservationNodes(array *jsonArrayWriter, nodes []query.ObservationNodeView) {
 	for i := range nodes {
 		writeObservationNode(array, nodes[i])
 	}
 }
 
-func writeObservationNode(array *jsonArrayWriter, node observationNodeView) {
+func writeObservationNode(array *jsonArrayWriter, node query.ObservationNodeView) {
 	o := array.object()
 	o.string("id", node.ID)
 	if node.ParentID != "" {
@@ -260,10 +166,10 @@ func writeObservationNode(array *jsonArrayWriter, node observationNodeView) {
 // giant response buffer. The projection repeats nodes across its section views
 // and its flat list, so streaming each node's text and raw bytes keeps the
 // server's peak memory proportional to one node rather than the whole view.
-func writeTraceXIRStream(w http.ResponseWriter, entry store.LogEntry, result *auditpkg.Result) {
+func writeTraceXIRStream(w http.ResponseWriter, id string, result *auditpkg.Result) {
 	sw := newStreamJSONWriter(w, http.StatusOK)
 	o := sw.object()
-	o.string("id", entry.ID)
+	o.string("id", id)
 	o.value("protocol", result.Protocol)
 	o.value("operation", result.Operation)
 	o.value("streaming", result.Streaming)

@@ -1,4 +1,4 @@
-package monitor
+package query
 
 import (
 	"context"
@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	// tracePreviewRunes is how much of the user's opening message a list row
+	// TracePreviewRunes is how much of the user's opening message a list row
 	// shows. It is measured in runes because the content is usually Chinese and
 	// a byte cut would break the last character.
-	tracePreviewRunes = 80
+	TracePreviewRunes = 80
 	// tracePreviewBodyLimit bounds how much of one request body the list reads.
 	// A request larger than this is skipped rather than truncated: a cut JSON
 	// body does not parse, so there would be nothing to show anyway.
@@ -51,14 +51,14 @@ var tracePreviewDeadlineMisses atomic.Int64
 // traceRequestPreview.
 var tracePreviewRead = traceRequestPreview
 
-// attachTracePreviews fills RequestPreview from each row's cassette. Rows that
+// AttachTracePreviews fills RequestPreview from each row's cassette. Rows that
 // share a cassette (a parent and its child never do, but a repeated row in one
 // response might) are read once.
-func attachTracePreviews(items []traceListItem) {
-	attachTracePreviewsWith(items, tracePreviewRead, tracePreviewBudget)
+func AttachTracePreviews(items []TraceListItem) {
+	AttachTracePreviewsWith(items, tracePreviewRead, tracePreviewBudget)
 }
 
-// attachTracePreviewsWith is attachTracePreviews with the reader and the budget
+// AttachTracePreviewsWith is AttachTracePreviews with the reader and the budget
 // injected so tests can drive the deadline deterministically.
 //
 // The budget is a hard bound, not a "check before starting" hint: once it
@@ -66,21 +66,21 @@ func attachTracePreviews(items []traceListItem) {
 // from without a preview and records the miss. In-flight reads are cancelled
 // through their context and never waited for, so one slow cassette cannot hold
 // the response open.
-func attachTracePreviewsWith(items []traceListItem, read func(context.Context, string) string, budget time.Duration) {
+func AttachTracePreviewsWith(items []TraceListItem, read func(context.Context, string) string, budget time.Duration) {
 	paths := make([]string, 0, 16)
 	seen := make(map[string]struct{}, 16)
-	eachTraceItem(items, func(item *traceListItem) {
-		if item.logPath == "" {
+	eachTraceItem(items, func(item *TraceListItem) {
+		if item.LogPath == "" {
 			return
 		}
-		if _, ok := seen[item.logPath]; ok {
+		if _, ok := seen[item.LogPath]; ok {
 			return
 		}
 		if len(paths) >= tracePreviewMaxItems {
 			return
 		}
-		seen[item.logPath] = struct{}{}
-		paths = append(paths, item.logPath)
+		seen[item.LogPath] = struct{}{}
+		paths = append(paths, item.LogPath)
 	})
 	if len(paths) == 0 {
 		return
@@ -148,8 +148,8 @@ func attachTracePreviewsWith(items []traceListItem, read func(context.Context, s
 		}
 	}
 
-	eachTraceItem(items, func(item *traceListItem) {
-		if text, ok := previews[item.logPath]; ok {
+	eachTraceItem(items, func(item *TraceListItem) {
+		if text, ok := previews[item.LogPath]; ok {
 			item.RequestPreview = text
 		}
 	})
@@ -254,7 +254,7 @@ func firstUserMessagePreview(messages []ChatMessage) string {
 		if text = strings.Join(strings.Fields(text), " "); text == "" {
 			continue
 		}
-		return truncatePreviewRunes(text, tracePreviewRunes)
+		return truncatePreviewRunes(text, TracePreviewRunes)
 	}
 	return ""
 }

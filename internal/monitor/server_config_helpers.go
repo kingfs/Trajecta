@@ -19,16 +19,6 @@ import (
 	llmspecs "github.com/kingfs/go-llm-specs"
 )
 
-type healthThresholdView struct {
-	TTFTDegradedRatio   float64 `json:"ttft_degraded_ratio"`
-	ErrorRateDegraded   float64 `json:"error_rate_degraded"`
-	TimeoutRateDegraded float64 `json:"timeout_rate_degraded"`
-	ErrorRateOpen       float64 `json:"error_rate_open"`
-	TimeoutRateOpen     float64 `json:"timeout_rate_open"`
-	FailureThreshold    int64   `json:"failure_threshold"`
-	OpenWindow          string  `json:"open_window"`
-}
-
 func (u *channelHeaderUpdate) UnmarshalJSON(data []byte) error {
 	var value string
 	if err := json.Unmarshal(data, &value); err == nil {
@@ -401,44 +391,6 @@ func newUpstreamItemFromSnapshot(snapshot router.Snapshot, analytics store.Upstr
 		RecentErrors:      analytics.RecentErrors,
 		RecentFailures:    toUpstreamFailureItems(analytics.RecentFailures),
 	}
-}
-
-func toHealthThresholdView(thresholds router.HealthThresholds) healthThresholdView {
-	return healthThresholdView{
-		TTFTDegradedRatio:   thresholds.TTFTDegradedRatio,
-		ErrorRateDegraded:   thresholds.ErrorRateDegraded,
-		TimeoutRateDegraded: thresholds.TimeoutRateDegraded,
-		ErrorRateOpen:       thresholds.ErrorRateOpen,
-		TimeoutRateOpen:     thresholds.TimeoutRateOpen,
-		FailureThreshold:    thresholds.FailureThreshold,
-		OpenWindow:          thresholds.OpenWindow.String(),
-	}
-}
-
-func selectedUpstreamHealthView(rtr *router.Router, upstreamID string) *traceUpstreamHealthView {
-	if rtr == nil || strings.TrimSpace(upstreamID) == "" {
-		return nil
-	}
-	thresholds := toHealthThresholdView(rtr.HealthThresholds())
-	for _, snapshot := range rtr.Snapshots() {
-		if snapshot.ID != upstreamID {
-			continue
-		}
-		return &traceUpstreamHealthView{
-			ID:                snapshot.ID,
-			HealthState:       snapshot.HealthState,
-			TTFTFastMs:        snapshot.TTFTFastMs,
-			TTFTSlowMs:        snapshot.TTFTSlowMs,
-			LatencyFastMs:     snapshot.LatencyFastMs,
-			ErrorRate:         snapshot.ErrorRate,
-			TimeoutRate:       snapshot.TimeoutRate,
-			Inflight:          snapshot.Inflight,
-			LastRefreshAt:     snapshot.LastRefreshAt,
-			LastRefreshStatus: snapshot.LastRefreshStatus,
-			HealthThresholds:  thresholds,
-		}
-	}
-	return nil
 }
 
 func toUpstreamFailureItems(records []store.UpstreamFailureRecord) []upstreamFailureItem {

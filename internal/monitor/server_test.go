@@ -4711,18 +4711,28 @@ func TestTraceDetailAPIHandlerReturnsParseErrorForInvalidCassette(t *testing.T) 
 	t.Parallel()
 
 	outputDir := t.TempDir()
-	tracePath := filepath.Join(outputDir, "broken.http")
-	if err := os.WriteFile(tracePath, []byte("not a valid cassette"), 0o644); err != nil {
+	st, err := newTestStore(outputDir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	defer st.Close()
+	writeTraceFixture(t, outputDir, "broken.http", buildRecordFixture(t, "/v1/chat/completions", false,
+		`{"model":"m","messages":[]}`, `{"choices":[]}`))
+	syncStore(t, st)
+	entry, err := st.GetByRequestID("req_1")
+	if err != nil {
+		t.Fatalf("GetByRequestID() error = %v", err)
+	}
+	// Corrupt the cassette after indexing: the index row stays valid, so the
+	// detail handler reaches the reader and must report the unreadable file.
+	if err := os.WriteFile(entry.LogPath, []byte("not a valid cassette"), 0o644); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
-
-	entry := store.LogEntry{
-		ID:      "broken",
-		LogPath: tracePath,
-	}
+	mux := http.NewServeMux()
+	registerRoutesForTest(mux, st)
 	rr := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/traces/broken", nil)
-	handleTraceDetail(rr, req, nil, tracePath, entry, nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/traces/"+entry.ID, nil)
+	mux.ServeHTTP(rr, req)
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rr.Code)
 	}
@@ -5019,8 +5029,26 @@ func TestTraceFindingsAPIHandlerReturnsFilteredFindings(t *testing.T) {
 func TestTraceRawAPIHandlerReturnsFileNotFoundError(t *testing.T) {
 	t.Parallel()
 
+	outputDir := t.TempDir()
+	st, err := newTestStore(outputDir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	defer st.Close()
+	writeTraceFixture(t, outputDir, "missing.http", buildRecordFixture(t, "/v1/chat/completions", false,
+		`{"model":"m","messages":[]}`, `{"choices":[]}`))
+	syncStore(t, st)
+	entry, err := st.GetByRequestID("req_1")
+	if err != nil {
+		t.Fatalf("GetByRequestID() error = %v", err)
+	}
+	if err := os.Remove(entry.LogPath); err != nil {
+		t.Fatalf("Remove() error = %v", err)
+	}
+	mux := http.NewServeMux()
+	registerRoutesForTest(mux, st)
 	rr := httptest.NewRecorder()
-	handleTraceRaw(rr, httptest.NewRequest(http.MethodGet, "/api/traces/missing/raw", nil), filepath.Join(t.TempDir(), "missing.http"), store.LogEntry{ID: "missing"})
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/traces/"+entry.ID+"/raw", nil))
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rr.Code)
 	}
