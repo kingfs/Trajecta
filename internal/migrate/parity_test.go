@@ -24,15 +24,23 @@ func v2Header(requestID string) recordfile.RecordHeader {
 			StatusCode: 200,
 		},
 		Layout: recordfile.LayoutInfo{
-			ReqHeaderLen: 40, ReqBodyLen: 16,
-			ResHeaderLen: 30, ResBodyLen: 14,
+			ReqHeaderLen: int64(len(parityRequestHead)),
+			ReqBodyLen:   int64(len(parityRequestBody)),
+			ResHeaderLen: int64(len(parityResponseHead)),
+			ResBodyLen:   int64(len(parityResponseBody)),
 		},
 	}
 }
 
-const parityPayload = "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\n\r\n" +
-	`{"model":"gpt-4o"}` + "\n" +
-	"HTTP/1.1 200 OK\r\n\r\n" + `{"ok":true}`
+const (
+	parityRequestHead  = "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\n\r\n"
+	parityRequestBody  = `{"model":"gpt-4o"}`
+	parityResponseHead = "HTTP/1.1 200 OK\r\n\r\n"
+	parityResponseBody = `{"ok":true}`
+)
+
+const parityPayload = parityRequestHead + parityRequestBody + "\n" +
+	parityResponseHead + parityResponseBody
 
 // writeV2 writes a legacy fixed-2KiB-header cassette.
 func writeV2(t *testing.T, dir string, header recordfile.RecordHeader) (string, []byte) {
@@ -92,20 +100,20 @@ func TestV2V3Parity(t *testing.T) {
 		if !bytes.Equal(payloadBefore, payloadAfter) {
 			t.Fatal("conversion changed the exchange payload")
 		}
-		// The V2 header carries no events; conversion must synthesize the same
-		// order BuildEvents does (request, response).
-		want := recordfile.BuildEvents(parsedAfter.Header)
-		if len(want) != len(parsedAfter.Events) {
+		// The V2 header carries no events; conversion must synthesize the
+		// request and response events in that order.
+		want := []string{"request", "response"}
+		if len(parsedAfter.Events) != len(want) {
 			t.Fatalf("events = %d, want %d", len(parsedAfter.Events), len(want))
 		}
-		for index := range want {
-			if want[index].Type != parsedAfter.Events[index].Type {
-				t.Fatalf("event %d type = %q, want %q", index, parsedAfter.Events[index].Type, want[index].Type)
+		for index, wantType := range want {
+			if parsedAfter.Events[index].Type != wantType {
+				t.Fatalf("event %d type = %q, want %q", index, parsedAfter.Events[index].Type, wantType)
 			}
 		}
 	})
 
-	t.Run("oversized header fails without leaving a half-written file", func(t *testing.T) {
+	t.Run("malformed header fails without leaving a half-written file", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "oversized.http")
 		// A 2KiB block whose JSON never closes: ParsePrelude must reject it.
@@ -115,6 +123,30 @@ func TestV2V3Parity(t *testing.T) {
 		}
 		if _, err := convertFile(path); err == nil {
 			t.Fatal("convertFile() accepted a malformed 2KiB header")
+		}
+		after, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read after failure: %v", err)
+		}
+		if !bytes.Equal(content, after) {
+			t.Fatal("failed conversion modified the file")
+		}
+	})
+
+	t.Run("a header shorter than the fixed block fails without rewriting", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "truncated.http")
+		blob, err := json.Marshal(v2Header("parity-truncated"))
+		if err != nil {
+			t.Fatalf("marshal header: %v", err)
+		}
+		content := append(blob, '\n')
+		if err := os.WriteFile(path, content, 0o644); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		converted, err := convertFile(path)
+		if err == nil || converted {
+			t.Fatalf("convertFile(truncated) = %v, %v; want false and an error", converted, err)
 		}
 		after, err := os.ReadFile(path)
 		if err != nil {
@@ -144,10 +176,18 @@ func TestV2V3Parity(t *testing.T) {
 		if !converted {
 			t.Fatal("an empty V2 header was skipped")
 		}
-		updated, _ := os.ReadFile(path)
+		updated, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read converted: %v", err)
+		}
 		parsed, err := recordfile.ParsePrelude(updated)
 		if err != nil || parsed.Header.Version != "LLM_PROXY_V3" {
 			t.Fatalf("converted header = %+v, err = %v", parsed.Header, err)
+		}
+		originalPayload := original[recordfile.LegacyHeaderLen:]
+		convertedPayload := updated[parsed.PayloadOffset:]
+		if !bytes.Equal(originalPayload, convertedPayload) {
+			t.Fatal("conversion changed the payload of an empty V2 header")
 		}
 	})
 
@@ -168,7 +208,10 @@ func TestV2V3Parity(t *testing.T) {
 		if err != nil || converted {
 			t.Fatalf("convertFile(V3) = %v, %v; want false, nil", converted, err)
 		}
-		after, _ := os.ReadFile(path)
+		after, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read v3 cassette: %v", err)
+		}
 		if !bytes.Equal(content, after) {
 			t.Fatal("V3 cassette was rewritten")
 		}

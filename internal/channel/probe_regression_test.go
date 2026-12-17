@@ -39,6 +39,16 @@ func TestProbeRegression(t *testing.T) {
 		if result.Status != "success" || len(result.Models) != 2 {
 			t.Fatalf("result = %+v", result)
 		}
+		if result.EnabledCount != 2 {
+			t.Fatalf("EnabledCount = %d, want the two discovered models enabled", result.EnabledCount)
+		}
+		models, err := st.ListChannelModels("regression-ok", true)
+		if err != nil {
+			t.Fatalf("ListChannelModels: %v", err)
+		}
+		if len(models) != 2 {
+			t.Fatalf("enabled models after success = %+v, want 2", models)
+		}
 	})
 
 	t.Run("failure keeps models and records the classification", func(t *testing.T) {
@@ -66,6 +76,9 @@ func TestProbeRegression(t *testing.T) {
 		if err == nil || result.Status != "failed" {
 			t.Fatalf("ProbeWithOptions() = %+v, %v; want a failed status", result, err)
 		}
+		if result.FailureReason != "upstream_error" {
+			t.Fatalf("FailureReason = %q, want upstream_error", result.FailureReason)
+		}
 		models, err := st.ListChannelModels("regression-fail", true)
 		if err != nil {
 			t.Fatalf("ListChannelModels: %v", err)
@@ -77,7 +90,7 @@ func TestProbeRegression(t *testing.T) {
 		if err != nil || len(runs) != 1 {
 			t.Fatalf("probe runs = %+v, %v", runs, err)
 		}
-		if runs[0].Status != "failed" || !strings.Contains(runs[0].RequestMetaJSON, "failure_reason") {
+		if runs[0].Status != "failed" || !strings.Contains(runs[0].RequestMetaJSON, `"failure_reason":"upstream_error"`) {
 			t.Fatalf("probe run = %+v", runs[0])
 		}
 	})
