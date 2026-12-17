@@ -109,23 +109,25 @@ export const apiPaths = {
   // only parameter that matters is how many steps the window returns.
   traceSessionSteps: (
     traceID: string | number,
-    { limit = 0, before = "", after = "" }: { limit?: number; before?: string; after?: string } = {},
+    { limit = 0, before = "", after = "", section = "" }: { limit?: number; before?: string; after?: string; section?: string } = {},
   ) => {
     const params = new URLSearchParams();
     if (limit > 0) params.set("limit", String(limit));
     if (before) params.set("before", before);
     if (after) params.set("after", after);
+    if (section) params.set("section", section);
     const query = params.toString();
     return `/api/traces/${encodePathPart(traceID)}/session-steps${query ? `?${query}` : ""}`;
   },
   sessionSteps: (
     sessionID: string | number,
-    { limit = 0, before = "", after = "" }: { limit?: number; before?: string; after?: string } = {},
+    { limit = 0, before = "", after = "", section = "" }: { limit?: number; before?: string; after?: string; section?: string } = {},
   ) => {
     const params = new URLSearchParams();
     if (limit > 0) params.set("limit", String(limit));
     if (before) params.set("before", before);
     if (after) params.set("after", after);
+    if (section) params.set("section", section);
     const query = params.toString();
     return `/api/sessions/${encodePathPart(sessionID)}/steps${query ? `?${query}` : ""}`;
   },

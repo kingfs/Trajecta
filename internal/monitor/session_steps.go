@@ -50,6 +50,14 @@ func sessionStepsOptions(r *http.Request, focus string) sessionsteps.Options {
 			options.Budget = time.Duration(parsed) * time.Millisecond
 		}
 	}
+	// The default is the index half so the page paints numbers immediately;
+	// section=content is the second request that reads cassettes.
+	switch strings.TrimSpace(query.Get("section")) {
+	case "", "numbers":
+		options.SkipContent = true
+	case "content":
+		options.SkipContent = false
+	}
 	return options
 }
 
