@@ -15,7 +15,6 @@ import (
 	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/trajectory"
-	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
 // trajectoryTraceCap bounds the default response. A trajectory rebuild opens one
@@ -126,7 +125,7 @@ func handleTrajectoryStream(w http.ResponseWriter, r *http.Request, sessionID, s
 		}
 		entry := ordered[position]
 		position++
-		return readTrajectoryExchange(entry), true
+		return readTrajectoryExchange(r.Context(), entry), true
 	}
 	flush := func() error { return nil }
 	if flusher, ok := w.(http.Flusher); ok {
@@ -156,7 +155,7 @@ func readTrajectoryExchanges(ctx context.Context, entries []store.LogEntry) ([]t
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		exchanges = append(exchanges, readTrajectoryExchange(entry))
+		exchanges = append(exchanges, readTrajectoryExchange(ctx, entry))
 	}
 	return exchanges, nil
 }
@@ -164,28 +163,39 @@ func readTrajectoryExchanges(ctx context.Context, entries []store.LogEntry) ([]t
 // readTrajectoryExchange builds the client-visible part of one recorded trace.
 // A cassette that cannot be read is not a hard failure: it becomes a recorded
 // gap in the trajectory, exactly as before.
-func readTrajectoryExchange(entry store.LogEntry) trajectory.Exchange {
+func readTrajectoryExchange(ctx context.Context, entry store.LogEntry) trajectory.Exchange {
 	ex := trajectory.Exchange{TraceID: entry.ID, Time: entry.Header.Meta.Time, Model: entry.Header.Meta.Model, Endpoint: entry.Header.Meta.Endpoint, StatusCode: entry.Header.Meta.StatusCode, DurationMs: entry.Header.Meta.DurationMs, ExchangeKind: entry.Header.Meta.ExchangeKind}
-	content, readErr := cassette.Shared().ReadBounded(context.Background(), entry.LogPath)
+	source, readErr := cassette.OpenTrace(entry.LogPath)
 	if readErr != nil {
 		ex.Error = "Recorded cassette is missing or unreadable"
 		return ex
 	}
-	parsed, parseErr := recordfile.ParsePrelude(content)
-	if parseErr != nil {
+	prelude := source.Prelude()
+	if prelude == nil {
 		ex.Error = "Recorded cassette prelude is invalid"
 		return ex
 	}
-	var requestFull []byte
-	requestFull, ex.Request, _, ex.Response = recordfile.ExtractSections(content, parsed)
+	requestFull, sectionErr := source.ReadSection(ctx, cassette.SectionRequestFull)
+	if sectionErr != nil {
+		ex.Error = "Recorded cassette is missing or unreadable"
+		return ex
+	}
+	if ex.Request, sectionErr = source.ReadSection(ctx, cassette.SectionRequestBody); sectionErr != nil {
+		ex.Error = "Recorded cassette is missing or unreadable"
+		return ex
+	}
+	if ex.Response, sectionErr = source.ReadSection(ctx, cassette.SectionResponseBody); sectionErr != nil {
+		ex.Error = "Recorded cassette is missing or unreadable"
+		return ex
+	}
 	if request, err := http.ReadRequest(bufio.NewReader(bytes.NewReader(requestFull))); err == nil {
 		ex.UserAgent = request.UserAgent()
 		ex.Originator = request.Header.Get("Originator")
 		_ = request.Body.Close()
 	}
-	ex.Stream = parsed.Header.Layout.IsStream
+	ex.Stream = prelude.Header.Layout.IsStream
 	if ex.Endpoint == "" {
-		ex.Endpoint = parsed.Header.Meta.Endpoint
+		ex.Endpoint = prelude.Header.Meta.Endpoint
 	}
 	return ex
 }
@@ -231,7 +241,7 @@ func trajectoryCache(st *store.Store) *trajectory.Cache {
 // session export remains the primary view; this is the per-trace evidence
 // escape hatch for a single cassette.
 func handleTraceTrajectory(w http.ResponseWriter, r *http.Request, entry store.LogEntry) {
-	exchange := readTrajectoryExchange(entry)
+	exchange := readTrajectoryExchange(r.Context(), entry)
 	sessionID := strings.TrimSpace(entry.SessionID)
 	if sessionID == "" {
 		sessionID = entry.ID

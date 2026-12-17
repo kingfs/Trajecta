@@ -66,11 +66,39 @@ func (i *Inspector) detectEngine() engineResolver {
 
 // InspectFile reads one cassette and returns its audit projection.
 func (i *Inspector) InspectFile(ctx context.Context, path string) (*Result, error) {
-	content, err := cassette.Shared().ReadBounded(context.Background(), path)
+	source, err := cassette.OpenTrace(path)
 	if err != nil {
 		return nil, err
 	}
-	return i.InspectBytes(ctx, content)
+	return i.InspectSource(ctx, source)
+}
+
+// InspectSource projects an already-opened cassette. The inspector reads only
+// the two body sections from the source, so the audit view has the same size
+// and streaming behaviour as the other trace views.
+func (i *Inspector) InspectSource(ctx context.Context, source *cassette.Source) (*Result, error) {
+	if source == nil {
+		return nil, fmt.Errorf("audit: cassette source is nil")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	prelude := source.Prelude()
+	if prelude == nil {
+		return nil, fmt.Errorf("audit: cassette prelude is missing")
+	}
+	reqBody, err := source.ReadSection(ctx, cassette.SectionRequestBody)
+	if err != nil {
+		return nil, err
+	}
+	resBody, err := source.ReadSection(ctx, cassette.SectionResponseBody)
+	if err != nil {
+		return nil, err
+	}
+	return i.inspectParsed(ctx, prelude, reqBody, resBody)
 }
 
 // InspectBytes parses one cassette. A streaming response is reported with
@@ -86,11 +114,21 @@ func (i *Inspector) InspectBytes(ctx context.Context, content []byte) (*Result, 
 	if err != nil {
 		return nil, fmt.Errorf("audit: parse cassette prelude: %w", err)
 	}
+	_, reqBody, _, resBody := recordfile.ExtractSections(content, parsed)
+	return i.inspectParsed(ctx, parsed, reqBody, resBody)
+}
+
+func (i *Inspector) inspectParsed(ctx context.Context, parsed *recordfile.ParsedPrelude, reqBody, resBody []byte) (*Result, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	protocol, operation, ok := protocolFor(parsed.Header)
 	if !ok {
 		return nil, fmt.Errorf("%w: endpoint=%q provider=%q", ErrUnsupportedProtocol, parsed.Header.Meta.Endpoint, parsed.Header.Meta.Provider)
 	}
-	_, reqBody, _, resBody := recordfile.ExtractSections(content, parsed)
 	reg := i.Registry
 	if reg == nil {
 		reg = registry.Default()

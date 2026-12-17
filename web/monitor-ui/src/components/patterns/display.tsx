@@ -256,6 +256,27 @@ const MESSAGE_EXPAND_BUTTON = cn(
  */
 const PROSE_BLOCK = "prose-block whitespace-pre-wrap [word-break:break-word]";
 
+/*
+ * A collapsed block still puts every character in the DOM, and a recorded
+ * exchange can carry a multi-megabyte message. Render the first slice until the
+ * reader explicitly expands it; the full value stays in memory for that click
+ * (and for a locate/search that has already asked for the whole text).
+ */
+const MESSAGE_RENDER_PREVIEW_CHARS = 16000;
+
+function clipMessageText(value: string, limit: number): string {
+  const text = String(value || "");
+  if (text.length <= limit) {
+    return text;
+  }
+  let cut = limit;
+  const last = text.charCodeAt(cut - 1);
+  if (last >= 0xd800 && last <= 0xdbff) {
+    cut -= 1;
+  }
+  return `${text.slice(0, cut)}…`;
+}
+
 export function MessageContent({
   value,
   format,
@@ -277,17 +298,21 @@ export function MessageContent({
   const bodyClassName = cn(className, "message-content relative", collapsible && !expanded && MESSAGE_COLLAPSED);
   const toggle = () => setExpanded((current) => !current);
   const showAll = expanded || forceExpanded;
+  const displayValue = useMemo(
+    () => (showAll || highlight || find ? String(value || "") : clipMessageText(String(value || ""), MESSAGE_RENDER_PREVIEW_CHARS)),
+    [value, showAll, highlight, find],
+  );
 
   if (renderMarkdown && format === "markdown") {
     return (
       <ExpandableContent expanded={showAll} collapsible={collapsible} onToggle={toggle}>
-        <MarkdownContent value={value} className={bodyClassName} highlight={highlight} find={find} />
+        <MarkdownContent value={displayValue} className={bodyClassName} highlight={highlight} find={find} />
       </ExpandableContent>
     );
   }
   return (
     <ExpandableContent expanded={showAll} collapsible={collapsible} onToggle={toggle}>
-      <div className={cn(bodyClassName, PROSE_BLOCK)}>{find ? findText(value, find) : highlightText(value, highlight)}</div>
+      <div className={cn(bodyClassName, PROSE_BLOCK)}>{find ? findText(displayValue, find) : highlightText(displayValue, highlight)}</div>
     </ExpandableContent>
   );
 }
@@ -372,8 +397,13 @@ function shouldCollapseContent(value: string, collapsedLines: number): boolean {
   if (!text.trim()) {
     return false;
   }
+  // The length check is enough to know this collapses; splitting a multi-
+  // megabyte message by line before this check only copies it for nothing.
+  if (text.length > 900) {
+    return true;
+  }
   const lineCount = text.split(/\r\n|\r|\n/).length;
-  return lineCount > collapsedLines || text.length > 900;
+  return lineCount > collapsedLines;
 }
 
 /*

@@ -202,15 +202,18 @@ func (s *Store) inferExchangeBackfill(ctx context.Context, row exchangeBackfillR
 
 func (s *Store) exchangeMetadataFromCassette(path string) (recordfile.MetaData, bool, bool, error) {
 	resolved := s.resolveCassettePath(path)
-	content, err := os.ReadFile(resolved)
+	file, err := os.Open(resolved)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return recordfile.MetaData{}, false, false, nil
 		}
 		return recordfile.MetaData{}, false, false, fmt.Errorf("read cassette %s: %w", resolved, err)
 	}
-	isV3 := recordfile.IsV3Prelude(content)
-	prelude, err := recordfile.ParsePrelude(content)
+	head := make([]byte, 64)
+	n, _ := file.Read(head)
+	_ = file.Close()
+	isV3 := recordfile.IsV3Prelude(head[:n])
+	prelude, err := recordfile.ReadPreludeFile(resolved)
 	if err != nil {
 		return recordfile.MetaData{}, isV3, true, nil
 	}

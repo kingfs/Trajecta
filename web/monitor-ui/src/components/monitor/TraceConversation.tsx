@@ -41,6 +41,12 @@ import { Input } from "../ui/input";
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
+// The conversation normally lands on the latest user turn with that step
+// expanded. A huge turn is the one case where that automatic expansion would
+// put megabytes of text into the DOM before the reader asked for it; keep the
+// clamp and let the existing Show control open it.
+const MESSAGE_AUTO_OPEN_TEXT_LIMIT = 16000;
+
 /*
  * One node of the Observation IR, as `GET /api/traces/{id}/observation`
  * serialises it (`internal/monitor.observationNodeView`). `raw` is the parser's
@@ -287,7 +293,10 @@ function resultFailed(result: ConversationPart | null | undefined) {
 }
 
 function previewText(text = "") {
-  const flat = String(text).replace(/\s*\n+\s*/g, " ⏎ ");
+  const source = String(text);
+  // A rail tick is at most 160 characters; do not run the newline regex over a
+  // multi-megabyte message just to produce it.
+  const flat = (source.length > 400 ? source.slice(0, 400) : source).replace(/\s*\n+\s*/g, " ⏎ ");
   return flat.length > 160 ? `${flat.slice(0, 160)}…` : flat;
 }
 
@@ -961,7 +970,9 @@ export function TraceConversation({
     if (!element) {
       return undefined;
     }
-    setLandedInput(key);
+    if (lastInput && conversationText(lastInput.step).length <= MESSAGE_AUTO_OPEN_TEXT_LIMIT) {
+      setLandedInput(key);
+    }
     // The same deferred repeats as an anchor landing: a lazy Markdown chunk
     // makes the content above grow after the first scroll.
     const scrolls = [0, 250, 700].map((delay) =>

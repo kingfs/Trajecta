@@ -7,12 +7,12 @@ import (
 	"sync/atomic"
 
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/detector"
+	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/projectid"
 	"github.com/kingfs/Trajecta/internal/resources"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -547,15 +547,23 @@ func ReparseTraceWithEngine(ctx context.Context, st *store.Store, registry *obse
 	if err != nil {
 		return observe.TraceObservation{}, err
 	}
-	content, err := os.ReadFile(entry.LogPath)
+	source, err := cassette.OpenTrace(entry.LogPath)
 	if err != nil {
 		return observe.TraceObservation{}, err
 	}
-	parsed, err := recordfile.ParsePrelude(content)
+	prelude := source.Prelude()
+	if prelude == nil {
+		return observe.TraceObservation{}, errors.New("cassette prelude is missing")
+	}
+	reqBody, err := source.ReadSection(ctx, cassette.SectionRequestBody)
 	if err != nil {
 		return observe.TraceObservation{}, err
 	}
-	_, reqBody, _, resBody := recordfile.ExtractSections(content, parsed)
+	resBody, err := source.ReadSection(ctx, cassette.SectionResponseBody)
+	if err != nil {
+		return observe.TraceObservation{}, err
+	}
+	parsed := prelude
 	exchange := parsed.Header.Meta
 	if indexed, err := st.GetTraceExchangeMetadata(entry.ID); err == nil {
 		mergeExchangeMetadata(&exchange, indexed)

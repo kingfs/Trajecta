@@ -473,6 +473,14 @@ func handleTraceRepairUsage(w http.ResponseWriter, r *http.Request, st *store.St
 // the parse that the worker recorded; a trace that was never parsed falls back to
 // a live parse instead of the old "run analyze reparse first" dead end.
 func handleTraceObservation(w http.ResponseWriter, r *http.Request, st *store.Store, entry store.LogEntry) {
+	includeNodes, includeTrees := true, true
+	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("view"))) {
+	case "flat", "nodes":
+		includeTrees = false
+	case "trees":
+		includeNodes = false
+	}
+	compact := parseBoolQuery(r.URL.Query().Get("compact"), false)
 	observation, err := reparseTraceWithConfiguredEngine(r.Context(), st, entry.ID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -508,7 +516,16 @@ func handleTraceObservation(w http.ResponseWriter, r *http.Request, st *store.St
 		Usage:        observationUsageViewFor(observation, entry),
 		Timings:      observationTimingsViewFor(observation, entry),
 	}
-	writeJSON(w, http.StatusOK, payload)
+	if compact {
+		if includeNodes {
+			compactObservationNodeList(payload.Nodes)
+		}
+		if includeTrees {
+			compactObservationTreeList(payload.RequestTree)
+			compactObservationTreeList(payload.ResponseTree)
+		}
+	}
+	writeObservationStream(w, payload, includeNodes, includeTrees)
 }
 
 // observationUsageViewFor prefers the parsed body's counters and falls back to
@@ -611,18 +628,10 @@ func handleTraceXIR(w http.ResponseWriter, r *http.Request, absPath string, entr
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "trace cassette is unreadable"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id":          entry.ID,
-		"protocol":    result.Protocol,
-		"operation":   result.Operation,
-		"streaming":   result.Streaming,
-		"warnings":    result.Warnings,
-		"detections":  result.Detections,
-		"observation": result.Observation,
-	})
+	writeTraceXIRStream(w, entry, result)
 }
 
 func handleTracePerformance(w http.ResponseWriter, entry store.LogEntry) {
@@ -633,43 +642,23 @@ func handleTracePerformance(w http.ResponseWriter, entry store.LogEntry) {
 	})
 }
 
-// maxCassetteBytes is the bounded-read budget. It is a variable so the
-// contract test can exercise the over-limit path with a small fixture.
-var maxCassetteBytes int64 = cassette.DefaultMaxBytes
-
-// writeCassetteTooLarge answers with a summary plus a download link instead of
-// a 5xx: the client asked for a trace that exists, and only its size is over
-// the read budget.
-func writeCassetteTooLarge(w http.ResponseWriter, entry store.LogEntry, absPath string) {
-	size := int64(0)
-	if info, err := os.Stat(absPath); err == nil {
-		size = info.Size()
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id":           entry.ID,
-		"truncated":    true,
-		"limit_bytes":  maxCassetteBytes,
-		"size_bytes":   size,
-		"download_url": "/api/traces/" + entry.ID + "/download",
-		"message":      "cassette exceeds the read limit; download the raw file instead",
-	})
-}
-
 func handleTraceDetail(w http.ResponseWriter, r *http.Request, st *store.Store, absPath string, entry store.LogEntry, rtr *router.Router) {
-	content, err := cassette.Shared().ReadBoundedLimit(r.Context(), absPath, maxCassetteBytes)
-	if err != nil {
-		if errors.Is(err, cassette.ErrTooLarge) {
-			writeCassetteTooLarge(w, entry, absPath)
-			return
-		}
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
+	source, ok := openTraceSource(w, absPath)
+	if !ok {
 		return
 	}
-	parsed, err := ParseLogFile(content)
+	prelude := source.Prelude()
+	reqBody, err := source.ReadSection(r.Context(), cassette.SectionRequestBody)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: " + err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: trace cassette is unreadable"})
 		return
 	}
+	resBody, err := source.ReadSection(r.Context(), cassette.SectionResponseBody)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: trace cassette is unreadable"})
+		return
+	}
+	parsed := ParseTraceSections(prelude, reqBody, resBody)
 
 	resp := detailResponse{
 		ID:          entry.ID,
@@ -743,7 +732,7 @@ func handleTraceDetail(w http.ResponseWriter, r *http.Request, st *store.Store, 
 	}
 	attachTracePreviews(resp.UpstreamCalls)
 	resp.Events = buildTimelineEventViews(parsed)
-	writeJSON(w, http.StatusOK, resp)
+	writeTraceDetailStream(w, resp)
 }
 
 func traceResponsesAuditReference(ctx context.Context, st *store.Store, entry store.LogEntry) (responsesaudit.RequestAuditReference, bool, error) {
@@ -770,34 +759,26 @@ func traceResponsesAuditReference(ctx context.Context, st *store.Store, entry st
 }
 
 func handleTraceRaw(w http.ResponseWriter, r *http.Request, absPath string, entry store.LogEntry) {
-	content, err := cassette.Shared().ReadBoundedLimit(r.Context(), absPath, maxCassetteBytes)
-	if err != nil {
-		if errors.Is(err, cassette.ErrTooLarge) {
-			writeCassetteTooLarge(w, entry, absPath)
-			return
-		}
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "file not found"})
+	source, ok := openTraceSource(w, absPath)
+	if !ok {
 		return
 	}
-	parsed, err := ParseLogFile(content)
+	requestReader, _, err := source.OpenSection(cassette.SectionRequestFull)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: " + err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: trace cassette is unreadable"})
 		return
 	}
+	defer requestReader.Close()
+	responseReader, _, err := source.OpenSection(cassette.SectionResponseFull)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "parse error: trace cassette is unreadable"})
+		return
+	}
+	defer responseReader.Close()
 
-	payload := rawDetailResponse{
-		ID:               entry.ID,
-		RequestProtocol:  parsed.ReqFull,
-		ResponseProtocol: parsed.ResFull,
-		Header: recordHeaderView{
-			Version: parsed.Header.Version,
-			Meta:    parsed.Header.Meta,
-			Layout:  parsed.Header.Layout,
-			Usage:   parsed.Header.Usage,
-		},
-		Events: toEventViewsFromRecord(timelineEvents(parsed)),
-	}
-	writeJSON(w, http.StatusOK, payload)
+	prelude := source.Prelude()
+	events := toEventViewsFromRecord(timelineEvents(&ParsedData{Header: prelude.Header, Events: prelude.Events}))
+	writeTraceRawStream(w, entry, prelude, requestReader, responseReader, events)
 }
 
 func loadTrace(st *store.Store, traceID string) (store.LogEntry, string, error) {

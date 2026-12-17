@@ -11,7 +11,6 @@ import (
 	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/observe"
-	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
 // facts is the per-cassette extraction the grouping and the ledger need. It is
@@ -73,17 +72,21 @@ var readFactsFn = readFacts
 // model never disagrees with what an opened trace shows.
 func readFacts(ctx context.Context, registry *observe.Registry, entry store.LogEntry) facts {
 	var out facts
-	content, err := cassette.Shared().ReadBounded(context.Background(), entry.LogPath)
+	source, err := cassette.OpenTrace(entry.LogPath)
 	if err != nil {
 		out.readFailed = true
 		return out
 	}
-	parsed, err := recordfile.ParsePrelude(content)
+	reqBody, err := source.ReadSection(ctx, cassette.SectionRequestBody)
 	if err != nil {
 		out.readFailed = true
 		return out
 	}
-	_, reqBody, _, resBody := recordfile.ExtractSections(content, parsed)
+	resBody, err := source.ReadSection(ctx, cassette.SectionResponseBody)
+	if err != nil {
+		out.readFailed = true
+		return out
+	}
 	input := observe.ParseInput{
 		TraceID:      entry.ID,
 		CassettePath: entry.LogPath,

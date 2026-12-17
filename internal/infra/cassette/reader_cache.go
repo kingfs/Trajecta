@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/kingfs/Trajecta/pkg/recordfile"
@@ -102,8 +103,14 @@ func NewReader(options ReaderOptions) *Reader {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxBytes
 	}
+	root := options.Root
+	if root != "" {
+		if abs, err := filepath.Abs(root); err == nil {
+			root = abs
+		}
+	}
 	return &Reader{
-		root:     options.Root,
+		root:     root,
 		maxBytes: maxBytes,
 		quota:    quota,
 		cache:    make(map[string]*cacheEntry),

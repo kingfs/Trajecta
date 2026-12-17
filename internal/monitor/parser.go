@@ -190,8 +190,23 @@ func ParseLogFile(content []byte) (*ParsedData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid header: %w", err)
 	}
-	header := parsed.Header
 	reqFullBytes, reqBodyBytes, resFullBytes, resBodyBytes := recordfile.ExtractSections(content, parsed)
+	data := ParseTraceSections(parsed, reqBodyBytes, resBodyBytes)
+	data.ReqFull = string(reqFullBytes)
+	data.ResFull = string(resFullBytes)
+	return data, nil
+}
+
+// ParseTraceSections parses the two body sections of a cassette whose prelude
+// has already been read. The monitor's streaming handlers use it with a
+// cassette.Source, so detail views never have to load the whole file; the
+// prelude supplies the header and events and the response sections carry the
+// request and response bodies.
+func ParseTraceSections(parsed *recordfile.ParsedPrelude, reqBodyBytes, resBodyBytes []byte) *ParsedData {
+	if parsed == nil {
+		return &ParsedData{Header: recordfile.RecordHeader{}, Events: nil}
+	}
+	header := parsed.Header
 	endpoint := firstNonEmpty(header.Meta.Endpoint, header.Meta.URL)
 
 	messages := parseRequestMessagesViaAdapter(header.Meta.Provider, endpoint, reqBodyBytes)
@@ -212,8 +227,6 @@ func ParseLogFile(content []byte) (*ParsedData, error) {
 	return &ParsedData{
 		Header:            header,
 		Events:            parsed.Events,
-		ReqFull:           string(reqFullBytes),
-		ResFull:           string(resFullBytes),
 		ChatMessages:      messages,
 		RequestTools:      requestTools,
 		OpenAITools:       openAITools,
@@ -222,9 +235,7 @@ func ParseLogFile(content []byte) (*ParsedData, error) {
 		AIReasoning:       reasoningStr,
 		AIBlocks:          aiBlocks,
 		ResponseToolCalls: toolCalls,
-		// ReqBody:      string(reqBodyBytes), // 也可以加上
-		// ResBody:      string(resBodyBytes), // 也可以加上
-	}, nil
+	}
 }
 
 func parseRequestMessagesViaAdapter(provider string, endpoint string, reqBodyBytes []byte) []ChatMessage {

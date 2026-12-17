@@ -21,6 +21,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/detector"
 	"github.com/kingfs/Trajecta/internal/httpsecurity"
+	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/monitor"
 	"github.com/kingfs/Trajecta/internal/netproxy"
 	"github.com/kingfs/Trajecta/internal/observeworker"
@@ -53,6 +54,11 @@ func runServeWithConfig(configPath string) int {
 		slog.Error("Failed to load config", "path", configPath, "error", err)
 		return 1
 	}
+	// The trace readers must enforce the configured output directory for every
+	// path the Monitor and the parse workers open. This used to be described as
+	// a startup call in the cassette package but was never wired, so the root
+	// check was effectively disabled.
+	cassette.Configure(cfg.TraceOutputDir())
 	if err := config.ValidateServe(cfg); err != nil {
 		slog.Error("Invalid serve config", "error", err)
 		return 1

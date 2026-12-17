@@ -3,13 +3,12 @@ package monitor
 import (
 	"context"
 	"io"
-	"os"
 	"strings"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
-	"github.com/kingfs/Trajecta/pkg/recordfile"
+	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 )
 
 const (
@@ -184,25 +183,23 @@ func traceRequestPreview(ctx context.Context, path string) string {
 	if ctx.Err() != nil {
 		return ""
 	}
-	parsed, err := recordfile.ReadPreludeFile(path)
+	source, err := cassette.OpenTrace(path)
 	if err != nil {
 		return ""
 	}
+	parsed := source.Prelude()
 	layout := parsed.Header.Layout
 	if layout.ReqBodyLen <= 0 || layout.ReqBodyLen > tracePreviewBodyLimit {
 		return ""
 	}
 
-	file, err := os.Open(path)
+	reader, _, err := source.OpenSection(cassette.SectionRequestBody)
 	if err != nil {
 		return ""
 	}
-	defer file.Close()
-	if _, err := file.Seek(parsed.PayloadOffset+layout.ReqHeaderLen, io.SeekStart); err != nil {
-		return ""
-	}
+	defer reader.Close()
 	body := make([]byte, layout.ReqBodyLen)
-	if err := readFullContext(ctx, file, body); err != nil {
+	if err := readFullContext(ctx, reader, body); err != nil {
 		return ""
 	}
 

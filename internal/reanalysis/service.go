@@ -12,6 +12,7 @@ import (
 
 	"github.com/kingfs/Trajecta/internal/analyzer"
 	"github.com/kingfs/Trajecta/internal/detector"
+	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/observeworker"
 	"github.com/kingfs/Trajecta/internal/sessionanalysis"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -364,15 +365,18 @@ func (s *Service) repairUsage(traceID string, opts RepairUsageOptions) (UsageRep
 	if err != nil {
 		return UsageRepairResult{}, err
 	}
-	content, err := os.ReadFile(entry.LogPath)
+	source, err := cassette.OpenTrace(entry.LogPath)
 	if err != nil {
 		return UsageRepairResult{}, err
 	}
-	parsed, err := recordfile.ParsePrelude(content)
+	parsed := source.Prelude()
+	if parsed == nil {
+		return UsageRepairResult{}, errors.New("cassette prelude is missing")
+	}
+	resBody, err := source.ReadSection(context.Background(), cassette.SectionResponseBody)
 	if err != nil {
 		return UsageRepairResult{}, err
 	}
-	_, _, _, resBody := recordfile.ExtractSections(content, parsed)
 	pipeline := llm.NewResponsePipeline(parsed.Header.Meta.Provider, parsed.Header.Meta.Endpoint, parsed.Header.Layout.IsStream)
 	pipeline.Feed(resBody)
 	pipeline.Finalize()
@@ -397,6 +401,10 @@ func (s *Service) repairUsage(traceID string, opts RepairUsageOptions) (UsageRep
 	if opts.RewriteCassette {
 		if parsed.Header.Version != "LLM_PROXY_V3" {
 			return UsageRepairResult{}, fmt.Errorf("cassette usage rewrite requires LLM_PROXY_V3, got %q", parsed.Header.Version)
+		}
+		content, err := os.ReadFile(entry.LogPath)
+		if err != nil {
+			return UsageRepairResult{}, err
 		}
 		header := parsed.Header
 		header.Usage = after

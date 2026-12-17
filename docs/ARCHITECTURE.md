@@ -141,6 +141,8 @@ raw `.http` cassette 是事实源：
 - raw protocol 详情源；
 - Observation IR / findings / 资源索引 / usage repair 的重建来源。
 
+Monitor 的 trace 读路径统一通过 `internal/infra/cassette.Source`：打开时只读 prelude，按 layout 分段流式读取请求/响应区段，不再有按文件大小拒绝或切换响应形状的分支。`detail`、`raw`、`xir`、`observation` 以分块 JSON 写出，`download` 直接流式返回文件；`observation` 还支持 `view=flat|nodes|trees` 与 `compact=1`，供前端按标签只取扁平节点或两棵树，并在扁平视图中去掉重复的父节点文本和大文本节点的 raw（完整性由请求/响应树保留）。`serve` 启动时以 `trace.output_dir` 调用 `cassette.Configure`，Source 拒绝目录外路径。
+
 application DB 是结构化查询源：
 
 - trace/session/upstream/model/channel 的列表、聚合、过滤与分页；trace 的客户端 harness 分类（`logs.client_harness*`）是 cassette `harness.detected` 事件的索引投影，用于列表标签与 `?harness=` 过滤，不回填历史 cassette；

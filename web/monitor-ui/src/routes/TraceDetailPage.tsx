@@ -108,6 +108,21 @@ type ReadState<T> = {
   error: string;
 };
 
+const PROTOCOL_RENDER_PREVIEW_CHARS = 16000;
+
+function clipProtocolText(value: string, limit: number): string {
+  const text = String(value || "");
+  if (text.length <= limit) {
+    return text;
+  }
+  let cut = limit;
+  const last = text.charCodeAt(cut - 1);
+  if (last >= 0xd800 && last <= 0xdbff) {
+    cut -= 1;
+  }
+  return `${text.slice(0, cut)}…`;
+}
+
 /** One node of the Observation IR (`internal/monitor.observationNodeView`). */
 type ObservationNode = {
   id?: string;
@@ -336,22 +351,32 @@ export function TraceDetailPage() {
 
   const failureSummaryRef = useRef<HTMLDivElement | null>(null);
   const detail = useJSON<TraceDetail>(apiPaths.trace(traceID), [traceID], { schema: traceDetailSchema });
-  // The sub-resources all live under the same trace: when the main lookup fails
-  // (an unknown id returns 404) there is nothing to load, so they stay parked
-  // instead of firing four more doomed requests at the backend.
+  const traceExists = Boolean(detail.data);
+  // A trace can carry a multi-megabyte body. Only the view that needs a
+  // sub-resource asks for it: the conversation/audit tabs read the flat nodes,
+  // the protocol tab reads the two trees, and the raw/request tabs read the raw
+  // exchange. The observation endpoint also accepts a compact flag that drops
+  // the duplicated parent text and the raw field of text nodes; the protocol
+  // tree keeps raw (its dialog reads it) and trims only the row preview.
   //
-  // None of them is keyed by the active tab. The URL is the request's identity,
-  // and a tab switch asks for a view of a response that is already in cache, not
-  // for a different response; keying on the tab only refetched the same endpoint
-  // and put the loading mask back over content the reader had already opened.
   // A write on this page invalidates the whole `GET /api/traces/<id>` prefix
   // instead (see runTraceAction), which is the one thing that can change them.
-  const traceExists = Boolean(detail.data);
-  const raw = useJSON<RawProtocolPayload>(traceExists ? apiPaths.traceRaw(traceID) : null, [traceID]);
-  const observation = useJSON<TraceObservationPayload>(traceExists ? apiPaths.traceObservation(traceID) : null, [traceID]);
-  const findings = useJSON<FindingList>(traceExists ? apiPaths.traceFindings(traceID) : null, [traceID], { schema: findingListSchema });
-  const resources = useJSON<TraceResourcesPayload>(traceExists ? apiPaths.traceResources(traceID) : null, [traceID]);
-  const performance = useJSON<TracePerformancePayload>(traceExists ? apiPaths.tracePerformance(traceID) : null, [traceID]);
+  const observationView = tab === "protocol" ? "trees" : "flat";
+  const needsObservation = tab === "conversation" || tab === "protocol" || tab === "audit";
+  const observation = useJSON<TraceObservationPayload>(
+    traceExists && needsObservation ? `${apiPaths.traceObservation(traceID)}?view=${observationView}&compact=1` : null,
+    [traceID, observationView],
+  );
+  const needsRaw = tab === "raw" || tab === "request" || (tab === "conversation" && detail.data !== null && !hasConversation(detail.data));
+  const raw = useJSON<RawProtocolPayload>(traceExists && needsRaw ? apiPaths.traceRaw(traceID) : null, [traceID]);
+  const findings = useJSON<FindingList>(traceExists && tab === "audit" ? apiPaths.traceFindings(traceID) : null, [traceID], {
+    schema: findingListSchema,
+  });
+  const resources = useJSON<TraceResourcesPayload>(traceExists && tab === "resources" ? apiPaths.traceResources(traceID) : null, [traceID]);
+  const performance = useJSON<TracePerformancePayload>(
+    traceExists && (tab === "request" || tab === "stats") ? apiPaths.tracePerformance(traceID) : null,
+    [traceID],
+  );
   const header = detail.data?.header?.meta;
   const usage = detail.data?.header?.usage;
   // The harness badge and the capability chips that accompany it. The backend
@@ -2234,6 +2259,7 @@ function RawProtocolPanel({ raw, focusTarget = "", t }: { raw: ReadState<RawProt
             value={raw.data?.request_protocol || ""}
             wrap={wrap}
             focused={focusTarget === "request"}
+            t={t}
           />
           <ProtocolColumn
             ref={responseRef}
@@ -2241,6 +2267,7 @@ function RawProtocolPanel({ raw, focusTarget = "", t }: { raw: ReadState<RawProt
             value={raw.data?.response_protocol || ""}
             wrap={wrap}
             focused={focusTarget === "response"}
+            t={t}
           />
         </div>
       </div>
@@ -2730,6 +2757,26 @@ function normalizeStickyBreak(attrs: RoutingAttributes = {}): StickyBreak {
   };
 }
 
+function PreviewCodeBlock({ value, CodeBlock, t }: { value: string; CodeBlock: CodeBlockComponent; t: Translate }) {
+  const [expanded, setExpanded] = useState(false);
+  const long = value.length > PROTOCOL_RENDER_PREVIEW_CHARS;
+  const shown = expanded || !long ? value : clipProtocolText(value, PROTOCOL_RENDER_PREVIEW_CHARS);
+  return (
+    <>
+      <CodeBlock value={shown} />
+      {long ? (
+        <button
+          type="button"
+          className="mt-1 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-brand hover:text-brand-hover"
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? t("common.hide") : t("common.show")}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 function PayloadSummary({ raw, CodeBlock, t }: { raw: ReadState<RawProtocolPayload>; CodeBlock: CodeBlockComponent; t: Translate }) {
   const requestBody = extractHTTPBody(raw.data?.request_protocol || "");
   const responseBody = extractHTTPBody(raw.data?.response_protocol || "");
@@ -2740,13 +2787,13 @@ function PayloadSummary({ raw, CodeBlock, t }: { raw: ReadState<RawProtocolPaylo
         <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint protocol-head">
           {t("traceDetail.requestBody")}
         </div>
-        <CodeBlock value={formatBodyForDisplay(requestBody, t)} />
+        <PreviewCodeBlock value={formatBodyForDisplay(requestBody, t)} CodeBlock={CodeBlock} t={t} />
       </section>
       <section className="rounded-xl border border-border bg-secondary p-3.5 payload-card">
         <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint protocol-head">
           {t("traceDetail.responseBody")}
         </div>
-        <CodeBlock value={formatBodyForDisplay(responseBody, t)} />
+        <PreviewCodeBlock value={formatBodyForDisplay(responseBody, t)} CodeBlock={CodeBlock} t={t} />
       </section>
     </div>
   );
@@ -2757,12 +2804,16 @@ type ProtocolColumnProps = {
   value: string;
   wrap: boolean;
   focused?: boolean;
+  t: Translate;
 };
 
 const ProtocolColumn = forwardRef<HTMLDivElement, ProtocolColumnProps>(function ProtocolColumn(
-  { title, value, wrap, focused = false },
+  { title, value, wrap, focused = false, t },
   ref,
 ) {
+  const [expanded, setExpanded] = useState(false);
+  const long = value.length > PROTOCOL_RENDER_PREVIEW_CHARS;
+  const shown = expanded || !long ? value : clipProtocolText(value, PROTOCOL_RENDER_PREVIEW_CHARS);
   return (
     <div
       ref={ref}
@@ -2780,8 +2831,17 @@ const ProtocolColumn = forwardRef<HTMLDivElement, ProtocolColumnProps>(function 
             : "m-0 min-h-[65vh] overflow-auto rounded-lg bg-input p-4 font-mono text-sm whitespace-pre text-foreground protocol-code"
         }
       >
-        {value}
+        {shown}
       </pre>
+      {long ? (
+        <button
+          type="button"
+          className="mt-1 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-brand hover:text-brand-hover"
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? t("common.hide") : t("common.show")}
+        </button>
+      ) : null}
     </div>
   );
 });
