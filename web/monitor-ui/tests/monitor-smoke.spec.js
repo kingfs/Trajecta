@@ -847,21 +847,35 @@ test("a background refresh does not mask prepared content", async ({ page }) => 
 
 // A trace is a finished recording; the detail page used to subscribe to the
 // broad `/api/traces` prefix, so every request the proxy recorded refetched the
-// detail and its five sub-resources (one of which reparses the cassette) and
-// flashed the loading mask over a page whose content was already there.
+// detail and its sub-resources (one of which reparses the cassette) and flashed
+// the loading mask over a page whose content was already there. The page now
+// loads only the reads the current tab needs: opening the conversation tab
+// fetches the detail and the flat observation, never the protocol trees or the
+// other tabs' sub-resources.
 test("a traffic push does not reload the trace on screen", async ({ page }) => {
   const reads = [];
   page.on("request", (request) => {
-    const path = new URL(request.url()).pathname;
-    if (request.method() === "GET" && path.startsWith("/api/traces/trace-routed")) {
-      reads.push(path);
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname.startsWith("/api/traces/trace-routed")) {
+      reads.push(url);
     }
   });
 
   await page.goto("/traces/trace-routed");
   await expect(page.getByRole("heading", { name: "gpt-5" })).toBeVisible();
-  // The detail plus raw, observation, findings, resources and performance.
-  await expect.poll(() => reads.length).toBeGreaterThanOrEqual(6);
+  // The detail plus the flat observation the conversation tab reads. The
+  // protocol trees and the raw/findings/resources/performance panels belong to
+  // the other tabs and are not read here.
+  await expect.poll(() => reads.some((url) => url.pathname === "/api/traces/trace-routed")).toBe(true);
+  await expect
+    .poll(() =>
+      reads.some(
+        (url) =>
+          url.pathname === "/api/traces/trace-routed/observation" && url.searchParams.get("view") === "flat",
+      ),
+    )
+    .toBe(true);
+  expect(reads.some((url) => url.searchParams.get("view") === "trees")).toBe(false);
   const settled = reads.length;
 
   await pushRealtimeTopic("traffic");
@@ -873,24 +887,42 @@ test("a traffic push does not reload the trace on screen", async ({ page }) => {
 // A tab is a view of a response already loaded, not a different response. The
 // query keys used to carry the active tab, so every switch refetched that one
 // endpoint and showed the mask again over panels that were already on screen.
+// The observation is now read per view: the conversation reads the flat nodes
+// and the protocol tab reads the trees, so opening Protocol costs one request
+// for that view, while a view already in the query cache is reused.
 test("switching trace tabs reuses the panel already loaded", async ({ page }) => {
   const reads = [];
   page.on("request", (request) => {
-    const path = new URL(request.url()).pathname;
-    if (request.method() === "GET" && path === "/api/traces/trace-parsed/observation") {
-      reads.push(path);
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname === "/api/traces/trace-parsed/observation") {
+      reads.push(url.searchParams.get("view"));
     }
   });
 
   await page.goto("/traces/trace-parsed");
   await expect(page.locator("[data-conversation-step]").first()).toBeVisible();
-  await expect.poll(() => reads.length).toBeGreaterThan(0);
-  const settled = reads.length;
+  await expect.poll(() => reads.filter((view) => view === "flat").length).toBe(1);
+  expect(reads.filter((view) => view === "trees")).toHaveLength(0);
+
+  await page.getByRole("tab", { name: "Protocol" }).click();
+  await expect(page.getByRole("tab", { name: "Protocol", selected: true })).toBeVisible();
+  // Protocol is a different view of the same response, so it fetches the trees
+  // exactly once and never refetches the flat nodes.
+  await expect.poll(() => reads.filter((view) => view === "trees").length).toBe(1);
+  expect(reads.filter((view) => view === "flat")).toHaveLength(1);
+
+  // Going back to a view whose response is still in the query cache must not
+  // issue another read, in either direction.
+  await page.getByRole("tab", { name: "Conversation" }).click();
+  await expect(page.getByRole("tab", { name: "Conversation", selected: true })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(reads.filter((view) => view === "flat")).toHaveLength(1);
 
   await page.getByRole("tab", { name: "Protocol" }).click();
   await expect(page.getByRole("tab", { name: "Protocol", selected: true })).toBeVisible();
   await page.waitForTimeout(300);
-  expect(reads.length).toBe(settled);
+  expect(reads.filter((view) => view === "trees")).toHaveLength(1);
+  expect(reads).toHaveLength(2);
 });
 
 test("trace routing links to channel and upstream views", async ({ page }) => {
