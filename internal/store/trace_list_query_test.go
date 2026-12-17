@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+
 	"github.com/kingfs/Trajecta/internal/appdbmigrate"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
@@ -126,6 +129,95 @@ func TestListPageAfterKeysetKeepsFilterTotal(t *testing.T) {
 	}
 	if second.Items[0].ID == last.ID || second.Items[0].Header.Meta.Model != "gpt-4o" {
 		t.Fatalf("second page item = %+v, want a different gpt-4o trace", second.Items[0])
+	}
+}
+
+// TestTraceKeysetPredicateRendersPostgresPlaceholders catches the regression
+// that broke the cursor API on Postgres without requiring a database: the
+// predicate must render "$n" placeholders, not the literal "?" that ExprP left
+// in the SQL.
+func TestTraceKeysetPredicateRendersPostgresPlaceholders(t *testing.T) {
+	selector := entsql.Dialect(dialect.Postgres).Select().From(entsql.Table("logs"))
+	traceKeysetPredicate(TraceCursor{
+		RecordedAt: time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC),
+		TraceID:    "trace-1",
+	})(selector)
+
+	query, args := selector.Query()
+	if strings.Contains(query, "?") {
+		t.Fatalf("Postgres keyset SQL still contains a literal '?' placeholder: %s", query)
+	}
+	for _, placeholder := range []string{"$1", "$2", "$3"} {
+		if !strings.Contains(query, placeholder) {
+			t.Fatalf("Postgres keyset SQL is missing %s: %s", placeholder, query)
+		}
+	}
+	if len(args) != 3 {
+		t.Fatalf("Postgres keyset SQL args = %d, want 3", len(args))
+	}
+}
+
+// TestListPageAfterKeysetWalkPostgres runs the keyset query against a real
+// Postgres database. The SQLite tests cannot catch a placeholder-dialect bug:
+// "?" is native there, while Postgres requires "$n". The test uses the same
+// disposable-DSN convention as the other Postgres-gated tests in this package.
+func TestListPageAfterKeysetWalkPostgres(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("TRAJECTA_TEST_POSTGRES_DSN"))
+	if dsn == "" {
+		t.Skip("set TRAJECTA_TEST_POSTGRES_DSN to a disposable Postgres test database DSN")
+	}
+	if err := appdbmigrate.MigrateUp("postgres", dsn, 0); err != nil {
+		t.Fatalf("MigrateUp(postgres) error = %v", err)
+	}
+	dir := t.TempDir()
+	st, err := NewWithDatabaseOptions(dir, "postgres", dsn, 2, 2, DatabaseOptions{AutoMigrate: false})
+	if err != nil {
+		t.Fatalf("open postgres store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	base := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	model := fmt.Sprintf("keyset-pg-%d", time.Now().UnixNano())
+	seeded := make(map[string]bool, 5)
+	for index := 0; index < 5; index++ {
+		recorded := base.Add(time.Duration(index) * time.Second)
+		if index == 3 {
+			recorded = base.Add(2 * time.Second) // same timestamp as index 2
+		}
+		seeded[writeKeysetTrace(t, st, dir, fmt.Sprintf("pg-keyset-%d", index), model, recorded)] = true
+	}
+
+	filter := ListFilter{Model: model}
+	var cursor TraceCursor
+	seen := make(map[string]bool, len(seeded))
+	for attempt := 0; attempt < len(seeded)+1; attempt++ {
+		page, err := st.ListPageAfter(2, filter, cursor)
+		if err != nil {
+			t.Fatalf("ListPageAfter(page %d) error = %v", attempt, err)
+		}
+		if page.Total != len(seeded) {
+			t.Fatalf("page %d total = %d, want %d", attempt, page.Total, len(seeded))
+		}
+		for _, item := range page.Items {
+			if seen[item.ID] {
+				t.Fatalf("duplicate trace %s across Postgres keyset pages", item.ID)
+			}
+			if !seeded[item.ID] {
+				t.Fatalf("Postgres keyset page returned unknown trace %s", item.ID)
+			}
+			seen[item.ID] = true
+		}
+		if !page.HasMore {
+			break
+		}
+		if len(page.Items) != 2 {
+			t.Fatalf("HasMore with %d items, want a full page", len(page.Items))
+		}
+		last := page.Items[len(page.Items)-1]
+		cursor = TraceCursor{RecordedAt: last.Header.Meta.Time, TraceID: last.ID}
+	}
+	if len(seen) != len(seeded) {
+		t.Fatalf("Postgres keyset walk saw %d traces, want %d", len(seen), len(seeded))
 	}
 }
 

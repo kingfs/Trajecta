@@ -585,7 +585,12 @@ function ModelConfigCard({
     mutationFn: () => patchJSON(apiPaths.providerModel(item.channel_id, model), modelConfigPayload(form)),
     success: "models.saved",
     error: "models.saveFailed",
-    onSuccess: (updated) => setForm(modelConfigFormFromItem({ ...item, ...updated })),
+    onSuccess: (updated) => {
+      setForm(modelConfigFormFromItem({ ...item, ...updated }));
+      // The header badge and the channel-row chips read the model detail
+      // query, not this card's local form, so refresh the reads after a save.
+      refresh();
+    },
   });
 
   // Re-detect this model's interfaces on this channel. The response also updates

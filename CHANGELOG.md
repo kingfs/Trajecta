@@ -6,9 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [3.7.2] - 2026-12-17
+
+### Added
+- Trace 列表新增 keyset 分页：`GET /api/traces` 支持 `cursor`，还有下一页时返回 `next_cursor`；保留 `page` / `page_size` 与全部旧字段，`total` 仍为完整筛选集，排序以 `recorded_at DESC, trace_id DESC` 稳定定位，查询条件按数据库方言生成占位符。
+- 模型图片输入展示元数据 `supports_image`：`channel_models` 新增可空 `bigint` 列（迁移 `20261213124000`）；模型详情、渠道/模型接口、导入导出与 profile adoption 报告支持 `true` / `false` / auto 三态，只有显式 `true` 显示“图片”徽标和 chip；该字段不参与路由或协议能力推导。
+- Monitor 读端点相对性能基线：新增 `bench:monitor` 与 `bench:monitor:gate`，以 1/100 数据规模测量 traces 列表、trace 详情、会话列表、会话 steps 与 overview，并按 `baseline.json` 比较 p50/p95；预算测试默认跳过。
+
 ### Fixed
 - Monitor 的 JSON 写/管理接口统一按 HTTP 语义处理解码失败：请求体超过上限（默认 1 MiB，登录 64 KiB）返回 413，非法 JSON 或缺少必填请求体返回 400，不再出现同一类超限在不同接口返回 400/413 的不一致。
 - 历史/导入的模型别名链不再在读取时被静默丢弃或改写：别名继续按存入时的映射单跳解析，新链写入仍被拒绝；服务启动或配置重载发现链时记录告警。别名能力投影改为读取直接目标的模型覆盖，不再依赖 map 遍历顺序。
+- `GET /api/traces?cursor=...` 在 Postgres 上因占位符未按方言转换返回 500；现使用 ent predicate builder 生成 `$n`，并补充真实 Postgres 测试与不依赖数据库的方言测试。
+- 模型详情页保存 `supports_image` 后，页头“图片”徽标和渠道行 chip 未即时刷新；保存成功后重新读取相关查询。
 
 ## [3.7.0] - 2026-12-15
 

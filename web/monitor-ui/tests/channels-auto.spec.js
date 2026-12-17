@@ -468,6 +468,60 @@ test("model detail shows interface chips, re-detects, and hides the tri-state ov
   await expect(primaryCard.getByRole("status")).toContainText("Interface detection");
 });
 
+test("saving the image input refreshes the model page badge", async ({ page }) => {
+  // Start unset (auto) and let the specific PATCH mutate the GET payload so
+  // the assertion can tell a real refresh from the card's local form state.
+  let imageSupported = null;
+  const modelDetailWithImage = () => {
+    const payload = modelDetailPayload();
+    const channel = { ...payload.channels[0] };
+    if (imageSupported === null) {
+      delete channel.supports_image;
+    } else {
+      channel.supports_image = imageSupported;
+    }
+    payload.channels[0] = channel;
+    return payload;
+  };
+  await page.route(/\/api\/models\/gpt-5(?:\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") {
+      return route.fallback();
+    }
+    return route.fulfill({ json: modelDetailWithImage() });
+  });
+  await page.route("**/api/channels/openai-primary/models/gpt-5", async (route) => {
+    if (route.request().method() !== "PATCH") {
+      return route.fallback();
+    }
+    const body = route.request().postDataJSON();
+    imageSupported = body.supports_image === undefined ? null : body.supports_image;
+    const response = { model: "gpt-5", display_name: "gpt-5", source: "manual", enabled: true };
+    if (imageSupported !== null) {
+      response.supports_image = imageSupported;
+    }
+    return route.fulfill({ json: response });
+  });
+
+  await page.goto("/models/gpt-5");
+  await expect(page.getByRole("heading", { name: "gpt-5" })).toBeVisible();
+  await expect(page.locator(".detail-tag-group").getByText("Vision", { exact: true })).toHaveCount(0);
+
+  const primaryCard = page.locator(".model-config-card").filter({ hasText: "openai-primary" }).first();
+  await primaryCard.getByRole("button", { name: "Advanced overrides (rarely changed)" }).click();
+  await primaryCard.getByRole("combobox", { name: "Image input" }).click();
+  await page.getByRole("option", { name: "Supported", exact: true }).click();
+  const patched = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" &&
+      new URL(response.url()).pathname === "/api/channels/openai-primary/models/gpt-5",
+  );
+  await primaryCard.getByRole("button", { name: "Save", exact: true }).click();
+  await patched;
+
+  await expect(page.locator(".detail-tag-group").getByText("Vision", { exact: true })).toBeVisible();
+  await expect(primaryCard.locator(".channel-interface-chips").getByText("Vision", { exact: true })).toBeVisible();
+});
+
 test("Chinese console calls the surface 渠道", async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem("trajecta.monitor.language", "zh-CN");

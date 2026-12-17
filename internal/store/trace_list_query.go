@@ -26,15 +26,25 @@ func (s *Store) ListPageAfter(pageSize int, filter ListFilter, cursor TraceCurso
 func traceKeysetPredicate(cursor TraceCursor) predicate.TraceLog {
 	// recorded_at is stored as a timeLayout string on SQLite; ent's time
 	// parameter is formatted differently by the driver, so compare the canonical
-	// string form the column actually holds.
+	// string form the column actually holds. Build the expression through the
+	// predicate builder rather than sql.ExprP: ExprP writes its SQL verbatim, so
+	// the "?" placeholders below would stay unresolved on Postgres (which uses
+	// "$n") and the query would fail with a syntax error near OR. Builder.Arg
+	// renders the dialect-correct placeholder for both drivers.
 	stamp := cursor.RecordedAt.UTC().Format(timeLayout)
 	traceID := cursor.TraceID
 	return func(selector *sql.Selector) {
 		selector.Where(sql.Or(
-			sql.ExprP(tracelog.FieldRecordedAt+" < ?", stamp),
+			sql.P(func(b *sql.Builder) {
+				b.Ident(tracelog.FieldRecordedAt).WriteString(" < ").Arg(stamp)
+			}),
 			sql.And(
-				sql.ExprP(tracelog.FieldRecordedAt+" = ?", stamp),
-				sql.ExprP(tracelog.FieldTraceID+" < ?", traceID),
+				sql.P(func(b *sql.Builder) {
+					b.Ident(tracelog.FieldRecordedAt).WriteString(" = ").Arg(stamp)
+				}),
+				sql.P(func(b *sql.Builder) {
+					b.Ident(tracelog.FieldTraceID).WriteString(" < ").Arg(traceID)
+				}),
 			),
 		))
 	}
