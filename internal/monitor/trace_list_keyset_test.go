@@ -108,6 +108,56 @@ func TestTraceListCursorWalksKeysetPages(t *testing.T) {
 	}
 }
 
+func TestTraceListCursorStopsAtExactPageBoundary(t *testing.T) {
+	outputDir := t.TempDir()
+	st, err := newTestStore(outputDir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	base := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	seeded := make(map[string]bool, 4)
+	for index := 0; index < 4; index++ {
+		seeded[seedKeysetListTrace(t, st, outputDir, fmt.Sprintf("boundary-%d", index), base.Add(time.Duration(index)*time.Minute))] = true
+	}
+
+	seen := make(map[string]bool, len(seeded))
+	cursor := ""
+	for attempt := 0; attempt < 3; attempt++ {
+		query := "page_size=2"
+		if cursor != "" {
+			query += "&cursor=" + url.QueryEscape(cursor)
+		}
+		payload, status := getTraceList(t, st, query)
+		if status != http.StatusOK {
+			t.Fatalf("GET /api/traces?%s status = %d", query, status)
+		}
+		for _, item := range payload.Items {
+			if seen[item.ID] {
+				t.Fatalf("duplicate trace %s across cursor pages", item.ID)
+			}
+			seen[item.ID] = true
+		}
+		if len(seen) == len(seeded) {
+			if len(payload.Items) != 2 {
+				t.Fatalf("final page items = %d, want 2", len(payload.Items))
+			}
+			if payload.NextCursor != "" {
+				t.Fatalf("next_cursor = %q on the last full page", payload.NextCursor)
+			}
+			break
+		}
+		if payload.NextCursor == "" {
+			t.Fatalf("next_cursor is empty after page with %d of %d items", len(seen), len(seeded))
+		}
+		cursor = payload.NextCursor
+	}
+	if len(seen) != len(seeded) {
+		t.Fatalf("cursor walk saw %d traces, want %d", len(seen), len(seeded))
+	}
+}
+
 func TestTraceListPagePathStaysCompatible(t *testing.T) {
 	outputDir := t.TempDir()
 	st, err := newTestStore(outputDir)
@@ -130,6 +180,9 @@ func TestTraceListPagePathStaysCompatible(t *testing.T) {
 	}
 	if len(payload.Items) != 2 {
 		t.Fatalf("page 2 items = %d, want 2", len(payload.Items))
+	}
+	if payload.NextCursor == "" {
+		t.Fatal("page 2 next_cursor is empty, want a position for page 3")
 	}
 	if payload.Stats.TotalRequest != 5 {
 		t.Fatalf("stats.total_request = %d, want 5", payload.Stats.TotalRequest)

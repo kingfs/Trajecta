@@ -78,8 +78,11 @@ func TestListPageAfterKeysetWalk(t *testing.T) {
 			previous = item.Header.Meta.Time
 			seen[item.ID] = true
 		}
-		if len(page.Items) < 2 {
+		if !page.HasMore {
 			break
+		}
+		if len(page.Items) != 2 {
+			t.Fatalf("HasMore with %d items, want a full page", len(page.Items))
 		}
 		last := page.Items[len(page.Items)-1]
 		cursor = TraceCursor{RecordedAt: last.Header.Meta.Time, TraceID: last.ID}

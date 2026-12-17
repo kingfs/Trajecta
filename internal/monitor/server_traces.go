@@ -33,7 +33,8 @@ type listResponse struct {
 	PageSize   int             `json:"page_size"`
 	Total      int             `json:"total"`
 	TotalPages int             `json:"total_pages"`
-	// NextCursor is the keyset position after the last item of a full page.
+	// NextCursor is the keyset position after the last item when another page
+	// exists.
 	// It is additive: the page/page_size contract above is unchanged.
 	NextCursor  string    `json:"next_cursor,omitempty"`
 	RefreshedAt time.Time `json:"refreshed_at"`
@@ -377,7 +378,7 @@ func listAPIHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		attachTracePreviews(resp.Items)
-		if len(result.Items) > 0 && len(result.Items) == result.PageSize {
+		if result.HasMore && len(result.Items) > 0 {
 			last := result.Items[len(result.Items)-1]
 			resp.NextCursor = store.EncodeCursor(store.TraceCursor{
 				RecordedAt: last.Header.Meta.Time,

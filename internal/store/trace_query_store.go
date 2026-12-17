@@ -61,7 +61,9 @@ func (s *Store) listPageQuery(page int, pageSize int, filter ListFilter, clientV
 			tracelog.ByRecordedAt(entsql.OrderDesc()),
 			tracelog.ByTraceID(entsql.OrderDesc()),
 		).
-		Limit(pageSize)
+		// Read one extra row to tell a full page apart from the last full
+		// page. The extra row is dropped before the response is built.
+		Limit(pageSize + 1)
 	if !keyset {
 		listQuery = listQuery.Offset((page - 1) * pageSize)
 	}
@@ -69,11 +71,16 @@ func (s *Store) listPageQuery(page int, pageSize int, filter ListFilter, clientV
 	if err != nil {
 		return ListPageResult{}, err
 	}
+	hasMore := len(rows) > pageSize
+	if hasMore {
+		rows = rows[:pageSize]
+	}
 
 	result := ListPageResult{
 		Page:     page,
 		PageSize: pageSize,
 		Total:    total,
+		HasMore:  hasMore,
 	}
 	for _, row := range rows {
 		result.Items = append(result.Items, logEntryFromTraceLog(row))
