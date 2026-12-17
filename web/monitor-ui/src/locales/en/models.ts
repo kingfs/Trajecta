@@ -55,6 +55,8 @@ export default {
   "models.availableChannels": "{count} available",
   "models.channelDisabled": "Channel disabled",
   "models.capability.imageIn": "Image in",
+  "models.imageInput": "Image input",
+  "models.imageBadge": "Vision",
   "models.capability.imageOut": "Image out",
   "models.capability.audioIn": "Audio in",
   "models.capability.audioOut": "Audio out",

@@ -118,6 +118,20 @@ func (_c *ChannelModelCreate) SetNillableSupportsEmbeddings(v *int) *ChannelMode
 	return _c
 }
 
+// SetSupportsImage sets the "supports_image" field.
+func (_c *ChannelModelCreate) SetSupportsImage(v int) *ChannelModelCreate {
+	_c.mutation.SetSupportsImage(v)
+	return _c
+}
+
+// SetNillableSupportsImage sets the "supports_image" field if the given value is not nil.
+func (_c *ChannelModelCreate) SetNillableSupportsImage(v *int) *ChannelModelCreate {
+	if v != nil {
+		_c.SetSupportsImage(*v)
+	}
+	return _c
+}
+
 // SetContextWindow sets the "context_window" field.
 func (_c *ChannelModelCreate) SetContextWindow(v int) *ChannelModelCreate {
 	_c.mutation.SetContextWindow(v)
@@ -499,6 +513,10 @@ func (_c *ChannelModelCreate) createSpec() (*ChannelModel, *sqlgraph.CreateSpec)
 		_spec.SetField(channelmodel.FieldSupportsEmbeddings, field.TypeInt, value)
 		_node.SupportsEmbeddings = &value
 	}
+	if value, ok := _c.mutation.SupportsImage(); ok {
+		_spec.SetField(channelmodel.FieldSupportsImage, field.TypeInt, value)
+		_node.SupportsImage = &value
+	}
 	if value, ok := _c.mutation.ContextWindow(); ok {
 		_spec.SetField(channelmodel.FieldContextWindow, field.TypeInt, value)
 		_node.ContextWindow = &value
@@ -732,6 +750,30 @@ func (u *ChannelModelUpsert) AddSupportsEmbeddings(v int) *ChannelModelUpsert {
 // ClearSupportsEmbeddings clears the value of the "supports_embeddings" field.
 func (u *ChannelModelUpsert) ClearSupportsEmbeddings() *ChannelModelUpsert {
 	u.SetNull(channelmodel.FieldSupportsEmbeddings)
+	return u
+}
+
+// SetSupportsImage sets the "supports_image" field.
+func (u *ChannelModelUpsert) SetSupportsImage(v int) *ChannelModelUpsert {
+	u.Set(channelmodel.FieldSupportsImage, v)
+	return u
+}
+
+// UpdateSupportsImage sets the "supports_image" field to the value that was provided on create.
+func (u *ChannelModelUpsert) UpdateSupportsImage() *ChannelModelUpsert {
+	u.SetExcluded(channelmodel.FieldSupportsImage)
+	return u
+}
+
+// AddSupportsImage adds v to the "supports_image" field.
+func (u *ChannelModelUpsert) AddSupportsImage(v int) *ChannelModelUpsert {
+	u.Add(channelmodel.FieldSupportsImage, v)
+	return u
+}
+
+// ClearSupportsImage clears the value of the "supports_image" field.
+func (u *ChannelModelUpsert) ClearSupportsImage() *ChannelModelUpsert {
+	u.SetNull(channelmodel.FieldSupportsImage)
 	return u
 }
 
@@ -1124,6 +1166,34 @@ func (u *ChannelModelUpsertOne) UpdateSupportsEmbeddings() *ChannelModelUpsertOn
 func (u *ChannelModelUpsertOne) ClearSupportsEmbeddings() *ChannelModelUpsertOne {
 	return u.Update(func(s *ChannelModelUpsert) {
 		s.ClearSupportsEmbeddings()
+	})
+}
+
+// SetSupportsImage sets the "supports_image" field.
+func (u *ChannelModelUpsertOne) SetSupportsImage(v int) *ChannelModelUpsertOne {
+	return u.Update(func(s *ChannelModelUpsert) {
+		s.SetSupportsImage(v)
+	})
+}
+
+// AddSupportsImage adds v to the "supports_image" field.
+func (u *ChannelModelUpsertOne) AddSupportsImage(v int) *ChannelModelUpsertOne {
+	return u.Update(func(s *ChannelModelUpsert) {
+		s.AddSupportsImage(v)
+	})
+}
+
+// UpdateSupportsImage sets the "supports_image" field to the value that was provided on create.
+func (u *ChannelModelUpsertOne) UpdateSupportsImage() *ChannelModelUpsertOne {
+	return u.Update(func(s *ChannelModelUpsert) {
+		s.UpdateSupportsImage()
+	})
+}
+
+// ClearSupportsImage clears the value of the "supports_image" field.
+func (u *ChannelModelUpsertOne) ClearSupportsImage() *ChannelModelUpsertOne {
+	return u.Update(func(s *ChannelModelUpsert) {
+		s.ClearSupportsImage()
 	})
 }
 
@@ -1713,6 +1783,34 @@ func (u *ChannelModelUpsertBulk) UpdateSupportsEmbeddings() *ChannelModelUpsertB
 func (u *ChannelModelUpsertBulk) ClearSupportsEmbeddings() *ChannelModelUpsertBulk {
 	return u.Update(func(s *ChannelModelUpsert) {
 		s.ClearSupportsEmbeddings()
+	})
+}
+
+// SetSupportsImage sets the "supports_image" field.
+func (u *ChannelModelUpsertBulk) SetSupportsImage(v int) *ChannelModelUpsertBulk {
+	return u.Update(func(s *ChannelModelUpsert) {
+		s.SetSupportsImage(v)
+	})
+}
+
+// AddSupportsImage adds v to the "supports_image" field.
+func (u *ChannelModelUpsertBulk) AddSupportsImage(v int) *ChannelModelUpsertBulk {
+	return u.Update(func(s *ChannelModelUpsert) {
+		s.AddSupportsImage(v)
+	})
+}
+
+// UpdateSupportsImage sets the "supports_image" field to the value that was provided on create.
+func (u *ChannelModelUpsertBulk) UpdateSupportsImage() *ChannelModelUpsertBulk {
+	return u.Update(func(s *ChannelModelUpsert) {
+		s.UpdateSupportsImage()
+	})
+}
+
+// ClearSupportsImage clears the value of the "supports_image" field.
+func (u *ChannelModelUpsertBulk) ClearSupportsImage() *ChannelModelUpsertBulk {
+	return u.Update(func(s *ChannelModelUpsert) {
+		s.ClearSupportsImage()
 	})
 }
 

@@ -3001,12 +3001,15 @@ func TestChannelModelCapabilityExplicitNullClearsToInherit(t *testing.T) {
 		return item
 	}
 
-	pinned := patch(`{"supports_responses":true,"supports_chat_completions":false}`)
+	pinned := patch(`{"supports_responses":true,"supports_chat_completions":false,"supports_image":true}`)
 	if pinned.SupportsResponses == nil || !*pinned.SupportsResponses {
 		t.Fatalf("pinned supports_responses = %v, want true", pinned.SupportsResponses)
 	}
 	if pinned.SupportsChatCompletions == nil || *pinned.SupportsChatCompletions {
 		t.Fatalf("pinned supports_chat_completions = %v, want false", pinned.SupportsChatCompletions)
+	}
+	if pinned.SupportsImage == nil || !*pinned.SupportsImage {
+		t.Fatalf("pinned supports_image = %v, want true", pinned.SupportsImage)
 	}
 
 	// An omitted key must leave the pinned value untouched.
@@ -3014,14 +3017,20 @@ func TestChannelModelCapabilityExplicitNullClearsToInherit(t *testing.T) {
 	if untouched.SupportsResponses == nil || !*untouched.SupportsResponses {
 		t.Fatalf("omitted supports_responses = %v, want unchanged true", untouched.SupportsResponses)
 	}
+	if untouched.SupportsImage == nil || !*untouched.SupportsImage {
+		t.Fatalf("omitted supports_image = %v, want unchanged true", untouched.SupportsImage)
+	}
 
 	// An explicit null must clear the pin back to "inherit".
-	cleared := patch(`{"supports_responses":null,"supports_chat_completions":null}`)
+	cleared := patch(`{"supports_responses":null,"supports_chat_completions":null,"supports_image":null}`)
 	if cleared.SupportsResponses != nil {
 		t.Fatalf("cleared supports_responses = %v, want nil (inherit)", *cleared.SupportsResponses)
 	}
 	if cleared.SupportsChatCompletions != nil {
 		t.Fatalf("cleared supports_chat_completions = %v, want nil (inherit)", *cleared.SupportsChatCompletions)
+	}
+	if cleared.SupportsImage != nil {
+		t.Fatalf("cleared supports_image = %v, want nil (inherit)", *cleared.SupportsImage)
 	}
 
 	records, err := st.ListChannelModels("openai-primary", false)
@@ -3031,8 +3040,8 @@ func TestChannelModelCapabilityExplicitNullClearsToInherit(t *testing.T) {
 	if len(records) != 1 {
 		t.Fatalf("ListChannelModels() returned %d records, want 1", len(records))
 	}
-	if records[0].SupportsResponses != nil || records[0].SupportsChatCompletions != nil {
-		t.Fatalf("stored capabilities = %v/%v, want nil/nil", records[0].SupportsResponses, records[0].SupportsChatCompletions)
+	if records[0].SupportsResponses != nil || records[0].SupportsChatCompletions != nil || records[0].SupportsImage != nil {
+		t.Fatalf("stored capabilities = %v/%v/%v, want nil/nil/nil", records[0].SupportsResponses, records[0].SupportsChatCompletions, records[0].SupportsImage)
 	}
 }
 

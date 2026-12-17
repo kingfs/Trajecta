@@ -94,6 +94,11 @@ func SupportsEmbeddings(v int) predicate.ChannelModel {
 	return predicate.ChannelModel(sql.FieldEQ(FieldSupportsEmbeddings, v))
 }
 
+// SupportsImage applies equality check predicate on the "supports_image" field. It's identical to SupportsImageEQ.
+func SupportsImage(v int) predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldEQ(FieldSupportsImage, v))
+}
+
 // ContextWindow applies equality check predicate on the "context_window" field. It's identical to ContextWindowEQ.
 func ContextWindow(v int) predicate.ChannelModel {
 	return predicate.ChannelModel(sql.FieldEQ(FieldContextWindow, v))
@@ -577,6 +582,56 @@ func SupportsEmbeddingsIsNil() predicate.ChannelModel {
 // SupportsEmbeddingsNotNil applies the NotNil predicate on the "supports_embeddings" field.
 func SupportsEmbeddingsNotNil() predicate.ChannelModel {
 	return predicate.ChannelModel(sql.FieldNotNull(FieldSupportsEmbeddings))
+}
+
+// SupportsImageEQ applies the EQ predicate on the "supports_image" field.
+func SupportsImageEQ(v int) predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldEQ(FieldSupportsImage, v))
+}
+
+// SupportsImageNEQ applies the NEQ predicate on the "supports_image" field.
+func SupportsImageNEQ(v int) predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldNEQ(FieldSupportsImage, v))
+}
+
+// SupportsImageIn applies the In predicate on the "supports_image" field.
+func SupportsImageIn(vs ...int) predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldIn(FieldSupportsImage, vs...))
+}
+
+// SupportsImageNotIn applies the NotIn predicate on the "supports_image" field.
+func SupportsImageNotIn(vs ...int) predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldNotIn(FieldSupportsImage, vs...))
+}
+
+// SupportsImageGT applies the GT predicate on the "supports_image" field.
+func SupportsImageGT(v int) predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldGT(FieldSupportsImage, v))
+}
+
+// SupportsImageGTE applies the GTE predicate on the "supports_image" field.
+func SupportsImageGTE(v int) predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldGTE(FieldSupportsImage, v))
+}
+
+// SupportsImageLT applies the LT predicate on the "supports_image" field.
+func SupportsImageLT(v int) predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldLT(FieldSupportsImage, v))
+}
+
+// SupportsImageLTE applies the LTE predicate on the "supports_image" field.
+func SupportsImageLTE(v int) predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldLTE(FieldSupportsImage, v))
+}
+
+// SupportsImageIsNil applies the IsNil predicate on the "supports_image" field.
+func SupportsImageIsNil() predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldIsNull(FieldSupportsImage))
+}
+
+// SupportsImageNotNil applies the NotNil predicate on the "supports_image" field.
+func SupportsImageNotNil() predicate.ChannelModel {
+	return predicate.ChannelModel(sql.FieldNotNull(FieldSupportsImage))
 }
 
 // ContextWindowEQ applies the EQ predicate on the "context_window" field.

@@ -974,6 +974,7 @@ export const channelModelSchema = z.object({
   supports_responses: z.boolean().optional(),
   supports_chat_completions: z.boolean().optional(),
   supports_embeddings: z.boolean().optional(),
+  supports_image: z.boolean().optional(),
   interfaces: modelInterfacesSchema,
   context_window: z.number().optional(),
   max_output_tokens: z.number().optional(),

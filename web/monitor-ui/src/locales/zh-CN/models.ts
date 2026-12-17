@@ -54,6 +54,8 @@ export default {
   "models.availableChannels": "{count} 个可调用",
   "models.channelDisabled": "渠道已停用",
   "models.capability.imageIn": "图像输入",
+  "models.imageInput": "图片输入",
+  "models.imageBadge": "图片",
   "models.capability.imageOut": "图像输出",
   "models.capability.audioIn": "音频输入",
   "models.capability.audioOut": "音频输出",

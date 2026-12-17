@@ -240,6 +240,7 @@ type channelModelItem struct {
 	SupportsResponses       *bool  `json:"supports_responses,omitempty"`
 	SupportsChatCompletions *bool  `json:"supports_chat_completions,omitempty"`
 	SupportsEmbeddings      *bool  `json:"supports_embeddings,omitempty"`
+	SupportsImage           *bool  `json:"supports_image,omitempty"`
 	// Interfaces is the computed effective API surface of this model (model override
 	// wins over channel capability/api_type), not just the raw override columns.
 	Interfaces                  channel.ModelInterfaces         `json:"interfaces"`
@@ -370,6 +371,7 @@ type channelModelPatchRequest struct {
 	SupportsResponses           *bool                            `json:"supports_responses"`
 	SupportsChatCompletions     *bool                            `json:"supports_chat_completions"`
 	SupportsEmbeddings          *bool                            `json:"supports_embeddings"`
+	SupportsImage               *bool                            `json:"supports_image"`
 	ContextWindow               *int                             `json:"context_window"`
 	MaxOutputTokens             *int                             `json:"max_output_tokens"`
 	CompactHistoryItemThreshold *int                             `json:"compact_history_item_threshold"`
@@ -481,6 +483,7 @@ type modelChannelItem struct {
 	SupportsResponses           *bool                           `json:"supports_responses,omitempty"`
 	SupportsChatCompletions     *bool                           `json:"supports_chat_completions,omitempty"`
 	SupportsEmbeddings          *bool                           `json:"supports_embeddings,omitempty"`
+	SupportsImage               *bool                           `json:"supports_image,omitempty"`
 	Interfaces                  channel.ModelInterfaces         `json:"interfaces"`
 	ContextWindow               *int                            `json:"context_window,omitempty"`
 	MaxOutputTokens             *int                            `json:"max_output_tokens,omitempty"`
@@ -1207,6 +1210,7 @@ func channelModelRecordFromPatch(model string, req channelModelPatchRequest) sto
 		SupportsResponses:           capabilityIntPtr(req.SupportsResponses),
 		SupportsChatCompletions:     capabilityIntPtr(req.SupportsChatCompletions),
 		SupportsEmbeddings:          capabilityIntPtr(req.SupportsEmbeddings),
+		SupportsImage:               capabilityIntPtr(req.SupportsImage),
 		ContextWindow:               positiveIntPtr(req.ContextWindow),
 		MaxOutputTokens:             positiveIntPtr(req.MaxOutputTokens),
 		CompactHistoryItemThreshold: positiveIntPtr(req.CompactHistoryItemThreshold),
@@ -1743,6 +1747,7 @@ func channelModelItemFromRecord(channelRecord store.ChannelConfigRecord, record 
 		SupportsResponses:           capabilityBool(record.SupportsResponses),
 		SupportsChatCompletions:     capabilityBool(record.SupportsChatCompletions),
 		SupportsEmbeddings:          capabilityBool(record.SupportsEmbeddings),
+		SupportsImage:               capabilityBool(record.SupportsImage),
 		Interfaces:                  channel.EffectiveModelInterfaces(channelRecord, record),
 		ContextWindow:               record.ContextWindow,
 		MaxOutputTokens:             record.MaxOutputTokens,

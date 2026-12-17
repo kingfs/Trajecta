@@ -17,9 +17,11 @@ import {
   detectAppliedFields,
   detectAppliedLabels,
   detectProtocolChips,
+  imageCapabilityChip,
   INTERFACE_KEYS,
   interfaceChips,
   interfaceChipsOrUnknown,
+  interfaceChipsWithImage,
   summarizeDetectResult,
   unknownInterfaceChip,
 } from "../src/lib/interfaces.ts";
@@ -72,6 +74,31 @@ describe("activeInterfaceChips / interfaceChipsOrUnknown", () => {
     const first = unknownInterfaceChip();
     first.key = "mutated";
     assert.equal(unknownInterfaceChip().key, "unknown");
+  });
+});
+
+describe("imageCapabilityChip / interfaceChipsWithImage", () => {
+  it("shows the badge when image input is enabled or inherits (auto)", () => {
+    assert.equal(imageCapabilityChip(true)?.key, "image");
+    assert.equal(imageCapabilityChip(undefined)?.key, "image");
+    assert.equal(imageCapabilityChip(null)?.key, "image");
+  });
+
+  it("hides the badge only when image input is explicitly disabled", () => {
+    assert.equal(imageCapabilityChip(false), null);
+  });
+
+  it("appends the image chip after the model interfaces", () => {
+    const chips = interfaceChipsWithImage({ chat_completions: true }, undefined);
+    assert.deepEqual(
+      chips.map((chip) => chip.key),
+      ["chat_completions", "image"],
+    );
+    const disabled = interfaceChipsWithImage({ chat_completions: true }, false);
+    assert.deepEqual(
+      disabled.map((chip) => chip.key),
+      ["chat_completions"],
+    );
   });
 });
 

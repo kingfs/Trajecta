@@ -90,6 +90,25 @@ export function interfaceChipsOrUnknown(interfaces: JSONPayload): InterfaceChip[
 }
 
 /**
+ * The tri-state image-input capability. Only an explicit `false` hides the
+ * badge; an absent (or null) column inherits the channel default ("auto") and
+ * `true` enables it explicitly.
+ */
+export function imageCapabilityChip(supportsImage: unknown): InterfaceChip | null {
+  if (supportsImage === false) {
+    return null;
+  }
+  return { key: "image", active: true, labelKey: "models.imageBadge", tone: "accent" };
+}
+
+/** The model's interface chips plus the image-input badge when it is enabled or auto. */
+export function interfaceChipsWithImage(interfaces: JSONPayload, supportsImage: unknown): InterfaceChip[] {
+  const chips = interfaceChipsOrUnknown(interfaces);
+  const image = imageCapabilityChip(supportsImage);
+  return image ? [...chips, image] : chips;
+}
+
+/**
  * The channel header's summary: the union of the interfaces of its enabled
  * models, because a channel is routable to a protocol when at least one enabled
  * model serves it.
