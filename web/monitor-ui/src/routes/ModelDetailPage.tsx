@@ -811,10 +811,10 @@ function ModelConfigCard({
               <span className={LABEL}>{t("models.imageInput")}</span>
               <Select value={form.supports_image} onValueChange={(next) => update("supports_image", next as CapabilityValue)}>
                 <SelectTrigger aria-label={t("models.imageInput")} className="w-full">
-                  <SelectValue placeholder={t("models.capabilityInherit")} />
+                  <SelectValue placeholder={t("models.imageAuto")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">{t("models.capabilityInherit")}</SelectItem>
+                  <SelectItem value="">{t("models.imageAuto")}</SelectItem>
                   <SelectItem value="on">{t("models.capabilitySupported")}</SelectItem>
                   <SelectItem value="off">{t("models.capabilityUnsupported")}</SelectItem>
                 </SelectContent>

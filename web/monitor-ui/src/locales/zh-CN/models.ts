@@ -55,6 +55,7 @@ export default {
   "models.channelDisabled": "渠道已停用",
   "models.capability.imageIn": "图像输入",
   "models.imageInput": "图片输入",
+  "models.imageAuto": "自动（未设置）",
   "models.imageBadge": "图片",
   "models.capability.imageOut": "图像输出",
   "models.capability.audioIn": "音频输入",

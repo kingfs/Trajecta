@@ -56,6 +56,7 @@ export default {
   "models.channelDisabled": "Channel disabled",
   "models.capability.imageIn": "Image in",
   "models.imageInput": "Image input",
+  "models.imageAuto": "Auto (not set)",
   "models.imageBadge": "Vision",
   "models.capability.imageOut": "Image out",
   "models.capability.audioIn": "Audio in",

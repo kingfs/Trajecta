@@ -186,4 +186,4 @@ func exportTable(ctx context.Context, view *store.Store, table string, window ex
 
 // channelModelScan lists every channel_models column after the identity
 // column, which the export prepends explicitly.
-const channelModelScan = `channel_id, model, display_name, source, enabled, supports_responses, supports_chat_completions, supports_embeddings, context_window, max_output_tokens, compact_history_item_threshold, upstream_model, profile_source, profile_adoption_status, input_modalities_json, output_modalities_json, raw_model_json, protocols_json, first_seen_at, last_seen_at, last_probe_at`
+const channelModelScan = `channel_id, model, display_name, source, enabled, supports_responses, supports_chat_completions, supports_embeddings, supports_image, context_window, max_output_tokens, compact_history_item_threshold, upstream_model, profile_source, profile_adoption_status, input_modalities_json, output_modalities_json, raw_model_json, protocols_json, first_seen_at, last_seen_at, last_probe_at`
