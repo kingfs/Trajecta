@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// TestLoadOrCreateInstallIDIsStable pins the property the install count depends
-// on: every browser behind one database reports the same id, and it survives a
-// restart of the process.
+// TestLoadOrCreateInstallIDIsStable pins the property deployment identity
+// depends on: every caller behind one database sees the same id, and it
+// survives a restart of the process.
 func TestLoadOrCreateInstallIDIsStable(t *testing.T) {
 	t.Parallel()
 

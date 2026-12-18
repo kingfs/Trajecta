@@ -75,10 +75,9 @@ type aboutResponse struct {
 	// UpdateCheckEnabled tells the page whether to draw the button. The page
 	// hides it rather than showing a control that always answers "turned off".
 	UpdateCheckEnabled bool `json:"update_check_enabled"`
-	// InstallID identifies this deployment, not this browser, so that the several
-	// people who share one Monitor are counted once. It is empty when there is no
-	// database to store it in, and the page then reports nothing rather than
-	// falling back to a per-browser id that would inflate the count.
+	// InstallID identifies this deployment, not this browser. It is empty when
+	// there is no database to store it in. The bundled Monitor UI does not render
+	// it; the field remains part of the API for callers that already read it.
 	InstallID string `json:"install_id,omitempty"`
 }
 
@@ -119,7 +118,7 @@ func (i *installIdentity) get(ctx context.Context) string {
 	}
 	id, err := i.store.LoadOrCreateInstallID(ctx)
 	if err != nil {
-		slog.Warn("could not resolve the anonymous install id; the About page reports no install id", "error", err)
+		slog.Warn("could not resolve the deployment install id; the About page reports no install id", "error", err)
 		return ""
 	}
 	i.value = id

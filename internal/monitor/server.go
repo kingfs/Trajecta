@@ -68,9 +68,9 @@ type RouteOptions struct {
 	// switch has an observable off state.
 	DebugPprofEnabled bool
 	// About is the About page's slice of configuration: the build identity
-	// injected at link time into package main, plus the two switches the page
-	// renders. A zero value is a valid, quiet answer - a version-less dev build
-	// with the release check and the install ping off.
+	// injected at link time into package main, plus the release-check switch the
+	// page renders. A zero value is a valid, quiet answer - a version-less dev
+	// build with the release check off.
 	About AboutOptions
 }
 

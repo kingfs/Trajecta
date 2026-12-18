@@ -117,17 +117,16 @@ func (s *Store) DeleteAppSetting(ctx context.Context, key string) (bool, error) 
 }
 
 // InstallIDKey names the app_settings row that holds this deployment's
-// anonymous install id.
+// stable install identifier. The key keeps its historical telemetry prefix.
 const InstallIDKey = "telemetry.install_id"
 
 // LoadOrCreateInstallID returns a stable, random identifier for this
 // deployment, creating one the first time it is asked for.
 //
-// It exists because the thing worth counting is an installation, not a browser:
-// one Monitor is routinely opened by several people, and a per-browser id would
-// report five installs for one deployment. The id is generated here rather than
-// in the page so that every browser behind this database reports the same one,
-// which lets a collector count distinct ids.
+// The id is generated here rather than in the page so that every client of this
+// database sees the same value. The anonymous install telemetry sender is gone;
+// the identifier and its API field remain for deployments and integrations that
+// already reference them.
 //
 // It is not a secret and it identifies nobody: it is sixteen random bytes, it is
 // never derived from the machine, the database or the operator, and deleting the
