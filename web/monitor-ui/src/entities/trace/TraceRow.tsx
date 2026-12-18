@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { Badge } from "../../components/ui/badge";
 import { formatDuration, formatTokenCount } from "../../lib/monitor";
-import { mobileLines, sessionsPath, TRACE_COLUMNS, type TraceRowItem } from "./traceRowModel";
+import { mobileLines, sessionsPath, TRACE_COLUMNS, type TraceRowItem, traceFailed, traceFailureLabel } from "./traceRowModel";
 
 /*
  * One trace row. It renders data and reports a click; it never fetches, never
@@ -10,7 +10,7 @@ import { mobileLines, sessionsPath, TRACE_COLUMNS, type TraceRowItem } from "./t
  */
 export function TraceRow({ item, onOpen }: { item: TraceRowItem; onOpen?: (item: TraceRowItem) => void }) {
   const [firstLine, secondLine] = mobileLines(item);
-  const failed = Boolean(item.failure_reason) || (item.status_code ?? 0) >= 400;
+  const failed = traceFailed(item);
   const tokens = item.total_tokens === undefined ? "—" : formatTokenCount(item.total_tokens);
   return (
     <article
@@ -29,17 +29,18 @@ export function TraceRow({ item, onOpen }: { item: TraceRowItem; onOpen?: (item:
             }
           : undefined
       }
-      className="grid cursor-pointer grid-cols-2 gap-2 border-b border-border-subtle px-4 py-3 outline-none last:border-b-0 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[1.2fr_1.4fr_1fr_1fr_0.8fr_1.2fr_auto] md:items-center"
+      className={`grid ${onOpen ? "cursor-pointer " : ""}grid-cols-2 gap-2 border-b border-border-subtle px-4 py-3 outline-none last:border-b-0 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[1.2fr_1.4fr_1fr_1fr_0.8fr_1.2fr_auto] md:items-center`}
     >
       {/* The desktop columns and the two mobile lines share one tree: the
-          mobile-only line is a separate element so the desktop grid stays 7. */}
-      <div className="min-w-0 md:contents">
+          desktop cells are hidden below md so the two-line mobile row does not
+          repeat them. */}
+      <div className="hidden min-w-0 md:contents">
         <span className="truncate text-xs text-muted-foreground tabular-nums" title={item.recorded_at}>
           {item.recorded_at ?? "—"}
         </span>
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium text-foreground">{item.model ?? "—"}</span>
-          {failed ? <Badge variant="danger">{item.status_code ? `HTTP ${item.status_code}` : "failed"}</Badge> : null}
+          {failed ? <Badge variant="danger">{traceFailureLabel(item)}</Badge> : null}
         </span>
         <span className="hidden truncate text-xs text-muted-foreground md:block">{item.session_id ?? "—"}</span>
         <span className="text-xs tabular-nums text-muted-foreground">
@@ -62,7 +63,6 @@ export function TraceRow({ item, onOpen }: { item: TraceRowItem; onOpen?: (item:
             session
           </Link>
         ) : null}
-        <span className="text-xs text-muted-foreground tabular-nums">{tokens} tok</span>
       </div>
     </article>
   );

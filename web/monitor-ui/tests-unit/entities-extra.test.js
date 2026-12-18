@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { BREAKDOWN_COLUMNS, breakdownMax, breakdownShare } from "../src/entities/breakdown/breakdownModel.ts";
-import { STEP_COLUMNS, stepMobileLines } from "../src/entities/session/stepsModel.ts";
+import { STEP_COLUMNS, stepMobileLines, stepTokens } from "../src/entities/session/stepsModel.ts";
 import { displayValue, MASK_COLUMNS } from "../src/entities/mask/maskModel.ts";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -30,6 +30,15 @@ describe("StepsPanel", () => {
     const [first, second] = stepMobileLines({ step: 2, turn: 1, role: "assistant", model: "gpt-5", duration_ms: 1200 });
     assert.match(first, /#2/);
     assert.match(second, /1200ms/);
+  });
+
+  it("falls back to the row index and does not invent token totals", () => {
+    const [first, second] = stepMobileLines({}, 2);
+    assert.equal(first, "#3");
+    assert.equal(second, "");
+    assert.equal(stepTokens({}), undefined);
+    assert.equal(stepTokens({ prompt_tokens: null, completion_tokens: 5 }), 5);
+    assert.equal(stepTokens({ prompt_tokens: 0, completion_tokens: 0 }), 0);
   });
 
   it("does not parse cassettes", () => {

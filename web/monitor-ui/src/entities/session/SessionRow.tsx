@@ -28,8 +28,8 @@ export function SessionRow({ item, onOpen }: { item: SessionRowItem; onOpen?: (i
       }
       className="grid grid-cols-2 gap-2 border-b border-border-subtle px-4 py-3 outline-none last:border-b-0 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[1.6fr_0.7fr_0.8fr_0.8fr_auto] md:items-center"
     >
-      <span className="min-w-0 truncate font-medium text-foreground">{item.session_id ?? "—"}</span>
-      <span className="text-xs tabular-nums text-muted-foreground">{formatCount(item.request_count)}</span>
+      <span className="hidden min-w-0 truncate font-medium text-foreground md:block">{item.session_id ?? "—"}</span>
+      <span className="hidden text-xs tabular-nums text-muted-foreground md:block">{formatCount(item.request_count)}</span>
       <span className="hidden text-xs tabular-nums text-muted-foreground md:block">
         {item.success_rate !== undefined ? `${Math.round(item.success_rate * 100)}%` : "—"}
       </span>

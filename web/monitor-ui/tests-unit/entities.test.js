@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { mobileLines, sessionsPath, TRACE_COLUMNS } from "../src/entities/trace/traceRowModel.ts";
+import { mobileLines, sessionsPath, TRACE_COLUMNS, traceFailed, traceFailureLabel } from "../src/entities/trace/traceRowModel.ts";
 import { SESSION_COLUMNS, sessionMobileLines, sessionOpenPath } from "../src/entities/session/sessionRowModel.ts";
 
 const traceSource = readFileSync(new URL("../src/entities/trace/TraceRow.tsx", import.meta.url), "utf8");
@@ -20,6 +20,25 @@ describe("TraceRow model", () => {
     assert.match(lines[1], /1200ms/);
   });
 
+  it("treats only non-2xx statuses as failures, and shows the failure once on mobile", () => {
+    assert.equal(traceFailed({ status_code: 200 }), false);
+    assert.equal(traceFailed({ status_code: 302 }), true);
+    assert.equal(traceFailed({ status_code: 500 }), true);
+    assert.equal(traceFailed({ status_code: 200, failure_reason: "route failed" }), true);
+    assert.equal(traceFailed({ status_code: 200, error: "upstream error" }), true);
+    assert.equal(mobileLines({ recorded_at: "t", model: "m", status_code: 200 })[0], "t · m");
+    assert.equal(mobileLines({ recorded_at: "t", model: "m", status_code: 500 })[0], "t · m · HTTP 500");
+    assert.equal(mobileLines({ recorded_at: "t", model: "m", status_code: 200, error: "upstream error" })[0], "t · m · upstream error");
+    assert.equal(mobileLines({ recorded_at: "t", model: "m", status_code: 0 })[0], "t · m · failed");
+    assert.equal(traceFailureLabel({ status_code: 200, error: "upstream error" }), "failed");
+    assert.equal(traceFailureLabel({ status_code: 500 }), "HTTP 500");
+    assert.equal(traceFailureLabel({ status_code: 0 }), "failed");
+  });
+
+  it("keeps a measured zero-token count on the metrics line", () => {
+    assert.match(mobileLines({ total_tokens: 0 })[1], /0 tok/);
+  });
+
   it("links the session only when there is one", () => {
     assert.equal(sessionsPath({ session_id: "s 1" }), "/sessions/s%201");
     assert.equal(sessionsPath({}), "");
@@ -35,6 +54,11 @@ describe("TraceRow model", () => {
     assert.match(traceSource, /onKeyDown/);
     assert.match(traceSource, /event\.key === "Enter"/);
     assert.match(traceSource, /event\.key === " "/);
+  });
+
+  it("hides the desktop cells below md and renders the token count once", () => {
+    assert.match(traceSource, /hidden min-w-0 md:contents/);
+    assert.doesNotMatch(traceSource, /\{tokens\} tok/);
   });
 });
 
