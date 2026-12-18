@@ -1,8 +1,8 @@
 import { Download, Home, MoreHorizontal, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { toast } from "@/components/ui/sonner";
 import { apiPaths, downloadBlob, postJSON } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useWriteMutation } from "@/lib/mutations";

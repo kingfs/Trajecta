@@ -1,13 +1,13 @@
 import { Download, Home, Layers } from "lucide-react";
 import { forwardRef, lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
 import { DetailMetaPill, InlineTag, TokenBadge } from "@/components/patterns/badges";
 import { CodeBlock, CollapsibleCard, MessageContent } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { SkeletonText } from "@/components/patterns/skeleton";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { TabStrip, Tabs, TabsContent } from "@/components/patterns/tabbed-page";
+import { toast } from "@/components/ui/sonner";
 import type { CredentialMaskItem } from "../components/monitor/CredentialMasks";
 import { CredentialMaskSection } from "../components/monitor/CredentialMasks";
 import type { ProtocolTreeNode } from "../components/monitor/ProtocolTree";
