@@ -1612,6 +1612,13 @@ test("quality merges the mapping and suppression tabs into Security", async ({ p
   await page.getByRole("radio", { name: "Masking map" }).click();
   await expect(page.getByRole("heading", { name: "Masking map" })).toBeVisible();
   await expect(page.getByText("No mappings", { exact: true })).toBeVisible();
+
+  // The other old address lands on the same Security tab but opens the
+  // mapping half directly.
+  await page.goto("/audit?tab=mappings");
+  await expect(page.getByRole("tab", { name: "Security", selected: true })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Masking map" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("heading", { name: "Masking map" })).toBeVisible();
 });
 
 // 请求 and 会话 used to be two sidebar entries and, for 请求, two URLs rendering
@@ -1673,6 +1680,14 @@ test("the runtime tab renders host, disk and network metrics alongside the proce
   await page.goto("/system?tab=server");
   await expect(page.getByRole("tab", { name: "Runtime", selected: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Go process" })).toBeVisible();
+
+  // The two other old tab ids address the merged runtime and database views.
+  await page.goto("/system?tab=host");
+  await expect(page.getByRole("tab", { name: "Runtime", selected: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Host resources" })).toBeVisible();
+  await page.goto("/system?tab=slow");
+  await expect(page.getByRole("tab", { name: "Database", selected: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Slow queries" })).toBeVisible();
 });
 
 // Memory and disk are the same question about two pools, so they are one row of

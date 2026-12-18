@@ -89,7 +89,7 @@ secret_masking:
 - **启动加载。** 默认加载全部（`load_limit: 0`）且不淘汰，已记录的假值不会被挤出内存；正数只加载最新 N 条（按插入序号倒序取），用启动内存换识别窗口。内存里没有的真值在首次遇到时先按 `by_real` 查文件：这就是「映射已淘汰/不在窗口内，但真值再次出现时仍得到原假值」的保证。查文件只发生在首次遇到某个真值，已命中的值走内存。
 - **假值识别。** 加载进内存的假值同时进入 `byFake`，`Mask` 遇到完全相同的假值时跳过。于是一个假值跨重启、跨上下文压缩都保持不变，不会被再遮蔽成第二个假值。
 - **文件只增不减。** bbolt 不把释放的页归还给文件系统；按真值去重意味着增长上限是「见过的不同敏感值数」，不是请求数。需要缩小文件时停进程后重建；直接删文件会丢映射，旧假值不再被识别。运行中直接 `cp` 也可能拿到不一致的页，备份应在进程停止时做或用文件系统快照。
-- **清理工具。** `trajecta db secret-mapping` 在服务停止后查看与清理这个文件（`stats` / `list` / `delete` / `prune` / `compact`），详见下一节。运行中的 serve 也可以通过 Monitor 的「质量 → 遮蔽映射」标签页查看和删除（见下下节），那条路径直接使用进程内已打开的 bbolt 句柄，因此不需要停进程。删除一个映射不会改变历史 cassette 与审计行，但那个旧假值之后不再被识别：模型上下文里还带着它时，会被当成一个新值重新遮蔽。
+- **清理工具。** `trajecta db secret-mapping` 在服务停止后查看与清理这个文件（`stats` / `list` / `delete` / `prune` / `compact`），详见下一节。运行中的 serve 也可以通过 Monitor 的「质量 → 安全 → 遮蔽映射」视图查看和删除（见下下节），那条路径直接使用进程内已打开的 bbolt 句柄，因此不需要停进程。删除一个映射不会改变历史 cassette 与审计行，但那个旧假值之后不再被识别：模型上下文里还带着它时，会被当成一个新值重新遮蔽。
 
 ### 运行中的映射管理（Monitor）
 
@@ -113,13 +113,13 @@ secret_masking:
 - **实时生效。** `POST /api/secret-suppressions` 先写 bbolt，成功后才更新 Vault 内存中的抑制集合（copy-on-write，`Mask` 每次取一次快照）；`DELETE /api/secret-suppressions/{id}` 先删 bbolt 行与 `suppressed_by_pair` 索引，再移除内存项。删除后下一次命中恢复替换，已有的映射会被复用，因此假值不会因为一次抑制/解除而改变。
 - **不影响历史。** 新增抑制不会删除已有映射、历史审计行或事件通知；它只改变后续请求是否替换。移除抑制也不会删除映射。
 - **启动加载。** `NewVaultWithStore` 在加载映射后加载全部抑制项；无法用当前本地密钥解密的行会跳过并打日志，但仍出现在 `GET /api/secret-suppressions` 里（带 `decode_error`），可以按 ID 删除。
-- **管理面。** `GET /api/secret-suppressions` 分页返回 `id`、`rule`、`real`、`reason`、`created_at`、`decode_error` 与可屏蔽规则名列表；`POST` 接收 `{rule, real, reason}`；`DELETE /api/secret-suppressions/{id}` 删除一条。Monitor 的「质量 → 抑制名单」提供新增、搜索与移除；「遮蔽映射」页每行的「抑制」按钮等价于以空规则添加一条，用于一键把误报值从所有规则下摘掉。`trajecta db secret-mapping compact` 会连同这两个 bucket 一起重建，不会在压缩时丢掉抑制项。
+- **管理面。** `GET /api/secret-suppressions` 分页返回 `id`、`rule`、`real`、`reason`、`created_at`、`decode_error` 与可屏蔽规则名列表；`POST` 接收 `{rule, real, reason}`；`DELETE /api/secret-suppressions/{id}` 删除一条。Monitor 的「质量 → 安全 → 抑制名单」提供新增、搜索与移除；「遮蔽映射」视图每行的「抑制」按钮等价于以空规则添加一条，用于一键把误报值从所有规则下摘掉。`trajecta db secret-mapping compact` 会连同这两个 bucket 一起重建，不会在压缩时丢掉抑制项。
 
 ### 映射文件的清理（`trajecta db secret-mapping`）
 
 `{{output_dir}}/secret_mask_mappings.db` 是整个 output_dir 共用的一份 bbolt 映射：键是真实值（`by_real` 用本地密钥对真值做 HMAC），值是本地密钥封存的 `{real, fake}` 对，另加插入序号；文件里没有 session/trace、偏移或检测时间，也不按 trace 分区。按 trace 记录「哪次请求替换了哪些值」的是 application DB 的 `credential_mask_audits` 表，两者用途不同：审计表是逐次记录，映射文件只用于重启后复用与识别假值。
 
-运行中的 serve 持有 bbolt 排他锁，所以这条 CLI 清理路径必须先停 serve；命令不会静默失败，会报明确的「stop serve first」。需要在不重启的情况下删除一条误报映射时，用 Monitor 的「质量 → 遮蔽映射」页面。所有写命令默认 dry-run，只有 `--apply` 才落盘；`--config/-c` 与 `--format json` 对所有子命令可用。dry-run 的承诺是「不改映射行」：为了读取真值，命令仍会以读写方式打开 bbolt（可能更新文件元页），`stats`/`list`/`delete`/`prune` 还要打开 application DB（`auto_migrate` 生效时可能触发迁移），只有 `compact` 不打开数据库。
+运行中的 serve 持有 bbolt 排他锁，所以这条 CLI 清理路径必须先停 serve；命令不会静默失败，会报明确的「stop serve first」。需要在不重启的情况下删除一条误报映射时，用 Monitor 的「质量 → 安全 → 遮蔽映射」视图。所有写命令默认 dry-run，只有 `--apply` 才落盘；`--config/-c` 与 `--format json` 对所有子命令可用。dry-run 的承诺是「不改映射行」：为了读取真值，命令仍会以读写方式打开 bbolt（可能更新文件元页），`stats`/`list`/`delete`/`prune` 还要打开 application DB（`auto_migrate` 生效时可能触发迁移），只有 `compact` 不打开数据库。
 
 | 子命令 | 作用 |
 | --- | --- |

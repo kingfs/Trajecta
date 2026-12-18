@@ -53,7 +53,7 @@ Monitor 同时使用两类数据：
 
 ## 页面
 
-左侧主导航分三组共 11 项：**监控**（概览、实时、流量、事件、质量）、**配置**（渠道、模型、插件、接入）、**系统**（系统、关于）。路由设置位于渠道页；系统与插件管理受管理员权限控制。
+左侧主导航分五组共 12 项：**总览**（概览、实时）、**流量**（流量）、**质量**（质量、事件）、**配置**（渠道、模型、路由、插件、接入）、**系统**（系统、关于）。路由设置、速率告警与路由检查器在独立的路由页；系统与插件管理受管理员权限控制。
 
 品牌下方的「快速导航」按钮（或任意页面按 `Ctrl K` / `⌘ K`）打开命令面板：输入即过滤各目的页，也可以执行「刷新数据」「切换明暗主题」「切换语言」三个动作。面板是 Radix Dialog（portal、焦点陷阱、Esc、焦点归还都由 primitive 提供），输入框保持焦点，`↑` / `↓` / `Home` / `End` 移动高亮行、`Enter` 打开；搜索框用 `aria-activedescendant` 指向当前行，读屏器能读出高亮项。目的页列表来自 `navGroups()`，动作只有刷新与两个偏好切换，因此面板不会成为第二套导航。面板与新增的「刷新数据」都不引入新的轮询：刷新只是让 TanStack Query 失效当前读请求，实时主题仍然负责后台更新。
 
@@ -69,9 +69,9 @@ trace 列表、trace 详情、会话详情与上游详情上的指标统一渲�
 
 #### 概览 `/overview`
 
-时间窗口内的请求量、成功/失败数、Token、RPM/TPM、平均 TTFT、延迟、发现项和系统事件概览。RPM/TPM 分别是每分钟客户端查询数与每分钟 Token 数（一条 client-visible trace 记录 = 一次查询，所以厂商口径的 QPM 与这里的 RPM 是同一个量）：KPI 主数值是最近 60 秒的滚动速率（与厂商配额的检查口径一致；数据不足 60 秒也按 60 秒计，不做归一化），副信息给出窗口平均与窗口内最忙的一分钟（峰值）；窗口平均是「窗口总量 ÷ 窗口起点到该窗口内最新一行的跨度」，不是墙钟跨度，`全部` 没有有限跨度所以平均显示 0；峰值只统计趋势图扫描的展示桶范围（近 7 天扫描 14 个 12 小时桶：约 6.5 天历史加当前桶；`全部` 扫描 14 个 24 小时桶：约 13 天历史加当前桶），不是整个范围的真实峰值。模型、渠道与上游的详情/列表页同样展示当前速率与窗口平均。Token 口径有两套且刻意不同：概览与用量页的 TPM 汇总所有行的 `total_tokens`，统计（Stats）与上游页只累加 2xx 响应。全局速率统计 client-visible 行（`exchange_kind` 为空、`entry`、`proxy`），而上游与模型维度按各自聚合的口径统计全部 `logs` 行，包含本地 Responses runtime 的内部 `exchange_kind=model` 子调用，所以走本地 runtime 的流量其模型/上游 RPM 可能约为全局 RPM 的两倍，模型阈值也可能先于全局阈值触发——三档用同一组阈值数字，但统计口径不同。模型维度按小写模型 id 聚合（`LOWER(model)`），`GPT-5` 与 `gpt-5` 是同一个模型。速率告警在渠道页底部的「路由设置」卡片配置（`GET`/`PATCH /api/settings/rates-alerts`，仅 admin）：当前一分钟速率超过 `max_rpm`/`max_tpm` 时在系统事件中产生一条 `rate_breach`（`source=rates`、`category=rate_breach`），全局、上游与模型维度用同一套阈值；告警只观测，从不拦截或改写流量。评估是机会式的：最多每进程每分钟一次，且只由一次成功的概览加载触发——没有打开 Monitor 就不评估。某个阈值改成 0 表示关闭该维度；关闭告警、或 scope 不再超限/不再有流量时，之前未读的 `rate_breach` 会被自动标记为已解决（同样要等一次成功的概览加载；`read`/`ignored` 不会被覆盖）；持续超限只更新同一条事件并累加 occurrence，不新增行。概览页在存在未读超限事件时直接给出入口。趋势图按请求量、Token、速率、延迟四个面板展示，1200px 以上按 1.25:1:1 分宽，请求/失败图是主图；主要拆分收敛为一个面板，用分段控件在模型、渠道、端点、上游、路由失败、发现类别之间切换，而不是六列并排。概览的数据由实时 socket 推送（见「实时推送」一节），并给出两条去向链接：质量页的发现项与事件收件箱。已配置渠道的卡片列表与派生数据健康度不再放在这里——前者的完整版本在「渠道」页，后者是解析管道的属性而不是最近一小时流量的属性，现已移到「质量 → 数据健康」标签页。概览页只向 `GET /api/overview` 请求 `sections=traffic` 这一半，解析管道的 `sections=health` 由数据健康页单独请求：健康段按设计覆盖全部 trace，两页都不再为对方不需要的聚合扫描整张 `logs` / `trace_findings`。右侧系统事件角标与导航栏共用同一个 `GET /api/events/summary?window=all`，因此一次页面加载只有一次摘要请求，两处数字也必然一致。六列 KPI 读数条在 1440px 一排；所有统计条在 900px 以下折成两列，720px 以下单元格内边距与数值再缩小一档；「需要复查」队列只保留模型、状态、预览和行操作，延迟与 token 读数留在流量列表与详情页，避免同一页重复两次指标。
+时间窗口内的请求量、成功/失败数、Token、RPM/TPM、平均 TTFT、延迟、发现项和系统事件概览。RPM/TPM 分别是每分钟客户端查询数与每分钟 Token 数（一条 client-visible trace 记录 = 一次查询，所以厂商口径的 QPM 与这里的 RPM 是同一个量）：KPI 主数值是最近 60 秒的滚动速率（与厂商配额的检查口径一致；数据不足 60 秒也按 60 秒计，不做归一化），副信息给出窗口平均与窗口内最忙的一分钟（峰值）；窗口平均是「窗口总量 ÷ 窗口起点到该窗口内最新一行的跨度」，不是墙钟跨度，`全部` 没有有限跨度所以平均显示 0；峰值只统计趋势图扫描的展示桶范围（近 7 天扫描 14 个 12 小时桶：约 6.5 天历史加当前桶；`全部` 扫描 14 个 24 小时桶：约 13 天历史加当前桶），不是整个范围的真实峰值。模型、渠道与上游的详情/列表页同样展示当前速率与窗口平均。Token 口径有两套且刻意不同：概览与用量页的 TPM 汇总所有行的 `total_tokens`，统计（Stats）与上游页只累加 2xx 响应。全局速率统计 client-visible 行（`exchange_kind` 为空、`entry`、`proxy`），而上游与模型维度按各自聚合的口径统计全部 `logs` 行，包含本地 Responses runtime 的内部 `exchange_kind=model` 子调用，所以走本地 runtime 的流量其模型/上游 RPM 可能约为全局 RPM 的两倍，模型阈值也可能先于全局阈值触发——三档用同一组阈值数字，但统计口径不同。模型维度按小写模型 id 聚合（`LOWER(model)`），`GPT-5` 与 `gpt-5` 是同一个模型。速率告警在「路由 → 限流」配置（`GET`/`PATCH /api/settings/rates-alerts`，仅 admin）：当前一分钟速率超过 `max_rpm`/`max_tpm` 时在系统事件中产生一条 `rate_breach`（`source=rates`、`category=rate_breach`），全局、上游与模型维度用同一套阈值；告警只观测，从不拦截或改写流量。评估是机会式的：最多每进程每分钟一次，且只由一次成功的概览加载触发——没有打开 Monitor 就不评估。某个阈值改成 0 表示关闭该维度；关闭告警、或 scope 不再超限/不再有流量时，之前未读的 `rate_breach` 会被自动标记为已解决（同样要等一次成功的概览加载；`read`/`ignored` 不会被覆盖）；持续超限只更新同一条事件并累加 occurrence，不新增行。概览页在存在未读超限事件时直接给出入口。趋势图按请求量、Token、速率、延迟四个面板展示，1200px 以上按 1.25:1:1 分宽，请求/失败图是主图；主要拆分收敛为一个面板，用分段控件在模型、渠道、端点、上游、路由失败、发现类别之间切换，而不是六列并排。概览的数据由实时 socket 推送（见「实时推送」一节），并给出两条去向链接：质量页的发现项与事件收件箱。已配置渠道的卡片列表与派生数据健康度不再放在这里——前者的完整版本在「渠道」页，后者是解析管道的属性而不是最近一小时流量的属性，现已移到「质量 → 分析」里的数据健康面板。概览页只向 `GET /api/overview` 请求 `sections=traffic` 这一半，解析管道的 `sections=health` 由数据健康面板单独请求：健康段按设计覆盖全部 trace，两页都不再为对方不需要的聚合扫描整张 `logs` / `trace_findings`。右侧系统事件角标与导航栏共用同一个 `GET /api/events/summary?window=all`，因此一次页面加载只有一次摘要请求，两处数字也必然一致。六列 KPI 读数条在 1440px 一排；所有统计条在 900px 以下折成两列，720px 以下单元格内边距与数值再缩小一档；「需要复查」队列只保留模型、状态、预览和行操作，延迟与 token 读数留在流量列表与详情页，避免同一页重复两次指标。
 
-所有统计组共用同一条读数条（`components/patterns/stat-strip.tsx` 的 `StatStrip`）：4/5/6 个数值等分一排、1px 分隔线、12px 外圆角，每个单元格不再有自己的边框和阴影；独立于 Card 的组（概览、事件、流量、渠道、模型）带外框，Card 内的组（路由、质量→数据健康、系统、详情页、请求信息）只保留分隔线，由所在 Card 提供外框，避免卡片套卡片。单元格内边距 12px/16px（Card 内 10px/16px），数值 1.5rem，弱化文字 11px、详情 12px，整条高度约 58–89px；渠道与模型的汇总从原 Card 提到页头下方，和概览/事件同处一个位置。
+所有统计组共用同一条读数条（`components/patterns/stat-strip.tsx` 的 `StatStrip`）：4/5/6 个数值等分一排、1px 分隔线、12px 外圆角，每个单元格不再有自己的边框和阴影；独立于 Card 的组（概览、事件、流量、渠道、模型）带外框，Card 内的组（路由、质量→分析、系统、详情页、请求信息）只保留分隔线，由所在 Card 提供外框，避免卡片套卡片。单元格内边距 12px/16px（Card 内 10px/16px），数值 1.5rem，弱化文字 11px、详情 12px，整条高度约 58–89px；渠道与模型的汇总从原 Card 提到页头下方，和概览/事件同处一个位置。
 
 #### 实时 `/live`
 
@@ -203,7 +203,7 @@ Trajecta 自身的事件收件箱：
 
 #### 质量 `/audit`
 
-七个标签页：发现项、遮蔽映射、抑制名单、请求链路、分析任务、数据健康、XIR 结构。带 `?response_id=` 或 `?request_audit_id=` 的深链直接打开「请求链路」，否则默认「发现项」。
+五个标签页：问题、安全、请求链路、分析、XIR 结构。安全标签页内用分段控件切换遮蔽映射与抑制名单，分析标签页同时显示分析任务与数据健康。旧的 `?tab=findings`、`?tab=mappings`、`?tab=suppressions`、`?tab=health` 仍分别映射到问题、安全中的对应半边和分析。带 `?response_id=` 或 `?request_audit_id=` 的深链直接打开「请求链路」，否则默认「问题」。
 
 **发现项**（`GET /api/findings`）：按类别和级别（`critical`、`high`、`medium`、`low`）过滤，25 条/页；服务端返回过滤后的 `total` 并用 `page`/`limit` 分页，页码输入可直接跳转；每条发现项给出可读的定位（`$.input[4] · #5`）并直接跳到对应 trace 会话中的那一步（`?node=`），另有入口进入该 trace 的审计页与协议页。`severity` 与 `category` 都是大小写不敏感的整值匹配，`all` 表示不过滤（与事件列表 `GET /api/events` 的 `severity`/`category`/`status` 同一套规则）；未识别的取值按字面量匹配、返回空列表，不会退化成"不过滤"。
 
@@ -228,7 +228,7 @@ Trajecta 自身的事件收件箱：
 
 #### 模型 `/models`
 
-模型页按两个问题拆成同一路由下的两个标签页，默认落在**模型广场**，`?tab=usage` 是**实时统计**。
+模型页按三个问题拆成同一路由下的三个标签页，默认落在**模型广场**，`?tab=usage` 是**实时统计**，`?tab=aliases` 是**模型别名**。
 
 **创建渠道**弹窗分为两个标签页：
 
@@ -245,7 +245,7 @@ Trajecta 自身的事件收件箱：
 
 **实时统计**保留原来的按窗口聚合：模型覆盖哪些渠道，以及请求数、错误数、Token、RPM/TPM 与趋势。它只显示窗口内真正有请求的模型——没有流量的模型属于广场，不再因为“有配置但没调用”而混进统计。窗口选择器只在这个标签页的页头出现，广场没有时间维度。
 
-详情路由为 `/models/:model`，同样分**概览**与**实时统计**两页。概览顶部是模型信息卡（Argus 描述、能力、标签、官网/模型卡链接；未匹配时给出说明），随后是渠道支持列表与每个渠道的 Codex 配置卡；实时统计是汇总读数条、请求/Token 趋势和渠道用量。页头与渠道行按路由口径显示“可调用渠道数 / 渠道总数”，行状态同时考虑渠道启用、模型启用与 removed 判定（渠道已停用、已停用、上游已移除，其余按是否可调用显示），不再只显示模型级 `enabled`；完整的同步状态（含“未验证”）仍在渠道页的模型卡上；从实时统计或概览页的模型分布点进详情时默认落在实时统计，从广场点进时落在概览。详情页可编辑该模型的 `display_name`、`enabled`、`upstream_model`、`context_window`、`max_output_tokens`、`compact_history_item_threshold` 与 `profile_adoption_status`，以及三态的 `supports_responses` / `supports_chat_completions` / `supports_embeddings` / `supports_image` 能力覆盖（前三项模型级声明优先于 provider 级配置；`supports_image` 是图片输入的展示元数据，`NULL`/auto 与 `false` 都不显示徽标）。模型别名表仍在模型广场页底部折叠卡片中。
+详情路由为 `/models/:model`，同样分**概览**与**实时统计**两页。概览顶部是模型信息卡（Argus 描述、能力、标签、官网/模型卡链接；未匹配时给出说明），随后是渠道支持列表与每个渠道的 Codex 配置卡；实时统计是汇总读数条、请求/Token 趋势和渠道用量。页头与渠道行按路由口径显示“可调用渠道数 / 渠道总数”，行状态同时考虑渠道启用、模型启用与 removed 判定（渠道已停用、已停用、上游已移除，其余按是否可调用显示），不再只显示模型级 `enabled`；完整的同步状态（含“未验证”）仍在渠道页的模型卡上；从实时统计或概览页的模型分布点进详情时默认落在实时统计，从广场点进时落在概览。详情页可编辑该模型的 `display_name`、`enabled`、`upstream_model`、`context_window`、`max_output_tokens`、`compact_history_item_threshold` 与 `profile_adoption_status`，以及三态的 `supports_responses` / `supports_chat_completions` / `supports_embeddings` / `supports_image` 能力覆盖（前三项模型级声明优先于 provider 级配置；`supports_image` 是图片输入的展示元数据，`NULL`/auto 与 `false` 都不显示徽标）。模型别名表是模型页的独立标签页（`?tab=aliases`）。
 
 #### 插件 `/plugins`
 
@@ -286,13 +286,14 @@ Trajecta 自身的事件收件箱：
 
 **API 令牌**管理当前用户的个人 API token，见上文「个人 API token」。
 
-#### 路由设置与检查（渠道页内）
+#### 路由 `/routing`
 
-独立的 `/routing` 页已经移除：它把「路由设置、模型命名、排障观测、凭据统计」四类不同关注点混在一个一级页面里，而路由关系本身是渠道/模型/别名配置的派生视图，不需要独立页面。`/routing` 只保留到 `/channels` 的重定向，页面里的能力按归属拆开：
+独立的 `/routing` 页由三个标签页组成：`策略`、`限流`、`检查器`。这个页面把路由设置、速率告警与 dry-run 路由检查器分成三个标签页；模型别名仍留在模型页。
 
-- 路由设置（`PATCH /api/settings/routing`：`responses_strategy`、`selection_policy`、`priority_mode`、`plan_engine`、`route_plan_log_level`）作为渠道页底部「路由设置」折叠卡片；缺失模型没有回退开关：未开启的模型统一由代理回答 404。
-- 模型别名（`/api/model-aliases`、`/api/model-aliases/validate`）作为模型页底部的「模型别名」折叠卡片。
-- 路由检查器（`POST /api/routing/inspect`）作为渠道页底部的「路由检查器」折叠卡片。它不再使用独立的 planner：handler 构造 prospective request 后调用 `router.Explain` 的 dry-run，候选过滤、健康/熔断、执行模式与选择都与转发路径同一实现（dry-run 不读写 sticky、不增加 inflight，因此可重复且不影响线上）。候选的能力判定与转发热路径共用同一个谓词（`upstream.ResolvedUpstream.SupportsRawPath`：协议族 → API surface → adapter），因此「只写 provider preset、不写 `api_type`」的渠道（如 `config/examples/anthropic.yaml`、`google_genai.yaml`、`vertex.yaml`）会按解析后的协议族回答，而不是按空的 `api_type` 被当成 Chat Completions 渠道：Anthropic 渠道对 `/v1/messages` 报可服务、对 `/v1/chat/completions` 报 `requires_chat_completions`，Google/Vertex 渠道对这三个可预演 endpoint 都报不可服务。模型级能力覆盖同样按转发路径的投影读取（`channel.ChannelModelCapabilities`：别名键携带其目标模型行的覆盖），因此「别名名恰好也是该渠道已声明模型名」时，Inspector 与代理都会用别名目标行的覆盖，而不会用被遮蔽模型行自己的声明。未开启模型的可路由性也按同一条规则判断：候选会以 `model_not_enabled`（渠道声明过但已关闭/已被上游移除）或 `model_not_matched`（没有任何渠道声明）被排除——与转发热路径一致，不会因为该渠道的模型集合暂时为空就放行。
+- 路由设置（`GET`/`PATCH /api/settings/routing`：`responses_strategy`、`selection_policy`、`priority_mode`、`plan_engine`、`route_plan_log_level`）在「策略」标签页；缺失模型没有回退开关：未开启的模型统一由代理回答 404。
+- 速率告警阈值（`GET`/`PATCH /api/settings/rates-alerts`，仅 admin）在「限流」标签页，只产生系统事件，不拦截或改写流量。
+- 模型别名（`/api/model-aliases`、`/api/model-aliases/validate`）在模型页的「模型别名」标签页。
+- 路由检查器（`POST /api/routing/inspect`）在「检查器」标签页。它不再使用独立的 planner：handler 构造 prospective request 后调用 `router.Explain` 的 dry-run，候选过滤、健康/熔断、执行模式与选择都与转发路径同一实现（dry-run 不读写 sticky、不增加 inflight，因此可重复且不影响线上）。候选的能力判定与转发热路径共用同一个谓词（`upstream.ResolvedUpstream.SupportsRawPath`：协议族 → API surface → adapter），因此「只写 provider preset、不写 `api_type`」的渠道（如 `config/examples/anthropic.yaml`、`google_genai.yaml`、`vertex.yaml`）会按解析后的协议族回答，而不是按空的 `api_type` 被当成 Chat Completions 渠道：Anthropic 渠道对 `/v1/messages` 报可服务、对 `/v1/chat/completions` 报 `requires_chat_completions`，Google/Vertex 渠道对这三个可预演 endpoint 都报不可服务。模型级能力覆盖同样按转发路径的投影读取（`channel.ChannelModelCapabilities`：别名键携带其目标模型行的覆盖），因此「别名名恰好也是该渠道已声明模型名」时，Inspector 与代理都会用别名目标行的覆盖，而不会用被遮蔽模型行自己的声明。未开启模型的可路由性也按同一条规则判断：候选会以 `model_not_enabled`（渠道声明过但已关闭/已被上游移除）或 `model_not_matched`（没有任何渠道声明）被排除——与转发热路径一致，不会因为该渠道的模型集合暂时为空就放行。
 - 最近选中的路由记录不再单独成页：它们作为每条 trace 自身的事实留在流量页与 trace 详情；旧的 `GET /api/routing/exchanges`、`GET /api/routing/summary` 端点已退役（无 UI/CLI/MCP 调用方）。
 
 ### 系统
@@ -317,13 +318,12 @@ Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET 
 
 #### 系统 `/system`
 
-管理员专属页面：导航项只对 `role=admin` 的登录用户显示；生产运行始终启用认证；后端对未认证请求返回 401、对已认证的非管理员返回 403。`auth init-user --role viewer` 创建只读用户，`auth set-role` 修改现有用户角色；角色变化在下一个请求生效。开启 `debug.pprof_enabled` 时 `/debug/pprof/*` 也走同一 admin gate（未认证 401、非管理员 403）。页面分七个标签页，各标签页只读取自己需要的接口；`运行时` 曾经一个标签页同时装主机与进程，长度是其它标签页的两倍，也是这一页读起来像把同一件事说了好几遍的原因——主机指标来自 `/proc`，在没有 `/proc` 的平台上会失败，Go 运行时与连接池来自进程本身、不会失败，两者是两个问题，因此拆成 `系统信息` 与服务端（主机标签页沿用 `runtime` 这个 id，旧链接仍落在原处）。这一页是唯一由服务端定时的数据：只要还有一个标签页停在系统页，服务端就每 5 秒推送一次 `system` 主题（见「实时推送」一节），系统信息、服务端、数据库与慢查询共用这一份采样：
+管理员专属页面：导航项只对 `role=admin` 的登录用户显示；生产运行始终启用认证；后端对未认证请求返回 401、对已认证的非管理员返回 403。`auth init-user --role viewer` 创建只读用户，`auth set-role` 修改现有用户角色；角色变化在下一个请求生效。开启 `debug.pprof_enabled` 时 `/debug/pprof/*` 也走同一 admin gate（未认证 401、非管理员 403）。页面分五个标签页，各标签页只读取自己需要的接口；`运行时` 同时显示主机指标和服务端进程两个独立面板——主机指标来自 `/proc`，在没有 `/proc` 的平台上会失败，Go 运行时与连接池来自进程本身、不会失败，两者各保留自己的请求与失败提示；主机与进程的旧 `host` / `server`、数据库与慢查询的旧 `database` / `slow` 深链继续映射到合并后的标签页。这一页是唯一由服务端定时的数据：只要还有一个标签页停在系统页，服务端就每 5 秒推送一次 `system` 主题（见「实时推送」一节），主机、进程、数据库与慢查询共用这一份采样：
 
-- **系统信息**：`GET /api/system/host`。
-- **服务端**：`GET /api/system/runtime` + `GET /api/system/host`（只取其中的进程段）。
+- **运行时**：`GET /api/system/host` 与 `GET /api/system/runtime`；主机和进程仍是两个独立面板。
 - **网络代理**：`GET`/`PATCH /api/settings/network-proxy`。
-- **数据库**：`GET /api/system/db`。
-- **慢查询**：`GET /api/system/slow-queries`。
+- **数据库**：`GET /api/system/db` 与 `GET /api/system/slow-queries`；PostgreSQL 统计与慢查询仍是两个独立面板。
+- **队列**：`GET`/`PATCH /api/settings/analysis-queue` 与 `POST /api/settings/analysis-queue/reset-backfill`。
 - **服务端工具**：`GET /api/responses/function-executors`。
 
 网络代理是出站请求的服务端策略，保存在 application database 的 `app_settings` 键 `network.proxy`，默认关闭。它按 Linux 的 `http_proxy` / `https_proxy` / `no_proxy` 语义解释三个字段：`http_proxy` 用于 HTTP 目标，`https_proxy` 用于 HTTPS 目标且留空时等于 `http_proxy`，`no_proxy` 是逗号分隔的例外列表。`no_proxy` 支持精确主机名、域名后缀（`example.com` 与 `.example.com` 都匹配自身及子域）、IP、CIDR（`10.0.0.0/8`、`fd00::/8`）、可选的 `host:port`，以及表示全部直连的 `*`；回环地址（`localhost`、`127.0.0.0/8`、`::1`）始终直连。代理地址接受裸 `host:port`，也接受 `http://`、`https://`、`socks5://`（含 `user:pass@` 认证）；写入时统一规范化为带 scheme 与端口的形式。关闭开关后所有出站请求直连，**不读取进程环境变量**，因此内网上游不会因为启动 shell 里的 `HTTP_PROXY` 而意外绕行；需要环境变量行为时把同样的值填进这一页即可。策略在每个请求上读取，保存后立即生效、无需重启。
@@ -416,7 +416,8 @@ update_check:
 
 - `/` 重定向到 `/overview`。
 - 合并掉的旧地址全部保留重定向，并且**保留原有查询参数**：`/requests` → `/traces`，`/sessions` → `/traces?tab=sessions`，`/analysis` → `/audit?tab=analysis`，`/tokens` → `/connect?tab=tokens`。
-- `/channels`、`/channels/:channelID` 是渠道列表/详情；`/providers`、`/providers/:providerID` 和 `/routing` 都重定向到对应渠道地址（保留查询参数）。
+- `/channels`、`/channels/:channelID` 是渠道列表/详情；`/providers`、`/providers/:providerID` 重定向到对应渠道地址（保留查询参数）。
+- `/routing` 是独立路由页（策略、限流、检查器），查询参数原样保留。
 - `GET /api/catalog/providers` 返回编译进 `pkg/upstream` 的内置 provider preset（每协议 endpoint、auth、plan、模型发现信息，不含密钥）；创建渠道弹窗的「官方渠道」标签直接渲染该目录，点击 provider 即可选中并填入 endpoint/协议，API key 与模型仍可填写；选中项展示该 provider 的 `notes`（例如 Qwen 必须使用 `sk-sp-` key、Token Plan 与 Coding Plan 隔离）和 `no_list` 提示；「自定义渠道」标签不依赖该目录，手填 Base URL/key/协议/模型；旧的 `GET /api/provider-presets` 仍用于表单的 protocol/routing 默认值。
 - 详情路由：`/traces/:traceID`、`/sessions/:sessionID`、`/models/:model`、`/channels/:channelID`、`/upstreams/:upstreamID`。
 - 未匹配的路径重定向到 `/overview`。
@@ -457,7 +458,7 @@ Deep link 支持 query 参数 `tab`（`conversation`、`protocol`、`trajectory`
 请求失败时按顺序查看：
 
 1. trace detail 的 Routing & Conversation 与 Raw。
-2. trace 中的 routing context（独立 Routing 页已移除）。
+2. trace 中的 routing context，或用 `/routing` 的检查器做 dry-run。
 3. Events 页面是否有 parser / analyzer / router / upstream 事件。
 4. 模型与渠道页面确认模型启用状态和渠道健康。
 5. 只有在派生结果明显不对时才运行 `Refresh analysis`；Token 统计异常时运行 `Repair stats`。
