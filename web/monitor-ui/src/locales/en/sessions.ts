@@ -140,7 +140,8 @@ export default {
   "steps.emptyDetail": "This session has no parseable requests yet.",
   "steps.emptyNoSession": "This trace has no session, so only its own step is available.",
   "steps.windowSummary": "Steps {first}–{last} · {steps} in the session",
-  "steps.numbersHint": "Showing the session totals from the logs index and the current window range first. Load the recorded content to see turns, steps and tool details.",
+  "steps.numbersHint":
+    "Showing the session totals from the logs index and the current window range first. Load the recorded content to see turns, steps and tool details.",
   "steps.loadContent": "Load content",
   "steps.loadingContent": "Loading content…",
   "steps.retryContent": "Retry",
