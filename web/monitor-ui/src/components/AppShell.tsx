@@ -162,7 +162,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* First in the document on purpose: nine destinations and an account menu
               sit above the content on every page. */}
           <a
-            className="skip-link absolute top-2 left-2 z-[100] rounded-md border border-brand-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-md"
+            className="skip-link absolute top-2 left-2 z-(--z-dropdown) rounded-md border border-brand-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-md"
             href="#main-content"
           >
             {t("nav.skipToContent")}
@@ -218,7 +218,7 @@ function PhoneBar({ onOpenDrawer, onOpenPalette }: { onOpenDrawer: () => void; o
         <Menu className="size-4" aria-hidden="true" />
       </Button>
       <span
-        className="nav-brand-mark grid size-6 flex-none place-items-center rounded-[8px] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-label font-semibold text-primary-foreground"
+        className="nav-brand-mark grid size-6 flex-none place-items-center rounded-(--radius-md) bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-label font-semibold text-primary-foreground"
         aria-hidden="true"
       >
         T

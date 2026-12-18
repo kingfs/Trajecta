@@ -1,97 +1,73 @@
 import { expect, test } from "@playwright/test";
 
 /*
- * The 轨迹 and 统计 tabs.
+ * The trace and session detail pages after the information-architecture
+ * cutover (`?ui=next`).
  *
- * Both read one derived window from `/api/traces/<id>/session-steps`, so the
- * spec mocks that endpoint with two pages in each direction and asserts the
- * behaviour a reader depends on: the window grows without losing the rows
- * already on screen, the turns stay contiguous, and a turn that was open stays
- * open when older history is prepended and the ordinals shift.
+ * The rewritten trace page has four tabs - Conversation, Timeline, Usage, Raw -
+ * and every one of them reads the exchange itself. The rewritten session page
+ * has three tabs - Timeline, Usage, Traces - and reads the session payload.
+ *
+ * The previous version of this spec drove the legacy nine-tab page through
+ * `/api/traces/{id}/session-steps`: turn pagination in both directions, turn
+ * expansion surviving prepended history, the three-lane trajectory with
+ * drag-to-filter and a ledger search. None of those behaviours exists in the new
+ * page (its Timeline tab renders the cassette's recorded events and the session
+ * Timeline is one compact row per request), so those cases were deleted rather
+ * than rewritten against a UI that cannot exhibit them. What stays is the new
+ * page's own contract, including the old-tab-link aliases that keep a bookmark
+ * landing on the panel that now carries that reading.
  */
 
-const streamStep = (globalIndex, overrides = {}) => ({
-  index: 1,
-  global_index: globalIndex,
-  trace_id: `trace-${globalIndex}`,
-  model: "gpt-test",
-  provider: "openai_compatible",
-  status: 200,
-  is_stream: true,
-  started_at: "2026-05-01T09:00:00Z",
-  ended_at: "2026-05-01T09:00:01Z",
-  usage: { input: 10, cache_read: 90, cache_write: 0, context: 100, output: 20, cache_hit: 0.9 },
-  timing: { ttft_ms: 200, model_ms: 1000, decode_ms: 800, tps: 25, tool_wait_ms: null, wall_ms: 1000 },
-  did: { tools: [{ name: "bash", calls: 1 }], calls: 1, answer_chars: 4 },
-  content: {
-    tool_calls: [{ id: `call-${globalIndex}`, name: "bash", args: '{"command":"ls"}' }],
-    tool_results: [],
-    answer: "done",
+const traceEvents = [
+  {
+    type: "request",
+    time: "2026-05-01T09:00:00Z",
+    method: "POST",
+    url: "https://api.openai.com/v1/chat/completions",
+    status_code: 200,
+    is_stream: true,
+    header_bytes: 512,
+    body_bytes: 1024,
   },
-  ...overrides,
-});
-
-const turn = (index, steps, trigger = "hello") => ({
-  index,
-  started_at: "2026-05-01T09:00:00Z",
-  ended_at: "2026-05-01T09:00:01Z",
-  wall_ms: 1000,
-  trigger: { kind: "user", text: trigger, chars: trigger.length },
-  steps,
-});
-
-const totals = {
-  turns: null,
-  steps: 5,
-  input: 50,
-  cache_read: 450,
-  cache_write: 0,
-  context: 500,
-  output: 100,
-  cache_hit: 0.9,
-  ttft_ms: 1000,
-  model_ms: 5000,
-  wall_ms: 9000,
-};
-
-const firstPage = {
-  session_id: "sess-1",
-  builder_version: 3,
-  focus_trace_id: "trace-4",
-  window: { returned: 2, first_step: 3, last_step: 4, has_before: true, has_after: true, content_pending: 0, budget_ms: 4000 },
-  totals,
-  turns: [turn(1, [streamStep(3)]), turn(2, [streamStep(4)])],
-};
-
-const earlierPage = {
-  ...firstPage,
-  window: { returned: 2, first_step: 1, last_step: 2, has_before: false, has_after: true, content_pending: 0, budget_ms: 4000 },
-  turns: [turn(1, [streamStep(1), streamStep(2)])],
-};
-
-const laterPage = {
-  ...firstPage,
-  window: { returned: 1, first_step: 5, last_step: 5, has_before: true, has_after: false, content_pending: 0, budget_ms: 4000 },
-  turns: [turn(1, [streamStep(5)])],
-};
-
-const numbersPage = {
-  ...firstPage,
-  window: { ...firstPage.window, content_pending: 2, content_deferred: true },
-  turns: null,
-  warnings: [{ code: "content_pending", message: "content was deferred", count: 2 }],
-};
+  {
+    type: "response",
+    time: "2026-05-01T09:00:01Z",
+    status_code: 200,
+    is_stream: true,
+    header_bytes: 256,
+    body_bytes: 2048,
+    message: "stream completed",
+  },
+];
 
 const traceDetail = {
   id: "trace-1",
   header: {
     version: "LLM_PROXY_V3",
-    meta: { model: "gpt-test", endpoint: "/v1/chat/completions", duration_ms: 1000, status_code: 200 },
+    meta: {
+      model: "gpt-test",
+      provider: "openai_compatible",
+      endpoint: "/v1/chat/completions",
+      method: "POST",
+      time: "2026-05-01T09:00:00Z",
+      duration_ms: 1000,
+      ttft_ms: 200,
+      status_code: 200,
+    },
     layout: { is_stream: true },
+    // OpenAI's input counter already includes the cache read: 900 of 1220 total
+    // tokens, so the usage tab's derived hit rate is 73.8%.
+    usage: {
+      prompt_tokens: 1200,
+      completion_tokens: 20,
+      total_tokens: 1220,
+      prompt_tokens_details: { cached_tokens: 900 },
+    },
   },
   session: { session_id: "sess-1", session_source: "header.session_id" },
   audit: { total: 0, sensitive: 0, pii: 0, credential: 0, other: 0, masked: 0, findings: 0 },
-  events: [],
+  events: traceEvents,
   tools: [],
   tool_calls: [],
   messages: [],
@@ -107,13 +83,19 @@ const traceDetail = {
     duration_ms: 1000,
     ttft_ms: 200,
     tokens_per_sec: 20,
-    total_tokens: 20,
-    prompt_tokens: 10,
-    completion_tokens: 10,
-    cached_tokens: 0,
-    cache_ratio: 0,
+    total_tokens: 1220,
+    prompt_tokens: 1200,
+    completion_tokens: 20,
+    cached_tokens: 900,
+    cache_ratio: 0.738,
   },
   project: { root: "/data/src/github.com/kingfs/Trajecta", root_key: "/data/src/github.com/kingfs/Trajecta", source: "dsh_runtime_context" },
+};
+
+const traceRaw = {
+  request_protocol: "POST /v1/chat/completions\nmodel: gpt-test\nstream: true",
+  response_protocol: "HTTP/1.1 200 OK\nassistant: done",
+  truncated: false,
 };
 
 const observation = {
@@ -135,31 +117,6 @@ const observation = {
   timings: { duration_ms: 1000, ttft_ms: 200 },
 };
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("trajecta.monitor.language", "en");
-    localStorage.setItem("trajecta.monitor.token", "test-monitor-jwt");
-  });
-  await page.route("**/api/**", async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === "/api/auth/status") return route.fulfill({ json: { auth_required: false } });
-    if (url.pathname === "/api/traces/trace-1") return route.fulfill({ json: traceDetail });
-    if (url.pathname === "/api/traces/trace-1/observation") return route.fulfill({ json: observation });
-    if (url.pathname === "/api/traces/trace-1/session-steps") {
-      if (url.searchParams.get("section") === "numbers") return route.fulfill({ json: numbersPage });
-      if (url.searchParams.get("before")) return route.fulfill({ json: earlierPage });
-      if (url.searchParams.get("after")) return route.fulfill({ json: laterPage });
-      return route.fulfill({ json: firstPage });
-    }
-    return route.fulfill({ json: {} });
-  });
-});
-
-async function loadStepContent(page) {
-  await page.getByRole("button", { name: "Load content" }).click();
-}
-
-
 function sessionDetailPayload() {
   return {
     summary: {
@@ -180,7 +137,34 @@ function sessionDetailPayload() {
     },
     project: { root: "/data/src/github.com/kingfs/Trajecta", root_key: "/data/src/github.com/kingfs/Trajecta", source: "dsh_runtime_context" },
     breakdown: { models: [], endpoints: [], failed_traces: 0 },
-    timeline: [],
+    // The new session Timeline tab renders one compact row per entry, so the
+    // fixture carries two recorded requests rather than a paged step window.
+    timeline: [
+      {
+        trace_id: "trace-3",
+        time: "2026-06-22T08:00:00Z",
+        model: "gpt-5",
+        provider: "openai_compatible",
+        endpoint: "/v1/chat/completions",
+        status_code: 200,
+        duration_ms: 1000,
+        ttft_ms: 100,
+        total_tokens: 40,
+        is_stream: false,
+      },
+      {
+        trace_id: "trace-4",
+        time: "2026-06-22T08:01:00Z",
+        model: "gpt-5",
+        provider: "openai_compatible",
+        endpoint: "/v1/responses",
+        status_code: 200,
+        duration_ms: 1400,
+        ttft_ms: 120,
+        total_tokens: 60,
+        is_stream: false,
+      },
+    ],
     performance: {
       request_count: 5,
       success_request: 5,
@@ -195,217 +179,159 @@ function sessionDetailPayload() {
       cached_tokens: 0,
       cache_ratio: 0,
     },
-    traces: [],
+    traces: [
+      {
+        id: "trace-3",
+        session_id: "sess-1",
+        session_source: "header.session_id",
+        recorded_at: "2026-06-22T08:00:00Z",
+        model: "gpt-5",
+        provider: "openai_compatible",
+        operation: "chat.completions",
+        endpoint: "/v1/chat/completions",
+        method: "POST",
+        url: "https://api.openai.com/v1/chat/completions",
+        status_code: 200,
+        duration_ms: 1000,
+        ttft_ms: 100,
+        total_tokens: 40,
+        prompt_tokens: 20,
+        completion_tokens: 20,
+        cached_tokens: 0,
+        is_stream: false,
+        observation: { status: "parsed" },
+      },
+      {
+        id: "trace-4",
+        session_id: "sess-1",
+        session_source: "header.session_id",
+        recorded_at: "2026-06-22T08:01:00Z",
+        model: "gpt-5",
+        provider: "openai_compatible",
+        operation: "responses",
+        endpoint: "/v1/responses",
+        method: "POST",
+        url: "https://api.openai.com/v1/responses",
+        status_code: 200,
+        duration_ms: 1400,
+        ttft_ms: 120,
+        total_tokens: 60,
+        prompt_tokens: 40,
+        completion_tokens: 20,
+        cached_tokens: 0,
+        is_stream: false,
+        observation: { status: "parsed" },
+      },
+    ],
     analysis: [],
   };
 }
 
-test("statistics tab pages through the session in both directions", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("trajecta.monitor.language", "en");
+    localStorage.setItem("trajecta.monitor.token", "test-monitor-jwt");
+    // Pin the migrated UI explicitly rather than relying on the route default.
+    localStorage.setItem("trajecta.monitor.ui", "next");
+  });
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/auth/status") return route.fulfill({ json: { auth_required: false } });
+    if (url.pathname === "/api/traces/trace-1") return route.fulfill({ json: traceDetail });
+    if (url.pathname === "/api/traces/trace-1/observation") return route.fulfill({ json: observation });
+    if (url.pathname === "/api/traces/trace-1/raw") return route.fulfill({ json: traceRaw });
+    if (url.pathname === "/api/sessions/sess-1") return route.fulfill({ json: sessionDetailPayload() });
+    return route.fulfill({ json: {} });
+  });
+});
+
+test("the trace page serves four tabs and normalizes old tab links", async ({ page }) => {
+  await page.goto("/traces/trace-1");
+  await expect(page.getByRole("tab")).toHaveCount(4);
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("No protocol observation")).toBeVisible();
+
+  // `?tab=stats` was the legacy statistics panel; the numbers now live on Usage.
   await page.goto("/traces/trace-1?tab=stats");
-  await expect(page.getByText("Numbers only")).toBeVisible();
-  await loadStepContent(page);
-  await expect(page.getByText("Steps 3–4 · 5 in the session")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Turn 2/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Usage" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-slot="stat"]').filter({ hasText: "input tokens" })).toContainText("1.2K");
 
-  // Older history: the list grows upwards and the ordinals stay contiguous,
-  // while the step range identifies the turn the reader was looking at.
-  await page.getByRole("button", { name: "Load earlier steps" }).click();
-  await expect(page.getByRole("button", { name: /Turn 3/ })).toBeVisible();
-  await expect(page.getByText("#1–#2")).toBeVisible();
-  await expect(page.getByText("#3–#3")).toBeVisible();
-
-  // The newer side is the other direction of the same cursor.
-  await page.getByRole("button", { name: "Load later steps" }).click();
-  await expect(page.getByRole("button", { name: /Turn 4/ })).toBeVisible();
-  await expect(page.getByText("Steps 1–5 · 5 in the session")).toBeVisible();
-
-  // With both ends closed the window is the whole session, so the totals row
-  // may claim a turn count.
-  await page.getByText("Show totals").click();
-  await expect(page.getByText("Window total")).toBeVisible();
-});
-
-test("expanding a turn survives older history being prepended", async ({ page }) => {
-  await page.goto("/traces/trace-1?tab=stats");
-  await loadStepContent(page);
-  // The newest turn is open by default; open the other one too.
-  await page.locator('[data-turn-key="trace-3"] .steps-scope-toggle').click();
-  await expect(page.locator('[data-trace-id="trace-3"]')).toBeVisible();
-  await expect(page.locator('[data-trace-id="trace-4"]')).toBeVisible();
-
-  await page.getByRole("button", { name: "Load earlier steps" }).click();
-  await expect(page.getByText("#1–#2")).toBeVisible();
-  // The ordinals shifted (trace-3 is "Turn 2" now), the identity did not: both
-  // steps that were open are still open, and the newly loaded turn is closed.
-  await expect(page.locator('[data-trace-id="trace-3"]')).toBeVisible();
-  await expect(page.locator('[data-trace-id="trace-4"]')).toBeVisible();
-  await expect(page.locator('[data-trace-id="trace-1"]')).toHaveCount(0);
-  await expect(page.locator('[data-trace-id="trace-2"]')).toHaveCount(0);
-});
-
-test("the timeline draws three lanes and changes width with its mode", async ({ page }) => {
+  // `?tab=trajectory` was the ledger and timeline; the events now live on Timeline.
   await page.goto("/traces/trace-1?tab=trajectory");
-  await loadStepContent(page);
-  await expect(page.locator(".timeline-lane")).toHaveCount(3);
-  await expect(page.locator(".timeline-lane .timeline-span-model")).toHaveCount(2);
-  await expect(page.locator(".timeline-lane .timeline-span-input")).toHaveCount(2);
+  await expect(page.getByRole("tab", { name: "Timeline" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("https://api.openai.com/v1/chat/completions")).toBeVisible();
 
-  const firstModel = page.locator(".timeline-lane .timeline-span-model").first();
-  const sequenceWidth = (await firstModel.boundingBox()).width;
-  await page.getByRole("button", { name: "Duration" }).click();
-  await expect(page.getByRole("button", { name: "Duration" })).toHaveAttribute("aria-pressed", "true");
-  const durationWidth = (await firstModel.boundingBox()).width;
-  expect(durationWidth, "real durations widen the model span").toBeGreaterThan(sequenceWidth);
-});
-
-test("dragging the timeline filters the ledger", async ({ page }) => {
-  await page.goto("/traces/trace-1?tab=trajectory");
-  await loadStepContent(page);
-  const track = await page.locator(".timeline-track").boundingBox();
-  const y = track.y + track.height / 2;
-  await page.mouse.move(track.x + track.width * 0.1, y);
-  await page.mouse.down();
-  await page.mouse.move(track.x + track.width * 0.45, y, { steps: 6 });
-  await page.mouse.up();
-
-  await expect(page.getByText(/Time selection/)).toBeVisible();
-  await expect(page.locator(".ledger-list [data-trace-id=\"trace-3\"]")).toHaveCount(1);
-  await expect(page.locator(".ledger-list [data-trace-id=\"trace-4\"]")).toHaveCount(0);
-
-  // Double-clicking the track clears the range and the ledger comes back.
-  await page.locator(".timeline-track").dblclick({ position: { x: 20, y: 10 } });
-  await expect(page.getByText(/Time selection/)).toHaveCount(0);
-  await expect(page.locator(".ledger-list [data-trace-id=\"trace-4\"]")).toHaveCount(1);
-});
-
-test("the timeline tooltip names the span and its clock range", async ({ page }) => {
-  await page.goto("/traces/trace-1?tab=trajectory");
-  await loadStepContent(page);
-  await page.locator(".timeline-lane .timeline-span-model").first().hover();
-  const tooltip = page.getByRole("tooltip");
-  await expect(tooltip).toBeVisible({ timeout: 3000 });
-  await expect(tooltip).toContainText("Model");
-  await expect(tooltip).toContainText("→");
-});
-
-test("trajectory tab renders the ledger and filters it", async ({ page }) => {
-  await page.goto("/traces/trace-1?tab=trajectory");
-  await loadStepContent(page);
-  await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
-  await expect(page.locator(".ledger-row-tool").first()).toContainText("bash");
-
-  await page.getByRole("searchbox").fill("nothing-matches-this");
-  await expect(page.locator(".ledger-row")).toHaveCount(0);
-  await page.getByRole("searchbox").fill("bash");
-  await expect(page.locator(".ledger-row-tool").first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
-});
-
-test("a ledger search marks the matching spans on the timeline", async ({ page }) => {
-  await page.goto("/traces/trace-1?tab=trajectory");
-  await loadStepContent(page);
-  await expect(page.locator(".timeline-span-match")).toHaveCount(0);
-
-  await page.getByRole("searchbox").fill("bash");
-  // Both steps called bash in the fixture, so every span is a match; searching
-  // something that only one step contains marks just that step.
-  await expect(page.locator(".timeline-span-match")).not.toHaveCount(0);
-  await expect(page.locator(".timeline-span-dimmed")).toHaveCount(0);
-
-  await page.getByRole("searchbox").fill("nothing-matches-this");
-  await expect(page.locator(".timeline-span-match")).toHaveCount(0);
-  await expect(page.locator(".timeline-span-dimmed")).not.toHaveCount(0);
-});
-
-test("protocol tab shows the exchange's usage and timing", async ({ page }) => {
+  // `?tab=protocol` was the parsed protocol tree; it now shares the Raw tab.
   await page.goto("/traces/trace-1?tab=protocol");
-  await expect(page.locator("[data-exchange-facts]")).toBeVisible();
-  // OpenAI's input counter already includes the cache read, so the context is
-  // 1.2K rather than 2.1K and the hit rate is 900/1200.
-  await expect(page.locator("[data-exchange-facts]")).toContainText("75.0%");
-  await expect(page.locator("[data-exchange-facts]")).toContainText("1.2K");
-  await expect(page.locator("[data-exchange-facts]")).toContainText("0.2s");
+  await expect(page.getByRole("tab", { name: "Raw data" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-slot="raw-body"]')).toHaveCount(2);
 });
 
-test("the project a harness declared is shown on the trace and session pages", async ({ page }) => {
-  await page.goto("/traces/trace-1?tab=stats");
-  const traceProject = page.getByRole("link", { name: "Trajecta" });
-  await expect(traceProject).toBeVisible();
-  await expect(traceProject).toHaveAttribute("href", /tab=sessions&project=%2Fdata%2Fsrc%2Fgithub.com%2Fkingfs%2FTrajecta/);
+test("the timeline tab renders the recorded request and response events", async ({ page }) => {
+  await page.goto("/traces/trace-1?tab=timeline");
+  await expect(page.locator("ol details")).toHaveCount(2);
+  await expect(page.getByText("https://api.openai.com/v1/chat/completions")).toBeVisible();
+  await expect(page.getByText("512 B · 1.0 KiB")).toBeVisible();
+  await expect(page.getByText("stream completed")).toBeVisible();
+  // The panel still names the session the exchange belongs to.
+  await expect(page.locator("p").filter({ hasText: "session ·" })).toContainText("sess-1");
+});
 
-  await page.route("**/api/sessions/sess-1/steps*", (route) => route.fulfill({ json: firstPage }));
-  await page.route("**/api/sessions/sess-1/trajectory", (route) => route.fulfill({ json: { steps: [], extra: { warnings: [] } } }));
-  await page.route("**/api/sessions/sess-1", (route) =>
-    route.fulfill({
-      json: sessionDetailPayload(),
-    }),
-  );
+test("the usage tab reads tokens, cache rate and latency off the exchange", async ({ page }) => {
+  await page.goto("/traces/trace-1?tab=usage");
+  const stat = (label) => page.locator('[data-slot="stat"]').filter({ hasText: label });
+
+  await expect(stat("input tokens")).toContainText("1.2K");
+  await expect(stat("cached tokens")).toContainText("900");
+  await expect(stat("cache hit rate")).toContainText("73.8%");
+  await expect(stat("ttft")).toContainText("0.2s");
+});
+
+test("the raw tab filters the body and switches to the protocol view", async ({ page }) => {
+  await page.goto("/traces/trace-1?tab=raw");
+  await expect(page.locator('[data-slot="raw-body"]')).toHaveCount(2);
+
+  await page.locator('[data-slot="panel"]').getByPlaceholder("Search").fill("gpt-test");
+  await expect(page.locator('[data-slot="raw-body"]').filter({ hasText: "gpt-test" })).toHaveCount(1);
+  await expect(page.locator('[data-slot="raw-body"]').filter({ hasText: "HTTP/1.1" })).toHaveCount(0);
+
+  await page.getByRole("radio", { name: "Protocol" }).click();
+  await expect(page.getByText("No protocol observation")).toBeVisible();
+  await expect(page.locator('[data-slot="raw-body"]')).toHaveCount(0);
+});
+
+test("the project a harness declared links from the trace summary", async ({ page }) => {
+  await page.goto("/traces/trace-1");
+  const project = page.getByRole("link", { name: "Trajecta" });
+  await expect(project).toBeVisible();
+  await expect(project).toHaveAttribute("href", /\/traces\?tab=sessions&project=%2Fdata%2Fsrc%2Fgithub.com%2Fkingfs%2FTrajecta/);
+});
+
+test("the session page renders its timeline, usage and trace tabs", async ({ page }) => {
   await page.goto("/sessions/sess-1");
-  await expect(page.getByRole("link", { name: "Trajecta" })).toBeVisible();
-});
+  await expect(page.getByRole("tab")).toHaveCount(3);
 
-test("session page reuses the step model in its own tabs", async ({ page }) => {
-  await page.route("**/api/sessions/sess-1/steps*", (route) => {
-    const url = new URL(route.request().url());
-    return route.fulfill({ json: url.searchParams.get("section") === "numbers" ? numbersPage : firstPage });
-  });
-  await page.route("**/api/sessions/sess-1/trajectory", (route) => route.fulfill({ json: { steps: [], extra: { warnings: [] } } }));
-  await page.route("**/api/sessions/sess-1", (route) =>
-    route.fulfill({
-      json: sessionDetailPayload(),
-    }),
-  );
+  // Timeline: one compact row per recorded request. The session-level step
+  // read model is not paginated here, so there is no turn cursor to load.
+  const rows = page.locator('[data-slot="step-row"]');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("#1");
+  await expect(rows.nth(0)).toContainText("gpt-5");
+  await expect(rows.nth(0)).toContainText("/v1/chat/completions");
+  await expect(rows.nth(1)).toContainText("/v1/responses");
+  await expect(page.getByRole("button", { name: "Load earlier steps" })).toHaveCount(0);
 
-  await page.goto("/sessions/sess-1");
-  await page.getByRole("button", { name: "Statistics" }).click();
-  await loadStepContent(page);
-  await expect(page.getByText("Steps 3–4 · 5 in the session")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
-});
+  // Usage: the session summary's counters.
+  await page.getByRole("tab").nth(1).click();
+  const stat = (label) => page.locator('[data-slot="stat"]').filter({ hasText: label });
+  await expect(stat("total tokens")).toContainText("100");
+  await expect(stat("Requests")).toContainText("5");
+  await expect(stat("Success")).toContainText("100%");
 
-test("steps show numbers first and load content only after the reader asks", async ({ page }) => {
-  const sections = [];
-  await page.route("**/api/traces/trace-1/session-steps*", async (route) => {
-    const url = new URL(route.request().url());
-    const section = url.searchParams.get("section") || "";
-    sections.push(section);
-    if (section === "numbers") return route.fulfill({ json: numbersPage });
-    if (url.searchParams.get("before")) return route.fulfill({ json: earlierPage });
-    if (url.searchParams.get("after")) return route.fulfill({ json: laterPage });
-    return route.fulfill({ json: firstPage });
-  });
-
-  await page.goto("/traces/trace-1?tab=stats");
-  await expect(page.getByText("Numbers only")).toBeVisible();
-  await expect(page.locator(".steps-numbers")).toContainText("Context");
-  await expect(page.getByRole("button", { name: "Load content" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Turn 1/ })).toHaveCount(0);
-  expect(sections.every((section) => section === "numbers")).toBe(true);
-
-  await loadStepContent(page);
-  await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
-  expect(sections).toContain("content");
-});
-
-test("a failed content load keeps the numbers and can be retried", async ({ page }) => {
-  let failContent = true;
-  await page.route("**/api/traces/trace-1/session-steps*", async (route) => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.get("section") === "numbers") return route.fulfill({ json: numbersPage });
-    if (failContent) {
-      failContent = false;
-      return route.fulfill({ status: 500, json: { error: "content unavailable" } });
-    }
-    if (url.searchParams.get("before")) return route.fulfill({ json: earlierPage });
-    if (url.searchParams.get("after")) return route.fulfill({ json: laterPage });
-    return route.fulfill({ json: firstPage });
-  });
-
-  await page.goto("/traces/trace-1?tab=stats");
-  await loadStepContent(page);
-  await expect(page.locator(".steps-content-error")).toContainText("Content failed to load");
-  await expect(page.locator(".steps-numbers")).toBeVisible();
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
+  // Traces: the same session's requests, and a row opens its trace.
+  await page.getByRole("tab", { name: "Traces" }).click();
+  const traceRows = page.locator('[data-slot="trace-row"]');
+  await expect(traceRows).toHaveCount(2);
+  await traceRows.first().click();
+  await expect(page).toHaveURL(/\/traces\/trace-3$/);
 });

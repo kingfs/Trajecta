@@ -1,19 +1,21 @@
 import { Link2, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
 import { InlineTag } from "@/components/patterns/badges";
-import { MultiLineChart } from "@/components/patterns/charts";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Switch } from "@/components/patterns/switch-control";
 import { WindowToggle } from "@/components/patterns/window-toggle";
-import { ChannelRoutingPanels } from "../components/monitor/ChannelRoutingPanels";
+import { toast } from "@/components/ui/sonner";
+import { ChannelsFilters } from "@/features/channels/ChannelsFilters";
+import { ChannelsTable } from "@/features/channels/ChannelsTable";
+import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow } from "@/lib/monitor";
+import { setUrlParam } from "@/lib/url/param";
 import { PluginDetailDrawer } from "../components/monitor/PluginDetailDrawer";
 import { Button } from "../components/ui/button";
-import { Card } from "../components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
@@ -22,7 +24,6 @@ import { useRefresh } from "../hooks/useRefresh";
 import { apiPaths, apiURL, deleteJSON, patchJSON, postJSON } from "../lib/api";
 import { type Channel, type ChannelProxy, channelListSchema, type UsageSummary, type UsageTrend } from "../lib/api/schemas";
 import { useI18n } from "../lib/i18n";
-import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow, setOrDeleteParam } from "../lib/monitor";
 import { useWriteMutation } from "../lib/mutations";
 import { localizedName, planDisplayName, planKeyPlaceholder, pluginDrawerFacts, projectPlan } from "../lib/plugins";
 import { cn } from "../lib/utils";
@@ -168,7 +169,7 @@ type ProviderCatalogPlan = {
   no_list?: boolean;
 };
 
-/** One card of `GET /api/catalog/providers`. */
+/** One card of the merged provider catalog (`/api/catalog/providers`). */
 type ProviderCatalogItem = {
   id: string;
   name: string;
@@ -342,9 +343,6 @@ const DEFAULT_FORM: ChannelForm = {
  * queries - and the utilities are what actually draw the page once the legacy
  * sheet is gone.
  */
-const PANEL = "rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-xs)]";
-const PANEL_HEAD = "flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
 const UPPER_LABEL = "m-0 text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const MUTED_COPY = "m-0 text-xs leading-relaxed text-muted-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
@@ -372,13 +370,25 @@ export function ProvidersPage() {
   const presets = useJSON<ProviderPresetPayload>(apiPaths.providerPresets, []);
   const catalog = useJSON<ProviderCatalogPayload>(apiPaths.providerCatalog, []);
   const items = providers.data?.items || [];
+  const query = (searchParams.get("q") || "").trim().toLowerCase();
+  const statusFilter = searchParams.get("status") || "";
+  const filteredItems = items.filter((item) => {
+    if (statusFilter === "enabled" && !item.enabled) return false;
+    if (statusFilter === "disabled" && item.enabled) return false;
+    if (!query) return true;
+    return [item.name, item.base_url, item.provider_preset].filter(Boolean).join(" ").toLowerCase().includes(query);
+  });
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setSearchParams(next, { replace: true });
+  };
   const totals = useMemo(() => summarizeProviders(items), [items]);
-  const chartItems = useMemo(() => buildProviderTrendItems(items), [items]);
-  const chartSeries = useMemo(() => items.map((item) => ({ key: item.id, name: item.name || item.id })), [items]);
 
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setUrlParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
 
@@ -396,47 +406,40 @@ export function ProvidersPage() {
         <Stat label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
       </StatStrip>
 
-      <Card as="section" className={cn(PANEL, "overflow-hidden p-0")}>
-        <div className={cn(PANEL_HEAD, "panel-head")}>
-          <div>
-            <h2 className={PANEL_TITLE}>{t("providers.managed")}</h2>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 usage-chart-grid chart-grid-two">
-          <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
-            <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.requestsByProvider")}</div>
-            <MultiLineChart items={chartItems} series={chartSeries} metric="request_count" />
-          </section>
-          <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
-            <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.tokensByProvider")}</div>
-            <MultiLineChart items={chartItems} series={chartSeries} metric="total_tokens" />
-          </section>
-        </div>
-      </Card>
-
       {providers.error ? <EmptyState title={t("providers.loadError")} detail={providers.error} tone="danger" /> : null}
       {providers.loading && !providers.data ? <EmptyState title={t("providers.loading")} detail={t("providers.loadingDetail")} /> : null}
       {providers.data ? (
-        <Card as="section" className={cn(PANEL, "overflow-hidden p-0")}>
-          <div className={cn(PANEL_HEAD, "panel-head")}>
-            <div>
-              <h2 className={PANEL_TITLE}>{t("providers.cards")}</h2>
-            </div>
-            <div className={cn(TAG_ROW, "panel-head-actions")}>
+        <ChannelsFilters
+          query={searchParams.get("q") || ""}
+          status={statusFilter}
+          onQuery={(value) => setParam("q", value)}
+          onStatus={(value) => setParam("status", value)}
+        />
+      ) : null}
+      {providers.data ? (
+        <Panel
+          className="overflow-hidden"
+          title={<h2 className="m-0 text-base font-semibold text-foreground">{t("providers.cards")}</h2>}
+          actions={
+            <div className={TAG_ROW}>
               <Button variant="primary" className="icon-text-button" type="button" onClick={() => setFormOpen(true)}>
                 <Plus size={16} aria-hidden="true" />
                 <span>{t("providers.new")}</span>
               </Button>
             </div>
-          </div>
-          <div className="flex flex-col provider-grid">
-            {items.length ? (
-              items.map((item) => <ProviderCard key={item.id} item={item} windowValue={windowValue} onRefresh={refresh} />)
-            ) : (
-              <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} className="m-5" />
-            )}
-          </div>
-        </Card>
+          }
+          bodyClassName="gap-0 p-0"
+        >
+          <ChannelsTable
+            items={filteredItems}
+            emptyAction={
+              <Button variant="primary" className="min-h-11" type="button" onClick={() => setFormOpen(true)}>
+                <Plus size={16} aria-hidden="true" />
+                {t("providers.new")}
+              </Button>
+            }
+          />
+        </Panel>
       ) : null}
       {formOpen ? (
         <CreateProviderDialog
@@ -452,7 +455,6 @@ export function ProvidersPage() {
       ) : null}
       {/* Routing settings and the routing inspector live on the channel page
           now; the standalone /routing route only redirects here. */}
-      <ChannelRoutingPanels />
     </div>
   );
 }
@@ -940,7 +942,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                     ) : null}
                   </div>
                   <div className="max-h-[320px] overflow-y-auto pr-0.5 provider-catalog-scroll">
-                    <div className="grid grid-cols-2 items-start gap-2 p-0.5 max-[420px]:grid-cols-1 provider-catalog-grid">
+                    <div className="grid grid-cols-2 items-start gap-2 p-0.5 max-sm:grid-cols-1 provider-catalog-grid">
                       {filteredCatalog.map((item) => (
                         <button
                           key={item.id}
@@ -1211,7 +1213,7 @@ type ProviderCardProps = {
   onRefresh?: () => void;
 };
 
-function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
+export function ProviderCard({ item, windowValue, onRefresh }: ProviderCardProps) {
   const { t, language } = useI18n();
   const confirm = useConfirm();
   const summary: Partial<UsageSummary> = item.summary || {};
@@ -1440,7 +1442,7 @@ function providerSourceLabel(source: string | undefined): string {
   }
 }
 
-function buildProviderTrendItems(items: readonly Channel[]): ProviderTrendPoint[] {
+export function buildProviderTrendItems(items: readonly Channel[]): ProviderTrendPoint[] {
   const times: string[] = [];
   const byTime = new Map<string, ProviderTrendPoint>();
   for (const provider of items) {

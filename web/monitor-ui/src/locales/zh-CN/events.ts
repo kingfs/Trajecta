@@ -51,4 +51,10 @@ export default {
   "events.emptyPageDetail": "第 {page} 页没有事件；筛选或翻页回到第一页。",
   "events.firstPage": "回到第一页",
   "events.summaryError": "无法加载事件汇总",
+  "events.statusAll": "全部",
+  "events.statusUnread": "未读",
+  "events.statusRead": "已读",
+  "events.statusResolved": "已解决",
+  "events.statusIgnored": "已忽略",
+  "events.severityInfo": "信息",
 };

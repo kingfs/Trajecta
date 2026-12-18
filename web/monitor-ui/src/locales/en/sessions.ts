@@ -15,6 +15,8 @@ export default {
   "sessionDetail.exportWarnings":
     "Downloaded with {count} data warnings. Review extra.warnings in the file for missing results, incomplete streams, or unsupported records.",
   "sessionDetail.exportDone": "Trajectory downloaded. One complete session per JSONL line.",
+  "sessionDetail.exportAtif": "Export ATIF",
+  "sessionDetail.exportFull": "Full export",
   "sessionDetail.exportTruncated":
     "The default export only contains the oldest {included} of {total} traces. Use “Export full (NDJSON stream)” for the complete session.",
   "sessionDetail.exportFullDone": "Full trajectory downloaded as an NDJSON stream: one record per line (header, trace, final).",
@@ -44,6 +46,8 @@ export default {
   "sessionDetail.requestSequence": "Request sequence",
   "sessionDetail.unknownModel": "unknown-model",
   "sessionDetail.noTimeline": "No session timeline",
+  "sessionDetail.noUsage": "No usage yet",
+  "sessionDetail.goToChannels": "Go to channels",
   "sessionDetail.noTimelineDetail": "This session does not yet have a timeline of recorded requests.",
   "sessionDetail.requestsAroundFailure": "Requests around each failure",
   "sessionDetail.before": "Before",
@@ -140,12 +144,6 @@ export default {
   "steps.emptyDetail": "This session has no parseable requests yet.",
   "steps.emptyNoSession": "This trace has no session, so only its own step is available.",
   "steps.windowSummary": "Steps {first}–{last} · {steps} in the session",
-  "steps.numbersHint":
-    "Showing the session totals from the logs index and the current window range first. Load the recorded content to see turns, steps and tool details.",
-  "steps.loadContent": "Load content",
-  "steps.loadingContent": "Loading content…",
-  "steps.retryContent": "Retry",
-  "steps.contentLoadError": "Content failed to load: {detail}",
   "steps.inferred": "Turns inferred",
   "steps.contentPending": "{count} unparsed",
   "steps.loadOlder": "Load earlier steps",
@@ -235,4 +233,6 @@ export default {
   "steps.emptyResult": "(empty result)",
   "steps.toolError": "Failed",
   "steps.resultPending": "Result is outside the window or not recorded yet",
+  "sessionDetail.timeline": "Timeline",
+  "sessionDetail.usage": "Usage",
 };

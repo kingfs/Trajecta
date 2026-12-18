@@ -32,7 +32,7 @@ export function PageLoadingMask() {
   }
   return (
     <div
-      className={`page-loading-mask pointer-events-none fixed inset-0 z-[90] flex items-start justify-center bg-background/40 pt-24 backdrop-blur-[2px] transition-opacity duration-200 ${visible ? "page-loading-mask-visible opacity-100" : "opacity-0"}`}
+      className={`page-loading-mask pointer-events-none fixed inset-0 z-(--z-dropdown) flex items-start justify-center bg-background/40 pt-24 backdrop-blur-[2px] transition-opacity duration-200 ${visible ? "page-loading-mask-visible opacity-100" : "opacity-0"}`}
       aria-hidden={visible ? "false" : "true"}
     >
       <div

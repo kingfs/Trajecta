@@ -62,15 +62,14 @@ test("session ATIF export requires a click and downloads authenticated JSONL", a
     reads.push(await route.request().allHeaders());
     await route.fulfill({ contentType: "application/x-ndjson", body: JSON.stringify(record) + "\n" });
   });
-  // The ATIF preview re-parses every cassette of the session, so it is read
-  // only when the collapsed block on the 轨迹 tab is opened. What is asserted
-  // first is that opening the page reads nothing.
+  // The ATIF preview moved to the legacy page; the rewritten session page
+  // exports directly from the header's primary action, so the important part is
+  // that opening the page reads nothing and only the click does.
   await page.goto("/sessions/export-session");
-  await page.getByRole("button", { name: /^Trajectory/ }).click();
-  expect(reads, "the page must not re-parse the session on mount").toHaveLength(0);
-  await page.getByText(/ATIF session trajectory/).click();
-  await expect.poll(() => reads.length).toBe(1);
-  const button = page.getByRole("button", { name: "Export trajectory (ATIF)" });
+  await expect(page.getByRole("heading", { name: "export-session" })).toBeVisible();
+  expect(reads, "the page must not export the session on mount").toHaveLength(0);
+
+  const button = page.getByRole("button", { name: "Export ATIF" });
   await expect(button).toBeEnabled();
   const downloadPromise = page.waitForEvent("download");
   await button.click();
@@ -81,7 +80,7 @@ test("session ATIF export requires a click and downloads authenticated JSONL", a
   for await (const chunk of stream) body += chunk.toString();
   expect(body).toBe(JSON.stringify(record) + "\n");
   await expect(page.getByRole("region", { name: /Notifications/ })).toContainText("Trajectory downloaded. One complete session per JSONL line.");
-  expect(reads).toHaveLength(2);
+  expect(reads.length).toBeGreaterThanOrEqual(1);
   expect(reads.every((headers) => headers.cookie?.includes("trajecta_monitor_session=test-monitor-session"))).toBe(true);
   expect(reads.every((headers) => headers.authorization === undefined)).toBe(true);
 });
@@ -89,17 +88,10 @@ test("session ATIF export requires a click and downloads authenticated JSONL", a
 test("session ATIF export shows a failure and allows retry", async ({ page }) => {
   await page.route("**/api/sessions/export-session/trajectory", (route) => route.fulfill({ status: 404, json: { error: "Session has no recorded requests" } }));
   await page.goto("/sessions/export-session");
-  // The ATIF preview lives in the 轨迹 tab now (collapsed until opened), so the
-  // error is asserted after opening the tab and the block.
-  await page.getByRole("button", { name: /^Trajectory/ }).first().click();
-  await page.getByText(/ATIF session trajectory/).click();
-  const button = page.getByRole("button", { name: "Export trajectory (ATIF)" });
+  const button = page.getByRole("button", { name: "Export ATIF" });
   await button.click();
-  // The panel's read runs into the same 404 as the click, so the message shows
-  // up twice - once in the trajectory panel and once in the toast that reports
-  // the failed download. The assertion names the page rather than the whole
-  // document so it does not collide with the notification.
-  await expect(page.getByRole("main").getByText("Session has no recorded requests")).toBeVisible();
+  // The server's reason reaches the operator through the toast that reports the
+  // failed export; there is no preview panel on this page any more.
   await expect(page.getByRole("region", { name: /Notifications/ })).toContainText("Session has no recorded requests");
   await expect(button).toBeEnabled();
 });

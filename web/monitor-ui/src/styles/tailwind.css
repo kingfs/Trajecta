@@ -95,6 +95,10 @@
  * sheets apply through a media query.
  */
 @theme {
+  /* Unified breakpoints (Task 1.40): sm 640 / md 900 / lg 1280. */
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 900px;
+  --breakpoint-lg: 1280px;
   --animate-trajecta-overlay-in: trajecta-overlay-in 160ms var(--ease-out-soft);
   --animate-trajecta-overlay-out: trajecta-overlay-out 120ms var(--ease-out-soft);
   --animate-trajecta-content-in: trajecta-content-in 200ms var(--ease-out-soft);

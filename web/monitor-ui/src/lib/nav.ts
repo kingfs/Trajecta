@@ -10,41 +10,51 @@ import type { JSONPayload } from "./api";
  * working, while 实时 is the place to watch traffic as it lands.
  *
  * The grouping is by what the operator is doing, not by which table the data
- * comes from: 监控 answers "what is happening", 配置 answers "what is it pointed
- * at", 系统 answers "is the machine healthy". Pages that used to be separate
- * destinations now live behind the tab strip of one of these entries, which is
- * why the list is ten items. 路由 was the last standalone page to fold in: its
- * settings and dry-run inspector are now the channel page's advanced cards, and
- * the alias table moved to 模型, so the rail has no routing entry left to draw.
- * The last item is 关于: it is drawn in the 系统 group because that is where a
- * reader looks for "which build is this", but unlike 系统 itself it carries
- * nothing an admin has to guard.
+ * comes from: 总览 answers "what is happening now", 流量 "what already happened",
+ * 质量 "is it safe and parsed", 配置 "what is it pointed at", 系统 "is the machine
+ * healthy". Some destinations share one entry through its tab strip (Sessions,
+ * Projects and Requests are tabs of 流量; 质量 keeps its security and analysis
+ * views as tabs), while 路由 is a standalone entry again with its own
+ * 策略/限流/检查器 tabs. The last item is 关于: it is drawn in the 系统 group
+ * because that is where a reader looks for "which build is this", but unlike
+ * 系统 itself it carries nothing an admin has to guard.
  */
 export const NAV_GROUPS = [
   {
-    id: "observe",
-    labelKey: "nav.group.observe",
+    id: "overview",
+    labelKey: "nav.group.overview",
     items: [
       { to: "/overview", labelKey: "nav.overview", icon: "grid" },
+      // 实时 keeps its URL; it is the "watch it land" face of the overview.
       { to: "/live", labelKey: "live.title", icon: "radio" },
+    ],
+  },
+  {
+    id: "traces",
+    labelKey: "nav.group.traces",
+    items: [
       { to: "/traces", labelKey: "nav.traffic", icon: "activity" },
-      { to: "/events", labelKey: "nav.events", icon: "bell", badge: "events" },
+      // Sessions and Projects are tabs of the traffic page; the addresses are
+      // redirects so an old bookmark (and the palette) still lands on the tab.
+      { to: "/sessions", labelKey: "nav.sessions", icon: "activity", legacyPaths: ["/requests"] },
+      { to: "/projects", labelKey: "nav.projects", icon: "grid", legacyPaths: [] },
+    ],
+  },
+  {
+    id: "quality",
+    labelKey: "nav.group.quality",
+    items: [
       { to: "/audit", labelKey: "nav.quality", icon: "shield" },
+      { to: "/events", labelKey: "nav.events", icon: "bell", badge: "events" },
     ],
   },
   {
     id: "configure",
     labelKey: "nav.group.configure",
     items: [
-      // /channels is the canonical address. /providers is only a redirect kept
-      // for bookmarks, and /routing was the page whose controls now live inside
-      // this one; both are listed as legacy paths so the entry keeps lighting up
-      // while the redirect is in flight and the palette never offers a dead
-      // destination.
-      { to: "/channels", labelKey: "nav.providers", icon: "plug", legacyPaths: ["/providers", "/routing"] },
+      { to: "/channels", labelKey: "nav.providers", icon: "plug", legacyPaths: ["/providers"] },
       { to: "/models", labelKey: "nav.models", icon: "box" },
-      // Channel plugins gate the official provider catalog. The page is
-      // admin-only like the other configuration switches it resembles.
+      { to: "/routing", labelKey: "nav.routing", icon: "route", legacyPaths: [] },
       { to: "/plugins", labelKey: "nav.plugins", icon: "puzzle", adminOnly: true },
       { to: "/connect", labelKey: "nav.access", icon: "terminal" },
     ],
@@ -54,9 +64,6 @@ export const NAV_GROUPS = [
     labelKey: "nav.group.system",
     items: [
       { to: "/system", labelKey: "nav.system", icon: "settings", adminOnly: true },
-      // The About page sits beside the system page but is not part of it: it
-      // reports the build rather than the machine, so it draws no admin-only
-      // data and every signed-in role may open it.
       { to: "/about", labelKey: "nav.about", icon: "info" },
     ],
   },
@@ -93,7 +100,7 @@ const LEGACY_ACTIVE_PATHS = {
   "/traces": ["/requests", "/sessions"],
   "/audit": ["/analysis"],
   "/connect": ["/tokens"],
-  "/channels": ["/providers", "/routing"],
+  "/channels": ["/providers"],
 };
 
 function pathMatches(path: JSONPayload, prefix: JSONPayload) {
