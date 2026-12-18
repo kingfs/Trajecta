@@ -651,11 +651,20 @@ export function TraceDetailPage() {
   const runTraceAction = useWriteMutation({
     mutationFn: ({ path, payload }: TraceActionVariables) => postJSON(path, payload),
     // This page no longer subscribes to the traffic topic (a recorded trace is a
-    // snapshot), so the write is what refreshes the derived panels. A prefix
-    // key invalidates the detail and every `/api/traces/<id>/...` read; the
-    // cached response stays on screen while each refetches, so the action does
-    // not raise the loading mask.
-    invalidate: [["GET", apiPaths.trace(traceID)]],
+    // snapshot), so the write is what refreshes the derived panels. Query keys
+    // compare their array elements as a prefix, so the detail key does not cover
+    // `/api/traces/<id>/...`; list each derived read (including both observation
+    // views) explicitly. The cached response stays on screen while each
+    // refetches, so the action does not raise the loading mask.
+    invalidate: [
+      ["GET", apiPaths.trace(traceID)],
+      ["GET", `${apiPaths.traceObservation(traceID)}?view=flat&compact=1`],
+      ["GET", `${apiPaths.traceObservation(traceID)}?view=trees&compact=1`],
+      ["GET", apiPaths.traceRaw(traceID)],
+      ["GET", apiPaths.traceFindings(traceID)],
+      ["GET", apiPaths.traceResources(traceID)],
+      ["GET", apiPaths.tracePerformance(traceID)],
+    ],
     error: (err: { message?: string }, variables: TraceActionVariables) =>
       `${labelTraceAction(variables.action, t)} failed: ${err?.message || t("common.actionFailed")}`,
     onSuccess: (response: TraceActionResponse, variables: TraceActionVariables) => {

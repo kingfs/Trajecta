@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { useI18n } from "@/lib/i18n";
 import { SecretMappingsPanel } from "./SecretMappingsPanel";
@@ -18,15 +17,14 @@ import { SecretSuppressionsPanel } from "./SecretSuppressionsPanel";
  */
 export type SecuritySubTab = "mappings" | "suppressions";
 
-export function SecurityPanel({ initialTab = "mappings" }: { initialTab?: SecuritySubTab }) {
+export function SecurityPanel({ tab, onTabChange }: { tab: SecuritySubTab; onTabChange: (tab: SecuritySubTab) => void }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<SecuritySubTab>(initialTab);
 
   return (
     <div className="flex flex-col gap-4">
       <SegmentedControl
         value={tab}
-        onValueChange={(next) => setTab(next as SecuritySubTab)}
+        onValueChange={(next) => onTabChange(next as SecuritySubTab)}
         aria-label={t("quality.securitySections")}
         className="view-toggle self-start"
       >

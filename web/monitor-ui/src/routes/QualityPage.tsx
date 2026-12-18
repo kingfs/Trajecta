@@ -7,7 +7,7 @@ import { AnalysisPanel } from "./quality/AnalysisPanel";
 import { DataHealthPanel } from "./quality/DataHealthPanel";
 import { FindingsPanel } from "./quality/FindingsPanel";
 import { LineagePanel } from "./quality/LineagePanel";
-import { SecurityPanel } from "./quality/SecurityPanel";
+import { SecurityPanel, type SecuritySubTab } from "./quality/SecurityPanel";
 
 // The structure map is the heaviest quality panel (SVG canvas, pan/zoom, the
 // plugin overlay); it loads on demand like the About and Plugins routes so the
@@ -33,7 +33,7 @@ const LEGACY_TABS: Record<string, string> = {
 
 export function QualityPage() {
   const { t } = useI18n();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   // Deep links that carry a lineage selector have to land on the lineage tab,
   // otherwise opening a finding from the trace detail view would silently show
   // the findings list instead of the trace it linked to.
@@ -44,6 +44,13 @@ export function QualityPage() {
   // The old mappings/suppressions tabs are both halves of Security; keep the
   // deep link pointing at the half it named.
   const securityInitialTab = requested === "suppressions" ? "suppressions" : "mappings";
+  // Each half is still addressable: switching keeps the legacy ?tab= address
+  // current so a refresh or a shared link lands on the half being read.
+  const selectSecurityTab = (next: SecuritySubTab) => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("tab", next === "suppressions" ? "suppressions" : "mappings");
+    setSearchParams(nextParams, { replace: true });
+  };
 
   return (
     <TabbedPage
@@ -54,7 +61,11 @@ export function QualityPage() {
         // The mapping table and suppression list are the two halves of the
         // masking policy. Both lived as separate top-level tabs; Security keeps
         // them one click apart without dropping either.
-        { id: "security", label: t("quality.tabSecurity"), element: <SecurityPanel initialTab={securityInitialTab} /> },
+        {
+          id: "security",
+          label: t("quality.tabSecurity"),
+          element: <SecurityPanel tab={securityInitialTab} onTabChange={selectSecurityTab} />,
+        },
         { id: "lineage", label: t("quality.tabLineage"), element: <LineagePanel /> },
         // Data health is pipeline state, not a traffic window, so it carries no
         // range control; see DataHealthPanel. It sits under Analysis with the

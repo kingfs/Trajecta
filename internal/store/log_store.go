@@ -114,17 +114,26 @@ func (s *Store) UpsertLogWithGroupingAndTraceID(path string, header recordfile.R
 // belongs to, so a caller that discovers a cassette the write path never saw can
 // enqueue the parse job that the write path would have enqueued.
 func (s *Store) upsertLogWithGroupingTraceID(path string, header recordfile.RecordHeader, grouping GroupingInfo) (string, error) {
+	return s.upsertLogFromFile(path, path, header, grouping)
+}
+
+// upsertLogFromFile indexes the cassette at filePath under indexPath. They
+// differ only for a legacy or imported row that stored a path relative to the
+// output directory: the walk finds the file by its absolute path, but updating
+// the existing row must keep its original key instead of inserting a second
+// row for the same cassette.
+func (s *Store) upsertLogFromFile(filePath, indexPath string, header recordfile.RecordHeader, grouping GroupingInfo) (string, error) {
 	s.notifyChange(ChangeTraffic)
-	info, err := os.Stat(path)
+	info, err := os.Stat(filePath)
 	if err != nil {
 		return "", err
 	}
 
-	traceID, err := s.lookupOrCreateTraceID(path)
+	traceID, err := s.lookupOrCreateTraceID(indexPath)
 	if err != nil {
 		return "", err
 	}
-	previousSessionID := s.sessionIDForPath(path)
+	previousSessionID := s.sessionIDForPath(indexPath)
 
 	cachedTokens := 0
 	if header.Usage.PromptTokenDetails != nil {
@@ -216,7 +225,7 @@ func (s *Store) upsertLogWithGroupingTraceID(path string, header recordfile.Reco
 			client_harness_confidence=excluded.client_harness_confidence,
 			client_harness_tags_json=excluded.client_harness_tags_json
 	`,
-		sanitizeDBText(path),
+		sanitizeDBText(indexPath),
 		sanitizeDBText(traceID),
 		info.ModTime().UnixNano(),
 		info.Size(),
@@ -368,8 +377,12 @@ func (s *Store) syncVault(filter syncVaultFilter) error {
 			return nil
 		}
 
-		if record, ok := freshness[path]; ok && record.modTimeNs == info.ModTime().UnixNano() && record.fileSize == info.Size() {
-			return nil
+		indexPath := path
+		if record, ok := freshness[path]; ok {
+			indexPath = record.indexPath
+			if record.modTimeNs == info.ModTime().UnixNano() && record.fileSize == info.Size() {
+				return nil
+			}
 		}
 
 		inputs, err := readCassetteIndexInputs(path)
@@ -381,7 +394,7 @@ func (s *Store) syncVault(filter syncVaultFilter) error {
 			return fmt.Errorf("index %s: %w", path, err)
 		}
 
-		traceID, err := s.upsertLogWithGroupingTraceID(path, inputs.Parsed.Header, inputs.Grouping)
+		traceID, err := s.upsertLogFromFile(path, indexPath, inputs.Parsed.Header, inputs.Grouping)
 		if err != nil {
 			return err
 		}
@@ -418,6 +431,7 @@ func (s *Store) syncVault(filter syncVaultFilter) error {
 type freshnessRecord struct {
 	modTimeNs int64
 	fileSize  int64
+	indexPath string
 }
 
 func (s *Store) loadFreshness() (map[string]freshnessRecord, error) {
@@ -437,9 +451,32 @@ func (s *Store) loadFreshness() (map[string]freshnessRecord, error) {
 		if err := rows.Scan(&path, &modTimeNs, &fileSize); err != nil {
 			return nil, err
 		}
-		freshness[path] = freshnessRecord{modTimeNs: modTimeNs, fileSize: fileSize}
+		freshness[path] = freshnessRecord{modTimeNs: modTimeNs, fileSize: fileSize, indexPath: path}
 	}
-	return freshness, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// A legacy or imported row may store its path relative to the output
+	// directory. The walk sees the absolute path, so alias the row there too;
+	// otherwise an applied reconcile (and the regular Sync) would insert a
+	// second row for the same cassette. Exact paths win over aliases.
+	aliases := map[string]freshnessRecord{}
+	for path, record := range freshness {
+		resolved := s.resolveCassettePath(path)
+		if resolved == path {
+			continue
+		}
+		if _, exists := freshness[resolved]; exists {
+			continue
+		}
+		if _, exists := aliases[resolved]; !exists {
+			aliases[resolved] = record
+		}
+	}
+	for path, record := range aliases {
+		freshness[path] = record
+	}
+	return freshness, nil
 }
 
 // httpRequestMethodPrefixes are the request lines a cassette that was written before

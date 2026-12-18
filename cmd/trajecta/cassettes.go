@@ -299,8 +299,8 @@ used here.`,
 				return err
 			}
 			var sinceTime time.Time
-			if strings.TrimSpace(since) != "" {
-				sinceTime, err = time.Parse(time.RFC3339, since)
+			if trimmed := strings.TrimSpace(since); trimmed != "" {
+				sinceTime, err = time.Parse(time.RFC3339, trimmed)
 				if err != nil {
 					return usageErr("--since", "--since %q is not an RFC3339 timestamp", since)
 				}

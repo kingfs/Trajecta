@@ -951,6 +951,25 @@ test("trace routing links to channel and upstream views", async ({ page }) => {
   await expect(page.getByRole("region", { name: /Notifications/ })).toContainText(/job #301 completed/);
 });
 
+// A write on the trace page must refresh the derived reads that are mounted,
+// not only the detail record. The URL of each read is its own query key, so the
+// observation read on the conversation tab has to be listed separately.
+test("a trace write refetches the derived observation read", async ({ page }) => {
+  const observations = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && new URL(request.url()).pathname === "/api/traces/trace-routed/observation") {
+      observations.push(request.url());
+    }
+  });
+  await page.goto("/traces/trace-routed");
+  await expect(page.getByRole("tab", { name: "Conversation", selected: true })).toBeVisible();
+  await expect.poll(() => observations.length).toBeGreaterThan(0);
+  const before = observations.length;
+  await page.getByRole("button", { name: "Reanalyze" }).click();
+  await expect(page.getByRole("region", { name: /Notifications/ })).toContainText(/job #301 completed/);
+  await expect.poll(() => observations.length).toBeGreaterThan(before);
+});
+
 // The recorded messages are the fallback the 会话 tab shows when a trace has no
 // parsed nodes; a long one is collapsed until the reader asks for it.
 test("the conversation tab collapses a long recorded message until asked", async ({ page }) => {
@@ -1678,6 +1697,16 @@ test("quality merges the mapping and suppression tabs into Security", async ({ p
   await expect(page.getByRole("tab", { name: "Security", selected: true })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Masking map" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("heading", { name: "Masking map" })).toBeVisible();
+
+  // Switching halves keeps the address current, so refreshing or sharing the
+  // page lands on the half being read rather than resetting to the other one.
+  await page.getByRole("radio", { name: "Suppression list" }).click();
+  await expect(page).toHaveURL(/\/audit\?tab=suppressions$/);
+  await expect(page.getByRole("heading", { name: "Suppression list" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Security", selected: true })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Suppression list" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("heading", { name: "Suppression list" })).toBeVisible();
 });
 
 // 请求 and 会话 used to be two sidebar entries and, for 请求, two URLs rendering

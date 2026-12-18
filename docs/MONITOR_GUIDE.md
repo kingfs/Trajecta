@@ -203,7 +203,7 @@ Trajecta 自身的事件收件箱：
 
 #### 质量 `/audit`
 
-五个标签页：问题、安全、请求链路、分析、XIR 结构。安全标签页内用分段控件切换遮蔽映射与抑制名单，分析标签页同时显示分析任务与数据健康。旧的 `?tab=findings`、`?tab=mappings`、`?tab=suppressions`、`?tab=health` 仍分别映射到问题、安全中的对应半边和分析。带 `?response_id=` 或 `?request_audit_id=` 的深链直接打开「请求链路」，否则默认「问题」。
+五个标签页：问题、安全、请求链路、分析、XIR 结构。安全标签页内用分段控件切换遮蔽映射与抑制名单，切换会把地址栏更新为对应的 `?tab=mappings` / `?tab=suppressions`，刷新或分享链接仍停在当前半边；分析标签页同时显示分析任务与数据健康。旧的 `?tab=findings`、`?tab=mappings`、`?tab=suppressions`、`?tab=health` 仍分别映射到问题、安全中的对应半边和分析。带 `?response_id=` 或 `?request_audit_id=` 的深链直接打开「请求链路」，否则默认「问题」。
 
 **发现项**（`GET /api/findings`）：按类别和级别（`critical`、`high`、`medium`、`low`）过滤，25 条/页；服务端返回过滤后的 `total` 并用 `page`/`limit` 分页，页码输入可直接跳转；每条发现项给出可读的定位（`$.input[4] · #5`）并直接跳到对应 trace 会话中的那一步（`?node=`），另有入口进入该 trace 的审计页与协议页。`severity` 与 `category` 都是大小写不敏感的整值匹配，`all` 表示不过滤（与事件列表 `GET /api/events` 的 `severity`/`category`/`status` 同一套规则）；未识别的取值按字面量匹配、返回空列表，不会退化成"不过滤"。
 

@@ -286,3 +286,67 @@ func TestReconcileCassettesMatchesIndexRowPathRelativeToOutputDir(t *testing.T) 
 		t.Fatalf("report = %+v, want scanned=1 added=0 missing=0 orphan=0", report)
 	}
 }
+
+func TestReconcileCassettesApplyDoesNotDuplicateRelativeIndexRow(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newSQLiteTestStore(dir)
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	vaultPath := filepath.Join(dir, "relative-apply-cassette.http")
+	writeReconcileCassette(t, vaultPath, "reconcile-relative-apply", time.Now().UTC())
+	if err := st.Sync(); err != nil {
+		t.Fatalf("Sync() error = %v", err)
+	}
+	// A legacy or imported row can store the cassette path relative to the
+	// configured output directory. An applied reconcile must recognize the file
+	// as already indexed instead of writing a second row keyed by the walk path.
+	if _, err := st.db.Exec(`UPDATE logs SET path = ? WHERE path = ?`, filepath.Base(vaultPath), vaultPath); err != nil {
+		t.Fatalf("UPDATE logs error = %v", err)
+	}
+
+	report, err := st.ReconcileCassettes(time.Time{}, false)
+	if err != nil {
+		t.Fatalf("ReconcileCassettes(apply) error = %v", err)
+	}
+	if report.Scanned != 1 || report.Added != 0 || report.Missing != 0 || report.Orphan != 0 || report.DryRun {
+		t.Fatalf("report = %+v, want scanned=1 added=0 missing=0 orphan=0 dry_run=false", report)
+	}
+	if got := countLogs(t, st); got != 1 {
+		t.Fatalf("logs after apply = %d, want 1; apply must not index an already indexed relative-path row twice", got)
+	}
+	var rows int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM logs WHERE request_id = ?`, "reconcile-relative-apply").Scan(&rows); err != nil {
+		t.Fatalf("count relative rows: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("rows for relative cassette = %d, want 1", rows)
+	}
+
+	// When the cassette changes, the existing relative row is refreshed rather
+	// than duplicated under its absolute walk path.
+	updated := time.Now().Add(time.Minute).UTC()
+	writeReconcileCassette(t, vaultPath, "reconcile-relative-apply-updated", updated)
+	report, err = st.ReconcileCassettes(time.Time{}, false)
+	if err != nil {
+		t.Fatalf("ReconcileCassettes(apply changed) error = %v", err)
+	}
+	if report.Added != 0 || report.Missing != 0 || report.Orphan != 0 {
+		t.Fatalf("changed report = %+v, want no added/missing/orphan", report)
+	}
+	if got := countLogs(t, st); got != 1 {
+		t.Fatalf("logs after changed apply = %d, want 1", got)
+	}
+	var storedPath, requestID string
+	if err := st.db.QueryRow(`SELECT path, request_id FROM logs`).Scan(&storedPath, &requestID); err != nil {
+		t.Fatalf("read refreshed row: %v", err)
+	}
+	if storedPath != filepath.Base(vaultPath) {
+		t.Fatalf("stored path after refresh = %q, want the original relative row key", storedPath)
+	}
+	if requestID != "reconcile-relative-apply-updated" {
+		t.Fatalf("request_id after refresh = %q, want the updated cassette", requestID)
+	}
+}
