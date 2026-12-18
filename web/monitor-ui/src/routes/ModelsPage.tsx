@@ -5,14 +5,18 @@ import { useI18n } from "../lib/i18n";
 import { normalizeAnalyticsWindow, setOrDeleteParam } from "../lib/monitor";
 import { ModelSquarePanel } from "./models/ModelSquarePanel";
 import { ModelsUsagePanel } from "./models/ModelsUsagePanel";
+import { ModelAliasesPanel } from "./RoutingPage";
 
 /**
- * The model page is two questions on one address.
+ * The model page is three questions on one address.
  *
  * 模型广场 answers "what can this installation route right now" and is the
  * default, because that is the question an operator has when they arrive from
- * the rail. 实时统计 answers "what is being used" over a time window and is one
- * tab away; it keeps the analytics list that used to own the whole page.
+ * the rail. 实时统计 answers "what is being used" over a time window and keeps
+ * the analytics list that used to own the whole page. 模型别名 holds the alias
+ * table, which used to be a collapsed card at the bottom of the square: it is a
+ * model-resolution fact and gets its own view rather than sitting below the
+ * catalogue.
  *
  * The window picker belongs to the statistics tab only. It is supplied through
  * the tab's `actions` slot so the page header never shows a range control over
@@ -27,6 +31,7 @@ export function ModelsPage() {
       tabs={[
         { id: "square", label: t("models.tabSquare"), element: <ModelSquarePanel /> },
         { id: "usage", label: t("models.tabUsage"), element: <ModelsUsagePanel />, actions: <UsageWindowControl /> },
+        { id: "aliases", label: t("routing.modelAliases"), element: <ModelAliasesPanel /> },
       ]}
     />
   );

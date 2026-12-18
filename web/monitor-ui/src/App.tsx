@@ -13,6 +13,7 @@ import { useI18n } from "@/lib/i18n";
 // markdown and the locale files are already separate chunks; this is the last
 // large split and it is what makes a page edit invalidate one chunk only.
 const AccessPage = lazy(() => import("@/routes/AccessPage").then((m) => ({ default: m.AccessPage })));
+const RoutingPage = lazy(() => import("@/features/routing/RoutingPage").then((m) => ({ default: m.RoutingPage })));
 const ProviderDetailPage = lazy(() => import("@/routes/ChannelDetailPage").then((m) => ({ default: m.ProviderDetailPage })));
 const ProvidersPage = lazy(() => import("@/routes/ChannelsPage").then((m) => ({ default: m.ProvidersPage })));
 const EventsPage = lazy(() => import("@/routes/EventsPage").then((m) => ({ default: m.EventsPage })));
@@ -180,6 +181,7 @@ export default function App() {
               <Route path="/channels/:channelID" element={<ProviderDetailPage />} />
               <Route path="/models" element={<ModelsPage />} />
               <Route path="/models/:model" element={<ModelDetailPage />} />
+              <Route path="/routing" element={<RoutingPage />} />
               <Route path="/plugins" element={<PluginsPage />} />
               <Route path="/connect" element={<AccessPage />} />
 
@@ -194,13 +196,11 @@ export default function App() {
               <Route path="/sessions" element={<LegacyRedirect to="/traces" tab="sessions" />} />
               <Route path="/analysis" element={<LegacyRedirect to="/audit" tab="analysis" />} />
               <Route path="/tokens" element={<LegacyRedirect to="/connect" tab="tokens" />} />
-              {/* The channel page used to be /providers, and the routing settings
-                and inspector it now owns were a standalone /routing page. Both
-                redirect with their query string, so an old bookmark that names a
-                window (or an old tab) still lands somewhere sensible. */}
+              {/* The channel page used to be /providers; it redirects with its
+                query string, so an old bookmark that names a window still lands
+                somewhere sensible. */}
               <Route path="/providers" element={<LegacyRedirect to="/channels" />} />
               <Route path="/providers/:providerID" element={<LegacyRedirect to="/channels/:providerID" />} />
-              <Route path="/routing" element={<LegacyRedirect to="/channels" />} />
               <Route path="*" element={<Navigate to="/overview" replace />} />
             </Routes>
           </Suspense>

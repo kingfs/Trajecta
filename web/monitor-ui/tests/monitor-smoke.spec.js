@@ -216,10 +216,9 @@ test.beforeEach(async ({ page }) => {
       expect(body).toEqual({ models: ["gpt-new"], enabled: true });
       return route.fulfill({ json: { updated: 1, models: ["gpt-new"], enabled: true } });
     }
-    // The routing settings and the dry-run inspector moved from the standalone
-    // /routing page into collapsed cards on the channel page, and the alias
-    // table moved to the model page. Each panel only mounts when its card is
-    // opened, so these mocks are what an expanded card reads.
+    // The routing page owns the strategy, limits and dry-run inspector tabs, and
+    // the alias table is a tab of the model page. Each panel mounts only when
+    // its tab is opened, so these mocks are what those tabs read.
     if (path === "/api/settings/routing" && method === "GET") {
       return route.fulfill({ json: routingSettingsPayload() });
     }
@@ -615,12 +614,14 @@ test("a token with no expiry sends no ttl", async ({ page }) => {
   await expect(page.locator(".token-secret-value")).toBeVisible();
 });
 
-// /channels is the canonical address now. /providers and /routing are old
-// bookmarks: they redirect to the page that absorbed them and keep the query
-// string, so a link that names a window still lands on that window.
-test("the old provider and routing addresses redirect to the channel page", async ({ page }) => {
+// /channels is the canonical address now and /routing is a page of its own
+// again. /providers is an old bookmark: it redirects to the channel page and
+// keeps the query string, so a link that names a window still lands on that
+// window.
+test("the old provider addresses redirect while routing is its own page", async ({ page }) => {
   await page.goto("/routing?window=7d");
-  await expect(page).toHaveURL(/\/channels\?window=7d$/);
+  await expect(page).toHaveURL(/\/routing\?window=7d$/);
+  await expect(page.getByRole("heading", { name: "Routing", exact: true })).toBeVisible();
 
   await page.goto("/providers");
   await expect(page).toHaveURL(/\/channels$/);
@@ -629,48 +630,50 @@ test("the old provider and routing addresses redirect to the channel page", asyn
   await expect(page).toHaveURL(/\/channels\/openai-primary\?window=7d$/);
 });
 
-// The rail no longer draws a routing entry: the page it named is gone, and the
-// two controls worth keeping are advanced cards on the channel page. The entry
-// also has to light up for the old redirect paths while they are in flight.
-test("the rail has no routing entry and channels is the surviving destination", async ({ page, isMobile }) => {
+// Routing is a standalone destination again, so the rail draws it beside
+// channels; the channel entry no longer lights up for it. Sessions and projects
+// remain tabs of Traffic rather than rail entries of their own.
+test("the rail draws routing and channels as separate destinations", async ({ page, isMobile }) => {
   await page.goto("/overview");
   await openRail(page, isMobile);
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(nav.locator('a[href="/channels"]')).toBeVisible();
-  await expect(nav.locator('a[href="/routing"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/routing"]')).toBeVisible();
   await expect(nav.locator('a[href="/providers"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/sessions"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/projects"]')).toHaveCount(0);
 
-  // The old path is still in the address bar for one render before the redirect
-  // lands, and the channel entry must be the active one for that render.
+  // The routing entry lights up on its own page.
   await page.goto("/routing");
   await openRail(page, isMobile);
-  await expect(nav.locator('a[href="/channels"]')).toHaveClass(/nav-item-active/);
+  await expect(nav.locator('a[href="/routing"]')).toHaveClass(/nav-item-active/);
+  await expect(nav.locator('a[href="/channels"]')).not.toHaveClass(/nav-item-active/);
 });
 
-// The standalone /routing page is gone; its two surviving controls are
-// collapsed advanced cards at the bottom of the channel page. They are closed
-// by default, so the panels - and the reads they perform - do not mount until a
-// reader opens one.
-test("the channel page keeps the routing settings and the dry-run inspector", async ({ page }) => {
-  await page.goto("/channels");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+// The standalone /routing page owns three tabs: the strategy form, the
+// rate-alert limits and the dry-run inspector. The channel page no longer
+// embeds them, so this is the only mount point.
+test("the routing page keeps the routing settings and the dry-run inspector", async ({ page }) => {
+  await page.route("**/api/settings/rates-alerts", (route) =>
+    route.fulfill({ json: { enabled: false, max_rpm: 0, max_tpm: 0, severity: "warning" } }),
+  );
+  await page.goto("/routing");
+  await expect(page.getByRole("heading", { name: "Routing", exact: true })).toBeVisible();
 
-  const settings = page.getByRole("button", { name: /Routing settings/ });
-  await expect(settings).toBeVisible();
-  await expect(settings).toHaveAttribute("aria-expanded", "false");
-  // The settings form is not in the document while its card is closed, which is
-  // what keeps the read off the page load.
-  await expect(page.getByLabel("Responses strategy")).toHaveCount(0);
-
-  await settings.click();
-  await expect(settings).toHaveAttribute("aria-expanded", "true");
+  // Strategy is the landing tab and holds the settings form.
+  await expect(page.getByRole("tab", { name: "Strategy", selected: true })).toBeVisible();
   await expect(page.getByLabel("Responses strategy")).toHaveText(/auto/);
   await expect(page.getByLabel("Selection policy")).toHaveText("p2c");
 
-  const inspector = page.getByRole("button", { name: /Route inspector/ });
-  await expect(inspector).toHaveAttribute("aria-expanded", "false");
-  await inspector.click();
-  await expect(inspector).toHaveAttribute("aria-expanded", "true");
+  // Limits is the rate-alert form that used to be a separate card.
+  await page.getByRole("tab", { name: "Limits" }).click();
+  await expect(page).toHaveURL(/\/routing\?tab=limits$/);
+  await expect(page.getByRole("switch", { name: "Enable rate alerts" })).not.toBeChecked();
+  await expect(page.getByLabel("RPM limit (per minute)")).toBeVisible();
+
+  // Inspector is the dry run, rendered in place rather than in a collapsed card.
+  await page.getByRole("tab", { name: "Inspector" }).click();
+  await expect(page).toHaveURL(/\/routing\?tab=inspector$/);
   await expect(page.getByText("No dry run yet")).toBeVisible();
 
   await page.getByPlaceholder("Model").fill("gpt-5");
@@ -684,9 +687,6 @@ test("the channel page keeps the routing settings and the dry-run inspector", as
   await expect(page.getByText("/v1/responses", { exact: true })).toBeVisible();
 });
 
-// The alias table moved to the page whose subject it is: an alias resolves a
-// model name, so it now sits under the model catalogue, in the same kind of
-// collapsed card.
 // The square's filter is the part a unit test cannot see: the scope switch and
 // the search box have to reach the API with the params the endpoint reads.
 test("the model square forwards its scope and search to the API", async ({ page }) => {
@@ -704,13 +704,12 @@ test("the model square forwards its scope and search to the API", async ({ page 
   await expect.poll(() => requests.some((params) => params.get("square_q") === "gpt")).toBeTruthy();
 });
 
+// The alias table moved to the page whose subject it is: an alias resolves a
+// model name, so it is its own tab on the model page now.
 test("the model page keeps the alias table", async ({ page }) => {
   await page.goto("/models");
-  const aliases = page.getByRole("button", { name: /Model aliases/ });
-  await expect(aliases).toBeVisible();
-  await expect(aliases).toHaveAttribute("aria-expanded", "false");
-  await aliases.click();
-  await expect(aliases).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("tab", { name: "Model aliases" }).click();
+  await expect(page).toHaveURL(/tab=aliases$/);
   await expect(page.getByText("fast to gpt-5")).toBeVisible();
   await expect(page.getByPlaceholder("Alias, e.g. abc")).toBeVisible();
 });
@@ -720,7 +719,7 @@ test("the alias table says so when there is none", async ({ page }) => {
   // has to render the empty state instead of a blank section.
   await page.route("**/api/model-aliases", (route) => route.fulfill({ json: { items: [] } }));
   await page.goto("/models");
-  await page.getByRole("button", { name: /Model aliases/ }).click();
+  await page.getByRole("tab", { name: "Model aliases" }).click();
   await expect(page.getByText("No aliases configured")).toBeVisible();
 });
 
@@ -1456,7 +1455,8 @@ test("a conversation anchor in the URL lands on its step", async ({ page }) => {
 
 // The cross-trace findings list is the other way into a finding: it has no
 // observation loaded, so it names the place by the path the evidence path
-// carries, and links to the conversation step.
+// carries, and links to the conversation step. The old ?tab=findings address
+// still maps onto the merged Issues tab.
 test("the findings list links a finding to its conversation step", async ({ page }) => {
   await page.goto("/audit?tab=findings");
   const row = page.locator(".finding-card");
@@ -1579,9 +1579,8 @@ test("the disclosure reports its state and follows the language", async ({ page,
   }
 });
 
-// The audit page became 质量 with a tab strip, and the two halves that used to
-// share one scroll no longer do: lineage is a tab of 质量, while the server-side
-// tool bindings moved to 系统 → 服务端工具.
+// Quality keeps lineage as its own tab beside Issues, Security, Analysis and
+// XIR; the server-side tool bindings moved to 系统 → 服务端工具.
 test("quality page renders responses audit trace lineage", async ({ page }) => {
   await page.goto("/audit?response_id=resp_123");
   await expect(page.getByRole("heading", { name: "Quality", exact: true })).toBeVisible();
@@ -1591,6 +1590,28 @@ test("quality page renders responses audit trace lineage", async ({ page }) => {
   await expect(page.getByText("audit_resp_123")).toBeVisible();
   await expect(page.getByText("response.request").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "trace-routed" })).toHaveAttribute("href", "/traces/trace-routed");
+});
+
+// The mapping table and the suppression list were two top-level Quality tabs;
+// they are now one Security tab with a segmented switch, so both old ?tab=
+// addresses land on Security with the right half selected.
+test("quality merges the mapping and suppression tabs into Security", async ({ page }) => {
+  await page.route(/\/api\/secret-mappings/, (route) =>
+    route.fulfill({ json: { items: [], total: 0, total_pages: 1, available: true, store: {} } }),
+  );
+  await page.route(/\/api\/secret-suppressions/, (route) =>
+    route.fulfill({ json: { items: [], total: 0, total_pages: 1, rules: [], available: true } }),
+  );
+
+  await page.goto("/audit?tab=suppressions");
+  await expect(page.getByRole("heading", { name: "Quality", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Security", selected: true })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Suppression list" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("heading", { name: "Suppression list" })).toBeVisible();
+
+  await page.getByRole("radio", { name: "Masking map" }).click();
+  await expect(page.getByRole("heading", { name: "Masking map" })).toBeVisible();
+  await expect(page.getByText("No mappings", { exact: true })).toBeVisible();
 });
 
 // 请求 and 会话 used to be two sidebar entries and, for 请求, two URLs rendering
@@ -1618,13 +1639,12 @@ test("traffic page merges requests and sessions behind a tab strip", async ({ pa
   await expect(page.getByRole("tab", { name: "Sessions", selected: true })).toBeVisible();
 });
 
-// The system page reads the host, the process and Postgres through three
-// independent endpoints, one per tab. Host resources and the server process used
-// to share one 运行时 tab, which is why the page repeated itself: the same CPU and
-// memory numbers were rendered as tiles, as chart series and again as fact rows.
-test("the system info tab renders host, disk and network metrics", async ({ page }) => {
+// The system page groups host resources and the server process under the
+// Runtime tab; both keep their own endpoint and section. The host metrics are
+// still the first thing the landing tab draws.
+test("the runtime tab renders host, disk and network metrics alongside the process", async ({ page }) => {
   await page.goto("/system");
-  await expect(page.getByRole("tab", { name: "System info", selected: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Runtime", selected: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "System", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Host resources" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "CPU split and host" })).toBeVisible();
@@ -1644,10 +1664,15 @@ test("the system info tab renders host, disk and network metrics", async ({ page
   await expect(networkRows.first()).toContainText("eth0");
   await expect(networkRows.last()).toContainText("lo");
 
-  // The server's own view is its own tab, and the host metrics are not on it.
-  await page.getByRole("tab", { name: "Server", exact: true }).click();
+  // The server's own view is stacked in the same tab rather than a separate
+  // top-level tab, so both halves of the runtime picture are reachable in one
+  // place. The old `?tab=server` still lands here.
   await expect(page.getByRole("heading", { name: "Go process" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Host resources" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Server", exact: true })).toHaveCount(0);
+
+  await page.goto("/system?tab=server");
+  await expect(page.getByRole("tab", { name: "Runtime", selected: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Go process" })).toBeVisible();
 });
 
 // Memory and disk are the same question about two pools, so they are one row of
@@ -2995,11 +3020,16 @@ test("quick navigation opens from the rail and the keyboard", async ({ page }) =
   await expect(dialog).toBeVisible();
 
   const search = page.getByRole("combobox");
-  // The palette is built from the same declaration the rail draws, so the
-  // removed routing destination must not be offered at all.
+  // The palette is built from the same declaration the rail draws, so routing
+  // is offered again and opens the standalone page.
   await search.fill("routing");
-  await expect(page.getByRole("option", { name: /Routing/ })).toHaveCount(0);
+  const routing = page.getByRole("option", { name: /Routing/ });
+  await expect(routing).toBeVisible();
+  await routing.click();
+  await expect(page).toHaveURL(/\/routing$/);
+  await expect(page.getByRole("heading", { name: "Routing", exact: true })).toBeVisible();
 
+  await page.getByRole("button", { name: "Quick navigation" }).click();
   await search.fill("models");
   await expect(page.getByRole("option", { name: /Models/ })).toBeVisible();
   await page.keyboard.press("Enter");
@@ -3285,7 +3315,7 @@ test("the overview and the rail share one global event-summary request", async (
 // The overview half reads the windowed traffic aggregates, the health half reads
 // the all-time pipeline state. Each page asks for one, so neither pays for the
 // scans the other needs.
-test("the overview and the data-health tab ask for only their own sections", async ({ page }) => {
+test("the overview and the legacy data-health address ask for only their own sections", async ({ page }) => {
   const sections = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -3299,6 +3329,8 @@ test("the overview and the data-health tab ask for only their own sections", asy
   await expect.poll(() => sections.length).toBeGreaterThan(0);
   expect(sections.at(-1)).toBe("traffic");
 
+  // The old health tab is now part of Analysis; the address still lands there
+  // and still asks for the health section only.
   await page.goto("/audit?tab=health");
   await expect(page.getByRole("heading", { name: "Quality" })).toBeVisible();
   await expect.poll(() => sections.length).toBeGreaterThan(1);
@@ -3580,7 +3612,7 @@ async function darkSurfaces(page, selectors) {
 // the panels, cards, tables, filters, buttons and tags are all near-white.
 test("no light-mode surface resolves dark on any route", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
-  const ROUTES = ["/overview", "/traces", "/events", "/audit", "/models", "/channels", "/connect", "/system", "/about"];
+  const ROUTES = ["/overview", "/traces", "/events", "/audit", "/models", "/channels", "/routing", "/connect", "/system", "/about"];
   // Elements with no intentional dark state. `.ghost-button.active`, `.badge-live`
   // and the accent fills are deliberately inverted or coloured and are excluded.
   const SURFACES = [
@@ -3803,9 +3835,8 @@ test("the migrated selects keep the empty option and its label", async ({ page }
  * the error boundary caught it, and the reader got "Unable to render this page"
  * instead of a form. Nothing here noticed: the suite visited the page that owned
  * the inspector, which defaulted to a different tab, and no test ever asked for
- * the one that crashed. The inspector is a collapsed card on the channel page
- * now, so the sweep below cannot reach it; the dedicated channel-page test opens
- * both cards and renders them.
+ * the one that crashed. The inspector is a tab of the standalone Routing page
+ * now, so the sweep below reaches it directly.
  *
  * So this walks the routes and the tabs the app declares and asserts the two
  * things a crashed page fails at - it has no page title, and it complains on
@@ -3817,11 +3848,12 @@ test("every route and every tab renders without reaching the error boundary", as
     ["/overview", []],
     ["/traces", ["requests", "sessions"]],
     ["/events", []],
-    ["/audit", ["findings", "lineage", "analysis", "health"]],
+    ["/audit", ["issues", "security", "lineage", "analysis", "xir"]],
     ["/channels", []],
-    ["/models", ["square", "usage"]],
+    ["/models", ["square", "usage", "aliases"]],
+    ["/routing", ["strategy", "limits", "inspector"]],
     ["/connect", ["clients", "tokens"]],
-    ["/system", ["runtime", "server", "network", "database", "slow", "tools"]],
+    ["/system", ["runtime", "network", "database", "queue", "tools"]],
     ["/about", []],
   ];
   for (const [path, tabs] of PAGES) {
@@ -4111,8 +4143,8 @@ test("the host panel draws the utilisation trend, the throughput trend and two r
 });
 
 test("the system page does not report thread or handle counts", async ({ page }) => {
-  // Neither tab: splitting the runtime view in two is not a reason to bring back
-  // the process internals that were deliberately dropped.
+  // Neither the merged runtime tab nor the old server address brings back the
+  // process internals that were deliberately dropped.
   for (const tab of ["", "?tab=server"]) {
     await page.goto(`/system${tab}`);
     await expect(page.getByRole("heading", { name: "System" })).toBeVisible();

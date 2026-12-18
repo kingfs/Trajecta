@@ -7,20 +7,30 @@ import { AnalysisPanel } from "./quality/AnalysisPanel";
 import { DataHealthPanel } from "./quality/DataHealthPanel";
 import { FindingsPanel } from "./quality/FindingsPanel";
 import { LineagePanel } from "./quality/LineagePanel";
-import { SecretMappingsPanel } from "./quality/SecretMappingsPanel";
-import { SecretSuppressionsPanel } from "./quality/SecretSuppressionsPanel";
+import { SecurityPanel } from "./quality/SecurityPanel";
 
 // The structure map is the heaviest quality panel (SVG canvas, pan/zoom, the
 // plugin overlay); it loads on demand like the About and Plugins routes so the
 // findings list every reader opens first stays in the main chunk.
 const XirStructurePanel = lazy(() => import("./quality/XirStructurePanel").then((module) => ({ default: module.XirStructurePanel })));
 
-// The audit page used to be three unrelated things stacked in one scroll: a
-// deterministic findings list, a Responses-lineage lookup tool, and a
-// server-side tool configuration form. Quality now means the findings, the
-// global masking map and its false-positive suppression list, the lineage
-// lookup, the analysis queue and derived-data health; the configuration form
-// moved to 系统 → 服务端工具.
+// Quality is grouped into five tabs: Issues (findings), Security (the global
+// masking map and its false-positive suppression list), Lineage (the Responses
+// request lookup), Analysis (the analysis queue plus derived-data health) and
+// the XIR structure map. Every panel the page had before is still mounted in
+// one of them; only the top-level strip changed.
+//
+// The configuration form that used to share this page moved to 系统 → 服务端工具.
+// Old `?tab=` values are mapped onto the merged tabs, and a lineage deep link
+// still opens the lineage tab instead of the findings list.
+const TAB_IDS = new Set(["issues", "security", "lineage", "analysis", "xir"]);
+const LEGACY_TABS: Record<string, string> = {
+  findings: "issues",
+  mappings: "security",
+  suppressions: "security",
+  health: "analysis",
+};
+
 export function QualityPage() {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
@@ -28,25 +38,37 @@ export function QualityPage() {
   // otherwise opening a finding from the trace detail view would silently show
   // the findings list instead of the trace it linked to.
   const lineageRequested = searchParams.has("response_id") || searchParams.has("request_audit_id");
+  const requested = searchParams.get("tab") || "";
+  const requestedTab = TAB_IDS.has(requested) ? requested : LEGACY_TABS[requested] || "issues";
+  const initialTab = lineageRequested ? "lineage" : requestedTab;
+  // The old mappings/suppressions tabs are both halves of Security; keep the
+  // deep link pointing at the half it named.
+  const securityInitialTab = requested === "suppressions" ? "suppressions" : "mappings";
 
   return (
     <TabbedPage
       title={t("nav.quality")}
-      defaultTab={lineageRequested ? "lineage" : "findings"}
+      defaultTab={initialTab}
       tabs={[
-        { id: "findings", label: t("quality.tabFindings"), element: <FindingsPanel /> },
-        // The mapping table is a global store, not a window of traffic. It sits
-        // beside the findings because a false positive is discovered there, but
-        // it also lists values whose trace has already been pruned.
-        { id: "mappings", label: t("quality.tabMappings"), element: <SecretMappingsPanel /> },
-        // Suppressions are the policy half of the same store: a mapping row can
-        // be recorded and still be suppressed from future masking.
-        { id: "suppressions", label: t("quality.tabSuppressions"), element: <SecretSuppressionsPanel /> },
+        { id: "issues", label: t("quality.tabIssues"), element: <FindingsPanel /> },
+        // The mapping table and suppression list are the two halves of the
+        // masking policy. Both lived as separate top-level tabs; Security keeps
+        // them one click apart without dropping either.
+        { id: "security", label: t("quality.tabSecurity"), element: <SecurityPanel initialTab={securityInitialTab} /> },
         { id: "lineage", label: t("quality.tabLineage"), element: <LineagePanel /> },
-        { id: "analysis", label: t("quality.tabAnalysis"), element: <AnalysisPanel /> },
         // Data health is pipeline state, not a traffic window, so it carries no
-        // range control; see DataHealthPanel.
-        { id: "health", label: t("quality.tabHealth"), element: <DataHealthPanel /> },
+        // range control; see DataHealthPanel. It sits under Analysis with the
+        // job queue because both describe the parse pipeline.
+        {
+          id: "analysis",
+          label: t("quality.tabAnalysis"),
+          element: (
+            <div className="flex flex-col gap-4">
+              <AnalysisPanel />
+              <DataHealthPanel />
+            </div>
+          ),
+        },
         // The XIR structure map is static metadata, not a traffic window: the
         // logical shape of the Exchange IR plus the detection-plugin hook
         // overlay. It reads no trace data; see XirStructurePanel.

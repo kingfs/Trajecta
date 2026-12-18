@@ -3,7 +3,6 @@ import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { InlineTag } from "@/components/patterns/badges";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
-import { CollapsibleCard } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
@@ -23,7 +22,6 @@ import {
   safeExternalURL,
 } from "@/lib/modelFacts";
 import { buildModelLink, formatCount, formatTokenCount, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
-import { ModelAliasesPanel } from "../RoutingPage";
 
 const PAGE_SIZE = 24;
 
@@ -231,13 +229,6 @@ export function ModelSquarePanel() {
           />
         )
       ) : null}
-
-      {/* The alias table is a model-resolution fact and lives with the model
-          catalogue. It stays collapsed because most visits are about "what can
-          I call", and the panel only mounts when it is opened. */}
-      <CollapsibleCard title={t("routing.modelAliases")} subtitle={t("routing.modelResolution")} defaultOpen={false}>
-        <ModelAliasesPanel />
-      </CollapsibleCard>
     </>
   );
 }
