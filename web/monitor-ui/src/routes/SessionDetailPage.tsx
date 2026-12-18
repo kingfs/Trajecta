@@ -1,19 +1,18 @@
-import { Eye, Home } from "lucide-react";
-import { useState } from "react";
+import { Eye } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { toast } from "sonner";
 import { BreakdownList } from "@/components/monitor/BreakdownList";
 import { RequestList } from "@/components/monitor/RequestList";
-import { SessionStepsPanel } from "@/components/monitor/SessionStepsPanel";
-import { SessionTrajectory } from "@/components/monitor/SessionTrajectory";
 import { DetailMetaPill, InlineTag, TokenBadge } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { SkeletonText } from "@/components/patterns/skeleton";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import { SessionActions } from "@/features/sessions/SessionActions";
 import { useJSON } from "@/hooks/useJSON";
-import { apiPaths, downloadBlob, postJSON } from "@/lib/api";
+import { apiPaths } from "@/lib/api";
 import {
   type AnalysisRun,
   type CountItem,
@@ -40,7 +39,6 @@ import {
   formatTokenRate,
   projectName,
 } from "@/lib/monitor";
-import { useWriteMutation } from "@/lib/mutations";
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -50,14 +48,14 @@ type FailureContext = {
   next?: SessionTimelineItem;
 };
 
-type AtifExport = {
-  extra?: {
-    warnings?: unknown[];
-    truncated?: boolean;
-    included_traces?: number;
-    trace_count?: number;
-  };
-};
+// The step ledger and the ATIF preview each pull their own dependencies, so
+// neither is part of the route chunk until its tab is opened.
+const SessionStepsPanel = lazy(() =>
+  import("@/components/monitor/SessionStepsPanel").then((module) => ({ default: module.SessionStepsPanel })),
+);
+const SessionTrajectory = lazy(() =>
+  import("@/components/monitor/SessionTrajectory").then((module) => ({ default: module.SessionTrajectory })),
+);
 
 /** The session list filtered to one project; the project tag links here. */
 function projectHref(rootKey: string) {
@@ -96,60 +94,6 @@ export function SessionDetailPage() {
   const visibleTraces = traceFilter === "failed" ? traces.filter((trace) => trace.status_code < 200 || trace.status_code >= 300) : traces;
   const failureContexts = buildFailureContexts(timeline) as FailureContext[];
 
-  const downloadSessionExport = async (path: string, extension: string) => {
-    const blob = await downloadBlob(path);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `session-${sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")}${extension}`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return blob;
-  };
-
-  // An export has three outcomes rather than two - the file can arrive complete,
-  // with warnings, or truncated - so it picks its own toast from the result.
-  const exportTrajectory = useWriteMutation({
-    mutationFn: async () => {
-      const blob = await downloadSessionExport(apiPaths.sessionTrajectory(sessionID), ".atif.jsonl");
-      return JSON.parse(await blob.text());
-    },
-    error: "sessionDetail.exportError",
-    onSuccess: (trajectory: AtifExport) => {
-      const warnings = trajectory.extra?.warnings?.length || 0;
-      if (trajectory.extra?.truncated) {
-        toast.warning(
-          t("sessionDetail.exportTruncated", {
-            included: trajectory.extra?.included_traces ?? 0,
-            total: trajectory.extra?.trace_count ?? 0,
-          }),
-        );
-        return;
-      }
-      if (warnings) {
-        toast.error(t("sessionDetail.exportWarnings", { count: warnings }));
-        return;
-      }
-      toast.success(t("sessionDetail.exportDone"));
-    },
-  });
-
-  const exportFullTrajectory = useWriteMutation({
-    mutationFn: () => downloadSessionExport(apiPaths.sessionTrajectory(sessionID, { full: true, stream: true }), ".atif.ndjson"),
-    success: "sessionDetail.exportFullDone",
-    error: "sessionDetail.exportError",
-  });
-
-  const reanalyzeSession = useWriteMutation({
-    mutationFn: () => postJSON(apiPaths.sessionReanalyze(sessionID), { mode: "async", reparse: true, scan: true }),
-    success: (response: { job?: { id?: string | number; status?: string } } | null) =>
-      t("sessionDetail.refreshJobNotice", { id: response?.job?.id || "-", status: response?.job?.status || "queued" }),
-    error: "sessionDetail.requestFailed",
-    onSuccess: () => setTab("analysis"),
-  });
-
   return (
     <div className="flex w-full flex-col gap-4 px-6 pb-12 pt-2 shell shell-detail">
       <header className="sticky top-[var(--sticky-top,0px)] z-20 -mx-6 mb-0 flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle bg-background px-6 py-4 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] topbar detail-topbar">
@@ -180,30 +124,12 @@ export function SessionDetailPage() {
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 topbar-meta detail-toolbar">
           <div className="flex flex-wrap items-center gap-2 detail-toolbar-actions">
-            <Button asChild variant="default" size="icon">
-              <Link to="/traces?tab=sessions" title={t("sessionDetail.backToSessions")} aria-label={t("sessionDetail.backToSessions")}>
-                <Home size={16} aria-hidden="true" />
-              </Link>
-            </Button>
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={exportTrajectory.isPending || exportFullTrajectory.isPending || !detail.data}
-              onClick={() => exportTrajectory.mutate()}
-            >
-              {exportTrajectory.isPending ? t("sessionDetail.exporting") : t("sessionDetail.exportTrajectory")}
-            </Button>
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={exportTrajectory.isPending || exportFullTrajectory.isPending || !detail.data}
-              onClick={() => exportFullTrajectory.mutate()}
-            >
-              {exportFullTrajectory.isPending ? t("sessionDetail.exporting") : t("sessionDetail.exportTrajectoryFull")}
-            </Button>
-            <Button variant="primary" type="button" disabled={reanalyzeSession.isPending} onClick={() => reanalyzeSession.mutate()}>
-              {reanalyzeSession.isPending ? t("analysis.queueing") : t("sessionDetail.refreshAnalysis")}
-            </Button>
+            <SessionActions
+              sessionID={sessionID}
+              backLink="/traces?tab=sessions"
+              disabled={!detail.data}
+              onAnalysisRefresh={() => setTab("analysis")}
+            />
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2 detail-toolbar-tokens">
             <TokenBadge label={t("metric.ttft")} value={summary?.avg_ttft ?? 0} icon="duration" format="duration" />
@@ -277,13 +203,15 @@ export function SessionDetailPage() {
       */}
       {detailData && tab === "trajectory" ? (
         <>
-          <SessionStepsPanel
-            mode="trajectory"
-            traceID=""
-            activeTraceID=""
-            sessionID={summary?.session_id || sessionID}
-            onOpenTrace={(traceID: string) => navigate(buildTraceLink(traceID, "", summary?.session_id || sessionID, "trajectory"))}
-          />
+          <Suspense fallback={<SkeletonText lines={3} />}>
+            <SessionStepsPanel
+              mode="trajectory"
+              traceID=""
+              activeTraceID=""
+              sessionID={summary?.session_id || sessionID}
+              onOpenTrace={(traceID: string) => navigate(buildTraceLink(traceID, "", summary?.session_id || sessionID, "trajectory"))}
+            />
+          </Suspense>
           {/* An error is why the preview exists: if the export read failed, the
               block opens itself instead of hiding the reason behind a summary. */}
           <details
@@ -295,20 +223,24 @@ export function SessionDetailPage() {
               {t("sessionDetail.atfPreview")}
             </summary>
             <div className="border-t border-border-subtle p-5">
-              <SessionTrajectory trajectory={trajectory.data} loading={trajectory.loading} error={trajectory.error} />
+              <Suspense fallback={<SkeletonText lines={3} />}>
+                <SessionTrajectory trajectory={trajectory.data} loading={trajectory.loading} error={trajectory.error} />
+              </Suspense>
             </div>
           </details>
         </>
       ) : null}
 
       {detailData && tab === "stats" ? (
-        <SessionStepsPanel
-          mode="stats"
-          traceID=""
-          activeTraceID=""
-          sessionID={summary?.session_id || sessionID}
-          onOpenTrace={(traceID: string) => navigate(buildTraceLink(traceID, "", summary?.session_id || sessionID, "stats"))}
-        />
+        <Suspense fallback={<SkeletonText lines={3} />}>
+          <SessionStepsPanel
+            mode="stats"
+            traceID=""
+            activeTraceID=""
+            sessionID={summary?.session_id || sessionID}
+            onOpenTrace={(traceID: string) => navigate(buildTraceLink(traceID, "", summary?.session_id || sessionID, "stats"))}
+          />
+        </Suspense>
       ) : null}
 
       {detailData && tab === "timeline" && timeline.length ? (

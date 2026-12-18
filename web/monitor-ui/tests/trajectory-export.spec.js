@@ -103,3 +103,76 @@ test("session ATIF export shows a failure and allows retry", async ({ page }) =>
   await expect(page.getByRole("region", { name: /Notifications/ })).toContainText("Session has no recorded requests");
   await expect(button).toBeEnabled();
 });
+
+test("session actions keep the primary export and move the other actions into an overflow menu", async ({ page }) => {
+  await page.goto("/sessions/export-session");
+  await expect(page.getByRole("button", { name: "Export trajectory (ATIF)" })).toBeVisible();
+  // The old toolbar presented three equal buttons; only the primary export is
+  // still a button of its own.
+  await expect(page.getByRole("button", { name: "Export full (NDJSON stream)" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Refresh analysis" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Actions" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Export full (NDJSON stream)" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Refresh analysis" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Back to sessions" })).toHaveAttribute("href", "/traces?tab=sessions");
+});
+
+test("session overflow export downloads the full NDJSON stream", async ({ page }) => {
+  const fullReads = [];
+  await page.route(/\/api\/sessions\/export-session\/trajectory\?full=1&stream=1$/, async (route) => {
+    fullReads.push(new URL(route.request().url()).search);
+    await route.fulfill({ contentType: "application/x-ndjson", body: '{"type":"header"}\n' });
+  });
+  await page.goto("/sessions/export-session");
+  await page.getByRole("button", { name: "Actions" }).click();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Export full (NDJSON stream)" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("session-export-session.atif.ndjson");
+  const stream = await download.createReadStream();
+  let downloaded = "";
+  for await (const chunk of stream) downloaded += chunk.toString();
+  expect(downloaded).toBe('{"type":"header"}\n');
+  expect(fullReads).toEqual(["?full=1&stream=1"]);
+  await expect(page.getByRole("region", { name: /Notifications/ })).toContainText(
+    "Full trajectory downloaded as an NDJSON stream",
+  );
+});
+
+test("session refresh analysis queues an async reparse and opens the analysis tab", async ({ page }) => {
+  const requests = [];
+  await page.route("**/api/sessions/export-session/reanalyze", async (route) => {
+    requests.push({ method: route.request().method(), body: route.request().postDataJSON() });
+    await route.fulfill({ json: { job: { id: 77, status: "queued" } } });
+  });
+  await page.goto("/sessions/export-session");
+  await page.getByRole("button", { name: "Actions" }).click();
+  await page.getByRole("menuitem", { name: "Refresh analysis" }).click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]).toEqual({ method: "POST", body: { mode: "async", reparse: true, scan: true } });
+  await expect(page.getByRole("region", { name: /Notifications/ })).toContainText("Session analysis refresh job #77 queued");
+  // The queued refresh lands on the analysis panel, as the old primary button did.
+  await expect(page.getByRole("heading", { name: "Analysis runs" })).toBeVisible();
+});
+
+test("session ATIF export reports a truncated export", async ({ page }) => {
+  await page.route("**/api/sessions/export-session/trajectory", (route) =>
+    route.fulfill({
+      json: { ...record, extra: { warnings: [], truncated: true, included_traces: 1, trace_count: 4 } },
+    }),
+  );
+  await page.goto("/sessions/export-session");
+  await page.getByRole("button", { name: "Export trajectory (ATIF)" }).click();
+  await expect(page.getByRole("region", { name: /Notifications/ })).toContainText("oldest 1 of 4 traces");
+});
+
+test("session ATIF export reports data warnings", async ({ page }) => {
+  await page.route("**/api/sessions/export-session/trajectory", (route) =>
+    route.fulfill({ json: { ...record, extra: { warnings: [{ code: "missing_result" }], truncated: false } } }),
+  );
+  await page.goto("/sessions/export-session");
+  await page.getByRole("button", { name: "Export trajectory (ATIF)" }).click();
+  await expect(page.getByRole("region", { name: /Notifications/ })).toContainText("Downloaded with 1 data warnings");
+});
