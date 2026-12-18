@@ -118,41 +118,84 @@ const (
 // also the worst-case staleness after an edit.
 const modelSquareCacheTTL = 30 * time.Second
 
+// modelSquareCacheMaxEntries bounds the memory the cache can hold. The key
+// includes the operator's search term, so an unbounded map would let distinct
+// queries pin process memory forever: expired entries are only noticed on a hit
+// for the same key. When the map is full, expired entries are dropped first and
+// then the entry closest to expiry, so the cache stays bounded without a
+// background sweeper.
+const modelSquareCacheMaxEntries = 256
+
 type modelSquareCacheEntry struct {
 	response modelSquareResponse
 	expires  time.Time
 }
 
 // modelSquareCache memoizes successful aggregate answers by scope and query.
-// A failed aggregation is never cached.
+// A failed aggregation is never cached. The mutex also serializes capacity
+// eviction; the response is copied out before JSON encoding, so the lock is
+// never held for a write.
 type modelSquareCache struct {
-	entries sync.Map
+	mu      sync.Mutex
+	entries map[string]modelSquareCacheEntry
 	ttl     time.Duration
 	now     func() time.Time
 }
 
 func newModelSquareCache() *modelSquareCache {
-	return &modelSquareCache{ttl: modelSquareCacheTTL, now: time.Now}
+	return &modelSquareCache{
+		entries: map[string]modelSquareCacheEntry{},
+		ttl:     modelSquareCacheTTL,
+		now:     time.Now,
+	}
 }
 
 func (c *modelSquareCache) get(key string) (modelSquareResponse, bool) {
-	cached, ok := c.entries.Load(key)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
 	if !ok {
 		return modelSquareResponse{}, false
 	}
-	entry, ok := cached.(modelSquareCacheEntry)
-	if !ok || !c.now().Before(entry.expires) {
-		c.entries.Delete(key)
+	if c.ttl <= 0 || !c.now().Before(entry.expires) {
+		delete(c.entries, key)
 		return modelSquareResponse{}, false
 	}
 	return entry.response, true
 }
 
 func (c *modelSquareCache) put(key string, response modelSquareResponse) {
-	c.entries.Store(key, modelSquareCacheEntry{
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = map[string]modelSquareCacheEntry{}
+	}
+	now := c.now()
+	if _, exists := c.entries[key]; !exists && len(c.entries) >= modelSquareCacheMaxEntries {
+		for existing, entry := range c.entries {
+			if !now.Before(entry.expires) {
+				delete(c.entries, existing)
+			}
+		}
+		for len(c.entries) >= modelSquareCacheMaxEntries {
+			var victim string
+			var victimExpiry time.Time
+			for existing, entry := range c.entries {
+				if victim == "" || entry.expires.Before(victimExpiry) {
+					victim = existing
+					victimExpiry = entry.expires
+				}
+			}
+			if victim == "" {
+				break
+			}
+			delete(c.entries, victim)
+		}
+	}
+	c.entries[key] = modelSquareCacheEntry{
 		response: response,
-		expires:  c.now().Add(c.ttl),
-	})
+		expires:  now.Add(c.ttl),
+	}
 }
 
 func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {

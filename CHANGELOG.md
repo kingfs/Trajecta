@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Performance
+- `GET /api/model-square` 的聚合结果增加 30 秒进程内缓存（键为规范化后的 scope 与搜索词），只缓存成功响应；渠道/模型修改后最多 30 秒反映到广场。缓存最多保留 256 项，满时先清理过期项再淘汰最早过期的条目，避免按搜索词无限占用内存。
+
 ### Changed
 - Monitor session steps endpoints (`GET /api/traces/{id}/session-steps` and `GET /api/sessions/{id}/steps`) now default to `section=numbers`: they read only the `logs` index, skip the cassette pass and derived window cache, and return session totals/window metadata with empty `turns` and `content_deferred=true`. `section=content` keeps the previous full turn/preview response, which the current Monitor UI sends explicitly; any other `section` value returns 400.
 - Monitor 的轨迹/统计页（以及会话详情的同名标签页）改为两段式读取：首屏只请求 `section=numbers`，用索引汇总数字与步骤范围先渲染页面；用户点击「加载内容」后才请求 `section=content` 获取轮次、步骤预览和工具明细。内容加载失败时保留数字段并提供局部重试，加载成功后的翻页继续使用 content。

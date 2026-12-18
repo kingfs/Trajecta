@@ -86,11 +86,9 @@ func TestModelSquareCacheDoesNotCacheErrors(t *testing.T) {
 	if failed.Code != http.StatusInternalServerError {
 		t.Fatalf("broken store status = %d, want 500", failed.Code)
 	}
-	entries := 0
-	cache.entries.Range(func(key, value any) bool {
-		entries++
-		return true
-	})
+	cache.mu.Lock()
+	entries := len(cache.entries)
+	cache.mu.Unlock()
 	if entries != 0 {
 		t.Fatalf("cache stored %d entries after a failed aggregation", entries)
 	}
@@ -102,6 +100,67 @@ func TestModelSquareCacheDoesNotCacheErrors(t *testing.T) {
 	ok := decodeModelSquare(t, requestModelSquare(t, modelSquareAPIHandlerWithCache(st, cache), "/api/model-square"))
 	if len(ok.Items) != 1 {
 		t.Fatalf("square items after recovery = %+v", ok.Items)
+	}
+}
+
+func TestModelSquareCacheEvictsExpiredEntriesAtCapacity(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	cache := &modelSquareCache{
+		entries: map[string]modelSquareCacheEntry{},
+		ttl:     modelSquareCacheTTL,
+		now:     func() time.Time { return now },
+	}
+	for i := 0; i < modelSquareCacheMaxEntries; i++ {
+		cache.put(fmt.Sprintf("enabled|old-%d", i), modelSquareResponse{})
+	}
+
+	// Every entry has expired, so one new key must purge the old set rather
+	// than evict a live entry or grow past the cap.
+	now = now.Add(modelSquareCacheTTL + time.Second)
+	cache.put("enabled|fresh", modelSquareResponse{})
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if len(cache.entries) != 1 {
+		t.Fatalf("entries after expiry sweep = %d, want 1", len(cache.entries))
+	}
+	if _, ok := cache.entries["enabled|fresh"]; !ok {
+		t.Fatal("fresh entry missing after expiry sweep")
+	}
+}
+
+func TestModelSquareCacheEvictsWhenFullWithoutExpiredEntries(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	cache := &modelSquareCache{
+		entries: map[string]modelSquareCacheEntry{},
+		ttl:     modelSquareCacheTTL,
+		now:     func() time.Time { return now },
+	}
+	for i := 0; i < modelSquareCacheMaxEntries; i++ {
+		cache.put(fmt.Sprintf("enabled|key-%d", i), modelSquareResponse{})
+	}
+	cache.put("enabled|overflow", modelSquareResponse{})
+
+	cache.mu.Lock()
+	if len(cache.entries) != modelSquareCacheMaxEntries {
+		cache.mu.Unlock()
+		t.Fatalf("entries after capacity eviction = %d, want %d", len(cache.entries), modelSquareCacheMaxEntries)
+	}
+	if _, ok := cache.entries["enabled|overflow"]; !ok {
+		cache.mu.Unlock()
+		t.Fatal("new entry missing after capacity eviction")
+	}
+	// Overwriting an existing key at capacity must not evict a healthy entry.
+	before := len(cache.entries)
+	cache.mu.Unlock()
+	cache.put("enabled|overflow", modelSquareResponse{})
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if len(cache.entries) != before {
+		t.Fatalf("entries after overwrite = %d, want %d", len(cache.entries), before)
 	}
 }
 
