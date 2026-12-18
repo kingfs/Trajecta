@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { breakdownMax, breakdownShare } from "../../entities/breakdown/breakdownModel";
 import { useI18n } from "../../lib/i18n";
 import { cn } from "../../lib/utils";
 import { EmptyState } from "../patterns/empty-state";
@@ -38,19 +39,29 @@ const ROW =
 const ROW_LINK = "breakdown-row-link rounded-md transition-colors hover:bg-accent/40 hover:text-foreground";
 const LABEL = "breakdown-label min-w-0 truncate";
 const COUNT = "shrink-0 text-sm font-semibold tabular-nums text-foreground";
+const BAR_TRACK = "breakdown-bar-track col-span-2 h-1.5 overflow-hidden rounded-pill bg-secondary";
+const BAR_FILL = "breakdown-bar block h-full rounded-pill bg-brand";
 
 export function BreakdownList({ title, items, formatter, linkFor }: BreakdownListProps) {
   const { t } = useI18n();
+  // The bar scales against the largest count in this list, so the widest row is
+  // always full width. The row keeps its label, count, link and formatter; the
+  // proportional bar is the one addition from entities/breakdown.
+  const max = breakdownMax(items.map((item, index) => ({ key: String(index), label: item.label, value: item.count })));
   return (
     <section className={CARD}>
       <div className={TITLE}>{title}</div>
       {items.length ? (
         <div className={LIST}>
           {items.map((item) => {
+            const percent = Math.round(breakdownShare(item.count, max) * 100);
             const content = (
               <>
                 <span className={LABEL}>{formatter(item)}</span>
                 <strong className={COUNT}>{item.count}</strong>
+                <span aria-hidden="true" className={BAR_TRACK} title={`${percent}%`}>
+                  <span className={BAR_FILL} style={{ width: `${percent}%` }} />
+                </span>
               </>
             );
             const link = linkFor ? linkFor(item) : "";

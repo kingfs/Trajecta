@@ -389,12 +389,14 @@ test("steps show numbers first and load content only after the reader asks", asy
 });
 
 test("a failed content load keeps the numbers and can be retried", async ({ page }) => {
+  // The content query retries a 5xx twice before surfacing, so the mock keeps
+  // failing until the reader presses Retry; that pins both the error state and
+  // the manual retry instead of letting the first automatic retry hide it.
   let failContent = true;
   await page.route("**/api/traces/trace-1/session-steps*", async (route) => {
     const url = new URL(route.request().url());
     if (url.searchParams.get("section") === "numbers") return route.fulfill({ json: numbersPage });
     if (failContent) {
-      failContent = false;
       return route.fulfill({ status: 500, json: { error: "content unavailable" } });
     }
     if (url.searchParams.get("before")) return route.fulfill({ json: earlierPage });
@@ -404,8 +406,9 @@ test("a failed content load keeps the numbers and can be retried", async ({ page
 
   await page.goto("/traces/trace-1?tab=stats");
   await loadStepContent(page);
-  await expect(page.locator(".steps-content-error")).toContainText("Content failed to load");
+  await expect(page.locator(".steps-content-error")).toContainText("Content failed to load", { timeout: 10_000 });
   await expect(page.locator(".steps-numbers")).toBeVisible();
+  failContent = false;
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
 });
