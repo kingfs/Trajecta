@@ -75,6 +75,13 @@ const laterPage = {
   turns: [turn(1, [streamStep(5)])],
 };
 
+const numbersPage = {
+  ...firstPage,
+  window: { ...firstPage.window, content_pending: 2, content_deferred: true },
+  turns: null,
+  warnings: [{ code: "content_pending", message: "content was deferred", count: 2 }],
+};
+
 const traceDetail = {
   id: "trace-1",
   header: {
@@ -139,6 +146,7 @@ test.beforeEach(async ({ page }) => {
     if (url.pathname === "/api/traces/trace-1") return route.fulfill({ json: traceDetail });
     if (url.pathname === "/api/traces/trace-1/observation") return route.fulfill({ json: observation });
     if (url.pathname === "/api/traces/trace-1/session-steps") {
+      if (url.searchParams.get("section") === "numbers") return route.fulfill({ json: numbersPage });
       if (url.searchParams.get("before")) return route.fulfill({ json: earlierPage });
       if (url.searchParams.get("after")) return route.fulfill({ json: laterPage });
       return route.fulfill({ json: firstPage });
@@ -146,6 +154,10 @@ test.beforeEach(async ({ page }) => {
     return route.fulfill({ json: {} });
   });
 });
+
+async function loadStepContent(page) {
+  await page.getByRole("button", { name: "Load content" }).click();
+}
 
 
 function sessionDetailPayload() {
@@ -190,6 +202,8 @@ function sessionDetailPayload() {
 
 test("statistics tab pages through the session in both directions", async ({ page }) => {
   await page.goto("/traces/trace-1?tab=stats");
+  await expect(page.getByText("Numbers only")).toBeVisible();
+  await loadStepContent(page);
   await expect(page.getByText("Steps 3–4 · 5 in the session")).toBeVisible();
   await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Turn 2/ })).toBeVisible();
@@ -214,6 +228,7 @@ test("statistics tab pages through the session in both directions", async ({ pag
 
 test("expanding a turn survives older history being prepended", async ({ page }) => {
   await page.goto("/traces/trace-1?tab=stats");
+  await loadStepContent(page);
   // The newest turn is open by default; open the other one too.
   await page.locator('[data-turn-key="trace-3"] .steps-scope-toggle').click();
   await expect(page.locator('[data-trace-id="trace-3"]')).toBeVisible();
@@ -231,6 +246,7 @@ test("expanding a turn survives older history being prepended", async ({ page })
 
 test("the timeline draws three lanes and changes width with its mode", async ({ page }) => {
   await page.goto("/traces/trace-1?tab=trajectory");
+  await loadStepContent(page);
   await expect(page.locator(".timeline-lane")).toHaveCount(3);
   await expect(page.locator(".timeline-lane .timeline-span-model")).toHaveCount(2);
   await expect(page.locator(".timeline-lane .timeline-span-input")).toHaveCount(2);
@@ -245,6 +261,7 @@ test("the timeline draws three lanes and changes width with its mode", async ({ 
 
 test("dragging the timeline filters the ledger", async ({ page }) => {
   await page.goto("/traces/trace-1?tab=trajectory");
+  await loadStepContent(page);
   const track = await page.locator(".timeline-track").boundingBox();
   const y = track.y + track.height / 2;
   await page.mouse.move(track.x + track.width * 0.1, y);
@@ -264,6 +281,7 @@ test("dragging the timeline filters the ledger", async ({ page }) => {
 
 test("the timeline tooltip names the span and its clock range", async ({ page }) => {
   await page.goto("/traces/trace-1?tab=trajectory");
+  await loadStepContent(page);
   await page.locator(".timeline-lane .timeline-span-model").first().hover();
   const tooltip = page.getByRole("tooltip");
   await expect(tooltip).toBeVisible({ timeout: 3000 });
@@ -273,6 +291,7 @@ test("the timeline tooltip names the span and its clock range", async ({ page })
 
 test("trajectory tab renders the ledger and filters it", async ({ page }) => {
   await page.goto("/traces/trace-1?tab=trajectory");
+  await loadStepContent(page);
   await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
   await expect(page.locator(".ledger-row-tool").first()).toContainText("bash");
 
@@ -285,6 +304,7 @@ test("trajectory tab renders the ledger and filters it", async ({ page }) => {
 
 test("a ledger search marks the matching spans on the timeline", async ({ page }) => {
   await page.goto("/traces/trace-1?tab=trajectory");
+  await loadStepContent(page);
   await expect(page.locator(".timeline-span-match")).toHaveCount(0);
 
   await page.getByRole("searchbox").fill("bash");
@@ -326,7 +346,10 @@ test("the project a harness declared is shown on the trace and session pages", a
 });
 
 test("session page reuses the step model in its own tabs", async ({ page }) => {
-  await page.route("**/api/sessions/sess-1/steps*", (route) => route.fulfill({ json: firstPage }));
+  await page.route("**/api/sessions/sess-1/steps*", (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: url.searchParams.get("section") === "numbers" ? numbersPage : firstPage });
+  });
   await page.route("**/api/sessions/sess-1/trajectory", (route) => route.fulfill({ json: { steps: [], extra: { warnings: [] } } }));
   await page.route("**/api/sessions/sess-1", (route) =>
     route.fulfill({
@@ -336,6 +359,53 @@ test("session page reuses the step model in its own tabs", async ({ page }) => {
 
   await page.goto("/sessions/sess-1");
   await page.getByRole("button", { name: "Statistics" }).click();
+  await loadStepContent(page);
   await expect(page.getByText("Steps 3–4 · 5 in the session")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
+});
+
+test("steps show numbers first and load content only after the reader asks", async ({ page }) => {
+  const sections = [];
+  await page.route("**/api/traces/trace-1/session-steps*", async (route) => {
+    const url = new URL(route.request().url());
+    const section = url.searchParams.get("section") || "";
+    sections.push(section);
+    if (section === "numbers") return route.fulfill({ json: numbersPage });
+    if (url.searchParams.get("before")) return route.fulfill({ json: earlierPage });
+    if (url.searchParams.get("after")) return route.fulfill({ json: laterPage });
+    return route.fulfill({ json: firstPage });
+  });
+
+  await page.goto("/traces/trace-1?tab=stats");
+  await expect(page.getByText("Numbers only")).toBeVisible();
+  await expect(page.locator(".steps-numbers")).toContainText("Context");
+  await expect(page.getByRole("button", { name: "Load content" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Turn 1/ })).toHaveCount(0);
+  expect(sections.every((section) => section === "numbers")).toBe(true);
+
+  await loadStepContent(page);
+  await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
+  expect(sections).toContain("content");
+});
+
+test("a failed content load keeps the numbers and can be retried", async ({ page }) => {
+  let failContent = true;
+  await page.route("**/api/traces/trace-1/session-steps*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get("section") === "numbers") return route.fulfill({ json: numbersPage });
+    if (failContent) {
+      failContent = false;
+      return route.fulfill({ status: 500, json: { error: "content unavailable" } });
+    }
+    if (url.searchParams.get("before")) return route.fulfill({ json: earlierPage });
+    if (url.searchParams.get("after")) return route.fulfill({ json: laterPage });
+    return route.fulfill({ json: firstPage });
+  });
+
+  await page.goto("/traces/trace-1?tab=stats");
+  await loadStepContent(page);
+  await expect(page.locator(".steps-content-error")).toContainText("Content failed to load");
+  await expect(page.locator(".steps-numbers")).toBeVisible();
+  await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByRole("button", { name: /Turn 1/ })).toBeVisible();
 });

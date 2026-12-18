@@ -143,7 +143,7 @@ trace 详情页的标签栏是 会话 / 协议 / **轨迹** / **统计** / 工�
 - **统计**：轮次行是合计，点开是每一步；列为 轮次/步骤 · 触发 · 执行内容 · 上下文 · 输出 · 缓存命中 · 首 token · 模型用时 · 输出速度 · 工具用时 · 总用时。总用时是四段条（浅色首 token、主色生成、橙色工具等待、灰色其余），条长按平方根刻度，步只在同一轮内比较、轮只在窗口内比较。「上下文口径」在最新（该轮最后一步的提示词大小）与累计（该轮各步之和）之间切换；「显示合计行」给出窗口合计。
 - **轨迹**：同一份数据按事实顺序铺开——轮次、步骤、助手回答、工具调用与其结果，支持搜索（命中项连同所属轮次/步骤一起保留）、按轮次折叠与当前 trace 高亮。点任一步骤跳到那条 trace 的同一标签页。
 
-数据边界（这是本页最关键的一条）：**不新增任何表或列，也不缓存到数据库**。数值列来自 `logs` 索引（`duration_ms`、`ttft_ms`、token 四桶、状态码、模型、是否流式）；内容与工具配对只在 `section=content` 时从 cassette 解析，内容段的派生结果才写进可随时删除的 `{{output_dir}}/session-steps-cache/`（复用会话轨迹缓存的有界磁盘缓存，512 条 / 512 MiB）。内容段每次构建有 4 秒 cassette 预算与 4 个并发读取，超预算的步骤只显示数字并标「N 步未解析」，不会拖住页面。
+数据边界（这是本页最关键的一条）：**不新增任何表或列，也不缓存到数据库**。轨迹/统计页首屏只请求 `section=numbers`，用 `logs` 索引的汇总数字和窗口范围先渲染页面；点击「加载内容」后才会请求 `section=content`，从 cassette 解析轮次、步骤与工具内容，内容段的派生结果才写进可随时删除的 `{{output_dir}}/session-steps-cache/`（复用会话轨迹缓存的有界磁盘缓存，512 条 / 512 MiB）。内容段每次构建有 4 秒 cassette 预算与 4 个并发读取，超预算的步骤只显示数字并标「N 步未解析」，不会拖住页面。
 
 口径与推断：
 
@@ -153,7 +153,7 @@ trace 详情页的标签栏是 会话 / 协议 / **轨迹** / **统计** / 工�
 - 工具用时是「本次响应结束到下一次请求开始」的间隙。代理看不到工具本身的执行，这段间隙包含客户端工具执行、并行调度与下一轮请求组装，界面上按这个口径说明。
 - 轮次与步骤由客户端请求序列推断：上一次响应没有工具调用则下一请求开启新一轮；有工具调用时，请求里带回工具结果则仍在同一轮，改用新的用户消息则是插话（新轮）。推断结果在标题处标「推断」；字节完全相同的重复请求标「重试」。缓存压缩、审批、上下文注入来源属 agent 内部事件，代理不可见，因此不展示。
 
-端点：`GET /api/traces/{id}/session-steps`（窗口以该 trace 为终点，会话由此 trace 解析）与 `GET /api/sessions/{id}/steps`（窗口以会话最新一步为终点）。可选参数 `section`（`numbers` 或缺省：只读 `logs` 索引，不读 cassette、也不读写派生缓存；`content`：读 cassette 返回轮次、预览和工具明细，行为与两段式之前相同）、`limit`（默认 100，上限 500）、`before` / `after`（两个方向的翻页游标，取相邻步骤的 trace id）、`budget_ms`（cassette 预算，默认 4000，上限 10000）。`section=numbers` 的响应 `window.content_deferred=true`、`window.content_pending=window.returned`、`turns` 为空、`totals.turns=null`，并带 `content_pending` warning；`section=content` 才返回轮次与内容。现有 Monitor UI 的首页与翻页请求都显式传 `section=content`，所以页面行为不变。非法 `section` 返回 400。游标优先于焦点：带 `before` 时窗口结束在该 trace 之前，带 `after` 时从该 trace 之后开始。响应里的 `totals` 覆盖整段会话，`turns` 只覆盖窗口，`window.has_before` / `has_after` 说明两侧是否还有步骤。
+端点：`GET /api/traces/{id}/session-steps`（窗口以该 trace 为终点，会话由此 trace 解析）与 `GET /api/sessions/{id}/steps`（窗口以会话最新一步为终点）。可选参数 `section`（`numbers` 或缺省：只读 `logs` 索引，不读 cassette、也不读写派生缓存；`content`：读 cassette 返回轮次、预览和工具明细，行为与两段式之前相同）、`limit`（默认 100，上限 500）、`before` / `after`（两个方向的翻页游标，取相邻步骤的 trace id）、`budget_ms`（cassette 预算，默认 4000，上限 10000）。`section=numbers` 的响应 `window.content_deferred=true`、`window.content_pending=window.returned`、`turns` 为空、`totals.turns=null`，并带 `content_pending` warning；`section=content` 才返回轮次与内容。Monitor 的轨迹/统计页首屏先请求 `section=numbers`，显示索引汇总数字和步骤范围；用户点击「加载内容」后才请求 `section=content` 渲染轮次、步骤和工具内容，加载失败时保留数字段并提供局部重试，加载成功后的翻页继续使用 content。非法 `section` 返回 400。游标优先于焦点：带 `before` 时窗口结束在该 trace 之前，带 `after` 时从该 trace 之后开始。响应里的 `totals` 覆盖整段会话，`turns` 只覆盖窗口，`window.has_before` / `has_after` 说明两侧是否还有步骤。
 
 协议页也复用同一份交换事实：页头下方多了一条读数带（上下文 / 输出 / 缓存命中 / 推理 token / 首 token / 模型用时 / 输出速度），数值来自解析出的响应体（含缓存写入与推理 token，索引行没有这两项）并用索引行补齐 minimal cassette 丢掉的耗时；缓存命中按同一套 provider 口径归一化（OpenAI 族的输入已含缓存读，会先减去），所以协议页与统计页对同一次交换给出相同结论。
 
