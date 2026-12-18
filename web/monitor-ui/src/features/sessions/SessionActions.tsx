@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/sonner";
-import { apiPaths, downloadBlob, postJSON } from "@/lib/api";
+import { apiPaths, downloadBlob, postJSON, saveBlob } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useWriteMutation } from "@/lib/mutations";
 
@@ -41,14 +41,7 @@ export function SessionActions({ sessionID, backLink, disabled = false, onAnalys
 
   const downloadSessionExport = async (path: string, extension: string) => {
     const blob = await downloadBlob(path);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `session-${sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")}${extension}`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveBlob(blob, `session-${sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")}${extension}`);
     return blob;
   };
 

@@ -72,13 +72,13 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
-      // 2446 baseline + 1 design-system key (common.filtersCount) + 3 from the
-      // trace raw-search change (common.search, traceDetail.rawClipped,
-      // traceDetail.searchMatches) + 11 from the information-architecture merge
-      // (routing page labels, five navigation groups, merged system/quality tab
-      // labels and the security section switch); every one exists in both
-      // languages.
-      assert.equal(seen.size, 2461, `${language} flattened key count changed`);
+      // 2453: design-system added common.filtersCount (collapsible FilterBar),
+      // page-structure added common.search / traceDetail.rawClipped /
+      // traceDetail.searchMatches, and reliability adds the render-error keys.
+      // The information-architecture merge adds 11 more (routing page labels,
+      // five navigation groups, merged system/quality tab labels and the
+      // security section switch); every one exists in both languages.
+      assert.equal(seen.size, 2464, `${language} flattened key count changed`);
     }
   });
 });
