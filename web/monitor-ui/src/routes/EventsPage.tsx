@@ -83,6 +83,7 @@ export function EventsPage() {
   });
   const items = data?.items ?? [];
   const selected = items.find((item) => item.id === selectedID) ?? items[0] ?? null;
+  const activeFilterCount = countActiveEventFilters(searchParams);
 
   const setFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -196,7 +197,7 @@ export function EventsPage() {
           <Badge className="badge h-[26px] rounded-pill px-2.5">{t("events.matching", { count: data?.total ?? 0 })}</Badge>
         </div>
         <div className={PANEL_BODY}>
-          <FilterBar className="filter-bar event-filter-bar">
+          <FilterBar className="filter-bar event-filter-bar" activeCount={activeFilterCount}>
             <select
               className={SELECT}
               value={currentFilter(searchParams, "status", DEFAULT_EVENT_STATUS)}
@@ -422,6 +423,17 @@ function eventQueryParams(searchParams: URLSearchParams): URLSearchParams {
 
 function currentFilter(searchParams: URLSearchParams, key: string, fallback: string): string {
   return searchParams.get(key) || fallback;
+}
+
+function countActiveEventFilters(searchParams: URLSearchParams): number {
+  let count = currentFilter(searchParams, "status", DEFAULT_EVENT_STATUS) === DEFAULT_EVENT_STATUS ? 0 : 1;
+  for (const key of ["severity", "source", "q"]) {
+    const value = searchParams.get(key);
+    if (value && value !== "all") {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 function severityTone(severity = ""): InlineTagTone {
