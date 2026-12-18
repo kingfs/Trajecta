@@ -3,8 +3,8 @@
 //
 // That is the one-off rename migration (.env prefix mapping, legacy SQLite
 // merge into Postgres, cassette magic rewrite and structural validation,
-// SQLite archiving), the cassette vault reorganisation, and every
-// server-management command group the server binary used to carry: analyze,
+// SQLite archiving), the cassette vault reorganisation and reconciliation, and
+// every server-management command group the server binary used to carry: analyze,
 // audit, auth, config, db, doctor, migrate, models, provider, schema and tools.
 //
 // Commands that write are dry runs unless --apply is passed.
@@ -65,11 +65,12 @@ It runs every operation that does not need the proxy process. That is the
 management command groups the server binary used to carry - analyze, audit,
 auth, config, db, doctor, migrate, models, provider, schema and tools - plus the
 deployment work specific to this CLI: reading a .env file, migrating a
-pre-rename llm-tracelab deployment onto the current layout, and reorganising the
-recorded .http cassette vault.
+pre-rename llm-tracelab deployment onto the current layout, reorganising the
+recorded .http cassette vault, and reconciling it with the trace index.
 
-Only the rename-migration and vault-reorganisation commands are dry runs unless
---apply is passed; the management commands act when they are invoked.`,
+Only the rename-migration, cassette-vault and reconciliation commands are dry
+runs unless --apply is passed; the management commands act when they are
+invoked.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
@@ -86,7 +87,7 @@ Only the rename-migration and vault-reorganisation commands are dry runs unless
 	flags.StringVarP(&opts.configPath, "config", "c", "config.yaml", "path to the configuration file")
 	flags.StringVar(&opts.format, "format", "text", "output format: text or json")
 	flags.IntVar(&opts.jobs, "jobs", 0, "concurrent workers (default: number of CPUs)")
-	flags.BoolVar(&opts.apply, "apply", false, "write changes for the rename-migration and vault-reorganisation commands; those commands only report what they would do without it")
+	flags.BoolVar(&opts.apply, "apply", false, "write changes for the rename-migration, cassette-vault and reconcile commands; those commands only report what they would do without it")
 	flags.StringVar(&opts.sqliteOpen, "sqlite-open", legacymigrate.OpenModeAuto,
 		"how to open a legacy SQLite database: auto, ro, immutable or rw")
 	flags.StringArrayVar(&opts.traceDirs, "trace-dir", nil, "directory holding legacy SQLite databases and cassettes (repeatable)")
@@ -110,6 +111,7 @@ Only the rename-migration and vault-reorganisation commands are dry runs unless
 	cli.Register(root, runtime.ops, cli.Options{Name: "trajecta", Version: Version})
 
 	root.AddCommand(newUpgradeCommand(runtime))
+	root.AddCommand(newCassettesCommand(runtime))
 	root.AddCommand(newLayoutCommand(runtime))
 	root.AddCommand(newVersionCommand(runtime))
 	return root
