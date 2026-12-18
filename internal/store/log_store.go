@@ -315,6 +315,18 @@ func (s *Store) UpdateLogUsage(traceID string, usage recordfile.UsageInfo) error
 }
 
 func (s *Store) Sync() error {
+	return s.syncVault(syncVaultFilter{})
+}
+
+// syncVaultFilter narrows one recovery walk. The zero value keeps the full
+// walk serve relies on; the manual reconcile uses it so an applied pass and
+// its report cover the same cassettes.
+type syncVaultFilter struct {
+	skipDir         func(path string, info os.FileInfo) bool
+	includeCassette func(path string, info os.FileInfo) bool
+}
+
+func (s *Store) syncVault(filter syncVaultFilter) error {
 	s.shared.syncMu.Lock()
 	defer s.shared.syncMu.Unlock()
 
@@ -341,12 +353,18 @@ func (s *Store) Sync() error {
 			return err
 		}
 		if info.IsDir() {
+			if filter.skipDir != nil && filter.skipDir(path, info) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if path == s.dbPath || strings.HasSuffix(path, "-wal") || strings.HasSuffix(path, "-shm") {
 			return nil
 		}
 		if !strings.HasSuffix(info.Name(), ".http") {
+			return nil
+		}
+		if filter.includeCassette != nil && !filter.includeCassette(path, info) {
 			return nil
 		}
 

@@ -5,9 +5,11 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/kingfs/Trajecta/internal/appdb"
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/legacymigrate"
 )
@@ -16,12 +18,15 @@ func newCassettesCommand(runtime *cliRuntime) *cobra.Command {
 	var root string
 	cmd := &cobra.Command{
 		Use:   "cassettes",
-		Short: "Normalize and validate recorded .http cassettes",
+		Short: "Inspect, normalize and reconcile recorded .http cassettes",
 		Long: `cassettes operates on the raw .http recordings.
 
 The pre-rename prelude magic "# llm-tracelab/v3" is still accepted by every
 reader, so rewriting it is optional; it only makes the vault consistent with
-what current writers emit. Rewriting never touches the recorded payload.`,
+what current writers emit. Rewriting never touches the recorded payload.
+
+reconcile compares the vault with the trace index; like the other commands in
+this group it is a dry run unless --apply is passed.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
@@ -29,6 +34,7 @@ what current writers emit. Rewriting never touches the recorded payload.`,
 	}
 	cmd.PersistentFlags().StringVar(&root, "root", "", "cassette root directory (default: the configured trace output directory)")
 	cmd.AddCommand(newCassetteCensusCommand(runtime, &root))
+	cmd.AddCommand(newCassetteReconcileCommand(runtime, &root))
 	cmd.AddCommand(newCassetteRewriteCommand(runtime, &root))
 	cmd.AddCommand(newCassetteCheckCommand(runtime, &root))
 	return cmd
@@ -264,4 +270,56 @@ func printFailures(w io.Writer, failures []legacymigrate.FileFailure) {
 	for _, failure := range failures {
 		fmt.Fprintf(w, "  ! %s: %s\n", failure.Path, failure.Message)
 	}
+}
+
+func newCassetteReconcileCommand(runtime *cliRuntime, root *string) *cobra.Command {
+	var since string
+	cmd := &cobra.Command{
+		Use:   "reconcile",
+		Short: "Reconcile the trace index with the cassette vault",
+		Long: `reconcile compares the .http cassettes under the configured trace output
+directory with the logs index and reports:
+  scanned  cassettes considered (only those modified at or after --since, when given)
+  added    cassettes the index has not seen
+  missing  index rows whose cassette exists but was not in the scanned vault
+           (outside it, or older than --since)
+  orphan   index rows whose cassette file no longer exists
+
+It is a dry run unless --apply is passed; an applied run indexes the considered
+cassettes through the same recovery path as Sync, so --since limits both the
+report and what is written. Files Sync skips as incomplete recordings still
+count as added; run "cassettes check" to classify them. Orphan rows are only
+reported: reconcile never deletes index rows or cassettes. The vault is the
+store's configured trace output directory, so the inherited --root flag is not
+used here.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			_, cfg, err := runtime.prepare()
+			if err != nil {
+				return err
+			}
+			var sinceTime time.Time
+			if strings.TrimSpace(since) != "" {
+				sinceTime, err = time.Parse(time.RFC3339, since)
+				if err != nil {
+					return usageErr("--since", "--since %q is not an RFC3339 timestamp", since)
+				}
+			}
+			st, err := appdb.Open(cfg)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = st.Close() }()
+			report, err := st.ReconcileCassettes(sinceTime, !runtime.opts.apply)
+			if err != nil {
+				return err
+			}
+			return runtime.writeResult(cmd.OutOrStdout(), "cassettes reconcile", true, report, func(w io.Writer) error {
+				fmt.Fprintf(w, "scanned: %d\nadded: %d\nmissing: %d\norphan: %d\ndry run: %t\n", report.Scanned, report.Added, report.Missing, report.Orphan, report.DryRun)
+				return nil
+			}, nil)
+		},
+	}
+	cmd.Flags().StringVar(&since, "since", "", "only consider cassettes modified at or after this RFC3339 timestamp")
+	return cmd
 }
