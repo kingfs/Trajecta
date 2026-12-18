@@ -1,9 +1,10 @@
 import { Download, Home, Layers } from "lucide-react";
-import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { DetailMetaPill, InlineTag, TokenBadge } from "@/components/patterns/badges";
 import { CodeBlock, CollapsibleCard, MessageContent } from "@/components/patterns/display";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { SkeletonText } from "@/components/patterns/skeleton";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { TabStrip, Tabs, TabsContent } from "@/components/patterns/tabbed-page";
 import { toast } from "@/components/ui/sonner";
@@ -11,10 +12,7 @@ import type { CredentialMaskItem } from "../components/monitor/CredentialMasks";
 import { CredentialMaskSection } from "../components/monitor/CredentialMasks";
 import type { ProtocolTreeNode } from "../components/monitor/ProtocolTree";
 import { ProtocolTree } from "../components/monitor/ProtocolTree";
-import { SessionStepsPanel } from "../components/monitor/SessionStepsPanel";
-import { ToolSchemaForm } from "../components/monitor/ToolSchemaForm";
 import { TraceConversation } from "../components/monitor/TraceConversation";
-import { TraceResources } from "../components/monitor/TraceResources";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
@@ -109,6 +107,18 @@ type ReadState<T> = {
 };
 
 const PROTOCOL_RENDER_PREVIEW_CHARS = 16000;
+/** A full body is still bounded in the DOM: search and expand render at most this much. */
+const RAW_DISPLAY_LIMIT = 200_000;
+/** A search returns every matching line it can show; a huge match set stays bounded too. */
+const RAW_SEARCH_LINE_LIMIT = 2000;
+
+// The step ledger, the schema form and the resource tree carry their own
+// dependencies, so they leave the route chunk until their tab or dialog opens.
+const SessionStepsPanel = lazy(() =>
+  import("../components/monitor/SessionStepsPanel").then((module) => ({ default: module.SessionStepsPanel })),
+);
+const ToolSchemaForm = lazy(() => import("../components/monitor/ToolSchemaForm").then((module) => ({ default: module.ToolSchemaForm })));
+const TraceResources = lazy(() => import("../components/monitor/TraceResources").then((module) => ({ default: module.TraceResources })));
 
 function clipProtocolText(value: string, limit: number): string {
   const text = String(value || "");
@@ -121,6 +131,44 @@ function clipProtocolText(value: string, limit: number): string {
     cut -= 1;
   }
   return `${text.slice(0, cut)}…`;
+}
+
+type RawBodyView = {
+  text: string;
+  /** The rendered body was trimmed by the display limit, not only the preview. */
+  hardClipped: boolean;
+  /** Matching lines in the complete value; only shown while a query is active. */
+  matches: number;
+};
+
+/**
+ * What one raw half should render. The search reads the complete recorded value
+ * and only shapes the text handed to the DOM, so clearing the query or
+ * downloading the cassette still sees every byte the server returned.
+ */
+function rawBodyView(value: string, query: string, expanded: boolean): RawBodyView {
+  const needle = query.trim().toLowerCase();
+  if (needle) {
+    const matches = value.split("\n").filter((line) => line.toLowerCase().includes(needle));
+    const joined = matches.slice(0, RAW_SEARCH_LINE_LIMIT).join("\n");
+    return {
+      text: clipProtocolText(joined, RAW_DISPLAY_LIMIT),
+      hardClipped: matches.length > RAW_SEARCH_LINE_LIMIT || joined.length > RAW_DISPLAY_LIMIT,
+      matches: matches.length,
+    };
+  }
+  if (expanded) {
+    return {
+      text: clipProtocolText(value, RAW_DISPLAY_LIMIT),
+      hardClipped: value.length > RAW_DISPLAY_LIMIT,
+      matches: 0,
+    };
+  }
+  return {
+    text: clipProtocolText(value, PROTOCOL_RENDER_PREVIEW_CHARS),
+    hardClipped: false,
+    matches: 0,
+  };
 }
 
 /** One node of the Observation IR (`internal/monitor.observationNodeView`). */
@@ -873,23 +921,27 @@ export function TraceDetailPage() {
             still renders its own single step.
           */}
           <TabsContent value="trajectory" className="pt-4">
-            <SessionStepsPanel
-              mode="trajectory"
-              traceID={traceID}
-              sessionID={detail.data?.session?.session_id || ""}
-              activeTraceID={traceID}
-              onOpenTrace={openTraceStep}
-            />
+            <Suspense fallback={<SkeletonText lines={4} />}>
+              <SessionStepsPanel
+                mode="trajectory"
+                traceID={traceID}
+                sessionID={detail.data?.session?.session_id || ""}
+                activeTraceID={traceID}
+                onOpenTrace={openTraceStep}
+              />
+            </Suspense>
           </TabsContent>
 
           <TabsContent value="stats" className="pt-4">
-            <SessionStepsPanel
-              mode="stats"
-              traceID={traceID}
-              sessionID={detail.data?.session?.session_id || ""}
-              activeTraceID={traceID}
-              onOpenTrace={openTraceStep}
-            />
+            <Suspense fallback={<SkeletonText lines={4} />}>
+              <SessionStepsPanel
+                mode="stats"
+                traceID={traceID}
+                sessionID={detail.data?.session?.session_id || ""}
+                activeTraceID={traceID}
+                onOpenTrace={openTraceStep}
+              />
+            </Suspense>
           </TabsContent>
 
           <TabsContent value="protocol" className="pt-4">
@@ -940,15 +992,17 @@ export function TraceDetailPage() {
 
           <TabsContent value="resources" className="pt-4">
             <div className="grid grid-cols-1 items-start gap-4.5 detail-grid">
-              <TraceResources
-                data={resources.data}
-                loading={resources.loading}
-                error={resources.error}
-                refreshing={jobBusy === "reparse"}
-                onRefresh={() => runTraceActionWith("reparse", apiPaths.traceReparse(traceID), { mode: "sync" })}
-                onLocate={locateResource}
-                t={t}
-              />
+              <Suspense fallback={<SkeletonText lines={4} />}>
+                <TraceResources
+                  data={resources.data}
+                  loading={resources.loading}
+                  error={resources.error}
+                  refreshing={jobBusy === "reparse"}
+                  onRefresh={() => runTraceActionWith("reparse", apiPaths.traceReparse(traceID), { mode: "sync" })}
+                  onLocate={locateResource}
+                  t={t}
+                />
+              </Suspense>
             </div>
           </TabsContent>
 
@@ -1506,7 +1560,9 @@ function ToolsPanel({
               what the recorder stored, so it stays - folded - for the keywords a
               form cannot draw; the form is what answers "what can I pass".
             */}
-            <ToolSchemaForm schema={definitionSchema} t={t} />
+            <Suspense fallback={<SkeletonText lines={2} />}>
+              <ToolSchemaForm schema={definitionSchema} t={t} />
+            </Suspense>
             {definitionTool.parameters ? (
               <CollapsibleCard title={t("traceDetail.schemaRaw")} subtitle={definitionTool.name} defaultOpen={false}>
                 <CodeBlock value={formatJSONValue(definitionTool.parameters)} />
@@ -2218,6 +2274,8 @@ function PerformancePanel({ performance, t }: { performance: ReadState<TracePerf
 
 function RawProtocolPanel({ raw, focusTarget = "", t }: { raw: ReadState<RawProtocolPayload>; focusTarget?: string; t: Translate }) {
   const [wrap, setWrap] = useState(false);
+  const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const requestRef = useRef<HTMLDivElement | null>(null);
   const responseRef = useRef<HTMLDivElement | null>(null);
 
@@ -2246,10 +2304,19 @@ function RawProtocolPanel({ raw, focusTarget = "", t }: { raw: ReadState<RawProt
             {t("traceDetail.requestResponse")}
           </h2>
         </div>
-        <label className="inline-flex min-h-8 cursor-pointer items-center justify-center gap-2 rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-none font-medium whitespace-nowrap text-foreground transition-colors hover:border-border-strong hover:bg-accent wrap-toggle">
-          <input type="checkbox" checked={wrap} onChange={(event) => setWrap(event.target.checked)} />
-          {t("traceDetail.wrapLines")}
-        </label>
+        <div className="flex flex-wrap items-center justify-end gap-2 panel-head-actions">
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t("common.search")}
+            aria-label={t("common.search")}
+            className="h-8 w-40"
+          />
+          <label className="inline-flex min-h-8 cursor-pointer items-center justify-center gap-2 rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-none font-medium whitespace-nowrap text-foreground transition-colors hover:border-border-strong hover:bg-accent wrap-toggle">
+            <input type="checkbox" checked={wrap} onChange={(event) => setWrap(event.target.checked)} />
+            {t("traceDetail.wrapLines")}
+          </label>
+        </div>
       </div>
       <div className="p-5">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 raw-grid">
@@ -2259,6 +2326,7 @@ function RawProtocolPanel({ raw, focusTarget = "", t }: { raw: ReadState<RawProt
             value={raw.data?.request_protocol || ""}
             wrap={wrap}
             focused={focusTarget === "request"}
+            query={deferredQuery}
             t={t}
           />
           <ProtocolColumn
@@ -2267,6 +2335,7 @@ function RawProtocolPanel({ raw, focusTarget = "", t }: { raw: ReadState<RawProt
             value={raw.data?.response_protocol || ""}
             wrap={wrap}
             focused={focusTarget === "response"}
+            query={deferredQuery}
             t={t}
           />
         </div>
@@ -2804,16 +2873,21 @@ type ProtocolColumnProps = {
   value: string;
   wrap: boolean;
   focused?: boolean;
+  query: string;
   t: Translate;
 };
 
 const ProtocolColumn = forwardRef<HTMLDivElement, ProtocolColumnProps>(function ProtocolColumn(
-  { title, value, wrap, focused = false, t },
+  { title, value, wrap, focused = false, query, t },
   ref,
 ) {
   const [expanded, setExpanded] = useState(false);
   const long = value.length > PROTOCOL_RENDER_PREVIEW_CHARS;
-  const shown = expanded || !long ? value : clipProtocolText(value, PROTOCOL_RENDER_PREVIEW_CHARS);
+  const searching = query.trim().length > 0;
+  // The deferred query re-renders with the previous value first, and the wrap
+  // toggle re-renders this column too; memoizing keeps a full-body search from
+  // scanning the same multi-megabyte value more than once per change.
+  const view = useMemo(() => rawBodyView(value, query, expanded), [value, query, expanded]);
   return (
     <div
       ref={ref}
@@ -2823,17 +2897,30 @@ const ProtocolColumn = forwardRef<HTMLDivElement, ProtocolColumnProps>(function 
           : "rounded-lg bg-secondary p-4.5 protocol-column"
       }
     >
-      <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint protocol-head">{title}</div>
+      <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint protocol-head">
+        {title}
+        {searching ? (
+          <span className="ml-2 normal-case tracking-normal text-faint" data-raw-matches aria-live="polite">
+            {t("traceDetail.searchMatches", { count: view.matches })}
+          </span>
+        ) : null}
+      </div>
       <pre
+        data-slot="raw-body"
         className={
           wrap
             ? "m-0 min-h-[65vh] overflow-auto rounded-lg bg-input p-4 font-mono text-sm whitespace-pre-wrap break-words text-foreground protocol-code protocol-code-wrap"
             : "m-0 min-h-[65vh] overflow-auto rounded-lg bg-input p-4 font-mono text-sm whitespace-pre text-foreground protocol-code"
         }
       >
-        {shown}
+        {view.text}
       </pre>
-      {long ? (
+      {view.hardClipped ? (
+        <p className="mt-1 mb-0 text-xs text-faint" data-raw-clipped>
+          {t("traceDetail.rawClipped")}
+        </p>
+      ) : null}
+      {long && !searching ? (
         <button
           type="button"
           className="mt-1 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-brand hover:text-brand-hover"

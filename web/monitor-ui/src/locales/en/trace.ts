@@ -152,6 +152,8 @@ export default {
   "traceDetail.backToSession": "Back to session",
   "traceDetail.backToList": "Back to list",
   "traceDetail.downloadHttp": "Download .http",
+  "traceDetail.rawClipped": "Large body clipped for display; download the full .http for everything.",
+  "traceDetail.searchMatches": "Matching lines: {count}",
   "traceDetail.repairing": "Repairing",
   "traceDetail.repairStats": "Repair stats",
   "traceDetail.reanalyzing": "Reanalyzing",

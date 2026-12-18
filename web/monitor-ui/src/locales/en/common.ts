@@ -118,4 +118,5 @@ export default {
   "common.sessionExpired": "Your session has expired. Sign in again.",
   "common.menu": "Menu",
   "common.openMenu": "Open menu",
+  "common.search": "Search",
 };

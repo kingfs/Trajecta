@@ -72,8 +72,10 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
-      // 2447: design-system task added common.filtersCount (collapsible FilterBar).
-      assert.equal(seen.size, 2447, `${language} flattened key count changed`);
+      // 2447: design-system task added common.filtersCount (collapsible FilterBar);
+      // 2450: this change added common.search, traceDetail.rawClipped and
+      // traceDetail.searchMatches.
+      assert.equal(seen.size, 2450, `${language} flattened key count changed`);
     }
   });
 });
