@@ -20,7 +20,7 @@ import { Card } from "../components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { useJSON } from "../hooks/useJSON";
-import { apiPaths, downloadBlob, postJSON } from "../lib/api";
+import { apiPaths, downloadBlob, postJSON, saveBlob } from "../lib/api";
 import {
   type ChatMessage,
   type ContentBlock,
@@ -595,14 +595,7 @@ export function TraceDetailPage() {
     } catch {
       return;
     }
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${traceID}.http`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(url);
+    saveBlob(blob, `${traceID}.http`);
   };
 
   // The action name is the mutation's own variable now, so the toolbar can still

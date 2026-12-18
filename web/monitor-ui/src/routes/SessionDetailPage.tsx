@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { useJSON } from "@/hooks/useJSON";
-import { apiPaths, downloadBlob, postJSON } from "@/lib/api";
+import { apiPaths, downloadBlob, postJSON, saveBlob } from "@/lib/api";
 import {
   type AnalysisRun,
   type CountItem,
@@ -98,14 +98,7 @@ export function SessionDetailPage() {
 
   const downloadSessionExport = async (path: string, extension: string) => {
     const blob = await downloadBlob(path);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `session-${sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")}${extension}`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveBlob(blob, `session-${sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")}${extension}`);
     return blob;
   };
 

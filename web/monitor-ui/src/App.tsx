@@ -1,9 +1,9 @@
-import { Component, type FormEvent, lazy, type ReactNode, Suspense, useState } from "react";
+import { type FormEvent, lazy, type ReactNode, Suspense, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { AppShell } from "@/components/AppShell";
+import { MonitorErrorBoundary } from "@/components/MonitorErrorBoundary";
 import { RealtimeProvider } from "@/components/RealtimeProvider";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
@@ -233,40 +233,4 @@ function LegacyRedirect({ to, tab }: { to: string; tab?: string }) {
   }
   const query = search.toString();
   return <Navigate to={query ? `${path}?${query}` : path} replace />;
-}
-
-type ErrorBoundaryProps = { children: ReactNode };
-type ErrorBoundaryState = { error: Error | null };
-
-class MonitorErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  constructor(props: ErrorBoundaryProps) {
-    super(props);
-    this.state = { error: null };
-  }
-
-  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
-    return { error: error instanceof Error ? error : new Error(String(error)) };
-  }
-
-  override componentDidCatch(error: unknown) {
-    console.error("Monitor page render failed", error);
-  }
-
-  override render() {
-    if (this.state.error) {
-      return (
-        <div className="shell shell-list">
-          <Card as="section">
-            <div className="panel-head">
-              <div>
-                <h2>Unable to render this page</h2>
-              </div>
-            </div>
-            <p className="event-message">{this.state.error.message || "The monitor UI hit a rendering error."}</p>
-          </Card>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
 }
