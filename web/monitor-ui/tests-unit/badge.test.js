@@ -43,7 +43,7 @@ describe("Badge typography", () => {
   const source = readFileSync(new URL("../src/components/ui/badge.tsx", import.meta.url), "utf8");
 
   it("uses the caption token, never a fixed 10/11px size", () => {
-    assert.match(source, /var\(--text-caption\)/);
+    assert.match(source, /text-caption/);
     assert.doesNotMatch(source, /text-\[1[01]/);
   });
 

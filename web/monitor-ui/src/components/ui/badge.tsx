@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * theme's warning tint.
  */
 const badgeVariants = cva(
-  "inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 font-sans font-medium leading-none",
+  "inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 font-sans text-caption font-medium leading-none",
   {
     variants: {
       variant: {
@@ -39,15 +39,8 @@ const badgeVariants = cva(
   },
 );
 
-export function Badge({ className, variant, style, ...props }: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
-  return (
-    <span
-      data-slot="badge"
-      style={{ fontSize: "var(--text-caption)", ...style }}
-      className={cn(badgeVariants({ variant }), className)}
-      {...props}
-    />
-  );
+export function Badge({ className, variant, ...props }: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+  return <span data-slot="badge" className={cn(badgeVariants({ variant }), className)} {...props} />;
 }
 
 export { badgeVariants };

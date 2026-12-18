@@ -25,8 +25,8 @@ const sheetVariants = cva(
   {
     variants: {
       side: {
-        right: "inset-y-0 right-0 h-full w-full max-w-md border-l",
-        left: "inset-y-0 left-0 h-full w-full max-w-md border-r",
+        right: "inset-y-0 right-0 h-full w-full max-w-[var(--sheet-width)] border-l",
+        left: "inset-y-0 left-0 h-full w-full max-w-[var(--sheet-width)] border-r",
         top: "inset-x-0 top-0 w-full border-b",
         bottom: "inset-x-0 bottom-0 w-full border-t",
       },
@@ -39,18 +39,13 @@ export function SheetContent({
   className,
   children,
   side = "right",
-  style,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & VariantProps<typeof sheetVariants>) {
   const { t } = useI18n();
   return (
     <SheetPrimitive.Portal>
       <SheetPrimitive.Overlay className="fixed inset-0 z-[var(--z-overlay)] bg-[color:var(--scrim)] backdrop-blur-[3px] data-[state=open]:animate-trajecta-overlay-in data-[state=closed]:animate-trajecta-overlay-out motion-reduce:animate-none" />
-      <SheetPrimitive.Content
-        style={{ ...(side === "left" || side === "right" ? { maxWidth: "var(--sheet-width)" } : {}), ...style }}
-        className={cn(sheetVariants({ side }), className)}
-        {...props}
-      >
+      <SheetPrimitive.Content className={cn(sheetVariants({ side }), className)} {...props}>
         {children}
         <SheetPrimitive.Close asChild>
           <Button variant="default" size="icon" aria-label={t("common.close")} className="absolute top-4 right-4">

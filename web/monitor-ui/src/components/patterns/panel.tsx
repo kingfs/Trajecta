@@ -12,6 +12,7 @@ export function Panel({
   actions,
   bodyClassName,
   dense = false,
+  flush = false,
   className,
   children,
   ...props
@@ -21,11 +22,13 @@ export function Panel({
   bodyClassName?: string;
   /** Compact spacing for panels that contain a list of small rows. */
   dense?: boolean;
+  /** Drop the body padding for panels that own their internal layout. */
+  flush?: boolean;
 }) {
   return (
     <section data-slot="panel" className={cn(panelShellClass, "flex min-h-0 flex-col", className)} {...props}>
       {title || actions ? <PanelHead title={title} actions={actions} /> : null}
-      <div data-slot="panel-body" className={cn("min-h-0 flex-1", panelBodyClass(dense, bodyClassName))}>
+      <div data-slot="panel-body" className={cn("min-h-0 flex-1", flush ? bodyClassName : panelBodyClass(dense, bodyClassName))}>
         {children}
       </div>
     </section>

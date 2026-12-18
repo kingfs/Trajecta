@@ -35,7 +35,7 @@ export type StatProps = {
   tone?: StatTone;
   title?: string;
   className?: string;
-  /** A sparkline under the value (absorbed from the retired MetricTile). */
+  /** A sparkline under the value (the slot live's MetricTile has). */
   spark?: React.ReactNode;
   /** Brand tint for the cell that carries the page's headline number. */
   emphasis?: boolean;

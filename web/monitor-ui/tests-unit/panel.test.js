@@ -52,4 +52,9 @@ describe("Panel component", () => {
     assert.match(source, /dense = false/);
     assert.match(source, /panelBodyClass\(dense, bodyClassName\)/);
   });
+
+  it("drops the body padding for panels that own their layout", () => {
+    assert.match(source, /flush = false/);
+    assert.match(source, /flush \? bodyClassName/);
+  });
 });
