@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { Toaster as SonnerToaster } from "sonner";
 import { type ResolvedTheme, resolveTheme, THEME_EVENT } from "../../lib/theme";
 
+// One import point for toast feedback; pages never reach into sonner directly.
+export { toast } from "sonner";
+
 /*
  * Toasts, on sonner.
  *

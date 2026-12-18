@@ -5,9 +5,8 @@ import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
-import { PANEL } from "@/components/patterns/surface";
+import { Panel } from "@/components/patterns/panel";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
@@ -25,9 +24,6 @@ const PAGE_SIZE = 25;
 // named contract, extended only with the seq the caller needs for its spinner.
 const suppressionWithSeqSchema = secretSuppressionInputSchema.extend({ seq: z.number() });
 
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const SECTION_TITLE = "text-base font-semibold text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const ROW = "grid items-center gap-3 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-accent/40";
 const FINDING_HEAD = "flex flex-wrap items-start justify-between gap-3";
@@ -176,28 +172,29 @@ export function SecretMappingsPanel() {
   }
   if (data && !available) {
     return (
-      <Card as="section" className={PANEL}>
-        <div className={`${PANEL_HEAD} panel-head`}>
-          <div className="min-w-0">
-            <h2 className={SECTION_TITLE}>{t("quality.mappings.title")}</h2>
+      <Panel
+        title={
+          <>
+            <h2 className="text-base font-semibold text-foreground">{t("quality.mappings.title")}</h2>
             <span className={`block ${MUTED} trace-subline`}>{t("quality.mappings.subtitle")}</span>
-          </div>
-        </div>
-        <div className={PANEL_BODY}>
-          <EmptyState title={t("quality.mappings.unavailable")} detail={t("quality.mappings.unavailableDetail")} tone="default" />
-        </div>
-      </Card>
+          </>
+        }
+      >
+        <EmptyState title={t("quality.mappings.unavailable")} detail={t("quality.mappings.unavailableDetail")} tone="default" />
+      </Panel>
     );
   }
 
   return (
-    <Card as="section" className={PANEL}>
-      <div className={`${PANEL_HEAD} panel-head`}>
-        <div className="min-w-0">
-          <h2 className={SECTION_TITLE}>{t("quality.mappings.title")}</h2>
+    <Panel
+      title={
+        <>
+          <h2 className="text-base font-semibold text-foreground">{t("quality.mappings.title")}</h2>
           <span className={`block ${MUTED} trace-subline`}>{t("quality.mappings.subtitle")}</span>
-        </div>
-        <div className={`${TAG_ROW} panel-head-actions`}>
+        </>
+      }
+      actions={
+        <>
           <InlineTag tone={total ? "gold" : "default"}>
             {q ? t("quality.mappings.matchCount", { count: total }) : t("quality.mappings.count", { count: total })}
           </InlineTag>
@@ -205,118 +202,117 @@ export function SecretMappingsPanel() {
             {t("common.refresh")}
           </Button>
           <Pager page={page} totalPages={totalPages} onChange={setPage} />
+        </>
+      }
+    >
+      <p className={`${MUTED} system-note`}>{t("quality.mappings.hint")}</p>
+
+      {store ? (
+        <div className={`${TAG_ROW} detail-meta-strip`}>
+          <DetailMetaPill label={t("quality.mappings.storePath")} value={store.path || "-"} mono />
+          <DetailMetaPill label={t("quality.mappings.fileSize")} value={formatBytes(store.file_size_bytes)} />
+          <DetailMetaPill label={t("quality.mappings.entries")} value={formatCount(store.entry_count)} />
+          <DetailMetaPill label={t("quality.mappings.encryptedRows")} value={formatCount(store.encrypted_rows)} />
+          <DetailMetaPill label={t("quality.mappings.plaintextRows")} value={formatCount(store.plaintext_rows)} />
+          {store.unreadable_rows ? (
+            <DetailMetaPill label={t("quality.mappings.unreadableRows")} value={formatCount(store.unreadable_rows)} />
+          ) : null}
         </div>
-      </div>
-      <div className={PANEL_BODY}>
-        <p className={`${MUTED} system-note`}>{t("quality.mappings.hint")}</p>
+      ) : null}
 
-        {store ? (
-          <div className={`${TAG_ROW} detail-meta-strip`}>
-            <DetailMetaPill label={t("quality.mappings.storePath")} value={store.path || "-"} mono />
-            <DetailMetaPill label={t("quality.mappings.fileSize")} value={formatBytes(store.file_size_bytes)} />
-            <DetailMetaPill label={t("quality.mappings.entries")} value={formatCount(store.entry_count)} />
-            <DetailMetaPill label={t("quality.mappings.encryptedRows")} value={formatCount(store.encrypted_rows)} />
-            <DetailMetaPill label={t("quality.mappings.plaintextRows")} value={formatCount(store.plaintext_rows)} />
-            {store.unreadable_rows ? (
-              <DetailMetaPill label={t("quality.mappings.unreadableRows")} value={formatCount(store.unreadable_rows)} />
-            ) : null}
-          </div>
-        ) : null}
+      <form className={FILTER_BAR} onSubmit={applySearch}>
+        <Input
+          className="min-w-[220px]"
+          type="search"
+          placeholder={t("quality.mappings.searchPlaceholder")}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <Button variant="ghost" type="submit">
+          {t("quality.mappings.search")}
+        </Button>
+        <Button variant="ghost" type="button" onClick={resetSearch}>
+          {t("common.reset")}
+        </Button>
+      </form>
 
-        <form className={FILTER_BAR} onSubmit={applySearch}>
-          <Input
-            className="min-w-[220px]"
-            type="search"
-            placeholder={t("quality.mappings.searchPlaceholder")}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <Button variant="ghost" type="submit">
-            {t("quality.mappings.search")}
-          </Button>
-          <Button variant="ghost" type="button" onClick={resetSearch}>
-            {t("common.reset")}
-          </Button>
-        </form>
-
-        {items.length ? (
-          <div className="credential-mask-list grid">
-            {items.map((item) => (
-              <article className={`${ROW} finding-card secret-mapping-card`} key={item.seq}>
-                <div className={`${FINDING_HEAD} finding-card-head`}>
-                  <div className="min-w-0">
-                    <strong className="mono block font-mono text-sm font-semibold text-foreground">#{item.seq}</strong>
-                    <span className={`block ${MUTED}`}>
-                      {t("quality.mappings.length", {
-                        real: item.real_length ?? 0,
-                        fake: item.fake_length ?? 0,
-                      })}
-                    </span>
-                  </div>
-                  <div className={`${TAG_ROW} trace-tag-group`}>
-                    {item.encrypted ? (
-                      <InlineTag tone="green">{t("quality.mappings.encrypted")}</InlineTag>
-                    ) : (
-                      <InlineTag tone="gold">{t("quality.mappings.plaintext")}</InlineTag>
-                    )}
-                    {item.decode_error ? <InlineTag tone="danger">{t("quality.mappings.unreadableTag")}</InlineTag> : null}
-                    {!item.decode_error ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={rowBusy(item.seq)}
-                        onClick={() => {
-                          void confirmSuppress(item);
-                        }}
-                      >
-                        <ShieldOff size={13} aria-hidden="true" />
-                        <span>{t("quality.mappings.suppress")}</span>
-                      </Button>
-                    ) : null}
+      {items.length ? (
+        <div className="credential-mask-list grid">
+          {items.map((item) => (
+            <article className={`${ROW} finding-card secret-mapping-card`} key={item.seq}>
+              <div className={`${FINDING_HEAD} finding-card-head`}>
+                <div className="min-w-0">
+                  <strong className="mono block font-mono text-sm font-semibold text-foreground">#{item.seq}</strong>
+                  <span className={`block ${MUTED}`}>
+                    {t("quality.mappings.length", {
+                      real: item.real_length ?? 0,
+                      fake: item.fake_length ?? 0,
+                    })}
+                  </span>
+                </div>
+                <div className={`${TAG_ROW} trace-tag-group`}>
+                  {item.encrypted ? (
+                    <InlineTag tone="green">{t("quality.mappings.encrypted")}</InlineTag>
+                  ) : (
+                    <InlineTag tone="gold">{t("quality.mappings.plaintext")}</InlineTag>
+                  )}
+                  {item.decode_error ? <InlineTag tone="danger">{t("quality.mappings.unreadableTag")}</InlineTag> : null}
+                  {!item.decode_error ? (
                     <Button
-                      variant="danger"
+                      variant="ghost"
                       size="sm"
                       disabled={rowBusy(item.seq)}
                       onClick={() => {
-                        void confirmDelete(item);
+                        void confirmSuppress(item);
                       }}
                     >
-                      <Trash2 size={13} aria-hidden="true" />
-                      <span>{t("quality.mappings.delete")}</span>
+                      <ShieldOff size={13} aria-hidden="true" />
+                      <span>{t("quality.mappings.suppress")}</span>
                     </Button>
+                  ) : null}
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    disabled={rowBusy(item.seq)}
+                    onClick={() => {
+                      void confirmDelete(item);
+                    }}
+                  >
+                    <Trash2 size={13} aria-hidden="true" />
+                    <span>{t("quality.mappings.delete")}</span>
+                  </Button>
+                </div>
+              </div>
+              {item.decode_error ? (
+                <p className={`${MUTED} credential-mask-missing`}>{t("quality.mappings.unreadableDetail")}</p>
+              ) : (
+                <div className="credential-mask-pair grid gap-2.5">
+                  <div className="credential-mask-value grid gap-1 min-w-0">
+                    <span className={`${LABEL} credential-mask-label`}>{t("quality.mappings.real")}</span>
+                    <code className={CODE}>{item.real}</code>
+                  </div>
+                  <div className="credential-mask-value grid gap-1 min-w-0">
+                    <span className={`${LABEL} credential-mask-label`}>{t("quality.mappings.fake")}</span>
+                    <code className={CODE}>{item.fake}</code>
                   </div>
                 </div>
-                {item.decode_error ? (
-                  <p className={`${MUTED} credential-mask-missing`}>{t("quality.mappings.unreadableDetail")}</p>
-                ) : (
-                  <div className="credential-mask-pair grid gap-2.5">
-                    <div className="credential-mask-value grid gap-1 min-w-0">
-                      <span className={`${LABEL} credential-mask-label`}>{t("quality.mappings.real")}</span>
-                      <code className={CODE}>{item.real}</code>
-                    </div>
-                    <div className="credential-mask-value grid gap-1 min-w-0">
-                      <span className={`${LABEL} credential-mask-label`}>{t("quality.mappings.fake")}</span>
-                      <code className={CODE}>{item.fake}</code>
-                    </div>
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            title={q ? t("quality.mappings.emptySearch") : t("quality.mappings.empty")}
-            detail={t("quality.mappings.emptyDetail")}
-            action={
-              q ? (
-                <Button variant="ghost" type="button" onClick={resetSearch}>
-                  {t("common.reset")}
-                </Button>
-              ) : null
-            }
-          />
-        )}
-      </div>
-    </Card>
+              )}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          title={q ? t("quality.mappings.emptySearch") : t("quality.mappings.empty")}
+          detail={t("quality.mappings.emptyDetail")}
+          action={
+            q ? (
+              <Button variant="ghost" type="button" onClick={resetSearch}>
+                {t("common.reset")}
+              </Button>
+            ) : null
+          }
+        />
+      )}
+    </Panel>
   );
 }

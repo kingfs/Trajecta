@@ -1,7 +1,6 @@
 import { Link2, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
 import { InlineTag } from "@/components/patterns/badges";
 import { MultiLineChart } from "@/components/patterns/charts";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
@@ -10,6 +9,7 @@ import { PageHeader } from "@/components/patterns/page-header";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Switch } from "@/components/patterns/switch-control";
 import { WindowToggle } from "@/components/patterns/window-toggle";
+import { toast } from "@/components/ui/sonner";
 import { ChannelRoutingPanels } from "../components/monitor/ChannelRoutingPanels";
 import { PluginDetailDrawer } from "../components/monitor/PluginDetailDrawer";
 import { Button } from "../components/ui/button";

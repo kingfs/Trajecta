@@ -111,6 +111,7 @@ export default {
   "common.sortAsc": "升序",
   "common.sortDesc": "降序",
   "common.sortPageHint": "排序只作用于当前页",
+  "common.filtersCount": "筛选 ({count})",
   "common.clearFilters": "清除筛选",
   "common.selectedCount": "已选 {count} 项",
   "common.refreshing": "刷新中",

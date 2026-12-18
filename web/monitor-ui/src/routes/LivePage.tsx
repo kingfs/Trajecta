@@ -6,6 +6,7 @@ import { MultiLineChart } from "@/components/patterns/charts";
 import { DataTable, type DataTableColumn } from "@/components/patterns/data-table";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
+import { Panel } from "@/components/patterns/panel";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,6 @@ import { MetricTile } from "@/components/ui/metric-tile";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Sparkline } from "@/components/ui/sparkline";
 import { ErrorRegion, LoadingRegion } from "@/components/ui/states";
-import { Panel } from "@/components/ui/surface";
 import { useJSON } from "@/hooks/useJSON";
 import { useRealtimeStatus } from "@/hooks/useRealtimeStatus";
 import { useRefresh } from "@/hooks/useRefresh";
@@ -376,7 +376,7 @@ export function LivePage() {
         <Panel
           flush
           className="min-w-0"
-          header={
+          title={
             <span className="flex items-center gap-2">
               {t("live.stream")}
               <DotBadge variant={paused ? "warning" : liveVariant} title={connectionTitle}>
@@ -460,7 +460,7 @@ export function LivePage() {
           )}
 
           <Panel
-            header={t("live.channels")}
+            title={t("live.channels")}
             actions={
               <span className="flex items-center gap-2">
                 <Badge title={t("live.inflightHint")}>
@@ -507,7 +507,7 @@ export function LivePage() {
             )}
           </Panel>
 
-          <Panel header={t("live.queue")} flush>
+          <Panel title={t("live.queue")} flush>
             {queue.error ? (
               <div className="p-3">
                 <ErrorRegion title={t("live.queueError")} detail={queue.error} onRetry={refresh} retryLabel={t("common.refresh")} compact />
@@ -529,7 +529,7 @@ export function LivePage() {
           </Panel>
 
           <Panel
-            header={t("live.events")}
+            title={t("live.events")}
             actions={
               <Link to="/events" className="text-xs text-brand hover:underline">
                 {t("overview.systemEvents")} {unreadEvents > 0 ? `· ${formatCount(unreadEvents)}` : ""}
@@ -568,7 +568,7 @@ export function LivePage() {
           </Panel>
 
           <Panel
-            header={t("live.latency")}
+            title={t("live.latency")}
             actions={
               <span className="flex items-center gap-1.5 text-xs tabular-nums">
                 <Badge>p50 {formatDuration(latency.p50)}</Badge>
@@ -591,7 +591,7 @@ export function LivePage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel
-          header={t("overview.requestsFailures")}
+          title={t("overview.requestsFailures")}
           actions={
             <span className="text-xs text-faint tabular-nums">
               {t("overview.requests")} {formatCount(summary?.request_count ?? 0)} · {t("overview.failed")}{" "}
@@ -616,7 +616,7 @@ export function LivePage() {
           />
         </Panel>
         <Panel
-          header={t("overview.ttftLatency")}
+          title={t("overview.ttftLatency")}
           actions={
             <span className="text-xs text-faint tabular-nums">
               {t("common.avgTtft")} {formatDuration(summary?.avg_ttft_ms ?? 0)} · p95 {formatDuration(summary?.p95_ttft_ms ?? 0)}
@@ -642,7 +642,7 @@ export function LivePage() {
       </div>
 
       <Panel
-        header={t("overview.topBreakdowns")}
+        title={t("overview.topBreakdowns")}
         actions={
           <SegmentedControl value={breakdownId} onValueChange={setBreakdownId} aria-label={t("overview.distribution")}>
             {BREAKDOWN_DIMENSIONS.map((dimension) => (
