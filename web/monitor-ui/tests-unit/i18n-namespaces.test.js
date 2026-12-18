@@ -72,10 +72,10 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
-      // 2447: design-system task added common.filtersCount (collapsible FilterBar);
-      // 2450: this change added common.search, traceDetail.rawClipped and
-      // traceDetail.searchMatches.
-      assert.equal(seen.size, 2450, `${language} flattened key count changed`);
+      // 2453: design-system added common.filtersCount (collapsible FilterBar),
+      // page-structure added common.search / traceDetail.rawClipped /
+      // traceDetail.searchMatches, and reliability adds the render-error keys.
+      assert.equal(seen.size, 2453, `${language} flattened key count changed`);
     }
   });
 });
