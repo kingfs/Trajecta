@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * theme's warning tint.
  */
 const badgeVariants = cva(
-  "inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 font-sans text-xs font-medium leading-none",
+  "inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 font-sans text-caption font-medium leading-none",
   {
     variants: {
       variant: {

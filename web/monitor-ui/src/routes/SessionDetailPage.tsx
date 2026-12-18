@@ -1,7 +1,6 @@
 import { Eye, Home } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { toast } from "sonner";
 import { BreakdownList } from "@/components/monitor/BreakdownList";
 import { RequestList } from "@/components/monitor/RequestList";
 import { SessionStepsPanel } from "@/components/monitor/SessionStepsPanel";
@@ -12,6 +11,7 @@ import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import { toast } from "@/components/ui/sonner";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, downloadBlob, postJSON } from "@/lib/api";
 import {

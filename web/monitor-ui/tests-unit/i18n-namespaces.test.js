@@ -72,10 +72,11 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
-      // The information-architecture merge added the routing page labels, the
-      // five navigation groups, the merged system/quality tab labels and the
-      // security section switch; every one exists in both languages.
-      assert.equal(seen.size, 2457, `${language} flattened key count changed`);
+      // 2446 baseline + 1 design-system key (common.filtersCount) + 11 from the
+      // information-architecture merge (routing page labels, the five navigation
+      // groups, the merged system/quality tab labels and the security section
+      // switch); every one exists in both languages.
+      assert.equal(seen.size, 2458, `${language} flattened key count changed`);
     }
   });
 });

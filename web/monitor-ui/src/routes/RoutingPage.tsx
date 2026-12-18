@@ -1,11 +1,11 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { toast } from "sonner";
 import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Switch } from "@/components/patterns/switch-control";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "@/components/ui/sonner";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, patchJSON, postJSON, requestJSON } from "@/lib/api";
