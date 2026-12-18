@@ -1532,88 +1532,20 @@ func TestUpdateCheckDefaultsOn(t *testing.T) {
 	}
 }
 
-// TestTelemetryDefaultsOff is the load-bearing one: a local-first proxy records
-// whatever its users point at it, so the anonymous install ping may not start
-// reporting because a configuration file simply did not mention it.
-func TestTelemetryDefaultsOff(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		body string
-	}{
-		{name: "key omitted", body: "trace:\n  output_dir: /tmp/trajecta-telemetry\n"},
-		{name: "empty section", body: "telemetry: {}\n"},
-		{name: "enabled with no endpoint", body: "telemetry:\n  enabled: true\n"},
-		{name: "enabled with a blank endpoint", body: "telemetry:\n  enabled: true\n  endpoint: \"   \"\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("TRAJECTA_TELEMETRY_ENABLED", "")
-			t.Setenv("TRAJECTA_TELEMETRY_ENDPOINT", "")
-			cfg, err := Load(writeTempConfig(t, tc.body))
-			if err != nil {
-				t.Fatalf("Load() error = %v", err)
-			}
-			settings := cfg.TelemetrySettings()
-			if settings.Enabled {
-				t.Fatalf("TelemetrySettings().Enabled = true for %q; want off", tc.name)
-			}
-			if settings.Provider != TelemetryProviderCustom {
-				t.Fatalf("TelemetrySettings().Provider = %q, want %q", settings.Provider, TelemetryProviderCustom)
-			}
-			if settings.Interval != DefaultTelemetryInterval {
-				t.Fatalf("TelemetrySettings().Interval = %v, want %v", settings.Interval, DefaultTelemetryInterval)
-			}
-			if settings.PathPrefix != DefaultTelemetryPathPrefix {
-				t.Fatalf("TelemetrySettings().PathPrefix = %q, want %q", settings.PathPrefix, DefaultTelemetryPathPrefix)
-			}
-		})
-	}
-}
-
-func TestTelemetryEnabledWithAnEndpoint(t *testing.T) {
-	t.Setenv("TRAJECTA_TELEMETRY_ENABLED", "")
-	t.Setenv("TRAJECTA_TELEMETRY_ENDPOINT", "")
-
-	cfg, err := Load(writeTempConfig(t, `
+// TestLegacyTelemetryConfigIsIgnored pins the upgrade path: an old deployment
+// still carries the removed telemetry section in its YAML, and Load must keep
+// starting (the unknown key is warned about and ignored, like other retired
+// options) rather than reject the file.
+func TestLegacyTelemetryConfigIsIgnored(t *testing.T) {
+	if _, err := Load(writeTempConfig(t, `
 telemetry:
   enabled: true
-  provider: "PIXEL"
+  provider: "pixel"
   endpoint: "https://counter.example/count"
   path_prefix: "/my/installs"
   interval: 6h
-`))
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-	settings := cfg.TelemetrySettings()
-	if !settings.Enabled {
-		t.Fatal("TelemetrySettings().Enabled = false, want true")
-	}
-	if settings.Provider != TelemetryProviderPixel {
-		t.Fatalf("TelemetrySettings().Provider = %q, want %q", settings.Provider, TelemetryProviderPixel)
-	}
-	if settings.Interval != 6*time.Hour {
-		t.Fatalf("TelemetrySettings().Interval = %v, want 6h", settings.Interval)
-	}
-	if settings.PathPrefix != "/my/installs" {
-		t.Fatalf("TelemetrySettings().PathPrefix = %q, want /my/installs", settings.PathPrefix)
-	}
-}
-
-func TestLoadRejectsAnUnknownTelemetryProvider(t *testing.T) {
-	t.Setenv("TRAJECTA_TELEMETRY_ENABLED", "")
-	t.Setenv("TRAJECTA_TELEMETRY_PROVIDER", "")
-
-	_, err := Load(writeTempConfig(t, `
-telemetry:
-  enabled: true
-  provider: "plausible"
-  endpoint: "https://counter.example/count"
-`))
-	if err == nil {
-		t.Fatal("Load() error = nil, want a rejection")
-	}
-	if !strings.Contains(err.Error(), "telemetry.provider") {
-		t.Fatalf("Load() error = %v, want it to name telemetry.provider", err)
+`)); err != nil {
+		t.Fatalf("Load() error = %v, want a legacy telemetry section to be ignored", err)
 	}
 }
 
