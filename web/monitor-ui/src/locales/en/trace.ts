@@ -153,7 +153,7 @@ export default {
   "traceDetail.backToList": "Back to list",
   "traceDetail.downloadHttp": "Download .http",
   "traceDetail.rawClipped": "Large body clipped for display; download the full .http for everything.",
-  "traceDetail.searchMatches": "Matches: {count}",
+  "traceDetail.searchMatches": "Matching lines: {count}",
   "traceDetail.repairing": "Repairing",
   "traceDetail.repairStats": "Repair stats",
   "traceDetail.reanalyzing": "Reanalyzing",

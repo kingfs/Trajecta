@@ -2884,7 +2884,10 @@ const ProtocolColumn = forwardRef<HTMLDivElement, ProtocolColumnProps>(function 
   const [expanded, setExpanded] = useState(false);
   const long = value.length > PROTOCOL_RENDER_PREVIEW_CHARS;
   const searching = query.trim().length > 0;
-  const view = rawBodyView(value, query, expanded);
+  // The deferred query re-renders with the previous value first, and the wrap
+  // toggle re-renders this column too; memoizing keeps a full-body search from
+  // scanning the same multi-megabyte value more than once per change.
+  const view = useMemo(() => rawBodyView(value, query, expanded), [value, query, expanded]);
   return (
     <div
       ref={ref}
@@ -2897,7 +2900,7 @@ const ProtocolColumn = forwardRef<HTMLDivElement, ProtocolColumnProps>(function 
       <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint protocol-head">
         {title}
         {searching ? (
-          <span className="ml-2 normal-case tracking-normal text-faint" data-raw-matches>
+          <span className="ml-2 normal-case tracking-normal text-faint" data-raw-matches aria-live="polite">
             {t("traceDetail.searchMatches", { count: view.matches })}
           </span>
         ) : null}

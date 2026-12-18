@@ -150,7 +150,7 @@ export default {
   "traceDetail.backToList": "返回列表",
   "traceDetail.downloadHttp": "下载 .http",
   "traceDetail.rawClipped": "内容较大，已截断显示；请下载完整 .http",
-  "traceDetail.searchMatches": "匹配：{count}",
+  "traceDetail.searchMatches": "匹配行：{count}",
   "traceDetail.repairing": "修复中",
   "traceDetail.repairStats": "修复统计",
   "traceDetail.reanalyzing": "重分析中",

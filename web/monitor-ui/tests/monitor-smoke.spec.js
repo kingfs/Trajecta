@@ -1017,8 +1017,8 @@ test("the raw tab filters by search and clips oversized bodies without touching 
 
   const search = panel.getByLabel("Search");
   await search.fill("X-SEARCH-TARGET");
-  await expect(requestColumn.locator("[data-raw-matches]")).toHaveText("Matches: 2");
-  await expect(responseColumn.locator("[data-raw-matches]")).toHaveText("Matches: 1");
+  await expect(requestColumn.locator("[data-raw-matches]")).toHaveText("Matching lines: 2");
+  await expect(responseColumn.locator("[data-raw-matches]")).toHaveText("Matching lines: 1");
   await expect(requestBody).toContainText("x-search-target: alpha");
   await expect(requestBody).toContainText("x-search-target: beta");
   await expect(requestBody).not.toContainText("x-other: gamma");
