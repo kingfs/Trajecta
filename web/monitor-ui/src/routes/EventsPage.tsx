@@ -70,7 +70,7 @@ const SELECT =
 
 export function EventsPage() {
   const refresh = useRefresh();
-  const { language, t } = useI18n();
+  const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedID, setSelectedID] = useState("");
   const params = useMemo(() => eventQueryParams(searchParams), [searchParams]);
@@ -205,7 +205,7 @@ export function EventsPage() {
             >
               {STATUS_OPTIONS.map((option) => (
                 <option key={option} value={option}>
-                  {formatEventOption(option, t, language)}
+                  {formatEventOption(option, t)}
                 </option>
               ))}
             </select>
@@ -217,7 +217,7 @@ export function EventsPage() {
             >
               {SEVERITY_OPTIONS.map((option) => (
                 <option key={option} value={option}>
-                  {formatEventOption(option, t, language)}
+                  {formatEventOption(option, t)}
                 </option>
               ))}
             </select>
@@ -229,7 +229,7 @@ export function EventsPage() {
             >
               {SOURCE_OPTIONS.map((option) => (
                 <option key={option} value={option}>
-                  {formatEventOption(option, t, language)}
+                  {formatEventOption(option, t)}
                 </option>
               ))}
             </select>
@@ -390,20 +390,17 @@ function EventDetail({
   );
 }
 
-function formatEventOption(option: string, t: Translate, language: string): string {
-  if (language === "en") {
-    return option;
-  }
+function formatEventOption(option: string, t: Translate): string {
   const map: Record<string, string> = {
-    all: "全部",
-    unread: "未读",
-    read: "已读",
-    resolved: "已解决",
-    ignored: "已忽略",
-    critical: t("events.critical"),
-    error: t("events.error"),
-    warning: t("events.warning"),
-    info: "信息",
+    all: t("events.statusOption.all"),
+    unread: t("events.statusOption.unread"),
+    read: t("events.statusOption.read"),
+    resolved: t("events.statusOption.resolved"),
+    ignored: t("events.statusOption.ignored"),
+    critical: t("events.severityOption.critical"),
+    error: t("events.severityOption.error"),
+    warning: t("events.severityOption.warning"),
+    info: t("events.severityOption.info"),
     secretmask: t("masks.source"),
   };
   return map[option] || option;
