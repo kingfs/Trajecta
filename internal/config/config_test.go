@@ -1537,14 +1537,24 @@ func TestUpdateCheckDefaultsOn(t *testing.T) {
 // starting (the unknown key is warned about and ignored, like other retired
 // options) rather than reject the file.
 func TestLegacyTelemetryConfigIsIgnored(t *testing.T) {
-	if _, err := Load(writeTempConfig(t, `
+	// If a telemetry binding is accidentally restored, the invalid provider in
+	// the environment would make Load fail instead of being ignored.
+	t.Setenv("TRAJECTA_TELEMETRY_ENABLED", "true")
+	t.Setenv("TRAJECTA_TELEMETRY_PROVIDER", "plausible")
+	t.Setenv("TRAJECTA_TELEMETRY_ENDPOINT", "https://counter.example/count")
+
+	data := []byte(`
 telemetry:
   enabled: true
   provider: "pixel"
   endpoint: "https://counter.example/count"
   path_prefix: "/my/installs"
   interval: 6h
-`)); err != nil {
+`)
+	if got := strings.Join(unknownConfigKeys(data), "\n"); !strings.Contains(got, "telemetry") {
+		t.Fatalf("unknownConfigKeys() = %q, want the removed telemetry section reported", got)
+	}
+	if _, err := Load(writeTempConfig(t, string(data))); err != nil {
 		t.Fatalf("Load() error = %v, want a legacy telemetry section to be ignored", err)
 	}
 }

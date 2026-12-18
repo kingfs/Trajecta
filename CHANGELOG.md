@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ### Changed
 - Monitor session steps endpoints (`GET /api/traces/{id}/session-steps` and `GET /api/sessions/{id}/steps`) now default to `section=numbers`: they read only the `logs` index, skip the cassette pass and derived window cache, and return session totals/window metadata with empty `turns` and `content_deferred=true`. `section=content` keeps the previous full turn/preview response, which the current Monitor UI sends explicitly; any other `section` value returns 400.
 - Monitor 的轨迹/统计页（以及会话详情的同名标签页）改为两段式读取：首屏只请求 `section=numbers`，用索引汇总数字与步骤范围先渲染页面；用户点击「加载内容」后才请求 `section=content` 获取轮次、步骤预览和工具明细。内容加载失败时保留数字段并提供局部重试，加载成功后的翻页继续使用 content。
+- Remove the retired anonymous install telemetry configuration and echo: the `telemetry` YAML section, `TRAJECTA_TELEMETRY_*` environment variables and the `telemetry` field of `GET /api/about` are no longer read or returned (legacy YAML keys are warned about and ignored at startup). `install_id` remains, and the Monitor About schema no longer requires the removed field.
 
 ## [3.7.2] - 2026-12-17
 

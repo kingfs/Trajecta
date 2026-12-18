@@ -410,6 +410,8 @@ update_check:
 
 `install_id` 标识这套部署而不是某个浏览器，由服务端生成并存在 `app_settings.telemetry.install_id`，数据库不可用时省略。
 
+旧配置里残留的 `telemetry:` 段会在启动时作为未知键警告并忽略，旧的 `TRAJECTA_TELEMETRY_*` 环境变量也不再读取。
+
 ## 兼容路由与详情路由
 
 - `/` 重定向到 `/overview`。
@@ -478,7 +480,7 @@ Monitor 是嵌入二进制的 SPA，源码在 `web/monitor-ui`，生产部署不
 - 渠道、模型和别名始终由 Monitor 写入应用数据库；不存在 YAML 只读模式。
 - 写接口不接受 `output`、`command`、`args`、`env` 等敏感可执行字段，Monitor overlay 不能创建新的可执行 command；字段语义见 [本地 Responses Runtime](./RESPONSES_RUNTIME.md)。
 - `external_command` 只有轻量进程约束（工作目录、绝对 command、允许目录、拒绝 root），不等同于容器或 namespace 沙箱。
-- Monitor 不轮询上游、也不做后台外联：版本检查只在读者按下按钮时发生；匿名装机上报已从 Web UI 移除（见「关于 `/about`」）。Monitor 没有管理员界面之外的版本管理能力，也不下载或安装更新。
+- Monitor 不轮询上游、也不做后台外联：版本检查只在读者按下按钮时发生；匿名装机上报已整体移除（见「关于 `/about`」）。Monitor 没有管理员界面之外的版本管理能力，也不下载或安装更新。
 
 ## 相关文档
 

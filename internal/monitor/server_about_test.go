@@ -371,6 +371,9 @@ func TestAboutAPIIsReadableByAnySignedInRole(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("GET /api/about as a viewer = %d, want 200; body=%s", rr.Code, rr.Body.String())
 	}
+	if strings.Contains(rr.Body.String(), `"telemetry"`) {
+		t.Fatalf("GET /api/about still reports the removed telemetry field: %s", rr.Body.String())
+	}
 	var payload aboutResponse
 	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode about payload: %v", err)
