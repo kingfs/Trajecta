@@ -15,6 +15,7 @@ config/config.dev.yaml
 .codex/
 web/monitor-ui/test-results/
 web/monitor-ui/playwright-report/
+web/monitor-ui/tools/ui_measure/out/
 worktrees/
 *.tgz
 .playwright-cli/

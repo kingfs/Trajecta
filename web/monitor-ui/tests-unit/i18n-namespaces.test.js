@@ -72,7 +72,9 @@ describe("locale namespaces", () => {
           seen.set(key, namespace);
         }
       }
-      assert.equal(seen.size, 2449, `${language} flattened key count changed`);
+      // 2450: design-system added common.filtersCount (collapsible FilterBar) and
+      // the reliability change adds the three render-error keys.
+      assert.equal(seen.size, 2450, `${language} flattened key count changed`);
     }
   });
 });
