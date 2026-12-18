@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError, apiErrorFromResponse } from "../src/lib/api/errors.ts";
-import { requestJSON } from "../src/lib/api.ts";
+import { downloadBlob, requestJSON } from "../src/lib/api.ts";
 
 describe("apiErrorFromResponse", () => {
   it("keeps a legacy string error as the message", () => {
@@ -73,5 +73,39 @@ describe("requestJSON", () => {
       json: async () => ({ error: "bad request" }),
     }));
     await assert.rejects(requestJSON("/api/anything"), { name: "ApiError", message: "bad request", status: 400, code: "unknown" });
+  });
+});
+
+describe("downloadBlob", () => {
+  it("throws the normalised ApiError for a failed download", async (t) => {
+    const payload = { error: { code: "not_found", message: "no such trace", details: { trace_id: "abc" } } };
+    t.mock.method(globalThis, "fetch", async () => ({
+      ok: false,
+      status: 404,
+      json: async () => payload,
+    }));
+    await assert.rejects(downloadBlob("/api/traces/abc/download"), (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.code, "not_found");
+      assert.equal(error.message, "no such trace");
+      assert.equal(error.status, 404);
+      assert.deepEqual(error.details, { trace_id: "abc" });
+      assert.equal(error.payload, payload);
+      return true;
+    });
+  });
+
+  it("keeps the legacy string error message", async (t) => {
+    t.mock.method(globalThis, "fetch", async () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: "download failed" }),
+    }));
+    await assert.rejects(downloadBlob("/api/traces/abc/download"), {
+      name: "ApiError",
+      message: "download failed",
+      status: 500,
+      code: "unknown",
+    });
   });
 });

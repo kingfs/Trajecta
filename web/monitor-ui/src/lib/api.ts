@@ -328,7 +328,7 @@ export async function downloadBlob(path: string): Promise<Blob> {
   const response = await fetch(path, { credentials: "same-origin" });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.error || `request failed: ${response.status}`);
+    throw apiErrorFromResponse(response.status, payload);
   }
   return response.blob();
 }
