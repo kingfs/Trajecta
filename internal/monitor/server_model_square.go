@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/channel"
@@ -112,7 +113,96 @@ const (
 	modelSquareScopeAll     = "all"
 )
 
+// modelSquareCacheTTL bounds how long the aggregate answer is reused. The write
+// paths for channels and models cannot reach this cache (D78), so the TTL is
+// also the worst-case staleness after an edit.
+const modelSquareCacheTTL = 30 * time.Second
+
+// modelSquareCacheMaxEntries bounds the memory the cache can hold. The key
+// includes the operator's search term, so an unbounded map would let distinct
+// queries pin process memory forever: expired entries are only noticed on a hit
+// for the same key. When the map is full, expired entries are dropped first and
+// then the entry closest to expiry, so the cache stays bounded without a
+// background sweeper.
+const modelSquareCacheMaxEntries = 256
+
+type modelSquareCacheEntry struct {
+	response modelSquareResponse
+	expires  time.Time
+}
+
+// modelSquareCache memoizes successful aggregate answers by scope and query.
+// A failed aggregation is never cached. The mutex also serializes capacity
+// eviction; the response is copied out before JSON encoding, so the lock is
+// never held for a write.
+type modelSquareCache struct {
+	mu      sync.Mutex
+	entries map[string]modelSquareCacheEntry
+	ttl     time.Duration
+	now     func() time.Time
+}
+
+func newModelSquareCache() *modelSquareCache {
+	return &modelSquareCache{
+		entries: map[string]modelSquareCacheEntry{},
+		ttl:     modelSquareCacheTTL,
+		now:     time.Now,
+	}
+}
+
+func (c *modelSquareCache) get(key string) (modelSquareResponse, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
+	if !ok {
+		return modelSquareResponse{}, false
+	}
+	if c.ttl <= 0 || !c.now().Before(entry.expires) {
+		delete(c.entries, key)
+		return modelSquareResponse{}, false
+	}
+	return entry.response, true
+}
+
+func (c *modelSquareCache) put(key string, response modelSquareResponse) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = map[string]modelSquareCacheEntry{}
+	}
+	now := c.now()
+	if _, exists := c.entries[key]; !exists && len(c.entries) >= modelSquareCacheMaxEntries {
+		for existing, entry := range c.entries {
+			if !now.Before(entry.expires) {
+				delete(c.entries, existing)
+			}
+		}
+		for len(c.entries) >= modelSquareCacheMaxEntries {
+			var victim string
+			var victimExpiry time.Time
+			for existing, entry := range c.entries {
+				if victim == "" || entry.expires.Before(victimExpiry) {
+					victim = existing
+					victimExpiry = entry.expires
+				}
+			}
+			if victim == "" {
+				break
+			}
+			delete(c.entries, victim)
+		}
+	}
+	c.entries[key] = modelSquareCacheEntry{
+		response: response,
+		expires:  now.Add(c.ttl),
+	}
+}
+
 func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
+	return modelSquareAPIHandlerWithCache(st, newModelSquareCache())
+}
+
+func modelSquareAPIHandlerWithCache(st *store.Store, cache *modelSquareCache) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
@@ -128,6 +218,11 @@ func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
 			scope = modelSquareScopeEnabled
 		}
 		query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+		cacheKey := scope + "|" + query
+		if cached, ok := cache.get(cacheKey); ok {
+			writeJSON(w, http.StatusOK, cached)
+			return
+		}
 
 		// Metadata only: the square shows names and availability, never a
 		// credential, and one channel with an unreadable secret must not take the
@@ -245,6 +340,7 @@ func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
 			RefreshedAt: time.Now().UTC(),
 			Scope:       scope,
 		}
+		cache.put(cacheKey, resp)
 		writeJSON(w, http.StatusOK, resp)
 	}
 }
