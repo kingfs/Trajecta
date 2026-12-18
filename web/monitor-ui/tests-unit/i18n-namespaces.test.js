@@ -75,7 +75,10 @@ describe("locale namespaces", () => {
       // 2453: design-system added common.filtersCount (collapsible FilterBar),
       // page-structure added common.search / traceDetail.rawClipped /
       // traceDetail.searchMatches, and reliability adds the render-error keys.
-      assert.equal(seen.size, 2453, `${language} flattened key count changed`);
+      // The information-architecture merge adds 11 more (routing page labels,
+      // five navigation groups, merged system/quality tab labels and the
+      // security section switch); every one exists in both languages.
+      assert.equal(seen.size, 2464, `${language} flattened key count changed`);
     }
   });
 });

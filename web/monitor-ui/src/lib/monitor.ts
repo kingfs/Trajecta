@@ -254,9 +254,9 @@ export function buildProviderLink(providerID: JSONPayload, windowValue = "today"
 }
 
 export function buildRoutingLink(upstreamWindow = "today", upstreamModel = "") {
-  // The standalone routing page is gone; route diagnostics live on the traffic
-  // page (and the routing settings/inspector on the channel page). Keep the
-  // helper pointing at the observed traffic for the same window/model.
+  // Route diagnostics live on the traffic page; the routing strategy, limits
+  // and inspector are on their own /routing page. Keep this helper pointing at
+  // the observed traffic for the same window/model.
   const params = new URLSearchParams();
   if (upstreamWindow && upstreamWindow !== "today") {
     params.set("window", upstreamWindow);

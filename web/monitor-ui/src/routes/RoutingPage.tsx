@@ -14,20 +14,18 @@ import { formatCount } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
 
 /*
- * The routing controls that outlived the standalone /routing page.
+ * The routing and model-resolution panels.
  *
- * The page itself is gone. Its decision list and credential summary duplicated
- * what a trace's own request tab already shows, so they were dropped and the
- * trace remains the source for "which upstream served this call". Three
- * controls had no other home, so they are exported as panels: the channel page
- * embeds the settings form and the dry-run inspector, and the model page embeds
- * the alias table.
+ * The standalone /routing page is back and mounts the settings strategy, rate
+ * alerts and route inspector panels behind its own tab strip; the Models page
+ * mounts the alias table in its own tab. The decision list and credential
+ * summary of the pre-redesign routing page duplicated what a trace's own request
+ * tab already shows, so they stay dropped and the trace remains the source for
+ * "which upstream served this call".
  *
- * Each panel renders content only. The caller owns the card shell - both pages
- * put the panel inside a collapsed-by-default collapsible card - so embedding
- * them does not nest one card inside another, and the panel is mounted only
- * while the card is open, which is also why a reader who never opens it never
- * pays for its reads. The APIs behind all three are unchanged.
+ * Each panel renders content only. The caller owns the page and tab shell, and
+ * TabbedPage mounts only the active tab, so a reader who never opens a panel
+ * never pays for its reads. The APIs behind all three are unchanged.
  */
 
 type RoutingSettings = {
@@ -223,10 +221,9 @@ export function RoutingSettingsPanel() {
   );
 }
 
-// RatesAlertsPanel is the RPM/TPM threshold form added upstream. It used to be a
-// second card inside RoutingSettingsPanel; the standalone routing page is gone,
-// so it is exported separately and the caller owns the card shell, exactly like
-// the other relocated panels.
+// RatesAlertsPanel is the RPM/TPM threshold form. It used to be a second card
+// inside RoutingSettingsPanel; it is exported separately so the Routing page can
+// give it its own Limits tab.
 export function RatesAlertsPanel() {
   const { t } = useI18n();
   const [settings, setSettings] = useState<RatesSettings>({ enabled: false, max_rpm: 0, max_tpm: 0, severity: "warning" });

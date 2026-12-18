@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { TabbedPage } from "@/components/patterns/tabbed-page";
 import { useI18n } from "../lib/i18n";
 import { AnalysisQueuePanel } from "./system/AnalysisQueuePanel";
@@ -8,30 +9,63 @@ import { ServerPanel } from "./system/ServerPanel";
 import { SlowQueryPanel } from "./system/SlowQueryPanel";
 import { ToolsPanel } from "./system/ToolsPanel";
 
-// The system page is admin-only and reads three independent snapshots - host and
-// process runtime, PostgreSQL statistics, slow statements - plus the server-side
-// tool bindings and the outbound proxy policy. Each is its own request and its
-// own tab, so a slow statement collector that was never armed cannot hold up the
-// database view, and the database view cannot hold up the process view.
+// The system page is admin-only and reads independent snapshots: host and process
+// runtime, PostgreSQL statistics and slow statements, the parse queue, the
+// outbound proxy policy and the server-side tool bindings. It is grouped into
+// five tabs so related reads share a view without losing any of the original
+// panels:
 //
-// 运行时 was one tab holding both halves of the runtime picture. That is why it
-// was twice the length of every other tab and why the page read as though it said
-// the same thing several times. Host resources and the server process are two
-// questions with two different failure modes - /proc can be missing, the Go
-// runtime cannot - so they are two tabs. The host tab keeps the id `runtime` so
-// existing links land where they did.
+//   runtime  = host resources + process runtime
+//   network  = outbound proxy policy
+//   database = PostgreSQL statistics + slow statements
+//   queue    = parse/backfill and reanalysis queue policy
+//   tools    = server-side tool bindings
+//
+// The host and process panels are stacked rather than merged into one summary:
+// they have different failure modes (/proc can be missing, the Go runtime
+// cannot), and each keeps its own request and refresh. The database and
+// slow-query panels likewise stay independent reads inside one tab. The original
+// tab ids still address the merged views through LEGACY_TABS so existing links
+// land where they did.
+const TAB_IDS = new Set(["runtime", "network", "database", "queue", "tools"]);
+const LEGACY_TABS: Record<string, string> = {
+  host: "runtime",
+  server: "runtime",
+  slow: "database",
+};
+
 export function SystemPage() {
   const { t } = useI18n();
+  const [searchParams] = useSearchParams();
+  const requested = searchParams.get("tab") || "";
+  const initialTab = TAB_IDS.has(requested) ? requested : LEGACY_TABS[requested] || "runtime";
+
   return (
     <TabbedPage
       title={t("system.title")}
-      defaultTab="runtime"
+      defaultTab={initialTab}
       tabs={[
-        { id: "runtime", label: t("system.tabHost"), element: <HostPanel /> },
-        { id: "server", label: t("system.tabServer"), element: <ServerPanel /> },
+        {
+          id: "runtime",
+          label: t("system.tabRuntime"),
+          element: (
+            <div className="flex flex-col gap-4">
+              <HostPanel />
+              <ServerPanel />
+            </div>
+          ),
+        },
         { id: "network", label: t("system.tabNetworkProxy"), element: <NetworkProxyPanel /> },
-        { id: "database", label: t("system.tabDatabase"), element: <DatabasePanel /> },
-        { id: "slow", label: t("system.tabSlowQueries"), element: <SlowQueryPanel /> },
+        {
+          id: "database",
+          label: t("system.tabDatabase"),
+          element: (
+            <div className="flex flex-col gap-4">
+              <DatabasePanel />
+              <SlowQueryPanel />
+            </div>
+          ),
+        },
         { id: "queue", label: t("system.tabQueue"), element: <AnalysisQueuePanel /> },
         { id: "tools", label: t("system.tabTools"), element: <ToolsPanel /> },
       ]}

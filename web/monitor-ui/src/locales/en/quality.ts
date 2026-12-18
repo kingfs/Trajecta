@@ -50,6 +50,9 @@ export default {
   "masks.source": "secret masking",
 
   "quality.tabFindings": "Findings",
+  "quality.tabIssues": "Issues",
+  "quality.tabSecurity": "Security",
+  "quality.securitySections": "Security sections",
   "quality.tabLineage": "Request lineage",
   "quality.tabAnalysis": "Analysis jobs",
   "quality.tabHealth": "Data health",

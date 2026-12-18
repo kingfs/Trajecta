@@ -50,6 +50,7 @@ export default {
   "system.tabTools": "服务端工具",
   "system.tabHost": "系统信息",
   "system.tabServer": "服务端",
+  "system.tabRuntime": "运行时",
   "system.tabNetworkProxy": "网络代理",
   "system.networkProxy": "出站网络代理",
   "system.proxyIntro": "按 Linux 的 http_proxy / https_proxy / no_proxy 语义，控制 LLM 上游、渠道探测与 GitHub 版本检查等出站请求。",

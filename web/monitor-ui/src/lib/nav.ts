@@ -10,26 +10,41 @@ import type { JSONPayload } from "./api";
  * working, while 实时 is the place to watch traffic as it lands.
  *
  * The grouping is by what the operator is doing, not by which table the data
- * comes from: 监控 answers "what is happening", 配置 answers "what is it pointed
- * at", 系统 answers "is the machine healthy". Pages that used to be separate
- * destinations now live behind the tab strip of one of these entries, which is
- * why the list is ten items. 路由 was the last standalone page to fold in: its
- * settings and dry-run inspector are now the channel page's advanced cards, and
- * the alias table moved to 模型, so the rail has no routing entry left to draw.
+ * comes from: 总览 answers "what is happening now", 流量 "what already happened",
+ * 质量 "is it safe and parsed", 配置 "what is it pointed at", 系统 "is the machine
+ * healthy". Destinations that share a page live behind its tab strip, and 路由
+ * is a standalone entry with its own 策略/限流/检查器 tabs. Requests, Sessions and
+ * Projects stay tabs of 流量; they are not extra rail entries. There are no
+ * separate entries for /sessions or /projects.
  * The last item is 关于: it is drawn in the 系统 group because that is where a
  * reader looks for "which build is this", but unlike 系统 itself it carries
  * nothing an admin has to guard.
  */
 export const NAV_GROUPS = [
   {
-    id: "observe",
-    labelKey: "nav.group.observe",
+    id: "overview",
+    labelKey: "nav.group.overview",
     items: [
       { to: "/overview", labelKey: "nav.overview", icon: "grid" },
+      // 实时 keeps its URL; it is the "watch it land" face of the overview.
       { to: "/live", labelKey: "live.title", icon: "radio" },
+    ],
+  },
+  {
+    id: "traces",
+    labelKey: "nav.group.traces",
+    items: [
       { to: "/traces", labelKey: "nav.traffic", icon: "activity" },
-      { to: "/events", labelKey: "nav.events", icon: "bell", badge: "events" },
+      // Requests, Sessions and Projects are tabs of the traffic page; their old
+      // addresses redirect, and /requests still lights up this entry.
+    ],
+  },
+  {
+    id: "quality",
+    labelKey: "nav.group.quality",
+    items: [
       { to: "/audit", labelKey: "nav.quality", icon: "shield" },
+      { to: "/events", labelKey: "nav.events", icon: "bell", badge: "events" },
     ],
   },
   {
@@ -37,12 +52,15 @@ export const NAV_GROUPS = [
     labelKey: "nav.group.configure",
     items: [
       // /channels is the canonical address. /providers is only a redirect kept
-      // for bookmarks, and /routing was the page whose controls now live inside
-      // this one; both are listed as legacy paths so the entry keeps lighting up
+      // for bookmarks, listed as a legacy path so the entry keeps lighting up
       // while the redirect is in flight and the palette never offers a dead
       // destination.
-      { to: "/channels", labelKey: "nav.providers", icon: "plug", legacyPaths: ["/providers", "/routing"] },
+      { to: "/channels", labelKey: "nav.providers", icon: "plug", legacyPaths: ["/providers"] },
       { to: "/models", labelKey: "nav.models", icon: "box" },
+      // Routing is its own destination again: the strategy, limits and dry-run
+      // inspector panels live behind its tab strip instead of inside collapsed
+      // cards on the channel page.
+      { to: "/routing", labelKey: "nav.routing", icon: "route", legacyPaths: [] },
       // Channel plugins gate the official provider catalog. The page is
       // admin-only like the other configuration switches it resembles.
       { to: "/plugins", labelKey: "nav.plugins", icon: "puzzle", adminOnly: true },
@@ -85,15 +103,17 @@ export function navGroups(user: JSONPayload) {
 /*
  * The pre-relocation addresses of entries that now live elsewhere: /requests,
  * /sessions, /analysis and /tokens are old addresses of merged tabs, and
- * /providers and /routing are the old addresses of the channel page. They
- * redirect, but a redirect still has to light up the entry it lands on while it
- * is in flight.
+ * /providers is the old address of the channel page. They redirect, but a
+ * redirect still has to light up the entry it lands on while it is in flight.
+ *
+ * /routing is deliberately not in this list any more: it is a destination of
+ * its own, so it lights up the routing entry rather than the channel entry.
  */
 const LEGACY_ACTIVE_PATHS = {
   "/traces": ["/requests", "/sessions"],
   "/audit": ["/analysis"],
   "/connect": ["/tokens"],
-  "/channels": ["/providers", "/routing"],
+  "/channels": ["/providers"],
 };
 
 function pathMatches(path: JSONPayload, prefix: JSONPayload) {

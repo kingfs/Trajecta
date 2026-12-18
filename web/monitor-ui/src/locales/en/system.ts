@@ -56,6 +56,7 @@ export default {
   "system.tabTools": "Server-side tools",
   "system.tabHost": "System info",
   "system.tabServer": "Server",
+  "system.tabRuntime": "Runtime",
   "system.tabNetworkProxy": "Network proxy",
   "system.networkProxy": "Outbound network proxy",
   "system.proxyIntro":

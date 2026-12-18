@@ -61,12 +61,15 @@ test("real monitor server shows probe failure guidance", async ({ page }) => {
   await expect(page.getByText(/Check the base URL/i).first()).toBeVisible();
 });
 
-test("real monitor server folds routing settings into the channel page", async ({ page }) => {
+test("real monitor server renders the standalone routing page", async ({ page }) => {
   await page.goto("/routing");
-  await expect(page).toHaveURL(/\/channels$/);
-  await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
-  await expect(page.getByText("Routing settings")).toBeVisible();
-  await expect(page.getByText("Route inspector")).toBeVisible();
+  await expect(page).toHaveURL(/\/routing$/);
+  await expect(page.getByRole("heading", { name: "Routing", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Strategy", selected: true })).toBeVisible();
+  await expect(page.getByLabel("Responses strategy")).toHaveText(/auto/);
+  await page.getByRole("tab", { name: "Inspector" }).click();
+  await expect(page).toHaveURL(/\/routing\?tab=inspector$/);
+  await expect(page.getByText("No dry run yet")).toBeVisible();
 });
 
 test("real monitor server serves trace routing links", async ({ page }) => {

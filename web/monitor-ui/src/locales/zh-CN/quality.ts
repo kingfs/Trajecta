@@ -48,6 +48,9 @@ export default {
   "masks.source": "凭据遮蔽",
 
   "quality.tabFindings": "发现项",
+  "quality.tabIssues": "问题",
+  "quality.tabSecurity": "安全",
+  "quality.securitySections": "安全分区",
   "quality.tabLineage": "请求链路",
   "quality.tabAnalysis": "分析任务",
   "quality.tabHealth": "数据健康",
