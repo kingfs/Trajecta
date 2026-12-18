@@ -66,6 +66,40 @@
   --text-lg: 1.0625rem;
   --text-xl: 1.5rem;
   --text-2xl: 1.875rem;
+  /* 08 §4.3 type scale. The older --text-* names above stay: pages still
+     reference them, and renaming would break a rollback. */
+  --text-caption: 0.75rem;
+  --text-body-sm: 0.8125rem;
+  --text-body: 0.875rem;
+  --text-body-lg: 1rem;
+  --text-title: 1.125rem;
+  --text-heading: 1.375rem;
+  --text-display: 1.875rem;
+  /* Layout rhythm. */
+  --page-pad-x: 24px;
+  --panel-pad: 16px;
+  --section-gap: 24px;
+  /* Stacking order, low to high. */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-dropdown: 100;
+  --z-overlay: 200;
+  --z-modal: 300;
+  --z-toast: 400;
+  --z-tooltip: 500;
+  --z-debug: 1000;
+  /* Control sizes: touch is the minimum tap target. */
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 40px;
+  --control-touch: 44px;
+  /* Row heights for dense lists. */
+  --row-compact: 32px;
+  --row: 40px;
+  /* Width of a side sheet (Task 2.5); pages never pass a width. */
+  --sheet-width: 28rem;
+  /* One focus ring for every interactive element. */
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
