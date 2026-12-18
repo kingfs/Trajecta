@@ -38,6 +38,13 @@ describe("staleTime by domain", () => {
     assert.equal(staleTimeForURL("/api/analysis?limit=50"), 0);
   });
 
+  it("keeps the shared event summary deduplicated across mounts", () => {
+    // The rail and the page both mount this URL; a zero window would let the
+    // second mount issue the same request again. The events topic invalidates
+    // it on a write, so no polling interval is lost by keeping the list window.
+    assert.equal(staleTimeForURL("/api/events/summary?window=all"), 10_000);
+  });
+
   it("lists are 10s and details 30s", () => {
     assert.equal(staleTimeForURL("/api/traces?limit=50"), 10_000);
     assert.equal(staleTimeForURL("/api/sessions?window=7d"), 10_000);

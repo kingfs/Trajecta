@@ -35,6 +35,10 @@ const REALTIME_STALE_MS = 0;
  * Freshness by domain:
  *   - live samples / event feed / analysis queue -> 0 (the socket or the poll
  *     is the truth)
+ *   - the event summary is the one shared live read (the rail and several
+ *     pages mount the same URL), so it keeps the list window instead; a zero
+ *     window makes the second mount refetch after the first response lands,
+ *     and the events topic still invalidates it on every write
  *   - static catalogs and about -> 5 minutes
  *   - single-record reads -> 30s
  *   - list reads -> 10s
@@ -42,6 +46,9 @@ const REALTIME_STALE_MS = 0;
 export function staleTimeForURL(url: string): number {
   const [queryPart] = url.split("?");
   const path = (queryPart ?? "").replace(/\/+$/, "");
+  if (path === "/api/events/summary") {
+    return LIST_STALE_MS;
+  }
   if (
     path.startsWith("/api/system") ||
     path.startsWith("/api/events") ||
