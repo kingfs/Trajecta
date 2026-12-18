@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/store"
@@ -11,6 +12,19 @@ import (
 // ErrCursorOffsetConflict is returned when a caller asks for both a keyset
 // cursor and a page greater than one; the two paging models cannot be mixed.
 var ErrCursorOffsetConflict = errors.New("cursor and page>1 are mutually exclusive")
+
+// ErrInvalidCursor marks a malformed keyset cursor. Its Error string stays the
+// store's wording because the Monitor returns that exact text as the 400
+// message.
+var ErrInvalidCursor = errors.New("invalid cursor")
+
+// invalidCursorError preserves store.DecodeCursor's message while letting the
+// transport classify the failure as the legacy 400 rather than a 500.
+type invalidCursorError struct{ err error }
+
+func (e invalidCursorError) Error() string        { return e.err.Error() }
+func (e invalidCursorError) Unwrap() error        { return e.err }
+func (e invalidCursorError) Is(target error) bool { return target == ErrInvalidCursor }
 
 // The trace-list row, audit and observation shapes are the canonical query
 // types defined in trace_types.go and trace_list.go. These aliases keep the
@@ -57,7 +71,7 @@ type TraceListLegacyStats struct {
 func LoadTraceListLegacy(ctx context.Context, st *store.Store, page, pageSize int, filter store.ListFilter, cursorRaw string) (TraceListLegacyResponse, error) {
 	cursor, err := store.DecodeCursor(cursorRaw)
 	if err != nil {
-		return TraceListLegacyResponse{}, err
+		return TraceListLegacyResponse{}, invalidCursorError{err}
 	}
 	if !cursor.RecordedAt.IsZero() && page > 1 {
 		return TraceListLegacyResponse{}, ErrCursorOffsetConflict
@@ -69,11 +83,11 @@ func LoadTraceListLegacy(ctx context.Context, st *store.Store, page, pageSize in
 		result, err = st.ListPage(page, pageSize, filter)
 	}
 	if err != nil {
-		return TraceListLegacyResponse{}, err
+		return TraceListLegacyResponse{}, fmt.Errorf("query error: %w", err)
 	}
 	stats, err := st.Stats(filter)
 	if err != nil {
-		return TraceListLegacyResponse{}, err
+		return TraceListLegacyResponse{}, fmt.Errorf("stats error: %w", err)
 	}
 	response := TraceListLegacyResponse{
 		Page:        result.Page,
@@ -85,7 +99,7 @@ func LoadTraceListLegacy(ctx context.Context, st *store.Store, page, pageSize in
 	}
 	childrenByTrace, err := st.ListChildExchangesForEntries(result.Items)
 	if err != nil {
-		return TraceListLegacyResponse{}, err
+		return TraceListLegacyResponse{}, fmt.Errorf("query child exchanges: %w", err)
 	}
 	for _, entry := range result.Items {
 		item := TraceListItemFromEntry(entry)
@@ -93,7 +107,7 @@ func LoadTraceListLegacy(ctx context.Context, st *store.Store, page, pageSize in
 		response.Items = append(response.Items, item)
 	}
 	if err := AttachTraceAudit(st, response.Items); err != nil {
-		return TraceListLegacyResponse{}, err
+		return TraceListLegacyResponse{}, fmt.Errorf("query trace audit: %w", err)
 	}
 	AttachTracePreviews(response.Items)
 	if result.HasMore && len(result.Items) > 0 {
