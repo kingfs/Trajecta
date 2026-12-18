@@ -269,6 +269,16 @@
   --text-lg: var(--text-lg);
   --text-xl: var(--text-xl);
   --text-2xl: var(--text-2xl);
+  /* The 08 §4.3 type scale is additive: the legacy names above keep their
+     meaning and the new names are the vocabulary the design-system components
+     use. */
+  --text-caption: var(--text-caption);
+  --text-body-sm: var(--text-body-sm);
+  --text-body: var(--text-body);
+  --text-body-lg: var(--text-body-lg);
+  --text-title: var(--text-title);
+  --text-heading: var(--text-heading);
+  --text-display: var(--text-display);
 
   /* The spacing scale, for the same reason: `gap-3` is 12px here and 12px in
      the legacy sheets, and `p-4` is the same 16px every panel already uses. */

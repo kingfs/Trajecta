@@ -21,7 +21,7 @@ export const SheetTrigger = SheetPrimitive.Trigger;
 export const SheetClose = SheetPrimitive.Close;
 
 const sheetVariants = cva(
-  "fixed z-[201] flex flex-col gap-4 border-border bg-card p-5 font-sans text-foreground shadow-[var(--shadow-lg)] outline-none data-[state=open]:animate-trajecta-content-in data-[state=closed]:animate-trajecta-content-out motion-reduce:animate-none",
+  "fixed z-[var(--z-modal)] flex flex-col gap-4 border-border bg-card p-5 font-sans text-foreground shadow-[var(--shadow-lg)] outline-none data-[state=open]:animate-trajecta-content-in data-[state=closed]:animate-trajecta-content-out motion-reduce:animate-none",
   {
     variants: {
       side: {
@@ -39,13 +39,18 @@ export function SheetContent({
   className,
   children,
   side = "right",
+  style,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & VariantProps<typeof sheetVariants>) {
   const { t } = useI18n();
   return (
     <SheetPrimitive.Portal>
-      <SheetPrimitive.Overlay className="fixed inset-0 z-[200] bg-[color:var(--scrim)] backdrop-blur-[3px] data-[state=open]:animate-trajecta-overlay-in data-[state=closed]:animate-trajecta-overlay-out motion-reduce:animate-none" />
-      <SheetPrimitive.Content className={cn(sheetVariants({ side }), className)} {...props}>
+      <SheetPrimitive.Overlay className="fixed inset-0 z-[var(--z-overlay)] bg-[color:var(--scrim)] backdrop-blur-[3px] data-[state=open]:animate-trajecta-overlay-in data-[state=closed]:animate-trajecta-overlay-out motion-reduce:animate-none" />
+      <SheetPrimitive.Content
+        style={{ ...(side === "left" || side === "right" ? { maxWidth: "var(--sheet-width)" } : {}), ...style }}
+        className={cn(sheetVariants({ side }), className)}
+        {...props}
+      >
         {children}
         <SheetPrimitive.Close asChild>
           <Button variant="default" size="icon" aria-label={t("common.close")} className="absolute top-4 right-4">
