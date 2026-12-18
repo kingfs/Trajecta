@@ -325,6 +325,36 @@ func TestTransportListRoutesMatchLegacyOnEmptyStore(t *testing.T) {
 	}
 }
 
+// TestTransportListRoutesMatchLegacyOnDatabaseError pins the 500 body for a
+// failing store: the transport must keep the Monitor's stage prefixes
+// ("query error: ...", "stats error: ...", ...) instead of adding or dropping
+// one of its own.
+func TestTransportListRoutesMatchLegacyOnDatabaseError(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.NewWithDatabase(dir, "sqlite", filepath.Join(dir, "trace_index.sqlite3"), 4, 4)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+	mux := newParityMonitorMux(t, st, time.UTC)
+
+	for _, path := range []string{
+		"/api/sessions?window=all",
+		"/api/traces?window=all",
+		"/api/channels?window=all",
+		"/api/models?window=all",
+	} {
+		transportStatus, transportBody := parityRequest(t, mux, http.MethodGet, path)
+		legacyStatus, legacyBody := parityRequest(t, mux, http.MethodGet, legacyListPath(t, path))
+		if transportStatus != http.StatusInternalServerError || legacyStatus != http.StatusInternalServerError {
+			t.Fatalf("GET %s statuses = transport %d, legacy %d, want 500/500", path, transportStatus, legacyStatus)
+		}
+		assertJSONBodiesEquivalent(t, transportBody, legacyBody)
+	}
+}
+
 func parityRequest(t *testing.T, mux *http.ServeMux, method, path string) (int, []byte) {
 	t.Helper()
 	request := httptest.NewRequest(method, path, nil)

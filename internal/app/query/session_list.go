@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/store"
@@ -45,7 +46,7 @@ type SessionProjectLegacy = ProjectView
 func LoadSessionListLegacy(ctx context.Context, st *store.Store, page, pageSize int, filter store.ListFilter) (SessionListLegacyResponse, error) {
 	result, err := st.ListSessionPage(page, pageSize, filter)
 	if err != nil {
-		return SessionListLegacyResponse{}, err
+		return SessionListLegacyResponse{}, fmt.Errorf("query error: %w", err)
 	}
 	response := SessionListLegacyResponse{
 		Page:        result.Page,
@@ -81,7 +82,7 @@ func LoadSessionListLegacy(ctx context.Context, st *store.Store, page, pageSize 
 	}
 	rollups, err := st.ListSessionProjects(ids)
 	if err != nil {
-		return SessionListLegacyResponse{}, err
+		return SessionListLegacyResponse{}, fmt.Errorf("query session projects: %w", err)
 	}
 	for index := range response.Items {
 		rollup, ok := rollups[response.Items[index].SessionID]

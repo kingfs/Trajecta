@@ -250,7 +250,7 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	}), monitorVerifier))
 	// P-16b: the four list read routes go through the transport and the P-16a
 	// read models; each pre-transport handler stays reachable via ?legacy=1.
-	listReads := query.NewListReadService(query.ListReadOptions{Store: st, Location: DisplayLocation()})
+	listReads := query.NewListReadService(query.ListReadOptions{Store: st, Location: DisplayLocation})
 	mux.HandleFunc("/api/traces", monitorAuthRequired(httpmonitor.NewTraceListHandler(listReads, listAPIHandler(st)), monitorVerifier))
 	mux.HandleFunc("/api/traces/", monitorAuthRequired(traceAPIHandlerWithSuppression(st, opt.Router, suppressionCheckerFrom(opt.SecretSuppressions), opt.Detectors), monitorVerifier))
 	mux.HandleFunc("/api/resources", monitorAuthRequired(resourcesAPIHandler(st), monitorVerifier))

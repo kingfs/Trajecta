@@ -39,6 +39,7 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `internal/routeplan`：Inspector 与转发路径共享的路由 DTO/词汇、`responses_strategy` 常量，以及唯一的 `DecideResponses` 执行模式决策；它**不再包含 planner**，候选过滤/健康/选择由 `internal/router` 的 `Explain` dry-run 与热路径共用。
 - `internal/appdbmigrate`：应用 Postgres checked-in migration 的加载与应用。
 - `internal/monitor`：Monitor API 与内嵌 React UI（`go:embed ui/dist/*`）。
+- `internal/transport/httpmonitor` / `internal/app/query`：Monitor 读路径分层——transport 只做路由认领、参数解析、状态码与 JSON 输出，读模型在 `internal/app/query`，transport 不直接查 store 或 cassette。已迁移的读路由默认走 transport，列表路由的 `?legacy=1` 以及非 GET 方法回退到 `internal/monitor` 的旧 handler（写路径也仍在旧 handler）；legacy 回退是临时迁移机制，路径稳定后删除旧实现。
 - `internal/netproxy`：出站代理策略。系统级策略存于 `app_settings` 键 `network.proxy`，渠道级策略存于 `channel_configs.proxy_json`；两者都按 Linux `http_proxy`/`https_proxy`/`no_proxy` 语义编译成不可变 resolver，`Manager` 原子替换系统策略。进程启动时读库并安装 `http.DefaultTransport`；渠道策略随 `upstream.Resolve` 编译进 `ResolvedUpstream.Proxy`，转发路径通过请求 context 覆盖共享 transport 的代理决策，probe/发现/本地 Responses/tokenize 则用渠道 resolver 包装各自的 client，因此保存设置无需重启。详见 [Monitor 使用指南](MONITOR_GUIDE.md) 的系统页与渠道页一节。
 - `internal/mcpserver`：受限 MCP 工具层。
 - `internal/analyzer`：确定性 detector，产出 Observation findings。

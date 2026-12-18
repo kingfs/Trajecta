@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/store"
@@ -82,11 +83,11 @@ func LoadTraceListLegacy(ctx context.Context, st *store.Store, page, pageSize in
 		result, err = st.ListPage(page, pageSize, filter)
 	}
 	if err != nil {
-		return TraceListLegacyResponse{}, err
+		return TraceListLegacyResponse{}, fmt.Errorf("query error: %w", err)
 	}
 	stats, err := st.Stats(filter)
 	if err != nil {
-		return TraceListLegacyResponse{}, err
+		return TraceListLegacyResponse{}, fmt.Errorf("stats error: %w", err)
 	}
 	response := TraceListLegacyResponse{
 		Page:        result.Page,
@@ -98,7 +99,7 @@ func LoadTraceListLegacy(ctx context.Context, st *store.Store, page, pageSize in
 	}
 	childrenByTrace, err := st.ListChildExchangesForEntries(result.Items)
 	if err != nil {
-		return TraceListLegacyResponse{}, err
+		return TraceListLegacyResponse{}, fmt.Errorf("query child exchanges: %w", err)
 	}
 	for _, entry := range result.Items {
 		item := TraceListItemFromEntry(entry)
@@ -106,7 +107,7 @@ func LoadTraceListLegacy(ctx context.Context, st *store.Store, page, pageSize in
 		response.Items = append(response.Items, item)
 	}
 	if err := AttachTraceAudit(st, response.Items); err != nil {
-		return TraceListLegacyResponse{}, err
+		return TraceListLegacyResponse{}, fmt.Errorf("query trace audit: %w", err)
 	}
 	AttachTracePreviews(response.Items)
 	if result.HasMore && len(result.Items) > 0 {

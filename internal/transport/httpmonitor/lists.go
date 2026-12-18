@@ -108,7 +108,7 @@ func writeTraceListError(w http.ResponseWriter, err error) {
 	case errors.Is(err, query.ErrStoreNotConfigured):
 		WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 	default:
-		WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "query error: " + err.Error()})
+		WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 }
 
@@ -117,7 +117,7 @@ func writeSessionListError(w http.ResponseWriter, err error) {
 		WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 		return
 	}
-	WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "query error: " + err.Error()})
+	WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 }
 
 func writeChannelListError(w http.ResponseWriter, err error) {

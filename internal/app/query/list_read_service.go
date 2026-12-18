@@ -13,12 +13,14 @@ import (
 // without a store. The transport maps it to the established 500 payload.
 var ErrStoreNotConfigured = errors.New("store not configured")
 
-// ListReadOptions wires the four list read models to one store and display
-// location. The location anchors the day-based windows and calendar buckets;
-// a nil location falls back to UTC like the Monitor's default.
+// ListReadOptions wires the four list read models to one store and a display
+// location provider. The provider is read per request so the transport paths
+// follow the Monitor's current zone (and stay in step with the legacy handlers)
+// even when routes were registered before the zone was configured. A nil
+// provider or a nil result falls back to UTC like the Monitor's default.
 type ListReadOptions struct {
 	Store    *store.Store
-	Location *time.Location
+	Location func() *time.Location
 }
 
 // ListReadService is the read port behind GET /api/traces, /api/sessions,
@@ -27,16 +29,28 @@ type ListReadOptions struct {
 // so the transport stays a thin HTTP layer.
 type ListReadService struct {
 	store    *store.Store
-	location *time.Location
+	location func() *time.Location
 }
 
 // NewListReadService builds the list read model with the given dependencies.
 func NewListReadService(opts ListReadOptions) *ListReadService {
 	loc := opts.Location
 	if loc == nil {
-		loc = time.UTC
+		loc = func() *time.Location { return time.UTC }
 	}
 	return &ListReadService{store: opts.Store, location: loc}
+}
+
+// displayLocation resolves the zone for this request and keeps a nil result on
+// the same UTC default the Monitor uses.
+func (s *ListReadService) displayLocation() *time.Location {
+	if s == nil || s.location == nil {
+		return time.UTC
+	}
+	if loc := s.location(); loc != nil {
+		return loc
+	}
+	return time.UTC
 }
 
 // TraceList answers GET /api/traces. values carries the filters and the
@@ -45,7 +59,7 @@ func (s *ListReadService) TraceList(ctx context.Context, values url.Values, page
 	if s == nil || s.store == nil {
 		return TraceListLegacyResponse{}, ErrStoreNotConfigured
 	}
-	filter := ParseListFilter(values, s.location)
+	filter := ParseListFilter(values, s.displayLocation())
 	return LoadTraceListLegacy(ctx, s.store, page, pageSize, filter, values.Get("cursor"))
 }
 
@@ -55,7 +69,7 @@ func (s *ListReadService) SessionList(ctx context.Context, values url.Values, pa
 	if s == nil || s.store == nil {
 		return SessionListLegacyResponse{}, ErrStoreNotConfigured
 	}
-	filter := ParseSessionListFilter(values, s.location)
+	filter := ParseSessionListFilter(values, s.displayLocation())
 	return LoadSessionListLegacy(ctx, s.store, page, pageSize, filter)
 }
 
@@ -64,7 +78,7 @@ func (s *ListReadService) ChannelList(ctx context.Context, window string) (Chann
 	if s == nil || s.store == nil {
 		return ChannelListLegacyResponse{}, ErrStoreNotConfigured
 	}
-	return LoadChannelListLegacy(ctx, s.store, window, s.location)
+	return LoadChannelListLegacy(ctx, s.store, window, s.displayLocation())
 }
 
 // ModelList answers GET /api/models. window uses the Monitor vocabulary and q
@@ -73,5 +87,5 @@ func (s *ListReadService) ModelList(ctx context.Context, window, q string) (Mode
 	if s == nil || s.store == nil {
 		return ModelListLegacyResponse{}, ErrStoreNotConfigured
 	}
-	return LoadModelListLegacy(ctx, s.store, window, q, s.location)
+	return LoadModelListLegacy(ctx, s.store, window, q, s.displayLocation())
 }

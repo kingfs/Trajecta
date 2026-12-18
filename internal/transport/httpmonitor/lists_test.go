@@ -175,9 +175,9 @@ func TestListHandlerErrorMapping(t *testing.T) {
 		{name: "traces invalid cursor", build: NewTraceListHandler, err: query.ErrInvalidCursor, wantStatus: http.StatusBadRequest, wantError: "invalid cursor"},
 		{name: "traces cursor conflict", build: NewTraceListHandler, err: query.ErrCursorOffsetConflict, wantStatus: http.StatusBadRequest, wantError: query.ErrCursorOffsetConflict.Error()},
 		{name: "traces store missing", build: NewTraceListHandler, err: query.ErrStoreNotConfigured, wantStatus: http.StatusInternalServerError, wantError: "store not configured"},
-		{name: "traces query error", build: NewTraceListHandler, err: errors.New("boom"), wantStatus: http.StatusInternalServerError, wantError: "query error: boom"},
+		{name: "traces query error", build: NewTraceListHandler, err: errors.New("boom"), wantStatus: http.StatusInternalServerError, wantError: "boom"},
 		{name: "sessions store missing", build: NewSessionListHandler, err: query.ErrStoreNotConfigured, wantStatus: http.StatusInternalServerError, wantError: "store not configured"},
-		{name: "sessions query error", build: NewSessionListHandler, err: errors.New("boom"), wantStatus: http.StatusInternalServerError, wantError: "query error: boom"},
+		{name: "sessions query error", build: NewSessionListHandler, err: errors.New("boom"), wantStatus: http.StatusInternalServerError, wantError: "boom"},
 		{name: "channels query error", build: NewChannelListHandler, err: errors.New("boom"), wantStatus: http.StatusInternalServerError, wantError: "boom"},
 		{name: "models query error", build: NewModelListHandler, err: errors.New("boom"), wantStatus: http.StatusInternalServerError, wantError: "boom"},
 	}
