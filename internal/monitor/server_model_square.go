@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/channel"
@@ -112,7 +113,53 @@ const (
 	modelSquareScopeAll     = "all"
 )
 
+// modelSquareCacheTTL bounds how long the aggregate answer is reused. The write
+// paths for channels and models cannot reach this cache (D78), so the TTL is
+// also the worst-case staleness after an edit.
+const modelSquareCacheTTL = 30 * time.Second
+
+type modelSquareCacheEntry struct {
+	response modelSquareResponse
+	expires  time.Time
+}
+
+// modelSquareCache memoizes successful aggregate answers by scope and query.
+// A failed aggregation is never cached.
+type modelSquareCache struct {
+	entries sync.Map
+	ttl     time.Duration
+	now     func() time.Time
+}
+
+func newModelSquareCache() *modelSquareCache {
+	return &modelSquareCache{ttl: modelSquareCacheTTL, now: time.Now}
+}
+
+func (c *modelSquareCache) get(key string) (modelSquareResponse, bool) {
+	cached, ok := c.entries.Load(key)
+	if !ok {
+		return modelSquareResponse{}, false
+	}
+	entry, ok := cached.(modelSquareCacheEntry)
+	if !ok || !c.now().Before(entry.expires) {
+		c.entries.Delete(key)
+		return modelSquareResponse{}, false
+	}
+	return entry.response, true
+}
+
+func (c *modelSquareCache) put(key string, response modelSquareResponse) {
+	c.entries.Store(key, modelSquareCacheEntry{
+		response: response,
+		expires:  c.now().Add(c.ttl),
+	})
+}
+
 func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
+	return modelSquareAPIHandlerWithCache(st, newModelSquareCache())
+}
+
+func modelSquareAPIHandlerWithCache(st *store.Store, cache *modelSquareCache) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
@@ -128,6 +175,11 @@ func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
 			scope = modelSquareScopeEnabled
 		}
 		query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+		cacheKey := scope + "|" + query
+		if cached, ok := cache.get(cacheKey); ok {
+			writeJSON(w, http.StatusOK, cached)
+			return
+		}
 
 		// Metadata only: the square shows names and availability, never a
 		// credential, and one channel with an unreadable secret must not take the
@@ -245,6 +297,7 @@ func modelSquareAPIHandler(st *store.Store) http.HandlerFunc {
 			RefreshedAt: time.Now().UTC(),
 			Scope:       scope,
 		}
+		cache.put(cacheKey, resp)
 		writeJSON(w, http.StatusOK, resp)
 	}
 }
