@@ -321,6 +321,15 @@ test.beforeEach(async ({ page }) => {
     if (path === "/api/traces/trace-tools/performance") {
       return route.fulfill({ json: { performance: { duration_ms: 800, ttft_ms: 90, tokens_per_sec: 20 } } });
     }
+    if (path === "/api/traces/trace-raw") {
+      return route.fulfill({ json: rawTracePayload() });
+    }
+    if (path === "/api/traces/trace-raw/raw") {
+      return route.fulfill({ json: rawProtocolPayload() });
+    }
+    if (path === "/api/traces/trace-raw/download") {
+      return route.fulfill({ body: "raw cassette bytes\n", contentType: "application/octet-stream" });
+    }
     if (path === "/api/traces") {
       return route.fulfill({ json: traceListPayload() });
     }
@@ -987,6 +996,56 @@ test("a trace is read through nine tabs, one panel at a time", async ({ page }) 
   // The raw tab holds the bytes and nothing else now.
   await expect(page.getByRole("heading", { name: "Request / Response" })).toBeVisible();
   await expect(page.getByText("Recorded events")).toHaveCount(0);
+});
+
+// The raw reader searches the recorded payload without rewriting it, and keeps
+// both the old wrap/focus controls and a hard cap on how much body reaches the
+// DOM once a large half is expanded.
+test("the raw tab filters by search and clips oversized bodies without touching the download", async ({ page }) => {
+  await page.goto("/traces/trace-raw?tab=raw");
+  const panel = page.locator(".raw-panel");
+  await expect(panel.getByRole("heading", { name: "Request / Response" })).toBeVisible();
+  const requestColumn = panel.locator(".protocol-column").nth(0);
+  const responseColumn = panel.locator(".protocol-column").nth(1);
+  const requestBody = requestColumn.locator('[data-slot="raw-body"]');
+  const responseBody = responseColumn.locator('[data-slot="raw-body"]');
+
+  // The wrap control is still the legacy checkbox, present from the first render.
+  await expect(panel.getByLabel("Wrap lines")).toBeVisible();
+  await expect(requestBody).toContainText("x-other: gamma");
+
+  const search = panel.getByLabel("Search");
+  await search.fill("X-SEARCH-TARGET");
+  await expect(requestColumn.locator("[data-raw-matches]")).toHaveText("Matching lines: 2");
+  await expect(responseColumn.locator("[data-raw-matches]")).toHaveText("Matching lines: 1");
+  await expect(requestBody).toContainText("x-search-target: alpha");
+  await expect(requestBody).toContainText("x-search-target: beta");
+  await expect(requestBody).not.toContainText("x-other: gamma");
+  await expect(responseBody).toContainText("x-search-target: response");
+  await expect(responseBody).not.toContainText("body-body-body");
+
+  // Search only shapes the rendered text: the download still receives the
+  // complete cassette bytes from the server, not the filtered view.
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download trace" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("trace-raw.http");
+  const stream = await download.createReadStream();
+  let downloaded = "";
+  for await (const chunk of stream) downloaded += chunk.toString();
+  expect(downloaded).toBe("raw cassette bytes\n");
+
+  // Clearing the query restores the lines the search hid: the payload was never
+  // mutated to make the filter work.
+  await search.fill("");
+  await expect(requestBody).toContainText("x-other: gamma");
+
+  // A large half expands to the display cap rather than the whole body.
+  await responseColumn.getByRole("button", { name: "Show" }).click();
+  await expect(responseColumn.locator("[data-raw-clipped]")).toBeVisible();
+  const shown = await responseBody.evaluate((element) => element.textContent?.length ?? 0);
+  expect(shown).toBeGreaterThan(16_000);
+  expect(shown).toBeLessThanOrEqual(200_001);
 });
 
 // The conversation is built from the Observation IR, so a tool call and the
@@ -2350,6 +2409,32 @@ function parsedTracePayload() {
     // not from the messages the recorder extracted.
     messages: [],
     ai_reasoning: "",
+  };
+}
+
+// The raw tab's search and display limit: a small request with searchable
+// lines and a response body well past both the 16k preview and the 200k
+// display cap, so neither branch needs a real multi-megabyte cassette.
+function rawTracePayload() {
+  const payload = tracePayload();
+  return {
+    ...payload,
+    id: "trace-raw",
+    header: { ...payload.header, meta: { ...payload.header.meta, request_id: "trace-raw" } },
+    messages: [],
+    ai_reasoning: "",
+  };
+}
+
+function rawProtocolPayload() {
+  return {
+    request_protocol: [
+      "POST /v1/chat/completions HTTP/1.1",
+      "x-search-target: alpha",
+      "x-other: gamma",
+      "x-search-target: beta",
+    ].join("\n"),
+    response_protocol: ["HTTP/1.1 200 OK", "x-search-target: response", "x-other: response", "body-".repeat(45_000)].join("\n"),
   };
 }
 
