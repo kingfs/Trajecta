@@ -281,13 +281,17 @@ func newCassetteReconcileCommand(runtime *cliRuntime, root *string) *cobra.Comma
 directory with the logs index and reports:
   scanned  cassettes considered (only those modified at or after --since, when given)
   added    cassettes the index has not seen
-  missing  index rows whose cassette is outside the scanned vault
+  missing  index rows whose cassette exists but was not in the scanned vault
+           (outside it, or older than --since)
   orphan   index rows whose cassette file no longer exists
 
-It is a dry run unless --apply is passed; an applied run indexes the new files
-through the same recovery path as Sync. Orphan rows are only reported: reconcile
-never deletes index rows or cassettes. The vault is the store's configured trace
-output directory, so the inherited --root flag is not used here.`,
+It is a dry run unless --apply is passed; an applied run indexes the considered
+cassettes through the same recovery path as Sync, so --since limits both the
+report and what is written. Files Sync skips as incomplete recordings still
+count as added; run "cassettes check" to classify them. Orphan rows are only
+reported: reconcile never deletes index rows or cassettes. The vault is the
+store's configured trace output directory, so the inherited --root flag is not
+used here.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, cfg, err := runtime.prepare()

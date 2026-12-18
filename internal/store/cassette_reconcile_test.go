@@ -205,3 +205,84 @@ func TestReconcileCassettesCountsIndexRowsOutsideVaultAsMissing(t *testing.T) {
 		t.Fatalf("report = %+v, want scanned=1 added=1 missing=1 orphan=0", report)
 	}
 }
+
+func TestReconcileCassettesWalksHiddenOutputDirAndSkipsCacheSubdirs(t *testing.T) {
+	root := filepath.Join(t.TempDir(), ".traces")
+	st, err := newSQLiteTestStore(root)
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	now := time.Now().UTC()
+	writeReconcileCassette(t, filepath.Join(root, "kept.http"), "reconcile-hidden-root", now)
+	writeReconcileCassette(t, filepath.Join(root, "session-steps-cache-1", "cached.http"), "reconcile-cache", now)
+	writeReconcileCassette(t, filepath.Join(root, ".hidden", "ignored.http"), "reconcile-hidden-dir", now)
+
+	report, err := st.ReconcileCassettes(time.Time{}, true)
+	if err != nil {
+		t.Fatalf("ReconcileCassettes(dry) error = %v", err)
+	}
+	if report.Scanned != 1 || report.Added != 1 || report.Missing != 0 || report.Orphan != 0 {
+		t.Fatalf("report = %+v, want scanned=1 added=1 missing=0 orphan=0", report)
+	}
+}
+
+func TestReconcileCassettesSinceLimitsApply(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newSQLiteTestStore(dir)
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	now := time.Now().Truncate(time.Second)
+	writeReconcileCassette(t, filepath.Join(dir, "old.http"), "reconcile-apply-old", now.Add(-2*time.Hour))
+	writeReconcileCassette(t, filepath.Join(dir, "new.http"), "reconcile-apply-new", now)
+
+	report, err := st.ReconcileCassettes(now.Add(-30*time.Minute), false)
+	if err != nil {
+		t.Fatalf("ReconcileCassettes(since, apply) error = %v", err)
+	}
+	if report.Scanned != 1 || report.Added != 1 || report.Missing != 0 || report.Orphan != 0 || report.DryRun {
+		t.Fatalf("apply report = %+v, want scanned=1 added=1 missing=0 orphan=0 dry_run=false", report)
+	}
+	if got := countLogs(t, st); got != 1 {
+		t.Fatalf("logs after --since apply = %d, want 1; apply must not index cassettes older than the cutoff", got)
+	}
+	var oldRows int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM logs WHERE request_id = ?`, "reconcile-apply-old").Scan(&oldRows); err != nil {
+		t.Fatalf("count old rows: %v", err)
+	}
+	if oldRows != 0 {
+		t.Fatalf("old cassette indexed %d time(s) despite --since, want 0", oldRows)
+	}
+}
+
+func TestReconcileCassettesMatchesIndexRowPathRelativeToOutputDir(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newSQLiteTestStore(dir)
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	vaultPath := filepath.Join(dir, "relative-indexed-cassette.http")
+	writeReconcileCassette(t, vaultPath, "reconcile-relative-path", time.Now().UTC())
+	if err := st.Sync(); err != nil {
+		t.Fatalf("Sync() error = %v", err)
+	}
+	// A legacy or imported row can store the cassette path relative to the
+	// configured output directory; the file itself is still in the vault.
+	if _, err := st.db.Exec(`UPDATE logs SET path = ? WHERE path = ?`, filepath.Base(vaultPath), vaultPath); err != nil {
+		t.Fatalf("UPDATE logs error = %v", err)
+	}
+
+	report, err := st.ReconcileCassettes(time.Time{}, true)
+	if err != nil {
+		t.Fatalf("ReconcileCassettes(dry) error = %v", err)
+	}
+	if report.Scanned != 1 || report.Added != 0 || report.Missing != 0 || report.Orphan != 0 {
+		t.Fatalf("report = %+v, want scanned=1 added=0 missing=0 orphan=0", report)
+	}
+}

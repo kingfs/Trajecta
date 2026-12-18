@@ -2,7 +2,7 @@
 
 项目在 `v2.0.0` 从 `llm-tracelab` 改名为 Trajecta。改名不只是字符串替换：环境变量前缀、默认数据库文件、cassette prelude magic 都换了名字，而且应用数据库已经从 SQLite 转为 Postgres 唯一事实源。
 
-本文描述当前二进制提供的迁移路径。迁移工具是独立 CLI `trajecta`（源码在 `cmd/trajecta`，逻辑在 `internal/legacymigrate`），迁移命令都挂在 `trajecta upgrade` 下，它负责四件事：
+本文描述当前二进制提供的迁移路径。迁移工具是独立 CLI `trajecta`（源码在 `cmd/trajecta`，逻辑在 `internal/legacymigrate`），迁移命令都挂在 `trajecta upgrade` 下（cassette 命令组同时也可从根命令 `trajecta cassettes` 直接调用），它负责四件事：
 
 1. 读取部署 `.env`，把旧前缀变量映射成当前前缀并加载配置；
 2. 读取改名前的 SQLite 应用库，把其中的条目合并进 Postgres（重复即跳过）；
@@ -157,6 +157,7 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 | `trajecta upgrade cassettes census`（别名 `version`） | 统计 cassette 格式分布 | 否 |
 | `trajecta upgrade cassettes rewrite` | 重写 prelude magic | 需 `--apply` |
 | `trajecta upgrade cassettes check` | 校验 cassette 格式 | 否 |
+| `trajecta cassettes reconcile`（同样可用 `trajecta upgrade cassettes reconcile`） | 对比 cassette vault 与 `logs` 索引，报告 `scanned` / `added` / `missing` / `orphan`；`--since RFC3339` 同时收窄报告与 apply 范围，孤儿行只报告不删除 | 需 `--apply` |
 | `trajecta upgrade sqlite list` | 列出旧库文件 | 否 |
 | `trajecta upgrade sqlite archive` | 归档旧库文件（`--tolerate-snapshot-drift` 只豁免两张运行时快照表） | 需 `--apply` |
 | `trajecta upgrade` | 上述流程串联 | 需 `--apply` |
