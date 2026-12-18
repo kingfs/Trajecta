@@ -69,7 +69,7 @@ const COLLAPSE_HEAD =
  * head; they were styled by one descendant rule, which is why they share a
  * class string rather than a class name.
  */
-const COLLAPSE_HEAD_META = "font-sans text-[length:var(--text-sm)] text-faint";
+const COLLAPSE_HEAD_META = "font-sans text-sm text-faint";
 
 export function CollapsibleCard({ title, subtitle, defaultOpen = false, children, bodyClassName = "" }: CollapsibleCardProps) {
   const { t } = useI18n();
@@ -121,8 +121,8 @@ const STAT_CARD = cn(
   "[.hero-grid_&]:gap-0.5 [.hero-grid_&]:rounded-none [.hero-grid_&]:border-0 [.hero-grid_&]:border-r [.hero-grid_&]:border-border-subtle",
   "[.hero-grid_&]:bg-transparent [.hero-grid_&]:px-4 [.hero-grid_&]:py-3 [.hero-grid_&]:shadow-none [.hero-grid_&]:last:border-r-0",
   "[[data-slot=card]_.hero-grid_&]:px-4 [[data-slot=card]_.hero-grid_&]:py-2.5 [[data-slot=card]_.hero-grid_&]:first:pl-0 [[data-slot=card]_.hero-grid_&]:last:pr-0",
-  "[.hero-grid_&]:max-[900px]:border-b [.hero-grid_&]:max-[900px]:border-border-subtle [.hero-grid_&]:max-[900px]:even:border-r-0",
-  "[.hero-grid_&]:max-[900px]:nth-last-[-n+2]:border-b-0 [.hero-grid_&]:max-[720px]:px-3 [.hero-grid_&]:max-[720px]:py-2.5",
+  "[.hero-grid_&]:max-md:border-b [.hero-grid_&]:max-md:border-border-subtle [.hero-grid_&]:max-md:even:border-r-0",
+  "[.hero-grid_&]:max-md:nth-last-[-n+2]:border-b-0 [.hero-grid_&]:max-md:px-3 [.hero-grid_&]:max-md:py-2.5",
 );
 
 const STAT_LABEL = "font-sans text-label font-medium tracking-[0.06em] uppercase text-faint";
@@ -134,11 +134,11 @@ const STAT_LABEL = "font-sans text-label font-medium tracking-[0.06em] uppercase
  * the phone rule, which is what the sheet's specificity did.
  */
 const STAT_VALUE = cn(
-  "font-sans text-[1.625rem] leading-[1.15] font-semibold tracking-[-0.02em] [word-break:break-word] tabular-nums",
-  "[.hero-grid_.stat-card_&]:text-[1.5rem] [.hero-grid_.stat-card_&]:max-[720px]:text-[1.375rem]",
+  "font-sans text-2xl leading-[1.15] font-semibold tracking-[-0.02em] [word-break:break-word] tabular-nums",
+  "[.hero-grid_.stat-card_&]:text-2xl [.hero-grid_.stat-card_&]:max-md:text-xl",
 );
 
-const STAT_VALUE_MONO = cn("font-mono text-[1.25rem]", "[.hero-grid_.stat-card_&]:[&.mono]:text-[1.125rem]");
+const STAT_VALUE_MONO = cn("font-mono text-xl", "[.hero-grid_.stat-card_&]:[&.mono]:text-lg");
 
 const STAT_DETAIL = cn(
   "stat-detail font-sans text-sm leading-[1.45] text-faint",
@@ -234,8 +234,9 @@ export type MessageContentProps = {
  * rule, while a locator marks one exact value and refuses to mark a prefix of a
  * longer path.
  */
-const FIND_MARK = "content-find px-px rounded-[2px] bg-[color-mix(in_srgb,var(--warning-solid)_30%,transparent)] text-inherit";
-const HIT_MARK = "content-hit px-px rounded-[3px] bg-brand-soft text-brand-hover shadow-[inset_0_0_0_1px_var(--color-brand-border)]";
+const FIND_MARK = "content-find px-px rounded-(--radius-xs) bg-[color-mix(in_srgb,var(--warning-solid)_30%,transparent)] text-inherit";
+const HIT_MARK =
+  "content-hit px-px rounded-(--radius-xs) bg-brand-soft text-brand-hover shadow-[inset_0_0_0_1px_var(--color-brand-border)]";
 
 /*
  * The clamp is a stylesheet constant: `collapsedLines` decides whether a block
@@ -246,7 +247,7 @@ const MESSAGE_COLLAPSED = "message-content-collapsed max-h-[calc(10*1.55em)] ove
 
 const MESSAGE_EXPAND_BUTTON = cn(
   "message-expand-button min-h-[30px] cursor-pointer justify-self-start rounded-md border border-border-subtle bg-input",
-  "px-[0.62rem] py-[0.34rem] font-sans text-[0.78rem] leading-none text-brand",
+  "px-[0.62rem] py-[0.34rem] font-sans text-xs leading-none text-brand",
   "hover:border-border hover:bg-brand-soft",
 );
 
@@ -255,27 +256,6 @@ const MESSAGE_EXPAND_BUTTON = cn(
  * line breaks and breaks a long path rather than scrolling it sideways.
  */
 const PROSE_BLOCK = "prose-block whitespace-pre-wrap [word-break:break-word]";
-
-/*
- * A collapsed block still puts every character in the DOM, and a recorded
- * exchange can carry a multi-megabyte message. Render the first slice until the
- * reader explicitly expands it; the full value stays in memory for that click
- * (and for a locate/search that has already asked for the whole text).
- */
-const MESSAGE_RENDER_PREVIEW_CHARS = 16000;
-
-function clipMessageText(value: string, limit: number): string {
-  const text = String(value || "");
-  if (text.length <= limit) {
-    return text;
-  }
-  let cut = limit;
-  const last = text.charCodeAt(cut - 1);
-  if (last >= 0xd800 && last <= 0xdbff) {
-    cut -= 1;
-  }
-  return `${text.slice(0, cut)}…`;
-}
 
 export function MessageContent({
   value,
@@ -298,21 +278,17 @@ export function MessageContent({
   const bodyClassName = cn(className, "message-content relative", collapsible && !expanded && MESSAGE_COLLAPSED);
   const toggle = () => setExpanded((current) => !current);
   const showAll = expanded || forceExpanded;
-  const displayValue = useMemo(
-    () => (showAll || highlight || find ? String(value || "") : clipMessageText(String(value || ""), MESSAGE_RENDER_PREVIEW_CHARS)),
-    [value, showAll, highlight, find],
-  );
 
   if (renderMarkdown && format === "markdown") {
     return (
       <ExpandableContent expanded={showAll} collapsible={collapsible} onToggle={toggle}>
-        <MarkdownContent value={displayValue} className={bodyClassName} highlight={highlight} find={find} />
+        <MarkdownContent value={value} className={bodyClassName} highlight={highlight} find={find} />
       </ExpandableContent>
     );
   }
   return (
     <ExpandableContent expanded={showAll} collapsible={collapsible} onToggle={toggle}>
-      <div className={cn(bodyClassName, PROSE_BLOCK)}>{find ? findText(displayValue, find) : highlightText(displayValue, highlight)}</div>
+      <div className={cn(bodyClassName, PROSE_BLOCK)}>{find ? findText(value, find) : highlightText(value, highlight)}</div>
     </ExpandableContent>
   );
 }
@@ -397,13 +373,8 @@ function shouldCollapseContent(value: string, collapsedLines: number): boolean {
   if (!text.trim()) {
     return false;
   }
-  // The length check is enough to know this collapses; splitting a multi-
-  // megabyte message by line before this check only copies it for nothing.
-  if (text.length > 900) {
-    return true;
-  }
   const lineCount = text.split(/\r\n|\r|\n/).length;
-  return lineCount > collapsedLines;
+  return lineCount > collapsedLines || text.length > 900;
 }
 
 /*

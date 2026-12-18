@@ -1,0 +1,1 @@
+import{h as e}from"./tanstack-BoSeNU-j.js";function t(){let t=e();return()=>t.invalidateQueries()}export{t};

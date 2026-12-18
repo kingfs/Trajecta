@@ -1,0 +1,1 @@
+function e(e,t,n){n&&String(n).trim()?e.set(t,String(n).trim()):e.delete(t)}export{e as t};

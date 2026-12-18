@@ -1,0 +1,1 @@
+import{r as e}from"./markdown-Da8pqLDg.js";import{S as t,T as n}from"./contracts-D7j8HUYg.js";var r=e();function i(){let e=n(),i=new URLSearchParams(e.search);i.set(`live`,`1`);let a=`/overview?${i.toString()}`;return(0,r.jsx)(t,{to:a,replace:!0})}export{i as LiveRedirect};

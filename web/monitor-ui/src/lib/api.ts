@@ -2,6 +2,8 @@
  * Query parameters accepted by `apiURL`: `URLSearchParams` passes through, a
  * plain object covers the string/number/boolean flags the pages build.
  */
+import { apiErrorFromResponse } from "./api/errors.ts";
+
 export type QueryParams = Record<string, string | number | boolean | null | undefined> | URLSearchParams | null;
 
 /** Options accepted by the low-level JSON request helpers. */
@@ -109,25 +111,23 @@ export const apiPaths = {
   // only parameter that matters is how many steps the window returns.
   traceSessionSteps: (
     traceID: string | number,
-    { limit = 0, before = "", after = "", section = "" }: { limit?: number; before?: string; after?: string; section?: string } = {},
+    { limit = 0, before = "", after = "" }: { limit?: number; before?: string; after?: string } = {},
   ) => {
     const params = new URLSearchParams();
     if (limit > 0) params.set("limit", String(limit));
     if (before) params.set("before", before);
     if (after) params.set("after", after);
-    if (section) params.set("section", section);
     const query = params.toString();
     return `/api/traces/${encodePathPart(traceID)}/session-steps${query ? `?${query}` : ""}`;
   },
   sessionSteps: (
     sessionID: string | number,
-    { limit = 0, before = "", after = "", section = "" }: { limit?: number; before?: string; after?: string; section?: string } = {},
+    { limit = 0, before = "", after = "" }: { limit?: number; before?: string; after?: string } = {},
   ) => {
     const params = new URLSearchParams();
     if (limit > 0) params.set("limit", String(limit));
     if (before) params.set("before", before);
     if (after) params.set("after", after);
-    if (section) params.set("section", section);
     const query = params.toString();
     return `/api/sessions/${encodePathPart(sessionID)}/steps${query ? `?${query}` : ""}`;
   },
@@ -274,13 +274,7 @@ export async function requestJSON<T = JSONPayload>(
     ) {
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
     }
-    const err = new Error(payload.error || payload.error_text || `request failed: ${response.status}`) as Error & {
-      payload: JSONPayload;
-      status: number;
-    };
-    err.payload = payload;
-    err.status = response.status;
-    throw err;
+    throw apiErrorFromResponse(response.status, payload);
   }
   return payload as T;
 }
@@ -335,4 +329,22 @@ export async function downloadBlob(path: string): Promise<Blob> {
     throw new Error(payload.error || `request failed: ${response.status}`);
   }
   return response.blob();
+}
+
+// Hand a blob to the browser as a file. The anchor and the object URL must
+// outlive the click: removing the anchor or revoking the URL in the same task
+// cancels the download in Chromium before it has copied the blob, which shows
+// up as a truncated or missing file on a fast machine.
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  window.setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, 10_000);
 }

@@ -23,7 +23,7 @@ export function RefetchIndicator() {
 
   return (
     <>
-      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[300] h-0.5 overflow-hidden">
+      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-(--z-toast) h-0.5 overflow-hidden">
         <m.div
           className="h-full w-full origin-left bg-brand-solid"
           initial={{ scaleX: 0, opacity: 0 }}

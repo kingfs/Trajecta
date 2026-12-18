@@ -12,20 +12,15 @@ import { Skeleton } from "@/components/ui/skeleton";
  * The public surface is unchanged - callers still import MultiLineChart and
  * SingleUsageCharts from here - so no page had to learn about the split.
  *
- * The dynamic import still names `components/common/ChartsImpl`, which is now a
- * one-line re-export of `patterns/charts-impl`. A dynamic import's chunk is
- * named after the module it points at, and the smoke suite recognises the chart
- * chunk by that built file name (`ChartsImpl-<hash>.js`); pointing this straight
- * at the pattern module would rename the chunk and fail that assertion. The
- * chunk still carries nothing but the chart code and recharts, so the split the
- * name is standing in for is the one that matters. When the shim is deleted,
- * repoint this and the regex together.
+ * The dynamic import points straight at `patterns/charts-impl`; the retired
+ * forwarding layer was removed in Task 2.24 and the smoke suite now recognises
+ * the chunk by the built `charts-impl-<hash>.js` name.
  */
-const MultiLineChartImpl = lazy(() => import("@/components/common/ChartsImpl").then((module) => ({ default: module.MultiLineChart })));
+const MultiLineChartImpl = lazy(() => import("@/components/patterns/charts-impl").then((module) => ({ default: module.MultiLineChart })));
 const SingleUsageChartsImpl = lazy(() =>
-  import("@/components/common/ChartsImpl").then((module) => ({ default: module.SingleUsageCharts })),
+  import("@/components/patterns/charts-impl").then((module) => ({ default: module.SingleUsageCharts })),
 );
-const UsageDonutImpl = lazy(() => import("@/components/common/ChartsImpl").then((module) => ({ default: module.UsageDonut })));
+const UsageDonutImpl = lazy(() => import("@/components/patterns/charts-impl").then((module) => ({ default: module.UsageDonut })));
 
 // Sized like the real thing so resolving the chunk does not move the page.
 function ChartFallback({ height, panels = 1 }: { height: number; panels?: number }) {

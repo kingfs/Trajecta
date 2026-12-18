@@ -170,7 +170,7 @@ export function HostPanel() {
     >
       {host.error ? <EmptyState tone="danger" title={t("system.runtimeUnavailable")} detail={host.error} /> : null}
       {!host.error && !live ? <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.loading")}</p> : null}
-      {!host.error && live?.unsupported ? <EmptyState title={t("system.hostUnsupported")} detail={live.reason || ""} /> : null}
+      {!host.error && live?.unsupported ? <EmptyState compact title={t("system.hostUnsupported")} detail={live.reason || ""} /> : null}
 
       {!host.error && live && !live.unsupported ? (
         <>

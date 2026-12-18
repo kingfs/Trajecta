@@ -328,4 +328,10 @@ export default {
   "lineage.model": "Model",
   "lineage.request": "Request",
   "lineage.noJSON": "{}",
+  "quality.tabIssues": "Issues",
+  "quality.tabSecurity": "Security",
+  "quality.masks": "Mask events",
+  "quality.xirMigrated": "The XIR structure view is API-only now and no longer rendered here.",
+  "audit.runAnalysis": "Run analysis",
+  "quality.noMasks": "No mask events",
 };

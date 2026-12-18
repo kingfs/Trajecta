@@ -1,6 +1,7 @@
 import { parseAsInteger, parseAsString, parseAsStringLiteral, type SingleParser, useQueryState, useQueryStates } from "nuqs";
 
-export { setOrDeleteParam as setOrDelete } from "@/lib/monitor";
+export { useUrlFilters } from "@/lib/url";
+export { setUrlParam as setOrDelete } from "@/lib/url/param";
 export { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates };
 
 /*

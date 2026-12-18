@@ -1,0 +1,1 @@
+import{r as e}from"./markdown-Da8pqLDg.js";import{S as t}from"./contracts-D7j8HUYg.js";var n=e();function r(){return(0,n.jsx)(t,{to:`/system?tab=runtime#about`,replace:!0})}export{r as AboutRedirect};

@@ -7,7 +7,6 @@ import { XirStructureMap } from "@/components/monitor/XirStructureMap";
 import { InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
-import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useDetectorPluginToggle } from "@/hooks/useDetectorPluginToggle";
@@ -24,8 +23,10 @@ import {
   pluginsForNode,
   structureStats,
 } from "@/lib/xirStructure";
-import type { PluginConflict, PluginItem } from "../plugins/types";
+import type { PluginItem } from "../plugins/types";
 
+// Same geometry the shared surface helper exported before the new-UI port.
+const PANEL = "mb-0 rounded-xl border border-border-subtle bg-card p-0 shadow-[var(--shadow-xs)]";
 const SUBHEAD = "text-sm font-semibold text-foreground";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";
@@ -62,7 +63,7 @@ export function XirStructurePanel() {
   const structure = useJSON<XirStructureData>(apiPaths.xirStructure);
   const pluginsQuery = useJSON<XirPluginList>(apiPaths.detectorPlugins);
   const { busyID, conflict: hookConflict, setConflict, enable, requestDisable, onToggle } = useDetectorPluginToggle();
-  const conflict = hookConflict as PluginConflict | null;
+  const conflict = hookConflict as { plugin: PluginItem; mappingCount?: number } | null;
 
   const index = useMemo(() => buildStructureIndex(structure.data), [structure.data]);
   const items = pluginsQuery.data?.items ?? [];

@@ -1,0 +1,1 @@
+import"./rolldown-runtime-hePW80VL.js";import{g as e}from"./charts-CvMEtjtb.js";import{i as t}from"./contracts-D7j8HUYg.js";e();function n(e,n,{defaultValue:r,history:i=`replace`}){return t(e,{...n,defaultValue:r,clearOnDefault:!0,history:i,shallow:!1})}var r={clearOnDefault:!0,history:`replace`,shallow:!1};export{n,r as t};
