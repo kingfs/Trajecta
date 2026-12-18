@@ -33,7 +33,8 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("measures the eight core routes at both viewports", async ({ page }) => {
+test("measures the eight core routes at both viewports", async ({ page }, testInfo) => {
+  const packageRoot = path.dirname(testInfo.config.configFile);
   const consoleErrors = [];
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text());
@@ -94,6 +95,13 @@ test("measures the eight core routes at both viewports", async ({ page }) => {
           touchTargetsUnder44: small,
           interactiveCount: interactive.length,
           mainTextLength: main ? main.innerText.length : 0,
+          // Read the LCP while this route is still the document on screen. A
+          // later page.goto replaces window.__lcp with the next route's paint.
+          lcpMs: Math.round(
+            window.__lcp ||
+              performance.getEntriesByType("navigation")[0]?.domContentLoadedEventEnd ||
+              0,
+          ),
         };
       });
 
@@ -117,39 +125,59 @@ test("measures the eight core routes at both viewports", async ({ page }) => {
     };
   }
 
-  // The LCP observed while the overview page was last loaded.
-  report.perf.lcpMs = await page.evaluate(() => Math.round(window.__lcp || 0));
+  // First-load LCP is the overview page at the mobile viewport (the last
+  // overview measurement); every route keeps its own value in report.routes.
+  const overviews = report.routes.filter((entry) => entry.route === "overview");
+  const mobileOverview = overviews.find((entry) => entry.viewport === "mobile") ?? overviews.at(-1);
+  report.perf = {
+    lcpMs: mobileOverview?.lcpMs ?? 0,
+    overviewLcpMsByViewport: Object.fromEntries(overviews.map((entry) => [entry.viewport, entry.lcpMs])),
+  };
 
-  const distDir = path.resolve("..", "..", "internal", "monitor", "ui", "dist", "assets");
+  const distDir = path.resolve(packageRoot, "..", "..", "internal", "monitor", "ui", "dist", "assets");
   let total = 0;
+  let firstLoad = 0;
   let entry = 0;
   let entryName = "";
+  let firstLoadNames = new Set();
+
+  const indexHtmlPath = path.resolve(distDir, "..", "index.html");
+  if (fs.existsSync(indexHtmlPath)) {
+    const html = fs.readFileSync(indexHtmlPath, "utf8");
+    // index.html preloads every chunk the first route needs; summing only the
+    // entry chunk understated the first-load budget by an order of magnitude.
+    firstLoadNames = new Set(
+      Array.from(html.matchAll(/(?:src|href)="\/assets\/([^"]+\.js)"/g), (match) => match[1]),
+    );
+    const entryMatch = html.match(/<script[^>]+src="\/assets\/([^"]+\.js)"/);
+    if (entryMatch) entryName = entryMatch[1];
+  }
+
   if (fs.existsSync(distDir)) {
     for (const name of fs.readdirSync(distDir)) {
       if (!name.endsWith(".js")) continue;
       const compressed = zlib.gzipSync(fs.readFileSync(path.join(distDir, name))).length;
       total += compressed;
-      if (name.startsWith("index-") && compressed > entry) {
+      if (firstLoadNames.has(name)) firstLoad += compressed;
+      if (name === entryName) {
+        entry = compressed;
+      } else if (!entryName && name.startsWith("index-") && compressed > entry) {
         entry = compressed;
         entryName = name;
       }
     }
   }
+  if (firstLoad === 0) {
+    firstLoad = entry || total;
+  }
   report.bundle = {
     totalJsGzipBytes: total,
-    firstLoadJsGzipBytes: entry || total,
+    firstLoadJsGzipBytes: firstLoad,
     entry: entryName,
+    firstLoadChunks: [...firstLoadNames].sort(),
   };
 
-  if (report.perf.lcpMs === 0) {
-    // LCP can be 0 when the page had no paint event after the observer attached
-    // (very fast local fixture); fall back to the navigation timing.
-    report.perf.lcpMs = await page.evaluate(
-      () => Math.round(performance.getEntriesByType("navigation")[0]?.domContentLoadedEventEnd ?? 1),
-    );
-  }
-
-  const outputDir = path.join("tools", "ui_measure", "out");
+  const outputDir = path.join(packageRoot, "tools", "ui_measure", "out");
   fs.mkdirSync(outputDir, { recursive: true });
   fs.writeFileSync(path.join(outputDir, "latest.json"), JSON.stringify(report, null, 2));
 });
