@@ -818,16 +818,6 @@ export type EventSummary = z.infer<typeof eventSummarySchema>;
 
 /* ------------------------------------------------------------ about and auth */
 
-/** `TelemetryOptions`: the install ping, reported to the page verbatim. */
-export const telemetrySchema = z.object({
-  enabled: z.boolean(),
-  provider: z.string(),
-  endpoint: z.string(),
-  path_prefix: z.string(),
-  interval_seconds: z.number(),
-});
-export type Telemetry = z.infer<typeof telemetrySchema>;
-
 /** `GET /api/about` -> `aboutResponse`. Readable by every signed-in role. */
 export const aboutSchema = z.object({
   generated_at: z.string(),
@@ -848,7 +838,6 @@ export const aboutSchema = z.object({
   license: z.string(),
   license_url: z.string(),
   update_check_enabled: z.boolean(),
-  telemetry: telemetrySchema,
   // Empty when there is no database to store the deployment id in.
   install_id: z.string().optional(),
 });

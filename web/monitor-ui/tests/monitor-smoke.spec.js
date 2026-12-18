@@ -2618,16 +2618,7 @@ function aboutPayload() {
     license: "MIT",
     license_url: "https://github.com/kingfs/Trajecta/blob/main/LICENSE",
     update_check_enabled: true,
-    // The server still returns the telemetry summary and the install id. The
-    // About page no longer renders them and the console no longer sends a ping,
-    // so these fields are here to mirror the real response, not to be asserted.
-    telemetry: {
-      enabled: false,
-      provider: "custom",
-      endpoint: "https://collector.example/install",
-      path_prefix: "/trajecta/install",
-      interval_seconds: 86400,
-    },
+    // The server still returns the install id; the About page does not render it.
     install_id: "0123456789abcdef0123456789abcdef",
   };
 }

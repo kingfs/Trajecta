@@ -858,13 +858,6 @@ const payloads = {
   },
 
   // about and auth
-  telemetrySchema: {
-    enabled: false,
-    provider: "custom",
-    endpoint: "https://collector.example/install",
-    path_prefix: "/trajecta/install",
-    interval_seconds: 86400,
-  },
   aboutSchema: {
     generated_at: NOW,
     name: "Trajecta",
@@ -884,13 +877,6 @@ const payloads = {
     license: "MIT",
     license_url: "https://github.com/kingfs/Trajecta/blob/main/LICENSE",
     update_check_enabled: true,
-    telemetry: {
-      enabled: false,
-      provider: "custom",
-      endpoint: "https://collector.example/install",
-      path_prefix: "/trajecta/install",
-      interval_seconds: 86400,
-    },
     install_id: "0123456789abcdef0123456789abcdef",
   },
   authMeSchema: { username: "operator", role: "admin", scope: "all" },
