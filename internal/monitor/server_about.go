@@ -74,8 +74,7 @@ type aboutResponse struct {
 	LicenseURL      string `json:"license_url"`
 	// UpdateCheckEnabled tells the page whether to draw the button. The page
 	// hides it rather than showing a control that always answers "turned off".
-	UpdateCheckEnabled bool             `json:"update_check_enabled"`
-	Telemetry          TelemetryOptions `json:"telemetry"`
+	UpdateCheckEnabled bool `json:"update_check_enabled"`
 	// InstallID identifies this deployment, not this browser, so that the several
 	// people who share one Monitor are counted once. It is empty when there is no
 	// database to store it in, and the page then reports nothing rather than
@@ -154,7 +153,6 @@ func buildAbout(options AboutOptions) aboutResponse {
 		License:            ProductLicenseName,
 		LicenseURL:         ProductLicenseURL,
 		UpdateCheckEnabled: options.UpdateCheckEnabled,
-		Telemetry:          options.Telemetry,
 	}
 }
 

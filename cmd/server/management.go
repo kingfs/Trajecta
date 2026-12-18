@@ -77,9 +77,7 @@ func newManagementMuxWithSecretMappings(
 	store.SetSlowQueryThreshold(cfg.DebugSlowQueryThreshold())
 	// The build identity is injected at link time into this package (see the
 	// Taskfile's LDFLAGS), so it is handed to the Monitor from here rather than
-	// read there. The install ping is reported to the page verbatim: the browser
-	// is what sends it, and the page has to be able to say whether it will.
-	telemetry := cfg.TelemetrySettings()
+	// read there.
 	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{
 		Router:                           rtr,
 		ParserEngine:                     cfg.Analysis.ParserEngine,
@@ -108,13 +106,6 @@ func newManagementMuxWithSecretMappings(
 				Branch:  Branch,
 			},
 			UpdateCheckEnabled: cfg.UpdateCheckEnabled(),
-			Telemetry: monitor.TelemetryOptions{
-				Enabled:         telemetry.Enabled,
-				Provider:        telemetry.Provider,
-				Endpoint:        telemetry.Endpoint,
-				PathPrefix:      telemetry.PathPrefix,
-				IntervalSeconds: int(telemetry.Interval / time.Second),
-			},
 		},
 	})
 	return mux
