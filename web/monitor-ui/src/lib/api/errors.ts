@@ -3,10 +3,10 @@ import type { JSONPayload } from "../api";
 /*
  * One error type for every API failure.
  *
- * The Monitor's backend answers with `{error: {code, message, details}}`; older
- * handlers still answer `{error: "message"}`. Both normalise here so a caller
- * can branch on `code` without parsing prose, and keeps `payload`/`status` for
- * the screens that already rendered them.
+ * Monitor handlers answer `{error: "message", code}` today; the shared apierr
+ * monitor envelope is `{error: {code, message, details}}`. Both normalise here
+ * so a caller can branch on `code` without parsing prose, and keeps
+ * `payload`/`status` for the screens that already rendered them.
  */
 
 export interface ApiErrorInit {
