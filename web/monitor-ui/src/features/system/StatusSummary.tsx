@@ -25,8 +25,15 @@ export function StatusSummary() {
     process = t("system.stateUnknown");
     processTone = "gold";
   } else if (runtime.data) {
-    process = t("system.stateRunning");
-    processTone = "green";
+    if (runtime.data.go_version) {
+      process = t("system.stateRunning");
+      processTone = "green";
+    } else {
+      // A 200 without the runtime facts is not proof the process is healthy;
+      // say unknown instead of painting a green check.
+      process = t("system.stateUnknown");
+      processTone = "gold";
+    }
   }
 
   let databaseStatus = "—";
@@ -35,11 +42,14 @@ export function StatusSummary() {
     databaseStatus = t("system.stateUnknown");
     databaseTone = "gold";
   } else if (database.data) {
-    if (database.data.unsupported === true) {
+    if (database.data.unsupported === true || database.data.supported === false) {
       databaseStatus = t("system.unsupportedState");
-    } else {
+    } else if (database.data.supported === true) {
       databaseStatus = t("system.stateRunning");
       databaseTone = "green";
+    } else {
+      databaseStatus = t("system.stateUnknown");
+      databaseTone = "gold";
     }
   }
 
