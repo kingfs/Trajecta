@@ -8,6 +8,14 @@ const dialogSource = readFileSync(new URL("../src/components/ui/dialog.tsx", imp
 const alertSource = readFileSync(new URL("../src/components/ui/alert-dialog.tsx", import.meta.url), "utf8");
 const sheetSource = readFileSync(new URL("../src/components/ui/sheet.tsx", import.meta.url), "utf8");
 const confirmSource = readFileSync(new URL("../src/components/patterns/confirm-dialog.tsx", import.meta.url), "utf8");
+const pluginDetailSource = readFileSync(
+  new URL("../src/components/monitor/PluginDetailDrawer.tsx", import.meta.url),
+  "utf8",
+);
+const detectorDrawerSource = readFileSync(
+  new URL("../src/components/monitor/DetectorPluginDrawer.tsx", import.meta.url),
+  "utf8",
+);
 
 describe("Dialog sizes", () => {
   it("pins the four documented widths", () => {
@@ -38,6 +46,10 @@ describe("modal behaviour", () => {
     assert.match(alertSource, /--z-modal/);
     assert.match(sheetSource, /--z-overlay/);
     assert.match(sheetSource, /--z-modal/);
+    assert.match(pluginDetailSource, /--z-overlay/);
+    assert.match(pluginDetailSource, /--z-modal/);
+    assert.match(detectorDrawerSource, /--z-overlay/);
+    assert.match(detectorDrawerSource, /--z-modal/);
   });
 
   it("offers a fixed size without breaking the default width", () => {

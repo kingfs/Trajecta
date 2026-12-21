@@ -20,6 +20,14 @@ let statsError = "";
 let sandboxRequests = [];
 let sandboxFindings;
 let sandboxError = null;
+const detectorCapabilities = [
+  {
+    id: "fixture_capability",
+    name: "Fixture capability",
+    description: "A capability fixture for the detection panel.",
+    rules: [{ name: "fixture.rule" }],
+  },
+];
 
 function secretmaskPlugin(overrides = {}) {
   return {
@@ -157,7 +165,7 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({ json: { version: "test", commit: "test", branch: "test", build_date: "2026-01-01", repository: "https://github.com/kingfs/Trajecta" } });
     }
     if (path === "/api/detector-plugins" && method === "GET") {
-      return route.fulfill({ json: { items: detectorState } });
+      return route.fulfill({ json: { items: detectorState, capabilities: detectorCapabilities } });
     }
     if (path === "/api/detector-plugins/stats" && method === "GET") {
       statsRequests.push(path);
@@ -215,6 +223,15 @@ test("the detection tab lists algorithm cards with kind, contract and lane tags"
   const indicators = page.locator(".plugin-card", { hasText: "Access indicators" });
   await expect(indicators.getByRole("switch")).not.toBeChecked();
   await expect(indicators.getByText("Audit", { exact: true })).toBeVisible();
+});
+
+test("the capability panel subtitle keeps body text weight", async ({ page }) => {
+  await page.goto("/plugins?tab=detection");
+  const panel = page.locator(".detector-capabilities");
+  await expect(panel).toBeVisible();
+  const subtitle = panel.locator('[data-slot="panel-head"] p');
+  await expect(subtitle).toBeVisible();
+  await expect(subtitle).toHaveCSS("font-weight", "400");
 });
 
 test("the enable switch PATCHes enabled:true without opening the drawer", async ({ page }) => {
