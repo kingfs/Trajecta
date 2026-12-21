@@ -100,6 +100,10 @@ export function realtimeTopicForURL(url: JSONPayload) {
  * A record-scoped change: the server names the kind and the id so a detail read
  * can be invalidated without refetching the whole collection. `matchingResourceKeys`
  * is pure so the rule is testable without a socket.
+ *
+ * The Go realtime hub currently sends only `{topic}` changes, so this path is
+ * dormant on the wire today; it stays as a compatible receiver for a producer
+ * that adds `kind` and `id`.
  */
 const RESOURCE_PATHS: Record<string, string> = {
   trace: "traces",
