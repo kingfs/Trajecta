@@ -1,30 +1,26 @@
 import { useEffect } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
+import { useSearchParams } from "react-router-dom";
+import { InlineTag } from "@/components/patterns/badges";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Panel } from "@/components/patterns/panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FindingsTable } from "@/features/quality/FindingsTable";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type FindingList, findingListSchema } from "@/lib/api/schemas";
-import { formatEvidenceTarget } from "@/lib/conversation";
 import { useI18n } from "@/lib/i18n";
-import { buildTraceLink, setOrDeleteParam } from "@/lib/monitor";
+import { setOrDeleteParam } from "@/lib/monitor";
 
 const PAGE_SIZE = 25;
 
 /*
- * The new visual system, written as utilities so the panel keeps its shape once
- * the legacy sheet is gone. Every legacy class token stays on its element: the
- * smoke suite queries `.finding-list .finding-card` and the trace audit tab
- * shares the row styling.
+ * The list itself is the new dashboard's table (see FindingsTable); this panel
+ * owns the filter bar, pagination and the three empty/loading states around it.
+ * The legacy `.finding-list .finding-card` tokens stay on the table root and
+ * rows: the smoke suite queries them.
  */
-const TAG_ROW = "flex flex-wrap items-center gap-1.5";
-const ROW = "grid items-center gap-3 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-accent/40";
-const FINDING_HEAD = "flex flex-wrap items-start justify-between gap-3";
-const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
 const FILTER_INPUT =
   "filter-input h-8 min-w-[180px] rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus:border-[color:var(--accent-solid)] focus:shadow-[0_0_0_3px_var(--accent-soft)]";
@@ -122,52 +118,7 @@ export function FindingsPanel() {
         <EmptyState title={t("audit.loadingFindings")} detail={t("audit.loadingFindingsDetail")} />
       ) : null}
       {items.length ? (
-        <div className="finding-list grid">
-          {items.map((finding) => (
-            <article key={`${finding.trace_id}-${finding.id}`} className={`${ROW} finding-card`}>
-              <div className={`${FINDING_HEAD} finding-card-head`}>
-                <div className="min-w-0">
-                  <strong className="block text-sm font-semibold text-foreground">{finding.title || finding.category}</strong>
-                  <span className={`block ${MUTED}`}>{finding.description || finding.evidence_path}</span>
-                </div>
-                <div className={`${TAG_ROW} trace-tag-group`}>
-                  <InlineTag tone={finding.severity === "high" || finding.severity === "critical" ? "danger" : "gold"}>
-                    {finding.severity}
-                  </InlineTag>
-                  <InlineTag>{finding.category}</InlineTag>
-                </div>
-              </div>
-              <div className={`${TAG_ROW} detail-meta-strip`}>
-                <DetailMetaPill label={t("common.trace")} value={finding.trace_id} mono />
-                <DetailMetaPill label={t("common.node")} value={finding.node_id || "-"} mono />
-                <DetailMetaPill
-                  label={t("common.detector")}
-                  value={`${finding.detector || "-"} ${finding.detector_version || ""}`.trim()}
-                />
-              </div>
-              <div className="finding-card-where flex flex-wrap items-center gap-2">
-                <Link
-                  className="mono inline-flex min-w-0 flex-wrap items-center gap-2 font-mono text-xs text-brand hover:underline"
-                  to={buildTraceLink(finding.trace_id, "quality", "", "conversation", "", finding.node_id || finding.evidence_path || "")}
-                  title={finding.evidence_path || finding.node_id}
-                >
-                  {t("conversation.openStep")}
-                  <span className={`finding-card-where-label mono ${MUTED}`}>
-                    {formatEvidenceTarget(finding.evidence_path || finding.node_id)}
-                  </span>
-                </Link>
-              </div>
-              <div className={`${TAG_ROW} action-group action-group-start`}>
-                <Button asChild variant="ghost">
-                  <Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=audit`}>{t("audit.openFinding")}</Link>
-                </Button>
-                <Button asChild variant="ghost">
-                  <Link to={`/traces/${encodeURIComponent(finding.trace_id)}?tab=protocol`}>{t("audit.protocol")}</Link>
-                </Button>
-              </div>
-            </article>
-          ))}
-        </div>
+        <FindingsTable items={items} />
       ) : findings.data ? (
         <EmptyState title={t("audit.noFindings")} detail={t("audit.noFindingsDetail")} />
       ) : null}

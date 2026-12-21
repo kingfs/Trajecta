@@ -1579,6 +1579,13 @@ test("the findings list links a finding to its conversation step", async ({ page
   await page.goto("/audit?tab=findings");
   const row = page.locator(".finding-card");
   await expect(row).toContainText("Attempt to read a credential file");
+  await expect(row).toContainText("The agent tried to read /etc/shadow.");
+  await expect(row).toContainText("high");
+  await expect(row).toContainText("secret_access");
+  await expect(row).toContainText("secret_path_scan 1");
+  await expect(row).toContainText("node_result_failed");
+  await expect(row.getByRole("link", { name: "Open Finding" })).toHaveAttribute("href", "/traces/trace-parsed?tab=audit");
+  await expect(row.getByRole("link", { name: "Protocol" })).toHaveAttribute("href", "/traces/trace-parsed?tab=protocol");
   const link = row.getByRole("link", { name: /Open the conversation at this step/ });
   await expect(link).toContainText("$.input[4] · #5");
   await expect(link).toHaveAttribute("href", "/traces/trace-parsed?view=quality&node=node_result_failed");
@@ -3479,6 +3486,103 @@ test("the overview and the rail share one global event-summary request", async (
   // with a different URL, which is exactly the duplication this pins.
   await page.waitForTimeout(300);
   expect(summaries).toEqual(["all"]);
+});
+
+// The new dashboard keeps one four-cell KPI strip, but every number the old
+// eight cards showed still has to survive: counts, success rate, latency,
+// TTFT, tokens, streaming and the three RPM/TPM readings.
+test("the overview KPI strip keeps every old reading in four cells", async ({ page }) => {
+  const failure = {
+    id: "trace-failure",
+    recorded_at: "2026-12-20T10:00:00Z",
+    model: "gpt-5",
+    provider: "openai",
+    operation: "chat.completions",
+    endpoint: "/v1/chat/completions",
+    method: "POST",
+    url: "https://example.test/v1/chat/completions",
+    status_code: 500,
+    duration_ms: 1200,
+    ttft_ms: 120,
+    total_tokens: 120,
+    prompt_tokens: 100,
+    completion_tokens: 20,
+    cached_tokens: 0,
+    is_stream: false,
+    observation: { status: "parsed" },
+  };
+  await page.route(/\/api\/overview\?/, (route) =>
+    route.fulfill({
+      json: {
+        window: "today",
+        refreshed_at: "2026-12-20T10:00:00Z",
+        summary: {
+          request_count: 9876,
+          success_request: 9500,
+          failed_request: 376,
+          success_rate: 96.2,
+          total_tokens: 824018077,
+          avg_ttft_ms: 500,
+          avg_duration_ms: 15000,
+          p95_ttft_ms: 2000,
+          p95_duration_ms: 30000,
+          stream_count: 7,
+          session_count: 42,
+          current_rpm: 3,
+          current_tpm: 2500,
+          avg_rpm: 2.5,
+          avg_tpm: 100,
+          peak_rpm: 9,
+          peak_tpm: 9000,
+        },
+        timeline: [],
+        breakdown: {
+          models: [],
+          providers: [],
+          endpoints: [],
+          upstreams: [],
+          routing_failure_reasons: [],
+          finding_categories: [],
+        },
+        attention: {
+          recent_failures: [failure, { ...failure, id: "trace-failure-2" }],
+          high_risk_findings: [],
+          routing_failures: [],
+          slow_traces: [],
+        },
+      },
+    }),
+  );
+
+  await page.goto("/overview");
+
+  const strip = page.locator('[data-slot="stat-strip"]').first();
+  await expect(strip.locator('[data-slot="stat"]')).toHaveCount(4);
+  await expect(strip).toContainText("Requests · Success");
+  await expect(strip).toContainText("9.9K");
+  await expect(strip).toContainText("96.2% · 9.5K successful");
+  await expect(strip).toContainText("42 active sessions");
+  await expect(strip).toContainText("Failed");
+  await expect(strip).toContainText("376");
+  await expect(strip).toContainText("2 recent failures");
+  await expect(strip).toContainText("Latency");
+  await expect(strip).toContainText("15s");
+  await expect(strip).toContainText("p95 30s");
+  await expect(strip).toContainText("Avg TTFT 0.5s · p95 2s");
+  await expect(strip).toContainText("Tokens");
+  await expect(strip).toContainText("824M");
+  await expect(strip).toContainText("7 streaming traces");
+  await expect(strip).toContainText("RPM (req/min) 3 · window avg 2.5 · peak 9");
+  await expect(strip).toContainText("TPM (tok/min) 2.5K · window avg 100 · peak 9K");
+
+  // The three trend views are switchable, the TTFT chart and the review rail
+  // stay visible, and all six breakdown dimensions remain selectable.
+  const activity = page.locator("section").filter({ has: page.getByRole("heading", { name: "Workspace activity" }) });
+  await expect(activity.getByRole("radio")).toHaveCount(3);
+  await expect(page.getByRole("heading", { name: "TTFT and latency" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Needs review" })).toBeVisible();
+  const breakdown = page.locator("section").filter({ has: page.getByRole("heading", { name: "Top breakdowns" }) });
+  await expect(breakdown.getByRole("radio")).toHaveCount(6);
 });
 
 // The overview half reads the windowed traffic aggregates, the health half reads

@@ -7,11 +7,11 @@ import { MultiLineChart } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
 import { Panel } from "@/components/patterns/panel";
-import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import { KpiRow } from "@/features/overview/KpiRow";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import {
@@ -31,12 +31,9 @@ import {
   buildTraceLink,
   formatCount,
   formatDateTime,
-  formatDuration,
   formatEndpointTag,
   formatFailureReason,
   formatProviderTag,
-  formatRateAvg,
-  formatTokenCount,
   normalizeAnalyticsWindow,
   normalizeUpstreamWindow,
   setOrDeleteParam,
@@ -45,12 +42,15 @@ import { cn } from "@/lib/utils";
 
 /*
  * The overview answers three questions in order: how much traffic and how did it
- * go (the tiles), what does the shape of that traffic look like (trends and
- * distribution), and what needs a human (the attention lists). Two blocks that
- * used to live here did not belong to any of them: the provider card grid was a
- * second, worse copy of the provider page, and derived-data health is a property
- * of the parsing pipeline rather than of the last hour of traffic - it now has
- * its own tab under 质量.
+ * go (the KPI row), what does the shape of that traffic look like (trends and
+ * distribution), and what needs a human (the review queue).
+ *
+ * The layout follows the new dashboard (PR #147): one four-column KPI strip,
+ * charts on the left, and the review queue beside them on desktop and below on
+ * mobile. Two blocks that used to live here did not belong to any of them: the
+ * provider card grid was a second, worse copy of the provider page, and
+ * derived-data health is a property of the parsing pipeline rather than of the
+ * last hour of traffic - it now has its own tab under 质量.
  */
 
 /** One dimension of the distribution switch, with the rows it draws. */
@@ -60,6 +60,13 @@ type BreakdownOption = {
   items: CountItem[];
   formatter: (item: CountItem) => string;
 };
+
+/*
+ * The three trend views the workspace chart can draw. The fourth old chart
+ * (TTFT and latency) stays its own panel below, so every series the old
+ * four-up chart grid rendered is still one click away.
+ */
+type ChartDimension = "requests" | "tokens" | "rate";
 
 /*
  * The panel surface every section of this page shares.
@@ -75,7 +82,6 @@ type BreakdownOption = {
 const LABEL = "text-label font-semibold tracking-[0.08em] uppercase text-faint";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
-const CHART_PANEL = "usage-chart-panel min-w-0 rounded-lg border border-border-subtle p-4";
 const QUEUE_ROW =
   "overview-queue-row grid min-w-0 items-center gap-3 border-b border-border-subtle py-3 last:border-0 hover:bg-accent/40 sm:grid-cols-[minmax(0,1fr)_auto]";
 /*
@@ -90,13 +96,13 @@ const BREAKDOWN_PANEL = cn(
   "[&_.breakdown-card]:rounded-none [&_.breakdown-card]:border-0 [&_.breakdown-card]:bg-transparent [&_.breakdown-card]:p-0",
 );
 /*
- * The panels are columns of the grid, not cards: the legacy sheet drew a rule
- * and an asymmetric inset on each one, so those two properties are cleared here
- * and the grid's gap does the separating.
+ * The attention panels are columns inside the review panel, not cards: the
+ * legacy sheet drew a rule and an asymmetric inset on each one, so those two
+ * properties are cleared here and the list's own rhythm does the separating.
  *
  * The two rules the sheet scoped to this panel are restated as parent variants,
  * because they are page rules rather than component rules: the request list
- * inside is a bordered table with a header, and inside an attention column only
+ * inside is a bordered table with a header, and inside a review column only
  * its rows belong - the surface is flattened and the header is dropped.
  */
 const ATTENTION_PANEL = cn(
@@ -110,6 +116,7 @@ export function OverviewPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
   const [breakdownKind, setBreakdownKind] = useState("models");
+  const [chartDimension, setChartDimension] = useState<ChartDimension>("requests");
   // The traffic half only. The pipeline-health half is all-time and scans tables
   // that do not shrink with the window, and this page renders none of it.
   const { loading, data, error } = useJSON<Overview>(
@@ -128,6 +135,7 @@ export function OverviewPage() {
   const summary = data?.summary;
   const breakdown = data?.breakdown;
   const attention = data?.attention;
+  const timeline = data?.timeline ?? [];
   const findingCount = (breakdown?.finding_categories ?? []).reduce((sum, item) => sum + Number(item.count || 0), 0);
   const rateBreachCount = (eventSummary?.by_category ?? [])
     .filter((item) => item.label === "rate_breach")
@@ -140,6 +148,12 @@ export function OverviewPage() {
     setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
     setSearchParams(next);
   };
+
+  const chartOptions: { id: ChartDimension; label: string }[] = [
+    { id: "requests", label: t("overview.requestsFailures") },
+    { id: "tokens", label: t("overview.tokens") },
+    { id: "rate", label: t("overview.rate") },
+  ];
 
   const breakdownOptions: BreakdownOption[] = [
     { id: "models", label: t("nav.models"), items: breakdown?.models ?? [], formatter: (item) => item.label || "unknown-model" },
@@ -184,51 +198,11 @@ export function OverviewPage() {
       {error ? <EmptyState title={t("overview.loadError")} detail={error} tone="danger" /> : null}
       {loading && !data ? <EmptyState title={t("overview.loading")} detail={t("overview.loadingDetail")} /> : null}
 
-      <StatStrip aria-label={t("overview.title")} className="mb-0">
-        <Stat
-          label={t("overview.requests")}
-          value={formatCount(summary?.request_count ?? 0)}
-          detail={t("overview.activeSessions", { count: formatCount(summary?.session_count ?? 0) })}
-        />
-        <Stat
-          label={t("common.successRate")}
-          value={`${Number(summary?.success_rate ?? 0).toFixed(1)}%`}
-          detail={t("overview.successful", { count: formatCount(summary?.success_request ?? 0) })}
-          tone="success"
-        />
-        <Stat
-          label={t("overview.failed")}
-          value={formatCount(summary?.failed_request ?? 0)}
-          detail={t("overview.recentFailures", { count: attention?.recent_failures?.length ?? 0 })}
-          tone={(summary?.failed_request ?? 0) > 0 ? "danger" : "default"}
-        />
-        <Stat
-          label={t("overview.tokens")}
-          value={formatTokenCount(summary?.total_tokens ?? 0)}
-          detail={t("overview.streamingTraces", { count: formatCount(summary?.stream_count ?? 0) })}
-          title={String(summary?.total_tokens ?? 0)}
-        />
-        <Stat
-          label={t("overview.rpm")}
-          value={formatCount(summary?.current_rpm ?? 0)}
-          detail={t("overview.rateDetail", { avg: formatRateAvg(summary?.avg_rpm ?? 0), peak: formatCount(summary?.peak_rpm ?? 0) })}
-        />
-        <Stat
-          label={t("overview.tpm")}
-          value={formatTokenCount(summary?.current_tpm ?? 0)}
-          detail={t("overview.rateDetail", { avg: formatRateAvg(summary?.avg_tpm ?? 0), peak: formatTokenCount(summary?.peak_tpm ?? 0) })}
-        />
-        <Stat
-          label={t("common.avgTtft")}
-          value={formatDuration(summary?.avg_ttft_ms ?? 0)}
-          detail={`p95 ${formatDuration(summary?.p95_ttft_ms ?? 0)}`}
-        />
-        <Stat
-          label={t("overview.latency")}
-          value={formatDuration(summary?.avg_duration_ms ?? 0)}
-          detail={`p95 ${formatDuration(summary?.p95_duration_ms ?? 0)}`}
-        />
-      </StatStrip>
+      {/* The new dashboard's four-cell KPI strip; see KpiRow for the old eight
+          cards' field mapping. Kept outside the data gate, like the old page,
+          so a read failure still leaves the panels (and their retry target) on
+          screen. */}
+      <KpiRow summary={summary} recentFailures={attention?.recent_failures?.length ?? 0} />
 
       {rateBreachCount > 0 ? (
         <Button asChild variant="ghost" className="icon-text-button max-w-full self-start whitespace-normal sm:whitespace-nowrap">
@@ -241,147 +215,173 @@ export function OverviewPage() {
         </Button>
       ) : null}
 
-      <Panel
-        title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.workspaceActivity")}</h2>}
-        actions={<span className={cn("system-note", MUTED)}>{t("overview.trend")}</span>}
-        bodyClassName="gap-0 p-0"
-      >
-        <div className="overview-chart-grid grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-4">
-          <section className={CHART_PANEL}>
-            <div className={cn("breakdown-title mb-3", LABEL)}>{t("overview.requestsFailures")}</div>
-            <MultiLineChart
-              items={(data?.timeline ?? []).map((item) => ({
-                time: item.time,
-                series: {
-                  requests: { value: item.request_count },
-                  failures: { value: item.failed_request },
-                },
-              }))}
-              series={[
-                { key: "requests", name: t("overview.requests") },
-                { key: "failures", name: t("overview.failed") },
-              ]}
-              metric="value"
-              height={220}
-            />
-          </section>
-          <section className={CHART_PANEL}>
-            <div className={cn("breakdown-title mb-3", LABEL)}>{t("overview.tokens")}</div>
-            <MultiLineChart
-              items={(data?.timeline ?? []).map((item) => ({ time: item.time, value: item.total_tokens }))}
-              series={[{ key: "value", name: t("overview.tokens") }]}
-              metric="value"
-              height={220}
-            />
-          </section>
-          <section className={CHART_PANEL}>
-            <div className={cn("breakdown-title mb-3", LABEL)}>{t("overview.rate")}</div>
-            <MultiLineChart
-              items={(data?.timeline ?? []).map((item) => ({
-                time: item.time,
-                series: {
-                  rpm: { value: Number(item.rpm || 0) },
-                  tpm: { value: Number(item.tpm || 0) },
-                },
-              }))}
-              series={[
-                { key: "rpm", name: t("overview.rpm") },
-                { key: "tpm", name: t("overview.tpm") },
-              ]}
-              metric="value"
-              height={220}
-            />
-          </section>
-          <section className={CHART_PANEL}>
-            <div className={cn("breakdown-title mb-3", LABEL)}>{t("overview.ttftLatency")}</div>
-            <MultiLineChart
-              items={(data?.timeline ?? []).map((item) => ({
-                time: item.time,
-                series: {
-                  ttft: { value: Number(item.avg_ttft_ms || 0) / 1000 },
-                  latency: { value: Number(item.avg_duration_ms || 0) / 1000 },
-                },
-              }))}
-              series={[
-                { key: "ttft", name: `${t("common.avgTtft")} s` },
-                { key: "latency", name: `${t("overview.latency")} s` },
-              ]}
-              metric="value"
-              height={220}
-            />
-          </section>
-        </div>
-      </Panel>
+      {/* The new layout (PR #147): trends and the distribution on the left, the
+          review queue on the right on wide screens and below on narrow ones.
+          The distribution stays in the wider column so its six dimensions and
+          linked rows do not have to wrap inside the review rail. */}
+      <div className="overview-layout grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Panel
+            title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.workspaceActivity")}</h2>}
+            actions={
+              <SegmentedControl
+                value={chartDimension}
+                onValueChange={(next) => setChartDimension(next as ChartDimension)}
+                aria-label={t("overview.workspaceActivity")}
+              >
+                {chartOptions.map((option) => (
+                  <SegmentedControlItem key={option.id} value={option.id} active={chartDimension === option.id}>
+                    {option.label}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+            }
+            bodyClassName="gap-0 p-0"
+          >
+            <div className="overview-chart-grid min-w-0 p-5">
+              {chartDimension === "requests" ? (
+                <MultiLineChart
+                  items={timeline.map((item) => ({
+                    time: item.time,
+                    series: {
+                      requests: { value: item.request_count },
+                      failures: { value: item.failed_request },
+                    },
+                  }))}
+                  series={[
+                    { key: "requests", name: t("overview.requests") },
+                    { key: "failures", name: t("overview.failed") },
+                  ]}
+                  metric="value"
+                  height={240}
+                />
+              ) : chartDimension === "tokens" ? (
+                <MultiLineChart
+                  items={timeline.map((item) => ({ time: item.time, value: item.total_tokens }))}
+                  series={[{ key: "value", name: t("overview.tokens") }]}
+                  metric="value"
+                  height={240}
+                />
+              ) : (
+                <MultiLineChart
+                  items={timeline.map((item) => ({
+                    time: item.time,
+                    series: {
+                      rpm: { value: Number(item.rpm || 0) },
+                      tpm: { value: Number(item.tpm || 0) },
+                    },
+                  }))}
+                  series={[
+                    { key: "rpm", name: t("overview.rpm") },
+                    { key: "tpm", name: t("overview.tpm") },
+                  ]}
+                  metric="value"
+                  height={240}
+                />
+              )}
+            </div>
+          </Panel>
 
-      {/* Six separate breakdown lists used to be six full-height columns of the
-          same shape; one list plus a dimension switch shows the same data
-          without making the page scroll sideways. */}
-      <Panel
-        className={BREAKDOWN_PANEL}
-        title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.topBreakdowns")}</h2>}
-        actions={
-          <SegmentedControl value={breakdownKind} onValueChange={setBreakdownKind} aria-label={t("overview.distribution")}>
-            {breakdownOptions.map((option) => (
-              <SegmentedControlItem key={option.id} value={option.id} active={breakdownKind === option.id}>
-                {option.label}
-              </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
-        }
-      >
-        <BreakdownList
-          title={activeBreakdown.label}
-          items={activeBreakdown.items}
-          formatter={activeBreakdown.formatter}
-          linkFor={(item: CountItem) => buildOverviewBreakdownLink(activeBreakdown.id, item.label, windowValue)}
-        />
-      </Panel>
+          <Panel
+            title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.ttftLatency")}</h2>}
+            actions={<span className={cn("system-note", MUTED)}>{t("overview.trend")}</span>}
+            bodyClassName="gap-0 p-0"
+          >
+            <div className="min-w-0 p-5">
+              <MultiLineChart
+                items={timeline.map((item) => ({
+                  time: item.time,
+                  series: {
+                    ttft: { value: Number(item.avg_ttft_ms || 0) / 1000 },
+                    latency: { value: Number(item.avg_duration_ms || 0) / 1000 },
+                  },
+                }))}
+                series={[
+                  { key: "ttft", name: `${t("common.avgTtft")} s` },
+                  { key: "latency", name: `${t("overview.latency")} s` },
+                ]}
+                metric="value"
+                height={200}
+              />
+            </div>
+          </Panel>
 
-      <Panel
-        title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.needsReview")}</h2>}
-        actions={
-          <>
-            <Button asChild variant="ghost" className="icon-text-button">
-              <Link to="/audit">
-                <span>{t("overview.audit")}</span>
-                <Badge className="nav-item-badge">{formatCount(findingCount)}</Badge>
-              </Link>
-            </Button>
-            <Button asChild variant="ghost" className="icon-text-button">
-              <Link to="/events">
-                <span>{t("overview.systemEvents")}</span>
-                <Badge
-                  variant={unreadEvents > 0 ? "danger" : "default"}
-                  className={`nav-item-badge${unreadEvents > 0 ? " nav-item-badge-alert" : ""}`}
-                >
-                  {formatCount(unreadEvents)}
-                </Badge>
-              </Link>
-            </Button>
-            <Button asChild variant="ghost">
-              <Link to={buildRoutingLink(normalizeUpstreamWindow(windowValue))}>{t("overview.routing")}</Link>
-            </Button>
-          </>
-        }
-        bodyClassName="gap-0 p-0"
-      >
-        <div className="overview-attention-grid grid gap-x-8 gap-y-5 p-5 lg:grid-cols-2">
-          <AttentionPanel title={t("overview.recentFailuresTitle")} emptyTitle={t("overview.noRecentFailures")}>
-            {attention?.recent_failures?.length ? (
-              <RequestList items={attention.recent_failures} fromView="overview" focusFailures />
-            ) : null}
-          </AttentionPanel>
-          <AttentionPanel title={t("overview.slowTraces")} emptyTitle={t("overview.noSlowTraces")}>
-            {attention?.slow_traces?.length ? <RequestList items={attention.slow_traces} fromView="overview" /> : null}
-          </AttentionPanel>
-          <AttentionPanel title={t("overview.highRiskFindings")} emptyTitle={t("overview.noHighRiskFindings")}>
-            {attention?.high_risk_findings?.length ? <FindingQueue items={attention.high_risk_findings} /> : null}
-          </AttentionPanel>
-          <AttentionPanel title={t("overview.routingFailures")} emptyTitle={t("overview.noRoutingFailures")}>
-            {attention?.routing_failures?.length ? <RoutingFailureQueue items={attention.routing_failures} /> : null}
-          </AttentionPanel>
+          {/* Six separate breakdown lists used to be six full-height columns of
+              the same shape; one list plus a dimension switch shows the same
+              data without making the page scroll sideways. */}
+          <Panel
+            className={BREAKDOWN_PANEL}
+            title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.topBreakdowns")}</h2>}
+            actions={
+              <SegmentedControl value={breakdownKind} onValueChange={setBreakdownKind} aria-label={t("overview.distribution")}>
+                {breakdownOptions.map((option) => (
+                  <SegmentedControlItem key={option.id} value={option.id} active={breakdownKind === option.id}>
+                    {option.label}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+            }
+          >
+            <BreakdownList
+              title={activeBreakdown.label}
+              items={activeBreakdown.items}
+              formatter={activeBreakdown.formatter}
+              linkFor={(item: CountItem) => buildOverviewBreakdownLink(activeBreakdown.id, item.label, windowValue)}
+            />
+          </Panel>
         </div>
-      </Panel>
+
+        <div className="flex min-w-0 flex-col gap-4">
+          <Panel
+            title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.needsReview")}</h2>}
+            actions={
+              <>
+                <Button asChild variant="ghost" className="icon-text-button">
+                  <Link to="/audit">
+                    <span>{t("overview.audit")}</span>
+                    <Badge className="nav-item-badge">{formatCount(findingCount)}</Badge>
+                  </Link>
+                </Button>
+                <Button asChild variant="ghost" className="icon-text-button">
+                  <Link to="/events">
+                    <span>{t("overview.systemEvents")}</span>
+                    <Badge
+                      variant={unreadEvents > 0 ? "danger" : "default"}
+                      className={`nav-item-badge${unreadEvents > 0 ? " nav-item-badge-alert" : ""}`}
+                    >
+                      {formatCount(unreadEvents)}
+                    </Badge>
+                  </Link>
+                </Button>
+                <Button asChild variant="ghost">
+                  <Link to={buildRoutingLink(normalizeUpstreamWindow(windowValue))}>{t("overview.routing")}</Link>
+                </Button>
+              </>
+            }
+            bodyClassName="gap-0 p-0"
+          >
+            {/* Four queues in one column: the review rail is one destination
+                for a human, so the four lists stack rather than competing with
+                the trends for a second half-width grid. */}
+            <div className="overview-attention-grid grid gap-y-5 p-5">
+              <AttentionPanel title={t("overview.recentFailuresTitle")} emptyTitle={t("overview.noRecentFailures")}>
+                {attention?.recent_failures?.length ? (
+                  <RequestList items={attention.recent_failures} fromView="overview" focusFailures />
+                ) : null}
+              </AttentionPanel>
+              <AttentionPanel title={t("overview.slowTraces")} emptyTitle={t("overview.noSlowTraces")}>
+                {attention?.slow_traces?.length ? <RequestList items={attention.slow_traces} fromView="overview" /> : null}
+              </AttentionPanel>
+              <AttentionPanel title={t("overview.highRiskFindings")} emptyTitle={t("overview.noHighRiskFindings")}>
+                {attention?.high_risk_findings?.length ? <FindingQueue items={attention.high_risk_findings} /> : null}
+              </AttentionPanel>
+              <AttentionPanel title={t("overview.routingFailures")} emptyTitle={t("overview.noRoutingFailures")}>
+                {attention?.routing_failures?.length ? <RoutingFailureQueue items={attention.routing_failures} /> : null}
+              </AttentionPanel>
+            </div>
+          </Panel>
+        </div>
+      </div>
     </div>
   );
 }

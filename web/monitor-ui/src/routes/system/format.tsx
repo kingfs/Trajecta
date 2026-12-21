@@ -109,7 +109,7 @@ export function SystemFact({ label, value, accent = "" }: SystemFactProps) {
   return (
     <div className={cn("system-fact flex min-w-0 items-baseline justify-between gap-3 border-b border-border-subtle py-[7px]", accent)}>
       <span className="text-sm text-faint">{label}</span>
-      <strong className={cn("mono text-right text-sm font-semibold break-words", accent ? "text-warning" : "text-foreground")}>
+      <strong className={cn("mono min-w-0 text-right text-sm font-semibold wrap-anywhere", accent ? "text-warning" : "text-foreground")}>
         {value === undefined || value === null || value === "" ? "—" : value}
       </strong>
     </div>

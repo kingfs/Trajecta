@@ -80,7 +80,9 @@ describe("locale namespaces", () => {
       // security section switch); every one exists in both languages.
       // The models layout migration adds 9 (inventory tab, empty state,
       // context/protocols/availability labels and the facts card).
-      assert.equal(seen.size, 2473, `${language} flattened key count changed`);
+      // UI-12 adds the 10 system status-summary and project-detection keys;
+      // every one exists in both languages.
+      assert.equal(seen.size, 2483, `${language} flattened key count changed`);
     }
   });
 });
