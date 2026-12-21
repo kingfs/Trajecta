@@ -11,8 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ### Added
 - `trajecta cassettes reconcile` 手动对账命令：比较配置的 cassette vault 与 `logs` 索引，报告 `scanned` / `added` / `missing` / `orphan`；默认 dry-run，只有 `--apply` 才通过 `Sync` 的恢复路径索引新文件，`--since RFC3339` 同时收窄报告和写入范围，孤儿索引行只报告不删除。
 - Monitor 的 trace Raw 面板新增搜索与有界展示：搜索按行做大小写不敏感的子串过滤并显示匹配行数；正文默认只渲染前 16000 个字符，可展开到最多 200000 个字符，搜索最多展示 2000 条匹配行，展开或搜索结果超过对应上限时提示改用 `.http` 下载完整内容。搜索读取完整已记录正文，按 deferred query 缓存结果，只裁剪交给 DOM 的文本。
-- Monitor 增加可复用的实体行基础（`TraceRow`、`SessionRow`、`StepsPanel`、`CredentialMaskTable` 的行模型和组件）以及 `useVirtualRows` 长列表 Hook，供后续列表接入；`BreakdownList` 已改用按列表最大值缩放的占比条。实体行在移动端使用两行摘要，缺失指标显示占位符。
-- 新增前端质量设施：单元测试守卫检查 `web/monitor-ui/src` 下 locales 之外的 `.tsx` 是否硬编码中文（忽略注释）；本地 Playwright 配置 `playwright.ui-measure.config.js` 在桌面与移动视口采集八个核心路由的页面高度、行高、触摸目标、首屏 JS gzip 与 LCP，结果写入 `tools/ui_measure/out/latest.json`（本地基线工具，不是 CI 门禁）。
+- Monitor 增加可复用的实体行基础（`TraceRow`、`SessionRow`、`StepsPanel`、`CredentialMaskTable` 的行模型和组件）以及 `useVirtualRows` 长列表 Hook，供后续列表接入；`BreakdownList` 已改用按列表最大值缩放的占比条。实体行在移动端使用两行摘要，缺失的会话、模型等文本字段显示占位符。
+- 新增前端质量设施：单元测试守卫检查 `web/monitor-ui/src` 下 locales 之外的 `.tsx` 是否硬编码中文（忽略块注释与整行注释）；本地 Playwright 配置 `playwright.ui-measure.config.js` 在桌面与移动视口采集八个核心路由的页面高度、行高、触摸目标、首屏 JS gzip 与 LCP，结果写入 `web/monitor-ui/tools/ui_measure/out/latest.json`（本地基线工具，不是 CI 门禁）。
 
 ### Performance
 - `GET /api/model-square` 的聚合结果增加 30 秒进程内缓存（键为规范化后的 scope 与搜索词），只缓存成功响应；渠道/模型修改后最多 30 秒反映到广场。缓存最多保留 256 项，满时先清理过期项再淘汰最早过期的条目，避免按搜索词无限占用内存。
@@ -23,8 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - Monitor session steps endpoints (`GET /api/traces/{id}/session-steps` and `GET /api/sessions/{id}/steps`) now default to `section=numbers`: they read only the `logs` index, skip the cassette pass and derived window cache, and return session totals/window metadata with empty `turns` and `content_deferred=true`. `section=content` keeps the previous full turn/preview response, which the current Monitor UI sends explicitly; any other `section` value returns 400.
 - Monitor 的轨迹/统计页（以及会话详情的同名标签页）改为两段式读取：首屏只请求 `section=numbers`，用索引汇总数字与步骤范围先渲染页面；用户点击「加载内容」后才请求 `section=content` 获取轮次、步骤预览和工具明细。内容加载失败时保留数字段并提供局部重试，加载成功后的翻页继续使用 content。
 - Remove the retired anonymous install telemetry configuration and echo: the `telemetry` YAML section, `TRAJECTA_TELEMETRY_*` environment variables and the `telemetry` field of `GET /api/about` are no longer read or returned (legacy YAML keys are warned about and ignored at startup). `install_id` remains, and the Monitor About schema no longer requires the removed field.
-- Monitor 信息架构调整：导航收敛为五组 12 项；系统页从七个标签页合并为运行时、网络代理、数据库、队列、服务端工具五个，质量页从七个标签页合并为问题、安全、请求链路、分析、XIR 结构五个——安全页内切换遮蔽映射与抑制名单，分析页内同时显示分析任务与数据健康；模型页新增独立的模型别名标签页；`/routing` 恢复为独立页面（策略、限流、检查器三个标签页），不再重定向到渠道页。旧 `?tab=` 值（如 `findings` / `mappings` / `suppressions` / `health` 与 `host` / `server` / `database` / `slow`）以及合并掉的旧地址继续映射到合并后的视图。
-- Monitor 引入设计系统 token 与共享展示组件：新增可追加的字号阶梯、页面与面板间距、`--z-*` 层级、控件高度、行高、`--sheet-width` 与焦点环 token；`Panel` 成为唯一带标题的区域原语，`StatStrip` 支持 sparkline 与强调单元格并对超过 8 列的请求告警，`FilterBar` 支持折叠与已选筛选数量，`Dialog` / `AlertDialog` 使用固定尺寸档位，`Badge` / `Sheet` 改用类名承载 token 以便调用方覆盖，toast 统一经由 `components/ui/sonner`；`DataTable` 增加移动端行与分页插槽。
+- Monitor 信息架构调整：导航重组为五组 12 项；系统页从七个标签页合并为运行时、网络代理、数据库、队列、服务端工具五个，质量页从七个标签页合并为问题、安全、请求链路、分析、XIR 结构五个——安全页内切换遮蔽映射与抑制名单，分析页内同时显示分析任务与数据健康；模型页新增独立的模型别名标签页；`/routing` 恢复为独立页面（策略、限流、检查器三个标签页），不再重定向到渠道页。旧 `?tab=` 值（如 `findings` / `mappings` / `suppressions` / `health` 与 `host` / `server` / `slow`）以及合并掉的旧地址继续映射到合并后的视图。
+- Monitor 引入设计系统 token 与共享展示组件：新增可追加的字号阶梯、页面与面板间距、`--z-*` 层级、控件高度、行高、`--sheet-width` 与焦点环 token；`Panel` 作为共享的带标题区域原语，当前先接入部分面板（旧 `surface.ts` 外壳保留待后续迁移），`StatStrip` 支持 sparkline 与强调单元格并对超过 8 列的请求告警，`FilterBar` 支持折叠与已选筛选数量，`Dialog` / `AlertDialog` 使用固定尺寸档位，`Badge` / `Sheet` 改用类名承载 token 以便调用方覆盖，toast 统一经由 `components/ui/sonner`；`DataTable` 增加移动端行与分页插槽。
 - 会话详情页页头只保留「导出轨迹 (ATIF)」主按钮；完整导出 (NDJSON 流)、刷新分析与返回会话收进旁边的操作菜单。
 
 ### Fixed
