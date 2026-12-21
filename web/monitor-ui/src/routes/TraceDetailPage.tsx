@@ -738,7 +738,6 @@ export function TraceDetailPage() {
       ["GET", apiPaths.traceRaw(traceID)],
       ["GET", apiPaths.traceFindings(traceID)],
       ["GET", apiPaths.traceResources(traceID)],
-      ["GET", apiPaths.tracePerformance(traceID)],
     ],
     error: (err: { message?: string }, variables: TraceActionVariables) =>
       `${labelTraceAction(variables.action, t)} failed: ${err?.message || t("common.actionFailed")}`,

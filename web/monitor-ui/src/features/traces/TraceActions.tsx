@@ -1,13 +1,7 @@
 import { Download, ExternalLink, Home, MoreHorizontal, RefreshCw, RotateCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useI18n } from "@/lib/i18n";
 
 /*
@@ -17,9 +11,9 @@ import { useI18n } from "@/lib/i18n";
  *
  * The old toolbar's back and download buttons stay as icon controls beside the
  * primary action because they are the two things a reader reaches for on
- * arriving - "where did this come from" and "give me the cassette" - and the
- * same actions remain in the overflow menu for discoverability. Repair stats is
- * still an explicit action here even though the reference dropped it: it is one
+ * arriving - "where did this come from" and "give me the cassette". Each action
+ * lives in one place only: the overflow menu carries Repair stats, which is an
+ * explicit action here even though the reference dropped it, because it is one
  * of the trace capabilities this migration must preserve.
  */
 export type TraceActionsProps = {
@@ -87,25 +81,6 @@ export function TraceActions({
           <DropdownMenuItem onSelect={onRepair} disabled={disabled || repairPending}>
             <RotateCw size={14} aria-hidden="true" className={repairPending ? "animate-spin" : undefined} />
             {repairPending ? t("traceDetail.repairing") : t("traceDetail.repairStats")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onDownload} disabled={disabled}>
-            <Download size={14} aria-hidden="true" />
-            {t("traceDetail.downloadHttp")}
-          </DropdownMenuItem>
-          {responsesAuditLink ? (
-            <DropdownMenuItem asChild>
-              <Link to={responsesAuditLink}>
-                <ExternalLink size={14} aria-hidden="true" />
-                {t("traceDetail.responsesAudit")}
-              </Link>
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem asChild>
-            <Link to={backLink}>
-              <Home size={14} aria-hidden="true" />
-              {backLabel}
-            </Link>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
