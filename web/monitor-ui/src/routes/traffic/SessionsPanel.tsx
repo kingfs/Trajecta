@@ -3,10 +3,9 @@ import { useSearchParams } from "react-router-dom";
 import { SessionList } from "@/components/monitor/SessionList";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
-import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
@@ -26,10 +25,6 @@ const PAGE_SIZE = 50;
  * and an `overflow-hidden` ancestor would turn that into a scroll container the
  * head sticks to instead of the viewport.
  */
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const SECTION_TITLE = "text-base font-semibold tracking-[-0.01em] text-foreground";
-const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
 
@@ -130,14 +125,14 @@ export function SessionsPanel() {
       </StatStrip>
       <p className={`${MUTED} system-note m-0`}>{t("sessions.pageScope")}</p>
 
-      <Card as="section" className={PANEL}>
-        <div className={`${PANEL_HEAD} panel-head`}>
-          <div className="min-w-0">
-            <h2 className={SECTION_TITLE}>{t("sessions.recentTitle")}</h2>
+      <Panel
+        title={
+          <>
+            <h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">{t("sessions.recentTitle")}</h2>
             {project ? (
               <div className="filter-chip-row mt-2 flex flex-wrap items-center gap-2">
                 <span
-                  className="filter-chip inline-flex max-w-full min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-secondary py-1 pr-1 pl-2.5 text-xs text-foreground"
+                  className="filter-chip inline-flex max-w-full min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-secondary py-1 pr-1 pl-2.5 text-xs font-normal text-foreground"
                   title={t("projects.filteredBy")}
                 >
                   <span className="mono min-w-0 truncate font-mono text-xs">{project}</span>
@@ -152,48 +147,45 @@ export function SessionsPanel() {
                 </span>
               </div>
             ) : null}
-          </div>
-          <div className={`${TAG_ROW} panel-head-actions`}>
-            <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />
-          </div>
-        </div>
-        <div className={PANEL_BODY}>
-          <form className={FILTER_BAR} onSubmit={applyFilters}>
-            <Input
-              className="min-w-[260px]"
-              type="search"
-              placeholder={t("sessions.search")}
-              value={filters.query}
-              onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
-            />
-            <Input
-              className="min-w-[180px]"
-              type="text"
-              placeholder={t("sessions.provider")}
-              value={filters.provider}
-              onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
-            />
-            <Input
-              className="min-w-[180px]"
-              type="text"
-              placeholder={t("sessions.model")}
-              value={filters.model}
-              onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
-            />
-            <Button variant="ghost" type="submit">
-              {t("common.apply")}
-            </Button>
-            <Button variant="ghost" type="button" onClick={resetFilters}>
-              {t("common.reset")}
-            </Button>
-          </form>
+          </>
+        }
+        actions={<Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />}
+      >
+        <form className={FILTER_BAR} onSubmit={applyFilters}>
+          <Input
+            className="min-w-[260px]"
+            type="search"
+            placeholder={t("sessions.search")}
+            value={filters.query}
+            onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+          />
+          <Input
+            className="min-w-[180px]"
+            type="text"
+            placeholder={t("sessions.provider")}
+            value={filters.provider}
+            onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
+          />
+          <Input
+            className="min-w-[180px]"
+            type="text"
+            placeholder={t("sessions.model")}
+            value={filters.model}
+            onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
+          />
+          <Button variant="ghost" type="submit">
+            {t("common.apply")}
+          </Button>
+          <Button variant="ghost" type="button" onClick={resetFilters}>
+            {t("common.reset")}
+          </Button>
+        </form>
 
-          {error ? <EmptyState title={t("sessions.loadError")} detail={error} tone="danger" /> : null}
-          {loading && !data ? <EmptyState title={t("sessions.loading")} detail={t("sessions.loadingDetail")} /> : null}
+        {error ? <EmptyState title={t("sessions.loadError")} detail={error} tone="danger" /> : null}
+        {loading && !data ? <EmptyState title={t("sessions.loading")} detail={t("sessions.loadingDetail")} /> : null}
 
-          <SessionList items={items} />
-        </div>
-      </Card>
+        <SessionList items={items} />
+      </Panel>
     </>
   );
 }

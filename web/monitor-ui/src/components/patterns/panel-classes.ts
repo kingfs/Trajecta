@@ -14,6 +14,11 @@ export const panelShellClass = "rounded-lg border border-border-subtle bg-card";
 export const panelHeadClass =
   "panel-head flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-[var(--panel-pad)] py-3";
 
+/**
+ * The title wrapper's typography. `font-semibold` sits on the wrapper, so a
+ * page that nests body copy (a subtitle) inside `title` must put `font-normal`
+ * on that child; the smoke suite guards this.
+ */
 export const panelTitleClass = "m-0 text-body font-semibold text-foreground";
 
 export const panelActionsClass = "panel-head-actions flex flex-wrap items-center gap-2";

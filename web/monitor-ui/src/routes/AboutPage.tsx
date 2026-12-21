@@ -3,9 +3,8 @@ import { type ReactNode, useState } from "react";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { GitHubMark } from "@/components/patterns/github-mark";
 import { PageHeader } from "@/components/patterns/page-header";
-import { PANEL } from "@/components/patterns/surface";
+import { Panel } from "@/components/patterns/panel";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths } from "@/lib/api";
 import { type About, aboutSchema } from "@/lib/api/schemas";
@@ -16,19 +15,18 @@ import { UpdateCheckDialog } from "./about/UpdateCheckDialog";
 import { SystemFact } from "./system/format";
 
 /*
- * The one card on the page and the two link shapes it carries.
+ * The one panel on the page and the two link shapes it carries.
  *
- * `Card` supplies the frame, so `p-0` lets the identity block and the link row
- * own their insets, and `mb-0` drops the legacy sheet's stacked-card margin
- * (the page root owns the rhythm with `gap-4`). Every legacy token stays on its
- * element: they are the Playwright hooks, and the smoke suite measures them.
+ * `Panel` supplies the frame, so the identity block and the link row own their
+ * insets while the page root owns the rhythm with `gap-4`. Every legacy token
+ * stays on its element: they are the Playwright hooks, and the smoke suite
+ * measures them.
  *
  * The mark reproduces the rail's brand gradient from AppShell so the page reads
  * as the same product; the pills keep the legacy sheet's `999px` radius as a
  * utility because a link whose shape depends on the sheet would be an oval
  * today and a rectangle once the sheet is gone.
  */
-const PANEL_BODY = "flex flex-col gap-4 p-5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const MARK =
   "about-mark grid size-14 flex-none place-items-center rounded-[18px] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-xl font-semibold tracking-[0.02em] text-primary-foreground";
@@ -86,45 +84,43 @@ export function AboutPage() {
 
       {data ? (
         <>
-          <Card as="section" className={cn(PANEL, "about-hero-card")}>
-            <div className={PANEL_BODY}>
-              <div className="about-hero mb-0 flex flex-wrap items-center gap-4">
-                <span className={MARK} aria-hidden="true">
-                  T
-                </span>
-                <div className="about-hero-copy min-w-0 flex-1">
-                  <h2 className="m-0 text-xl leading-[1.15] font-semibold tracking-[-0.02em] text-foreground">{data.name || "Trajecta"}</h2>
-                  <p className="about-tagline m-0 mt-1.5 text-sm leading-relaxed text-muted-foreground">{t("about.tagline")}</p>
+          <Panel className="about-hero-card">
+            <div className="about-hero mb-0 flex flex-wrap items-center gap-4">
+              <span className={MARK} aria-hidden="true">
+                T
+              </span>
+              <div className="about-hero-copy min-w-0 flex-1">
+                <h2 className="m-0 text-xl leading-[1.15] font-semibold tracking-[-0.02em] text-foreground">{data.name || "Trajecta"}</h2>
+                <p className="about-tagline m-0 mt-1.5 text-sm leading-relaxed text-muted-foreground">{t("about.tagline")}</p>
+              </div>
+              {data.update_check_enabled ? (
+                <div className="about-hero-actions ml-0 flex-none sm:ml-auto">
+                  <Button variant="primary" type="button" onClick={() => setCheckOpen(true)}>
+                    <RefreshCw size={14} aria-hidden="true" />
+                    {t("about.update.check")}
+                  </Button>
                 </div>
-                {data.update_check_enabled ? (
-                  <div className="about-hero-actions ml-0 flex-none sm:ml-auto">
-                    <Button variant="primary" type="button" onClick={() => setCheckOpen(true)}>
-                      <RefreshCw size={14} aria-hidden="true" />
-                      {t("about.update.check")}
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-
-              <div className="system-kv about-facts grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 xl:grid-cols-4">
-                <SystemFact label={t("about.version")} value={version || t("about.versionUnknown")} />
-                <SystemFact label={t("about.commit")} value={data.commit} />
-                <SystemFact label={t("about.buildDate")} value={data.build_date ? formatDateTime(data.build_date) : ""} />
-                <SystemFact label={t("about.baseVersion")} value={data.base_version} />
-              </div>
-
-              {/* Every link the project publishes, in one row. They are the reason
-                  the page exists as much as the version is: an operator who wants
-                  to report a bug or read the upgrade steps should not have to
-                  search for the repository. */}
-              <div className="about-links mt-0 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-4">
-                <AboutLink href={data.repository} icon={<GitHubMark size={15} />} label={t("about.repository")} />
-                <AboutLink href={data.releases_url} icon={<Tag size={15} aria-hidden="true" />} label={t("about.releases")} />
-                <AboutLink href={data.issues_url} icon={<LifeBuoy size={15} aria-hidden="true" />} label={t("about.issues")} />
-                <AboutLink href={data.docs_url} icon={<FileText size={15} aria-hidden="true" />} label={t("about.docs")} />
-              </div>
+              ) : null}
             </div>
-          </Card>
+
+            <div className="system-kv about-facts grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 xl:grid-cols-4">
+              <SystemFact label={t("about.version")} value={version || t("about.versionUnknown")} />
+              <SystemFact label={t("about.commit")} value={data.commit} />
+              <SystemFact label={t("about.buildDate")} value={data.build_date ? formatDateTime(data.build_date) : ""} />
+              <SystemFact label={t("about.baseVersion")} value={data.base_version} />
+            </div>
+
+            {/* Every link the project publishes, in one row. They are the reason
+                the page exists as much as the version is: an operator who wants
+                to report a bug or read the upgrade steps should not have to
+                search for the repository. */}
+            <div className="about-links mt-0 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-4">
+              <AboutLink href={data.repository} icon={<GitHubMark size={15} />} label={t("about.repository")} />
+              <AboutLink href={data.releases_url} icon={<Tag size={15} aria-hidden="true" />} label={t("about.releases")} />
+              <AboutLink href={data.issues_url} icon={<LifeBuoy size={15} aria-hidden="true" />} label={t("about.issues")} />
+              <AboutLink href={data.docs_url} icon={<FileText size={15} aria-hidden="true" />} label={t("about.docs")} />
+            </div>
+          </Panel>
 
           {checkOpen ? <UpdateCheckDialog about={data} onClose={() => setCheckOpen(false)} /> : null}
         </>

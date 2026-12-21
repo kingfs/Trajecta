@@ -3749,6 +3749,7 @@ test("no light-mode surface resolves dark on any route", async ({ page }) => {
     // The page sections: `.panel` and `.icon-button` are gone from the markup,
     // so they are named by what replaced them rather than left in the list
     // matching nothing.
+    '[data-slot="panel"]',
     '[data-slot="card"]',
     ".stat-card",
     ".trace-table",
@@ -4013,15 +4014,15 @@ test("every route and every tab renders without reaching the error boundary", as
   }
 });
 
-// The page sections were `.panel` elements: 20px of padding, no shadow, and a
-// 16px gap between stacked sections that the layout sheet cancels for a section
-// sitting directly under the page body. All three are easy to lose in a
-// migration to a primitive, and none of them would fail a functional test.
-test("the card sections keep the panel box", async ({ page }) => {
+// The page sections were `.panel` elements: a flush frame with its padding on
+// the header/body, a 12px radius, and a section element directly under the page
+// body. All three are easy to lose in a migration to a primitive, and none of
+// them would fail a functional test.
+test("the panel sections keep the panel box", async ({ page }) => {
   await page.goto("/audit");
-  const card = page.locator('[data-slot="card"]').first();
-  await expect(card).toBeVisible();
-  const box = await card.evaluate((element) => {
+  const panel = page.locator('[data-slot="panel"]').first();
+  await expect(panel).toBeVisible();
+  const box = await panel.evaluate((element) => {
     const style = getComputedStyle(element);
     return {
       padding: style.padding,
@@ -4032,15 +4033,84 @@ test("the card sections keep the panel box", async ({ page }) => {
     };
   });
   // The panel frame carries the padding on its header/body now, so the frame
-  // itself is flush; it keeps the 12px radius and the one-pixel shadow.
+  // itself is flush; the design-system shell keeps the 12px radius and draws no
+  // shadow (the border is the separation).
   expect(box.padding).toBe("0px");
-  expect(box.radius).toBe("16px");
-  expect(box.shadow).toContain("0px 1px 2px");
-  // The surface stays a <section>: a card is not a reason to flatten the
+  expect(box.radius).toBe("12px");
+  expect(box.shadow).toBe("none");
+  // The surface stays a <section>: a panel is not a reason to flatten the
   // document outline.
   expect(box.tag).toBe("SECTION");
   // A section directly under the page body hugs the bottom of the page.
   expect(box.margin).toBe("0px");
+});
+
+// The Panel title wrapper owns the title typography, so anything a page nests
+// beside its <h2> inherits that weight by default. A subtitle is body copy and
+// must not turn bold just because it moved into the header.
+test("panel subtitles keep the body text weight", async ({ page }) => {
+  await page.goto("/audit?tab=analysis");
+  const subtitle = page.locator('[data-slot="panel-head"]').first().locator("p");
+  await expect(subtitle).toBeVisible();
+  await expect(subtitle).toHaveCSS("font-weight", "400");
+});
+
+// The project and suppression filters moved onto the collapsible FilterBar in
+// the same change that moved their panels to Panel. Below 900px the fields fold
+// behind the count toggle; desktop keeps them in the row.
+test("the project and suppression filters fold on a phone", async ({ page, isMobile }) => {
+  const now = "2026-12-21T00:00:00Z";
+  await page.route(/\/api\/projects\/detection/, (route) =>
+    route.fulfill({
+      json: { declared: 0, rejected: 0, by_reason: [], by_harness: [], recent: [], window: "all", refreshed_at: now },
+    }),
+  );
+  await page.route(/\/api\/projects(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        items: [],
+        page: 1,
+        page_size: 50,
+        total: 0,
+        total_pages: 1,
+        identified_sessions: 0,
+        total_sessions: 0,
+        window: "all",
+        refreshed_at: now,
+      },
+    }),
+  );
+  await page.route(/\/api\/project-aliases/, (route) => route.fulfill({ json: { items: [] } }));
+  await page.route(/\/api\/secret-mappings/, (route) =>
+    route.fulfill({ json: { items: [], total: 0, total_pages: 1, available: true, store: {} } }),
+  );
+  await page.route(/\/api\/secret-suppressions/, (route) =>
+    route.fulfill({ json: { items: [], total: 0, total_pages: 1, rules: [], available: true } }),
+  );
+
+  const checkCollapse = async () => {
+    const bar = page.locator('[data-slot="filter-bar"]').first();
+    const fields = bar.locator('[data-slot="filter-bar-fields"]');
+    const toggle = bar.getByRole("button", { name: /^Filters \(0\)$/ });
+    if (isMobile) {
+      await expect(toggle).toBeVisible();
+      await expect(fields).toBeHidden();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await expect(fields).toBeVisible();
+    } else {
+      await expect(toggle).toBeHidden();
+      await expect(fields).toBeVisible();
+    }
+  };
+
+  await page.goto("/traces?tab=projects");
+  await expect(page.getByRole("heading", { name: "Project list" })).toBeVisible();
+  await checkCollapse();
+
+  await page.goto("/audit?tab=suppressions");
+  await expect(page.getByRole("heading", { name: "Suppression list" })).toBeVisible();
+  await checkCollapse();
 });
 
 // One heading layer per page. A page used to stack a group eyebrow ("监控")
@@ -4091,14 +4161,14 @@ test("both themes keep their surfaces and borders legible", async ({ page }) => 
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("/overview");
-    await expect(page.locator('[data-slot="card"]').first()).toBeVisible();
+    await expect(page.locator('[data-slot="panel"]').first()).toBeVisible();
     seen[scheme] = await page.evaluate(() => {
       const toRgb = (colour) => {
         const { r, g, b } = window.__paint(colour);
         return [r, g, b];
       };
       const root = getComputedStyle(document.documentElement);
-      const card = document.querySelector('[data-slot="card"]');
+      const card = document.querySelector('[data-slot="panel"]');
       const cardStyle = getComputedStyle(card);
       return {
         canvas: toRgb(getComputedStyle(document.body).backgroundColor),

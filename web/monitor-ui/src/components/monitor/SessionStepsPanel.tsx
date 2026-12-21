@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { PANEL } from "@/components/patterns/surface";
 import { useSessionSteps } from "../../hooks/useSessionSteps";
 import { useI18n } from "../../lib/i18n";
 import { buildLedgerRows, formatMillis, formatRatioPercent, formatTokens, hasEstimates, matchedTraceIDs } from "../../lib/sessionSteps";
 import { InlineTag } from "../patterns/badges";
 import { EmptyState } from "../patterns/empty-state";
+import { Panel } from "../patterns/panel";
 import { Button } from "../ui/button";
-import { Card } from "../ui/card";
 import { StepsStatsTable } from "./StepsStatsTable";
 import { TrajectoryLedger } from "./TrajectoryLedger";
 import { TrajectoryTimeline } from "./TrajectoryTimeline";
@@ -17,9 +16,6 @@ import { TrajectoryTimeline } from "./TrajectoryTimeline";
  * Playwright suite queries `steps-panel`, `panel-head`, `trace-tag-group` and
  * the pager, and the sibling panels share these same strings.
  */
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const SECTION_TITLE = "m-0 text-base font-semibold text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 
@@ -251,18 +247,23 @@ export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activ
   ];
 
   return (
-    <Card as="section" className={`${PANEL} steps-panel`}>
-      <div className={`${PANEL_HEAD} panel-head`}>
-        <div className="min-w-0">
-          <h2 className={SECTION_TITLE}>{mode === "trajectory" ? t("traceDetail.tabTrajectory") : t("traceDetail.tabStats")}</h2>
-          <p className={`mt-1 mb-0 ${MUTED} panel-subtitle`}>
+    <Panel
+      className="steps-panel"
+      title={
+        <>
+          <h2 className="m-0 text-base font-semibold text-foreground">
+            {mode === "trajectory" ? t("traceDetail.tabTrajectory") : t("traceDetail.tabStats")}
+          </h2>
+          <p className={`mt-1 mb-0 font-normal ${MUTED} panel-subtitle`}>
             {t("steps.windowSummary", {
               first: window.first_step ?? 0,
               last: window.last_step ?? 0,
               steps: totals.steps ?? 0,
             })}
           </p>
-        </div>
+        </>
+      }
+      actions={
         <div className={`${TAG_ROW} trace-tag-group`}>
           {numbersOnly ? (
             <InlineTag tone="gold" title={undefined}>
@@ -285,80 +286,74 @@ export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activ
             </InlineTag>
           ) : null}
         </div>
-      </div>
-      <div className={PANEL_BODY}>
-        {error ? <p className="m-0 text-xs text-danger steps-page-error">{error}</p> : null}
-        {numbersOnly ? (
-          <div className="steps-numbers" data-numbers-only="true">
-            <p className={`m-0 ${MUTED} steps-numbers-hint`}>{t("steps.numbersHint")}</p>
-            <dl className="m-0 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-              {numberMetrics.map((metric) => (
-                <div key={metric.label} className="rounded-lg border border-border-subtle bg-secondary/40 px-3 py-2">
-                  <dt className="text-xs text-faint">{metric.label}</dt>
-                  <dd className="m-0 text-sm font-semibold tabular-nums text-foreground">{metric.value}</dd>
-                </div>
-              ))}
-            </dl>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                onClick={contentError ? retryContent : loadContent}
-                disabled={contentLoading}
-                className="steps-load-content"
-              >
-                {contentLoading ? t("steps.loadingContent") : contentError ? t("steps.retryContent") : t("steps.loadContent")}
-              </Button>
-              {contentError ? (
-                <p role="alert" className="m-0 text-xs text-danger steps-content-error">
-                  {t("steps.contentLoadError", { detail: contentError })}
-                </p>
+      }
+    >
+      {error ? <p className="m-0 text-xs text-danger steps-page-error">{error}</p> : null}
+      {numbersOnly ? (
+        <div className="steps-numbers" data-numbers-only="true">
+          <p className={`m-0 ${MUTED} steps-numbers-hint`}>{t("steps.numbersHint")}</p>
+          <dl className="m-0 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {numberMetrics.map((metric) => (
+              <div key={metric.label} className="rounded-lg border border-border-subtle bg-secondary/40 px-3 py-2">
+                <dt className="text-xs text-faint">{metric.label}</dt>
+                <dd className="m-0 text-sm font-semibold tabular-nums text-foreground">{metric.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={contentError ? retryContent : loadContent} disabled={contentLoading} className="steps-load-content">
+              {contentLoading ? t("steps.loadingContent") : contentError ? t("steps.retryContent") : t("steps.loadContent")}
+            </Button>
+            {contentError ? (
+              <p role="alert" className="m-0 text-xs text-danger steps-content-error">
+                {t("steps.contentLoadError", { detail: contentError })}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <>
+          {window.has_before || window.has_after ? (
+            <div className="flex justify-center gap-2 steps-pager">
+              {window.has_before ? (
+                <Button variant="ghost" size="sm" onClick={loadOlder} disabled={!canLoadOlder}>
+                  {loadingOlder ? t("steps.loadingOlder") : t("steps.loadOlder")}
+                </Button>
+              ) : null}
+              {window.has_after ? (
+                <Button variant="ghost" size="sm" onClick={loadNewer} disabled={!canLoadNewer}>
+                  {loadingNewer ? t("steps.loadingNewer") : t("steps.loadNewer")}
+                </Button>
               ) : null}
             </div>
-          </div>
-        ) : (
-          <>
-            {window.has_before || window.has_after ? (
-              <div className="flex justify-center gap-2 steps-pager">
-                {window.has_before ? (
-                  <Button variant="ghost" size="sm" onClick={loadOlder} disabled={!canLoadOlder}>
-                    {loadingOlder ? t("steps.loadingOlder") : t("steps.loadOlder")}
-                  </Button>
-                ) : null}
-                {window.has_after ? (
-                  <Button variant="ghost" size="sm" onClick={loadNewer} disabled={!canLoadNewer}>
-                    {loadingNewer ? t("steps.loadingNewer") : t("steps.loadNewer")}
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-            {mode === "trajectory" ? (
-              <>
-                <TrajectoryTimeline
-                  turns={view.turns}
-                  activeTraceID={activeTraceID}
-                  searchMatches={searchMatches}
-                  onSelectionChange={handleSelection}
-                  hasBefore={Boolean(window.has_before)}
-                  onLoadOlder={loadOlder}
-                  loadingOlder={loadingOlder}
-                />
-                <TrajectoryLedger
-                  view={view}
-                  onOpenTrace={onOpenTrace}
-                  activeTraceID={activeTraceID}
-                  focusTraceIDs={focusTraceIDs}
-                  onClearFocus={() => setFocusTraceIDs(null)}
-                  query={query}
-                  onQueryChange={setQuery}
-                />
-              </>
-            ) : (
-              <StepsStatsTable view={view} onOpenTrace={onOpenTrace} activeTraceID={activeTraceID} />
-            )}
-            <p className={`m-0 ${MUTED} steps-footnote`}>{t("steps.footnote")}</p>
-          </>
-        )}
-      </div>
-    </Card>
+          ) : null}
+          {mode === "trajectory" ? (
+            <>
+              <TrajectoryTimeline
+                turns={view.turns}
+                activeTraceID={activeTraceID}
+                searchMatches={searchMatches}
+                onSelectionChange={handleSelection}
+                hasBefore={Boolean(window.has_before)}
+                onLoadOlder={loadOlder}
+                loadingOlder={loadingOlder}
+              />
+              <TrajectoryLedger
+                view={view}
+                onOpenTrace={onOpenTrace}
+                activeTraceID={activeTraceID}
+                focusTraceIDs={focusTraceIDs}
+                onClearFocus={() => setFocusTraceIDs(null)}
+                query={query}
+                onQueryChange={setQuery}
+              />
+            </>
+          ) : (
+            <StepsStatsTable view={view} onOpenTrace={onOpenTrace} activeTraceID={activeTraceID} />
+          )}
+          <p className={`m-0 ${MUTED} steps-footnote`}>{t("steps.footnote")}</p>
+        </>
+      )}
+    </Panel>
   );
 }
