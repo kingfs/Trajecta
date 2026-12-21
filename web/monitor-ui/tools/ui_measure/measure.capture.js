@@ -8,6 +8,10 @@ import { expect, test } from "@playwright/test";
 // touch targets) plus the first-load budget (JS gzip and LCP), into one JSON so
 // two runs can be compared without re-running the browser by hand.
 //
+// CI gates on the core routes rendering and logging no console errors. Layout
+// numbers (horizontal overflow in particular) are recorded, not asserted: the
+// System page has a known overflow and the report is meant for comparison.
+//
 // Route paths follow the current Monitor routes: quality lives at /audit and
 // events at /events. The trace detail path comes from the fixture's seeded
 // trace so no id is hardcoded.
@@ -66,55 +70,99 @@ test("measures the eight core routes at both viewports", async ({ page }, testIn
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     for (const route of routes) {
-      await page.goto(route.path, { waitUntil: "domcontentloaded" });
-      await page.locator("h1, h2").first().waitFor({ state: "visible" });
-      // Wait for the page's own data to replace its skeletons; a fixed sleep
-      // measured the skeleton on the overview page and made two runs disagree.
-      await page
-        .waitForFunction(() => (document.querySelector("main")?.innerText.length ?? 0) > 200, null, { timeout: 8000 })
-        .catch(() => {});
-      await page.waitForTimeout(300);
+      const errorsBefore = consoleErrors.length;
+      let headingVisible = false;
+      let renderError = null;
+      let metrics = null;
 
-      const metrics = await page.evaluate(() => {
-        const main = document.querySelector("main");
-        const rows = Array.from(document.querySelectorAll("tbody tr"));
-        const firstRow = rows[0]?.getBoundingClientRect().height ?? 0;
-        const interactive = Array.from(
-          document.querySelectorAll('button, a[href], [role="button"], input, select, [role="tab"]'),
-        );
-        const small = interactive.filter((element) => {
-          const rect = element.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0 && (rect.width < 44 || rect.height < 44);
-        }).length;
-        return {
-          pageHeight: document.documentElement.scrollHeight,
-          scrollWidth: document.documentElement.scrollWidth,
-          innerWidth: window.innerWidth,
-          tabs: document.querySelectorAll('[role="tab"]').length,
-          rowHeight: Math.round(firstRow),
-          touchTargetsUnder44: small,
-          interactiveCount: interactive.length,
-          mainTextLength: main ? main.innerText.length : 0,
-          // Read the LCP while this route is still the document on screen. A
-          // later page.goto replaces window.__lcp with the next route's paint.
-          lcpMs: Math.round(
-            window.__lcp ||
-              performance.getEntriesByType("navigation")[0]?.domContentLoadedEventEnd ||
-              0,
-          ),
-        };
-      });
+      // One broken route must not hide the measurements of the others: record
+      // its failure, keep measuring, and fail the run through soft assertions
+      // after the report has been written.
+      try {
+        const response = await page.goto(route.path, { waitUntil: "domcontentloaded" });
+        if (!response?.ok()) {
+          renderError = `navigation failed: HTTP ${response?.status() ?? "no response"}`;
+        }
+        headingVisible = await page
+          .locator("h1, h2")
+          .first()
+          .waitFor({ state: "visible", timeout: 15_000 })
+          .then(() => true)
+          .catch(() => false);
+        if (!headingVisible) {
+          renderError = renderError ?? "no visible h1/h2 heading";
+        }
+        // Wait for the page's own data to replace its skeletons; a fixed sleep
+        // measured the skeleton on the overview page and made two runs disagree.
+        await page
+          .waitForFunction(() => (document.querySelector("main")?.innerText.length ?? 0) > 200, null, { timeout: 8000 })
+          .catch(() => {});
+        await page.waitForTimeout(300);
 
-      // Overflow is recorded rather than asserted: the old UI has a known wide
-      // system page, and this is a baseline tool, not a gate. The number is
-      // still in the report so a regression shows up in the diff.
-      expect(consoleErrors, `${route.name} must not log console errors: ${consoleErrors.join(" | ")}`).toEqual([]);
-      report.routes.push({
+        metrics = await page.evaluate(() => {
+          const main = document.querySelector("main");
+          const rows = Array.from(document.querySelectorAll("tbody tr"));
+          const firstRow = rows[0]?.getBoundingClientRect().height ?? 0;
+          const interactive = Array.from(
+            document.querySelectorAll('button, a[href], [role="button"], input, select, [role="tab"]'),
+          );
+          const small = interactive.filter((element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && (rect.width < 44 || rect.height < 44);
+          }).length;
+          return {
+            pageHeight: document.documentElement.scrollHeight,
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            tabs: document.querySelectorAll('[role="tab"]').length,
+            rowHeight: Math.round(firstRow),
+            touchTargetsUnder44: small,
+            interactiveCount: interactive.length,
+            mainTextLength: main ? main.innerText.length : 0,
+            // Read the LCP while this route is still the document on screen. A
+            // later page.goto replaces window.__lcp with the next route's paint.
+            lcpMs: Math.round(
+              window.__lcp ||
+                performance.getEntriesByType("navigation")[0]?.domContentLoadedEventEnd ||
+                0,
+            ),
+          };
+        });
+      } catch (error) {
+        renderError = error instanceof Error ? error.message : String(error);
+      }
+
+      const routeConsoleErrors = consoleErrors.slice(errorsBefore);
+      const entry = {
         viewport: viewport.name,
         route: route.name,
         ...metrics,
-        overflowsHorizontally: metrics.scrollWidth > metrics.innerWidth,
-      });
+        headingVisible,
+        consoleErrors: routeConsoleErrors,
+        ...(renderError ? { renderError } : {}),
+      };
+      if (metrics) {
+        // Overflow is recorded rather than asserted: the old UI has a known
+        // wide system page, and the report is a baseline for comparison.
+        entry.overflowsHorizontally = metrics.scrollWidth > metrics.innerWidth;
+      }
+      report.routes.push(entry);
+
+      // Soft assertions keep the run going so every route still lands in the
+      // report; Playwright reports all failures at the end.
+      expect.soft(renderError, `${viewport.name}/${route.name} must render: ${renderError ?? ""}`).toBeNull();
+      expect.soft(headingVisible, `${viewport.name}/${route.name} must show a visible heading`).toBe(true);
+      expect
+        .soft(
+          routeConsoleErrors,
+          `${viewport.name}/${route.name} must not log console errors: ${routeConsoleErrors.join(" | ")}`,
+        )
+        .toEqual([]);
+      if (metrics) {
+        expect
+          .soft(metrics.mainTextLength, `${viewport.name}/${route.name} must render main content`)
+          .toBeGreaterThan(200);
+      }
     }
 
     const overview = report.routes.find((entry) => entry.viewport === viewport.name && entry.route === "overview");
@@ -177,7 +225,28 @@ test("measures the eight core routes at both viewports", async ({ page }, testIn
     firstLoadChunks: [...firstLoadNames].sort(),
   };
 
+  const failedRoutes = report.routes.filter((route) => route.renderError);
+  const overflowRoutes = report.routes.filter((route) => route.overflowsHorizontally);
+  report.summary = {
+    expectedRoutes: VIEWPORTS.length * routes.length,
+    measuredRoutes: report.routes.filter((route) => typeof route.pageHeight === "number").length,
+    failedRoutes: failedRoutes.map((route) => `${route.viewport}/${route.route}`),
+    consoleErrorCount: consoleErrors.length,
+    overflowRoutes: overflowRoutes.map((route) => `${route.viewport}/${route.route}`),
+  };
+
   const outputDir = path.join(packageRoot, "tools", "ui_measure", "out");
   fs.mkdirSync(outputDir, { recursive: true });
-  fs.writeFileSync(path.join(outputDir, "latest.json"), JSON.stringify(report, null, 2));
+  const reportPath = path.join(outputDir, "latest.json");
+  fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
+
+  console.log(
+    [
+      `UI measure report: ${reportPath}`,
+      `Routes measured: ${report.summary.measuredRoutes}/${report.summary.expectedRoutes}`,
+      `Console errors: ${report.summary.consoleErrorCount}`,
+      `Horizontal overflow (recorded, not gated): ${report.summary.overflowRoutes.join(", ") || "none"}`,
+      `JS gzip bytes: total=${report.bundle.totalJsGzipBytes} first-load=${report.bundle.firstLoadJsGzipBytes}`,
+    ].join("\n"),
+  );
 });
