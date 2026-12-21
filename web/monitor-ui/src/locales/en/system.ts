@@ -264,4 +264,15 @@ export default {
   "system.queueFailedDetail": "Failed {count}",
   "system.toolsExecutors": "Executors",
   "system.toolsAvailable": "Available executors",
+  // Status summary and project detection health from the new dashboard (UI-12).
+  "system.statusProcess": "Process",
+  "system.statusDatabase": "Database",
+  "system.statusQueue": "Queue",
+  "system.statusSummary": "Status summary",
+  "system.projectsHealth": "Project detection health",
+  "system.projectsBackfill": "Backfill history",
+  "system.projectsBackfillStarted": "Backfill started",
+  "system.projectsBackfillFailed": "Backfill failed",
+  "system.projectDeclared": "Declared",
+  "system.projectRejected": "Rejected",
 };

@@ -256,4 +256,15 @@ export default {
   "system.queueFailedDetail": "失败 {count}",
   "system.toolsExecutors": "执行器",
   "system.toolsAvailable": "可用执行器",
+  // Status summary and project detection health from the new dashboard (UI-12).
+  "system.statusProcess": "进程",
+  "system.statusDatabase": "数据库",
+  "system.statusQueue": "队列",
+  "system.statusSummary": "状态摘要",
+  "system.projectsHealth": "项目识别健康",
+  "system.projectsBackfill": "历史回填",
+  "system.projectsBackfillStarted": "回填已启动",
+  "system.projectsBackfillFailed": "回填失败",
+  "system.projectDeclared": "已识别",
+  "system.projectRejected": "拒绝",
 };
