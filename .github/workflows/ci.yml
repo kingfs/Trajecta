@@ -146,6 +146,21 @@ jobs:
       working-directory: web/monitor-ui
       run: bun run test:ui:real
 
+    # Layout numbers are recorded for comparison rather than gated: the System
+    # page has a known horizontal overflow. The gate is that every core route
+    # renders and logs no console error.
+    - name: Monitor UI route measurement
+      working-directory: web/monitor-ui
+      run: bun run test:ui:measure
+
+    - name: Upload UI measurement report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ui-measure-report
+        path: web/monitor-ui/tools/ui_measure/out/latest.json
+        if-no-files-found: ignore
+
     - name: Upload Binary
       uses: actions/upload-artifact@v4
       with:

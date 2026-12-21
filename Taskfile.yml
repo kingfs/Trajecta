@@ -69,6 +69,13 @@ tasks:
       - bun install --frozen-lockfile
       - bun run test:ui:real
 
+  ui:test:measure:
+    desc: Measure Monitor UI routes and assert they render without console errors
+    dir: web/monitor-ui
+    cmds:
+      - bun install --frozen-lockfile
+      - bun run test:ui:measure
+
   ui:screenshots:
     desc: Regenerate the README screenshots (images/ and images/en/) from the fixture server
     dir: web/monitor-ui

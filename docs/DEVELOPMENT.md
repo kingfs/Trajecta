@@ -41,6 +41,7 @@
 | `task ui:build` | 在 `web/monitor-ui` 下 `bun install --frozen-lockfile` + `bun run build` |
 | `task ui:test` | 在 `web/monitor-ui` 下依次跑 `bun run typecheck`（`tsc --noEmit`）、`bun run lint`、`test:unit`（`node --test`）与 `test:ui`（Playwright 浏览器测试） |
 | `task ui:test:real` | 在 `web/monitor-ui` 下 `bun install --frozen-lockfile` + `bun run test:ui:real` |
+| `task ui:test:measure` | 在 `web/monitor-ui` 下 `bun install --frozen-lockfile` + `bun run test:ui:measure`，测量核心路由并断言渲染、无 console error |
 | `task ui:screenshots` | 在 `web/monitor-ui` 下 `bunx playwright test --config playwright.screenshots.config.js`，重新生成 README 截图 |
 | `task migrate` | `go run ./cmd/trajecta migrate -c {{.CONFIG}}`（V2 cassette 重写为 V3 并重建索引） |
 | `task migrate:db:up` | `go run ./cmd/trajecta db migrate up -c {{.CONFIG}}` |
@@ -167,14 +168,16 @@ Monitor UI 位于 `web/monitor-ui`，使用 Bun 作为包管理器（`packageMan
 - `task ui:typecheck`：对 Monitor TypeScript 源码执行 `tsc --noEmit`；`tsconfig.json` 启用 strict。
 - `task ui:test:unit`：`node --test tests-unit/**/*.test.js`。Node 直接执行 `.ts` 模块（原生类型剥离），所以单元测试可以 import 前端源码；`tests-unit/color-math.js` 是这些测试共用的 OKLCH/sRGB 与 WCAG 对比度换算。
 - `task ui:test`：依次跑 `tsc --noEmit`、`bun run lint`、单元测试与 mock 套件，类型错误会让该 target 失败。
+- `task ui:test:measure`：在真实 fixture server 上测量桌面与移动两个视口的八条核心路由，断言每条路由完成渲染且不产生 console error；页面高度、横向溢出、触控目标与首屏体积写入 `web/monitor-ui/tools/ui_measure/out/latest.json`（`out/` 不入库）供对比，其中 System 页的已知横向溢出只记录、不阻断门禁。
 - `task ui:screenshots`：用真实 fixture server 重新生成 README 引用的截图（`images/` 与 `images/en/`）。
 
-Playwright 有两套套件：
+Playwright 有三套套件：
 
 - mock 套件：`bun run test:ui`（`playwright test`，配置 `playwright.config.js`），测试目录 `tests/`，`baseURL=http://127.0.0.1:4173`，由 `bun run build && bunx vite preview --host 127.0.0.1 --port 4173` 提供页面；`reuseExistingServer` 在非 CI 环境为真。项目为 `desktop`（Desktop Chrome）和 `mobile`（Pixel 7）。
 - 真实服务套件：`bun run test:ui:real`（`playwright test --config playwright.real.config.js`），测试目录 `tests-real/`，`baseURL` 取自 `MONITOR_REAL_BASE_URL`（默认 `http://127.0.0.1:4183`），`webServer` 用 `MONITOR_REAL_ADDR=<host:port> go run ./test-fixtures/monitor_real_server.go` 启动本地 Go Monitor fixture 与 fake upstream；只有 `desktop-real` 一个项目，且 `reuseExistingServer` 为假。
+- 度量套件：`bun run test:ui:measure`（`playwright test --config playwright.ui-measure.config.js`），测试目录 `tools/ui_measure/`；同样启动真实 fixture server，默认端口 `http://127.0.0.1:4184`（与 mock 套件的 4173、真实服务套件的 4183 错开）；一次测试内驱动 1440×900 与 390×844 两个视口，报告写到 `tools/ui_measure/out/latest.json`。
 
-Chromium 解析方式：两套配置都读取环境变量 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`（`trim()` 后判断）。**只有**该变量非空时才把它设为 `launchOptions.executablePath`，否则不传该字段，使用 Playwright 自己托管的浏览器。CI 通过 `bunx playwright install --with-deps chromium` 安装托管 Chromium，本地无需设置该变量。
+Chromium 解析方式：各套配置都读取环境变量 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`（`trim()` 后判断）。**只有**该变量非空时才把它设为 `launchOptions.executablePath`，否则不传该字段，使用 Playwright 自己托管的浏览器。CI 通过 `bunx playwright install --with-deps chromium` 安装托管 Chromium，本地无需设置该变量。
 
 UI 或 embed 产物改动后建议执行：
 
@@ -182,6 +185,7 @@ UI 或 embed 产物改动后建议执行：
 task ui:build
 task ui:test
 task ui:test:real
+task ui:test:measure
 go test ./internal/monitor
 task build:go
 ```
@@ -242,7 +246,7 @@ trajecta -c config/config.yaml --format json db secret status
 | Postgres 集成 | `TRAJECTA_TEST_POSTGRES_DSN` 门控测试（版本化迁移与幂等、read pool/语句超时、Overview GROUPING SETS 奇偶、rpm/tpm 读模型、secret-mapping 管理、Responses runtime store、SQLite→Postgres 合并与 layout apply 的 PG 路径） | CI `postgres-integration` job（postgres:17-alpine 服务容器，`-p 1` 串行——多个套件对同一 DSN 应用迁移） | 一次性 PG 库；本地导出 DSN 即可跑 |
 | 转换接线级 e2e | `internal/proxy/protocol_conversion_matrix_e2e_test.go`：9 个跨协议转换对 + 同协议直通对照 + native 优先 + 流式拒绝 + responses 入口不转换（stub 上游，离线） | 随 `go test ./...` | 无 |
 | 转换引擎级 parity | `pkg/xir/convert/parity_test.go`（672 cell，见 [协议转换](./PROTOCOL_CONVERSION.md)） | 随 `go test ./...` | 无 |
-| 浏览器 mock/real | `task ui:test` / `ui:test:real` | 每次 CI | Chromium |
+| 浏览器 mock/real/measure | `task ui:test` / `ui:test:real` / `ui:test:measure` | 每次 CI | Chromium |
 | Live 黑盒（真实上游） | `tests/live`（录制→回放保真、Monitor/MCP、故障切换/断供契约） | `.github/workflows/live-smoke.yml`：手动 dispatch + 每晚 03:00（Asia/Shanghai）；**未配置密钥时优雅跳过** | 仓库 secrets：`TRAJECTA_LIVE_API_KEY`、`TRAJECTA_LIVE_CHAT_BASE`、`TRAJECTA_LIVE_MESSAGES_BASE`；可选 variable `TRAJECTA_LIVE_MODEL`。花费真实 token；cassette 含原始请求体，**不上传任何工作区 artifact** |
 
 **升级演练（llm-tracelab → trajecta）**：Go 级路径已由 PG 集成 job 覆盖（`internal/legacymigrate` 的合并/布局 PG 测试 + `internal/appdbmigrate` 迁移链）。整栈演练按 [从 llm-tracelab 迁移](./LEGACY_MIGRATION.md) 手工执行：起 `tests/live/run-live.sh` 栈或生产 compose → 用旧品牌 `.env`/SQLite/cassette 布置旧部署形态 → `trajecta upgrade env/db/cassettes`（默认 dry-run，`--apply` 写入）→ `scripts/postgres/acceptance.sh` 做 PG 侧验收。仓库不含旧部署的整栈 fixture，演练是运维步骤而非 CI job。

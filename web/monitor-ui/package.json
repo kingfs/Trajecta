@@ -8,6 +8,7 @@
     "lint": "biome check",
     "lint:fix": "biome check --write",
     "test:ui": "playwright test",
+    "test:ui:measure": "playwright test --config playwright.ui-measure.config.js",
     "test:ui:real": "playwright test --config playwright.real.config.js",
     "test:unit": "node --test \"tests-unit/**/*.test.js\"",
     "typecheck": "tsc --noEmit"
