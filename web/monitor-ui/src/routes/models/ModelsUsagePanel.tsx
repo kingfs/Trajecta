@@ -3,9 +3,9 @@ import { Link, type SetURLSearchParams, useSearchParams } from "react-router-dom
 import { InlineTag } from "@/components/patterns/badges";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
@@ -26,9 +26,6 @@ const PAGE_SIZE = 18;
  * of three on a laptop and to two columns on a phone instead of shrinking each
  * label below a readable width.
  */
-const PANEL = "overflow-hidden rounded-xl p-0 shadow-[var(--shadow-xs)]";
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3 p-5";
 const MARKET_GRID = "model-market-grid grid grid-cols-1 items-start gap-4 md:grid-cols-2";
@@ -107,15 +104,15 @@ export function ModelsUsagePanel() {
         <Stat label={t("common.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
       </StatStrip>
 
-      <Card as="section" className={PANEL}>
-        <div className={`panel-head ${PANEL_HEAD}`}>
-          <div className="min-w-0">
-            <h2 className={PANEL_TITLE}>{t("models.catalogTitle")}</h2>
-          </div>
-          <div className={`panel-head-actions ${TAG_ROW}`}>
+      <Panel
+        className="overflow-hidden"
+        title={<h2 className="m-0 text-base font-semibold text-foreground">{t("models.catalogTitle")}</h2>}
+        actions={
+          <div className={TAG_ROW}>
             <Pager page={currentPage} totalPages={totalPages} onChange={(nextPage) => setPage(searchParams, setSearchParams, nextPage)} />
           </div>
-        </div>
+        }
+      >
         <form className={FILTER_BAR} onSubmit={applySearch}>
           <Input
             className="min-w-[260px]"
@@ -141,7 +138,7 @@ export function ModelsUsagePanel() {
             {t("common.reset")}
           </Button>
         </form>
-      </Card>
+      </Panel>
 
       {models.error ? <EmptyState title={t("models.loadError")} detail={models.error} tone="danger" /> : null}
       {models.loading && !models.data ? <EmptyState title={t("models.loading")} detail={t("models.loadingDetail")} /> : null}
