@@ -78,7 +78,9 @@ describe("locale namespaces", () => {
       // The information-architecture merge adds 11 more (routing page labels,
       // five navigation groups, merged system/quality tab labels and the
       // security section switch); every one exists in both languages.
-      assert.equal(seen.size, 2464, `${language} flattened key count changed`);
+      // The models layout migration adds 9 (inventory tab, empty state,
+      // context/protocols/availability labels and the facts card).
+      assert.equal(seen.size, 2473, `${language} flattened key count changed`);
     }
   });
 });
