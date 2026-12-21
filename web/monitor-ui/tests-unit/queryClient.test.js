@@ -38,6 +38,25 @@ describe("staleTime by domain", () => {
     assert.equal(staleTimeForURL("/api/analysis?limit=50"), 0);
   });
 
+  it("treats the real overview read as a list window", () => {
+    // OverviewPage, LivePage and the health panel all call `/api/overview`
+    // with a window and section selection; it is pushed by the traffic topic,
+    // so the default list window still deduplicates those mounts.
+    assert.equal(staleTimeForURL("/api/overview?window=7d&sections=traffic"), 10_000);
+    assert.equal(staleTimeForURL("/api/overview?window=all&sections=health"), 10_000);
+    assert.equal(staleTimeForURL("/api/overview?live=0&window=7d"), 10_000);
+  });
+
+  it("reserves the realtime window for the planned overview live flag and drops the dead path", () => {
+    // No current caller sends `live=1`; the live console reads the plain
+    // windowed URL. The flag is reserved for the UI redesign's live mode.
+    assert.equal(staleTimeForURL("/api/overview?live=1"), 0);
+    assert.equal(staleTimeForURL("/api/overview?window=7d&sections=traffic&live=1"), 0);
+    // The retired `/api/overview/live` path never existed; do not keep it
+    // alive as a special case now that live mode is a query parameter.
+    assert.equal(staleTimeForURL("/api/overview/live"), 10_000);
+  });
+
   it("keeps the shared event summary deduplicated across mounts", () => {
     // The rail and the page both mount this URL; a zero window would let the
     // second mount issue the same request again. The events topic invalidates
