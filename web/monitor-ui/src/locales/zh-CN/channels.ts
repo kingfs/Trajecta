@@ -19,7 +19,7 @@ export default {
   "providers.loading": "正在加载渠道",
   "providers.loadingDetail": "正在收集渠道配置和使用摘要。",
   "providers.configured": "已配置渠道",
-  "providers.cards": "渠道卡片",
+  "providers.cards": "渠道列表",
   "providers.new": "新增渠道",
   "providers.none": "没有渠道",
   "providers.noneDetail": "从 Monitor 创建渠道。渠道配置保存在应用数据库中。",

@@ -537,6 +537,64 @@ test("Chinese console calls the surface 渠道", async ({ page }) => {
   await expect(page.getByText("启用该模型时会自动识别 Chat Completions 与 Responses 接口。").first()).toBeVisible();
 });
 
+test("channel list filters by URL query and status and clears an empty result", async ({ page }) => {
+  await page.goto("/channels");
+  const search = page.getByPlaceholder("Search channels, models or presets");
+
+  await search.fill("openai");
+  await expect(page).toHaveURL(/[?&]q=openai/);
+  await expect(page.locator('[data-slot="channel-row"]')).toHaveCount(1);
+
+  await search.fill("no-such-channel");
+  await expect(page).toHaveURL(/[?&]q=no-such-channel/);
+  await expect(page.getByText("No matching channel")).toBeVisible();
+  await expect(page.getByText('No channel matches "no-such-channel".')).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page).not.toHaveURL(/[?&](q|status)=/);
+  await expect(page.locator('[data-slot="channel-row"]')).toHaveCount(1);
+
+  await page.getByLabel("Status").selectOption("disabled");
+  await expect(page).toHaveURL(/[?&]status=disabled/);
+  await expect(page.getByText("No matching channel")).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page).not.toHaveURL(/[?&](q|status)=/);
+  await expect(page.locator('[data-slot="channel-row"]')).toHaveCount(1);
+});
+
+test("channel table header aligns with rows and stays inside the panel", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the table header is only laid out at the desktop breakpoint");
+  for (const width of [1280, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/channels");
+    const table = page.locator('[data-slot="channels-table"]');
+    await expect(table.locator('[data-slot="channel-row"]')).toHaveCount(1);
+    const metrics = await table.evaluate((element) => {
+      const header = element.querySelector(":scope > div");
+      const row = element.querySelector('[data-slot="channel-row"]');
+      const rect = (node) => {
+        const box = node.getBoundingClientRect();
+        return { x: box.x, width: box.width };
+      };
+      return {
+        width: element.getBoundingClientRect().width,
+        scrollWidth: element.scrollWidth,
+        header: rect(header),
+        headerCells: [...header.children].map(rect),
+        rowCells: [...row.children].slice(0, 4).map(rect),
+      };
+    });
+    expect(metrics.scrollWidth, `table fits at ${width}px`).toBeLessThanOrEqual(Math.ceil(metrics.width) + 1);
+    expect(metrics.header.width, `header fits at ${width}px`).toBeLessThanOrEqual(Math.ceil(metrics.width) + 1);
+    for (let index = 0; index < 4; index += 1) {
+      expect(metrics.headerCells[index].x, `column ${index} starts at ${width}px`).toBeCloseTo(metrics.rowCells[index].x, 0);
+      expect(metrics.headerCells[index].width, `column ${index} width at ${width}px`).toBeCloseTo(
+        metrics.rowCells[index].width,
+        0,
+      );
+    }
+  }
+});
+
 function assertDetectBody(body, expected) {
   expect(body).toEqual(expected);
 }
