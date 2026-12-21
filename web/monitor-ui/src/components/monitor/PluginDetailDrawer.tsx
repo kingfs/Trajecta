@@ -65,9 +65,9 @@ type EndpointPair = [protocol: string, url: string];
  * drawer reuses the same chrome.
  */
 const BACKDROP =
-  "nav-modal-backdrop plugin-drawer-backdrop fixed inset-0 z-[200] bg-[color:var(--scrim)] backdrop-blur-[3px] data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none";
+  "nav-modal-backdrop plugin-drawer-backdrop fixed inset-0 z-(--z-overlay) bg-[color:var(--scrim)] backdrop-blur-[3px] data-[state=closed]:animate-trajecta-overlay-out data-[state=open]:animate-trajecta-overlay-in motion-reduce:animate-none";
 const DRAWER =
-  "plugin-drawer fixed inset-y-0 right-0 z-[201] flex h-[100dvh] w-[min(460px,94vw)] flex-col border-l border-border bg-card text-foreground shadow-[var(--shadow-lg)] outline-none data-[state=closed]:animate-trajecta-content-out data-[state=open]:animate-trajecta-content-in motion-reduce:animate-none";
+  "plugin-drawer fixed inset-y-0 right-0 z-(--z-modal) flex h-[100dvh] w-[min(460px,94vw)] flex-col border-l border-border bg-card text-foreground shadow-[var(--shadow-lg)] outline-none data-[state=closed]:animate-trajecta-content-out data-[state=open]:animate-trajecta-content-in motion-reduce:animate-none";
 const HEAD = "plugin-drawer-head flex items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
 const HEAD_NAME = "plugin-drawer-head-name min-w-0";
 const EYEBROW = "eyebrow m-0 text-label font-semibold tracking-[0.08em] uppercase text-faint";
@@ -88,12 +88,12 @@ const ENDPOINT_ROW =
 const ENDPOINT_PROTOCOL = "plugin-endpoint-protocol text-label font-semibold tracking-[0.08em] uppercase text-faint whitespace-nowrap";
 const ENDPOINT_URL = "plugin-endpoint-url truncate font-mono text-xs text-muted-foreground";
 const COPY =
-  "plugin-copy inline-flex size-[22px] items-center justify-center rounded-[5px] border-0 bg-transparent text-faint transition-colors hover:bg-card hover:text-brand";
+  "plugin-copy inline-flex size-[22px] items-center justify-center rounded-(--radius-sm) border-0 bg-transparent text-faint transition-colors hover:bg-card hover:text-brand";
 const PLAN_LIST = "plugin-plan-list grid gap-2.5";
 const PLAN_CARD = "plugin-plan-card grid gap-2 rounded-xl border border-border-subtle bg-secondary p-3";
 const PLAN_HEAD = "plugin-plan-head flex flex-wrap items-center gap-2";
 const PLAN_NAME = "text-sm font-semibold text-foreground";
-const KEY_PREFIX = "plugin-key-prefix rounded-[5px] bg-card px-1.5 py-px font-mono text-label text-muted-foreground";
+const KEY_PREFIX = "plugin-key-prefix rounded-(--radius-sm) bg-card px-1.5 py-px font-mono text-label text-muted-foreground";
 const PLAN_DESC = "trace-subline m-0 text-xs leading-relaxed text-muted-foreground";
 
 const PROTOCOL_LABEL_KEYS: Record<string, string> = {

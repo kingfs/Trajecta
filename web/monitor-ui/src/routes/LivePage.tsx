@@ -2,19 +2,20 @@ import { AlertTriangle, Pause, Play, Trash2 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { type BreakdownItem, BreakdownList } from "@/components/monitor/BreakdownList";
+import { AsyncBoundary } from "@/components/patterns/async-boundary";
+import { InlineTag, type InlineTagTone } from "@/components/patterns/badges";
 import { MultiLineChart } from "@/components/patterns/charts";
 import { DataTable, type DataTableColumn } from "@/components/patterns/data-table";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
 import { Panel } from "@/components/patterns/panel";
+import { SkeletonCard, SkeletonList, SkeletonStatStrip, SkeletonTable } from "@/components/patterns/skeleton";
+import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { WindowToggle } from "@/components/patterns/window-toggle";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataBars } from "@/components/ui/data-bars";
-import { MetricTile } from "@/components/ui/metric-tile";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Sparkline } from "@/components/ui/sparkline";
-import { ErrorRegion, LoadingRegion } from "@/components/ui/states";
 import { useJSON } from "@/hooks/useJSON";
 import { useRealtimeStatus } from "@/hooks/useRealtimeStatus";
 import { useRefresh } from "@/hooks/useRefresh";
@@ -40,13 +41,23 @@ import {
   formatFailureReason,
   formatHealthLabel,
   formatProviderTag,
+  formatRateAvg,
   formatTokenCount,
   normalizeAnalyticsWindow,
   setOrDeleteParam,
 } from "@/lib/monitor";
 import { RealtimeStatus } from "@/lib/realtime";
 import { z } from "../lib/api/zod.ts";
-import { durationStats, eventCategoryTone, histogram, isFailedRow, requestShape, rowsSince, sumInflight } from "./live-metrics";
+import {
+  durationStats,
+  type EventTone,
+  eventCategoryTone,
+  histogram,
+  isFailedRow,
+  requestShape,
+  rowsSince,
+  sumInflight,
+} from "./live-metrics";
 
 /*
  * 实时 — the live wire.
@@ -56,16 +67,17 @@ import { durationStats, eventCategoryTone, histogram, isFailedRow, requestShape,
  * has when they open the console is "what is happening right now": which requests
  * are landing, which are failing, and is anything backed up.
  *
- * The page is one screen: the stream on the left, the numbers, the queue and the
- * two readings of the last hundred requests on the right, the window's trends and
- * distributions underneath. `暂停` freezes only the stream - the socket keeps
- * filling the query cache and every number beside it keeps moving, which is what
- * makes it possible to actually read a row.
+ * The page keeps the live-console shape the design system gives every page: the
+ * readout strip answers the four headline questions across the top, the stream
+ * and the two readings of the last hundred requests sit underneath, and the
+ * window's trends and distributions close the page. `暂停` freezes only the
+ * stream - the socket keeps filling the query cache and every number beside it
+ * keeps moving, which is what makes it possible to actually read a row.
  *
- * The overview's still-useful sections did not disappear with it: its KPI tiles,
- * its two rates, its event feed and its six top-breakdown dimensions are all here,
- * the last one as the 窗口分布 panel, because /live is where a window reading
- * belongs now.
+ * The overview's still-useful sections did not disappear with it: its KPI tiles
+ * became the strip's four cells, its two rates, its event feed and its six
+ * top-breakdown dimensions are all here, the last one as the 窗口分布 panel,
+ * because /live is where a window reading belongs now.
  */
 const STREAM_SIZE = 100;
 const LIVE_SAMPLE_MS = 5_000;
@@ -105,8 +117,6 @@ const queueSchema = z.object({
 });
 type QueueView = z.infer<typeof queueSchema>;
 
-type BadgeVariant = "default" | "success" | "warning" | "danger" | "live" | "brand";
-
 const BREAKDOWN_DIMENSIONS: { id: string; labelKey: string; key: keyof Overview["breakdown"]; formatter: (item: CountItem) => string }[] = [
   { id: "models", labelKey: "nav.models", key: "models", formatter: (item) => item.label || "unknown-model" },
   { id: "providers", labelKey: "nav.providers", key: "providers", formatter: (item) => formatProviderTag(item.label) },
@@ -126,11 +136,17 @@ const BREAKDOWN_DIMENSIONS: { id: string; labelKey: string; key: keyof Overview[
   },
 ];
 
-const CHANNEL_TONE: Record<string, BadgeVariant> = {
-  healthy: "success",
-  degraded: "warning",
-  probation: "warning",
+const CHANNEL_TONE: Record<string, InlineTagTone> = {
+  healthy: "green",
+  degraded: "gold",
+  probation: "gold",
   open: "danger",
+};
+
+const EVENT_TONE: Record<EventTone, InlineTagTone> = {
+  danger: "danger",
+  warning: "gold",
+  default: "default",
 };
 
 const REALTIME_TITLE: Record<string, string> = {
@@ -163,13 +179,13 @@ function breakdownLink(dimensionId: string, label: string, windowValue: string) 
   }
 }
 
-/** A state chip with a solid dot: the label still says the state. */
-function DotBadge({ variant, children, title }: { variant: BadgeVariant; children: ReactNode; title?: string }) {
+/** A live status chip with a solid dot: the label still says the state. */
+function DotTag({ tone, children, title }: { tone: InlineTagTone; children: ReactNode; title?: string }) {
   return (
-    <Badge variant={variant} title={title}>
+    <InlineTag tone={tone} title={title}>
       <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
       {children}
-    </Badge>
+    </InlineTag>
   );
 }
 
@@ -264,6 +280,9 @@ export function LivePage() {
     return counts.map((count, index) => ({ id: String(index), label: labels[index] ?? "", value: count }));
   }, [liveRows, t]);
 
+  const rpmSpark = useMemo(() => timeline.map((item) => Number(item.rpm || 0)), [timeline]);
+  const tpmSpark = useMemo(() => timeline.map((item) => Number(item.tpm || 0)), [timeline]);
+
   const activeBreakdown = BREAKDOWN_DIMENSIONS.find((dimension) => dimension.id === breakdownId) ?? BREAKDOWN_DIMENSIONS[0];
   const eventCategories = (events.data?.by_category ?? []).slice(0, 4);
 
@@ -272,6 +291,7 @@ export function LivePage() {
       {
         id: "_flag",
         className: "w-6",
+        fixed: true,
         header: <span className="sr-only">{t("common.status")}</span>,
         cell: (item) =>
           isFailedRow(item) ? (
@@ -289,7 +309,7 @@ export function LivePage() {
       {
         id: "endpoint",
         header: t("live.endpoint"),
-        cell: (item) => <Badge>{formatEndpointTag(item.endpoint)}</Badge>,
+        cell: (item) => <InlineTag>{formatEndpointTag(item.endpoint)}</InlineTag>,
       },
       {
         id: "model",
@@ -306,7 +326,7 @@ export function LivePage() {
         header: t("common.status"),
         cell: (item) => {
           const failed = isFailedRow(item);
-          return <Badge variant={failed ? "danger" : "success"}>{item.status_code ?? "—"}</Badge>;
+          return <InlineTag tone={failed ? "danger" : "green"}>{item.status_code ?? "—"}</InlineTag>;
         },
       },
       {
@@ -341,11 +361,11 @@ export function LivePage() {
   );
 
   const connectionTitle = t(REALTIME_TITLE[realtime] ?? "realtime.connecting");
-  const liveVariant: BadgeVariant =
-    realtime === RealtimeStatus.CONNECTED ? "live" : realtime === RealtimeStatus.RETRYING ? "warning" : "default";
+  const liveTone: InlineTagTone =
+    realtime === RealtimeStatus.CONNECTED ? "live" : realtime === RealtimeStatus.RETRYING ? "gold" : "default";
 
   return (
-    <div className="flex w-full flex-col gap-4 px-6 pb-12 shell shell-list">
+    <div className="flex w-full flex-col gap-4 px-6 pb-12 pt-2 shell shell-list">
       <PageHeader
         title={t("live.title")}
         actions={
@@ -364,10 +384,58 @@ export function LivePage() {
       />
 
       {paused ? (
-        <p className="text-xs text-warning" role="status">
+        <p
+          className="m-0 rounded-lg border border-warning-border bg-warning-soft/40 px-3 py-2 text-xs leading-relaxed text-warning-strong"
+          role="status"
+        >
           {t("live.paused")}
         </p>
       ) : null}
+
+      <AsyncBoundary
+        loading={overview.loading}
+        error={overview.error}
+        data={overview.data}
+        errorTitle={t("overview.loadError")}
+        skeleton={<SkeletonStatStrip count={4} />}
+        onRetry={refresh}
+      >
+        {() => (
+          <StatStrip columns={4} aria-label={t("live.kpis")} className="mb-0">
+            <Stat
+              label={t("overview.rpm")}
+              value={formatCount(summary?.current_rpm ?? 0)}
+              detail={t("overview.rateDetail", {
+                avg: formatRateAvg(summary?.avg_rpm ?? 0),
+                peak: formatCount(summary?.peak_rpm ?? 0),
+              })}
+              spark={<Sparkline values={rpmSpark} width={160} height={20} tone="data" area className="h-5 w-full" />}
+            />
+            <Stat
+              label={t("overview.tpm")}
+              value={formatTokenCount(summary?.current_tpm ?? 0)}
+              detail={t("overview.rateDetail", {
+                avg: formatRateAvg(summary?.avg_tpm ?? 0),
+                peak: formatTokenCount(summary?.peak_tpm ?? 0),
+              })}
+              title={`${t("overview.tokens")} ${formatTokenCount(summary?.total_tokens ?? 0)}`}
+              spark={<Sparkline values={tpmSpark} width={160} height={20} tone="data" area className="h-5 w-full" />}
+            />
+            <Stat
+              label={t("common.successRate")}
+              value={`${Number(summary?.success_rate ?? 0).toFixed(1)}%`}
+              detail={t("overview.successful", { count: formatCount(summary?.success_request ?? 0) })}
+              tone={(summary?.success_rate ?? 0) >= 99 ? "success" : "warning"}
+            />
+            <Stat
+              label={t("overview.failed")}
+              value={formatCount(summary?.failed_request ?? 0)}
+              detail={`${t("overview.requests")} ${formatCount(summary?.request_count ?? 0)}`}
+              tone={(summary?.failed_request ?? 0) > 0 ? "danger" : "default"}
+            />
+          </StatStrip>
+        )}
+      </AsyncBoundary>
 
       {/* `min-w-0` on both children: a grid item defaults to `min-width:auto`,
           so the table inside the stream would otherwise hold the column at its
@@ -379,153 +447,112 @@ export function LivePage() {
           title={
             <span className="flex items-center gap-2">
               {t("live.stream")}
-              <DotBadge variant={paused ? "warning" : liveVariant} title={connectionTitle}>
+              <DotTag tone={paused ? "gold" : liveTone} title={connectionTitle}>
                 {paused ? t("live.pausedBadge") : t("live.liveBadge")}
-              </DotBadge>
+              </DotTag>
             </span>
           }
           actions={<span className="text-xs text-faint tabular-nums">{formatCount(rows.length)}</span>}
         >
-          {stream.error ? (
-            <div className="p-4">
-              <ErrorRegion title={t("live.streamError")} detail={stream.error} onRetry={refresh} retryLabel={t("common.refresh")} compact />
-            </div>
-          ) : stream.loading && !stream.data ? (
-            <LoadingRegion label={t("live.streamLoading")} rows={10} columns={6} />
-          ) : (
-            <div className="min-h-0 overflow-auto p-3">
-              <DataTable
-                name="live-stream"
-                label={t("live.stream")}
-                columns={columns}
-                rows={rows}
-                getRowId={(item) => String(item.id)}
-                onRowClick={(item) => {
-                  const link = buildTraceLink(item.id, "live");
-                  navigate(windowValue === "today" ? link : `${link}&window=${encodeURIComponent(windowValue)}`);
-                }}
-                empty={<EmptyState title={t("live.noTraffic")} detail={t("live.noTrafficDetail")} compact />}
-              />
-            </div>
-          )}
+          <AsyncBoundary
+            loading={stream.loading}
+            error={stream.error}
+            data={stream.data}
+            errorTitle={t("live.streamError")}
+            skeleton={<SkeletonTable rows={10} columns={6} />}
+            onRetry={refresh}
+          >
+            {() => (
+              <div className="min-h-0 overflow-auto p-3">
+                <DataTable
+                  name="live-stream"
+                  label={t("live.stream")}
+                  columns={columns}
+                  rows={rows}
+                  getRowId={(item) => String(item.id)}
+                  onRowClick={(item) => {
+                    const link = buildTraceLink(item.id, "live");
+                    navigate(windowValue === "today" ? link : `${link}&window=${encodeURIComponent(windowValue)}`);
+                  }}
+                  empty={<EmptyState title={t("live.noTraffic")} detail={t("live.noTrafficDetail")} compact />}
+                />
+              </div>
+            )}
+          </AsyncBoundary>
         </Panel>
 
         <div className="flex min-w-0 flex-col gap-4">
-          {overview.error ? (
-            <ErrorRegion
-              title={t("overview.loadError")}
-              detail={overview.error}
-              onRetry={refresh}
-              retryLabel={t("common.refresh")}
-              compact
-            />
-          ) : overview.loading && !overview.data ? (
-            <LoadingRegion label={t("overview.loading")} rows={2} columns={2} />
-          ) : (
-            <section className="grid grid-cols-2 gap-3" aria-label={t("live.kpis")}>
-              <MetricTile
-                label={t("overview.rpm")}
-                value={formatCount(summary?.current_rpm ?? 0)}
-                detail={t("overview.rateDetail", {
-                  avg: formatCount(summary?.avg_rpm ?? 0),
-                  peak: formatCount(summary?.peak_rpm ?? 0),
-                })}
-                spark={timeline.map((item) => Number(item.rpm || 0))}
-                tone="accent"
-              />
-              <MetricTile
-                label={t("overview.tpm")}
-                value={formatTokenCount(summary?.current_tpm ?? 0)}
-                detail={t("overview.rateDetail", {
-                  avg: formatTokenCount(summary?.avg_tpm ?? 0),
-                  peak: formatTokenCount(summary?.peak_tpm ?? 0),
-                })}
-                spark={timeline.map((item) => Number(item.tpm || 0))}
-                tone="accent"
-                title={`${t("overview.tokens")} ${formatTokenCount(summary?.total_tokens ?? 0)}`}
-              />
-              <MetricTile
-                label={t("common.successRate")}
-                value={`${Number(summary?.success_rate ?? 0).toFixed(1)}%`}
-                detail={t("overview.successful", { count: formatCount(summary?.success_request ?? 0) })}
-                tone={(summary?.success_rate ?? 0) >= 99 ? "success" : "warning"}
-              />
-              <MetricTile
-                label={t("overview.failed")}
-                value={formatCount(summary?.failed_request ?? 0)}
-                detail={`${t("overview.requests")} ${formatCount(summary?.request_count ?? 0)}`}
-                tone={(summary?.failed_request ?? 0) > 0 ? "danger" : "default"}
-              />
-            </section>
-          )}
-
           <Panel
             title={t("live.channels")}
             actions={
-              <span className="flex items-center gap-2">
-                <Badge title={t("live.inflightHint")}>
+              <span className="flex flex-wrap items-center gap-2">
+                <InlineTag title={t("live.inflightHint")}>
                   {t("live.inflight")} {formatCount(inflight)}
-                </Badge>
+                </InlineTag>
                 {degraded.length > 0 ? (
-                  <DotBadge variant="warning">
+                  <DotTag tone="gold">
                     {degraded.length} {t("live.degraded")}
-                  </DotBadge>
+                  </DotTag>
                 ) : null}
               </span>
             }
             flush
           >
-            {channelHealth.error ? (
-              <div className="p-3">
-                <ErrorRegion
-                  title={t("live.channelsError")}
-                  detail={channelHealth.error}
-                  onRetry={refresh}
-                  retryLabel={t("common.refresh")}
-                  compact
-                />
-              </div>
-            ) : channelHealth.loading && !channelHealth.data ? (
-              <LoadingRegion label={t("live.channels")} rows={3} columns={2} />
-            ) : (
-              <ul className="divide-y divide-border-subtle">
-                {channelItems.length === 0 ? (
-                  <li className="px-4 py-3 text-sm text-faint" role="status">
-                    {t("live.noChannels")}
-                  </li>
+            <AsyncBoundary
+              loading={channelHealth.loading}
+              error={channelHealth.error}
+              data={channelHealth.data}
+              errorTitle={t("live.channelsError")}
+              skeleton={<SkeletonList rows={4} />}
+              onRetry={refresh}
+            >
+              {() =>
+                channelItems.length === 0 ? (
+                  <div className="p-4">
+                    <EmptyState title={t("live.noChannels")} compact icon={null} />
+                  </div>
                 ) : (
-                  channelItems.slice(0, 5).map((item) => (
-                    <li key={item.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
-                      <span className="min-w-0 truncate">{item.name || item.id}</span>
-                      <DotBadge variant={!item.enabled ? "default" : (CHANNEL_TONE[item.health_state] ?? "default")}>
-                        {item.enabled ? formatHealthLabel(item.health_state || "unknown") : t("common.disabled")}
-                      </DotBadge>
-                    </li>
-                  ))
-                )}
-              </ul>
-            )}
+                  <ul className="m-0 divide-y divide-border-subtle p-0">
+                    {channelItems.slice(0, 5).map((item) => (
+                      <li key={item.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                        <span className="min-w-0 truncate">{item.name || item.id}</span>
+                        <DotTag tone={!item.enabled ? "default" : (CHANNEL_TONE[item.health_state] ?? "default")}>
+                          {item.enabled ? formatHealthLabel(item.health_state || "unknown") : t("common.disabled")}
+                        </DotTag>
+                      </li>
+                    ))}
+                  </ul>
+                )
+              }
+            </AsyncBoundary>
           </Panel>
 
           <Panel title={t("live.queue")} flush>
-            {queue.error ? (
-              <div className="p-3">
-                <ErrorRegion title={t("live.queueError")} detail={queue.error} onRetry={refresh} retryLabel={t("common.refresh")} compact />
-              </div>
-            ) : queue.loading && !queue.data ? (
-              <LoadingRegion label={t("live.queue")} rows={1} columns={2} />
-            ) : (
-              <div className="grid grid-cols-2 divide-x divide-border-subtle text-sm">
-                <div className="px-4 py-3">
-                  <div className="text-label text-faint uppercase">fresh</div>
-                  <strong className="text-lg tabular-nums">{formatCount(queueDepth)}</strong>
+            <AsyncBoundary
+              loading={queue.loading}
+              error={queue.error}
+              data={queue.data}
+              errorTitle={t("live.queueError")}
+              skeleton={<SkeletonList rows={1} />}
+              onRetry={refresh}
+            >
+              {() => (
+                <div className="grid grid-cols-2 divide-x divide-border-subtle text-sm">
+                  <div className="flex min-w-0 flex-col gap-0.5 px-4 py-3">
+                    <span className="truncate font-sans text-label font-medium tracking-[0.06em] text-faint uppercase">fresh</span>
+                    <strong className="font-sans text-xl leading-[1.15] font-semibold tabular-nums text-foreground">
+                      {formatCount(queueDepth)}
+                    </strong>
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-0.5 px-4 py-3">
+                    <span className="truncate font-sans text-label font-medium tracking-[0.06em] text-faint uppercase">backfill</span>
+                    <strong className="font-sans text-xl leading-[1.15] font-semibold tabular-nums text-foreground">
+                      {formatCount(backfillDepth)}
+                    </strong>
+                  </div>
                 </div>
-                <div className="px-4 py-3">
-                  <div className="text-label text-faint uppercase">backfill</div>
-                  <strong className="text-lg tabular-nums">{formatCount(backfillDepth)}</strong>
-                </div>
-              </div>
-            )}
+              )}
+            </AsyncBoundary>
           </Panel>
 
           <Panel
@@ -537,49 +564,46 @@ export function LivePage() {
             }
             flush
           >
-            {events.error ? (
-              <div className="p-3">
-                <ErrorRegion
-                  title={t("live.eventsError")}
-                  detail={events.error}
-                  onRetry={refresh}
-                  retryLabel={t("common.refresh")}
-                  compact
-                />
-              </div>
-            ) : events.loading && !events.data ? (
-              <LoadingRegion label={t("live.events")} rows={2} columns={2} />
-            ) : (
-              <ul className="divide-y divide-border-subtle">
-                {eventCategories.length === 0 ? (
-                  <li className="px-4 py-3 text-sm text-faint" role="status">
-                    {t("live.noEvents")}
-                  </li>
+            <AsyncBoundary
+              loading={events.loading}
+              error={events.error}
+              data={events.data}
+              errorTitle={t("live.eventsError")}
+              skeleton={<SkeletonList rows={2} />}
+              onRetry={refresh}
+            >
+              {() =>
+                eventCategories.length === 0 ? (
+                  <div className="p-4">
+                    <EmptyState title={t("live.noEvents")} compact icon={null} />
+                  </div>
                 ) : (
-                  eventCategories.map((item) => (
-                    <li key={item.label} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
-                      <span className="min-w-0 truncate">{String(item.label || "").replaceAll("_", " ")}</span>
-                      <Badge variant={eventCategoryTone(item.label)}>{formatCount(item.count)}</Badge>
-                    </li>
-                  ))
-                )}
-              </ul>
-            )}
+                  <ul className="m-0 divide-y divide-border-subtle p-0">
+                    {eventCategories.map((item) => (
+                      <li key={item.label} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                        <span className="min-w-0 truncate">{String(item.label || "").replaceAll("_", " ")}</span>
+                        <InlineTag tone={EVENT_TONE[eventCategoryTone(item.label)]}>{formatCount(item.count)}</InlineTag>
+                      </li>
+                    ))}
+                  </ul>
+                )
+              }
+            </AsyncBoundary>
           </Panel>
 
           <Panel
             title={t("live.latency")}
             actions={
               <span className="flex items-center gap-1.5 text-xs tabular-nums">
-                <Badge>p50 {formatDuration(latency.p50)}</Badge>
-                <Badge>p95 {formatDuration(latency.p95)}</Badge>
+                <InlineTag>p50 {formatDuration(latency.p50)}</InlineTag>
+                <InlineTag>p95 {formatDuration(latency.p95)}</InlineTag>
               </span>
             }
           >
             {stream.loading && !stream.data ? (
-              <LoadingRegion label={t("live.latency")} rows={3} columns={3} />
+              <SkeletonList rows={3} className="p-0" />
             ) : latency.count === 0 ? (
-              <p className="text-xs text-faint" role="status">
+              <p className="m-0 text-xs text-faint" role="status">
                 {t("live.latencyEmpty")}
               </p>
             ) : (
@@ -599,21 +623,32 @@ export function LivePage() {
             </span>
           }
         >
-          <MultiLineChart
-            items={timeline.map((item) => ({
-              time: item.time,
-              series: {
-                requests: { value: item.request_count },
-                failures: { value: item.failed_request },
-              },
-            }))}
-            series={[
-              { key: "requests", name: t("overview.requests") },
-              { key: "failures", name: t("overview.failed") },
-            ]}
-            metric="value"
-            height={200}
-          />
+          <AsyncBoundary
+            loading={overview.loading}
+            error={overview.error}
+            data={overview.data}
+            errorTitle={t("overview.loadError")}
+            skeleton={<SkeletonCard lines={4} className="border-0 bg-transparent p-0 shadow-none" />}
+            onRetry={refresh}
+          >
+            {() => (
+              <MultiLineChart
+                items={timeline.map((item) => ({
+                  time: item.time,
+                  series: {
+                    requests: { value: item.request_count },
+                    failures: { value: item.failed_request },
+                  },
+                }))}
+                series={[
+                  { key: "requests", name: t("overview.requests") },
+                  { key: "failures", name: t("overview.failed") },
+                ]}
+                metric="value"
+                height={200}
+              />
+            )}
+          </AsyncBoundary>
         </Panel>
         <Panel
           title={t("overview.ttftLatency")}
@@ -623,48 +658,66 @@ export function LivePage() {
             </span>
           }
         >
-          <MultiLineChart
-            items={timeline.map((item) => ({
-              time: item.time,
-              series: {
-                ttft: { value: Number(item.avg_ttft_ms || 0) / 1000 },
-                latency: { value: Number(item.avg_duration_ms || 0) / 1000 },
-              },
-            }))}
-            series={[
-              { key: "ttft", name: `${t("common.avgTtft")} s` },
-              { key: "latency", name: `${t("overview.latency")} s` },
-            ]}
-            metric="value"
-            height={200}
-          />
+          <AsyncBoundary
+            loading={overview.loading}
+            error={overview.error}
+            data={overview.data}
+            errorTitle={t("overview.loadError")}
+            skeleton={<SkeletonCard lines={4} className="border-0 bg-transparent p-0 shadow-none" />}
+            onRetry={refresh}
+          >
+            {() => (
+              <MultiLineChart
+                items={timeline.map((item) => ({
+                  time: item.time,
+                  series: {
+                    ttft: { value: Number(item.avg_ttft_ms || 0) / 1000 },
+                    latency: { value: Number(item.avg_duration_ms || 0) / 1000 },
+                  },
+                }))}
+                series={[
+                  { key: "ttft", name: `${t("common.avgTtft")} s` },
+                  { key: "latency", name: `${t("overview.latency")} s` },
+                ]}
+                metric="value"
+                height={200}
+              />
+            )}
+          </AsyncBoundary>
         </Panel>
       </div>
 
       <Panel
         title={t("overview.topBreakdowns")}
         actions={
-          <SegmentedControl value={breakdownId} onValueChange={setBreakdownId} aria-label={t("overview.distribution")}>
-            {BREAKDOWN_DIMENSIONS.map((dimension) => (
-              <SegmentedControlItem key={dimension.id} value={dimension.id} active={breakdownId === dimension.id}>
-                {t(dimension.labelKey)}
-              </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
+          <span className="flex flex-wrap items-center gap-2">
+            <SegmentedControl value={breakdownId} onValueChange={setBreakdownId} aria-label={t("overview.distribution")}>
+              {BREAKDOWN_DIMENSIONS.map((dimension) => (
+                <SegmentedControlItem key={dimension.id} value={dimension.id} active={breakdownId === dimension.id}>
+                  {t(dimension.labelKey)}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+          </span>
         }
       >
-        {overview.error ? (
-          <ErrorRegion title={t("overview.loadError")} detail={overview.error} compact />
-        ) : overview.loading && !overview.data ? (
-          <LoadingRegion label={t("overview.loading")} rows={4} columns={3} />
-        ) : (
-          <BreakdownList
-            title={t(activeBreakdown?.labelKey ?? "overview.distribution")}
-            items={breakdown?.[activeBreakdown?.key ?? "models"] ?? []}
-            formatter={activeBreakdown?.formatter ?? ((item: BreakdownItem) => item.label)}
-            linkFor={(item: BreakdownItem) => breakdownLink(activeBreakdown?.id ?? "models", item.label, windowValue)}
-          />
-        )}
+        <AsyncBoundary
+          loading={overview.loading}
+          error={overview.error}
+          data={overview.data}
+          errorTitle={t("overview.loadError")}
+          skeleton={<SkeletonList rows={4} className="p-0" />}
+          onRetry={refresh}
+        >
+          {() => (
+            <BreakdownList
+              title={t(activeBreakdown?.labelKey ?? "overview.distribution")}
+              items={breakdown?.[activeBreakdown?.key ?? "models"] ?? []}
+              formatter={activeBreakdown?.formatter ?? ((item: BreakdownItem) => item.label)}
+              linkFor={(item: BreakdownItem) => breakdownLink(activeBreakdown?.id ?? "models", item.label, windowValue)}
+            />
+          )}
+        </AsyncBoundary>
       </Panel>
     </div>
   );
