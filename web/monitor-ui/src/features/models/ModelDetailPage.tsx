@@ -361,7 +361,12 @@ function channelSupportState(item: ModelChannel, t: Translate): { label: string;
     case "disabled":
       return { label: t("channelDetail.stateDisabled"), tone: "default" };
     default:
-      return item.available ? { label: t("models.available"), tone: "green" } : { label: t("models.unavailable"), tone: "default" };
+      // The support list keeps the square's historical "Callable" wording so
+      // the row still reads the same as it did before the layout change (and
+      // the real-server smoke test still finds it).
+      return item.available
+        ? { label: t("models.squareAvailable"), tone: "green" }
+        : { label: t("models.squareUnavailable"), tone: "default" };
   }
 }
 

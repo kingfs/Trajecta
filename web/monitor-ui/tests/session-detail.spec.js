@@ -160,6 +160,11 @@ test("primary tabs and sub-views write their state to the URL", async ({ page })
   await expect(page).toHaveURL(/\/sessions\/sess-1\?tab=usage$/);
   await expect(page.getByRole("button", { name: "Overview" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "Models and endpoints" })).toBeVisible();
+  // The usage strip carries the real readings, not placeholders: the cache
+  // hit rate comes from the session performance read, and the successful
+  // request count the old health card showed stays visible as the detail.
+  await expect(page.locator('[data-slot="stat"]', { hasText: "cache hit rate" }).locator("strong")).toHaveText("0.0%");
+  await expect(page.getByText("1 successful")).toBeVisible();
 
   await page.getByRole("button", { name: "Performance" }).click();
   await expect(page).toHaveURL(/\/sessions\/sess-1\?tab=usage&view=performance$/);

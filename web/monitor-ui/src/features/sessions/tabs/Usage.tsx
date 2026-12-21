@@ -4,13 +4,11 @@ import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import type { SessionDetail } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { formatDuration, formatEndpointTag, formatTokenCount } from "@/lib/monitor";
+import { formatCount, formatDuration, formatEndpointTag, formatTokenCount } from "@/lib/monitor";
 import { SessionAnalysisPanel } from "../SessionAnalysisPanel";
 import { SessionPerformancePanel } from "../SessionPerformancePanel";
 import { SubTabs } from "../SubTabs";
 import { USAGE_VIEWS, type UsageView } from "../sessionViews";
-
-const DASH = "—";
 
 export type UsageTabProps = {
   detail: SessionDetail;
@@ -37,6 +35,7 @@ export default function UsageTab({ detail, view, onViewChange }: UsageTabProps) 
       ? Math.round((summary.success_request / summary.request_count) * 1000) / 10
       : Number(summary.success_rate || 0);
   const failedTraces = breakdown?.failed_traces ?? 0;
+  const cacheRate = Number(detail.performance?.cache_ratio || 0).toFixed(1);
   const subTabs = USAGE_VIEWS.map((item) => ({ value: item.value, label: t(item.labelKey) }));
 
   return (
@@ -52,10 +51,14 @@ export default function UsageTab({ detail, view, onViewChange }: UsageTabProps) 
             <Stat label={t("sessionDetail.streams")} value={summary.stream_count} />
           </StatStrip>
           <StatStrip columns={4}>
-            <Stat label={t("common.success")} value={`${successRate}%`} />
+            <Stat
+              label={t("common.success")}
+              value={`${successRate}%`}
+              detail={t("overview.successful", { count: formatCount(summary.success_request) })}
+            />
             <Stat label={t("common.failed")} value={summary.failed_request} tone={summary.failed_request > 0 ? "danger" : "default"} />
             <Stat label={t("common.requests")} value={summary.request_count} />
-            <Stat label={t("metric.cacheRate")} value={DASH} />
+            <Stat label={t("metric.cacheRate")} value={`${cacheRate}%`} />
           </StatStrip>
           <Panel
             className="models-endpoints-panel"
