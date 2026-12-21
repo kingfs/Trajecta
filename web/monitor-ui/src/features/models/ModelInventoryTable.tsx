@@ -15,6 +15,7 @@ import { type ModelSquare, type ModelSquareChannel, type ModelSquareItem, modelS
 import { useI18n } from "@/lib/i18n";
 import { modelContextWindow, modelDisplayName, modelMaxOutput, safeExternalURL } from "@/lib/modelFacts";
 import { buildModelLink, formatCount, formatTokenCount, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
+import { protocolsFromChannels } from "./protocols";
 
 const PAGE_SIZE = 24;
 
@@ -357,16 +358,7 @@ function itemProtocols(item: ModelSquareItem, channels: ModelSquareChannel[]): s
   if (Array.isArray(item.protocols) && item.protocols.length) {
     return item.protocols;
   }
-  return Array.from(new Set(channels.flatMap((channel) => activeInterfaces(channel.interfaces))));
-}
-
-function activeInterfaces(interfaces: ModelSquareChannel["interfaces"] | undefined): string[] {
-  if (!interfaces) {
-    return [];
-  }
-  return Object.entries(interfaces)
-    .filter(([, supported]) => supported === true)
-    .map(([name]) => name);
+  return protocolsFromChannels(channels);
 }
 
 function channelTitle(channel: ModelSquareChannel, model: string, t: Translate) {

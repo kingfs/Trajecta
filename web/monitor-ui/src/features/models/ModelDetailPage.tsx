@@ -35,6 +35,7 @@ import {
 } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
 import { ModelFacts } from "./ModelFacts";
+import { protocolsFromChannels } from "./protocols";
 import type { ModelChannel } from "./types";
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -132,7 +133,7 @@ export function ModelDetailPage() {
   const trends = detail.data?.trends ?? [];
   const channels: ModelChannel[] = detail.data?.channels ?? [];
   const facts = detail.data?.facts ?? null;
-  const protocols = channelProtocols(channels);
+  const protocols = protocolsFromChannels(channels);
 
   const setWindow = (nextWindow: string) => {
     const next = new URLSearchParams(searchParams);
@@ -225,7 +226,7 @@ export function ModelDetailPage() {
               </div>
             </Panel>
 
-            <Panel title={t("models.protocols")}>
+            <Panel title={<h2 className={PANEL_TITLE}>{t("models.protocols")}</h2>}>
               <div className="flex flex-wrap gap-1.5">
                 {protocols.length ? (
                   protocols.map((protocol) => <InlineTag key={protocol}>{protocol}</InlineTag>)
@@ -236,7 +237,7 @@ export function ModelDetailPage() {
             </Panel>
 
             <Panel
-              title={t("models.codexConfig")}
+              title={<h2 className={PANEL_TITLE}>{t("models.codexConfig")}</h2>}
               actions={
                 spec.data?.suggestion ? (
                   <InlineTag tone={spec.data.matched ? "green" : "accent"}>
@@ -266,7 +267,7 @@ export function ModelDetailPage() {
           </TabsContent>
 
           <TabsContent value="usage" className="page-body flex flex-col gap-4 pt-4">
-            <Panel title={t("models.usage")}>
+            <Panel title={<h2 className={PANEL_TITLE}>{t("models.usage")}</h2>}>
               <StatStrip columns={6} className="hero-grid-compact mb-0">
                 <Stat label={t("common.requests")} value={formatCount(summary?.request_count)} />
                 <Stat
@@ -297,11 +298,11 @@ export function ModelDetailPage() {
               </StatStrip>
             </Panel>
 
-            <Panel title={t("models.requestsTokens")}>
+            <Panel title={<h2 className={PANEL_TITLE}>{t("models.requestsTokens")}</h2>}>
               <SingleUsageCharts items={trends} />
             </Panel>
 
-            <Panel title={t("models.channelUsage")}>
+            <Panel title={<h2 className={PANEL_TITLE}>{t("models.channelUsage")}</h2>}>
               <div className={TABLE}>
                 {channels.length ? (
                   channels.map((channel) => <ModelChannelRow key={channel.channel_id} item={channel} windowValue={windowValue} t={t} />)
@@ -314,23 +315,6 @@ export function ModelDetailPage() {
         </Tabs>
       ) : null}
     </div>
-  );
-}
-
-/**
- * The wire protocols the declared channels answer on. The backend aggregates the
- * same set as `protocols` on the model square; the detail read has no top-level
- * badge list, so it is derived from the per-channel interfaces here.
- */
-function channelProtocols(channels: ModelChannel[]): string[] {
-  return Array.from(
-    new Set(
-      channels.flatMap((channel) =>
-        Object.entries(channel.interfaces ?? {})
-          .filter(([, supported]) => supported === true)
-          .map(([name]) => name),
-      ),
-    ),
   );
 }
 

@@ -22,6 +22,7 @@ import type { ModelChannel } from "./types";
  */
 const LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
+const PANEL_TITLE = "m-0 text-base font-semibold text-foreground";
 
 export function ModelFacts({
   model,
@@ -48,7 +49,7 @@ export function ModelFacts({
   const totalChannels = modelItem?.channel_count ?? channels.length;
   return (
     <Panel
-      title={t("models.facts")}
+      title={<h2 className={PANEL_TITLE}>{t("models.facts")}</h2>}
       actions={
         facts ? (
           <InlineTag tone="green">{t("models.factsMatched")}</InlineTag>

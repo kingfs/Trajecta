@@ -27,7 +27,7 @@ const PAGE_SIZE = 18;
  * label below a readable width.
  */
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
-const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3 p-5";
+const FILTER_BAR = "filter-bar flex flex-wrap items-end gap-3";
 const MARKET_GRID = "model-market-grid grid grid-cols-1 items-start gap-4 md:grid-cols-2";
 const MARKET_CARD =
   "model-market-card grid min-w-0 gap-4 overflow-hidden rounded-xl border border-border-subtle bg-card p-5 shadow-[var(--shadow-xs)] transition-[border-color,transform] hover:-translate-y-px hover:border-border-strong";
