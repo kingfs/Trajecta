@@ -299,15 +299,14 @@ export function normalizeTraceTab(value = "") {
     case "resources":
     case "request":
     case "raw":
-      return value;
-    // `timeline` was the event list's own tab before it became the conversation
-    // tab, and `performance` is what the request-info tab was called when it
-    // held nothing but timings. Both keep working, because both are in links
-    // people have already shared.
     case "timeline":
-      return "conversation";
+    case "usage":
+      return value;
+    // `performance` is what the request-info tab was called when it held
+    // nothing but timings; the four-tab page reads those facts on Usage. The
+    // legacy token stays in shared links, `timeline` is now a primary tab.
     case "performance":
-      return "request";
+      return "usage";
     default:
       return "conversation";
   }

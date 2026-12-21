@@ -571,6 +571,9 @@ export function TraceDetailPage() {
     updateParams((next) => {
       const token = primaryTabParam(nextTab);
       setOrDeleteParam(next, "tab", token);
+      // A resource highlight belongs to the conversation step that opened it;
+      // leaving the conversation must not mark an unrelated sentence on return.
+      next.delete("hl");
     });
   };
 
