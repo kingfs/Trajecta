@@ -20,7 +20,7 @@ export default {
   "providers.loading": "Loading channels",
   "providers.loadingDetail": "Collecting channel configuration and usage summary.",
   "providers.configured": "Configured channels",
-  "providers.cards": "Channel cards",
+  "providers.cards": "Channel list",
   "providers.new": "New channel",
   "providers.none": "No channels",
   "providers.noneDetail": "Create a channel from Monitor. Channels are stored in the application database.",
