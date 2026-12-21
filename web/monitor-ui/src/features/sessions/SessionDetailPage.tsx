@@ -15,6 +15,7 @@ import {
   PRIMARY_TABS,
   resolveSessionLocation,
   type SessionTabValue,
+  type SessionTraceFilter,
   type TimelineView,
   type TracesView,
   type UsageView,
@@ -46,6 +47,7 @@ export function SessionDetailPage() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const [atfOpen, setAtfOpen] = useState(false);
+  const [traceFilter, setTraceFilter] = useState<SessionTraceFilter>("all");
   const { tab, view } = resolveSessionLocation(searchParams);
   const detail = useJSON<SessionDetail>(apiPaths.session(sessionID), [sessionID], { schema: sessionDetailSchema });
   // The ATIF preview is the export artifact, not the page: it re-parses every
@@ -56,8 +58,10 @@ export function SessionDetailPage() {
   const sessionId = summary?.session_id || sessionID;
 
   // One URL writer keeps `?tab=` and `?view=` in step. Switching the primary tab
-  // moves to that tab's default sub-view; the first interaction also rewrites a
-  // legacy `?tab=stats` address to the canonical pair.
+  // moves to that tab's default sub-view; re-selecting the primary tab that is
+  // already active keeps the current sub-view (and rewrites a legacy
+  // `?tab=stats` address to the canonical pair) instead of throwing the reader
+  // back to its landing view.
   const goTo = (nextTab: SessionTabValue, nextView?: string) => {
     const next = new URLSearchParams(searchParams);
     if (nextTab === "timeline") {
@@ -65,11 +69,14 @@ export function SessionDetailPage() {
     } else {
       next.set("tab", nextTab);
     }
-    const targetView = nextView ?? DEFAULT_VIEWS[nextTab];
+    const targetView = nextView ?? (nextTab === tab ? view : DEFAULT_VIEWS[nextTab]);
     if (targetView === DEFAULT_VIEWS[nextTab]) {
       next.delete("view");
     } else {
       next.set("view", targetView);
+    }
+    if (next.toString() === searchParams.toString()) {
+      return;
     }
     setSearchParams(next, { replace: true });
   };
@@ -133,6 +140,8 @@ export function SessionDetailPage() {
                   detail={detail.data}
                   sessionID={sessionId}
                   view={view as TracesView}
+                  filter={traceFilter}
+                  onFilterChange={setTraceFilter}
                   onViewChange={(next) => goTo("traces", next)}
                 />
               ) : null}

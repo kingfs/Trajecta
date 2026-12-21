@@ -75,7 +75,7 @@ export function SessionHeader({ summary, project, backLink }: { summary?: Sessio
           {formatTokenCount(summary.total_tokens)} {t("metric.totalTokens")}
         </span>
         {summary.last_model ? <InlineTag tone="accent">{summary.last_model}</InlineTag> : null}
-        {summary.session_source ? <InlineTag>{summary.session_source}</InlineTag> : null}
+        <InlineTag>{summary.session_source || "session"}</InlineTag>
         {providers.map((provider) => (
           <InlineTag key={provider}>{formatProviderTag(provider)}</InlineTag>
         ))}

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { RequestList } from "@/components/monitor/RequestList";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Panel } from "@/components/patterns/panel";
@@ -13,6 +12,8 @@ export type TracesTabProps = {
   detail: SessionDetail;
   sessionID: string;
   view: TracesView;
+  filter: SessionTraceFilter;
+  onFilterChange: (filter: SessionTraceFilter) => void;
   onViewChange: (view: TracesView) => void;
 };
 
@@ -26,9 +27,8 @@ export type TracesTabProps = {
  * auditor for, so they sit beside the full list instead of in a tab of their
  * own.
  */
-export default function TracesTab({ detail, sessionID, view, onViewChange }: TracesTabProps) {
+export default function TracesTab({ detail, sessionID, view, filter, onFilterChange, onViewChange }: TracesTabProps) {
   const { t } = useI18n();
-  const [filter, setFilter] = useState<SessionTraceFilter>("all");
   const traces = detail.traces ?? [];
   const failedTraces = traces.filter((trace) => trace.status_code < 200 || trace.status_code >= 300);
   const visibleTraces = filter === "failed" ? failedTraces : traces;
@@ -50,7 +50,7 @@ export default function TracesTab({ detail, sessionID, view, onViewChange }: Tra
             <>
               <SegmentedControl
                 value={filter}
-                onValueChange={(next) => setFilter(next as SessionTraceFilter)}
+                onValueChange={(next) => onFilterChange(next as SessionTraceFilter)}
                 aria-label={t("sessionDetail.traceFilterLabel")}
               >
                 <SegmentedControlItem value="all" active={filter === "all"}>
