@@ -8,6 +8,7 @@ import { SkeletonCard } from "@/components/patterns/skeleton";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { useJSON } from "@/hooks/useJSON";
+import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths } from "@/lib/api";
 import { type About, aboutSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
@@ -61,6 +62,7 @@ const LINK =
  */
 export function AboutPage() {
   const { t } = useI18n();
+  const refresh = useRefresh();
   const { loading, data, error } = useJSON<About>(apiPaths.about, [], { schema: aboutSchema });
   const [checkOpen, setCheckOpen] = useState(false);
 
@@ -79,7 +81,14 @@ export function AboutPage() {
         }
       />
 
-      <AsyncBoundary loading={loading} error={error} data={data} errorTitle={t("about.loadFailed")} skeleton={<SkeletonCard lines={4} />}>
+      <AsyncBoundary
+        loading={loading}
+        error={error}
+        data={data}
+        errorTitle={t("about.loadFailed")}
+        skeleton={<SkeletonCard lines={4} />}
+        onRetry={refresh}
+      >
         {(about) => (
           <>
             <StatStrip columns={4} aria-label={t("about.title")} className="mb-0">

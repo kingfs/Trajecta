@@ -117,7 +117,7 @@ type UpstreamDetail = {
 };
 
 const SUBHEAD = "breakdown-title text-label font-semibold tracking-[0.08em] uppercase text-faint";
-const SUBPANEL = "grid min-w-0 content-start gap-2 rounded-lg border border-border-subtle p-4";
+const SUBPANEL = "breakdown-card grid min-w-0 content-start gap-2 rounded-lg border border-border-subtle p-4";
 const MODEL_ROW =
   "flex items-center justify-between gap-3 rounded-lg border border-border-subtle bg-secondary px-3.5 py-2.5 transition-colors hover:bg-accent/40 model-catalog-row";
 /*
@@ -126,7 +126,10 @@ const MODEL_ROW =
  * run to the panel edges, the same flattening the overview's attention panels
  * use.
  */
-const ROUTED_PANEL = cn("upstream-traces-panel", "[&_.trace-table]:rounded-none [&_.trace-table]:border-0 [&_.trace-table]:bg-transparent");
+const ROUTED_PANEL = cn(
+  "upstream-traces-panel overflow-hidden",
+  "[&_.trace-table]:rounded-none [&_.trace-table]:border-0 [&_.trace-table]:bg-transparent",
+);
 
 export function UpstreamDetailPage() {
   const { upstreamID = "" } = useParams();
