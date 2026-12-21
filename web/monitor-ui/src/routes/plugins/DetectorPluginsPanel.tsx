@@ -110,7 +110,7 @@ export function DetectorPluginsPanel() {
           title={
             <>
               <h2 className="m-0 text-base font-semibold text-foreground">{t("plugins.detectionCapabilities")}</h2>
-              <p className={`${MUTED} system-note mt-1`}>{t("plugins.detectionCapabilitiesHint")}</p>
+              <p className={`font-normal ${MUTED} system-note mt-1`}>{t("plugins.detectionCapabilitiesHint")}</p>
             </>
           }
         >
