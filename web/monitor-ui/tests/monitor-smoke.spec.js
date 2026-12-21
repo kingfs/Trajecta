@@ -420,14 +420,29 @@ async function pushRealtimeTopic(topic) {
 test("models marketplace and detail render", async ({ page }) => {
   await page.goto("/models");
   await expect(page.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
+  // The square is the inventory table now: one row per configured model, with
+  // its channel support chips, coverage and callable state. Usage stays a tab away.
+  await expect(page.getByRole("tab", { name: "Inventory" })).toHaveAttribute("aria-selected", "true");
+  const row = page.locator('[data-slot="model-row"]');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("OpenAI Primary");
+  await expect(row).toContainText("1/1");
+  await expect(row).toContainText("Available");
   await expect(page.getByRole("link", { name: /gpt-5/i })).toBeVisible();
-  // The square leads with the catalogue record and the channels that serve the
-  // model; usage is deliberately a tab away.
   await expect(page.getByText("OpenAI Primary").first()).toBeVisible();
-  await expect(page.getByText("Callable").first()).toBeVisible();
 
   await page.getByRole("link", { name: /gpt-5/i }).first().click();
   await expect(page.getByRole("heading", { name: "gpt-5" })).toBeVisible();
+  // The detail keeps the facts card, the derived protocols and the channels that
+  // serve the model; the config editor and usage tab stay reachable below.
+  await expect(page.getByText("Facts and description")).toBeVisible();
+  await expect(page.getByText("Protocols")).toBeVisible();
+  const protocolsPanel = page
+    .locator('[data-slot="panel"]')
+    .filter({ has: page.getByRole("heading", { name: "Protocols", exact: true }) });
+  await expect(protocolsPanel).toContainText("chat_completions");
+  await expect(protocolsPanel).toContainText("responses");
+  await expect(protocolsPanel).not.toContainText("native_responses");
   await expect(page.getByText("Channel coverage")).toBeVisible();
   await expect(page.getByText("openai-primary").first()).toBeVisible();
 
@@ -3863,7 +3878,7 @@ test("no light-mode surface resolves dark on any route", async ({ page }) => {
     ".detail-meta-pill",
     ".provider-model-card",
     ".model-catalog-row",
-    ".model-square-card",
+    '[data-slot="model-inventory"]',
     ".timeline-card",
     ".payload-card",
     ".breakdown-card",

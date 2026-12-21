@@ -77,9 +77,12 @@ describe("locale namespaces", () => {
       // traceDetail.searchMatches, and reliability adds the render-error keys.
       // The information-architecture merge adds 11 more (routing page labels,
       // five navigation groups, merged system/quality tab labels and the
-      // security section switch); UI-12 adds the 10 system status-summary and
-      // project-detection keys; every one exists in both languages.
-      assert.equal(seen.size, 2474, `${language} flattened key count changed`);
+      // security section switch); every one exists in both languages.
+      // The models layout migration adds 9 (inventory tab, empty state,
+      // context/protocols/availability labels and the facts card).
+      // UI-12 adds the 10 system status-summary and project-detection keys;
+      // every one exists in both languages.
+      assert.equal(seen.size, 2483, `${language} flattened key count changed`);
     }
   });
 });

@@ -148,4 +148,13 @@ export default {
   "models.rpmTpm": "RPM / TPM",
   "models.rateAvg": "window avg {avg}",
   "models.thenAddChannel": "Add a channel",
+  "models.tabInventory": "Inventory",
+  "models.none": "No models",
+  "models.context": "Context",
+  "models.protocols": "Protocols",
+  "models.available": "Available",
+  "models.unavailable": "Unavailable",
+  "models.facts": "Facts and description",
+  "models.noneDetail": "Enable models on a channel first; inventory updates automatically.",
+  "models.goToChannels": "Go to channels",
 };
