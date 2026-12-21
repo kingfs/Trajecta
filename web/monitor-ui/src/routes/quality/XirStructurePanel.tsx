@@ -6,8 +6,8 @@ import { DetectorPluginSwitch } from "@/components/monitor/DetectorPluginSwitch"
 import { XirStructureMap } from "@/components/monitor/XirStructureMap";
 import { InlineTag } from "@/components/patterns/badges";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
-import { PANEL } from "@/components/patterns/surface";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useDetectorPluginToggle } from "@/hooks/useDetectorPluginToggle";
@@ -111,7 +111,7 @@ export function XirStructurePanel() {
       </StatStrip>
 
       <div className={XIR_LAYOUT}>
-        <Card as="section" className={`${PANEL} xir-map-card min-w-0 overflow-hidden`}>
+        <Panel flush className="xir-map-card min-w-0 overflow-hidden">
           <XirStructureMap
             index={index}
             pluginIndex={pluginIndex}
@@ -119,7 +119,7 @@ export function XirStructurePanel() {
             selectedId={selectedId}
             onSelect={(id: string) => setSelectedId((prev) => (prev === id ? "" : id))}
           />
-        </Card>
+        </Panel>
 
         <aside className="xir-rail flex min-w-0 flex-col gap-4" aria-label={t("xir.railAria")}>
           {selectedNode ? (

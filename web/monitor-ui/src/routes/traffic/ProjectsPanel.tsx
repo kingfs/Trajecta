@@ -5,8 +5,8 @@ import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { FilterBar, FilterField } from "@/components/patterns/filter-bar";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
-import { PANEL } from "@/components/patterns/surface";
 import {
   FILTER_STATE_OPTIONS,
   parseAsInteger,
@@ -16,7 +16,6 @@ import {
   useQueryStates,
 } from "@/components/patterns/url-state";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
@@ -43,14 +42,11 @@ const PAGE_SIZE = 50;
  * the smoke suite queries `panel-head` and the `project-*` rows, and the sibling
  * panels share these same strings.
  */
-const PANEL_HEAD = "mb-0 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-4";
-const PANEL_BODY = "flex flex-col gap-4 p-5";
-const SECTION_TITLE = "text-base font-semibold tracking-[-0.01em] text-foreground";
 const TAG_ROW = "flex flex-wrap items-center gap-1.5";
 const ROW = "grid items-center gap-3 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-accent/40";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const LABEL = "text-label font-semibold tracking-[0.08em] uppercase text-faint";
-const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
+const FILTER_BAR = "filter-bar";
 const FILTER_INPUT =
   "filter-input h-8 min-w-[180px] rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus:border-[color:var(--accent-solid)] focus:shadow-[0_0_0_3px_var(--accent-soft)]";
 const PROJECT_COLUMNS = "sm:grid-cols-[minmax(0,2.2fr)_minmax(0,0.55fr)_minmax(0,0.55fr)_minmax(0,0.7fr)_minmax(0,0.9fr)]";
@@ -253,113 +249,112 @@ export function ProjectsPanel() {
       </StatStrip>
       <p className={`${MUTED} system-note m-0`}>{t("projects.coverageNote")}</p>
 
-      <Card as="section" className={PANEL}>
-        <div className={`${PANEL_HEAD} panel-head`}>
-          <div className="min-w-0">
-            <h2 className={SECTION_TITLE}>{t("projects.recentTitle")}</h2>
-          </div>
-          <div className={`${TAG_ROW} panel-head-actions`}>
+      <Panel
+        title={<h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">{t("projects.recentTitle")}</h2>}
+        actions={
+          <>
             {canAdmin ? (
               <Button variant="ghost" type="button" onClick={backfill} disabled={busy}>
                 {t("projects.backfill")}
               </Button>
             ) : null}
             <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />
-          </div>
-        </div>
-        <div className={PANEL_BODY}>
-          <form onSubmit={applyFilters}>
-            <FilterBar className={FILTER_BAR}>
-              <FilterField label={t("projects.search")}>
-                {({ id }) => (
-                  <Input
-                    id={id}
-                    className="min-w-[260px]"
-                    type="search"
-                    placeholder={t("projects.search")}
-                    value={queryDraft}
-                    onChange={(event) => setQueryDraft(event.target.value)}
-                  />
-                )}
-              </FilterField>
-              <Button variant="ghost" type="submit">
-                {t("common.apply")}
-              </Button>
-              <Button variant="ghost" type="button" onClick={resetFilters}>
-                {t("common.reset")}
-              </Button>
-            </FilterBar>
-          </form>
+          </>
+        }
+      >
+        <form onSubmit={applyFilters}>
+          <FilterBar className={FILTER_BAR} activeCount={query ? 1 : 0} collapsible>
+            <FilterField label={t("projects.search")}>
+              {({ id }) => (
+                <Input
+                  id={id}
+                  className="min-w-[260px]"
+                  type="search"
+                  placeholder={t("projects.search")}
+                  value={queryDraft}
+                  onChange={(event) => setQueryDraft(event.target.value)}
+                />
+              )}
+            </FilterField>
+            <Button variant="ghost" type="submit">
+              {t("common.apply")}
+            </Button>
+            <Button variant="ghost" type="button" onClick={resetFilters}>
+              {t("common.reset")}
+            </Button>
+          </FilterBar>
+        </form>
 
-          {error ? <EmptyState title={t("projects.loadError")} detail={error} tone="danger" /> : null}
-          {loading && !data ? <EmptyState title={t("projects.loading")} detail={t("projects.loadingDetail")} /> : null}
-          {!loading && !error && !items.length ? <EmptyState title={t("projects.noFound")} detail={t("projects.noFoundDetail")} /> : null}
-          {items.length ? (
-            <div className="project-table grid border-0 bg-transparent">
-              <div className={`${PROJECT_HEAD} ${PROJECT_COLUMNS} ${LABEL} project-table-head`}>
-                <span>{t("projects.directory")}</span>
-                <span>{t("projects.sessions")}</span>
-                <span>{t("common.requests")}</span>
-                <span>{t("common.tokens")}</span>
-                <span>{t("projects.actions")}</span>
-              </div>
-              {items.map((item) => (
-                <div key={item.root_key} className={`${ROW} ${PROJECT_COLUMNS} project-row`}>
-                  <button
-                    type="button"
-                    className="project-open w-full min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left"
-                    onClick={() => openProject(item.root_key)}
-                    title={t("projects.openSessions")}
-                  >
-                    <span className="project-path-cell flex min-w-0 flex-col gap-1.5">
-                      <strong className="min-w-0 font-mono text-sm font-semibold wrap-anywhere text-foreground mono project-path">
-                        {item.root}
-                      </strong>
-                      <span className={`${TAG_ROW} trace-tag-group`}>
-                        {item.path_count > 1 ? (
-                          <InlineTag tone="accent" title={t("projects.mergedPaths")}>
-                            {item.path_count} {t("projects.paths")}
-                          </InlineTag>
-                        ) : null}
-                        {(item.sources || []).map((source) => (
-                          <InlineTag key={source}>{source}</InlineTag>
-                        ))}
-                      </span>
-                    </span>
-                  </button>
-                  <span className="flex min-w-0 flex-col gap-0.5 trace-metric-stack">
-                    <strong className="font-sans text-sm font-semibold tabular-nums text-foreground">{item.session_count}</strong>
-                    <span className="truncate text-xs text-faint">{formatDateTime(item.last_seen)}</span>
-                  </span>
-                  <span className="flex min-w-0 flex-col gap-0.5 trace-metric-stack">
-                    <strong className="font-sans text-sm font-semibold tabular-nums text-foreground">{item.request_count}</strong>
-                  </span>
-                  <span className="flex min-w-0 flex-col gap-0.5 trace-metric-stack">
-                    <strong className="font-sans text-sm font-semibold tabular-nums text-foreground" title={String(item.total_tokens ?? 0)}>
-                      {formatTokenCount(item.total_tokens ?? 0)}
-                    </strong>
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2 action-group">
-                    {canAdmin ? (
-                      <Button variant="ghost" size="sm" type="button" onClick={() => openMerge(item)}>
-                        {t("projects.merge")}
-                      </Button>
-                    ) : null}
-                  </span>
-                </div>
-              ))}
+        {error ? <EmptyState title={t("projects.loadError")} detail={error} tone="danger" /> : null}
+        {loading && !data ? <EmptyState title={t("projects.loading")} detail={t("projects.loadingDetail")} /> : null}
+        {!loading && !error && !items.length ? <EmptyState title={t("projects.noFound")} detail={t("projects.noFoundDetail")} /> : null}
+        {items.length ? (
+          <div className="project-table grid border-0 bg-transparent">
+            <div className={`${PROJECT_HEAD} ${PROJECT_COLUMNS} ${LABEL} project-table-head`}>
+              <span>{t("projects.directory")}</span>
+              <span>{t("projects.sessions")}</span>
+              <span>{t("common.requests")}</span>
+              <span>{t("common.tokens")}</span>
+              <span>{t("projects.actions")}</span>
             </div>
-          ) : null}
-        </div>
-      </Card>
-
-      <Card as="section" className={PANEL}>
-        <div className={`${PANEL_HEAD} panel-head`}>
-          <div className="min-w-0">
-            <h2 className={SECTION_TITLE}>{t("projects.detectionTitle")}</h2>
-            <p className={`${MUTED} system-note m-0 mt-1`}>{t("projects.detectionNote")}</p>
+            {items.map((item) => (
+              <div key={item.root_key} className={`${ROW} ${PROJECT_COLUMNS} project-row`}>
+                <button
+                  type="button"
+                  className="project-open w-full min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left"
+                  onClick={() => openProject(item.root_key)}
+                  title={t("projects.openSessions")}
+                >
+                  <span className="project-path-cell flex min-w-0 flex-col gap-1.5">
+                    <strong className="min-w-0 font-mono text-sm font-semibold wrap-anywhere text-foreground mono project-path">
+                      {item.root}
+                    </strong>
+                    <span className={`${TAG_ROW} trace-tag-group`}>
+                      {item.path_count > 1 ? (
+                        <InlineTag tone="accent" title={t("projects.mergedPaths")}>
+                          {item.path_count} {t("projects.paths")}
+                        </InlineTag>
+                      ) : null}
+                      {(item.sources || []).map((source) => (
+                        <InlineTag key={source}>{source}</InlineTag>
+                      ))}
+                    </span>
+                  </span>
+                </button>
+                <span className="flex min-w-0 flex-col gap-0.5 trace-metric-stack">
+                  <strong className="font-sans text-sm font-semibold tabular-nums text-foreground">{item.session_count}</strong>
+                  <span className="truncate text-xs text-faint">{formatDateTime(item.last_seen)}</span>
+                </span>
+                <span className="flex min-w-0 flex-col gap-0.5 trace-metric-stack">
+                  <strong className="font-sans text-sm font-semibold tabular-nums text-foreground">{item.request_count}</strong>
+                </span>
+                <span className="flex min-w-0 flex-col gap-0.5 trace-metric-stack">
+                  <strong className="font-sans text-sm font-semibold tabular-nums text-foreground" title={String(item.total_tokens ?? 0)}>
+                    {formatTokenCount(item.total_tokens ?? 0)}
+                  </strong>
+                </span>
+                <span className="flex flex-wrap items-center gap-2 action-group">
+                  {canAdmin ? (
+                    <Button variant="ghost" size="sm" type="button" onClick={() => openMerge(item)}>
+                      {t("projects.merge")}
+                    </Button>
+                  ) : null}
+                </span>
+              </div>
+            ))}
           </div>
-          <div className={`${TAG_ROW} panel-head-actions`}>
+        ) : null}
+      </Panel>
+
+      <Panel
+        title={
+          <>
+            <h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">{t("projects.detectionTitle")}</h2>
+            <p className={`${MUTED} system-note m-0 mt-1`}>{t("projects.detectionNote")}</p>
+          </>
+        }
+        actions={
+          <>
             <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground project-detection-count">
               {t("projects.detectionDeclared")}
               <strong className="font-semibold tabular-nums text-foreground">{detectionData?.declared ?? 0}</strong>
@@ -372,70 +367,69 @@ export function ProjectsPanel() {
                 {rejected}
               </strong>
             </span>
+          </>
+        }
+      >
+        {(detectionData?.by_reason ?? []).length ? (
+          <div className={`${TAG_ROW} project-detection-reasons p-0`}>
+            {(detectionData?.by_reason ?? []).map((reason) => (
+              <InlineTag key={reason.label} tone="default" title={t("projects.detectionReasonHint")}>
+                {reason.label} · {reason.count}
+              </InlineTag>
+            ))}
           </div>
-        </div>
-        <div className={PANEL_BODY}>
-          {(detectionData?.by_reason ?? []).length ? (
-            <div className={`${TAG_ROW} project-detection-reasons p-0`}>
-              {(detectionData?.by_reason ?? []).map((reason) => (
-                <InlineTag key={reason.label} tone="default" title={t("projects.detectionReasonHint")}>
-                  {reason.label} · {reason.count}
-                </InlineTag>
-              ))}
-            </div>
-          ) : null}
-          {(detectionData?.recent ?? []).length ? (
-            <ul className="project-rejection-list m-0 flex list-none flex-col p-0">
-              {(detectionData?.recent ?? []).map((item) => (
-                <li
-                  key={item.trace_id}
-                  className="grid items-center gap-x-3 gap-y-1 border-b border-border-subtle py-3 text-xs last:border-0 project-rejection sm:grid-cols-[minmax(0,0.6fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_auto]"
+        ) : null}
+        {(detectionData?.recent ?? []).length ? (
+          <ul className="project-rejection-list m-0 flex list-none flex-col p-0">
+            {(detectionData?.recent ?? []).map((item) => (
+              <li
+                key={item.trace_id}
+                className="grid items-center gap-x-3 gap-y-1 border-b border-border-subtle py-3 text-xs last:border-0 project-rejection sm:grid-cols-[minmax(0,0.6fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_auto]"
+              >
+                <span className="mono min-w-0 truncate font-mono text-xs text-foreground">{item.reason}</span>
+                <span
+                  className="mono project-rejection-evidence min-w-0 truncate font-mono text-xs text-muted-foreground"
+                  title={item.evidence}
                 >
-                  <span className="mono min-w-0 truncate font-mono text-xs text-foreground">{item.reason}</span>
-                  <span
-                    className="mono project-rejection-evidence min-w-0 truncate font-mono text-xs text-muted-foreground"
-                    title={item.evidence}
-                  >
-                    {item.evidence || "—"}
-                  </span>
-                  <span className="min-w-0 truncate text-xs text-muted-foreground trace-subline">
-                    {item.harness || t("projects.unknownHarness")} · {formatDateTime(item.recorded_at)}
-                  </span>
-                  <a
-                    className="text-xs font-medium text-brand hover:underline project-rejection-link"
-                    href={`/traces/${encodeURIComponent(item.trace_id)}`}
-                  >
-                    {t("projects.detectionOpenTrace")}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className={`${MUTED} system-note m-0`}>{t("projects.detectionEmpty")}</p>
-          )}
-          {aliasItems.length ? (
-            <div className="flex flex-col gap-2 border-t border-border-subtle px-0 pt-4 project-alias-list">
-              <h3 className="m-0 text-sm font-semibold text-foreground">{t("projects.aliasesTitle")}</h3>
-              {aliasItems.map((alias) => (
-                <div
-                  key={alias.alias_key}
-                  className="flex flex-wrap items-center gap-3 border-b border-border-subtle py-2 text-xs last:border-0 project-alias-row"
+                  {item.evidence || "—"}
+                </span>
+                <span className="min-w-0 truncate text-xs text-muted-foreground trace-subline">
+                  {item.harness || t("projects.unknownHarness")} · {formatDateTime(item.recorded_at)}
+                </span>
+                <a
+                  className="text-xs font-medium text-brand hover:underline project-rejection-link"
+                  href={`/traces/${encodeURIComponent(item.trace_id)}`}
                 >
-                  <span className="mono min-w-0 truncate font-mono text-xs text-foreground">{alias.alias_key}</span>
-                  <span className="min-w-0 truncate text-xs text-muted-foreground trace-subline">
-                    → {alias.canonical_root || alias.canonical_key}
-                  </span>
-                  {canAdmin ? (
-                    <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => deleteAlias(alias.alias_key)}>
-                      {t("projects.aliasDelete")}
-                    </Button>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      </Card>
+                  {t("projects.detectionOpenTrace")}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={`${MUTED} system-note m-0`}>{t("projects.detectionEmpty")}</p>
+        )}
+        {aliasItems.length ? (
+          <div className="flex flex-col gap-2 border-t border-border-subtle px-0 pt-4 project-alias-list">
+            <h3 className="m-0 text-sm font-semibold text-foreground">{t("projects.aliasesTitle")}</h3>
+            {aliasItems.map((alias) => (
+              <div
+                key={alias.alias_key}
+                className="flex flex-wrap items-center gap-3 border-b border-border-subtle py-2 text-xs last:border-0 project-alias-row"
+              >
+                <span className="mono min-w-0 truncate font-mono text-xs text-foreground">{alias.alias_key}</span>
+                <span className="min-w-0 truncate text-xs text-muted-foreground trace-subline">
+                  → {alias.canonical_root || alias.canonical_key}
+                </span>
+                {canAdmin ? (
+                  <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => deleteAlias(alias.alias_key)}>
+                    {t("projects.aliasDelete")}
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </Panel>
 
       <Dialog open={Boolean(mergeSource)} onOpenChange={(open) => (open ? null : closeMerge())}>
         {mergeSource ? (

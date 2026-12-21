@@ -3749,6 +3749,7 @@ test("no light-mode surface resolves dark on any route", async ({ page }) => {
     // The page sections: `.panel` and `.icon-button` are gone from the markup,
     // so they are named by what replaced them rather than left in the list
     // matching nothing.
+    '[data-slot="panel"]',
     '[data-slot="card"]',
     ".stat-card",
     ".trace-table",
@@ -4013,15 +4014,15 @@ test("every route and every tab renders without reaching the error boundary", as
   }
 });
 
-// The page sections were `.panel` elements: 20px of padding, no shadow, and a
-// 16px gap between stacked sections that the layout sheet cancels for a section
-// sitting directly under the page body. All three are easy to lose in a
-// migration to a primitive, and none of them would fail a functional test.
-test("the card sections keep the panel box", async ({ page }) => {
+// The page sections were `.panel` elements: a flush frame with its padding on
+// the header/body, a 12px radius, and a section element directly under the page
+// body. All three are easy to lose in a migration to a primitive, and none of
+// them would fail a functional test.
+test("the panel sections keep the panel box", async ({ page }) => {
   await page.goto("/audit");
-  const card = page.locator('[data-slot="card"]').first();
-  await expect(card).toBeVisible();
-  const box = await card.evaluate((element) => {
+  const panel = page.locator('[data-slot="panel"]').first();
+  await expect(panel).toBeVisible();
+  const box = await panel.evaluate((element) => {
     const style = getComputedStyle(element);
     return {
       padding: style.padding,
@@ -4032,11 +4033,12 @@ test("the card sections keep the panel box", async ({ page }) => {
     };
   });
   // The panel frame carries the padding on its header/body now, so the frame
-  // itself is flush; it keeps the 12px radius and the one-pixel shadow.
+  // itself is flush; the design-system shell keeps the 12px radius and draws no
+  // shadow (the border is the separation).
   expect(box.padding).toBe("0px");
-  expect(box.radius).toBe("16px");
-  expect(box.shadow).toContain("0px 1px 2px");
-  // The surface stays a <section>: a card is not a reason to flatten the
+  expect(box.radius).toBe("12px");
+  expect(box.shadow).toBe("none");
+  // The surface stays a <section>: a panel is not a reason to flatten the
   // document outline.
   expect(box.tag).toBe("SECTION");
   // A section directly under the page body hugs the bottom of the page.
@@ -4091,14 +4093,14 @@ test("both themes keep their surfaces and borders legible", async ({ page }) => 
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("/overview");
-    await expect(page.locator('[data-slot="card"]').first()).toBeVisible();
+    await expect(page.locator('[data-slot="panel"]').first()).toBeVisible();
     seen[scheme] = await page.evaluate(() => {
       const toRgb = (colour) => {
         const { r, g, b } = window.__paint(colour);
         return [r, g, b];
       };
       const root = getComputedStyle(document.documentElement);
-      const card = document.querySelector('[data-slot="card"]');
+      const card = document.querySelector('[data-slot="panel"]');
       const cardStyle = getComputedStyle(card);
       return {
         canvas: toRgb(getComputedStyle(document.body).backgroundColor),

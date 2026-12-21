@@ -5,12 +5,11 @@ import { DetailMetaPill, InlineTag, type InlineTagTone } from "@/components/patt
 import { EmptyState } from "@/components/patterns/empty-state";
 import { FilterBar } from "@/components/patterns/filter-bar";
 import { PageHeader } from "@/components/patterns/page-header";
+import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
-import { PANEL, PANEL_BODY, PANEL_HEAD, PANEL_TITLE, TAG_ROW } from "@/components/patterns/surface";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
@@ -53,12 +52,11 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  * The page's surfaces and rows, written once because the inbox uses each of
  * them in two places.
  *
- * `Card` supplies the frame, so `p-0` turns its uniform padding into the
- * header/body split below, `mb-0` drops the legacy sheet's stacked-card margin
- * (the page root owns the rhythm with `gap-4`), and the header and body carry
- * their own insets. The legacy tokens stay on their elements: they are the
+ * `Panel` supplies the frame and the header/body split, so only the page's own
+ * row shapes live here. The legacy tokens stay on their elements: they are the
  * Playwright hooks, and the smoke suite queries them.
  */
+const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
 /*
  * A native select carries the same box as the `Input` primitive beside it. The
  * element rule that used to style it lives in the legacy sheet, and the picker
@@ -189,64 +187,59 @@ export function EventsPage() {
         />
       </StatStrip>
 
-      <Card as="section" className={PANEL}>
-        <div className={PANEL_HEAD}>
-          <div className="min-w-0">
-            <h2 className={PANEL_TITLE}>{t("events.runtimeExceptions")}</h2>
-          </div>
-          <Badge className="badge h-[26px] rounded-pill px-2.5">{t("events.matching", { count: data?.total ?? 0 })}</Badge>
-        </div>
-        <div className={PANEL_BODY}>
-          <FilterBar className="filter-bar event-filter-bar" activeCount={activeFilterCount}>
-            <select
-              className={SELECT}
-              value={currentFilter(searchParams, "status", DEFAULT_EVENT_STATUS)}
-              onChange={(event) => setFilter("status", event.target.value)}
-              aria-label={t("events.status")}
-            >
-              {STATUS_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {formatEventOption(option, t)}
-                </option>
-              ))}
-            </select>
-            <select
-              className={SELECT}
-              value={currentFilter(searchParams, "severity", "all")}
-              onChange={(event) => setFilter("severity", event.target.value)}
-              aria-label={t("events.severity")}
-            >
-              {SEVERITY_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {formatEventOption(option, t)}
-                </option>
-              ))}
-            </select>
-            <select
-              className={SELECT}
-              value={currentFilter(searchParams, "source", "all")}
-              onChange={(event) => setFilter("source", event.target.value)}
-              aria-label={t("events.source")}
-            >
-              {SOURCE_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {formatEventOption(option, t)}
-                </option>
-              ))}
-            </select>
-            <Input
-              className="min-w-[260px]"
-              type="search"
-              value={searchParams.get("q") || ""}
-              onChange={(event) => setFilter("q", event.target.value)}
-              placeholder={t("events.search")}
-            />
-          </FilterBar>
-        </div>
-      </Card>
+      <Panel
+        title={<h2 className="m-0 text-base font-semibold text-foreground">{t("events.runtimeExceptions")}</h2>}
+        actions={<Badge className="badge h-[26px] rounded-pill px-2.5">{t("events.matching", { count: data?.total ?? 0 })}</Badge>}
+      >
+        <FilterBar className="filter-bar event-filter-bar" activeCount={activeFilterCount}>
+          <select
+            className={SELECT}
+            value={currentFilter(searchParams, "status", DEFAULT_EVENT_STATUS)}
+            onChange={(event) => setFilter("status", event.target.value)}
+            aria-label={t("events.status")}
+          >
+            {STATUS_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {formatEventOption(option, t)}
+              </option>
+            ))}
+          </select>
+          <select
+            className={SELECT}
+            value={currentFilter(searchParams, "severity", "all")}
+            onChange={(event) => setFilter("severity", event.target.value)}
+            aria-label={t("events.severity")}
+          >
+            {SEVERITY_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {formatEventOption(option, t)}
+              </option>
+            ))}
+          </select>
+          <select
+            className={SELECT}
+            value={currentFilter(searchParams, "source", "all")}
+            onChange={(event) => setFilter("source", event.target.value)}
+            aria-label={t("events.source")}
+          >
+            {SOURCE_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {formatEventOption(option, t)}
+              </option>
+            ))}
+          </select>
+          <Input
+            className="min-w-[260px]"
+            type="search"
+            value={searchParams.get("q") || ""}
+            onChange={(event) => setFilter("q", event.target.value)}
+            placeholder={t("events.search")}
+          />
+        </FilterBar>
+      </Panel>
 
       <div className="event-workspace grid items-start gap-4 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-        <Card as="section" className={cn(PANEL, "event-list-panel overflow-hidden lg:min-h-[32rem]")}>
+        <Panel className="event-list-panel overflow-hidden lg:min-h-[32rem]" bodyClassName="gap-0 p-0">
           <div className="event-list flex flex-col gap-0">
             {items.length ? (
               items.map((item) => (
@@ -283,19 +276,15 @@ export function EventsPage() {
               </div>
             )}
           </div>
-        </Card>
+        </Panel>
 
-        <Card as="section" className={cn(PANEL, "event-detail-panel lg:min-h-[32rem]")}>
+        <Panel className="event-detail-panel lg:min-h-[32rem]">
           {selected ? (
-            <div className={PANEL_BODY}>
-              <EventDetail event={selected} busyID={busyID} onAction={mutateEventAction} />
-            </div>
+            <EventDetail event={selected} busyID={busyID} onAction={mutateEventAction} />
           ) : (
-            <div className={PANEL_BODY}>
-              <EmptyState title={t("events.noSelected")} detail={t("events.noSelectedDetail")} />
-            </div>
+            <EmptyState title={t("events.noSelected")} detail={t("events.noSelectedDetail")} />
           )}
-        </Card>
+        </Panel>
       </div>
     </div>
   );
