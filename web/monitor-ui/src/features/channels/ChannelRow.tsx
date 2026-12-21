@@ -10,6 +10,9 @@ import { providerSourceLabel, usageCoverageDetail } from "./ChannelHelpers";
 import { MetaMetric } from "./ChannelMetric";
 import { ChannelStatus, probeAtLabel } from "./ChannelStatus";
 
+/** The shared column tracks of the channel table header and each data row. */
+export const CHANNEL_ROW_GRID = "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,1fr)_10rem]";
+
 /*
  * One channel row of the new table layout.
  *
@@ -41,7 +44,7 @@ export function ChannelRow({
   return (
     <div
       data-slot="channel-row"
-      className="grid gap-3 border-b border-border-subtle px-4 py-3 last:border-b-0 hover:bg-accent/30 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,1fr)_auto] lg:items-start"
+      className={`grid gap-3 border-b border-border-subtle px-4 py-3 last:border-b-0 hover:bg-accent/30 lg:items-start ${CHANNEL_ROW_GRID}`}
     >
       <div className="grid min-w-0 gap-1.5">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">

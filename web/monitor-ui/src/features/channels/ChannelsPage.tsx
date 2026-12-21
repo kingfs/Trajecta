@@ -324,13 +324,29 @@ export function ProvidersPage() {
   const presets = useJSON<ProviderPresetPayload>(apiPaths.providerPresets, []);
   const catalog = useJSON<ProviderCatalogPayload>(apiPaths.providerCatalog, []);
   const items = providers.data?.items || [];
-  const query = (searchParams.get("q") || "").trim().toLowerCase();
+  const rawQuery = searchParams.get("q") || "";
+  const query = rawQuery.trim().toLowerCase();
   const statusFilter = searchParams.get("status") || "";
   const filteredItems = items.filter((item) => {
     if (statusFilter === "enabled" && !item.enabled) return false;
     if (statusFilter === "disabled" && item.enabled) return false;
     if (!query) return true;
-    return [item.name, item.base_url, item.provider_preset].filter(Boolean).join(" ").toLowerCase().includes(query);
+    return [
+      item.id,
+      item.name,
+      item.base_url,
+      item.provider_preset,
+      item.plan_name,
+      item.plan_name_zh,
+      item.api_type,
+      item.protocol_family,
+      item.description,
+      ...(item.models_usage || []).map((model) => model.model),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
   });
   const totals = useMemo(() => summarizeProviders(items), [items]);
   const chartItems = useMemo(() => buildProviderTrendItems(items), [items]);
@@ -340,6 +356,13 @@ export function ProvidersPage() {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
+    setSearchParams(next, { replace: true });
+  };
+
+  const clearFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("q");
+    next.delete("status");
     setSearchParams(next, { replace: true });
   };
 
@@ -389,7 +412,25 @@ export function ProvidersPage() {
           }
           bodyClassName="gap-0 p-0"
         >
-          <ChannelsTable items={filteredItems} windowValue={windowValue} onRefresh={refresh} />
+          <ChannelsTable
+            items={filteredItems}
+            windowValue={windowValue}
+            onRefresh={refresh}
+            empty={
+              items.length ? (
+                <EmptyState
+                  title={t("providers.noMatch")}
+                  detail={rawQuery.trim() ? t("providers.noMatchDetail", { query: rawQuery.trim() }) : undefined}
+                  action={
+                    <Button variant="ghost" size="sm" type="button" onClick={clearFilters}>
+                      {t("providers.clearSearch")}
+                    </Button>
+                  }
+                  className="m-5"
+                />
+              ) : undefined
+            }
+          />
         </Panel>
       ) : null}
       {providers.data && items.length ? (

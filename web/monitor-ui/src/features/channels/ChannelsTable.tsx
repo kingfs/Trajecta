@@ -6,7 +6,7 @@ import type { Channel } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
 import { useWriteMutation } from "@/lib/mutations";
 import { ChannelProbeDialog } from "./ChannelProbeDialog";
-import { ChannelRow } from "./ChannelRow";
+import { CHANNEL_ROW_GRID, ChannelRow } from "./ChannelRow";
 
 /*
  * The channel list as a table: name / vendor / models / status / last probe /
@@ -60,7 +60,9 @@ export function ChannelsTable({
 
   return (
     <div data-slot="channels-table" className="grid">
-      <div className="hidden grid-cols-[minmax(27rem,0.2fr)_minmax(7rem,0.12fr)_minmax(12rem,0.14fr)_minmax(14rem,0.14fr)] gap-3 border-b border-border-subtle bg-secondary px-4 py-2 text-label font-medium tracking-[0.04em] text-faint uppercase lg:grid">
+      <div
+        className={`hidden ${CHANNEL_ROW_GRID} gap-3 border-b border-border-subtle bg-secondary px-4 py-2 text-label font-medium tracking-[0.04em] text-faint uppercase lg:grid`}
+      >
         <span>{t("providers.name")}</span>
         <span>{t("providers.models")}</span>
         <span>{t("common.status")}</span>
