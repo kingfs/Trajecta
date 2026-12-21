@@ -1,4 +1,4 @@
-/* BreakdownTable's model: one helper per testable rule. */
+/* BreakdownList's model: one helper per testable rule. */
 
 export type BreakdownRow = {
   key: string;

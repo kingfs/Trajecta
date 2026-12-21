@@ -44,17 +44,18 @@ const REALTIME_STALE_MS = 0;
  *   - list reads -> 10s
  */
 export function staleTimeForURL(url: string): number {
-  const [queryPart] = url.split("?");
-  const path = (queryPart ?? "").replace(/\/+$/, "");
+  const [pathPart = "", queryPart = ""] = url.split("?");
+  const path = pathPart.replace(/\/+$/, "");
   if (path === "/api/events/summary") {
     return LIST_STALE_MS;
   }
-  if (
-    path.startsWith("/api/system") ||
-    path.startsWith("/api/events") ||
-    path.startsWith("/api/analysis") ||
-    path.startsWith("/api/overview/live")
-  ) {
+  // `/api/overview` is a list-window read by default (the page and the
+  // realtime `traffic` topic keep it current). Its live-mode variant is the
+  // `live=1` query on the same endpoint, not a separate `/overview/live` path.
+  if (path === "/api/overview" && new URLSearchParams(queryPart).get("live") === "1") {
+    return REALTIME_STALE_MS;
+  }
+  if (path.startsWith("/api/system") || path.startsWith("/api/events") || path.startsWith("/api/analysis")) {
     return REALTIME_STALE_MS;
   }
   if (path.startsWith("/api/catalog") || path.startsWith("/api/plugins") || path.startsWith("/api/about") || path.startsWith("/api/xir")) {
