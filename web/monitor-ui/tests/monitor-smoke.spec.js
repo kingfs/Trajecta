@@ -913,12 +913,10 @@ test("a traffic push does not reload the trace on screen", async ({ page }) => {
   await expect(page.locator(".page-loading-mask-visible")).toHaveCount(0);
 });
 
-// A tab is a view of a response already loaded, not a different response. The
-// query keys used to carry the active tab, so every switch refetched that one
-// endpoint and showed the mask again over panels that were already on screen.
-// The observation is now read per view: the conversation reads the flat nodes
-// and the protocol tab reads the trees, so opening Protocol costs one request
-// for that view, while a view already in the query cache is reused.
+// A view is a reading of a response already loaded, not a different response.
+// The observation is read per view: the conversation reads the flat nodes and
+// the protocol view inside Raw reads the trees, so opening Protocol costs one
+// request for that view, while a view already in the query cache is reused.
 test("switching trace tabs reuses the panel already loaded", async ({ page }) => {
   const reads = [];
   page.on("request", (request) => {
@@ -933,8 +931,13 @@ test("switching trace tabs reuses the panel already loaded", async ({ page }) =>
   await expect.poll(() => reads.filter((view) => view === "flat").length).toBe(1);
   expect(reads.filter((view) => view === "trees")).toHaveLength(0);
 
-  await page.getByRole("tab", { name: "Protocol" }).click();
-  await expect(page.getByRole("tab", { name: "Protocol", selected: true })).toBeVisible();
+  // Protocol lives inside the Raw tab now: the body view costs the raw read,
+  // and the protocol view is what asks for the trees.
+  await page.getByRole("tab", { name: "Raw data" }).click();
+  await expect(page.getByRole("tab", { name: "Raw data", selected: true })).toBeVisible();
+  expect(reads.filter((view) => view === "trees")).toHaveLength(0);
+  await page.getByRole("radio", { name: "Protocol" }).click();
+  await expect(page.getByRole("radio", { name: "Protocol" })).toHaveAttribute("aria-checked", "true");
   // Protocol is a different view of the same response, so it fetches the trees
   // exactly once and never refetches the flat nodes.
   await expect.poll(() => reads.filter((view) => view === "trees").length).toBe(1);
@@ -947,8 +950,9 @@ test("switching trace tabs reuses the panel already loaded", async ({ page }) =>
   await page.waitForTimeout(300);
   expect(reads.filter((view) => view === "flat")).toHaveLength(1);
 
-  await page.getByRole("tab", { name: "Protocol" }).click();
-  await expect(page.getByRole("tab", { name: "Protocol", selected: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Raw data" }).click();
+  await page.getByRole("radio", { name: "Protocol" }).click();
+  await expect(page.getByRole("radio", { name: "Protocol" })).toHaveAttribute("aria-checked", "true");
   await page.waitForTimeout(300);
   expect(reads.filter((view) => view === "trees")).toHaveLength(1);
   expect(reads).toHaveLength(2);
@@ -994,20 +998,17 @@ test("the conversation tab collapses a long recorded message until asked", async
   await expect(page.getByRole("button", { name: "Show less" })).toBeVisible();
 });
 
-// One trace, nine readings, one visible at a time. The tabs replaced a grid of
-// cards that made the reader walk past every summary to reach the one they came
-// for, and 已选路由目标 left the conversation for the request's tab.
-test("a trace is read through nine tabs, one panel at a time", async ({ page }) => {
+// One trace, four readings, one visible at a time. The nine tabs of the legacy
+// page are grouped here: tools/resources/audit fold below the conversation,
+// trajectory/statistics share Timeline with the recorded events, request info
+// lives on Usage, and the parsed protocol tree shares Raw with the bytes. Every
+// old `?tab=` address still opens the reading it named.
+test("a trace is read through four tabs with every old reading still reachable", async ({ page }) => {
   await page.goto("/traces/trace-parsed");
   await expect(page.getByRole("tab")).toHaveText([
     /^Conversation$/,
-    /^Protocol$/,
-    /^Trajectory$/,
-    /^Statistics$/,
-    /^Tool calls$/,
-    /^Audit/,
-    /^Resources$/,
-    /^Request info$/,
+    /^Timeline$/,
+    /^Usage$/,
     /^Raw data$/,
   ]);
   // The strip is the page-level row every other page renders, not a card of its
@@ -1017,19 +1018,42 @@ test("a trace is read through nine tabs, one panel at a time", async ({ page }) 
   // The routing card is not on the conversation tab any more.
   await expect(page.getByRole("heading", { name: "Selected route target" })).toHaveCount(0);
 
-  await page.getByRole("tab", { name: "Request info" }).click();
+  // `?tab=request` was the Request info tab; it lands on Usage, which carries
+  // the performance strip and the routing facts.
+  await page.goto("/traces/trace-parsed?tab=request");
   await expect(page).toHaveURL(/tab=request$/);
+  await expect(page.getByRole("tab", { name: "Usage", selected: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Selected route target" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Request metrics" })).toBeVisible();
-  // The recorded event stream moved here from the raw tab; this fixture has no
+  await expect(page.getByRole("link", { name: "Responses audit" })).toBeVisible();
+
+  // The old tab tokens open the fold or sub-view they named.
+  await page.goto("/traces/trace-parsed?tab=audit");
+  await expect(page.getByRole("tab", { name: "Conversation", selected: true })).toBeVisible();
+  await expect(page.locator(".finding-list .finding-card")).toContainText("Attempt to read a credential file");
+  await page.goto("/traces/trace-tools?tab=tools");
+  await expect(page.getByRole("heading", { name: "Request tools" })).toBeVisible();
+  await page.goto("/traces/trace-parsed?tab=stats");
+  await expect(page.getByRole("tab", { name: "Timeline", selected: true })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Statistics" })).toHaveAttribute("aria-checked", "true");
+  await page.goto("/traces/trace-parsed?tab=trajectory");
+  await expect(page.getByRole("radio", { name: "Trajectory" })).toHaveAttribute("aria-checked", "true");
+  await page.goto("/traces/trace-parsed?tab=timeline");
+  // The recorded event stream is the Timeline's first view; this fixture has no
   // events, and the panel says so rather than rendering nothing.
   await expect(page.getByText("No recorded events")).toBeVisible();
 
+  // Clicking the primary tabs writes their own tokens.
+  await page.getByRole("tab", { name: "Usage" }).click();
+  await expect(page).toHaveURL(/tab=usage$/);
+  await expect(page.getByRole("heading", { name: "Request metrics" })).toBeVisible();
   await page.getByRole("tab", { name: "Raw data" }).click();
   await expect(page).toHaveURL(/tab=raw$/);
-  // The raw tab holds the bytes and nothing else now.
   await expect(page.getByRole("heading", { name: "Request / Response" })).toBeVisible();
   await expect(page.getByText("Recorded events")).toHaveCount(0);
+  await page.getByRole("radio", { name: "Protocol" }).click();
+  await expect(page).toHaveURL(/tab=protocol$/);
+  await expect(page.getByRole("heading", { name: "Parsed request" })).toBeVisible();
 });
 
 // The raw reader searches the recorded payload without rewriting it, and keeps
@@ -1240,7 +1264,8 @@ test("a link to a panel marks the panel it landed on", async ({ page }) => {
 
   // The tab it belongs to is still the tab the address asked for, and the link
   // carries no mark to a panel it did not name.
-  await expect(page.getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Raw data" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("radio", { name: "Protocol" })).toHaveAttribute("aria-checked", "true");
   await page.goto("/traces/trace-parsed?tab=protocol");
   await expect(page.locator(".protocol-panel-focused")).toHaveCount(0);
 });
@@ -1257,15 +1282,15 @@ test("the tab strip stays on screen while the page scrolls", async ({ page, isMo
   // scrolled and the strip has to be pinned under the header, not left behind.
   await expect(page.locator("#node_in")).toBeInViewport();
   const box = await strip.boundingBox();
-  const header = await page.locator(".topbar").boundingBox();
+  const header = await page.locator(".page-header").boundingBox();
   // On a phone the shell adds its own bar above the header, so the strip pins
   // one bar-height lower than the header alone would put it.
   const phoneBar = isMobile ? 44 : 0;
   expect(Math.round(box.y)).toBeLessThanOrEqual(Math.round(header.height) + phoneBar + 1);
 
   // And it holds the tabs for the panel being read.
-  await strip.getByRole("tab", { name: "Tool calls" }).click();
-  await expect(page.getByRole("heading", { name: "Request tools" })).toBeVisible();
+  await strip.getByRole("tab", { name: "Usage" }).click();
+  await expect(page.getByRole("heading", { name: "Request metrics" })).toBeVisible();
   await expect(strip).toBeInViewport();
 });
 
