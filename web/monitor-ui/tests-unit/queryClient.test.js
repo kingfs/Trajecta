@@ -47,7 +47,9 @@ describe("staleTime by domain", () => {
     assert.equal(staleTimeForURL("/api/overview?live=0&window=7d"), 10_000);
   });
 
-  it("keeps the overview live mode on the realtime window and drops the dead path", () => {
+  it("reserves the realtime window for the planned overview live flag and drops the dead path", () => {
+    // No current caller sends `live=1`; the live console reads the plain
+    // windowed URL. The flag is reserved for the UI redesign's live mode.
     assert.equal(staleTimeForURL("/api/overview?live=1"), 0);
     assert.equal(staleTimeForURL("/api/overview?window=7d&sections=traffic&live=1"), 0);
     // The retired `/api/overview/live` path never existed; do not keep it

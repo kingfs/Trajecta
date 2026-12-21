@@ -50,8 +50,11 @@ export function staleTimeForURL(url: string): number {
     return LIST_STALE_MS;
   }
   // `/api/overview` is a list-window read by default (the page and the
-  // realtime `traffic` topic keep it current). Its live-mode variant is the
-  // `live=1` query on the same endpoint, not a separate `/overview/live` path.
+  // realtime `traffic` topic keep it current). The retired `/api/overview/live`
+  // path never existed, and no current caller sends `live=1` either: the live
+  // console (`/live`) reads the same windowed URL. Reserve the realtime window
+  // for the `live=1` query the UI redesign plans to use, so the rule does not
+  // grow a second path.
   if (path === "/api/overview" && new URLSearchParams(queryPart).get("live") === "1") {
     return REALTIME_STALE_MS;
   }
