@@ -350,7 +350,7 @@ export function ProjectsPanel() {
         title={
           <>
             <h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">{t("projects.detectionTitle")}</h2>
-            <p className={`${MUTED} system-note m-0 mt-1`}>{t("projects.detectionNote")}</p>
+            <p className={`font-normal ${MUTED} system-note m-0 mt-1`}>{t("projects.detectionNote")}</p>
           </>
         }
         actions={

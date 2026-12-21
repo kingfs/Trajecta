@@ -254,7 +254,7 @@ export function SessionStepsPanel({ mode, traceID, sessionID, onOpenTrace, activ
           <h2 className="m-0 text-base font-semibold text-foreground">
             {mode === "trajectory" ? t("traceDetail.tabTrajectory") : t("traceDetail.tabStats")}
           </h2>
-          <p className={`mt-1 mb-0 ${MUTED} panel-subtitle`}>
+          <p className={`mt-1 mb-0 font-normal ${MUTED} panel-subtitle`}>
             {t("steps.windowSummary", {
               first: window.first_step ?? 0,
               last: window.last_step ?? 0,

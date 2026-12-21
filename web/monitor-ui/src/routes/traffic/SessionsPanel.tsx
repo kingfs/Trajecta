@@ -132,7 +132,7 @@ export function SessionsPanel() {
             {project ? (
               <div className="filter-chip-row mt-2 flex flex-wrap items-center gap-2">
                 <span
-                  className="filter-chip inline-flex max-w-full min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-secondary py-1 pr-1 pl-2.5 text-xs text-foreground"
+                  className="filter-chip inline-flex max-w-full min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-secondary py-1 pr-1 pl-2.5 text-xs font-normal text-foreground"
                   title={t("projects.filteredBy")}
                 >
                   <span className="mono min-w-0 truncate font-mono text-xs">{project}</span>

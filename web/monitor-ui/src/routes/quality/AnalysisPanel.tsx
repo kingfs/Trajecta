@@ -53,7 +53,7 @@ export function AnalysisPanel() {
         title={
           <>
             <h2 className="text-base font-semibold text-foreground">{t("analysis.jobQueue")}</h2>
-            <p className={`${MUTED} trace-subline`}>{t("analysis.jobsHint")}</p>
+            <p className={`font-normal ${MUTED} trace-subline`}>{t("analysis.jobsHint")}</p>
           </>
         }
         actions={

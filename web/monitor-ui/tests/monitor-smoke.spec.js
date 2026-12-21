@@ -4045,6 +4045,74 @@ test("the panel sections keep the panel box", async ({ page }) => {
   expect(box.margin).toBe("0px");
 });
 
+// The Panel title wrapper owns the title typography, so anything a page nests
+// beside its <h2> inherits that weight by default. A subtitle is body copy and
+// must not turn bold just because it moved into the header.
+test("panel subtitles keep the body text weight", async ({ page }) => {
+  await page.goto("/audit?tab=analysis");
+  const subtitle = page.locator('[data-slot="panel-head"]').first().locator("p");
+  await expect(subtitle).toBeVisible();
+  await expect(subtitle).toHaveCSS("font-weight", "400");
+});
+
+// The project and suppression filters moved onto the collapsible FilterBar in
+// the same change that moved their panels to Panel. Below 900px the fields fold
+// behind the count toggle; desktop keeps them in the row.
+test("the project and suppression filters fold on a phone", async ({ page, isMobile }) => {
+  const now = "2026-12-21T00:00:00Z";
+  await page.route(/\/api\/projects\/detection/, (route) =>
+    route.fulfill({
+      json: { declared: 0, rejected: 0, by_reason: [], by_harness: [], recent: [], window: "all", refreshed_at: now },
+    }),
+  );
+  await page.route(/\/api\/projects(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        items: [],
+        page: 1,
+        page_size: 50,
+        total: 0,
+        total_pages: 1,
+        identified_sessions: 0,
+        total_sessions: 0,
+        window: "all",
+        refreshed_at: now,
+      },
+    }),
+  );
+  await page.route(/\/api\/project-aliases/, (route) => route.fulfill({ json: { items: [] } }));
+  await page.route(/\/api\/secret-mappings/, (route) =>
+    route.fulfill({ json: { items: [], total: 0, total_pages: 1, available: true, store: {} } }),
+  );
+  await page.route(/\/api\/secret-suppressions/, (route) =>
+    route.fulfill({ json: { items: [], total: 0, total_pages: 1, rules: [], available: true } }),
+  );
+
+  const checkCollapse = async () => {
+    const bar = page.locator('[data-slot="filter-bar"]').first();
+    const fields = bar.locator('[data-slot="filter-bar-fields"]');
+    const toggle = bar.getByRole("button", { name: /^Filters \(0\)$/ });
+    if (isMobile) {
+      await expect(toggle).toBeVisible();
+      await expect(fields).toBeHidden();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await expect(fields).toBeVisible();
+    } else {
+      await expect(toggle).toBeHidden();
+      await expect(fields).toBeVisible();
+    }
+  };
+
+  await page.goto("/traces?tab=projects");
+  await expect(page.getByRole("heading", { name: "Project list" })).toBeVisible();
+  await checkCollapse();
+
+  await page.goto("/audit?tab=suppressions");
+  await expect(page.getByRole("heading", { name: "Suppression list" })).toBeVisible();
+  await checkCollapse();
+});
+
 // One heading layer per page. A page used to stack a group eyebrow ("监控")
 // over the title over a description of the page, which repeated the sidebar and
 // pushed the content down; the range control that used to sit in whichever

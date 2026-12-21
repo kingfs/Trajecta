@@ -235,7 +235,7 @@ export function SecretSuppressionsPanel() {
         title={
           <>
             <h2 className="text-base font-semibold text-foreground">{t("quality.suppressions.title")}</h2>
-            <span className={`block ${MUTED} trace-subline`}>{t("quality.suppressions.subtitle")}</span>
+            <span className={`block font-normal ${MUTED} trace-subline`}>{t("quality.suppressions.subtitle")}</span>
           </>
         }
       >
@@ -250,7 +250,7 @@ export function SecretSuppressionsPanel() {
         title={
           <>
             <h2 className="text-base font-semibold text-foreground">{t("quality.suppressions.addTitle")}</h2>
-            <span className={`block ${MUTED} trace-subline`}>{t("quality.suppressions.addHint")}</span>
+            <span className={`block font-normal ${MUTED} trace-subline`}>{t("quality.suppressions.addHint")}</span>
           </>
         }
       >
@@ -299,7 +299,7 @@ export function SecretSuppressionsPanel() {
         title={
           <>
             <h2 className="text-base font-semibold text-foreground">{t("quality.suppressions.title")}</h2>
-            <span className={`block ${MUTED} trace-subline`}>{t("quality.suppressions.subtitle")}</span>
+            <span className={`block font-normal ${MUTED} trace-subline`}>{t("quality.suppressions.subtitle")}</span>
           </>
         }
         actions={
