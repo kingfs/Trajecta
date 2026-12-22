@@ -268,7 +268,7 @@ Trajecta 自身的事件收件箱：
 
 - `POST /api/provider-probe` 返回只读的 Detect provider 建议，不落库。
 - 创建/编辑直接走渠道 CRUD（`POST /api/channels` 等），表单归一化后的字段一次写入应用数据库；API key 不回显，只返回 `api_key_hint`、secret storage mode 和脱敏 header 状态。旧的 `provider-setup/validate|apply` 两步端点已退役。
-- 列表页的 Batch probe and apply 先跑 `POST /api/provider-probe/report` 预览，再用 `POST /api/provider-probe/report/apply` 对 detected 且存在可补字段的 provider 批量应用；批量应用只补缺失的 `api_type`、`protocol_family` 和未设置的 capability，不覆盖显式配置，也不覆盖显式 `false`。
+- 列表页的 Batch probe and apply 先跑 `POST /api/provider-probe/report` 预览，再用 `POST /api/provider-probe/report/apply` 对 detected 且存在可补字段的 provider 批量应用；批量应用只补缺失的 `api_type`、`protocol_family` 和未设置的 capability，不覆盖显式配置，也不覆盖显式 `false`；探测期间渠道被修改的条目会以 `skipped_reason` 跳过，不写入基于旧配置的建议。
 - provider probe 只检查路由是否存在：它给 `/v1/responses` 发空 body，`400 missing model` 也会被算作 endpoint 存在，所以不能证明某个模型在该协议上可用。因此 Chat Completions 渠道的 `capabilities.responses` 不再由 route-only probe 自动写入；模型级支持用按模型自动识别/连通性测试实测确认。
 
 **模型接口自动识别（推荐路径）。** 每个模型卡带一组接口标签：`Chat Completions`、`Native Responses`、`Responses via local`（`/v1/responses` 由本地 runtime 用 chat 翻译）、`Messages`（Anthropic 协议族）、`GenerateContent`（Gemini/Vertex）。在模型卡点「识别接口」会调用 `POST /api/provider-model-detect`，用该渠道已解密的 key 和模型线上名，对渠道**已声明支持**的协议并行发一次最小请求（8s/协议；例如自定义渠道勾选了 Messages，即使渠道解析为 OpenAI-compatible 协议族也会探测 `/v1/messages`；渠道未声明任何协议能力时回退为按协议族选择：OpenAI-compatible → Chat Completions + Responses，Anthropic → Messages，Gemini/Vertex → generateContent），把结论写入该模型的三态 `supports_*`（`overwrite=true` 会覆盖已有值）；启停开关打开某个模型时，前端会自动以 `overwrite=false` 补全尚未声明的接口；渠道工具栏的「识别已启用模型的接口」会批量处理该渠道所有已启用模型。识别只写模型能力，不写 `channel_probe_runs`/`last_probe_at`、不生成 cassette/logs、不经过 router，因此不会污染流量与用量。识别结果会决定 `/v1/responses` 是原生直通还是走本地翻译，接口由此不再需要猜。

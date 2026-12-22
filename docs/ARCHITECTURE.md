@@ -164,7 +164,7 @@ Monitor 的会话轨迹导出在 `{{output_dir}}/trajectory-cache/` 维护一个
 
 ## 并发与一致性
 
-所有管理写入（渠道、模型、别名、provider setup 与 probe apply）共用一个 `store.ConfigurationTransaction`；渠道探测与 provider probe apply 的网络 I/O 在事务外执行，只有结果写回进入短事务：
+所有管理写入（渠道、模型、别名、provider setup 与 probe apply）共用一个 `store.ConfigurationTransaction`；渠道探测与 provider probe apply 的网络 I/O 在事务外执行，只有结果写回进入短事务。渠道探测写回前以快照的 `updated_at` 做 fence（探测期间被修改返回 409、被删除返回 404，不写回），provider probe apply 携带探测时的渠道版本并跳过期间被修改的渠道（`skipped_reason`）：
 
 - 持进程级配置锁，按 `configMu` -> `upstreamMu` -> `reloadMu` -> `router.mu` 的顺序取锁，并使用单个 SQL 事务。
 - 回调必须显式 commit，其它退出路径回滚。

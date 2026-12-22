@@ -249,30 +249,60 @@ func (s *Service) RuntimeTargets() ([]config.UpstreamTargetConfig, error) {
 	return targets, nil
 }
 
+// ProviderProbeSnapshot is one provider-probe batch paired with the
+// channel_configs.updated_at each probed channel was read at. The apply step
+// compares the versions inside the configuration transaction so a report built
+// from an older channel configuration cannot write suggestions onto a channel
+// edited while the route probe was in flight.
+type ProviderProbeSnapshot struct {
+	Report           providerprobe.BatchReport
+	ChannelUpdatedAt map[string]time.Time
+}
+
 func (s *Service) ProviderProbeReport(ctx context.Context, options ProviderProbeReportOptions) (providerprobe.BatchReport, error) {
-	targets, err := s.ProviderProbeTargets(options.ChannelID)
+	snapshot, err := s.ProviderProbeReportSnapshot(ctx, options)
 	if err != nil {
 		return providerprobe.BatchReport{}, err
 	}
-	return providerprobe.ProbeBatch(ctx, targets, s.httpClient), nil
+	return snapshot.Report, nil
+}
+
+// ProviderProbeReportSnapshot runs the route-only provider probe outside any
+// configuration transaction and keeps each target's channel snapshot version
+// for ApplyProviderProbeReportSnapshot's fence.
+func (s *Service) ProviderProbeReportSnapshot(ctx context.Context, options ProviderProbeReportOptions) (ProviderProbeSnapshot, error) {
+	targets, channelUpdatedAt, err := s.providerProbeTargets(options.ChannelID)
+	if err != nil {
+		return ProviderProbeSnapshot{}, err
+	}
+	return ProviderProbeSnapshot{
+		Report:           providerprobe.ProbeBatch(ctx, targets, s.httpClient),
+		ChannelUpdatedAt: channelUpdatedAt,
+	}, nil
 }
 
 func (s *Service) ApplyProviderProbeReport(ctx context.Context, options ProviderProbeReportOptions) (ProviderProbeApplyResult, error) {
-	report, err := s.ProviderProbeReport(ctx, options)
+	snapshot, err := s.ProviderProbeReportSnapshot(ctx, options)
 	if err != nil {
 		return ProviderProbeApplyResult{}, err
 	}
-	return s.ApplyProviderProbeReportResult(report)
+	return s.ApplyProviderProbeReportSnapshot(snapshot)
 }
 
-// ApplyProviderProbeReportResult applies an already fetched provider-probe
-// report through this service's store. The network probe is deliberately not
-// part of it: HTTP handlers run ProviderProbeReport outside the configuration
+// ApplyProviderProbeReportSnapshot applies a provider-probe snapshot through
+// this service's store. The network probe is deliberately not part of it: HTTP
+// handlers run ProviderProbeReportSnapshot outside the configuration
 // transaction, then call this on the transaction's store view.
-func (s *Service) ApplyProviderProbeReportResult(report providerprobe.BatchReport) (ProviderProbeApplyResult, error) {
+//
+// A channel whose updated_at differs from the version captured at probe time
+// is skipped with a skipped_reason instead of receiving stale suggestions; the
+// other channels in the batch still apply. A missing version is treated the
+// same way, so a report without snapshot metadata cannot bypass the fence.
+func (s *Service) ApplyProviderProbeReportSnapshot(snapshot ProviderProbeSnapshot) (ProviderProbeApplyResult, error) {
 	if s == nil || s.store == nil {
 		return ProviderProbeApplyResult{}, errors.New("channel service store is required")
 	}
+	report := snapshot.Report
 	channels, err := s.store.ListChannelConfigs()
 	if err != nil {
 		return ProviderProbeApplyResult{}, err
@@ -301,6 +331,12 @@ func (s *Service) ApplyProviderProbeReportResult(report providerprobe.BatchRepor
 			result.Applied = append(result.Applied, item)
 			continue
 		}
+		expectedUpdatedAt, hasSnapshot := snapshot.ChannelUpdatedAt[item.ChannelID]
+		if !hasSnapshot || !channel.UpdatedAt.Equal(expectedUpdatedAt) {
+			item.SkippedReason = "channel changed while the probe was running"
+			result.Applied = append(result.Applied, item)
+			continue
+		}
 		updated, fields, err := applyProviderProbeSuggestions(channel, probeReport)
 		if err != nil {
 			return ProviderProbeApplyResult{}, err
@@ -321,15 +357,23 @@ func (s *Service) ApplyProviderProbeReportResult(report providerprobe.BatchRepor
 }
 
 func (s *Service) ProviderProbeTargets(channelID string) ([]providerprobe.ProbeTarget, error) {
+	targets, _, err := s.providerProbeTargets(channelID)
+	return targets, err
+}
+
+// providerProbeTargets returns the probe targets and the channel updated_at
+// snapshot each one was built from, from a single channel read.
+func (s *Service) providerProbeTargets(channelID string) ([]providerprobe.ProbeTarget, map[string]time.Time, error) {
 	if s == nil || s.store == nil {
-		return nil, errors.New("channel service store is required")
+		return nil, nil, errors.New("channel service store is required")
 	}
 	channelID = strings.TrimSpace(channelID)
 	channels, err := s.store.ListChannelConfigs()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	targets := make([]providerprobe.ProbeTarget, 0, len(channels))
+	channelUpdatedAt := make(map[string]time.Time, len(channels))
 	for _, channel := range channels {
 		if !channel.Enabled {
 			continue
@@ -343,14 +387,15 @@ func (s *Service) ProviderProbeTargets(channelID string) ([]providerprobe.ProbeT
 			continue
 		}
 		targets = append(targets, target)
+		channelUpdatedAt[channel.ID] = channel.UpdatedAt
 	}
 	if channelID != "" && len(targets) == 0 {
-		return nil, fmt.Errorf("channel %q was not found, is disabled, or has no base_url", channelID)
+		return nil, nil, fmt.Errorf("channel %q was not found, is disabled, or has no base_url", channelID)
 	}
 	if len(targets) == 0 {
-		return nil, errors.New("no enabled channel with base_url is configured")
+		return nil, nil, errors.New("no enabled channel with base_url is configured")
 	}
-	return targets, nil
+	return targets, channelUpdatedAt, nil
 }
 
 func marshalCapabilities(capabilities config.UpstreamCapabilitiesConfig) (string, error) {

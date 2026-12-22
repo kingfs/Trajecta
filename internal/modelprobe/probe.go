@@ -684,13 +684,16 @@ func classifyNotFound(body string) string {
 	if isEndpointNotSupportedCode(code) || isEndpointNotSupportedCode(errorType) {
 		return StatusEndpointNotSupported
 	}
+	// An explicit endpoint/route/path complaint wins over a message that also
+	// names the model ("model gpt-5 is not supported on this endpoint"): the
+	// actionable answer there is the unsupported surface, not the model row.
+	if mentionsEndpoint(text) && mentionsUnsupported(text) {
+		return StatusEndpointNotSupported
+	}
 	if bodyBlamesModel(text) {
 		return StatusModelNotFound
 	}
 	if isGenericNotFoundCode(code) || isGenericNotFoundCode(errorType) || isGenericNotFoundCode(normalizeErrorCode(info.status)) {
-		return StatusEndpointNotSupported
-	}
-	if mentionsEndpoint(text) && mentionsUnsupported(text) {
 		return StatusEndpointNotSupported
 	}
 	return StatusUnknown
@@ -800,7 +803,8 @@ func mentionsUnsupported(text string) bool {
 
 func isModelNotFoundCode(code string) bool {
 	switch normalizeErrorCode(code) {
-	case "model_not_found", "model_not_exist", "modelnotfound", "model_does_not_exist", "unknown_model":
+	case "model_not_found", "model_not_exist", "modelnotfound", "model_does_not_exist", "unknown_model",
+		"deployment_not_found", "deploymentnotfound":
 		return true
 	default:
 		return false
@@ -912,9 +916,9 @@ func buildSuggestions(report Report) []Suggestion {
 		}
 		tried = append(tried, result)
 	}
-	if byProtocol[ProtocolChatCompletions] == StatusOK &&
-		byProtocol[ProtocolResponses] == StatusEndpointNotSupported &&
-		report.Declared[ProtocolResponses] {
+	responsesMissing := byProtocol[ProtocolResponses] == StatusEndpointNotSupported ||
+		byProtocol[ProtocolResponses] == StatusModelNotFound
+	if byProtocol[ProtocolChatCompletions] == StatusOK && responsesMissing && report.Declared[ProtocolResponses] {
 		suggestions = append(suggestions, Suggestion{
 			Kind:       "disable_capability",
 			Capability: "responses",

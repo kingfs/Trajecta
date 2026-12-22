@@ -2,10 +2,13 @@ package channel
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kingfs/Trajecta/internal/store"
 )
@@ -95,4 +98,80 @@ func TestProbeRegression(t *testing.T) {
 			t.Fatalf("probe run = %+v", runs[0])
 		}
 	})
+}
+
+// PersistProbe's failure branch pins the invariant at the persistence boundary:
+// even a probe result that carries model names on failure must write only the
+// diagnostic rows, never channel_models or model_catalog.
+func TestPersistProbeFailureNeverWritesModelsOrCatalog(t *testing.T) {
+	st, err := newTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	defer st.Close()
+	if _, err := st.UpsertChannelConfig(store.ChannelConfigRecord{
+		ID: "failure-shape", Name: "Failure Shape", BaseURL: "https://example.invalid/v1",
+		ProviderPreset: "openai", HeadersJSON: "{}", Enabled: true,
+	}); err != nil {
+		t.Fatalf("UpsertChannelConfig() error = %v", err)
+	}
+	if err := st.ReplaceChannelModels("failure-shape", []store.ChannelModelRecord{
+		{Model: "existing-model", Source: "manual", Enabled: true},
+	}); err != nil {
+		t.Fatalf("ReplaceChannelModels() error = %v", err)
+	}
+	record, err := st.GetChannelConfig("failure-shape")
+	if err != nil {
+		t.Fatalf("GetChannelConfig() error = %v", err)
+	}
+
+	probeErr := errors.New("upstream status: 503 Service Unavailable")
+	completedAt := time.Now().UTC()
+	result, err := NewService(st).PersistProbe(&ChannelProbe{
+		ChannelUpdatedAt: record.UpdatedAt,
+		Result: ProbeResult{
+			ChannelID:       "failure-shape",
+			Status:          "failed",
+			ErrorText:       probeErr.Error(),
+			FailureReason:   "upstream_error",
+			Models:          []string{"should-not-be-written"},
+			DiscoveredCount: 1,
+			StartedAt:       completedAt.Add(-time.Millisecond),
+			CompletedAt:     completedAt,
+		},
+		Err: probeErr,
+	})
+	if err != nil {
+		t.Fatalf("PersistProbe() error = %v", err)
+	}
+	if result.Status != "failed" {
+		t.Fatalf("PersistProbe() result status = %q, want failed", result.Status)
+	}
+	models, err := st.ListChannelModels("failure-shape", false)
+	if err != nil {
+		t.Fatalf("ListChannelModels() error = %v", err)
+	}
+	if len(models) != 1 || models[0].Model != "existing-model" {
+		t.Fatalf("failed probe wrote channel models: %+v", models)
+	}
+	if _, err := st.GetModelCatalog("should-not-be-written"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("failed probe wrote model_catalog: error = %v, want sql.ErrNoRows", err)
+	}
+	runs, err := st.ListChannelProbeRuns("failure-shape", 10)
+	if err != nil {
+		t.Fatalf("ListChannelProbeRuns() error = %v", err)
+	}
+	if len(runs) != 1 || runs[0].Status != "failed" {
+		t.Fatalf("probe runs = %+v, want one failed diagnostic run", runs)
+	}
+	if !strings.Contains(runs[0].RequestMetaJSON, `"failure_reason":"upstream_error"`) {
+		t.Fatalf("probe run meta = %q", runs[0].RequestMetaJSON)
+	}
+	after, err := st.GetChannelConfig("failure-shape")
+	if err != nil {
+		t.Fatalf("GetChannelConfig() error = %v", err)
+	}
+	if after.LastProbeStatus != "failed" || !after.LastProbeAt.IsZero() {
+		t.Fatalf("channel after failed probe: status=%q anchor=%s", after.LastProbeStatus, after.LastProbeAt)
+	}
 }

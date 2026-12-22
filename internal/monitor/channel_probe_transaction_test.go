@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -229,24 +231,37 @@ func TestChannelProbeFailureWritesOnlyDiagnostics(t *testing.T) {
 
 // The provider-probe apply endpoint also performs its route probes outside the
 // configuration transaction, so a slow upstream cannot block a channel PATCH.
-func TestProviderProbeApplyDoesNotBlockConcurrentChannelPatch(t *testing.T) {
+// The report carries each channel's snapshot updated_at; when the channel is
+// edited while the route probe hangs, apply skips that channel instead of
+// writing suggestions derived from the old configuration.
+func TestProviderProbeApplySkipsChannelChangedDuringProbe(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var startedOnce sync.Once
 	var releaseOnce sync.Once
-	releaseUpstream := func() { releaseOnce.Do(func() { close(release) }) }
-	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	releaseProbe := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseProbe()
+	probeClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		startedOnce.Do(func() { close(started) })
 		<-release
-		http.NotFound(w, r)
-	}))
-	defer func() {
-		releaseUpstream()
-		upstreamServer.Close()
-	}()
+		status := http.StatusNotFound
+		switch req.URL.Path {
+		case "/v1/models":
+			status = http.StatusOK
+		case "/v1/responses":
+			status = http.StatusBadRequest
+		}
+		return &http.Response{
+			StatusCode: status,
+			Status:     http.StatusText(status),
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{}`)),
+			Request:    req,
+		}, nil
+	})}
 
-	st := channelProbeTestStore(t, upstreamServer.URL+"/v1", time.Time{}, nil)
-	handler := providerProbeReportApplyAPIHandler(st, nil, nil)
+	st := channelProbeTestStore(t, "https://probe.local/v1", time.Time{}, nil)
+	handler := providerProbeReportApplyAPIHandler(st, nil, channel.NewService(st).WithHTTPClient(probeClient))
 
 	applyDone := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
@@ -275,17 +290,211 @@ func TestProviderProbeApplyDoesNotBlockConcurrentChannelPatch(t *testing.T) {
 			t.Fatalf("PATCH /api/channels while provider probe hangs: status = %d, body = %s", rr.Code, rr.Body.String())
 		}
 	case <-time.After(2 * time.Second):
-		releaseUpstream()
+		releaseProbe()
 		t.Fatal("PATCH /api/channels blocked behind a hanging provider probe apply")
 	}
 
-	releaseUpstream()
+	releaseProbe()
 	select {
 	case rr := <-applyDone:
 		if rr.Code != http.StatusOK {
 			t.Fatalf("provider probe apply status = %d, body = %s", rr.Code, rr.Body.String())
 		}
+		var result channel.ProviderProbeApplyResult
+		if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
+			t.Fatalf("json.Unmarshal(result) error = %v; body = %s", err, rr.Body.String())
+		}
+		if len(result.Report.Reports) != 1 || result.Report.Reports[0].Status != "detected" {
+			t.Fatalf("report = %+v, want one detected channel", result.Report.Reports)
+		}
+		if len(result.Applied) != 1 || result.Applied[0].Applied {
+			t.Fatalf("applied = %+v, want the changed channel skipped", result.Applied)
+		}
+		if !strings.Contains(result.Applied[0].SkippedReason, "channel changed while the probe was running") {
+			t.Fatalf("skipped_reason = %q, want the snapshot fence reason", result.Applied[0].SkippedReason)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("provider probe apply did not finish after the upstream was released")
+	}
+
+	record, err := st.GetChannelConfig("primary")
+	if err != nil {
+		t.Fatalf("GetChannelConfig() error = %v", err)
+	}
+	if record.Name != "Primary Renamed" {
+		t.Fatalf("channel name = %q, want Primary Renamed", record.Name)
+	}
+	if record.APIType != "" || record.ProtocolFamily != "" {
+		t.Fatalf("stale apply wrote suggestions: api_type=%q protocol_family=%q", record.APIType, record.ProtocolFamily)
+	}
+	if strings.TrimSpace(record.CapabilitiesJSON) != "{}" {
+		t.Fatalf("stale apply wrote capabilities: %q", record.CapabilitiesJSON)
+	}
+}
+
+// A failed probe whose channel was edited while the probe was running is
+// rejected by the snapshot fence: it returns 409 and writes neither status nor
+// diagnostics over the newer configuration.
+func TestStaleFailedChannelProbeWritesNoDiagnostics(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startedOnce sync.Once
+	var releaseOnce sync.Once
+	releaseProbe := func() { releaseOnce.Do(func() { close(release) }) }
+	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		startedOnce.Do(func() { close(started) })
+		<-release
+		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
+	}))
+	defer func() {
+		releaseProbe()
+		upstreamServer.Close()
+	}()
+
+	anchor := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	st := channelProbeTestStore(t, upstreamServer.URL+"/v1", anchor, nil)
+	handler := channelDetailAPIHandler(st, nil, nil)
+
+	probeDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		probeDone <- postChannelProbe(t, handler, `{"detect_provider":false}`)
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("failed probe never reached the upstream /models endpoint")
+	}
+	time.Sleep(10 * time.Millisecond)
+	patchRR := httptest.NewRecorder()
+	handler.ServeHTTP(patchRR, httptest.NewRequest(http.MethodPatch, "/api/channels/primary", strings.NewReader(`{"name":"Primary Renamed"}`)))
+	if patchRR.Code != http.StatusOK {
+		t.Fatalf("PATCH during failed probe status = %d, body = %s", patchRR.Code, patchRR.Body.String())
+	}
+
+	releaseProbe()
+	select {
+	case rr := <-probeDone:
+		if rr.Code != http.StatusConflict {
+			t.Fatalf("stale failed probe status = %d, want 409; body = %s", rr.Code, rr.Body.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stale failed probe did not finish after the upstream was released")
+	}
+
+	record, err := st.GetChannelConfig("primary")
+	if err != nil {
+		t.Fatalf("GetChannelConfig() error = %v", err)
+	}
+	if record.Name != "Primary Renamed" || record.LastProbeStatus != "success" || !record.LastProbeAt.Equal(anchor) {
+		t.Fatalf("stale failed probe changed the channel row: %+v", record)
+	}
+	runs, err := st.ListChannelProbeRuns("primary", 10)
+	if err != nil {
+		t.Fatalf("ListChannelProbeRuns() error = %v", err)
+	}
+	if len(runs) != 0 {
+		t.Fatalf("stale failed probe wrote diagnostics: %+v", runs)
+	}
+}
+
+// Deleting the channel while a probe is in flight must not surface a 500 with
+// raw SQL error text: the probe write-back maps it to a clean 404.
+func TestChannelDeletedDuringProbeReturnsNotFound(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startedOnce sync.Once
+	var releaseOnce sync.Once
+	releaseProbe := func() { releaseOnce.Do(func() { close(release) }) }
+	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			startedOnce.Do(func() { close(started) })
+			<-release
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5"}]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer func() {
+		releaseProbe()
+		upstreamServer.Close()
+	}()
+
+	st := channelProbeTestStore(t, upstreamServer.URL+"/v1", time.Time{}, nil)
+	handler := channelDetailAPIHandler(st, nil, nil)
+
+	probeDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		probeDone <- postChannelProbe(t, handler, `{"detect_provider":false,"enable_discovered":true}`)
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("probe never reached the upstream /models endpoint")
+	}
+	deleteRR := httptest.NewRecorder()
+	handler.ServeHTTP(deleteRR, httptest.NewRequest(http.MethodDelete, "/api/channels/primary", nil))
+	if deleteRR.Code != http.StatusOK {
+		t.Fatalf("DELETE during probe status = %d, body = %s", deleteRR.Code, deleteRR.Body.String())
+	}
+
+	releaseProbe()
+	select {
+	case rr := <-probeDone:
+		if rr.Code != http.StatusNotFound {
+			t.Fatalf("probe on deleted channel status = %d, want 404; body = %s", rr.Code, rr.Body.String())
+		}
+		if !strings.Contains(rr.Body.String(), "channel not found") || strings.Contains(rr.Body.String(), "sql:") {
+			t.Fatalf("probe on deleted channel body = %s, want clean channel not found", rr.Body.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("probe on deleted channel did not finish")
+	}
+	runs, err := st.ListChannelProbeRuns("primary", 10)
+	if err != nil {
+		t.Fatalf("ListChannelProbeRuns() error = %v", err)
+	}
+	if len(runs) != 0 {
+		t.Fatalf("deleted channel probe wrote runs: %+v", runs)
+	}
+}
+
+// The probe's request context deadline cancels an in-flight /models call
+// instead of letting the handler wait for the client timeout.
+func TestChannelProbeDeadlineCancelsHangingUpstream(t *testing.T) {
+	previous := channelProbeTimeout
+	channelProbeTimeout = 120 * time.Millisecond
+	t.Cleanup(func() { channelProbeTimeout = previous })
+
+	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+			http.Error(w, "slow upstream", http.StatusGatewayTimeout)
+		}
+	}))
+	defer upstreamServer.Close()
+
+	st := channelProbeTestStore(t, upstreamServer.URL+"/v1", time.Time{}, nil)
+	handler := channelDetailAPIHandler(st, nil, nil)
+	startedAt := time.Now()
+	rr := postChannelProbe(t, handler, `{"detect_provider":false}`)
+	elapsed := time.Since(startedAt)
+	if rr.Code != http.StatusBadGateway {
+		t.Fatalf("timed-out probe status = %d, want 502; body = %s", rr.Code, rr.Body.String())
+	}
+	var probe channelProbeResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &probe); err != nil {
+		t.Fatalf("json.Unmarshal(probe) error = %v; body = %s", err, rr.Body.String())
+	}
+	if probe.Status != "failed" || probe.FailureReason != "network_error" {
+		t.Fatalf("probe = %+v, want failed/network_error from the request deadline", probe)
+	}
+	if elapsed >= 1500*time.Millisecond {
+		t.Fatalf("probe took %s; the request deadline did not cancel the upstream call", elapsed)
+	}
+	runs, err := st.ListChannelProbeRuns("primary", 10)
+	if err != nil || len(runs) != 1 || runs[0].Status != "failed" {
+		t.Fatalf("probe runs = %+v, %v; want one failed diagnostic run", runs, err)
 	}
 }

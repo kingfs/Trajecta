@@ -99,12 +99,8 @@ func channelProbeAPIHandler(st *store.Store, rtr *router.Router, channelService 
 				final = result
 				return commit()
 			})
-			if errors.Is(txErr, channel.ErrProbeSnapshotStale) {
-				writeJSON(w, http.StatusConflict, map[string]string{"error": "channel changed while the probe was running; retry the probe"})
-				return
-			}
 			if txErr != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "probe diagnostics not stored: " + txErr.Error()})
+				writeChannelProbePersistError(w, txErr, "probe diagnostics not stored: ")
 				return
 			}
 			writeJSON(w, http.StatusBadGateway, channelProbeResponseFromResult(final))
@@ -123,15 +119,25 @@ func channelProbeAPIHandler(st *store.Store, rtr *router.Router, channelService 
 			}
 			return reloadRouterWithCommit(rtr, txSvc, commit)
 		})
-		if errors.Is(txErr, channel.ErrProbeSnapshotStale) {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "channel changed while the probe was running; retry the probe"})
-			return
-		}
 		if txErr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "configuration not applied: " + txErr.Error()})
+			writeChannelProbePersistError(w, txErr, "configuration not applied: ")
 			return
 		}
 		writeJSON(w, http.StatusOK, channelProbeResponseFromResult(final))
+	}
+}
+
+// writeChannelProbePersistError maps the persistence/fence errors of a probe
+// write-back. A channel edited or deleted while the probe ran is a conflict or
+// a missing channel, never a 500 leaking SQL error text.
+func writeChannelProbePersistError(w http.ResponseWriter, err error, internalPrefix string) {
+	switch {
+	case errors.Is(err, channel.ErrProbeSnapshotStale):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "channel changed while the probe was running; retry the probe"})
+	case errors.Is(err, sql.ErrNoRows):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "channel not found"})
+	default:
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": internalPrefix + err.Error()})
 	}
 }
 

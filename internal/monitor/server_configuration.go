@@ -804,22 +804,24 @@ func providerProbeReportApplyAPIHandler(st *store.Store, rtr *router.Router, cha
 			}
 		}
 		svc := effectiveChannelService(st, channelService)
-		// Phase 1: route probes run outside the configuration transaction.
+		// Phase 1: route probes run outside the configuration transaction. The
+		// snapshot keeps each channel's updated_at for the fence in phase 2.
 		probeCtx, cancel := context.WithTimeout(r.Context(), providerProbeRequestTimeout)
 		defer cancel()
-		report, err := svc.ProviderProbeReport(probeCtx, channel.ProviderProbeReportOptions{
+		snapshot, err := svc.ProviderProbeReportSnapshot(probeCtx, channel.ProviderProbeReportOptions{
 			ChannelID: strings.TrimSpace(req.ChannelID),
 		})
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		// Phase 2: one short transaction applies every suggestion and publishes
-		// the matching routing snapshot before the commit succeeds.
+		// Phase 2: one short transaction applies every suggestion (skipping any
+		// channel whose updated_at changed during the probe) and publishes the
+		// matching routing snapshot before the commit succeeds.
 		var result channel.ProviderProbeApplyResult
 		err = st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
 			txSvc := svc.WithStore(tx)
-			applied, err := txSvc.ApplyProviderProbeReportResult(report)
+			applied, err := txSvc.ApplyProviderProbeReportSnapshot(snapshot)
 			if err != nil {
 				return err
 			}

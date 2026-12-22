@@ -176,6 +176,8 @@ trajecta --config config.yaml provider probe-apply --id openai-local --format js
 
 `provider probe-apply` 只填补空白的 `api_type`、`protocol_family` 和未设置的能力布尔；不写入 API key 或 header secret，也不覆盖显式 `api_type`、`protocol_family` 或显式 `false` 能力。省略 `--id` 时处理所有启用且有 `base_url` 的 channel。
 
+provider probe 的网络请求在配置事务外执行，apply 报告携带探测时每个渠道的 `channel_configs.updated_at` 快照；事务内发现渠道在探测期间被修改时跳过该渠道（`skipped_reason` 为 `channel changed while the probe was running`），不把基于旧配置的建议写入，其余渠道继续应用。
+
 capability registry 中没有 `vertex_native` 的 probe spec，因此 provider probe 与 `provider probe-apply` 不会给出 `vertex_native` 建议，也不会为 Vertex 上游建议或填补 Vertex 相关字段。
 
 默认启动不执行 provider probe，也不依赖网络。需要探测时使用 Monitor 的渠道页操作或 CLI：

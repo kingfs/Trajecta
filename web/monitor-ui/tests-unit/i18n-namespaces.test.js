@@ -82,7 +82,9 @@ describe("locale namespaces", () => {
       // context/protocols/availability labels and the facts card).
       // UI-12 adds the 10 system status-summary and project-detection keys;
       // every one exists in both languages.
-      assert.equal(seen.size, 2483, `${language} flattened key count changed`);
+      // Probe 404 conservative classification adds the inconclusive test
+      // status label (channelDetail.testStatusUnknown) in both languages.
+      assert.equal(seen.size, 2484, `${language} flattened key count changed`);
     }
   });
 });
