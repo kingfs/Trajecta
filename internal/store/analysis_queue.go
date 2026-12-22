@@ -242,26 +242,57 @@ func ParseJobLane(value string) string {
 //
 // The sweep is not a one-shot request: the planner keeps a queue of recent
 // un-attributed traces topped up and walks backwards through recorded_at until
-// there is nothing older left. The cursor is what makes that terminate - without
-// it the selector ("traces with no project row") would keep picking the same
-// traces forever, because a trace that simply declares no working directory
-// never gets a project row.
+// there is nothing older left. The cursor is a terminal watermark: all in-scope
+// traces newer than it have reached a terminal parse state in this generation
+// (parsed, degraded, or failed after parse_max_attempts), or are attributed. It
+// only advances over traces in that state, so an in-flight trace blocks it and a
+// failed trace is retried while attempts remain or recorded as failed at the
+// cap - it is never skipped silently.
+//
+// The generation start makes the watermark unambiguous across restarts and
+// scope changes: a parse job that finished before the generation began may
+// predate project attribution, so it is re-run rather than mistaken for "this
+// trace declares nothing". The scope is stored with the cursor because a cursor
+// built under one scope says nothing about another; switching scope resets both
+// the cursor and the completion marker.
 //
 // A completed sweep stays completed. Re-deriving history after the extractor
 // changes is an explicit decision, so the panel offers a reset that clears the
 // cursor and starts the walk again from the newest trace.
 type BackfillCursor struct {
 	// ProjectThrough is the recorded_at of the oldest trace the sweep has
-	// queued. Only traces strictly older are selected next.
+	// settled. Only traces strictly older are selected next.
 	ProjectThrough time.Time `json:"project_through,omitempty"`
 	// ProjectThroughTrace breaks the tie when several traces share that
 	// timestamp. Without it, a chunk that ended in the middle of a burst - many
 	// requests recorded in the same microsecond - would move the cursor past the
 	// traces that did not fit in the chunk, and they would never be swept.
 	ProjectThroughTrace string `json:"project_through_trace,omitempty"`
+	// GenerationStartedAt is when this sweep generation began. It is also the
+	// upper bound while ProjectThrough is zero: history recorded after the
+	// generation began is fresh traffic, handled by the fresh lane.
+	GenerationStartedAt time.Time `json:"generation_started_at,omitempty"`
+	// Scope is the backfill scope this cursor belongs to. A cursor from another
+	// scope is stale and must be reset instead of resumed.
+	Scope string `json:"scope,omitempty"`
 	// CompletedAt is set when a pass found nothing left to queue.
 	CompletedAt time.Time `json:"completed_at,omitempty"`
 	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+}
+
+// IsLegacy reports whether this cursor was written before the generation and
+// scope markers existed, i.e. by the earlier "advance on enqueue" sweep.
+//
+// Such a cursor cannot prove that its watermark did not skip a failed or
+// in-flight trace, nor that a completed sweep belongs to the current scope. The
+// planner therefore invalidates a legacy cursor once on upgrade and starts one
+// fresh generation instead of trusting it.
+func (c BackfillCursor) IsLegacy() bool {
+	if c.Scope != "" || !c.GenerationStartedAt.IsZero() {
+		return false
+	}
+	return !c.ProjectThrough.IsZero() || c.ProjectThroughTrace != "" ||
+		!c.CompletedAt.IsZero() || !c.UpdatedAt.IsZero()
 }
 
 // MarshalJSON omits the timestamps the sweep has not reached.
@@ -274,12 +305,17 @@ func (c BackfillCursor) MarshalJSON() ([]byte, error) {
 	type wire struct {
 		ProjectThrough      *time.Time `json:"project_through,omitempty"`
 		ProjectThroughTrace string     `json:"project_through_trace,omitempty"`
+		GenerationStartedAt *time.Time `json:"generation_started_at,omitempty"`
+		Scope               string     `json:"scope,omitempty"`
 		CompletedAt         *time.Time `json:"completed_at,omitempty"`
 		UpdatedAt           *time.Time `json:"updated_at,omitempty"`
 	}
-	payload := wire{ProjectThroughTrace: c.ProjectThroughTrace}
+	payload := wire{ProjectThroughTrace: c.ProjectThroughTrace, Scope: c.Scope}
 	if !c.ProjectThrough.IsZero() {
 		payload.ProjectThrough = &c.ProjectThrough
+	}
+	if !c.GenerationStartedAt.IsZero() {
+		payload.GenerationStartedAt = &c.GenerationStartedAt
 	}
 	if !c.CompletedAt.IsZero() {
 		payload.CompletedAt = &c.CompletedAt
@@ -310,10 +346,38 @@ func (s *Store) SaveBackfillState(ctx context.Context, state BackfillCursor) err
 	return s.SaveAppSettingJSON(ctx, AnalysisBackfillStateKey, state)
 }
 
-// ResetBackfillState clears the cursor so the next planner pass starts again
-// from the newest trace. It does not delete any derived row: the sweep only
-// queues work.
+// LockBackfillState acquires the in-process lock that serializes the planner's
+// load -> sweep -> save transition with ResetBackfillState. The returned
+// function releases it.
+//
+// The lock is process-local like ConfigurationTransaction's configMu: a
+// second serve process sharing the database is not fenced. Callers must not
+// acquire another lock that the planner needs while holding it.
+func (s *Store) LockBackfillState() func() {
+	if s == nil || s.shared == nil {
+		return func() {}
+	}
+	s.shared.backfillMu.Lock()
+	return s.shared.backfillMu.Unlock
+}
+
+// ResetBackfillState clears the cursor so the next planner pass starts a new
+// generation from the newest trace. It does not delete any derived row: the
+// sweep only queues work. It waits for an in-flight planner transition so a
+// planner pass that loaded the old cursor cannot save it back after the reset.
 func (s *Store) ResetBackfillState(ctx context.Context) error {
+	unlock := s.LockBackfillState()
+	defer unlock()
+	return s.ResetBackfillStateLocked(ctx)
+}
+
+// ResetBackfillStateLocked is ResetBackfillState for a caller that already
+// holds LockBackfillState. The scope-change PATCH path takes the lock before its
+// transaction reads settings: on SQLite a transaction that reads first and then
+// waits for the planner would still hold the old snapshot when it later writes,
+// and the write fails with a busy-snapshot error. Callers must hold the lock
+// across both the reset and the surrounding settings commit.
+func (s *Store) ResetBackfillStateLocked(ctx context.Context) error {
 	_, err := s.DeleteAppSetting(ctx, AnalysisBackfillStateKey)
 	return err
 }
