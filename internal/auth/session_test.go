@@ -121,6 +121,60 @@ func TestSessionVerifierRejectsAfterPasswordReset(t *testing.T) {
 	}
 }
 
+func TestSessionVerifierDisabledUserStaysDisabledAfterPasswordReset(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	st, manager := newSessionTestStore(t)
+	verifier := NewSessionVerifier(manager, st)
+	principal, err := st.AuthenticatePassword(ctx, "admin", "change-me-123")
+	if err != nil {
+		t.Fatalf("AuthenticatePassword() error = %v", err)
+	}
+	oldToken, err := manager.IssueToken(principal)
+	if err != nil {
+		t.Fatalf("IssueToken() error = %v", err)
+	}
+	if _, ok, _ := verifier.VerifyToken(ctx, oldToken.Token); !ok {
+		t.Fatal("VerifyToken(before disable) = false, want true")
+	}
+
+	if err := st.SetUserEnabled(ctx, "admin", false); err != nil {
+		t.Fatalf("SetUserEnabled(false) error = %v", err)
+	}
+	if err := st.ResetPassword(ctx, "admin", "changed-password-123"); err != nil {
+		t.Fatalf("ResetPassword() error = %v", err)
+	}
+	state, found, err := st.SessionState(ctx, principal.UserID)
+	if err != nil || !found {
+		t.Fatalf("SessionState() = found %v err %v, want true nil", found, err)
+	}
+	if state.Enabled {
+		t.Fatal("ResetPassword() re-enabled a disabled user")
+	}
+	if _, ok, _ := verifier.VerifyToken(ctx, oldToken.Token); ok {
+		t.Fatal("VerifyToken(disabled user after reset) = true, want false")
+	}
+	if _, err := st.Login(ctx, "admin", "changed-password-123", time.Hour); err == nil {
+		t.Fatal("Login() with new password succeeded while user is disabled, want failure")
+	}
+
+	if err := st.SetUserEnabled(ctx, "admin", true); err != nil {
+		t.Fatalf("SetUserEnabled(true) error = %v", err)
+	}
+	// The old session stays invalid because the password fingerprint changed,
+	// not merely because the account was disabled.
+	if _, ok, _ := verifier.VerifyToken(ctx, oldToken.Token); ok {
+		t.Fatal("VerifyToken(old session after reset and re-enable) = true, want false")
+	}
+	if _, err := st.Login(ctx, "admin", "changed-password-123", time.Hour); err != nil {
+		t.Fatalf("Login() with new password after explicit enable error = %v", err)
+	}
+	if _, err := st.Login(ctx, "admin", "change-me-123", time.Hour); err == nil {
+		t.Fatal("Login() with old password succeeded after reset, want failure")
+	}
+}
+
 func TestSessionVerifierRejectsLegacyAndDeletedSessions(t *testing.T) {
 	t.Parallel()
 

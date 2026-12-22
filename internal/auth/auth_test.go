@@ -809,10 +809,68 @@ func TestStoreResetPassword(t *testing.T) {
 	if err := st.ResetPassword(ctx, "admin", "changed-again-123"); err != nil {
 		t.Fatalf("ResetPassword() error = %v", err)
 	}
+	row, err := st.client.User.Query().Where(user.UsernameEQ("admin")).Only(ctx)
+	if err != nil {
+		t.Fatalf("query admin error = %v", err)
+	}
+	if !row.Enabled {
+		t.Fatal("ResetPassword() disabled an enabled user")
+	}
 	if _, err := st.Login(ctx, "admin", "change-me-123", time.Hour); err == nil {
 		t.Fatalf("Login() with old password succeeded, want failure")
 	}
 	if _, err := st.Login(ctx, "admin", "changed-again-123", time.Hour); err != nil {
 		t.Fatalf("Login() with new password error = %v", err)
+	}
+}
+
+func TestStoreResetPasswordKeepsDisabledUserDisabled(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "control.sqlite3")
+	if err := MigrateDatabaseUp("sqlite", dbPath, 0); err != nil {
+		t.Fatalf("MigrateDatabaseUp() error = %v", err)
+	}
+	st, err := OpenDatabase("sqlite", dbPath, 4, 4)
+	if err != nil {
+		t.Fatalf("OpenDatabase() error = %v", err)
+	}
+	defer st.Close()
+
+	if _, err := st.CreateUserWithRole(ctx, "admin", "change-me-123", RoleAdmin); err != nil {
+		t.Fatalf("CreateUserWithRole() error = %v", err)
+	}
+	if err := st.SetUserEnabled(ctx, "admin", false); err != nil {
+		t.Fatalf("SetUserEnabled(false) error = %v", err)
+	}
+	if err := st.ResetPassword(ctx, "admin", "changed-again-123"); err != nil {
+		t.Fatalf("ResetPassword() error = %v", err)
+	}
+
+	row, err := st.client.User.Query().Where(user.UsernameEQ("admin")).Only(ctx)
+	if err != nil {
+		t.Fatalf("query admin error = %v", err)
+	}
+	if row.Enabled {
+		t.Fatal("ResetPassword() re-enabled a disabled user")
+	}
+	if _, err := st.Login(ctx, "admin", "changed-again-123", time.Hour); err == nil {
+		t.Fatal("Login() with new password succeeded while user is disabled, want failure")
+	}
+	if _, err := st.Login(ctx, "admin", "change-me-123", time.Hour); err == nil {
+		t.Fatal("Login() with old password succeeded while user is disabled, want failure")
+	}
+
+	// Re-enabling must be explicit; only then does the new password work, and
+	// the old password still does not.
+	if err := st.SetUserEnabled(ctx, "admin", true); err != nil {
+		t.Fatalf("SetUserEnabled(true) error = %v", err)
+	}
+	if _, err := st.Login(ctx, "admin", "change-me-123", time.Hour); err == nil {
+		t.Fatal("Login() with old password succeeded after reset, want failure")
+	}
+	if _, err := st.Login(ctx, "admin", "changed-again-123", time.Hour); err != nil {
+		t.Fatalf("Login() with new password after explicit enable error = %v", err)
 	}
 }
