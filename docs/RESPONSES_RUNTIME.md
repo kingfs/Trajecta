@@ -7,7 +7,7 @@
 - `/v1/chat/completions`、`/v1/responses`、`/v1/messages` 三个下游入口被无条件受理；`/v1/responses` 在 native Responses upstream 与本地 runtime 之间的二选一由 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [ROUTING_AND_CREDENTIALS.md](./ROUTING_AND_CREDENTIALS.md) 拥有。本节只记录本地 runtime 侧的职责：本地执行时把请求编排为一次或多次内部上游 `POST /v1/chat/completions` 调用。
 - 本地执行模式**没有开关**。`responses_server.enabled` 字段与 `TRAJECTA_RESPONSES_ENABLED` 环境变量已被彻底删除，`internal/config` 的 `ResponsesServerConfig` 不含 `enabled` 字段；YAML 里写该键不会生效（仅触发未知键告警）。本地 runtime 始终参与 `/v1/responses` 选路。
 - 要禁用本地翻译，把应用数据库 `app_settings` 键 `routing.settings` 设为 `{"responses_strategy":"native_only"}`（`responses_strategy` 不是 `config.yaml` 键）；该键的归属与 Monitor 入口见 [ROUTING_AND_CREDENTIALS.md](./ROUTING_AND_CREDENTIALS.md) 与 [MONITOR_GUIDE.md](./MONITOR_GUIDE.md)。
-- 本地 runtime 惰性构建：`tools.web_search`、function executor、model profile、tokenize counter 等可选配置出错不会阻塞服务启动，而是在首个真正需要它的本地 Responses 请求上返回 502。构建失败不被缓存，瞬时原因可在后续请求恢复。
+- 本地 runtime 惰性构建：`tools.web_search`、function executor、model profile、tokenize counter 等可选配置出错不会阻塞服务启动，而是在首个真正需要它的本地 Responses 请求上触发构建。构建失败不被缓存，瞬时原因可在后续请求恢复。`prefer_local_server` 下，若本请求同时存在可被选中的 native Responses target，则构建失败时本请求回退 native 直通（记录 `execution_mode=proxy_pass`，正常录制），不返回 502；只有没有可用 native 回退（或策略为 `local_server_only`）时才返回 502 `local_responses_unavailable`。`auto` / `prefer_native` 在 native 可用时本就不会走本地 runtime。Monitor 的路由模拟按本地 runtime 可构建推演（`LocalAvailable=true`）；构建失败是运行时异常，转发路径用同一个 `routeplan.DecideResponses` 以 `LocalAvailable=false` 重新决策后回退，不改变模拟器的输入契约。
 - 非 Responses 路径不受影响，继续走既有 protocol-aware 代理、录制与 replay 热路径。`/v1/responses` 命中 native upstream 的直通同样只是普通代理，不做 semantic interposition。
 
 职责切分（本地 runtime 只占其中一块）：
@@ -29,7 +29,7 @@
 | --- | --- |
 | `auto` | 有可被选中的 native Responses upstream 时直通；存在**服务该模型**的 native Responses target 但本次请求不可选中（例如熔断/并发过滤）时以 502 拒绝；两者都不成立时才回退本地 runtime。未声明该模型的 responses 渠道不算该模型的 native target，不会阻止本地 runtime。 |
 | `prefer_native` | 当前实现与 `auto` 行为相同。 |
-| `prefer_local_server` | 有可用 Chat Completions backend 时用本地 runtime；否则回退 native 直通。 |
+| `prefer_local_server` | 有可用 Chat Completions backend 时用本地 runtime；本地 runtime 惰性构建失败且存在可选中 native Responses upstream 时本请求回退 native 直通（否则保留 502 `local_responses_unavailable`）；没有可用 Chat Completions backend 时回退 native 直通。 |
 | `native_only` | 只用 native Responses upstream；没有匹配目标时拒绝本地翻译。 |
 | `local_server_only` | 只用本地 runtime；没有 Chat Completions backend 时拒绝 native 直通。 |
 
@@ -75,6 +75,13 @@ continuation 与 input items：
 - 未知 hosted 工具、非平凡 `tool_choice`、不支持的组合以及部分 auto compact 组合在写出 SSE 和调用上游之前返回包装的 `ErrIncrementalStreamUnsupported`，HTTP 层记录 `response.stream` fallback event 后转入 deferred SSE envelope。
 - 已写出 SSE 之后的 runtime 错误会尽量追加最小 `response.failed` SSE，并保留 `response.stream` failed audit。
 - 客户端取消/断连会传播到内部 Chat Completions 调用，并以 `cancelled` 状态写入 request/model_call audit、execution event 和 upstream exchange；对应 HTTP 状态为 499。
+
+### 录制失败语义
+
+- 本地 `/v1/responses` 的入站 entry cassette 是回放与审计的事实源。准备 cassette 失败时请求 **fail-closed**：在调用本地 runtime / 上游之前返回 500 `internal_error`（保持协议族错误封装），并写 `recording_prepare_failed` 系统事件（stage、request id、请求路径、脱敏原因；同一指纹合并 occurrence）。客户端不会收到 200 却没有任何 trace。
+- 普通转发的录制准备失败使用同一语义：不联系上游，返回 500 `internal_error` 并写 `recording_prepare_failed`。辅助失败行（selection failure、limit rejection、synthetic count_tokens、model-info）本身已经向客户端返回各自错误，它们的录制准备失败同样写该事件，不静默跳过。
+- 录制准备成功之后的 finalize 失败（prelude 重写、trace 索引写入）与 parse job 入队失败发生在响应已经产生之后，不改变已经发回的响应语义；分别写 `recording_finalize_failed` / `recording_parse_enqueue_failed` 系统事件（fingerprint 去重，带可知的 trace id、request id、cassette 路径与原因）。本地 entry finalize、内部 model call finalize 与透传 finalize 共用同一个 `internal/recorder` 事件出口，异步 finalize worker 失败也被覆盖。
+- 响应已经开始写出之后的写盘失败无法撤回客户端响应：保持原响应，把错误写入 cassette 的 `meta.error` 与 `recording.failed` 事件（本地 entry 至少写入 `meta.error`）；低磁盘/ENOSPC 的容量策略由 `internal/recorder` 的容量守卫负责并另写 `capacity` 事件。
 
 ## Codex 兼容
 

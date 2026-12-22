@@ -94,7 +94,7 @@ func New(outputDir string, maskKey bool, st *store.Store) *Recorder {
 		MaskKey:   maskKey,
 		store:     st,
 	}
-	r.finalizer = newAsyncFinalizer(r.UpdateLogFile, DefaultFinalizeWorkers, DefaultFinalizeQueueDepth)
+	r.finalizer = newAsyncFinalizer(r.finalizeWithEvents, DefaultFinalizeWorkers, DefaultFinalizeQueueDepth)
 	r.audit = newAsyncMaskAuditWriter(r.persistMaskAudit, DefaultAuditWorkers, DefaultAuditQueueDepth)
 	return r
 }
@@ -111,7 +111,7 @@ func (r *Recorder) SubmitLogFile(info *LogInfo) error {
 		return nil
 	}
 	if r.finalizer == nil {
-		return r.UpdateLogFile(info)
+		return r.finalizeWithEvents(info)
 	}
 	return r.finalizer.submit(info)
 }
@@ -617,7 +617,8 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 		// exchange into an error. The next request re-records its own rows.
 		r.writeCredentialMaskAudit(traceID, info)
 		if err := r.store.EnqueueParseJob(traceID); err != nil {
-			slog.Warn("Trace parse job enqueue failed", "trace_id", traceID, "error", err)
+			slog.Warn("Trace parse job enqueue failed", "trace_id", traceID, "path", info.Path, "error", err)
+			r.recordParseEnqueueFailure(traceID, info, err)
 		}
 	}
 

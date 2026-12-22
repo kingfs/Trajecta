@@ -1021,8 +1021,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				// contacted, so this must not count against the channel.
 				RequestError: true,
 			})
-			lastErr = err
-			break
+			// Fail closed here rather than falling through to the exhausted-upstream
+			// report: that path would try to write a failure cassette (impossible
+			// for the same reason) and label a local recording failure as an
+			// upstream error. Both the pass-through and local Responses paths use
+			// the same 5xx + recording_prepare_failed event contract.
+			h.failRecordingPrepare(w, r, "proxy_pass", err)
+			return
 		}
 		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
 			Type: "routing.selection",
@@ -1292,6 +1297,23 @@ func (h *Handler) serveLocalResponsesWhenChosen(w http.ResponseWriter, r *http.R
 		decision = h.responsesRoutingDecision(r, bodyBytes)
 	}
 	if decision.useLocal {
+		// The local runtime is built lazily. Carry that build out before taking
+		// the local path so a construction failure can be handled inside this
+		// request instead of failing a request a matching native target can
+		// still serve.
+		if _, err := h.localResponsesHandler(); err != nil {
+			slog.Error("Local Responses server unavailable", "path", r.URL.Path, "err", err)
+			// Re-run the shared policy with the runtime marked unavailable: under
+			// prefer_local_server a selectable native Responses target now wins and
+			// the request continues as a normal native pass-through. Strategies that
+			// require the local runtime still reject.
+			fallback := h.responsesRoutingDecisionWithLocalAvailability(r, bodyBytes, false)
+			if !fallback.useLocal && fallback.rejectReason == "" {
+				return router.WithNativeResponsesPathRequirement(r), false
+			}
+			writeProxyError(w, r, http.StatusBadGateway, "local_responses_unavailable", "Local Responses server unavailable: "+err.Error())
+			return r, true
+		}
 		r = requestWithRoutePlanEvent(r, routePlanEventForLocalResponsesEntry(r, bodyBytes, decision, h.routerPolicy(), start))
 		h.serveLocalResponsesWithBody(w, r, bodyBytes)
 		return r, true
@@ -1401,10 +1423,21 @@ func selectionFailureStatus(err error) int {
 }
 
 func (h *Handler) responsesRoutingDecision(r *http.Request, bodyBytes []byte) responsesRouteDecision {
+	localAvailable := h.responsesBuilder != nil && h.responsesChatBackendAvailable(r, bodyBytes)
+	return h.responsesRoutingDecisionWithLocalAvailability(r, bodyBytes, localAvailable)
+}
+
+// responsesRoutingDecisionWithLocalAvailability is the shared decision with an
+// explicit local-runtime availability. The initial call derives it from the
+// chat backend; a lazy runtime build failure calls it again with false so the
+// same routeplan.DecideResponses policy decides whether a native target can
+// serve the request. The Monitor's dry run uses the same decision function with
+// the runtime assumed buildable, because a runtime construction failure is not
+// knowable from configuration alone.
+func (h *Handler) responsesRoutingDecisionWithLocalAvailability(r *http.Request, bodyBytes []byte, localAvailable bool) responsesRouteDecision {
 	strategy := h.responsesStrategy(r.Context())
 	nativeAvailable := h.router != nil && h.router.HasSelectableNativeResponsesCandidateWithBody(r, bodyBytes)
 	nativePresent := h.router != nil && h.router.HasNativeResponsesTargetWithBody(r, bodyBytes)
-	localAvailable := h.responsesBuilder != nil && h.responsesChatBackendAvailable(r, bodyBytes)
 	decision := responsesRouteDecision{strategy: strategy, nativeAvailable: nativeAvailable, nativePresent: nativePresent, localAvailable: localAvailable}
 	// The native-versus-local policy is shared with the Monitor's dry run, so the
 	// inspector cannot describe a different decision or rejection message than the
@@ -2440,6 +2473,7 @@ func (h *Handler) writeSyntheticAnthropicCountTokens(
 	logInfo, err := h.recorder.PrepareLogFileWithOptionsAndBody(r, opts, bodyBytes)
 	if err != nil {
 		slog.Error("Failed to prepare synthetic count_tokens log file", "err", err)
+		h.recordRecordingPrepareFailure(r, "synthetic_count_tokens", err)
 		writeProxyError(irw, r, http.StatusInternalServerError, "internal_error", "failed to record count_tokens response")
 		return
 	}
@@ -2883,6 +2917,7 @@ func (h *Handler) serveSyntheticModelJSON(w http.ResponseWriter, r *http.Request
 	}, requestBody)
 	if err != nil {
 		slog.Error("Failed to prepare synthetic model-info log file", "err", err)
+		h.recordRecordingPrepareFailure(r, "synthetic_model_info", err)
 		writeProxyError(w, r, http.StatusInternalServerError, "internal_error", "Internal Logging Error")
 		return
 	}
@@ -2982,6 +3017,7 @@ func (h *Handler) recordSelectionFailure(r *http.Request, start time.Time, statu
 	logInfo, err := h.recorder.PrepareLogFileWithOptionsAndBody(r, options, bodyBytes)
 	if err != nil {
 		slog.Error("Failed to prepare selection-failure log file", "err", err)
+		h.recordRecordingPrepareFailure(r, "selection_failure", err)
 		return
 	}
 
@@ -3206,6 +3242,7 @@ func (h *Handler) recordLimitRejectionWithBody(r *http.Request, start time.Time,
 	}, bodyBytes)
 	if err != nil {
 		slog.Error("Failed to prepare limit-rejection log file", "err", err)
+		h.recordRecordingPrepareFailure(r, "limit_rejection", err)
 		return
 	}
 

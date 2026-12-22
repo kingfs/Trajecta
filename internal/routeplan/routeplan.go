@@ -139,7 +139,12 @@ type ResponsesDecisionInput struct {
 	Strategy        ResponsesStrategy
 	NativeAvailable bool
 	NativePresent   bool
-	LocalAvailable  bool
+	// LocalAvailable is whether the local runtime can serve a translated
+	// request. The forwarding path re-runs DecideResponses with it set to false
+	// when the lazily built runtime fails to construct, so prefer_local_server
+	// can fall back to a selectable native target; the Monitor dry run passes
+	// true because it cannot know a runtime construction failure in advance.
+	LocalAvailable bool
 }
 
 // ResponsesDecision is the shared answer: either serve the request through the
