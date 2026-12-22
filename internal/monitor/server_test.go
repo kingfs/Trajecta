@@ -1632,7 +1632,7 @@ func TestRegisterRoutesSupportsPasswordLogin(t *testing.T) {
 	registerRoutesForTest(mux, nil, RouteOptions{
 		AuthStore:           authStore,
 		AuthVerifier:        authStore,
-		MonitorAuthVerifier: jwtManager,
+		MonitorAuthVerifier: auth.NewSessionVerifier(jwtManager, authStore),
 		MonitorJWT:          jwtManager,
 		SessionTTL:          time.Hour,
 	})
@@ -1721,6 +1721,17 @@ func TestRegisterRoutesSupportsPasswordLogin(t *testing.T) {
 	}
 	if _, err := authStore.Login(context.Background(), "admin", "changed-again-123", time.Hour); err != nil {
 		t.Fatalf("Login() with new password error = %v", err)
+	}
+
+	// The session issued before the password change is bound to the old
+	// password fingerprint and must be rejected on its next request.
+	req = httptest.NewRequest(http.MethodGet, "/api/auth/check", nil)
+	req.AddCookie(session)
+	req.Header.Set("Origin", "http://example.com")
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("check(old session after password change) code = %d, want 401: %s", rr.Code, rr.Body.String())
 	}
 }
 

@@ -312,10 +312,13 @@ func (s *Store) ResetPassword(ctx context.Context, username string, password str
 	if err != nil {
 		return err
 	}
+	// Resetting a credential is not the same operation as re-enabling an
+	// account: an operator resetting the password of a disabled user (for
+	// example, one disabled after a suspected compromise) must not silently
+	// restore access. Enabling is explicit through SetUserEnabled.
 	n, err := s.client.User.Update().
 		Where(user.UsernameEQ(username)).
 		SetPasswordHash(hash).
-		SetEnabled(true).
 		Save(ctx)
 	if err != nil {
 		return err
