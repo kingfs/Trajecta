@@ -82,7 +82,7 @@ continuation 与 input items：
 - 普通转发的录制准备失败使用同一语义：不联系上游，返回 500 `internal_error` 并写 `recording_prepare_failed`。辅助失败行（selection failure、limit rejection、synthetic count_tokens、model-info）本身已经向客户端返回各自错误，它们的录制准备失败同样写该事件，不静默跳过。
 - 录制准备成功之后的 finalize 失败（prelude 重写、trace 索引写入）与 parse job 入队失败发生在响应已经产生之后，不改变已经发回的响应语义；分别写 `recording_finalize_failed` / `recording_parse_enqueue_failed` 系统事件（fingerprint 去重，带可知的 trace id、request id、cassette 路径与原因；trace 索引前 finalize 失败通常没有 trace id）。本地 entry finalize、内部 model call finalize 与透传 finalize 共用同一个 `internal/recorder` 事件出口，异步 finalize worker 失败也被覆盖。
 - 容量类失败由 `capacity` 系统事件单一拥有：低磁盘/状态告警按状态跳变或 5 分钟窗口节流（`hard`/`unknown` 仍每次 fail-closed），写满/超限/低磁盘拒绝另写 `capacity`（`write_no_space` / `response_body_too_large` 等）；`recording_prepare_failed` / `recording_finalize_failed` 对 `errors.As(*capacityError)` 匹配的错误过滤、不重复写。
-- 响应已经开始写出之后的写盘失败无法撤回客户端响应：保持原响应。本地 Responses entry 的响应体写入失败（ENOSPC/EDQUOT 或 EIO/EROFS 等非容量错误）会关闭并删除半成品 entry cassette、置内存中的 `meta.error` 并清空录制句柄，不再提交该 cassette；no-space 只写 `capacity` 事件，非容量写失败或删除失败另记日志并写 `recording_write_failed` 系统事件。透传 handler 的响应体写入失败仍保留现有行为（`meta.error` + `recording.failed` cassette 事件）；其 ENOSPC 分类/半成品清理、synthetic/selection-failure/limit-rejection 辅助直写与 entry `writeHeader` 失败列为后续项。
+- 响应已经开始写出之后的写盘失败无法撤回客户端响应：保持原响应。本地 Responses entry 的响应体写入失败（ENOSPC/EDQUOT 或 EIO/EROFS 等非容量错误）会关闭并删除半成品 entry cassette、置内存中的 `meta.error` 并清空录制句柄，不再提交该 cassette；no-space 只写 `capacity` 事件，非容量写失败或删除失败另记日志并写 `recording_write_failed` 系统事件。透传 handler 的响应体写入失败仍保留现有行为（`meta.error` + `recording.failed` cassette 事件）；当前未覆盖：其 ENOSPC 分类/半成品清理、synthetic/selection-failure/limit-rejection 辅助直写与 entry `writeHeader` 失败。
 
 ## Codex 兼容
 
