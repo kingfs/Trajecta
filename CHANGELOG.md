@@ -14,6 +14,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ### Changed
 - `docs/MONITOR_GUIDE.md` 的 `/traces` 一节同步请求 / 会话列表的新表格布局、窗口化渲染规则与失败分组行为；补充 traffic 行模型单测并更新受影响的 Playwright 用例。
 
+### Fixed
+- 渠道/模型探测不再把反向代理、纯文本、HTML 或空 body 的普通 404 当成“不支持”（`unknown` 不写 `supports_*`），并把渠道探测与批量探测结果应用移出配置事务：探测在事务外执行并带请求上下文/超时，写回前按渠道 `updated_at` 快照校验（单渠道探测冲突返回 409、渠道被删返回 404；批量 apply 跳过探测期间被修改的渠道）；失败探测只写诊断行，不写模型或目录。
+- 密码重置（CLI 与 Monitor）只更新密码，不再顺带启用被禁用账号；解禁必须显式执行 `auth enable-user`。
+- 分析任务的完成、失败与释放校验 claim token（attempts）；stale reclaim 后旧 worker 的晚到写入被拒绝，且不再写错误的失败事件。
+- 本地 `/v1/responses` 录制准备失败改为 fail-closed（500 `internal_error` + `recording_prepare_failed`）；`prefer_local_server` 下本地 runtime 构建失败且存在可用 native 目标时回退 native 直通；finalize 失败与 parse 入队失败写系统事件（容量类失败由 `capacity` 事件单一拥有，不再重复写生命周期事件）。
+- `secretmask` 响应还原器在最后一次读入遇到无法判定的截断 armored 前缀后继续扫描，后续完整 stand-in 能正确还原；截断值本身保持原样，输出长度不变。
+- SSE 解码跨 64 KiB / fragment 边界正确剥离 CRLF；chaos delay 可随请求取消且每个客户端请求只执行一次，本地 Responses 入口同样执行 chaos 规则；本地 chaos `error` 在 entry 录制准备失败时按录制失败契约 fail-closed，不再只返回 chaos envelope。
+- 录制写盘遇到 ENOSPC/EDQUOT 归类为 `write_no_space` 容量事件并清理半成品，不留下半截 cassette；容量 statfs 结果缓存 5 秒，仅在状态跳变或 5 分钟节流窗口到期时写告警事件，恢复时写恢复事件，绝不自动删除已有 cassette；非容量写失败或删除失败写 `recording_write_failed` 事件。
+- 历史回填在 scope 切换时重置游标与完成标记；回填水位改为“终结水位”（窗口内 trace 达到终态才推进，失败按 `parse_max_attempts` 重试后显式终结）；旧格式回填状态升级后自愈重扫；分析队列设置 PATCH 在配置事务内合并，避免并发丢更新。
+
 ## [3.7.7] - 2026-12-21
 
 ### Added
