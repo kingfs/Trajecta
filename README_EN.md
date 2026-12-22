@@ -38,7 +38,7 @@ Trajecta is a **local-first record/replay proxy**. Point your SDK or CLI at it d
 | Offline replay | `pkg/replay` implements `http.RoundTripper`; tests need no network and no API key |
 | Stream fidelity | SSE data is stored chunk by chunk and replayed in its original chunk order, with no artificial pacing or timing simulation |
 | Record format | `LLM_PROXY_V3` compact prelude plus raw HTTP bytes; legacy V2 recordings stay readable |
-| Monitor UI | Go-embedded React interface: request list, session grouping, trace detail, routing decisions, audit, an Argus-backed model square and channel management |
+| Monitor UI | Go-embedded React interface: request list, session grouping, trace detail, routing decisions, audit, an Argus-backed model inventory and channel management |
 | Client detection | Classifies the client harness behind a request (Claude Code, Codex, Gemini CLI, Cline, Cursor, ...) from headers and URL only (never the body), tags the trace and supports `?harness=` filtering; the classification never rewrites traffic |
 | Trajectory parsing | Cassettes are parsed into an Observation IR that yields findings such as dangerous tool calls and sensitive data |
 | Session export | Export a session's cumulative history as ATIF v1.8 JSONL |
@@ -262,7 +262,7 @@ The complete documentation index is [docs/README.md](./docs/README.md). Detailed
 <img src="./images/en/monitor-providers.png" alt="Provider and channel management" width="70%">
 </div>
 
-Trace detail has nine tabs: conversation, protocol, trajectory, statistics, tools, audit, resources, request and raw. See the [Monitor guide](./docs/MONITOR_GUIDE.md).
+Trace detail has four main tabs: conversation, timeline, usage and raw data. Legacy `?tab=` names such as tools, resources, audit, trajectory, statistics, request and protocol still open the corresponding folds or sub-views. See the [Monitor guide](./docs/MONITOR_GUIDE.md).
 
 ## Project Status and Scope
 
