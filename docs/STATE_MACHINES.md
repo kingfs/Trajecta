@@ -15,6 +15,7 @@
   - 客户端断开标记 `ClientCanceled`，不打开熔断；
   - 失败尝试的 cassette 被删除，最终只保留一次录制。
 - 实现：retry 循环按轮释放 lease；本地录制/构建失败标记 `RequestError`；客户端断开的 cassette 标注 `client disconnected...`；cassette 写入失败（separator/header/body）写入 `Meta.Error` + `recording.failed` 事件。
+- chaos 规则按客户端请求只判定一次：`delay` 至多等待一次且等待随请求 context 取消（取消时释放选择名额、删除未完成 cassette、不访问上游），重试不会重复等待；`error` 仍产生带 `chaos.injected` 事件的合成交换；本地 Responses 入口执行同一组规则，`error` 用同一协议错误 envelope 返回且不调用上游。
 - 本地 Responses 在未向客户端发出事件时可按预算跨候选重试，见 `internal/proxy/responses_server.go`；已经输出事件后不可重试。
 
 ## 2. 渠道（target）健康与模型健康（`internal/router/router.go`）
@@ -111,6 +112,7 @@
 - 不变式：终态事件之后不再写字节；每个输出项的 added/delta/done 使用同一 index。
 - 实现：半写出的 `event:` 帧也把 `wrote` 置真，避免在半个终态帧后追加 JSON 错误体。
 - 实现：输出索引改为惰性分配——reasoning / message / function call 各自在第一次产出时领取索引，added/delta/done 不再改变；最终 `output` 按领取顺序排列。先 content 后 reasoning 的 provider 不会再出现同一个 item 两个索引。
+- 解码边界：`pkg/xir/stream.Decoder` 只在行终止符处剥离 CRLF 的 CR；`\r` 位于一个读 fragment 的最后一字节、`\n` 位于下一个 fragment 时仍按 CRLF 终止符剥离（不进入 data payload，也不计入 `maxLineBytes`）；行中间的裸 `\r` 是数据。
 
 ## 13. 配置事务与路由发布（`store.ConfigurationTransaction`、`Router.ReloadWithCommit`）
 

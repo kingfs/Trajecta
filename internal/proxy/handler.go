@@ -840,6 +840,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		retryDeadline       = start.Add(upstreamRetryBudget)
 		retryEvents         []recorder.RecordEvent
 		waitSlotHeld        bool
+		// A chaos rule is evaluated once per client request, not once per
+		// attempt: retrying must not multiply a configured delay or make an
+		// independent injection decision on the next candidate.
+		chaosEvaluated bool
+		chaosRes       chaos.Result
 	)
 	defer func() {
 		if waitSlotHeld {
@@ -1044,26 +1049,35 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		logInfo.Events = append(logInfo.Events, secretMaskEvents(maskedEvents, start)...)
 		logInfo.MaskAudit = secretMaskAuditRecords(maskedEvents)
 
-		// Chaos
-		chaosRes := h.chaosManager.Evaluate(logInfo.Header.Meta.Model)
-		if chaosRes.ShouldInject {
-			if chaosRes.Action == "delay" {
-				time.Sleep(chaosRes.Delay)
+		// Chaos. The rule is evaluated and its delay waited at most once per
+		// client request; a canceled delay drops this attempt without contacting
+		// the upstream, and the failure has no channel health penalty.
+		if !chaosEvaluated {
+			chaosEvaluated = true
+			chaosRes = h.evaluateChaos(logInfo.Header.Meta.Model)
+			if chaosRes.ShouldInject && chaosRes.Action == "delay" {
+				if !waitForChaos(r.Context(), chaosRes.Delay) {
+					// The upstream was never contacted and the client is gone:
+					// release the selection slot without touching channel health.
+					h.router.Release(selection)
+					h.closeLogFile(logInfo)
+					return
+				}
 			}
-			if chaosRes.Action == "error" {
-				// Fault injection: answer with a synthetic upstream response so
-				// the exchange is still recorded and the failure is visible in
-				// the trace list, instead of silently passing through.
-				logInfo.Header.Meta.Error = redaction.MetadataText(chaosRes.Message)
-				logInfo.Events = append(logInfo.Events, chaosInjectedEvent(chaosRes, start))
-				slog.Warn("Chaos error injected",
-					"model", selection.Request.ModelName,
-					"status", chaosRes.StatusCode,
-					"rule", chaosRes.RuleDescription,
-				)
-				h.writeUpstreamResponse(irw, syntheticChaosResponse(r, selection, chaosRes), logInfo, selection, start, r, retryEvents, false)
-				return
-			}
+		}
+		if chaosRes.ShouldInject && chaosRes.Action == "error" {
+			// Fault injection: answer with a synthetic upstream response so
+			// the exchange is still recorded and the failure is visible in
+			// the trace list, instead of silently passing through.
+			logInfo.Header.Meta.Error = redaction.MetadataText(chaosRes.Message)
+			logInfo.Events = append(logInfo.Events, chaosInjectedEvent(chaosRes, start))
+			slog.Warn("Chaos error injected",
+				"model", selection.Request.ModelName,
+				"status", chaosRes.StatusCode,
+				"rule", chaosRes.RuleDescription,
+			)
+			h.writeUpstreamResponse(irw, syntheticChaosResponse(r, selection, chaosRes), logInfo, selection, start, r, retryEvents, false)
+			return
 		}
 
 		// 发送请求到上游
@@ -1511,6 +1525,20 @@ func defaultSleepForRetry(ctx context.Context, delay time.Duration) bool {
 	case <-ctx.Done():
 		return false
 	}
+}
+
+// waitForChaos waits out a chaos delay while honoring the client's context. It
+// reports false when the client had already gone away or canceled during the
+// wait, so the caller drops the request instead of forwarding it or starting
+// the local runtime. A zero delay still checks the context.
+func waitForChaos(ctx context.Context, delay time.Duration) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	if delay <= 0 {
+		return true
+	}
+	return sleepBeforeRetry(ctx, delay)
 }
 
 func retryDelay(attempt int, retryAfter *time.Duration, deadline time.Time) time.Duration {
@@ -3106,6 +3134,45 @@ func syntheticChaosResponse(r *http.Request, selection *router.Selection, res ch
 		Body:          io.NopCloser(bytes.NewReader(body)),
 		ContentLength: int64(len(body)),
 	}
+}
+
+func (h *Handler) evaluateChaos(model string) chaos.Result {
+	if h == nil || h.chaosManager == nil {
+		return chaos.Result{}
+	}
+	return h.chaosManager.Evaluate(model)
+}
+
+// writeLocalResponsesChaosError answers a chaos `error` rule on the local
+// Responses entry. It records the exchange as the ordinary entry cassette so
+// the injected error is visible in the trace with a chaos.injected event, uses
+// the same protocol error envelope as the pass-through path, and never builds
+// the local runtime or contacts an upstream.
+func (h *Handler) writeLocalResponsesChaosError(w http.ResponseWriter, r *http.Request, body []byte, res chaos.Result) {
+	start := time.Now()
+	entryRecorder, err := h.prepareLocalResponsesEntryRecording(r, body, h.localResponsesTargetPath(r.URL.Path))
+	if err != nil {
+		slog.Error("Failed to prepare local Responses entry recording for chaos error", "path", r.URL.Path, "err", err)
+		writeLocalChaosErrorResponse(w, r, res)
+		return
+	}
+	entryRecorder.logInfo.Header.Meta.Error = redaction.MetadataText(res.Message)
+	entryRecorder.logInfo.Events = append(entryRecorder.logInfo.Events, chaosInjectedEvent(res, start))
+	tee := newResponsesEntryRecordingResponseWriter(w, entryRecorder)
+	defer tee.finalize()
+	writeLocalChaosErrorResponse(tee, r, res)
+}
+
+// writeLocalChaosErrorResponse writes the same status, headers and protocol
+// error envelope as the pass-through path's synthetic chaos response.
+func writeLocalChaosErrorResponse(w http.ResponseWriter, r *http.Request, res chaos.Result) {
+	statusCode := chaosStatusCode(res.StatusCode)
+	body := proxyErrorEnvelope(r, statusCode, "chaos_injected", res.Message)
+	w.Header().Set("Content-Type", proxyErrorContentType())
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.Header().Set("X-Trajecta-Chaos", "injected")
+	w.WriteHeader(statusCode)
+	_, _ = w.Write(body)
 }
 
 // chaosStatusCode keeps a fault-injection rule from taking the request handler down.

@@ -491,6 +491,23 @@ func (a *responsesChatCompletionsAdapter) recordUpstreamExchange(ctx context.Con
 }
 
 func (h *Handler) serveLocalResponsesWithBody(w http.ResponseWriter, r *http.Request, body []byte) {
+	// Chaos rules also cover the local Responses runtime; without this they
+	// only applied to pass-through traffic. Evaluate once per client request
+	// against the requested model, before building the runtime or recording:
+	// a delay honors the request context, and an injected error answers with
+	// the unified protocol envelope without contacting any upstream.
+	if chaosRes := h.evaluateChaos(requestModelFromBody(r, body)); chaosRes.ShouldInject {
+		switch chaosRes.Action {
+		case "delay":
+			if !waitForChaos(r.Context(), chaosRes.Delay) {
+				return
+			}
+		case "error":
+			h.writeLocalResponsesChaosError(w, r, body, chaosRes)
+			return
+		}
+	}
+
 	localHandler, err := h.localResponsesHandler()
 	if err != nil {
 		slog.Error("Local Responses server unavailable", "path", r.URL.Path, "err", err)

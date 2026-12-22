@@ -202,6 +202,112 @@ func TestDecoderMaxLineBytesExcludesCRLF(t *testing.T) {
 	}
 }
 
+// TestDecoderCRLFSplitAcrossFragmentBoundary pins the fix for a CRLF whose CR
+// is the last byte of one read fragment and whose LF starts the next one. The
+// decoder used to strip a trailing CR only when the current fragment completed
+// the line, so the CR was appended to the line and leaked into the data
+// payload. The same split happens at the default 64 KiB read buffer.
+func TestDecoderCRLFSplitAcrossFragmentBoundary(t *testing.T) {
+	smallPayload := strings.Repeat("x", 9) // "data: " + 9 + "\r" is exactly 16 bytes
+	bigPayload := strings.Repeat("y", DefaultInitialBuffer-len("data: ")-1)
+
+	tests := []struct {
+		name    string
+		input   string
+		want    string
+		opts    []Option
+		wantEvt string
+	}{
+		{
+			name:  "small buffer puts CR on the last byte",
+			input: "data: " + smallPayload + "\r\n\r\n",
+			want:  smallPayload,
+			opts:  []Option{WithInitialBuffer(16)},
+		},
+		{
+			name:  "default 64KiB buffer puts CR on the last byte",
+			input: "data: " + bigPayload + "\r\n\r\n",
+			want:  bigPayload,
+			opts:  []Option{WithInitialBuffer(64 << 10)},
+		},
+		{
+			name:    "event field also has its CRLF split",
+			input:   "event: message\r\ndata: x\r\n\r\n",
+			want:    "x",
+			opts:    []Option{WithInitialBuffer(15)}, // "event: message\r"
+			wantEvt: "message",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			frame, err := NewDecoder(strings.NewReader(tt.input), tt.opts...).Next()
+			if err != nil {
+				t.Fatalf("Next: %v", err)
+			}
+			if string(frame.Data) != tt.want {
+				t.Fatalf("Data has length %d and trailing %q, want length %d without CR", len(frame.Data), tail(frame.Data, 4), len(tt.want))
+			}
+			if tt.wantEvt != "" && frame.Event != tt.wantEvt {
+				t.Fatalf("Event = %q, want %q", frame.Event, tt.wantEvt)
+			}
+			if bytes.Contains(frame.Data, []byte("\r")) {
+				t.Fatalf("Data = %q, want no CR", frame.Data)
+			}
+		})
+	}
+}
+
+func tail(b []byte, n int) []byte {
+	if len(b) <= n {
+		return b
+	}
+	return b[len(b)-n:]
+}
+
+// TestDecoderMaxLineBytesExcludesCRLFSplitAcrossFragments keeps the CRLF
+// length rule when the CR is held across a fragment boundary: the CR belongs
+// to the terminator, so a line exactly at maxLineBytes must not be rejected.
+func TestDecoderMaxLineBytesExcludesCRLFSplitAcrossFragments(t *testing.T) {
+	line := "data: " + strings.Repeat("x", 9) // 15 bytes; with CR it fills a 16-byte buffer
+	dec := NewDecoder(strings.NewReader(line+"\r\n\r\n"), WithMaxLineBytes(len(line)), WithInitialBuffer(16))
+	frame, err := dec.Next()
+	if err != nil {
+		t.Fatalf("Next: %v", err)
+	}
+	if want := strings.Repeat("x", 9); string(frame.Data) != want {
+		t.Fatalf("Data = %q, want %q", frame.Data, want)
+	}
+}
+
+// TestDecoderBareCRIsData keeps a CR that is not part of a CRLF terminator in
+// the payload, including when the fragment boundary falls right after it.
+func TestDecoderBareCRIsData(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		opts  []Option
+		want  string
+	}{
+		{name: "inside line", input: "data: a\rb\n\n", want: "a\rb"},
+		{name: "split right after CR", input: "data: a\rb\n\n", opts: []Option{WithInitialBuffer(8)}, want: "a\rb"},
+		{name: "two CRs before LF leave one data CR", input: "data: a\r\r\n\n", want: "a\r"},
+		{name: "two CRs split before LF", input: "data: a\r\r\n\n", opts: []Option{WithInitialBuffer(8)}, want: "a\r"},
+		{name: "trailing CR at EOF is a terminator", input: "data: a\r", want: "a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dec := NewDecoder(strings.NewReader(tt.input), tt.opts...)
+			frame, err := dec.Next()
+			if err != nil {
+				t.Fatalf("Next: %v", err)
+			}
+			if string(frame.Data) != tt.want {
+				t.Fatalf("Data = %q, want %q", frame.Data, tt.want)
+			}
+		})
+	}
+}
+
 func TestDecoderNilReader(t *testing.T) {
 	dec := NewDecoder(nil)
 	if _, err := dec.Next(); !errors.Is(err, ErrNilReader) {
