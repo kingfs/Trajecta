@@ -22,6 +22,16 @@ type modelsResponse struct {
 }
 
 func DiscoverModelsResolved(resolved ResolvedUpstream, client *http.Client) ([]string, error) {
+	return DiscoverModelsResolvedContext(context.Background(), resolved, client)
+}
+
+// DiscoverModelsResolvedContext is DiscoverModelsResolved with a caller context
+// so a cancelled request or expired deadline aborts the discovery call instead
+// of leaving it to run until the client timeout.
+func DiscoverModelsResolvedContext(ctx context.Context, resolved ResolvedUpstream, client *http.Client) ([]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if client == nil {
 		client = defaultConnectivityHTTPClient()
 	}
@@ -36,7 +46,7 @@ func DiscoverModelsResolved(resolved ResolvedUpstream, client *http.Client) ([]s
 	resolved.ApplyAuthHeaders(req.Header)
 	req.Header.Set("Content-Type", "application/json")
 
-	probed := infraprobe.Run(context.Background(), infraprobe.ProtocolChatCompletions, infraprobe.Target{
+	probed := infraprobe.Run(ctx, infraprobe.ProtocolChatCompletions, infraprobe.Target{
 		URL:          targetURL,
 		Method:       http.MethodGet,
 		Headers:      req.Header,

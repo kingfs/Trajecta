@@ -5,6 +5,7 @@
 package monitor
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,111 @@ func decodeChannelProbeRequest(w http.ResponseWriter, r *http.Request) (channelP
 		return channelProbeRequest{}, err
 	}
 	return req, nil
+}
+
+// channelProbeTimeout bounds one channel probe request end to end. The network
+// I/O happens outside the configuration transaction, so this deadline cancels
+// in-flight upstream calls without holding the configuration write lock.
+var channelProbeTimeout = 30 * time.Second
+
+// channelProbePathChannelID reports whether r addresses the channel probe path
+// (/api/channels/{id}/probe[/...]) and returns the channel id.
+func channelProbePathChannelID(r *http.Request) (string, bool) {
+	if r == nil || r.URL == nil {
+		return "", false
+	}
+	rest := strings.TrimPrefix(pathClean(r.URL.Path), "/api/channels/")
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) < 2 || strings.TrimSpace(parts[0]) == "" || parts[1] != "probe" {
+		return "", false
+	}
+	return parts[0], true
+}
+
+// channelProbeAPIHandler runs a channel probe in two phases:
+//
+//  1. StartProbe reads the channel snapshot and performs the network probe
+//     outside ConfigurationTransaction, bounded by channelProbeTimeout.
+//  2. A successful result is written in one short ConfigurationTransaction that
+//     also publishes the routing snapshot via ReloadWithCommit. A failed probe
+//     writes only its channel status and channel_probe_runs diagnostics in a
+//     separate short transaction and never writes channel_models/model_catalog.
+//
+// If the channel changed while the probe was in flight, PersistProbe returns
+// ErrProbeSnapshotStale and the handler answers 409 without overwriting the
+// newer configuration.
+func channelProbeAPIHandler(st *store.Store, rtr *router.Router, channelService *channel.Service, channelID string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		if st == nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
+			return
+		}
+		req, err := decodeChannelProbeRequest(w, r)
+		if err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid probe payload"})
+			return
+		}
+		svc := effectiveChannelService(st, channelService)
+		detectProvider := true
+		if req.DetectProvider != nil {
+			detectProvider = *req.DetectProvider
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), channelProbeTimeout)
+		defer cancel()
+		probe, err := svc.StartProbe(ctx, channelID, channel.ProbeOptions{EnableDiscovered: req.EnableDiscovered, DetectProvider: detectProvider})
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		defer probe.Close()
+		if probe.Err != nil {
+			final := probe.Result
+			txErr := st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+				result, err := svc.WithStore(tx).PersistProbe(probe)
+				if err != nil {
+					return err
+				}
+				final = result
+				return commit()
+			})
+			if errors.Is(txErr, channel.ErrProbeSnapshotStale) {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "channel changed while the probe was running; retry the probe"})
+				return
+			}
+			if txErr != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "probe diagnostics not stored: " + txErr.Error()})
+				return
+			}
+			writeJSON(w, http.StatusBadGateway, channelProbeResponseFromResult(final))
+			return
+		}
+		final := probe.Result
+		txErr := st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+			txSvc := svc.WithStore(tx)
+			result, err := txSvc.PersistProbe(probe)
+			if err != nil {
+				return err
+			}
+			final = result
+			if err := txSvc.MarkConfigurationInitialized(); err != nil {
+				return err
+			}
+			return reloadRouterWithCommit(rtr, txSvc, commit)
+		})
+		if errors.Is(txErr, channel.ErrProbeSnapshotStale) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "channel changed while the probe was running; retry the probe"})
+			return
+		}
+		if txErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "configuration not applied: " + txErr.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, channelProbeResponseFromResult(final))
+	}
 }
 
 func handleChannelConfig(w http.ResponseWriter, r *http.Request, st *store.Store, rtr *router.Router, channelService *channel.Service, channelID string) {

@@ -262,6 +262,17 @@ func (s *Service) ApplyProviderProbeReport(ctx context.Context, options Provider
 	if err != nil {
 		return ProviderProbeApplyResult{}, err
 	}
+	return s.ApplyProviderProbeReportResult(report)
+}
+
+// ApplyProviderProbeReportResult applies an already fetched provider-probe
+// report through this service's store. The network probe is deliberately not
+// part of it: HTTP handlers run ProviderProbeReport outside the configuration
+// transaction, then call this on the transaction's store view.
+func (s *Service) ApplyProviderProbeReportResult(report providerprobe.BatchReport) (ProviderProbeApplyResult, error) {
+	if s == nil || s.store == nil {
+		return ProviderProbeApplyResult{}, errors.New("channel service store is required")
+	}
 	channels, err := s.store.ListChannelConfigs()
 	if err != nil {
 		return ProviderProbeApplyResult{}, err
@@ -436,42 +447,96 @@ func lockChannelProbe(channelID string) func() {
 	return lock.Unlock
 }
 
-func (s *Service) ProbeWithOptions(channelID string, options ProbeOptions) (ProbeResult, error) {
+// ErrProbeSnapshotStale reports that the channel configuration changed while a
+// probe was running, so the probe result no longer describes the stored channel
+// and must not overwrite the newer configuration.
+var ErrProbeSnapshotStale = errors.New("channel configuration changed while the probe was running")
+
+// ChannelProbe is one channel probe whose network I/O has already run against a
+// snapshot of the channel configuration captured by StartProbe. Callers persist
+// it with Service.PersistProbe; Close releases the per-channel probe slot and is
+// safe to call more than once.
+//
+// Err carries a logical probe failure (the network or configuration could not
+// be probed). Persistence and fence failures are returned by PersistProbe.
+type ChannelProbe struct {
+	// ChannelUpdatedAt is the channel row's UpdatedAt when the snapshot was
+	// read; PersistProbe uses it as the in-process/DB fence.
+	ChannelUpdatedAt time.Time
+	Result           ProbeResult
+	Err              error
+	options          ProbeOptions
+	release          func()
+	closed           bool
+}
+
+// Close releases the per-channel probe slot held by StartProbe.
+func (p *ChannelProbe) Close() {
+	if p == nil || p.closed {
+		return
+	}
+	p.closed = true
+	if p.release != nil {
+		p.release()
+	}
+}
+
+// StartProbe reads the channel snapshot and runs the probe's network I/O
+// outside any configuration transaction. It never writes the store.
+//
+// The per-channel probe slot is held until Close, so concurrent probes on one
+// channel keep start order as completion order. Cancelling ctx aborts the
+// provider probe and model discovery calls.
+func (s *Service) StartProbe(ctx context.Context, channelID string, options ProbeOptions) (*ChannelProbe, error) {
 	if s == nil || s.store == nil {
-		return ProbeResult{}, errors.New("channel service store is required")
+		return nil, errors.New("channel service store is required")
 	}
 	channelID = strings.TrimSpace(channelID)
 	if channelID == "" {
-		return ProbeResult{}, errors.New("channel id is required")
+		return nil, errors.New("channel id is required")
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	unlockProbe := lockChannelProbe(channelID)
-	defer unlockProbe()
 	startedAt := time.Now().UTC()
-	result := ProbeResult{ChannelID: channelID, StartedAt: startedAt}
-
 	channel, err := s.store.GetChannelConfig(channelID)
 	if err != nil {
-		return result, err
+		unlockProbe()
+		return nil, err
 	}
 	probeClient, err := s.httpClientForChannel(channel)
 	if err != nil {
-		return result, err
+		unlockProbe()
+		return nil, err
+	}
+	probe := &ChannelProbe{
+		ChannelUpdatedAt: channel.UpdatedAt,
+		Result:           ProbeResult{ChannelID: channelID, StartedAt: startedAt},
+		options:          options,
+		release:          unlockProbe,
 	}
 	if options.DetectProvider {
-		providerReport, providerProbeErr := providerprobe.Probe(context.Background(), providerProbeTargetFromChannel(channel), probeClient)
+		providerReport, providerProbeErr := providerprobe.Probe(ctx, providerProbeTargetFromChannel(channel), probeClient)
 		if providerProbeErr == nil {
-			result.ProviderReport = providerReport
+			probe.Result.ProviderReport = providerReport
 		}
 	}
-	resolved, err := upstream.Resolve(UpstreamConfigFromChannel(channel))
-	if err != nil {
-		return s.finishProbe(result, resolved, nil, err, options)
+	resolved, resolveErr := upstream.Resolve(UpstreamConfigFromChannel(channel))
+	if resolveErr != nil {
+		probe.Result = finishProbeResult(probe.Result, resolved, nil, resolveErr)
+		probe.Err = resolveErr
+		return probe, nil
 	}
-	models, err := upstream.DiscoverModelsResolved(resolved, probeClient)
-	return s.finishProbe(result, resolved, models, err, options)
+	models, discoverErr := upstream.DiscoverModelsResolvedContext(ctx, resolved, probeClient)
+	probe.Result = finishProbeResult(probe.Result, resolved, models, discoverErr)
+	probe.Err = discoverErr
+	return probe, nil
 }
 
-func (s *Service) finishProbe(result ProbeResult, resolved upstream.ResolvedUpstream, models []string, probeErr error, options ProbeOptions) (ProbeResult, error) {
+// finishProbeResult computes the probe outcome and timing without touching the
+// store. Model counts are filled in by PersistProbe after the merge.
+func finishProbeResult(result ProbeResult, resolved upstream.ResolvedUpstream, models []string, probeErr error) ProbeResult {
 	completedAt := time.Now().UTC()
 	result.CompletedAt = completedAt
 	result.DurationMs = completedAt.Sub(result.StartedAt).Milliseconds()
@@ -486,10 +551,47 @@ func (s *Service) finishProbe(result ProbeResult, resolved upstream.ResolvedUpst
 		result.ErrorText = probeErr.Error()
 		result.FailureReason, result.RetryHint = classifyProbeFailure(probeErr)
 	}
+	return result
+}
 
-	// The probe persists only the channel-scoped rows (channel_models and the
-	// model catalog). The upstream_models projection write was retired: that
-	// table has no writer left and routing reads the router's in-memory state.
+// PersistProbe writes one probe's stored result through this service's store.
+// Callers that need atomic configuration and runtime publication call it on the
+// ConfigurationTransaction's store view and reload inside the same transaction.
+//
+// A successful probe writes model_catalog, merges discovered channel_models,
+// advances the channel's probe anchor/status and records channel_probe_runs. A
+// failed probe writes only the channel's last-probe status/error (without moving
+// last_probe_at) and its diagnostic channel_probe_runs row; it never writes
+// model_catalog or channel_models rows.
+//
+// PersistProbe returns only a persistence or fence error; a logical probe
+// failure stays on probe.Err. If the channel row changed since StartProbe read
+// it, ErrProbeSnapshotStale is returned and nothing is written.
+func (s *Service) PersistProbe(probe *ChannelProbe) (ProbeResult, error) {
+	if probe == nil {
+		return ProbeResult{}, errors.New("probe is required")
+	}
+	result := probe.Result
+	if s == nil || s.store == nil {
+		return result, errors.New("channel service store is required")
+	}
+	current, err := s.store.GetChannelConfig(result.ChannelID)
+	if err != nil {
+		return result, err
+	}
+	if !current.UpdatedAt.Equal(probe.ChannelUpdatedAt) {
+		return result, ErrProbeSnapshotStale
+	}
+	if probe.Err != nil {
+		if err := s.store.UpdateChannelProbeStatus(result.ChannelID, time.Time{}, result.Status, result.ErrorText); err != nil {
+			return result, err
+		}
+		if _, err := s.store.CreateChannelProbeRun(probeRunRecord(result)); err != nil {
+			return result, err
+		}
+		return result, nil
+	}
+	completedAt := result.CompletedAt
 	channelModels := make([]store.ChannelModelRecord, 0, len(result.Models))
 	for _, model := range result.Models {
 		channelModels = append(channelModels, store.ChannelModelRecord{
@@ -511,29 +613,30 @@ func (s *Service) finishProbe(result ProbeResult, resolved upstream.ResolvedUpst
 			return result, err
 		}
 	}
-	if probeErr == nil {
-		merged, added, removed, err := s.mergeDiscoveredChannelModels(result.ChannelID, channelModels, enableDiscoveredByDefault(options))
-		if err != nil {
-			return result, err
-		}
-		result.AddedCount = added
-		result.RemovedCount = removed
-		result.EnabledCount = countEnabledModels(merged)
+	merged, added, removed, err := s.mergeDiscoveredChannelModels(result.ChannelID, channelModels, enableDiscoveredByDefault(probe.options))
+	if err != nil {
+		return result, err
 	}
+	result.AddedCount = added
+	result.RemovedCount = removed
+	result.EnabledCount = countEnabledModels(merged)
 	// The channel's last_probe_at is the availability anchor: ModelAvailability
 	// compares channel_models.last_probe_at against it. A failed probe records
 	// its status and error but must not move the anchor, so the latest
 	// successful probe stays authoritative and a failure never widens or
 	// narrows routability. The zero time makes the store leave last_probe_at
 	// untouched; the attempt itself is still recorded in channel_probe_runs.
-	probeAnchor := completedAt
-	if probeErr != nil {
-		probeAnchor = time.Time{}
-	}
-	if err := s.store.UpdateChannelProbeStatus(result.ChannelID, probeAnchor, result.Status, result.ErrorText); err != nil {
+	if err := s.store.UpdateChannelProbeStatus(result.ChannelID, completedAt, result.Status, result.ErrorText); err != nil {
 		return result, err
 	}
-	if _, err := s.store.CreateChannelProbeRun(store.ChannelProbeRunRecord{
+	if _, err := s.store.CreateChannelProbeRun(probeRunRecord(result)); err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+func probeRunRecord(result ProbeResult) store.ChannelProbeRunRecord {
+	return store.ChannelProbeRunRecord{
 		ChannelID:       result.ChannelID,
 		Status:          result.Status,
 		StartedAt:       result.StartedAt,
@@ -544,10 +647,27 @@ func (s *Service) finishProbe(result ProbeResult, resolved upstream.ResolvedUpst
 		Endpoint:        result.Endpoint,
 		ErrorText:       result.ErrorText,
 		RequestMetaJSON: probeRequestMetaJSON(result),
-	}); err != nil {
-		return result, err
 	}
-	return result, probeErr
+}
+
+// ProbeWithOptions runs one channel probe and persists its outcome directly
+// through this service's store. The Monitor's HTTP handler uses the two-phase
+// StartProbe/PersistProbe pair instead so the network call stays outside the
+// configuration transaction and persistence can publish the runtime snapshot.
+func (s *Service) ProbeWithOptions(ctx context.Context, channelID string, options ProbeOptions) (ProbeResult, error) {
+	probe, err := s.StartProbe(ctx, channelID, options)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	defer probe.Close()
+	result, persistErr := s.PersistProbe(probe)
+	if persistErr != nil {
+		return result, persistErr
+	}
+	if probe.Err != nil {
+		return result, probe.Err
+	}
+	return result, nil
 }
 
 // ModelState classifies a channel model against the provider's latest
@@ -1472,6 +1592,10 @@ func decisiveCapability(status string) *bool {
 		value = true
 	case modelprobe.StatusEndpointNotSupported, modelprobe.StatusModelNotFound:
 		value = false
+	case modelprobe.StatusUnknown:
+		// A 404 without a structured provider error (reverse proxy, HTML page,
+		// empty body, ...) proves nothing about the model's capability.
+		return nil
 	default:
 		return nil
 	}

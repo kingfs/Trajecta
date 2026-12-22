@@ -155,18 +155,14 @@ func TestProviderModelTestAPIProbesModelPerProtocol(t *testing.T) {
 		t.Fatalf("chat result = %+v", byProtocol[modelprobe.ProtocolChatCompletions])
 	}
 	responses := byProtocol[modelprobe.ProtocolResponses]
-	if responses.Status != modelprobe.StatusEndpointNotSupported || responses.HTTPStatus != http.StatusNotFound {
-		t.Fatalf("responses result = %+v, want plain-text 404 classified as endpoint_not_supported", responses)
+	if responses.Status != modelprobe.StatusUnknown || responses.HTTPStatus != http.StatusNotFound {
+		t.Fatalf("responses result = %+v, want plain-text 404 classified as unknown", responses)
 	}
 	if !strings.Contains(responses.URL, "/v1/responses") || responses.Method != http.MethodPost {
 		t.Fatalf("responses url/method = %q/%q", responses.URL, responses.Method)
 	}
-	if len(report.Suggestions) != 1 {
-		t.Fatalf("suggestions = %+v", report.Suggestions)
-	}
-	suggestion := report.Suggestions[0]
-	if suggestion.Kind != "disable_capability" || suggestion.Capability != "responses" || suggestion.Scope != "model" {
-		t.Fatalf("suggestion = %+v", suggestion)
+	if len(report.Suggestions) != 0 {
+		t.Fatalf("suggestions = %+v, want none for an inconclusive 404", report.Suggestions)
 	}
 
 	// The probe is read-only: no probe run row, and no channel/model timestamp moved.
@@ -250,14 +246,14 @@ func TestProviderModelTestAPIReportsDeclaredResponsesWithoutNativePassThrough(t 
 	if byProtocol[modelprobe.ProtocolChatCompletions].Status != modelprobe.StatusOK {
 		t.Fatalf("chat result = %+v", byProtocol[modelprobe.ProtocolChatCompletions])
 	}
-	if byProtocol[modelprobe.ProtocolResponses].Status != modelprobe.StatusEndpointNotSupported {
+	if byProtocol[modelprobe.ProtocolResponses].Status != modelprobe.StatusUnknown {
 		t.Fatalf("responses result = %+v", byProtocol[modelprobe.ProtocolResponses])
 	}
 	if len(report.Warnings) == 0 || !strings.Contains(strings.Join(report.Warnings, " "), "not used natively") {
 		t.Fatalf("warnings = %+v, want the native-runtime warning", report.Warnings)
 	}
-	if len(report.Suggestions) != 1 || report.Suggestions[0].Kind != "disable_capability" || report.Suggestions[0].Capability != "responses" {
-		t.Fatalf("suggestions = %+v", report.Suggestions)
+	if len(report.Suggestions) != 0 {
+		t.Fatalf("suggestions = %+v, want none for an inconclusive 404", report.Suggestions)
 	}
 }
 
@@ -279,7 +275,7 @@ func TestProviderModelTestAPIExplicitProtocolOnlyProbesThatSurface(t *testing.T)
 	if len(report.Results) != 1 || report.Results[0].Protocol != modelprobe.ProtocolResponses {
 		t.Fatalf("results = %+v, want only responses", report.Results)
 	}
-	if report.Results[0].Status != modelprobe.StatusEndpointNotSupported {
+	if report.Results[0].Status != modelprobe.StatusUnknown {
 		t.Fatalf("responses status = %q", report.Results[0].Status)
 	}
 	if got := atomic.LoadInt32(responsesCalls); got != 1 {

@@ -55,7 +55,7 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `internal/sessionsteps`：trace 详情页时间线（Timeline）下「轨迹」「统计」两个子视图（会话详情复用）的按需读模型。默认 `section=numbers` 只读 `logs` 索引（耗时、TTFT、token 四桶、状态码、模型、是否流式），不读 cassette，也不读写派生缓存；`section=content` 才从 cassette 解析轮次/步骤分组与工具配对，**不新增表或列**；内容段的派生结果只写进可删除的 `{{output_dir}}/session-steps-cache/`（复用会话轨迹缓存的有界实现，`BuilderVersion` 参与缓存键）。Monitor 的轨迹/统计子视图首屏走 numbers 显示汇总数字，点击「加载内容」后才用 content 渲染轮次与内容，失败时保留数字段并提供局部重试。轮次边界是推断（上一次响应无工具调用则下一请求开新轮，带工具结果的请求延续本轮），工具用时是「响应结束到下次请求开始」的间隙，首 token 是首字节（非流式不适用），吞吐在推导出的生成跨度过短时不出值。解析受 4 秒预算与 4 并发约束，超预算的步骤只保留数字。
 - `internal/infra/probe`：探测传输核心——按协议构造最小请求、发送一次、统一超时/客户端策略与 `success`/`auth`/`not_found`/`rate_limited`/`timeout`/`network`/`upstream_error`/`invalid_response` 闭集分类；不写数据库、不录 cassette、不读配置。`internal/modelprobe`、`internal/providerprobe` 与 `internal/upstream.DiscoverModelsResolved` 通过它发送，适配器保留各自的 wire 形状与业务分类。
 - `internal/providerprobe`：provider 能力探测。
-- `internal/modelprobe`：按模型、按协议的最小请求连通性测试（chat/responses/messages/generateContent），把结果分类成 `ok`/`auth_failed`/`model_not_found`/`endpoint_not_supported` 等并给出可执行建议；只读，不写 store、不写 cassette、不经过 router。Monitor 的 `POST /api/provider-model-test` 与模型卡按钮使用它。
+- `internal/modelprobe`：按模型、按协议的最小请求连通性测试（chat/responses/messages/generateContent），把结果分类成 `ok`/`auth_failed`/`model_not_found`/`endpoint_not_supported`/`unknown` 等并给出可执行建议；404 只有响应体是 provider 结构化错误 envelope 时才判定为 `model_not_found` 或 `endpoint_not_supported`，纯文本/HTML/空 body/未知 404 保持 `unknown`。只读，不写 store、不写 cassette、不经过 router。Monitor 的 `POST /api/provider-model-test` 与模型卡按钮使用它。
 - `internal/modelinfo`：模型清单（Inventory）与模型详情页的静态模型元数据，来自编译进二进制的 [Argus](https://github.com/kingfs/Argus) 注册表（供应商、系列、中英文描述、上下文/最大输出、能力位、标签、官网/模型卡链接）；`Lookup` 先按 ID/别名精确匹配，再依次尝试去掉路由前缀、点分厂商命名空间、日期/修订后缀与数字间连字符改写，未命中就返回空而不做模糊猜测。查询是内存 map 读取，不访问网络；`GET /api/model-square` 与 `GET /api/models/{model}` 的 `facts` 字段使用它；模型清单条目另有 `protocols`（可用渠道 interfaces 的并集）用于协议 badge。
 - `internal/migrate`：把旧 V2 cassette 转换为 V3，并可选重建索引行。
 - `internal/auth`：认证 user/token 与 JWT。
@@ -164,7 +164,7 @@ Monitor 的会话轨迹导出在 `{{output_dir}}/trajectory-cache/` 维护一个
 
 ## 并发与一致性
 
-所有管理写入（渠道、模型、别名、provider setup 与 probe apply）共用一个 `store.ConfigurationTransaction`：
+所有管理写入（渠道、模型、别名、provider setup 与 probe apply）共用一个 `store.ConfigurationTransaction`；渠道探测与 provider probe apply 的网络 I/O 在事务外执行，只有结果写回进入短事务：
 
 - 持进程级配置锁，按 `configMu` -> `upstreamMu` -> `reloadMu` -> `router.mu` 的顺序取锁，并使用单个 SQL 事务。
 - 回调必须显式 commit，其它退出路径回滚。

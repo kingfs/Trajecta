@@ -52,7 +52,7 @@ func TestProbeDiscoversModelsAndUpdatesCatalogs(t *testing.T) {
 	}
 
 	enable := true
-	result, err := NewService(st).ProbeWithOptions("probe-channel", ProbeOptions{EnableDiscovered: &enable})
+	result, err := NewService(st).ProbeWithOptions(context.Background(), "probe-channel", ProbeOptions{EnableDiscovered: &enable})
 	if err != nil {
 		t.Fatalf("Probe() error = %v", err)
 	}
@@ -120,7 +120,7 @@ func TestProbeWithOptionsDetectsProviderSurface(t *testing.T) {
 		t.Fatalf("UpsertChannelConfig() error = %v", err)
 	}
 
-	result, err := NewService(st).ProbeWithOptions("probe-channel", ProbeOptions{DetectProvider: true})
+	result, err := NewService(st).ProbeWithOptions(context.Background(), "probe-channel", ProbeOptions{DetectProvider: true})
 	if err != nil {
 		t.Fatalf("ProbeWithOptions() error = %v", err)
 	}
@@ -381,7 +381,7 @@ func TestProbeFailureRecordsRunAndKeepsExistingModels(t *testing.T) {
 		t.Fatalf("ReplaceChannelModels() error = %v", err)
 	}
 
-	result, err := NewService(st).ProbeWithOptions("probe-channel", ProbeOptions{})
+	result, err := NewService(st).ProbeWithOptions(context.Background(), "probe-channel", ProbeOptions{})
 	if err == nil {
 		t.Fatalf("ProbeWithOptions() error = nil, want failure")
 	}
@@ -443,7 +443,7 @@ func TestProbeWithOptionsDiscoversDisabledModelsWithoutReplacingManual(t *testin
 	}
 
 	enable := false
-	result, err := NewService(st).ProbeWithOptions("probe-channel", ProbeOptions{EnableDiscovered: &enable})
+	result, err := NewService(st).ProbeWithOptions(context.Background(), "probe-channel", ProbeOptions{EnableDiscovered: &enable})
 	if err != nil {
 		t.Fatalf("ProbeWithOptions() error = %v", err)
 	}
@@ -754,7 +754,7 @@ func TestProbeDefaultsToDisabledAndPreservesManualChoices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := NewService(st).ProbeWithOptions("p", ProbeOptions{}); err != nil {
+	if _, err := NewService(st).ProbeWithOptions(context.Background(), "p", ProbeOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	models, err := st.ListChannelModels("p", false)
@@ -1088,9 +1088,9 @@ func TestDetectModelInterfacesOpenAI(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"choices":[]}`))
 		case "/v1/responses":
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte("404 page not found\n"))
+			_, _ = w.Write([]byte(`{"error":{"code":"endpoint_not_supported","message":"endpoint not served"}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -1131,6 +1131,45 @@ func TestDetectModelInterfacesOpenAI(t *testing.T) {
 	}
 	if detection.SupportsResponses == nil || *detection.SupportsResponses {
 		t.Fatalf("SupportsResponses = %v, want false", detection.SupportsResponses)
+	}
+}
+
+func TestDetectModelInterfacesPlain404LeavesCapabilityUnknown(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/chat/completions":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[]}`))
+		case "/v1/responses":
+			// A reverse proxy or wrong path answer: no provider error body.
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("404 page not found\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	st := newInterfaceTestStore(t, server.URL+"/v1", upstream.APITypeChatCompletions, upstream.ProtocolFamilyOpenAICompatible, "", "", config.UpstreamCapabilitiesConfig{}, []store.ChannelModelRecord{
+		{Model: "deepseek-v4.1-flash", Source: "manual", Enabled: true},
+	})
+	detection, err := NewService(st).DetectModelInterfaces(context.Background(), "probe", "deepseek-v4.1-flash", 2*time.Second)
+	if err != nil {
+		t.Fatalf("DetectModelInterfaces() error = %v", err)
+	}
+	byProtocol := map[string]ModelInterfaceProtocolReport{}
+	for _, protocol := range detection.Protocols {
+		byProtocol[protocol.Protocol] = protocol
+	}
+	if byProtocol["responses"].Status != modelprobe.StatusUnknown {
+		t.Fatalf("responses report = %+v, want unknown", byProtocol["responses"])
+	}
+	if detection.SupportsChatCompletions == nil || !*detection.SupportsChatCompletions {
+		t.Fatalf("SupportsChatCompletions = %v, want true", detection.SupportsChatCompletions)
+	}
+	if detection.SupportsResponses != nil {
+		t.Fatalf("SupportsResponses = %v, want nil for an inconclusive 404", detection.SupportsResponses)
 	}
 }
 

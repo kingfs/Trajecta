@@ -1,6 +1,7 @@
 package channel
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,7 +33,7 @@ func TestProbeRegression(t *testing.T) {
 			t.Fatalf("UpsertChannelConfig: %v", err)
 		}
 		enable := true
-		result, err := NewService(st).ProbeWithOptions("regression-ok", ProbeOptions{EnableDiscovered: &enable})
+		result, err := NewService(st).ProbeWithOptions(context.Background(), "regression-ok", ProbeOptions{EnableDiscovered: &enable})
 		if err != nil {
 			t.Fatalf("ProbeWithOptions() error = %v", err)
 		}
@@ -72,7 +73,7 @@ func TestProbeRegression(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("ReplaceChannelModels: %v", err)
 		}
-		result, err := NewService(st).ProbeWithOptions("regression-fail", ProbeOptions{})
+		result, err := NewService(st).ProbeWithOptions(context.Background(), "regression-fail", ProbeOptions{})
 		if err == nil || result.Status != "failed" {
 			t.Fatalf("ProbeWithOptions() = %+v, %v; want a failed status", result, err)
 		}

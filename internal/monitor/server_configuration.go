@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -767,7 +768,9 @@ func providerProbeReportAPIHandler(st *store.Store, channelService *channel.Serv
 			}
 		}
 		svc := effectiveChannelService(st, channelService)
-		report, err := svc.ProviderProbeReport(r.Context(), channel.ProviderProbeReportOptions{
+		probeCtx, cancel := context.WithTimeout(r.Context(), providerProbeRequestTimeout)
+		defer cancel()
+		report, err := svc.ProviderProbeReport(probeCtx, channel.ProviderProbeReportOptions{
 			ChannelID: strings.TrimSpace(req.ChannelID),
 		})
 		if err != nil {
@@ -778,7 +781,12 @@ func providerProbeReportAPIHandler(st *store.Store, channelService *channel.Serv
 	}
 }
 
-func providerProbeReportApplyAPIHandlerUncommitted(st *store.Store, rtr *router.Router, channelService *channel.Service) http.HandlerFunc {
+// providerProbeRequestTimeout bounds the route-only provider probe. The probe
+// runs outside the configuration transaction, so the bound does not translate
+// into time spent holding the configuration write lock.
+var providerProbeRequestTimeout = 30 * time.Second
+
+func providerProbeReportApplyAPIHandler(st *store.Store, rtr *router.Router, channelService *channel.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.NotFound(w, r)
@@ -796,18 +804,37 @@ func providerProbeReportApplyAPIHandlerUncommitted(st *store.Store, rtr *router.
 			}
 		}
 		svc := effectiveChannelService(st, channelService)
-		result, err := svc.ApplyProviderProbeReport(r.Context(), channel.ProviderProbeReportOptions{
+		// Phase 1: route probes run outside the configuration transaction.
+		probeCtx, cancel := context.WithTimeout(r.Context(), providerProbeRequestTimeout)
+		defer cancel()
+		report, err := svc.ProviderProbeReport(probeCtx, channel.ProviderProbeReportOptions{
 			ChannelID: strings.TrimSpace(req.ChannelID),
 		})
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		if appliedProviderProbeSuggestions(result.Applied) {
-			if err := reloadRouterFromChannels(rtr, svc); err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
-				return
+		// Phase 2: one short transaction applies every suggestion and publishes
+		// the matching routing snapshot before the commit succeeds.
+		var result channel.ProviderProbeApplyResult
+		err = st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+			txSvc := svc.WithStore(tx)
+			applied, err := txSvc.ApplyProviderProbeReportResult(report)
+			if err != nil {
+				return err
 			}
+			result = applied
+			if err := txSvc.MarkConfigurationInitialized(); err != nil {
+				return err
+			}
+			if !appliedProviderProbeSuggestions(result.Applied) {
+				return commit()
+			}
+			return reloadRouterWithCommit(rtr, txSvc, commit)
+		})
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "configuration not applied: " + err.Error()})
+			return
 		}
 		writeJSON(w, http.StatusOK, result)
 	}
@@ -941,37 +968,6 @@ func channelDetailAPIHandlerUncommitted(st *store.Store, rtr *router.Router, cha
 			return
 		}
 		switch parts[1] {
-		case "probe":
-			if r.Method != http.MethodPost {
-				http.NotFound(w, r)
-				return
-			}
-			req, err := decodeChannelProbeRequest(w, r)
-			if err != nil {
-				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid probe payload"})
-				return
-			}
-			svc := effectiveChannelService(st, channelService)
-			detectProvider := true
-			if req.DetectProvider != nil {
-				detectProvider = *req.DetectProvider
-			}
-			result, err := svc.ProbeWithOptions(channelID, channel.ProbeOptions{EnableDiscovered: req.EnableDiscovered, DetectProvider: detectProvider})
-			if err != nil && result.Status == "" {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-				return
-			}
-			status := http.StatusOK
-			if err != nil {
-				status = http.StatusBadGateway
-			}
-			if err == nil {
-				if reloadErr := reloadRouterFromChannels(rtr, svc); reloadErr != nil {
-					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + reloadErr.Error()})
-					return
-				}
-			}
-			writeJSON(w, status, channelProbeResponseFromResult(result))
 		case "models":
 			if len(parts) == 2 {
 				handleChannelModels(w, r, st, rtr, channelService, channelID)
