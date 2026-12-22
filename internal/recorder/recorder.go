@@ -304,17 +304,17 @@ func (r *Recorder) PrepareLogFileWithOptionsAndBody(req *http.Request, opts Prep
 		}
 	}
 	if err != nil {
-		return nil, r.abortRecordingFile(opts.TraceID, logPath, f, "dump request", err)
+		return nil, r.abortRecordingFile(opts.TraceID, logPath, f, "dump request", err).err
 	}
 
 	nHead, err := writeFileFunc(f, reqDump)
 	if err != nil {
-		return nil, r.abortRecordingFile(opts.TraceID, logPath, f, "write request headers", err)
+		return nil, r.abortRecordingFile(opts.TraceID, logPath, f, "write request headers", err).err
 	}
 
 	nBody, err := writeFileFunc(f, bodyBytes)
 	if err != nil {
-		return nil, r.abortRecordingFile(opts.TraceID, logPath, f, "write request body", err)
+		return nil, r.abortRecordingFile(opts.TraceID, logPath, f, "write request body", err).err
 	}
 
 	header := RecordHeader{

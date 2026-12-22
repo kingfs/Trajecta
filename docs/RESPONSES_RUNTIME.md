@@ -76,6 +76,14 @@ continuation 与 input items：
 - 已写出 SSE 之后的 runtime 错误会尽量追加最小 `response.failed` SSE，并保留 `response.stream` failed audit。
 - 客户端取消/断连会传播到内部 Chat Completions 调用，并以 `cancelled` 状态写入 request/model_call audit、execution event 和 upstream exchange；对应 HTTP 状态为 499。
 
+### 录制失败语义
+
+- 本地 `/v1/responses` 的入站 entry cassette 是回放与审计的事实源。准备 cassette 失败时请求 **fail-closed**：在调用本地 runtime / 上游之前返回 500 `internal_error`（保持协议族错误封装），并写 `recording_prepare_failed` 系统事件（stage、request id、请求路径、脱敏原因；同一指纹合并 occurrence）。客户端不会收到 200 却没有任何 trace。
+- 普通转发的录制准备失败使用同一语义：不联系上游，返回 500 `internal_error` 并写 `recording_prepare_failed`。辅助失败行（selection failure、limit rejection、synthetic count_tokens、model-info）本身已经向客户端返回各自错误，它们的录制准备失败同样写该事件，不静默跳过。
+- 录制准备成功之后的 finalize 失败（prelude 重写、trace 索引写入）与 parse job 入队失败发生在响应已经产生之后，不改变已经发回的响应语义；分别写 `recording_finalize_failed` / `recording_parse_enqueue_failed` 系统事件（fingerprint 去重，带可知的 trace id、request id、cassette 路径与原因；trace 索引前 finalize 失败通常没有 trace id）。本地 entry finalize、内部 model call finalize 与透传 finalize 共用同一个 `internal/recorder` 事件出口，异步 finalize worker 失败也被覆盖。
+- 容量类失败由 `capacity` 系统事件单一拥有：低磁盘/状态告警按状态跳变或 5 分钟窗口节流（`hard`/`unknown` 仍每次 fail-closed），写满/超限/低磁盘拒绝另写 `capacity`（`write_no_space` / `response_body_too_large` 等）；`recording_prepare_failed` / `recording_finalize_failed` 对 `errors.As(*capacityError)` 匹配的错误过滤、不重复写。
+- 响应已经开始写出之后的写盘失败无法撤回客户端响应：保持原响应。本地 Responses entry 的响应体写入失败（ENOSPC/EDQUOT 或 EIO/EROFS 等非容量错误）会关闭并删除半成品 entry cassette、置内存中的 `meta.error` 并清空录制句柄，不再提交该 cassette；no-space 只写 `capacity` 事件，非容量写失败或删除失败另记日志并写 `recording_write_failed` 系统事件。透传 handler 的响应体写入失败仍保留现有行为（`meta.error` + `recording.failed` cassette 事件）；其 ENOSPC 分类/半成品清理、synthetic/selection-failure/limit-rejection 辅助直写与 entry `writeHeader` 失败列为后续项。
+
 ## Codex 兼容
 
 配置面 `responses_server.codex_compat`：`enabled`、`auto_inject_hosted_tools`（工具类型列表）、`inject_when_tools_absent`（默认 `true`）、`preserve_client_tools`（默认 `true`）、`default_tool_choice`（默认 `"auto"`）。启用后 handler 只在请求没有 `tools` 时注入 hosted tool，因此客户端工具始终保留；`preserve_client_tools` 目前只由 `config inspect` / `doctor` 暴露，handler 尚未消费它。注入类型只有 `web_search`（`web_search_preview` 归一为 `web_search`）：`auto_inject_hosted_tools` 里的 `mcp` 等其它取值不会注入任何工具。

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -373,19 +374,24 @@ func (r *Recorder) ensureResponseBodyWithinLimit(info *LogInfo) error {
 }
 
 // recordCapacityAlert writes one state-machine alert. A missing store is
-// tolerated: the recorder can run without an index in tests.
+// tolerated: the recorder can run without an index in tests. A write error is
+// logged but does not rewind the state machine: the state and throttle window
+// have already advanced, so the alert is retried on the next transition or
+// window expiry (the same best-effort boundary as recordCapacityEvent).
 func (r *Recorder) recordCapacityAlert(alert *capacityAlert) {
 	if r == nil || r.store == nil || alert == nil {
 		return
 	}
-	_, _ = r.store.UpsertSystemEvent(store.SystemEvent{
+	if _, err := r.store.UpsertSystemEvent(store.SystemEvent{
 		Fingerprint: alert.fingerprint,
 		Source:      "recorder",
 		Category:    "capacity",
 		Severity:    alert.severity,
 		Title:       alert.title,
 		Message:     alert.message,
-	})
+	}); err != nil {
+		slog.Warn("Failed to write capacity alert event", "fingerprint", alert.fingerprint, "error", err)
+	}
 }
 
 // recordCapacityEvent makes a per-incident refusal operator-visible: a trace
@@ -403,7 +409,7 @@ func (r *Recorder) recordCapacityEvent(traceID string, cause error) {
 	if traceID != "" {
 		fingerprint += ":" + traceID
 	}
-	_, _ = r.store.UpsertSystemEvent(store.SystemEvent{
+	if _, err := r.store.UpsertSystemEvent(store.SystemEvent{
 		Fingerprint: fingerprint,
 		Source:      "recorder",
 		Category:    "capacity",
@@ -411,7 +417,9 @@ func (r *Recorder) recordCapacityEvent(traceID string, cause error) {
 		Title:       "Recording stopped: " + capacity.reason,
 		Message:     capacity.detail,
 		TraceID:     traceID,
-	})
+	}); err != nil {
+		slog.Warn("Failed to write capacity event", "fingerprint", fingerprint, "error", err)
+	}
 }
 
 // newWriteCapacityError classifies a filesystem write failure as a capacity
@@ -456,24 +464,36 @@ func closeAndRemovePartial(path string, f *os.File) error {
 	return nil
 }
 
+// recordingAbort is the outcome of aborting an incomplete recording. It keeps
+// the classified result separate from the cleanup error so callers can decide
+// whether a generic write-failure event is needed in addition to the capacity
+// event (a capacity failure is owned by the capacity event; a non-capacity
+// failure or a failed cleanup is not).
+type recordingAbort struct {
+	err        error
+	capacity   *capacityError
+	cleanupErr error
+}
+
 // abortRecordingFile closes and removes an incomplete recording. A no-space
 // failure is classified as a capacity event (with the trace, path and errno);
 // any other write failure still removes the partial file, because a truncated
 // recording must never be presented as a cassette, and is returned unchanged.
-func (r *Recorder) abortRecordingFile(traceID, path string, f *os.File, op string, cause error) error {
+func (r *Recorder) abortRecordingFile(traceID, path string, f *os.File, op string, cause error) recordingAbort {
 	cleanupErr := closeAndRemovePartial(path, f)
 	capErr := newWriteCapacityError(op, path, cause)
 	if capErr == nil {
+		result := cause
 		if cleanupErr != nil {
-			return errors.Join(cause, fmt.Errorf("remove incomplete recording %s: %w", path, cleanupErr))
+			result = errors.Join(cause, fmt.Errorf("remove incomplete recording %s: %w", path, cleanupErr))
 		}
-		return cause
+		return recordingAbort{err: result, cleanupErr: cleanupErr}
 	}
 	if cleanupErr != nil {
 		capErr.detail += fmt.Sprintf("; remove %s: %v", path, cleanupErr)
 	}
 	r.recordCapacityEvent(traceID, capErr)
-	return capErr
+	return recordingAbort{err: capErr, capacity: capErr, cleanupErr: cleanupErr}
 }
 
 // finalizeRecordingError handles a failure while rewriting a recording into its
@@ -485,22 +505,75 @@ func (r *Recorder) finalizeRecordingError(info *LogInfo, cause error) error {
 	if info == nil || cause == nil || newWriteCapacityError("finalize", info.Path, cause) == nil {
 		return cause
 	}
-	err := r.abortRecordingFile(info.Header.Meta.TraceID, info.Path, info.File, "finalize", cause)
+	abort := r.abortRecordingFile(info.Header.Meta.TraceID, info.Path, info.File, "finalize", cause)
 	info.File = nil
-	return err
+	return abort.err
+}
+
+const (
+	categoryRecordingWriteFailed    = "recording_write_failed"
+	fingerprintRecordingWriteFailed = "recording.write_failed"
+)
+
+// recordRecordingWriteFailure makes a write failure that is not owned by the
+// capacity event operator-visible: non-no-space write errors and failures to
+// remove the partial recording. A plain ENOSPC/EDQUOT abort with a successful
+// cleanup writes only the capacity event (the single owner of capacity-classified
+// failures); anything else additionally writes `recording_write_failed` so an
+// EIO/EROFS failure or a leftover partial file is never silent.
+func (r *Recorder) recordRecordingWriteFailure(info *LogInfo, op string, cause error, abort recordingAbort) {
+	if r == nil || r.store == nil || info == nil || cause == nil {
+		return
+	}
+	if op == "" {
+		op = "write"
+	}
+	reason := cause.Error()
+	if abort.cleanupErr != nil {
+		reason += fmt.Sprintf("; cleanup: remove %s: %v", info.Path, abort.cleanupErr)
+	}
+	message := fmt.Sprintf("stage=%s cassette=%s", op, info.Path)
+	// Production callers usually do not have a trace id yet (it is assigned
+	// when the trace is indexed); the path and request id correlate the failure
+	// until then. Include the trace in the message only when a caller knows one.
+	traceID := info.Header.Meta.TraceID
+	if traceID != "" {
+		message += " trace_id=" + traceID
+	}
+	if requestID := info.Header.Meta.RequestID; requestID != "" {
+		message += " request_id=" + requestID
+	}
+	message += ": " + reason
+	if _, err := r.store.UpsertSystemEvent(store.SystemEvent{
+		Fingerprint: fingerprintRecordingWriteFailed,
+		Source:      "recorder",
+		Category:    categoryRecordingWriteFailed,
+		Severity:    "error",
+		Title:       "Recording write failed",
+		Message:     message,
+		TraceID:     traceID,
+	}); err != nil {
+		slog.Warn("Failed to write recording write-failure event", "fingerprint", fingerprintRecordingWriteFailed, "error", err)
+	}
 }
 
 // AbortIncompleteRecording closes and removes a recording whose write failed and
 // clears LogInfo.File so the finaliser treats it as abandoned rather than
 // trying to rewrite a half cassette. A no-space failure is classified as a
 // capacityError and written to the capacity system events (reason, path and
-// errno only); the classified error is returned so the caller can report it.
-// Other write failures are returned unchanged after the partial file is removed.
+// errno only). Non-capacity write failures and cleanup failures also write a
+// `recording_write_failed` event so an EIO/EROFS failure or a partial file that
+// could not be removed is never silent. The returned error carries the
+// classified capacity error or the original failure (joined with cleanup
+// errors when removal failed) so the caller can log/report it.
 func (r *Recorder) AbortIncompleteRecording(info *LogInfo, op string, cause error) error {
 	if info == nil || cause == nil {
 		return cause
 	}
-	err := r.abortRecordingFile(info.Header.Meta.TraceID, info.Path, info.File, op, cause)
+	abort := r.abortRecordingFile(info.Header.Meta.TraceID, info.Path, info.File, op, cause)
 	info.File = nil
-	return err
+	if abort.capacity == nil || abort.cleanupErr != nil {
+		r.recordRecordingWriteFailure(info, op, cause, abort)
+	}
+	return abort.err
 }

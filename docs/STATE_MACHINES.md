@@ -14,7 +14,7 @@
   - 本地错误不产生上游健康惩罚（`Outcome.RequestError`）；
   - 客户端断开标记 `ClientCanceled`，不打开熔断；
   - 失败尝试的 cassette 被删除，最终只保留一次录制。
-- 实现：retry 循环按轮释放 lease；本地录制/构建失败标记 `RequestError`；客户端断开的 cassette 标注 `client disconnected...`；cassette 写入失败（separator/header/body）写入 `Meta.Error` + `recording.failed` 事件。
+- 实现：retry 循环按轮释放 lease；本地录制/构建失败标记 `RequestError`；录制准备失败（普通转发与本地 Responses 入口）fail-closed 返回 500 `internal_error` 并写 `recording_prepare_failed`；本地 runtime 构建失败时用同一个 `routeplan.DecideResponses` 以 `LocalAvailable=false` 重新决策，`prefer_local_server` 下可回退可选中 native 直通，否则保留 502 `local_responses_unavailable`；finalize 失败与 parse 入队失败写 `recording_finalize_failed` / `recording_parse_enqueue_failed`；容量类失败只保留 `capacity` 事件（这些生命周期事件对 `errors.As(*capacityError)` 过滤、不重复写）；客户端断开的 cassette 标注 `client disconnected...`；透传 handler 的 cassette 写入失败（separator/header/body）写入 `Meta.Error` + `recording.failed` 事件；本地 Responses entry 的响应体写入失败会关闭并删除半成品 entry cassette（不提交）、置内存中的 `Meta.Error` 并记日志，no-space 写 `capacity` 事件（单一 owner），非容量写失败或删除失败写 `recording_write_failed` 系统事件。
 - 本地 Responses 在未向客户端发出事件时可按预算跨候选重试，见 `internal/proxy/responses_server.go`；已经输出事件后不可重试。
 
 ## 2. 渠道（target）健康与模型健康（`internal/router/router.go`）
@@ -175,9 +175,9 @@
 - 状态（每个 `Recorder` 一份）：`normal`、`near`、`hard`、`recovering`、`unknown`（`freeBytesFunc` 读不到余量）。
 - 观测：`trace.min_free_bytes > 0` 时 `ensureFreeSpace` 读取缓存样本；同一 Recorder 的 statfs 结果在 `capacityCacheTTL`（5s）内复用，`trace.min_free_bytes = 0` 时不采样、不写事件。样本超过 TTL 才重新 statfs。
 - 迁移：`available < minFree` → `hard`；`minFree <= available < minFree + minFree/10` → `near`；读盘失败 → `unknown`；回到 `normal` 时，若上一状态是 `near`/`hard`/`unknown` 则进入 `recovering` 并写一条 info 恢复事件，下一次 normal 样本清回 `normal`（不重复写事件）。
-- 事件：状态跳变立即写 `category=capacity` 的 `system_events`；同一状态的连续请求不写库，直到 `capacityAlertInterval`（5min）窗口到期才 upsert 一次（`occurrence_count` 累加）。`hard` 与 `unknown` 仍让每次请求 fail-closed，`near` 允许继续录制。
-- 不变式：状态机只告警与拒绝录制，绝不删除任何已有 cassette；压力事件文案提示运维手动执行 `trajecta db cleanup retention`（默认 dry-run，`--apply` 才删除）。
-- ENOSPC/EDQUOT 不走状态机采样，而是写入失败分类：prepare/finalize 与本地 Responses entry 的 `writeBody` 用 `errors.Is` 识别 `syscall.ENOSPC`/`EDQUOT`（Windows 等价 `ERROR_DISK_FULL`/`ERROR_HANDLE_DISK_FULL`），归类为 `write_no_space`，写 `capacity` 事件（trace/路径/errno，不含正文），关闭并删除半成品文件，返回 `capacityError`（`Unwrap` 保留底层 errno），绝不留下截断/半截 cassette。`trace.response_body_limit_bytes` 仍在 finalize 检查，超限时删除录制并写 `response_body_too_large` 事件。
+- 事件：状态跳变立即写 `category=capacity` 的 `system_events`；同一状态的连续请求不写容量状态事件，直到 `capacityAlertInterval`（5min）窗口到期才 upsert 一次（`occurrence_count` 累加）。`hard` 与 `unknown` 仍让每次录制检查 fail-closed，`near` 允许继续录制；本节的“不每请求写库”只指容量状态事件，非容量录制失败的生命周期事件仍按请求 upsert（指纹合并），而 `#41` 的 `recording_*_failed` 对 `errors.As` 判定为容量类的错误过滤，因此容量类失败在合并后只保留单一 `capacity` 事件。若事件写库失败，`recordCapacityAlert`/`recordCapacityEvent` 记 `slog.Warn`，状态与节流窗口照常推进（下一次状态跳变或窗口到期再写）。
+- 不变式：状态机只告警与拒绝录制，绝不删除任何已有 cassette；压力事件文案提示运维手动执行 `trajecta db cleanup retention`（默认 dry-run，`--apply` 才删除）。本节的 fail-closed 指 recorder 的录制检查；本地 Responses 入口请求的失败语义（准备失败返回 500 `internal_error` + `recording_prepare_failed`）由 `#41` 统一。
+- ENOSPC/EDQUOT 不走状态机采样，而是写入失败分类：prepare/finalize 与本地 Responses entry 的 `writeBody` 用 `errors.Is` 识别 `syscall.ENOSPC`/`EDQUOT`（Windows 等价 `ERROR_DISK_FULL`/`ERROR_HANDLE_DISK_FULL`），归类为 `write_no_space`，写 `capacity` 事件（可得的 trace、路径、操作与 errno，不含正文；生产调用方在 trace 索引前通常没有 trace，按指纹合并），关闭并删除半成品文件，返回 `capacityError`（`Unwrap` 保留底层 errno），绝不留下截断/半截 cassette。本地 entry 的 `writeBody` 失败会删除半成品 entry cassette、置内存中的 `Meta.Error`、清空 `File` 并记 `slog.Error`，不再提交；仅 no-space 写 `capacity` 事件，EIO/EROFS 等非容量写失败或删除失败另写 `recording_write_failed`（`recording.write_failed`）系统事件。透传 handler 响应体写入、synthetic/selection-failure/limit-rejection 辅助直写与 entry `writeHeader` 的 ENOSPC 分类/清理仍是后续项。`trace.response_body_limit_bytes` 仍在 finalize 检查，超限时删除录制并写 `response_body_too_large` 事件。
 
 ## Monitor 会话验证边界
 

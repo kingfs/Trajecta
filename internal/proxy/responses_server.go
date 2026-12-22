@@ -625,12 +625,19 @@ func (r *responsesEntryRecorder) writeBody(data []byte) {
 	written, err := responsesEntryWriteBody(r.logInfo.File, data)
 	if err != nil {
 		r.logInfo.Header.Meta.Error = "write responses entry response body: " + err.Error()
-		// A full or over-quota filesystem is a capacity incident, not an
-		// ordinary recording failure: classify it (writing a capacity event)
-		// and close/remove the half-written cassette before it can be
-		// finalised. The client response is unaffected because the tee already
-		// delivered these bytes to the client first.
-		_ = r.recorder.AbortIncompleteRecording(r.logInfo, "write responses entry response body", err)
+		// The client response is unaffected because the tee already delivered
+		// these bytes to the client first. Close/remove the half-written entry
+		// cassette before it can be finalised: ENOSPC/EDQUOT writes the
+		// capacity event, while a non-capacity failure or a failed cleanup also
+		// writes a `recording_write_failed` event and is logged here. Do not
+		// discard the abort error: it carries the classified/no-space result or
+		// the cleanup failure for the log and system event.
+		abortErr := r.recorder.AbortIncompleteRecording(r.logInfo, "write responses entry response body", err)
+		slog.Error("Failed to write responses entry response body",
+			"path", r.logInfo.Path,
+			"trace_id", r.logInfo.Header.Meta.TraceID,
+			"error", err,
+			"abort_error", abortErr)
 		return
 	}
 	r.logInfo.Header.Layout.ResBodyLen += int64(written)
