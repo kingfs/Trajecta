@@ -1,13 +1,17 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { RequestList } from "@/components/monitor/RequestList";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { ErrorState } from "@/components/patterns/error-state";
+import { FilterField } from "@/components/patterns/filter-bar";
 import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RequestsFilters } from "@/features/traffic/RequestsFilters";
+import { RequestsTable } from "@/features/traffic/RequestsTable";
 import { useJSON } from "@/hooks/useJSON";
+import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type TraceList, traceListSchema } from "@/lib/api/schemas";
 import { KNOWN_HARNESS_IDS } from "@/lib/harness";
@@ -17,14 +21,15 @@ import { formatDuration, formatTokenCount, normalizeListWindow, setOrDeleteParam
 const PAGE_SIZE = 50;
 
 /*
- * The new visual system, written as utilities so the panel keeps its shape once
- * the legacy sheet is gone. Every legacy class token stays on its element: the
- * smoke suite queries `panel-head` and `filter-bar`, and the sibling panels
- * share these same strings.
+ * Requests as the new table: the filter bar and pager keep their old URL
+ * contract (`q`/`provider`/`model`/`harness`/`observation`, `page`, `window`),
+ * the summary strip still publishes the window totals, and the active filters
+ * now surface as removable chips so a deep link (for example a harness tag
+ * click) says what it filtered on.
  *
- * The frame does not clip: the request list inside keeps a sticky column head,
- * and an `overflow-hidden` ancestor would turn that into a scroll container the
- * head sticks to instead of the viewport.
+ * The frame does not clip: the request table inside keeps its own rounded
+ * border, and a `overflow-hidden` ancestor would turn its sticky header into a
+ * scroll container of its own.
  */
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
 const FILTER_INPUT =
@@ -40,6 +45,7 @@ type FilterState = {
 
 export function RequestsPanel() {
   const { t } = useI18n();
+  const refresh = useRefresh();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
   const query = searchParams.get("q") || "";
@@ -81,9 +87,30 @@ export function RequestsPanel() {
 
   const items = data?.items ?? [];
   const stats = data?.stats;
+  const activeFilters = [
+    { key: "q", label: t("common.search"), value: query },
+    { key: "provider", label: t("sessions.provider"), value: provider },
+    { key: "model", label: t("common.model"), value: model },
+    { key: "harness", label: t("requests.harness"), value: harness },
+    { key: "observation", label: t("requests.observationStatus"), value: observation },
+  ].filter((filter) => filter.value !== "");
   const goToPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
     next.set("page", String(nextPage));
+    setSearchParams(next);
+  };
+  const removeFilter = (key: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.delete(key);
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const clearFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    for (const key of ["q", "provider", "model", "harness", "observation"]) {
+      next.delete(key);
+    }
+    next.delete("page");
     setSearchParams(next);
   };
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
@@ -99,14 +126,7 @@ export function RequestsPanel() {
   };
   const resetFilters = () => {
     setFilters({ query: "", provider: "", model: "", harness: "", observation: "" });
-    const next = new URLSearchParams(searchParams);
-    next.set("page", "1");
-    next.delete("q");
-    next.delete("provider");
-    next.delete("model");
-    next.delete("harness");
-    next.delete("observation");
-    setSearchParams(next);
+    clearFilters();
   };
 
   return (
@@ -124,58 +144,86 @@ export function RequestsPanel() {
       </StatStrip>
 
       <Panel
+        className="mb-0"
         title={<h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">{t("requests.recentTitle")}</h2>}
-        actions={<Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />}
+        actions={
+          <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} total={data?.total} onChange={goToPage} />
+        }
       >
         <form className={FILTER_BAR} onSubmit={applyFilters}>
-          <Input
-            className="min-w-[260px]"
-            type="search"
-            placeholder={t("requests.search")}
-            value={filters.query}
-            onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
-          />
-          <Input
-            className="min-w-[180px]"
-            type="text"
-            placeholder={t("sessions.provider")}
-            value={filters.provider}
-            onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
-          />
-          <Input
-            className="min-w-[180px]"
-            type="text"
-            placeholder={t("sessions.model")}
-            value={filters.model}
-            onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
-          />
-          <Input
-            className="min-w-[180px]"
-            type="text"
-            placeholder={t("requests.harnessPlaceholder")}
-            aria-label={t("requests.harness")}
-            value={filters.harness}
-            list="harness-suggestions"
-            onChange={(event) => setFilters((current) => ({ ...current, harness: event.target.value }))}
-          />
-          <datalist id="harness-suggestions">
-            {KNOWN_HARNESS_IDS.map((id) => (
-              <option key={id} value={id} />
-            ))}
-          </datalist>
-          <select
-            className={`${FILTER_INPUT} filter-select`}
-            value={filters.observation}
-            onChange={(event) => setFilters((current) => ({ ...current, observation: event.target.value }))}
-            aria-label={t("requests.observationStatus")}
-          >
-            <option value="">{t("requests.allObservations")}</option>
-            <option value="unparsed">{t("requests.unparsed")}</option>
-            <option value="parsed">{t("requests.parsed")}</option>
-            <option value="failed">{t("requests.parseFailed")}</option>
-            <option value="queued">{t("requests.parseQueued")}</option>
-            <option value="running">{t("requests.parseRunning")}</option>
-          </select>
+          <FilterField label={t("requests.search")}>
+            {({ id }) => (
+              <Input
+                id={id}
+                className="min-w-[260px]"
+                type="search"
+                placeholder={t("requests.search")}
+                value={filters.query}
+                onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+              />
+            )}
+          </FilterField>
+          <FilterField label={t("sessions.provider")}>
+            {({ id }) => (
+              <Input
+                id={id}
+                className="min-w-[180px]"
+                type="text"
+                placeholder={t("sessions.provider")}
+                value={filters.provider}
+                onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
+              />
+            )}
+          </FilterField>
+          <FilterField label={t("sessions.model")}>
+            {({ id }) => (
+              <Input
+                id={id}
+                className="min-w-[180px]"
+                type="text"
+                placeholder={t("sessions.model")}
+                value={filters.model}
+                onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
+              />
+            )}
+          </FilterField>
+          <FilterField label={t("requests.harness")}>
+            {({ id }) => (
+              <>
+                <Input
+                  id={id}
+                  className="min-w-[180px]"
+                  type="text"
+                  placeholder={t("requests.harnessPlaceholder")}
+                  value={filters.harness}
+                  list="harness-suggestions"
+                  onChange={(event) => setFilters((current) => ({ ...current, harness: event.target.value }))}
+                />
+                <datalist id="harness-suggestions">
+                  {KNOWN_HARNESS_IDS.map((id) => (
+                    <option key={id} value={id} />
+                  ))}
+                </datalist>
+              </>
+            )}
+          </FilterField>
+          <FilterField label={t("requests.observationStatus")}>
+            {({ id }) => (
+              <select
+                id={id}
+                className={`${FILTER_INPUT} filter-select`}
+                value={filters.observation}
+                onChange={(event) => setFilters((current) => ({ ...current, observation: event.target.value }))}
+              >
+                <option value="">{t("requests.allObservations")}</option>
+                <option value="unparsed">{t("requests.unparsed")}</option>
+                <option value="parsed">{t("requests.parsed")}</option>
+                <option value="failed">{t("requests.parseFailed")}</option>
+                <option value="queued">{t("requests.parseQueued")}</option>
+                <option value="running">{t("requests.parseRunning")}</option>
+              </select>
+            )}
+          </FilterField>
           <Button variant="ghost" type="submit">
             {t("common.apply")}
           </Button>
@@ -184,10 +232,24 @@ export function RequestsPanel() {
           </Button>
         </form>
 
-        {error ? <EmptyState title={t("requests.loadError")} detail={error} tone="danger" /> : null}
-        {loading && !data ? <EmptyState title={t("requests.loading")} detail={t("requests.loadingDetail")} /> : null}
+        <RequestsFilters filters={activeFilters} onRemove={removeFilter} onClear={clearFilters} />
 
-        <RequestList items={items} fromView="requests" />
+        {error ? <ErrorState title={t("requests.loadError")} message={error} onRetry={refresh} /> : null}
+        {loading && !data ? <EmptyState title={t("requests.loading")} detail={t("requests.loadingDetail")} /> : null}
+        {!error ? (
+          <RequestsTable
+            items={items}
+            fromView="requests"
+            loading={loading}
+            emptyAction={
+              activeFilters.length > 0 ? (
+                <Button variant="primary" className="min-h-11" onClick={clearFilters}>
+                  {t("common.clearFilters")}
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : null}
       </Panel>
     </>
   );

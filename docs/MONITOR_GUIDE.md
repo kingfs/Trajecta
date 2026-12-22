@@ -85,16 +85,21 @@ trace 列表、trace 详情、会话详情与上游详情上的指标统一渲�
 
 请求、会话与项目三个标签页。
 
-**请求**（默认）：逐请求 trace 列表，支持过滤与分页（`page_size` 上限 200，超出按 200 处理，非正数按默认 50），展示 endpoint、model、状态码、duration、TTFT、token。1100px 以上五列弹性网格按 `1.9fr / 72px / 1.3fr / 1.45fr / 118px` 分配宽度，模型名不再在 1280px 被压到 100px，表头 sticky 在页头下方；1100px 以下每行变成一张紧凑卡（状态与操作在右轨、延迟一行），600px 以下只保留输入/输出/总量 token 与总耗时/TTFT 两条延迟读数，50 条 trace 不再把手机页面推到一万多像素。失败行不再整行染色，状态码仍是红色。可以进入 trace detail，也可以跳到对应的模型、渠道或路由上下文。列表数据来自应用库索引；分页器带页码输入（314k traces / 50 条一页时可直接跳到第 6,000 页），不再是只能前后翻。
-- 识别到客户端 harness 的行在 endpoint / 上游 / stream 标签前显示一枚可点击的 harness 标签（显示名 + 版本，如 `Claude Code 2.0.14`；上游 child exchange 不显示）。点击标签把当前流量页按该 harness 过滤（写入 `harness` 查询参数并回到第 1 页）；悬停给出 canonical id、类型、置信度与能力/SDK 标签。列表字段与过滤语义见 [客户端 Harness 识别](./HARNESS_DETECTION.md)。
-- 每行在 endpoint / 上游 / stream 标签之后还有一枚审计标签：数值是该 trace 已落库的审计事件总数（`credential_mask_audits` 的替换事件加 `trace_findings` 的发现项）。含身份证、手机号或敏感 Key 时标签为红色，只有拒答、工具错误等其它发现项时为黄色，没有任何审计事件时整枚标签不显示；悬停给出身份证/手机号、敏感 Key、其它发现、脱敏事件与发现项的分项。计数来自 `GET /api/traces` 的 `audit` 字段，每个来源对整个列表页各做一次分组查询，不逐条读 cassette。
-- 时间与会话那行下面显示该 trace 的第一条 user 消息（前 80 个字符，超出以 `…` 截断；system 提示不参与），由服务端从 cassette 的请求段读出后随列表的 `request_preview` 返回。请求体超过 4 MiB、读不到用户消息或 cassette 不可读时，该行不显示预览。预览读取有硬预算：每次响应最多 8 个并发 reader、进程级同时最多 8 个预览缓冲区（每个上限 4 MiB）；2 秒预算到点后不再等待，尚未返回的行直接留空预览，正在读的请求随 context 取消，因此一条慢 cassette 不会拖住整个列表响应。
+**请求**（默认）：逐请求 trace 列表，支持过滤与分页（`page_size` 上限 200，超出按 200 处理，非正数按默认 50），列表数据来自应用库索引。列表采用与其他页面一致的表格式行布局：宽容器（行容器 ≥ 860px）下七列为时间（完整时间戳与 HTTP 方法）、模型（模型名链接到模型详情、状态码与标签）、会话、速度、令牌、路由、操作；容器变窄时每行折成紧凑的堆叠阅读（首行时间与会话，随后模型与状态、标签、延迟与令牌指标、路由与操作）。路由列给出上游详情、按 provider 搜索渠道与路由页三个入口；会话列把 session id 链接到会话详情。列表超过 200 行时启用窗口化渲染（滚动容器最高 70vh、表头吸顶），默认 50 条一页仍按原分页规则展示。失败行保留淡红底色与红色状态码；失败分组与上游 child exchange 展开为其后的缩进子行。分页器带页码输入与总数（314k traces / 50 条一页时可直接跳到第 6,000 页），不再是只能前后翻。
+- 识别到客户端 harness 的行在标签组里（endpoint / stream 等标签之前）显示一枚可点击的 harness 标签（显示名 + 版本，如 `Claude Code 2.0.14`；上游 child exchange 不显示）。点击标签把当前流量页按该 harness 过滤（写入 `harness` 查询参数并回到第 1 页）；悬停给出 canonical id、类型、置信度与能力/SDK 标签。列表字段与过滤语义见 [客户端 Harness 识别](./HARNESS_DETECTION.md)。
+- 每行的标签组里（endpoint / stream 等标签之后）还有一枚审计标签：数值是该 trace 已落库的审计事件总数（`credential_mask_audits` 的替换事件加 `trace_findings` 的发现项）。含身份证、手机号或敏感 Key 时标签为红色，只有拒答、工具错误等其它发现项时为黄色，没有任何审计事件时整枚标签不显示；悬停给出身份证/手机号、敏感 Key、其它发现、脱敏事件与发现项的分项。计数来自 `GET /api/traces` 的 `audit` 字段，每个来源对整个列表页各做一次分组查询，不逐条读 cassette。
+- 整行下面（表格的第二行）显示该 trace 的第一条 user 消息（前 80 个字符，超出以 `…` 截断；system 提示不参与），由服务端从 cassette 的请求段读出后随列表的 `request_preview` 返回。请求体超过 4 MiB、读不到用户消息或 cassette 不可读时，该行不显示预览。预览读取有硬预算：每次响应最多 8 个并发 reader、进程级同时最多 8 个预览缓冲区（每个上限 4 MiB）；2 秒预算到点后不再等待，尚未返回的行直接留空预览，正在读的请求随 context 取消，因此一条慢 cassette 不会拖住整个列表响应。
+- 速度列是总耗时、TTFT、prefill 速率与生成速率的四枚指标 chip；令牌列是输入、输出、总量、缓存 token 与缓存命中率的五枚 chip。chip 可见部分只有图标与按宽度换算后的数值，人类标签与未格式化原值放在 `title` 悬停提示里（如 `total duration · 1,200 ms`、`prefill speed · 112,055 tok/s`、`cache hit rate · 46.16% (96,055 / 208,110)`）。失败分组行改为显示合并/平均耗时与成员求和的 token。
+- 每行操作为：进入会话（会话列链接与图标按钮）、从会话列表进入时直达 `timeline` / `raw`、打开 trace（失败行透传 `focus=failure`，会话列表还带 `from_session` 回链）以及下载 cassette。
+- 会话详情 → Traces 的请求列表把同一会话、同一状态码的两条及以上失败请求折叠成一枚可展开的分组行（显示失败数、时间范围、合并/平均耗时与求和 token；展开后成员按原顺序缩进显示并保留各自的 timeline / raw / 打开 trace 操作）；`fromView=routing` 的路由视图不展开上游 child exchange 行。
+- 过滤表单沿用 `q` / `provider` / `model` / `harness` / `observation` 与 Apply / Reset；已应用的过滤条件在表格上方显示为可移除的 chip（移除单项回到第 1 页），清除全部过滤保留时间窗口。所有过滤、分页与窗口都写入 URL，可收藏、改写或深链。
 - harness 过滤项 `harness` 按 canonical id 精确匹配且大小写不敏感（例如 `claude-code`、`codex-cli`），空值表示不过滤。它与 `model`/`endpoint`/`upstream` 的「子串匹配」语义不同，因为 harness 是一组有限枚举而不是用户输入的自由文本；输入框带已知 canonical id 的下拉建议（`KNOWN_HARNESS_IDS`，与后端规则表同源），仍可自由输入。
 - 过滤语义：`model`、`endpoint`、`upstream` 三个过滤项都按子串匹配且大小写不敏感，过滤值里的 `%`、`_` 与反斜杠按字面量处理，不作为 LIKE 通配符——因此按 `gpt_oss` 过滤只会命中包含 `gpt_oss` 的 trace。统计、trace id 导出与 session 列表共用同一套过滤条件，结论必须与列表一致。
 - `status` 过滤只识别 `success`、`error` 与 `failed`（`failed` 是 `error` 的同义值，大小写不敏感；session 列表用的是同一套取值），其它取值不参与过滤、也不报错。trace 级别的 `error`/`failed` 还包含「HTTP 已返回 2xx、但记录里带 `error_text`」的 trace（例如流式响应中途断掉），而 session 列表的 `failed` 按状态码统计（与页面展示的 `success_request`/`failed_request` 同源），两者口径不同是刻意的。
 
-**会话**：按 session 聚合最近 50 个会话，展示健康度、成功率、模型、渠道、流式标记与耗时。列表页顶部的时间窗口与统计只覆盖**当前这一页**的 50 条会话（分页器带页码输入，23,960 个会话/ 480 页可直接跳页），页面上的「本页范围」提示即说明这一点；它不是全库聚合。
+**会话**：按 session 聚合最近 50 个会话，与请求列表共用同一套表格式行布局：宽容器下五列（会话、请求、健康度、令牌、操作）。会话列以最近模型为主标题、session id 为可点击进入会话详情的副行，并保留来源、项目与渠道标签及最后活跃时间；请求列给出请求数与流式请求数；健康度列给出成功率（有失败请求时为红色）与平均 TTFT；令牌列给出总 token（K/M/B 压缩、悬停原值）与总耗时；操作列提供进入会话详情的按钮。窄容器下每行折成三行网格（身份占满一行，请求/健康度、令牌/操作各占一行）。顶部统计与「本页范围」提示仍只覆盖当前这一页的 50 条会话（分页器带页码输入与总数，23,960 个会话 / 480 页可直接跳页），不是全库聚合；项目过滤 chip 保留在面板标题下方。超过 200 行的页同样启用窗口化渲染。
 
+- 过滤表单同样把 `q` / `provider` / `model` 显示为可移除 chip，项目过滤 chip 单独保留并可在恢复后继续按项目筛选；过滤仍写入 URL。
 - 过滤语义：`provider` 匹配会话使用过的任一 provider；`model` 与搜索框 `q` 匹配会话中**任一**请求（因此一个「先 `gpt-alpha`、后 `claude-beta`」的会话按 `gpt-alpha` 也能查到）；`status` 是**会话级**判断——`success` 表示该会话没有任何失败请求（非 2xx），`failed` / `error` 表示至少有一个，与列表展示的 `success_request` / `failed_request` 计数同源。
 - `database.use_session_summary_read`（`TRAJECTA_DATABASE_USE_SESSION_SUMMARY_READ`）打开后，会话列表改由派生读模型 `session_summaries` 提供；该模型只保存会话的最后一个模型、provider 列表与请求计数，因此无法表达「任一请求命中」的 `model` / `q` 过滤，这两类过滤始终走日志路径。两个读路径对同一过滤条件必须给出相同结果，门禁 `TestSessionFiltersAgreeAcrossReadPaths` 会同时跑两条路径并逐项比对。 代码默认关闭，仓库自带 `config/config.yaml` 已显式打开（参考部署已核对两条读路径一致）；未完成 `session_summaries` 回填的部署应先核对再打开，方法见 [PostgreSQL 运维](./POSTGRES_OPERATIONS.md)。
 

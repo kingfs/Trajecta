@@ -3426,6 +3426,59 @@ test("the traffic range reaches both tabs' requests", async ({ page }) => {
   await expect.poll(() => asked.some((entry) => entry === "/api/sessions?7d")).toBe(true);
 });
 
+// The filter bar still applies through the URL, and the new chip row makes the
+// applied filters visible and removable without opening the form. Dropping one
+// chip keeps the others and the time window; clearing them all keeps the range.
+test("traffic filters surface as removable chips and keep the window", async ({ page }) => {
+  await page.goto("/traces?q=gpt-5&provider=openai&window=7d");
+  const bar = page.locator('[data-slot="requests-filters"]');
+  const chips = bar.locator(".filter-chip");
+  await expect(chips).toHaveCount(2);
+  await expect(chips.nth(0)).toContainText("Search: gpt-5");
+  await expect(chips.nth(1)).toContainText("Channel: openai");
+
+  await chips.nth(1).click();
+  await expect(page).not.toHaveURL(/provider=/);
+  await expect(page).toHaveURL(/q=gpt-5/);
+  await expect(page).toHaveURL(/window=7d/);
+  await expect(chips).toHaveCount(1);
+
+  await bar.getByRole("button", { name: "Clear filters" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(page).toHaveURL(/window=7d/);
+  await expect(page).not.toHaveURL(/q=/);
+});
+
+// The list is paged at 50 rows, but a page can carry more (an export or a
+// future keyset view). Above the threshold the table windows the rows so the
+// DOM stays bounded while the same row component renders them; scrolling
+// reaches the last row of the page.
+test("a page above the virtual threshold renders only a window of request rows", async ({ page }) => {
+  const base = traceListPayload();
+  const items = Array.from({ length: 220 }, (_, index) => ({
+    ...base.items[0],
+    id: `trace-${index}`,
+    recorded_at: new Date(Date.now() - index * 1000).toISOString(),
+  }));
+  await page.route(/\/api\/traces(\?|$)/, (route) =>
+    route.fulfill({ json: { ...base, items, total: 220, total_pages: 5 } }),
+  );
+
+  await page.goto("/traces");
+  const table = page.locator('[data-slot="requests-table"]');
+  await expect(table.locator(".trace-row").first()).toBeVisible();
+  await expect(table.locator('.trace-row[data-index="0"]')).toBeVisible();
+  await expect.poll(async () => table.locator(".trace-row").count()).toBeLessThan(220);
+  expect(await table.locator(".trace-row").count()).toBeGreaterThan(0);
+
+  const scroller = page.locator(".request-list-scroll");
+  await expect(scroller).toBeVisible();
+  await scroller.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(table.locator('.trace-row[data-index="219"]')).toBeVisible();
+});
+
 // The console has no refresh timers: the unread badge and every list are
 // refetched because the server said their topic changed. This drives the socket
 // the way the server does and counts the requests that follow, because "the page
@@ -4540,29 +4593,38 @@ test("the system page's charts fit the viewport", async ({ page }) => {
   }
 });
 
-// A row used to list five or more tags, and the same word twice: the provider
-// and the upstream it was routed to, the session that the subline already names
-// and the row action already opens, and the observation status whose happy path
-// is the default. What is left answers three questions and one exception.
+// The request row is a table now: the route (provider, upstream and routing
+// context) has its own column, the model name links to the model page, and the
+// tag group keeps only the protocol and the exceptions worth interrupting a
+// scan for. The session id lives in its own column and the happy-path parse
+// status draws nothing.
 test("a request row shows the protocol, the target and the exceptions only", async ({ page }) => {
   await page.goto("/traces");
   const row = page.locator(".trace-row").first();
   await expect(row).toBeVisible();
 
   // trace-routed: provider openai, upstream openai-primary, no exchange kind, no
-  // observation, not streaming. One tag for the surface, one for the target.
-  await expect(row.locator(".trace-tag-group .inline-tag")).toHaveText(["resp", "openai-primary"]);
+  // observation, not streaming. One tag for the surface; the target lives in
+  // the route column with links to its upstream, channel and routing contexts.
+  await expect(row.locator(".trace-tag-group .inline-tag")).toHaveText(["resp"]);
   await expect(row.getByTitle("openai · openai-primary")).toHaveCount(1);
+  await expect(row.locator(".trace-route-upstream")).toHaveText("openai-primary");
+  await expect(row.locator(".trace-route-upstream")).toHaveAttribute("href", "/upstreams/openai-primary?model=gpt-5");
+  await expect(row.locator(".trace-route-channel")).toHaveAttribute("href", "/channels?q=openai");
+  await expect(row.locator(".trace-route-routing")).toHaveAttribute("href", "/routing");
+  await expect(row.locator(".trace-model-name")).toHaveAttribute("href", "/models/gpt-5");
 
-  // The session tag is gone, and so is the happy-path parse tag.
+  // The session tag is gone (the id has its own column), and so is the
+  // happy-path parse tag.
   await expect(row.getByText("Sessions", { exact: true })).toHaveCount(0);
   await expect(row.getByText("parsed", { exact: true })).toHaveCount(0);
 
   // A streaming row still says so. The streaming fixture is the third row, and
   // it carries a session id too, which no longer gets a tag of its own: the
-  // protocol, the target and the stream.
+  // protocol and the stream.
   const streaming = page.locator(".trace-row").nth(2);
-  await expect(streaming.locator(".trace-tag-group .inline-tag")).toHaveText(["resp", "openai-primary", "stream"]);
+  await expect(streaming.locator(".trace-tag-group .inline-tag")).toHaveText(["resp", "stream"]);
+  await expect(streaming.locator(".trace-route-upstream")).toHaveText("openai-primary");
 });
 
 // The rail carries the running version and a link to the repository, which is
