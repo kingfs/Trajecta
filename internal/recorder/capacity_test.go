@@ -794,8 +794,8 @@ func TestAbortIncompleteRecordingReportsNonCapacityAndCleanupFailures(t *testing
 	}
 }
 
-// TestLifecycleFailureFilterSkipsCapacityErrors pins the contract the #41/#174
-// recording lifecycle events rely on: every capacity-policy error this package
+// TestLifecycleFailureFilterSkipsCapacityErrors pins the contract the recording
+// lifecycle events (recording_*_failed) rely on: every capacity-policy error this package
 // returns is matched by errors.As(*capacityError), so lifecycle events can skip
 // them and leave the capacity event as the single owner. Non-capacity errors
 // still match no capacity type and keep their own lifecycle event.

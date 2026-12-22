@@ -152,7 +152,7 @@ curl "${TRAJECTA_URL}/v1/messages" \
 
 ## 客户端可见的错误码
 
-代理的失败响应是 JSON envelope（`internal/proxy/errors.go` 的 `proxyErrorEnvelope`，一般经 `writeProxyError` 写出），其中 `code` 字段是客户端要分支处理的稳定标识。下表是**完整**集合：每个 `writeProxyError` 调用点的字面量、每个手工构造 envelope 的 `proxyErrorEnvelope` 调用点字面量（chaos 注入的透传合成响应与本地 Responses 入口），以及 `router.SelectionFailureReason` 可能透传的每个选择失败原因（`internal/router/router.go` 的 `SelectionFailure*` 常量）。`TestClientVisibleErrorCodesAreDocumented` 与 `TestClientVisibleErrorCodeStatusesAreDocumented` 逐行比对代码与下表（码与 HTTP 状态两列都比），因此新增或删除错误码、或改变某个码的状态而不更新文档，都会让测试失败。
+代理的失败响应是 JSON envelope（`internal/proxy/errors.go` 的 `proxyErrorEnvelope`，一般经 `writeProxyError` 写出），其中 `code` 字段是客户端要分支处理的稳定标识。下表是**完整**集合：每个 `writeProxyError` 调用点的字面量、每个手工构造 envelope 的 `proxyErrorEnvelope` 调用点字面量（目前只有 chaos 注入），以及 `router.SelectionFailureReason` 可能透传的每个选择失败原因（`internal/router/router.go` 的 `SelectionFailure*` 常量）。`TestClientVisibleErrorCodesAreDocumented` 与 `TestClientVisibleErrorCodeStatusesAreDocumented` 逐行比对代码与下表（码与 HTTP 状态两列都比），因此新增或删除错误码、或改变某个码的状态而不更新文档，都会让测试失败。
 
 <!-- trajecta:client-error-codes:start -->
 | 错误码 | HTTP 状态 | 含义 |
@@ -173,11 +173,11 @@ curl "${TRAJECTA_URL}/v1/messages" \
 | `unknown` | 502 | 选择失败但没有更具体的归因 |
 | `upstream_error` | 502 | 上游返回错误（报文里是最后一次失败的错误文本） |
 | `protocol_conversion_unsupported` | 400 | 已启用协议转换，但请求含有 IR 无法承载的内容（多模态、思考块、`response_format`、`reasoning_effort` 等）；请求在本地被拒绝，未发往上游 |
-| `local_responses_unavailable` | 502 | `/v1/responses` 需要本地 runtime 但本地 runtime 不可用，且本次请求没有可回退的 native Responses 目标 |
-| `internal_error` | 500 | 代理内部错误（录制准备失败、序列化失败等；普通转发、本地 `/v1/responses` 入口与内部 model call 的录制准备失败均返回该码与通用文案） |
-| `chaos_injected` | 动态（chaos 规则的 `status_code`，未设置时 500；`chaosStatusCode` 只把 <100 或 >999 归一为 500） | chaos 故障注入按规则返回的错误 envelope（响应带 `X-Trajecta-Chaos: injected`；透传路径记录为带 `chaos.injected` 事件的合成上游交换，本地 Responses 入口记录为带同一事件的 entry cassette，两者都不调用上游） |
+| `local_responses_unavailable` | 502 | `/v1/responses` 需要本地 runtime 但它不可用 |
+| `internal_error` | 500 | 代理内部错误（记录 cassette 失败、序列化失败等） |
+| `chaos_injected` | 动态（chaos 规则的 `status_code`，未设置时 500；`chaosStatusCode` 只把 <100 或 >999 归一为 500） | chaos 故障注入按规则返回的合成上游错误（响应带 `X-Trajecta-Chaos: injected`） |
 <!-- trajecta:client-error-codes:end -->
 
-录制准备阶段失败（普通转发、本地 `/v1/responses` 入口与内部 model call）会 fail-closed 返回 500 `internal_error` 与通用文案，并写 `recording_prepare_failed` 系统事件；响应已经产生后的 finalize 失败与 parse job 入队失败保持原响应，写 `recording_finalize_failed` / `recording_parse_enqueue_failed` 系统事件（finalize 失败发生在 trace 建立前，通常无 trace id，带 request id 与 cassette 路径；parse 入队失败带 trace id）。容量守卫分类的错误（`trace.min_free_bytes` 低磁盘/余量不可读、`trace.response_body_limit_bytes` 响应超限）只写 `capacity` 事件，不再重复写 `recording_*`。完整语义见 [RESPONSES_RUNTIME.md](./RESPONSES_RUNTIME.md#录制失败语义) 与 [STATE_MACHINES.md](./STATE_MACHINES.md)。
+录制准备阶段失败（普通转发、本地 `/v1/responses` 入口与内部 model call）会 fail-closed 返回 500 `internal_error` 与通用文案，并写 `recording_prepare_failed` 系统事件；响应已经产生后的 finalize 失败与 parse job 入队失败保持原响应，写 `recording_finalize_failed` / `recording_parse_enqueue_failed` 系统事件（finalize 失败发生在 trace 建立前，通常无 trace id，带 request id 与 cassette 路径；parse 入队失败带 trace id）。容量类失败只写 `capacity` 事件、不再重复写 `recording_*`：除 `trace.min_free_bytes` 低磁盘/余量不可读与 `trace.response_body_limit_bytes` 响应超限外，录制写入过程中的 `ENOSPC`/`EDQUOT`（Windows 等价 `ERROR_DISK_FULL`/`ERROR_HANDLE_DISK_FULL`）归类为 `write_no_space`——prepare/finalize 写失败关闭并删除半成品 `.http`；本地 Responses entry 的响应体写入失败会关闭并删除半成品 entry cassette、置内存 `meta.error` 并记日志（no-space 只写 `capacity`，EIO/EROFS 等非容量写失败或删除失败另写 `recording_write_failed` 系统事件）。完整语义见 [RESPONSES_RUNTIME.md](./RESPONSES_RUNTIME.md#录制失败语义) 与 [STATE_MACHINES.md](./STATE_MACHINES.md)。
 
 转发失败同时会在 cassette 的 routing 事件里记录对应的 `reason` / 事件类型，因此同一个失败既能按上面的 `code` 处理，也能在 Monitor 的 Routing / Events 视图里追因。
