@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { SESSION_TABLE_COLUMNS, SessionRow } from "@/entities/session/SessionRow";
 import { SESSION_COLUMN_LABEL_KEYS, SESSION_COLUMNS, type SessionRowItem } from "@/entities/session/sessionRowModel";
@@ -30,12 +30,14 @@ export type SessionsTableProps = {
 export function SessionsTable({ items, loading = false, emptyAction }: SessionsTableProps) {
   const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rowKeys = useMemo(() => items.map((item) => item.session_id), [items]);
   const virtual = items.length > VIRTUAL_ROW_THRESHOLD;
   const rowVirtualizer = useVirtualRows({
     count: items.length,
     parentRef: scrollRef,
     estimateSize: 76,
     enabled: virtual,
+    keys: rowKeys,
   });
 
   if (!items.length) {

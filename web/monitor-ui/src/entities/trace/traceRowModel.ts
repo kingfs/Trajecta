@@ -102,6 +102,9 @@ export function previewText(item: Pick<TraceListItem, "request_preview">, limit 
   return collapsed.length > limit ? `${collapsed.slice(0, limit - 1)}…` : collapsed;
 }
 
+/** The hover tooltip may show more of the preview than the single row line. */
+export const PREVIEW_TITLE_LIMIT = 400;
+
 /** The session action exists only when the trace carries a session. */
 export function sessionsPath(item: Pick<TraceListItem, "session_id">): string {
   return item.session_id ? `/sessions/${encodeURIComponent(item.session_id)}` : "";

@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import type { RefObject } from "react";
+import { type RefObject, useCallback } from "react";
 
 /**
  * Windowed rows for a single page that is unusually long.
@@ -14,18 +14,28 @@ export function useVirtualRows({
   parentRef,
   estimateSize = 64,
   enabled,
+  keys,
 }: {
   count: number;
   parentRef: RefObject<HTMLElement | null>;
   estimateSize?: number;
   enabled: boolean;
+  /**
+   * Stable key per row, in the same order the caller indexes them. Without
+   * this the virtualizer measures by position, so inserting rows (expanding a
+   * failure group, showing an upstream child) makes the cached heights attach
+   * to the wrong lines. The keys follow the row component's React keys.
+   */
+  keys?: readonly string[];
 }) {
+  const getItemKey = useCallback((index: number) => keys?.[index] ?? index, [keys]);
   return useVirtualizer({
     count,
     getScrollElement: () => parentRef.current,
     estimateSize: () => estimateSize,
     overscan: 8,
     enabled,
+    getItemKey,
   });
 }
 

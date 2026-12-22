@@ -25,7 +25,7 @@ import {
   prefillTokensPerSecond,
 } from "@/lib/monitor";
 import { cn } from "@/lib/utils";
-import { type FailureGroup, previewText, sessionsPath, type TokenCounts, type TraceRowItem } from "./traceRowModel";
+import { type FailureGroup, PREVIEW_TITLE_LIMIT, previewText, sessionsPath, type TokenCounts, type TraceRowItem } from "./traceRowModel";
 
 /** i18next's translate function, as the i18n provider hands it out. */
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -219,7 +219,7 @@ export function TraceRow({
       </div>
 
       {preview ? (
-        <p className={PREVIEW} title={previewText(item, 400)}>
+        <p className={PREVIEW} title={previewText(item, PREVIEW_TITLE_LIMIT)}>
           {preview}
         </p>
       ) : null}
@@ -389,7 +389,7 @@ function RouteCell({ item, windowValue }: { item: TraceRowItem; windowValue: str
           to={buildUpstreamLink(id, windowValue, item.model)}
           title={[item.provider, id].filter(Boolean).join(" · ")}
         >
-          <span className="min-w-0 truncate">{redundant ? upstream : `${provider} · ${upstream}`}</span>
+          <span className="min-w-0 truncate">{redundant ? upstream : provider ? `${provider} · ${upstream}` : upstream}</span>
         </Link>
       ) : provider ? (
         <Link className={ROUTE_PROVIDER_CHIP} to={channelHref} title={`${t("sessions.provider")}: ${provider}`}>

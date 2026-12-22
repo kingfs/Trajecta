@@ -58,6 +58,7 @@ export function RequestsTable({
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const rows = useMemo(() => buildRequestRows(items, groupSessionFailures), [items, groupSessionFailures]);
   const flat = useMemo(() => flattenRequestRows(rows, expandedGroups, fromView), [rows, expandedGroups, fromView]);
+  const rowKeys = useMemo(() => flat.map((entry) => entry.key), [flat]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtual = flat.length > VIRTUAL_ROW_THRESHOLD;
   const rowVirtualizer = useVirtualRows({
@@ -65,6 +66,7 @@ export function RequestsTable({
     parentRef: scrollRef,
     estimateSize: 76,
     enabled: virtual,
+    keys: rowKeys,
   });
 
   if (!items.length) {
