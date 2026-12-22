@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -30,6 +31,13 @@ const (
 	responsesServerAcceptEncodingNoCompress = "identity"
 	responsesEntryMaxCapturedBodyBytes      = 2 << 20
 )
+
+// responsesEntryWriteBody records one chunk of a local Responses entry
+// response body. It is a variable so tests can inject a no-space write failure
+// without filling the test machine's disk.
+var responsesEntryWriteBody = func(f *os.File, data []byte) (int, error) {
+	return f.Write(data)
+}
 
 type responsesChatCompletionsAdapter struct {
 	router          *router.Router
@@ -614,9 +622,15 @@ func (r *responsesEntryRecorder) writeBody(data []byte) {
 	if r.logInfo.Header.Meta.TTFTMs <= 0 && !r.startedAt.IsZero() {
 		r.logInfo.Header.Meta.TTFTMs = time.Since(r.startedAt).Milliseconds()
 	}
-	written, err := r.logInfo.File.Write(data)
+	written, err := responsesEntryWriteBody(r.logInfo.File, data)
 	if err != nil {
 		r.logInfo.Header.Meta.Error = "write responses entry response body: " + err.Error()
+		// A full or over-quota filesystem is a capacity incident, not an
+		// ordinary recording failure: classify it (writing a capacity event)
+		// and close/remove the half-written cassette before it can be
+		// finalised. The client response is unaffected because the tee already
+		// delivered these bytes to the client first.
+		_ = r.recorder.AbortIncompleteRecording(r.logInfo, "write responses entry response body", err)
 		return
 	}
 	r.logInfo.Header.Layout.ResBodyLen += int64(written)

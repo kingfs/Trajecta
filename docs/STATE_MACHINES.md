@@ -170,6 +170,15 @@
 - 不变式：迁移中断后要么可重试，要么明确报告 dirty；SQLite 的常量版本号不能证明“全部语句已执行”。
 - 已知边界：Postgres dirty 需要人工 `force`；SQLite 半应用只能靠表存在性探测。属于运维恢复流程，不是运行期状态机。
 
+## 21. 录制容量状态机（`internal/recorder/guard.go`）
+
+- 状态（每个 `Recorder` 一份）：`normal`、`near`、`hard`、`recovering`、`unknown`（`freeBytesFunc` 读不到余量）。
+- 观测：`trace.min_free_bytes > 0` 时 `ensureFreeSpace` 读取缓存样本；同一 Recorder 的 statfs 结果在 `capacityCacheTTL`（5s）内复用，`trace.min_free_bytes = 0` 时不采样、不写事件。样本超过 TTL 才重新 statfs。
+- 迁移：`available < minFree` → `hard`；`minFree <= available < minFree + minFree/10` → `near`；读盘失败 → `unknown`；回到 `normal` 时，若上一状态是 `near`/`hard`/`unknown` 则进入 `recovering` 并写一条 info 恢复事件，下一次 normal 样本清回 `normal`（不重复写事件）。
+- 事件：状态跳变立即写 `category=capacity` 的 `system_events`；同一状态的连续请求不写库，直到 `capacityAlertInterval`（5min）窗口到期才 upsert 一次（`occurrence_count` 累加）。`hard` 与 `unknown` 仍让每次请求 fail-closed，`near` 允许继续录制。
+- 不变式：状态机只告警与拒绝录制，绝不删除任何已有 cassette；压力事件文案提示运维手动执行 `trajecta db cleanup retention`（默认 dry-run，`--apply` 才删除）。
+- ENOSPC/EDQUOT 不走状态机采样，而是写入失败分类：prepare/finalize 与本地 Responses entry 的 `writeBody` 用 `errors.Is` 识别 `syscall.ENOSPC`/`EDQUOT`（Windows 等价 `ERROR_DISK_FULL`/`ERROR_HANDLE_DISK_FULL`），归类为 `write_no_space`，写 `capacity` 事件（trace/路径/errno，不含正文），关闭并删除半成品文件，返回 `capacityError`（`Unwrap` 保留底层 errno），绝不留下截断/半截 cassette。`trace.response_body_limit_bytes` 仍在 finalize 检查，超限时删除录制并写 `response_body_too_large` 事件。
+
 ## Monitor 会话验证边界
 
 JWT 每次请求经 `internal/auth/session.go` 核对用户启用状态、密码指纹和当前角色；修改密码或禁用用户会使旧登录失效。logout 清除浏览器 cookie，不等于撤销已经泄露的单个 JWT。模型检查不覆盖所有鉴权、网络、文件系统或跨进程故障，不能由模型通过推断完整系统无缺陷。
