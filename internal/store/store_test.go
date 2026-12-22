@@ -1423,7 +1423,7 @@ func TestPostgresAnalysisJobReadModelsRoundTrip(t *testing.T) {
 		t.Fatalf("running postgres job = %+v, want running with one attempt and started_at", running)
 	}
 
-	if err := st.MarkAnalysisJobCompleted(completedJob.ID, `{"findings":2}`); err != nil {
+	if err := st.MarkAnalysisJobCompleted(completedJob.ID, running.Attempts, `{"findings":2}`); err != nil {
 		t.Fatalf("MarkAnalysisJobCompleted(postgres) error = %v", err)
 	}
 	completed, err := st.GetAnalysisJob(completedJob.ID)
@@ -1447,7 +1447,7 @@ func TestPostgresAnalysisJobReadModelsRoundTrip(t *testing.T) {
 	if err := st.MarkAnalysisJobRunning(failedJob.ID); err != nil {
 		t.Fatalf("MarkAnalysisJobRunning(failed postgres) error = %v", err)
 	}
-	if err := st.MarkAnalysisJobFailed(failedJob.ID, "postgres read model failure"); err != nil {
+	if err := st.MarkAnalysisJobFailed(failedJob.ID, 1, "postgres read model failure"); err != nil {
 		t.Fatalf("MarkAnalysisJobFailed(postgres) error = %v", err)
 	}
 	failed, err := st.GetAnalysisJob(failedJob.ID)
@@ -5888,7 +5888,7 @@ func TestAnalysisJobLifecycle(t *testing.T) {
 		t.Fatalf("running job = %+v", running)
 	}
 
-	if err := st.MarkAnalysisJobCompleted(job.ID, `{"findings":1}`); err != nil {
+	if err := st.MarkAnalysisJobCompleted(job.ID, running.Attempts, `{"findings":1}`); err != nil {
 		t.Fatalf("MarkAnalysisJobCompleted() error = %v", err)
 	}
 	completed, err := st.GetAnalysisJob(job.ID)
@@ -6104,7 +6104,7 @@ func TestMarkAnalysisJobFailedCreatesSystemEvent(t *testing.T) {
 	if err := st.MarkAnalysisJobRunning(job.ID); err != nil {
 		t.Fatalf("MarkAnalysisJobRunning() error = %v", err)
 	}
-	if err := st.MarkAnalysisJobFailed(job.ID, "parser failed"); err != nil {
+	if err := st.MarkAnalysisJobFailed(job.ID, 1, "parser failed"); err != nil {
 		t.Fatalf("MarkAnalysisJobFailed() error = %v", err)
 	}
 

@@ -544,6 +544,11 @@ func (s *Store) ListAnalysisJobs(status string, targetType string, targetID stri
 // (or already finished) before this caller could take it.
 var ErrAnalysisJobNotQueued = errors.New("analysis job is no longer queued")
 
+// MarkAnalysisJobRunning moves a queued job to running and increments attempts
+// for callers that drive the transition themselves and can read the row back
+// before finishing it. Workers claim through ClaimAnalysisJobsForWorker, which
+// returns the row (including the attempts token) in one statement, and inline
+// jobs are created already running with attempts=1.
 func (s *Store) MarkAnalysisJobRunning(id int64) error {
 	s.notifyChange(ChangeTraffic)
 	now := time.Now().UTC()
@@ -594,28 +599,65 @@ func (s *Store) ClaimAnalysisJobsForWorker(limit int) ([]AnalysisJobRecord, erro
 	return scanAnalysisJobs(rows)
 }
 
-// ErrAnalysisJobNotRunning reports that a completion or failure arrived for a
-// job this caller no longer owns (cancelled, reclaimed, or already finished).
+// ErrAnalysisJobNotRunning reports that a completion, failure or release
+// arrived for a job that is no longer running: it was cancelled, already
+// finished, or reclaimed back to the queue.
 var ErrAnalysisJobNotRunning = errors.New("analysis job is no longer running")
 
-// ReleaseAnalysisJob returns a claimed job to the queue without counting the
-// attempt, for shutdown and other interruptions that are not the job's fault.
-func (s *Store) ReleaseAnalysisJob(id int64) error {
-	_, err := s.db.Exec(`
+// ErrAnalysisJobStale reports that a transition carried a claim token from an
+// attempt that no longer owns the job. The row is still running, but under a
+// newer claim (the worker overran the stale cutoff, or released its claim and
+// the job was picked up again), so the transition must not be applied.
+var ErrAnalysisJobStale = errors.New("analysis job claim is stale")
+
+// analysisJobTransitionMiss classifies a transition whose UPDATE matched no
+// row: a job still running under another attempt is a stale claim, anything
+// else is no longer running.
+func (s *Store) analysisJobTransitionMiss(id int64) error {
+	job, err := s.GetAnalysisJob(id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrAnalysisJobNotRunning
+		}
+		return err
+	}
+	if job.Status == AnalysisJobStatusRunning {
+		return ErrAnalysisJobStale
+	}
+	return ErrAnalysisJobNotRunning
+}
+
+// ReleaseAnalysisJob returns a claimed job to the queue, for shutdown and other
+// interruptions that are not the job's fault. The claim token must match the
+// running row; a worker whose claim was reclaimed or cancelled cannot release
+// the newer owner's row.
+//
+// Unlike parse jobs, analysis attempts have no retry cap to refund, so attempts
+// is left untouched. It is the claim token: decrementing it would let the
+// released claim's token match the next worker's claim (an ABA a late write
+// from the old worker could use to overwrite the new claim).
+func (s *Store) ReleaseAnalysisJob(id int64, attempts int) error {
+	result, err := s.db.Exec(`
 		UPDATE analysis_jobs
 		SET status = 'queued',
-		    attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END,
 		    updated_at = ?
-		WHERE id = ? AND status = 'running'
-	`, time.Now().UTC(), id)
+		WHERE id = ? AND status = 'running' AND attempts = ?
+	`, time.Now().UTC(), id, attempts)
 	if err != nil {
 		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return s.analysisJobTransitionMiss(id)
 	}
 	s.notifyChange(ChangeTraffic)
 	return nil
 }
 
-func (s *Store) MarkAnalysisJobCompleted(id int64, resultJSON string) error {
+func (s *Store) MarkAnalysisJobCompleted(id int64, attempts int, resultJSON string) error {
 	s.notifyChange(ChangeTraffic)
 	if strings.TrimSpace(resultJSON) == "" {
 		resultJSON = "{}"
@@ -624,32 +666,41 @@ func (s *Store) MarkAnalysisJobCompleted(id int64, resultJSON string) error {
 	result, err := s.db.Exec(`
 		UPDATE analysis_jobs
 		SET status = 'completed', result_json = ?, last_error = '', finished_at = ?, updated_at = ?
-		WHERE id = ? AND status = 'running'
-	`, resultJSON, now, now, id)
+		WHERE id = ? AND status = 'running' AND attempts = ?
+	`, resultJSON, now, now, id, attempts)
 	if err != nil {
 		return err
 	}
 	affected, err := result.RowsAffected()
-	if err == nil && affected == 0 {
-		return ErrAnalysisJobNotRunning
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return s.analysisJobTransitionMiss(id)
 	}
 	return nil
 }
 
-func (s *Store) MarkAnalysisJobFailed(id int64, lastError string) error {
+func (s *Store) MarkAnalysisJobFailed(id int64, attempts int, lastError string) error {
 	s.notifyChange(ChangeTraffic)
 	now := time.Now().UTC()
 	result, err := s.db.Exec(`
 		UPDATE analysis_jobs
 		SET status = 'failed', last_error = ?, finished_at = ?, updated_at = ?
-		WHERE id = ? AND status = 'running'
-	`, textPreview(lastError, 2000), now, now, id)
+		WHERE id = ? AND status = 'running' AND attempts = ?
+	`, textPreview(lastError, 2000), now, now, id, attempts)
 	if err != nil {
 		return err
 	}
-	if affected, rowsErr := result.RowsAffected(); rowsErr == nil && affected == 0 {
-		return ErrAnalysisJobNotRunning
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
 	}
+	if affected == 0 {
+		return s.analysisJobTransitionMiss(id)
+	}
+	// Only the claim that actually won the row writes the failure event; a
+	// stale worker must not add an event for a failure that was never recorded.
 	job, err := s.GetAnalysisJob(id)
 	if err != nil {
 		return err
@@ -658,6 +709,10 @@ func (s *Store) MarkAnalysisJobFailed(id int64, lastError string) error {
 	return err
 }
 
+// MarkAnalysisJobCanceled is the operator's cancel path. It stops a queued or
+// running job regardless of attempts; a worker that was running it can no
+// longer complete, fail or release the row because a cancelled row is not
+// running. A job already in a terminal state is left untouched.
 func (s *Store) MarkAnalysisJobCanceled(id int64) error {
 	s.notifyChange(ChangeTraffic)
 	now := time.Now().UTC()
