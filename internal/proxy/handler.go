@@ -3146,8 +3146,10 @@ func (h *Handler) evaluateChaos(model string) chaos.Result {
 // writeLocalResponsesChaosError answers a chaos `error` rule on the local
 // Responses entry. It records the exchange as the ordinary entry cassette so
 // the injected error is visible in the trace with a chaos.injected event, uses
-// the same protocol error envelope as the pass-through path, and never builds
-// the local runtime or contacts an upstream.
+// the same protocol error envelope as the pass-through path, and neither
+// builds nor invokes the local runtime and contacts no upstream. The runtime
+// may already have been built, or a native fallback decided, before this
+// local entry; this helper is independent of that order.
 func (h *Handler) writeLocalResponsesChaosError(w http.ResponseWriter, r *http.Request, body []byte, res chaos.Result) {
 	start := time.Now()
 	entryRecorder, err := h.prepareLocalResponsesEntryRecording(r, body, h.localResponsesTargetPath(r.URL.Path))

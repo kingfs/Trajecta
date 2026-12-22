@@ -493,9 +493,11 @@ func (a *responsesChatCompletionsAdapter) recordUpstreamExchange(ctx context.Con
 func (h *Handler) serveLocalResponsesWithBody(w http.ResponseWriter, r *http.Request, body []byte) {
 	// Chaos rules also cover the local Responses runtime; without this they
 	// only applied to pass-through traffic. Evaluate once per client request
-	// against the requested model, before building the runtime or recording:
-	// a delay honors the request context, and an injected error answers with
-	// the unified protocol envelope without contacting any upstream.
+	// against the requested model at the local entry, before the entry
+	// recording is prepared and before any upstream call: a delay honors the
+	// request context, and an injected error answers with the unified protocol
+	// envelope without contacting any upstream. The runtime itself may already
+	// have been built, or a native fallback chosen, before this entry.
 	if chaosRes := h.evaluateChaos(requestModelFromBody(r, body)); chaosRes.ShouldInject {
 		switch chaosRes.Action {
 		case "delay":
