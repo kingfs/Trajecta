@@ -16,8 +16,8 @@ Trajecta 的观测层把记录下来的原始 HTTP 交换解析成语义结构�
 
 - recorder 入队，worker 分别认领 `fresh`（新流量）与 `backfill`（历史）车道。`app_settings.analysis.queue` 控制节奏、批量、最大尝试数和历史回填范围，热应用不需重启。
 - claim 采用原子更新；完成/失败检查当前 claim 的 attempts，避免陈旧执行者覆盖新任务。解析期间 worker 每 60 秒心跳刷新 `updated_at`，reclaim 只回收超过 5 分钟未更新的 running 任务；失败按最大尝试数重排。
-- 历史回填按时间游标遍历，默认只覆盖会声明项目目录的 harness，不因缺少项目行反复扫描无声明流量。
-- `SaveObservationAndDerived` 把 observation 摘要与资源、项目两个派生索引放在同一个事务里提交，不存 semantic_nodes 树；详情从 cassette 重解析。findings 不在这笔事务里：自动检测或 `SaveFindings` 失败时 observation 仍保留，任务标为 `parse_jobs.status=degraded` 并写一条 `system_events`（`source=parse_worker`、`category=analysis`、fingerprint `parse:findings_failed:<trace_id>`），不重新排队；之后任何成功的 `SaveFindings`（例如人工重分析）会在同一事务内把该 trace 的 degraded 恢复为 parsed。
+- 历史回填按终结水位遍历：只越过本代起点之后已达终态的 trace，失败按最大尝试数重试或显式 `failed`；默认只覆盖会声明项目目录的 harness，不因缺少项目行反复扫描无声明流量；scope 变更或旧格式游标升级会重置游标并重扫。
+- `SaveObservationAndDerived` 把 observation 摘要、资源、项目两个派生索引与 `parse_jobs` 终态放在同一个事务里提交（reanalysis 经 `PersistObservationAndDerived` 复用同一原子写；rescan 不写 observation/`parse_jobs`），不存 semantic_nodes 树；详情从 cassette 重解析。findings 不在这笔事务里：自动检测或 `SaveFindings` 失败时 observation 仍保留，任务标为 `parse_jobs.status=degraded` 并写一条 `system_events`（`source=parse_worker`、`category=analysis`、fingerprint `parse:findings_failed:<trace_id>`），不重新排队；之后任何成功的 `SaveFindings`（例如人工重分析）会在同一事务内把该 trace 的 degraded 恢复为 parsed，但不推进 `parse_jobs.updated_at`（避免把旧代 degraded 当作本代已归因的终态）。
 - 实现入口：`internal/observeworker/worker.go`、`internal/store/analysis_queue.go`、`internal/detector`、`internal/reanalysis`。
 
 ## Observation IR 顶层结构

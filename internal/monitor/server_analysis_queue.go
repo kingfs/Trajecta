@@ -79,6 +79,11 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 			return
 		}
 		if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimRight(r.URL.Path, "/"), "/reset-backfill") {
+			// Share the PATCH mutex so a reset cannot interleave with a scope
+			// change's settings + cursor reset; the store lock additionally
+			// orders it against the planner's load -> sweep -> save cycle.
+			patchMu.Lock()
+			defer patchMu.Unlock()
 			if err := st.ResetBackfillState(r.Context()); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
@@ -112,6 +117,12 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 			patchMu.Lock()
 			defer patchMu.Unlock()
 			var saved store.AnalysisQueueSettings
+			var backfillUnlock func()
+			defer func() {
+				if backfillUnlock != nil {
+					backfillUnlock()
+				}
+			}()
 			// Read-merge-write inside the configuration transaction: two
 			// concurrent PATCHes are serialized with each other and with other
 			// management writes, so both changes survive instead of the later
@@ -119,6 +130,11 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 			// payload `version` in app_settings is a schema shape version, not
 			// this concurrency revision.
 			err := st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+				// Take the planner lock before the transaction's first read: the
+				// planner may be committing analysis.backfill, and a SQLite
+				// transaction that reads first and then waits for this lock would
+				// hold a stale snapshot and fail when it later writes.
+				backfillUnlock = tx.LockBackfillState()
 				current := tx.LoadAnalysisQueueSettings(r.Context())
 				merged := mergeAnalysisQueuePatch(current, patch)
 				if message := store.ValidateAnalysisQueueSettings(merged); message != "" {
@@ -129,7 +145,7 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 					// Clearing CompletedAt alone would leave the old cursor in
 					// place and the next planner pass would immediately finish
 					// without scanning the newly included traces, so reset both.
-					if err := tx.ResetBackfillState(r.Context()); err != nil {
+					if err := tx.ResetBackfillStateLocked(r.Context()); err != nil {
 						return err
 					}
 				}
@@ -139,6 +155,12 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 				saved = tx.LoadAnalysisQueueSettings(r.Context())
 				return commit()
 			})
+			// Release only after ConfigurationTransaction returns, so the lock
+			// covers both the commit (or rollback) and the reset inside it.
+			if backfillUnlock != nil {
+				backfillUnlock()
+				backfillUnlock = nil
+			}
 			if err != nil {
 				var rejection *analysisQueuePatchRejection
 				if errors.As(err, &rejection) {

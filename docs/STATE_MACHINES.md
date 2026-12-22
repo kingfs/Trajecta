@@ -59,15 +59,15 @@
 - 迁移与不变式：
   - 入队不得把 `running` 行打回 `queued`，也不得清零 attempts/刷新租约；
   - observation 与资源、项目派生索引由 `SaveObservationAndDerived` 在同一事务提交：任一派生写入失败或 ctx 取消会整体回滚，任务仍是 `running`，由 worker 按失败路径重排；session 项目 rollup 在提交后重建，失败只告警；
-  - `SaveObservation`/`SaveObservationAndDerived` 只把任务写成 `parsed`，绝不写 `unsupported`；
+  - 解析 worker 与 reanalysis 写回 observation 时走 `SaveObservationAndDerived`（observation + resources + `trace_projects` + `parse_jobs=parsed` 同一事务；reanalysis 经 `observeworker.PersistObservationAndDerived` 复用）；单独 `SaveObservation` 只写摘要和 `parse_jobs`、不写派生索引，不得用于需要归因的路径；这些写入只写 `parsed`，绝不写 `unsupported`；rescan 不写 observation 与 `parse_jobs`；
   - 完成/失败/释放都要求 `status='running' AND attempts=claim.attempts`，陈旧 worker 的写入被忽略；
   - findings 不在上述事务内：检测器或 `SaveFindings` 失败把任务标为 `degraded` 并写 operator 可见的 `system_events`，不重排；因为 observation 事务已把任务提升为 `parsed`，`MarkParseJobDegraded` 接受 `running` 与 `parsed`，但仍校验 attempts 防止旧 claim 覆盖新 claim；
-  - 成功的 `SaveFindings` 在同一事务里把该 trace 的 `degraded` 恢复为 `parsed` 并清空 `last_error`（人工重分析即修复）；空 findings 同样会替换旧 findings 并触发修复；
+  - 成功的 `SaveFindings` 在同一事务里把该 trace 的 `degraded` 恢复为 `parsed` 并清空 `last_error`（人工重分析即修复）；空 findings 同样会替换旧 findings 并触发修复；该修复**不推进** `parse_jobs.updated_at`：时间戳是历史回填判断“本代是否终结”的依据，仅改写 findings 不得把旧代 `degraded` 提升为本代 `parsed`；
   - fresh 与 backfill 分车道 claim，fresh 不被历史队列饿死；
   - 解析期间 worker 每 60 秒调用 `HeartbeatParseJob(id, claim.attempts)` 刷新 `running` 行的 `updated_at`；只匹配 `status='running' AND attempts=claim.attempts`，失去 claim 的旧 worker 不会刷新新 claim。心跳失败只记 warn，不 panic、不重排；
   - 只有超过 5 分钟未更新的 `running` 行才会被 reclaim；存活 worker 的心跳让解析时间本身不再触发回收。心跳连续失败或进程崩溃超过 5 分钟后仍可能重复解析（幂等），但陈旧 worker 不能再改写新 claim 的状态。
-  - attempts 预算是刻意安全阀：stale reclaim（`ReclaimStaleParseJobs`）和进程崩溃只把 `running` 放回 `queued`，**不退还**已消耗的 attempts；只有关停中断走 `ReleaseParseJob` 才回退本次 attempt。不要把崩溃/回收消耗次数误认为“中断不计数”。
-- 验证：`formal/tla/JobQueue.tla`；`internal/store/job_invariants_test.go`、`internal/store/job_lease_test.go`、`internal/store/observation_tx_test.go`、`internal/observeworker/atomic_worker_test.go`、`internal/observeworker/job_heartbeat_test.go`。
+  - attempts 预算是刻意安全阀：stale reclaim（`ReclaimStaleParseJobs`）和进程崩溃只把 `running` 放回 `queued`，**不退还**已消耗的 attempts；在解析任务里，只有关停中断走 `ReleaseParseJob` 才回退本次 attempt。不要把崩溃/回收消耗次数误认为“中断不计数”。
+- 验证：`formal/tla/JobQueue.tla`；`internal/store/job_invariants_test.go`、`internal/store/job_lease_test.go`、`internal/store/observation_tx_test.go`、`internal/observeworker/atomic_worker_test.go`、`internal/observeworker/job_heartbeat_test.go`、`internal/reanalysis/backfill_consistency_test.go`。
 
 ## 7. 分析任务队列（`analysis_jobs`）
 
@@ -83,16 +83,23 @@
 ## 8. 历史扫描游标（`analysis.backfill`）
 
 - 状态：`ProjectThrough`/`ProjectThroughTrace`（终结水位）、`GenerationStartedAt`（本代起点，也是水位为零时的上界）、`Scope`、`CompletedAt`，存于 `app_settings`。
-- 事件：planner 每 30 秒补队列、新一代初始化、窗口入队、水位推进、候选为 0 时完成、队列 PATCH 修改 scope、显式 `reset-backfill`。
+- 事件：planner 每 30 秒补队列、新一代初始化、旧格式状态升级失效、窗口入队、水位推进、候选为 0 时完成、队列 PATCH 修改 scope、显式 `reset-backfill`。
 - 不变式与实现：
   - 候选 = 该 scope 内、无 `trace_projects` 行、`recorded_at` 早于水位的 trace；选择器包含 queued/running 的 parse job，用于区分在途、已终结与尚未处理；
-  - 只有本代起点之后达到终态（`parsed`/`degraded`/`failed`，其中失败由 `RequeueOrFailParseJob` 按 `parse_max_attempts` 受控重试、耗尽后显式标 `failed`）的候选才计入已终结；`queued`/`running` 阻塞水位，无 job 或终态早于本代起点的候选重新入 backfill 车道；
+  - “终态”必须来自原子提交：worker 与 reanalysis 写回 observation 时都在同一事务提交 observation、resources、`trace_projects` 与 `parse_jobs` 终态（`SaveObservationAndDerived` / `observeworker.PersistObservationAndDerived`；`runTraceJob` 的非 rescan 路径已改用后者）；`SaveFindings` 修复 `degraded→parsed` 不推进 `updated_at`，rescan 不写 observation/`parse_jobs`。因此“本代起点之后 `updated_at` 的终态”才等价于“本代已归因或确认无声明”；
+  - 只有本代起点之后达到上述终态（`parsed`/`degraded`/`failed`，其中失败由 `RequeueOrFailParseJob` 按 `parse_max_attempts` 受控重试、耗尽后显式标 `failed`）的候选才计入已终结；`queued`/`running` 阻塞水位，无 job 或终态早于本代起点的候选重新入 backfill 车道；
   - 水位单调向更旧时间推进；只有窗口查询返回 0（无候选）才置 `CompletedAt`；窗口内有未终结候选时不完成；
   - 声明不出项目的 trace 解析后仍是 `parsed`，因此无需项目行也能越过并终止，不会因“缺项目行”无限重排；
   - scope 是游标语义的一部分：PATCH 修改 `backfill_scope` 时在同一 `ConfigurationTransaction` 内清空游标与 `CompletedAt`（只清 `CompletedAt` 会保留旧水位并立即再次完成，必须一起处理）；planner 也会在 `Scope` 与当前设置不一致时重置；显式 `reset-backfill` 同样清空游标、开启新一代；
-  - 队列策略 PATCH 的读改写在同一 `ConfigurationTransaction` 内串行化，提交后再通过 `settings.Set(saved)` 发布（发布顺序与提交顺序一致），并发 PATCH 不会以旧快照互相覆盖；不使用 P-20 的 payload `version` 作为并发修订号。
-- 已知边界：解析失败重试期间水位停在该 trace；reclaim/崩溃消耗 attempts 是刻意安全阀（见 §6），因此坏 cassette 会在有限次尝试后显式 `failed` 并被水位越过，不会无限重试；`declarers ↔ all` 切换会按新 scope 重扫历史（已归属 trace 跳过，未归属的按新一代重新解析）。
-- 验证：`internal/observeworker/queue_lane_test.go`（失败重试/耗尽显式失败/共享时间戳/scope 切换）、`internal/monitor/server_analysis_queue_test.go`（并发 PATCH、scope 重置游标与完成标记）。
+  - 队列策略 PATCH 的读改写在同一 `ConfigurationTransaction` 内串行化，提交后再通过 `settings.Set(saved)` 发布（发布顺序与提交顺序一致），并发 PATCH 不会以旧快照互相覆盖；不使用 P-20 的 payload `version` 作为并发修订号。该串行化仅限进程内 `ConfigurationTransaction`（`configMu`）：跨进程/多 `serve` 没有分布式 fence，与 `docs/ARCHITECTURE.md` 的并发边界一致；
+  - planner 的 load→sweep→save 与 `ResetBackfillState`（显式 reset 与 scope 变更 reset）通过 `LockBackfillState` 串行化，避免 reset 之后又被加载了旧游标的 planner 写回；该锁同样是进程内锁；
+  - 旧格式状态升级自愈：没有 `scope`/`generation_started_at` 的旧格式状态（`IsLegacy`）在首次 planner 运行时一次性失效——清空旧游标与 `CompletedAt` 并开启新一代，重新扫描一次历史（已归属 trace 跳过、未归属重解析），不信任旧“入队即推进”的水位/完成标记。
+- 已知边界：
+  - 解析失败重试期间水位停在该 trace；reclaim/崩溃消耗 attempts 是刻意安全阀（见 §6），因此坏 cassette 会在有限次尝试后显式 `failed` 并被水位越过，不会无限重试；
+  - `declarers ↔ all` 切换会按新 scope 重扫历史（已归属 trace 跳过，未归属的按新一代重新解析）；切换时已在队列中的旧 scope job 不会取消；
+  - 永久挂起的 `running` job 会持续心跳刷新 `updated_at`，stale reclaim 永远不回收它，终结水位会被阻塞在它前面；当前单次解析没有超时，这是既有解析层边界，新水位机制会把它放大为整条回填车道的队头阻塞；
+  - 旧格式状态升级会触发一次全量重扫，`all` scope 或大历史部署应安排在低峰。
+- 验证：`internal/observeworker/queue_lane_test.go`（失败重试/耗尽显式失败/共享时间戳/scope 切换/旧格式升级/planner 锁）、`internal/store/analysis_queue_test.go`（generation/scope 持久化、旧格式 JSON/IsLegacy、reset 与 planner 锁）、`internal/store/observation_tx_test.go`（派生失败回滚 parse job、degraded 修复不推进时间戳并触发重排）、`internal/reanalysis/backfill_consistency_test.go`（reanalysis 原子提交、RegroupFindings 不改时间戳）、`internal/monitor/server_analysis_queue_test.go`（并发 PATCH、scope 重置游标与完成标记）。
 
 ## 9. 派生汇总刷新（`session_summaries`）
 

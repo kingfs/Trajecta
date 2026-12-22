@@ -216,8 +216,11 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	// /api/* paths fall through to appHandler and answer 404.
 	mux.HandleFunc("/api/routing/inspect", monitorAuthRequired(routingInspectAPIHandler(st, opt.Router), monitorVerifier))
 	mux.HandleFunc("/api/settings/routing", monitorAdminRequired(routingSettingsAPIHandler(st, opt.Router), monitorVerifier))
-	mux.HandleFunc("/api/settings/analysis-queue", monitorAdminRequired(analysisQueueAPIHandler(st, opt.AnalysisQueue), monitorVerifier))
-	mux.HandleFunc("/api/settings/analysis-queue/reset-backfill", monitorAdminRequired(analysisQueueAPIHandler(st, opt.AnalysisQueue), monitorVerifier))
+	// Both routes share one handler so the PATCH publication mutex and the
+	// reset path serialize against each other too, not only against themselves.
+	analysisQueueHandler := analysisQueueAPIHandler(st, opt.AnalysisQueue)
+	mux.HandleFunc("/api/settings/analysis-queue", monitorAdminRequired(analysisQueueHandler, monitorVerifier))
+	mux.HandleFunc("/api/settings/analysis-queue/reset-backfill", monitorAdminRequired(analysisQueueHandler, monitorVerifier))
 	mux.HandleFunc("/api/settings/channels", monitorAuthRequired(channelBootstrapSettingsAPIHandler(st, opt.ChannelService), monitorVerifier))
 	// The proxy URL may carry credentials and changing it moves every outbound
 	// request, so this is admin-only like the rest of the system surface.

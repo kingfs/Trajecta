@@ -190,6 +190,11 @@ func (s *Store) LoadObservationMetadata(traceIDs []string) (map[string]Observati
 	return out, nil
 }
 
+// SaveObservation writes only the observation summary and the parse_jobs row.
+// It does not write the derived resource/project indexes; callers that parse a
+// trace and need those must use SaveObservationAndDerived so the terminal
+// parse_jobs row and its attribution commit together (a split write lets the
+// backfill terminal watermark pass a parsed trace with no project row).
 func (s *Store) SaveObservation(obs observe.TraceObservation) error {
 	s.notifyChange(ChangeTraffic)
 	tx, err := s.db.Begin()
@@ -426,11 +431,21 @@ func (s *Store) SaveFindings(traceID string, findings []observe.Finding) error {
 	// repair is part of the same transaction as the findings: committing the
 	// rows but failing to clear the flag would leave a trace that has findings
 	// and still reports degraded.
+	//
+	// Keep the job's updated_at: it is the parse-termination timestamp the
+	// historical sweep compares with its generation start. Advancing it here
+	// would turn an old-generation degraded trace into a current-generation
+	// parsed job even though this path only rewrites findings and never writes
+	// project attribution, letting the terminal watermark pass a trace whose
+	// declaration was never extracted. A current-generation degraded job
+	// already carries a timestamp at or after the generation start, so leaving
+	// it in place still counts as settled for the trace whose observation and
+	// project row committed atomically.
 	if _, err := s.execTx(tx, `
 		UPDATE parse_jobs
-		SET status = 'parsed', last_error = '', updated_at = ?
+		SET status = 'parsed', last_error = ''
 		WHERE trace_id = ? AND status = 'degraded'
-	`, time.Now().UTC(), strings.TrimSpace(traceID)); err != nil {
+	`, strings.TrimSpace(traceID)); err != nil {
 		return err
 	}
 	return tx.Commit()

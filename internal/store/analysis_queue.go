@@ -280,6 +280,21 @@ type BackfillCursor struct {
 	UpdatedAt   time.Time `json:"updated_at,omitempty"`
 }
 
+// IsLegacy reports whether this cursor was written before the generation and
+// scope markers existed, i.e. by the earlier "advance on enqueue" sweep.
+//
+// Such a cursor cannot prove that its watermark did not skip a failed or
+// in-flight trace, nor that a completed sweep belongs to the current scope. The
+// planner therefore invalidates a legacy cursor once on upgrade and starts one
+// fresh generation instead of trusting it.
+func (c BackfillCursor) IsLegacy() bool {
+	if c.Scope != "" || !c.GenerationStartedAt.IsZero() {
+		return false
+	}
+	return !c.ProjectThrough.IsZero() || c.ProjectThroughTrace != "" ||
+		!c.CompletedAt.IsZero() || !c.UpdatedAt.IsZero()
+}
+
 // MarshalJSON omits the timestamps the sweep has not reached.
 //
 // `omitempty` does nothing for a time.Time (a struct is never "empty"), so a
@@ -331,10 +346,38 @@ func (s *Store) SaveBackfillState(ctx context.Context, state BackfillCursor) err
 	return s.SaveAppSettingJSON(ctx, AnalysisBackfillStateKey, state)
 }
 
+// LockBackfillState acquires the in-process lock that serializes the planner's
+// load -> sweep -> save transition with ResetBackfillState. The returned
+// function releases it.
+//
+// The lock is process-local like ConfigurationTransaction's configMu: a
+// second serve process sharing the database is not fenced. Callers must not
+// acquire another lock that the planner needs while holding it.
+func (s *Store) LockBackfillState() func() {
+	if s == nil || s.shared == nil {
+		return func() {}
+	}
+	s.shared.backfillMu.Lock()
+	return s.shared.backfillMu.Unlock
+}
+
 // ResetBackfillState clears the cursor so the next planner pass starts a new
 // generation from the newest trace. It does not delete any derived row: the
-// sweep only queues work.
+// sweep only queues work. It waits for an in-flight planner transition so a
+// planner pass that loaded the old cursor cannot save it back after the reset.
 func (s *Store) ResetBackfillState(ctx context.Context) error {
+	unlock := s.LockBackfillState()
+	defer unlock()
+	return s.ResetBackfillStateLocked(ctx)
+}
+
+// ResetBackfillStateLocked is ResetBackfillState for a caller that already
+// holds LockBackfillState. The scope-change PATCH path takes the lock before its
+// transaction reads settings: on SQLite a transaction that reads first and then
+// waits for the planner would still hold the old snapshot when it later writes,
+// and the write fails with a busy-snapshot error. Callers must hold the lock
+// across both the reset and the surrounding settings commit.
+func (s *Store) ResetBackfillStateLocked(ctx context.Context) error {
 	_, err := s.DeleteAppSetting(ctx, AnalysisBackfillStateKey)
 	return err
 }

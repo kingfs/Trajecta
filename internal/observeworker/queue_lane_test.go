@@ -522,3 +522,149 @@ func parseJobForTrace(t *testing.T, st *store.Store, traceID string) store.Parse
 	t.Fatalf("no parse job found for trace %s", traceID)
 	return store.ParseJobRecord{}
 }
+
+// A cursor written by the old "advance on enqueue" sweep has no generation or
+// scope markers and cannot prove it did not skip failed/in-flight traces. On
+// upgrade the planner invalidates it once and re-sweeps history instead of
+// trusting either a completed marker or an old watermark.
+func TestWorkerInvalidatesLegacyBackfillStateOnUpgrade(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("completed legacy cursor is cleared and history is swept again", func(t *testing.T) {
+		dir := t.TempDir()
+		st, err := newTestStore(dir)
+		if err != nil {
+			t.Fatalf("newTestStore() error = %v", err)
+		}
+		defer st.Close()
+
+		recordedAt := time.Date(2026, 5, 13, 10, 0, 0, 0, time.UTC)
+		traceID := writeIndexedResponseTraceAt(t, st, dir, "legacy-completed", "req-legacy-completed", recordedAt, "deepseek-harness")
+		legacy := store.BackfillCursor{
+			ProjectThrough:      recordedAt,
+			ProjectThroughTrace: traceID,
+			CompletedAt:         time.Date(2026, 5, 13, 11, 0, 0, 0, time.UTC),
+		}
+		if err := st.SaveBackfillState(ctx, legacy); err != nil {
+			t.Fatalf("SaveBackfillState() error = %v", err)
+		}
+		if !st.LoadBackfillState(ctx).IsLegacy() {
+			t.Fatal("saved old-shape cursor is not detected as legacy")
+		}
+
+		worker := New(st, Options{Settings: settingsFor(t, nil)})
+		worker.RunOnce(ctx)
+		state := st.LoadBackfillState(ctx)
+		if !state.CompletedAt.IsZero() {
+			t.Fatalf("state after upgrade pass = %+v, want the legacy CompletedAt cleared", state)
+		}
+		if state.Scope != store.BackfillScopeDeclarers || state.GenerationStartedAt.IsZero() {
+			t.Fatalf("state after upgrade pass = %+v, want a new generation with scope", state)
+		}
+		if job := parseJobForTrace(t, st, traceID); job.Status != "queued" {
+			t.Fatalf("job after upgrade pass = %+v, want the previously skipped trace queued", job)
+		}
+
+		for pass := 0; pass < 6; pass++ {
+			worker.RunOnce(ctx)
+			if !st.LoadBackfillState(ctx).CompletedAt.IsZero() {
+				break
+			}
+		}
+		if _, err := st.GetObservationSummary(traceID); err != nil {
+			t.Fatalf("the trace was not re-swept after the legacy cursor was invalidated: %v", err)
+		}
+		if state := st.LoadBackfillState(ctx); state.CompletedAt.IsZero() {
+			t.Fatalf("state = %+v, want the upgraded sweep complete", state)
+		}
+	})
+
+	t.Run("in-progress legacy cursor no longer hides traces newer than it", func(t *testing.T) {
+		dir := t.TempDir()
+		st, err := newTestStore(dir)
+		if err != nil {
+			t.Fatalf("newTestStore() error = %v", err)
+		}
+		defer st.Close()
+
+		// The old cursor sits at 09:00; this trace is newer than that cursor and
+		// would have been skipped forever by the old sweep.
+		cursorAt := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
+		recordedAt := time.Date(2026, 5, 13, 9, 30, 0, 0, time.UTC)
+		traceID := writeIndexedResponseTraceAt(t, st, dir, "legacy-in-progress", "req-legacy-in-progress", recordedAt, "deepseek-harness")
+		if err := st.SaveBackfillState(ctx, store.BackfillCursor{
+			ProjectThrough:      cursorAt,
+			ProjectThroughTrace: "older-trace",
+		}); err != nil {
+			t.Fatalf("SaveBackfillState() error = %v", err)
+		}
+		if !st.LoadBackfillState(ctx).IsLegacy() {
+			t.Fatal("saved old-shape cursor is not detected as legacy")
+		}
+
+		worker := New(st, Options{Settings: settingsFor(t, nil)})
+		worker.RunOnce(ctx)
+		state := st.LoadBackfillState(ctx)
+		if state.ProjectThrough.Equal(cursorAt) || state.ProjectThrough.After(cursorAt) {
+			t.Fatalf("state after upgrade pass = %+v, want the legacy watermark discarded", state)
+		}
+		if job := parseJobForTrace(t, st, traceID); job.Status != "queued" {
+			t.Fatalf("job after upgrade pass = %+v, want the trace newer than the old cursor queued", job)
+		}
+		for pass := 0; pass < 6; pass++ {
+			worker.RunOnce(ctx)
+			if !st.LoadBackfillState(ctx).CompletedAt.IsZero() {
+				break
+			}
+		}
+		if _, err := st.GetObservationSummary(traceID); err != nil {
+			t.Fatalf("the trace newer than the legacy cursor was not swept: %v", err)
+		}
+	})
+}
+
+// The planner holds LockBackfillState across its load -> sweep -> save cycle, so
+// a reset cannot interleave and be overwritten by a pass that loaded the old
+// cursor.
+func TestWorkerBackfillPlannerWaitsForBackfillStateLock(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newTestStore(dir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	defer st.Close()
+
+	traceID := writeIndexedResponseTraceAt(t, st, dir, "locked-planner", "req-locked-planner", time.Date(2026, 5, 13, 10, 0, 0, 0, time.UTC), "deepseek-harness")
+	worker := New(st, Options{Settings: settingsFor(t, nil)})
+	ctx := context.Background()
+
+	unlock := st.LockBackfillState()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		worker.RunOnce(ctx)
+	}()
+	select {
+	case <-done:
+		unlock()
+		t.Fatal("planner completed its pass while the backfill state lock was held")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if state := st.LoadBackfillState(ctx); !state.ProjectThrough.IsZero() || state.Scope != "" || !state.GenerationStartedAt.IsZero() {
+		unlock()
+		t.Fatalf("state changed while the planner should be waiting on the lock: %+v", state)
+	}
+	if queued, err := st.CountParseJobs("queued", store.ParsePriorityBackfill); err != nil || queued != 0 {
+		unlock()
+		t.Fatalf("backfill queued = %d, %v while locked, want 0", queued, err)
+	}
+	unlock()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("planner did not finish after the backfill state lock was released")
+	}
+	if job := parseJobForTrace(t, st, traceID); job.Status != "queued" {
+		t.Fatalf("job after planner ran = %+v, want the trace queued", job)
+	}
+}

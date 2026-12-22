@@ -280,7 +280,21 @@ func (w *Worker) planBackfill(ctx context.Context, settings store.AnalysisQueueS
 	if !settings.BackfillEnabled || settings.BackfillChunkSize <= 0 {
 		return
 	}
+	// Hold the cursor lock across load -> sweep -> save so an explicit reset or
+	// a scope-change reset cannot land between the load and the save and be
+	// overwritten by this pass writing the old state back.
+	unlock := w.store.LockBackfillState()
+	defer unlock()
 	state := w.store.LoadBackfillState(ctx)
+	if state.IsLegacy() {
+		// A cursor written before generation/scope markers existed cannot prove
+		// that its watermark did not skip failed or in-flight traces, nor that a
+		// completed sweep belongs to the current scope. Invalidate it once and
+		// start a fresh generation over history so the upgrade self-heals: this
+		// re-parses unattributed history once (attributed traces are skipped).
+		slog.Info("Invalidating legacy project backfill cursor for upgrade", "through", state.ProjectThrough, "completed", !state.CompletedAt.IsZero())
+		state = store.BackfillCursor{}
+	}
 	if state.Scope != "" && state.Scope != settings.BackfillScope {
 		// A cursor from another scope says nothing about this one: restart from
 		// the newest trace instead of resuming a watermark built for old rules.
@@ -512,10 +526,35 @@ func projectRecordFor(obs observe.TraceObservation) *store.ProjectRecord {
 	}
 }
 
-// PersistTraceDerivations writes the indexes derived from one parsed exchange:
-// the resources it named and the project it declared. The reanalysis service
-// calls this; the parse worker writes the same data atomically with the
-// observation through Store.SaveObservationAndDerived.
+// PersistObservationAndDerived writes an observation together with the two
+// indexes derived from it - the resources it named and the project it declared
+// - in one store transaction, then refreshes the session project rollup.
+//
+// This is the same atomic unit the parse worker commits. Every path that
+// rewrites an observation (reanalysis) must use this instead of SaveObservation
+// followed by PersistTraceDerivations: a split write can leave the terminal
+// parse_jobs row (status=parsed, updated_at=now) without its trace_projects
+// row, and the historical sweep's terminal watermark would treat that trace as
+// already settled and never re-derive it.
+func PersistObservationAndDerived(ctx context.Context, st *store.Store, traceID string, obs observe.TraceObservation) error {
+	if st == nil {
+		return errors.New("trace store is nil")
+	}
+	sessionID, err := st.SessionIDForTrace(traceID)
+	if err != nil {
+		return err
+	}
+	if err := st.SaveObservationAndDerived(ctx, obs, StoreResourceAccesses(obs), sessionID, projectRecordFor(obs)); err != nil {
+		return err
+	}
+	return st.RebuildSessionProject(sessionID)
+}
+
+// PersistTraceDerivations writes only the indexes derived from one parsed
+// exchange: the resources it named and the project it declared. It is for
+// paths that deliberately do not rewrite the observation (a findings-only
+// rescan). Observation writers use PersistObservationAndDerived so the
+// terminal parse job and its attribution commit atomically.
 func PersistTraceDerivations(st *store.Store, traceID string, obs observe.TraceObservation) error {
 	if err := st.SaveTraceResources(traceID, StoreResourceAccesses(obs)); err != nil {
 		return err
