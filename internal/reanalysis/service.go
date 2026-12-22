@@ -326,10 +326,10 @@ func (s *Service) runRepairUsageJob(ctx context.Context, job store.AnalysisJobRe
 				// Interrupted, not failed: put the claim back so a restart does
 				// not wait out the stale cutoff, and never mark a canceled job
 				// failed.
-				_ = s.store.ReleaseAnalysisJob(job.ID)
+				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
-			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
+			_ = s.store.MarkAnalysisJobFailed(job.ID, job.Attempts, err.Error())
 		}
 	}()
 
@@ -350,7 +350,7 @@ func (s *Service) runRepairUsageJob(ctx context.Context, job store.AnalysisJobRe
 		err = marshalErr
 		return Result{}, err
 	}
-	if err = s.store.MarkAnalysisJobCompleted(job.ID, string(resultJSON)); err != nil {
+	if err = s.store.MarkAnalysisJobCompleted(job.ID, job.Attempts, string(resultJSON)); err != nil {
 		return Result{}, err
 	}
 	result.Job, err = s.store.GetAnalysisJob(job.ID)
@@ -579,10 +579,10 @@ func (s *Service) runTraceJob(ctx context.Context, job store.AnalysisJobRecord, 
 				// Interrupted, not failed: put the claim back so a restart does
 				// not wait out the stale cutoff, and never mark a canceled job
 				// failed.
-				_ = s.store.ReleaseAnalysisJob(job.ID)
+				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
-			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
+			_ = s.store.MarkAnalysisJobFailed(job.ID, job.Attempts, err.Error())
 		}
 	}()
 
@@ -639,7 +639,7 @@ func (s *Service) runTraceJob(ctx context.Context, job store.AnalysisJobRecord, 
 		err = marshalErr
 		return Result{}, err
 	}
-	if err = s.store.MarkAnalysisJobCompleted(job.ID, string(resultJSON)); err != nil {
+	if err = s.store.MarkAnalysisJobCompleted(job.ID, job.Attempts, string(resultJSON)); err != nil {
 		return Result{}, err
 	}
 	result.Job, err = s.store.GetAnalysisJob(job.ID)
@@ -660,10 +660,10 @@ func (s *Service) runSessionJob(ctx context.Context, job store.AnalysisJobRecord
 				// Interrupted, not failed: put the claim back so a restart does
 				// not wait out the stale cutoff, and never mark a canceled job
 				// failed.
-				_ = s.store.ReleaseAnalysisJob(job.ID)
+				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
-			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
+			_ = s.store.MarkAnalysisJobFailed(job.ID, job.Attempts, err.Error())
 		}
 	}()
 
@@ -751,7 +751,7 @@ func (s *Service) runSessionJob(ctx context.Context, job store.AnalysisJobRecord
 		err = marshalErr
 		return Result{}, err
 	}
-	if err = s.store.MarkAnalysisJobCompleted(job.ID, string(resultJSON)); err != nil {
+	if err = s.store.MarkAnalysisJobCompleted(job.ID, job.Attempts, string(resultJSON)); err != nil {
 		return Result{}, err
 	}
 	result.Job, err = s.store.GetAnalysisJob(job.ID)
@@ -772,10 +772,10 @@ func (s *Service) runBatchJob(ctx context.Context, job store.AnalysisJobRecord, 
 				// Interrupted, not failed: put the claim back so a restart does
 				// not wait out the stale cutoff, and never mark a canceled job
 				// failed.
-				_ = s.store.ReleaseAnalysisJob(job.ID)
+				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
-			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
+			_ = s.store.MarkAnalysisJobFailed(job.ID, job.Attempts, err.Error())
 		}
 	}()
 	if opts.Limit <= 0 {
@@ -834,7 +834,7 @@ func (s *Service) runBatchJob(ctx context.Context, job store.AnalysisJobRecord, 
 		err = marshalErr
 		return Result{}, err
 	}
-	if err = s.store.MarkAnalysisJobCompleted(job.ID, string(resultJSON)); err != nil {
+	if err = s.store.MarkAnalysisJobCompleted(job.ID, job.Attempts, string(resultJSON)); err != nil {
 		return Result{}, err
 	}
 	result.Job, err = s.store.GetAnalysisJob(job.ID)

@@ -74,10 +74,11 @@
 - 事件：异步入队、worker claim、HTTP 同步执行、完成、失败、取消、stale reclaim、进程重启。
 - 迁移与不变式：
   - 同步执行路径创建任务时即为 `running`（attempts=1、started_at 已填），worker 只 claim `queued`，因此同一任务只有一个执行者；
-  - `completed/failed` 只在 `status='running'` 时生效，取消后晚到的完成不会复活任务；
-  - worker 启动时与运行中每 60 秒 reclaim stale；关闭时把已 claim 未执行的批次释放回队列。
+  - 完成/失败/释放都要求 `status='running' AND attempts=claim.attempts`：行仍在 `running` 但 attempts 不匹配返回 `ErrAnalysisJobStale`，已取消/已结束/已回收回队列则返回 `ErrAnalysisJobNotRunning`，取消后晚到的写入不会复活任务；
+  - 释放回队列不退还 attempts（重分析没有重试上限，无需返还预算），attempts 作为单调 claim token，避免已释放 claim 的 token 在重新 claim 后被复用；`MarkAnalysisJobFailed` 只在更新命中后写 `system_events`，陈旧 worker 不会写失败事件；
+  - worker 启动时与运行中每 60 秒 reclaim stale；关闭时把已 claim 未执行的批次按各自的 attempts 释放回队列。
 - 已知边界：`analysis_jobs` 没有租约心跳，单次会话或批量重分析运行超过 5 分钟仍会被 reclaim，并可能被第二个 worker 重复执行；当前心跳只覆盖解析任务队列。
-- 验证：`TestAnalysisJobCancelBeatsCompletion`、`TestAnalysisJobHasOneOwner`、`TestAnalysisJob...` 及 `reanalysis` 包测试。
+- 验证：`TestStaleAnalysisJobTransitionsAreIgnored`、`TestAnalysisJobReleaseKeepsTheClaimToken`、`TestAnalysisJobDuplicateTransitionsAreRejected`、`TestAnalysisJobCancelBeatsCompletion`、`TestAnalysisJobHasOneOwner`、`TestAnalysisJob...` 及 `reanalysis` 包测试。
 
 ## 8. 历史扫描游标（`analysis.backfill`）
 
