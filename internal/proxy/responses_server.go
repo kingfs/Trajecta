@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -30,6 +31,13 @@ const (
 	responsesServerAcceptEncodingNoCompress = "identity"
 	responsesEntryMaxCapturedBodyBytes      = 2 << 20
 )
+
+// responsesEntryWriteBody records one chunk of a local Responses entry
+// response body. It is a variable so tests can inject a no-space write failure
+// without filling the test machine's disk.
+var responsesEntryWriteBody = func(f *os.File, data []byte) (int, error) {
+	return f.Write(data)
+}
 
 type responsesChatCompletionsAdapter struct {
 	router          *router.Router
@@ -620,9 +628,22 @@ func (r *responsesEntryRecorder) writeBody(data []byte) {
 	if r.logInfo.Header.Meta.TTFTMs <= 0 && !r.startedAt.IsZero() {
 		r.logInfo.Header.Meta.TTFTMs = time.Since(r.startedAt).Milliseconds()
 	}
-	written, err := r.logInfo.File.Write(data)
+	written, err := responsesEntryWriteBody(r.logInfo.File, data)
 	if err != nil {
 		r.logInfo.Header.Meta.Error = "write responses entry response body: " + err.Error()
+		// The client response is unaffected because the tee already delivered
+		// these bytes to the client first. Close/remove the half-written entry
+		// cassette before it can be finalised: ENOSPC/EDQUOT writes the
+		// capacity event, while a non-capacity failure or a failed cleanup also
+		// writes a `recording_write_failed` event and is logged here. Do not
+		// discard the abort error: it carries the classified/no-space result or
+		// the cleanup failure for the log and system event.
+		abortErr := r.recorder.AbortIncompleteRecording(r.logInfo, "write responses entry response body", err)
+		slog.Error("Failed to write responses entry response body",
+			"path", r.logInfo.Path,
+			"trace_id", r.logInfo.Header.Meta.TraceID,
+			"error", err,
+			"abort_error", abortErr)
 		return
 	}
 	r.logInfo.Header.Layout.ResBodyLen += int64(written)
