@@ -1,6 +1,7 @@
 package channel
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -191,13 +192,13 @@ func TestFailedProbeKeepsTheLatestSuccessfulSnapshot(t *testing.T) {
 	}
 	svc := NewService(st)
 	enable := true
-	if _, err := svc.ProbeWithOptions("p", ProbeOptions{EnableDiscovered: &enable}); err != nil {
+	if _, err := svc.ProbeWithOptions(context.Background(), "p", ProbeOptions{EnableDiscovered: &enable}); err != nil {
 		t.Fatal(err)
 	}
 
 	// The next successful sync stops listing gpt-4.1: it is removed.
 	models = []string{"gpt-5"}
-	result, err := svc.ProbeWithOptions("p", ProbeOptions{EnableDiscovered: &enable})
+	result, err := svc.ProbeWithOptions(context.Background(), "p", ProbeOptions{EnableDiscovered: &enable})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +215,7 @@ func TestFailedProbeKeepsTheLatestSuccessfulSnapshot(t *testing.T) {
 	}
 
 	failing = true
-	result, err = svc.ProbeWithOptions("p", ProbeOptions{EnableDiscovered: &enable})
+	result, err = svc.ProbeWithOptions(context.Background(), "p", ProbeOptions{EnableDiscovered: &enable})
 	if err == nil {
 		t.Fatal("ProbeWithOptions() error = nil, want the discovery failure")
 	}
@@ -326,7 +327,7 @@ func TestLegacyStaleProbeAnchorIsRepairedByTheNextSuccessfulProbe(t *testing.T) 
 
 	// A failed probe cannot repair a stale anchor, because it must not move it.
 	failing = true
-	if _, err := svc.ProbeWithOptions("p", ProbeOptions{}); err == nil {
+	if _, err := svc.ProbeWithOptions(context.Background(), "p", ProbeOptions{}); err == nil {
 		t.Fatal("ProbeWithOptions() error = nil, want the discovery failure")
 	}
 	stale, err := st.GetChannelConfig("p")
@@ -340,7 +341,7 @@ func TestLegacyStaleProbeAnchorIsRepairedByTheNextSuccessfulProbe(t *testing.T) 
 
 	// One successful sync writes a real anchor and repairs the classification.
 	failing = false
-	if _, err := svc.ProbeWithOptions("p", ProbeOptions{}); err != nil {
+	if _, err := svc.ProbeWithOptions(context.Background(), "p", ProbeOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	repaired, err := st.GetChannelConfig("p")
@@ -394,7 +395,7 @@ func TestBootstrapStaticModelsSurviveSuccessfulSync(t *testing.T) {
 	svc := NewService(st)
 
 	enable := true
-	result, err := svc.ProbeWithOptions("pin", ProbeOptions{EnableDiscovered: &enable})
+	result, err := svc.ProbeWithOptions(context.Background(), "pin", ProbeOptions{EnableDiscovered: &enable})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,12 +464,12 @@ func TestProbeReportsAddedAndRemovedModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewService(st)
-	if _, err := svc.ProbeWithOptions("p", ProbeOptions{}); err != nil {
+	if _, err := svc.ProbeWithOptions(context.Background(), "p", ProbeOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
 	models = []string{"gpt-5", "gpt-5-mini"}
-	result, err := svc.ProbeWithOptions("p", ProbeOptions{})
+	result, err := svc.ProbeWithOptions(context.Background(), "p", ProbeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

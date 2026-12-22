@@ -38,13 +38,13 @@ SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` �
 
 ## 管理写路径的一致性
 
-所有管理写（渠道、渠道模型、模型别名、provider setup、probe apply）都经过 `store.ConfigurationTransaction`：
+所有管理写（渠道、渠道模型、模型别名、渠道探测写回、provider probe apply）都经过 `store.ConfigurationTransaction`：
 
 - 它在整个回调期间持有进程级配置锁 `configMu` 与 upstream 写锁 `upstreamMu`，并开启一个 SQL 事务；原始 SQL 与 ent 操作共享该事务。
 - 回调拿到 `tx *store.Store` 与 `commit func() error`，必须先准备好运行时快照再显式 `commit`；其它退出路径回滚。回调结束仍未 commit 则报 `configuration transaction was not committed`。
-- Monitor 侧由 `configurationAPIHandler` 统一包装：GET/HEAD 与 `/validate` 直接执行；其它方法先检查 `svc.ReadOnly()`，只读时返回 409；否则在事务内以 `txService`/`txStore` 执行原 handler，把响应缓冲到 `configurationResponse`。
-- handler 返回错误状态时事务回滚；唯一例外是 `/probe` 返回 `502` 且结果为 `failed`，此时提交事务以保留诊断记录，但不会改动路由。
-- 写成功后依次执行 `MarkConfigurationInitialized`、`txService.RuntimeTargets()`，再以 `rtr.ReloadWithCommit(targets, tx, commit)` 在提交前构建新快照。提交成功后才对外发布路由；失败则保留旧快照。
+- Monitor 侧多数管理写由 `configurationAPIHandler` 包装：GET/HEAD 与 `/validate` 直接执行；其它方法在事务内以 `txService` 执行原 handler，把响应缓冲到 `configurationResponse`。`/api/channels/{id}/probe` 与 `/api/provider-probe/report/apply` 不走该 wrapper：它们先在配置事务外完成网络探测，再用各自的短 `ConfigurationTransaction` 写回并发布路由快照（`channelProbeAPIHandler` / `providerProbeReportApplyAPIHandler`）。
+- 被 wrapper 包裹的 handler 返回错误状态时事务回滚；wrapper 内没有失败探测提交特例。`/probe` 的失败诊断由 `channelProbeAPIHandler` 在单独的短事务里写入 `channel_probe_runs` 与渠道 `last_probe_*`，不写模型/目录行，也不 reload 路由。
+- wrapper 内写成功后依次执行 `MarkConfigurationInitialized`、`txService.RuntimeTargets()`，再以 `rtr.ReloadWithCommit(targets, tx, commit)` 在提交前构建新快照；提交成功后才对外发布路由，失败则保留旧快照。`/probe` 成功写回与有字段应用的 provider probe apply 复用同一 `ReloadWithCommit` 约定；无字段可补的 apply 只提交 `channels.initialized` 标记，不 reload。
 - `RuntimeTargets` 只包含 `enabled = true` 的渠道：`StaticModels` = 该渠道已启用模型加上可在该渠道展开的启用别名，`DisabledModels` 记录被禁用的模型，`ConfiguredModelsOnly` 为 `true`；headers、capabilities、`model_capabilities`、API key 与渠道级 proxy 策略只在内存中交给 router/proxy。渠道代理来自 `channel_configs.proxy_json`，在 `upstream.Resolve` 时编译为 `ResolvedUpstream.Proxy`；关闭时该渠道跟随系统策略。
 - reload 按 target ID 继承既有运行时状态（EWMA/health），锁顺序固定为 `configMu → upstreamMu → reloadMu → r.mu`。
 - 后台 upstream refresh 以 best-effort 方式持久化：`LockUpstreamWrites` 阻塞等待，`TryLockUpstreamWrites` 在配置变更持锁时直接跳过写库。
@@ -96,24 +96,25 @@ SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` �
 
 ## 渠道探测与模型写回
 
-探测入口是 `channel.Service.ProbeWithOptions(channelID, options)`，`options` 对应 `POST /api/channels/{id}/probe` 的 `enable_discovered` 与 `detect_provider`：
+探测入口是 `channel.Service.ProbeWithOptions(ctx, channelID, options)`；HTTP 入口 `POST /api/channels/{id}/probe` 走两段式 `StartProbe` / `PersistProbe`：先在配置事务外读快照并做带请求 ctx 与 30s deadline 的网络探测，再用一个短 `ConfigurationTransaction` 写回并在提交前发布路由快照。`options` 对应 `enable_discovered` 与 `detect_provider`：
 
-1. 从数据库读取渠道并解密 secret。
+1. 从数据库读取渠道快照并解密 secret，记下 `channel_configs.updated_at`。
 2. 可选执行 provider 自动识别（`providerprobe.Probe`）。
 3. 用 `internal/upstream.Resolve` 解析出 `ResolvedUpstream`，并执行 startup diagnostics 得到连通性 endpoint。
 4. 按 provider family 选择模型发现策略，得到模型 ID 列表。
-5. 成功时 upsert `channel_models`、`model_catalog`，更新渠道 `last_probe_*`，并写一条 `channel_probe_runs`。
+5. 成功时在一个短配置事务里 upsert `channel_models`、`model_catalog`，更新渠道 `last_probe_*`，写一条 `channel_probe_runs`，并同事务 `ReloadWithCommit` 发布路由；失败时在单独的短事务里只写渠道 `last_probe_*` 与 `channel_probe_runs`，不写模型/目录行，也不触发路由发布，502 不再提交半套配置。
 
 行为要点：
 
 - 新发现模型的默认启用状态由 `enable_discovered` 决定，缺省为 `false`；重复探测只刷新 `last_seen_at` / `last_probe_at`，不会覆盖操作者的启用状态或已采纳的模型 profile。
+- 探测期间网络 I/O 不持有配置事务锁；写回前复核渠道 `updated_at` 与快照一致，若期间渠道被修改则返回 409、被删除则返回 404，均不写回（跨进程没有分布式 fence，只有进程内按 channel 串行化 + `updated_at` 比较）。
 - `upstream_models` 是旧兼容投影，当前探测配置以 `channel_models` 与 `model_catalog` 为准。
 - 探测结果会返回 `added_count` / `removed_count`：新增是本次首次出现的模型，移除是非操作者声明（`manual` 或 `static`）且本次未再返回的 `discovered` 行；失败探测不改变快照。
 - 探测失败不会自动禁用渠道；失败会写入 `channel_probe_runs`，并在 `request_meta_json` 中记录分类与重试建议：`auth_error`、`not_found`、`invalid_json`、`network_error`、`rate_limited`、`upstream_error`、`configuration_error`、`probe_error`。
-- `POST /api/provider-probe/report/apply` 只对 `detected` 的结果生效，且只填补缺失字段（`no missing fields to apply`）；应用了字段才触发 router reload。
+- `POST /api/provider-probe/report/apply` 先在配置事务外完成 route probe，再用一个短 `ConfigurationTransaction` 写入；只对 `detected` 的结果生效，且只填补缺失字段（`no missing fields to apply`）。报告携带每个探测渠道的 `channel_configs.updated_at` 快照，事务内发现渠道已变化时跳过该渠道（`skipped_reason` 为 `channel changed while the probe was running`），不把旧建议写到已编辑的渠道上，其余渠道继续应用；应用了字段才在提交前发布路由快照。
 - provider probe 只判断「路由是否存在」：它给 `/v1/responses` 发的是空 body，很多 provider 会回 `400 missing model`，这个 400 被算作 endpoint 存在，却**不能证明某个模型在该 endpoint 上可用**。因此 route-only probe 不再自动把 `capabilities.responses` 写给 Chat Completions 渠道：只有渠道 `api_type` 为 `responses` / `responses_native`，或 probe 根本没有发现 `chat_completions` surface（此时 responses 只能表示原生 API）时才应用该 capability；其余情况由模型级 `supports_responses` 覆盖或按模型连通性测试实测决定。
-- `POST /api/provider-model-test` 是无写入的按模型连通性测试。请求为 `{"channel_id","model","protocol"}`（`protocol` 省略或 `auto` 时按声明探测）；它用渠道已解密的 key 和该模型的线上名，按 `BuildURL` + `ApplyAuthHeaders` 与转发热路径相同的规则发送最小请求（chat 16 token / responses 16 output token / messages / generateContent），返回每个协议的 `status`（`ok`、`auth_failed`、`model_not_found`、`endpoint_not_supported`、`invalid_request`、`rate_limited`、`timeout`、`network_error`、`upstream_5xx` …）、HTTP 状态、延迟与可执行建议。逻辑失败也是 HTTP 200，只有「测试没有跑起来」才是 4xx/5xx。它不写 `channel_models.last_probe_at`、不写 `channel_probe_runs`、不产生 cassette/logs，也不经过 router。当 chat 成功而 `/v1/responses` 返回 `endpoint_not_supported` 时，建议为模型级 `supports_responses=false`，使 `/v1/responses` 入口改走本地 Responses runtime。
-- `POST /api/provider-model-detect` 是接口自动识别的写入入口。请求为 `{"channel_id","model":"可选","overwrite":false}`：带 model 时只识别该模型，不带 model 时识别该渠道所有已启用模型（上限 100）。它在**配置锁外**先并行探测（每协议 8s、最多 4 个模型并发、不重试），探测集合以渠道已声明的协议为准（`capabilities.chat_completions`/`responses`/`messages`/`gemini_generate_content` 为 true 的协议；跨协议族声明也会探测，例如 OpenAI-compatible 自定义渠道勾选了 Messages 会探测 `/v1/messages`）；渠道未声明任何协议能力时回退为按协议族选择（OpenAI-compatible → Chat Completions + Responses，Anthropic → Messages，Gemini/Vertex → generateContent）。探测之后在**一个** `ConfigurationTransaction` 里写入该模型的三态 `supports_chat_completions` / `supports_responses`（`overwrite=false` 只填 NULL，`overwrite=true` 覆盖已有值），提交成功后才 reload 路由。结论规则：`ok` → 支持；`endpoint_not_supported` / `model_not_found` → 不支持；鉴权、超时、网络错误等不确定结果不写。Anthropic 的 messages 和 Gemini 的 generateContent 是协议族级接口，只报告、不写列。它不写 `last_probe_at`/`channel_probe_runs`，不产生 cassette/logs。Monitor 的模型卡「识别接口」、启用模型后的自动补全、渠道工具栏「识别已启用模型的接口」都调用它。
+- `POST /api/provider-model-test` 是无写入的按模型连通性测试。请求为 `{"channel_id","model","protocol"}`（`protocol` 省略或 `auto` 时按声明探测）；它用渠道已解密的 key 和该模型的线上名，按 `BuildURL` + `ApplyAuthHeaders` 与转发热路径相同的规则发送最小请求（chat 16 token / responses 16 output token / messages / generateContent），返回每个协议的 `status`（`ok`、`auth_failed`、`model_not_found`、`endpoint_not_supported`、`unknown`、`invalid_request`、`rate_limited`、`timeout`、`network_error`、`upstream_5xx` …）、HTTP 状态、延迟与可执行建议。逻辑失败也是 HTTP 200，只有「测试没有跑起来」才是 4xx/5xx。它不写 `channel_models.last_probe_at`、不写 `channel_probe_runs`、不产生 cassette/logs，也不经过 router。当 chat 成功而 `/v1/responses` 返回结构化 `endpoint_not_supported`/`model_not_found` 404 时，建议为模型级 `supports_responses=false`，使 `/v1/responses` 入口改走本地 Responses runtime；纯文本、HTML、空 body 或未知 JSON 404 归为 `unknown`，不给出决定性建议。
+- `POST /api/provider-model-detect` 是接口自动识别的写入入口。请求为 `{"channel_id","model":"可选","overwrite":false}`：带 model 时只识别该模型，不带 model 时识别该渠道所有已启用模型（上限 100）。它在**配置锁外**先并行探测（每协议 8s、最多 4 个模型并发、不重试），探测集合以渠道已声明的协议为准（`capabilities.chat_completions`/`responses`/`messages`/`gemini_generate_content` 为 true 的协议；跨协议族声明也会探测，例如 OpenAI-compatible 自定义渠道勾选了 Messages 会探测 `/v1/messages`）；渠道未声明任何协议能力时回退为按协议族选择（OpenAI-compatible → Chat Completions + Responses，Anthropic → Messages，Gemini/Vertex → generateContent）。探测之后在**一个** `ConfigurationTransaction` 里写入该模型的三态 `supports_chat_completions` / `supports_responses`（`overwrite=false` 只填 NULL，`overwrite=true` 覆盖已有值），提交成功后才 reload 路由。结论规则：`ok` → 支持；结构化 404 的 `endpoint_not_supported` / `model_not_found` → 不支持；`unknown`（无 provider 错误 envelope 的 404）、鉴权、超时、网络错误等不确定结果不写。Anthropic 的 messages 和 Gemini 的 generateContent 是协议族级接口，只报告、不写列。它不写 `last_probe_at`/`channel_probe_runs`，不产生 cassette/logs。Monitor 的模型卡「识别接口」、启用模型后的自动补全、渠道工具栏「识别已启用模型的接口」都调用它。
 - `POST /api/provider-probe` 是无渠道的临时探测（`provider_id`、`base_url`、`api_key`、`headers`、`api_type`、`protocol_family`），不需要已有渠道。
 
 ## 路由选择与 responses_strategy

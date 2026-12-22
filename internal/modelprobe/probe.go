@@ -71,12 +71,18 @@ func ParseProtocol(value string) (Protocol, error) {
 
 // Result statuses. Only a status other than StatusSkipped and
 // StatusUnsupportedProtocol means an HTTP call was actually made.
+//
+// StatusUnknown is deliberately inconclusive: the probe reached the upstream but
+// the answer does not prove the endpoint or model is missing (for example a
+// plain-text, HTML, empty or unknown JSON 404 from a reverse proxy or a wrong
+// path). Callers must not persist a capability from it.
 const (
 	StatusOK                   = "ok"
 	StatusInvalidResponse      = "invalid_response"
 	StatusAuthFailed           = "auth_failed"
 	StatusModelNotFound        = "model_not_found"
 	StatusEndpointNotSupported = "endpoint_not_supported"
+	StatusUnknown              = "unknown"
 	StatusInvalidRequest       = "invalid_request"
 	StatusRateLimited          = "rate_limited"
 	StatusTimeout              = "timeout"
@@ -480,7 +486,7 @@ func runOne(ctx context.Context, target Target, protocol Protocol, client *http.
 		status = StatusInvalidRequest
 		snippet = probeErrorText(probed)
 	default:
-		status, snippet = classify(protocol, probed.StatusCode, probed.ContentType, string(probed.Raw), target.Resolved.APIKey)
+		status, snippet = classify(protocol, probed.StatusCode, string(probed.Raw), target.Resolved.APIKey)
 	}
 	result.Status = status
 	if status == StatusOK {
@@ -539,16 +545,6 @@ func requestBody(protocol Protocol, wireModel string) ([]byte, error) {
 	}
 }
 
-var modelNotFoundKeywords = []string{
-	"model",
-	"does not exist",
-	"not found",
-	"not_found",
-	"unknown",
-	"no such",
-	"not supported",
-}
-
 // bodyBlamesModel reports whether a 400/422 body clearly blames the model rather
 // than the request shape. The "model" token is required, so a generic provider
 // complaint such as "unknown field messages" stays invalid_request.
@@ -590,7 +586,7 @@ var authFailedKeywords = []string{
 	"credential",
 }
 
-func classify(protocol Protocol, statusCode int, contentType, body, apiKey string) (string, string) {
+func classify(protocol Protocol, statusCode int, body, apiKey string) (string, string) {
 	trimmed := strings.TrimSpace(body)
 	lower := strings.ToLower(trimmed)
 	switch {
@@ -613,7 +609,7 @@ func classify(protocol Protocol, statusCode int, contentType, body, apiKey strin
 		}
 		return StatusInvalidRequest, trimmed
 	case statusCode == http.StatusNotFound:
-		return classifyNotFound(contentType, trimmed), trimmed
+		return classifyNotFound(trimmed), trimmed
 	case statusCode == http.StatusMethodNotAllowed || statusCode == http.StatusNotImplemented:
 		return StatusEndpointNotSupported, trimmed
 	case statusCode == http.StatusTooManyRequests:
@@ -668,29 +664,151 @@ func classifySuccess(protocol Protocol, body string) (string, string) {
 	return StatusInvalidResponse, body
 }
 
-func classifyNotFound(contentType, body string) string {
-	lower := strings.ToLower(body)
-	if code, _ := errorCode(body); isModelNotFoundCode(code) {
+// classifyNotFound reads a 404 body and only gives a decisive answer when the
+// upstream is a provider speaking its own structured error envelope. A plain
+// text or HTML error page, an empty body, or a JSON body without an `error`
+// object can come from an in-path reverse proxy or a mistyped base URL just as
+// easily as from an endpoint the provider does not expose, so those 404s stay
+// StatusUnknown and the capability columns are left untouched.
+func classifyNotFound(body string) string {
+	info, ok := structuredProviderError(body)
+	if !ok {
+		return StatusUnknown
+	}
+	text := strings.ToLower(strings.Join([]string{info.code, info.errorType, info.message, info.status}, " "))
+	if isModelNotFoundCode(info.code) || isModelNotFoundCode(info.errorType) {
 		return StatusModelNotFound
 	}
-	if lower == "" || strings.Contains(lower, "page not found") {
+	code := normalizeErrorCode(info.code)
+	errorType := normalizeErrorCode(info.errorType)
+	if isEndpointNotSupportedCode(code) || isEndpointNotSupportedCode(errorType) {
 		return StatusEndpointNotSupported
 	}
-	// A plain-text or HTML 404 is a router answer, not a model error. NVIDIA
-	// NIM answers exactly `404 page not found` for an endpoint it does not
-	// serve, which is the case this whole probe exists for.
-	if isPlainOrHTML(contentType, body) {
+	// An explicit endpoint/route/path complaint wins over a message that also
+	// names the model ("model gpt-5 is not supported on this endpoint"): the
+	// actionable answer there is the unsupported surface, not the model row.
+	if mentionsEndpoint(text) && mentionsUnsupported(text) {
 		return StatusEndpointNotSupported
 	}
-	if containsAny(lower, modelNotFoundKeywords...) {
+	if bodyBlamesModel(text) {
 		return StatusModelNotFound
 	}
-	return StatusEndpointNotSupported
+	if isGenericNotFoundCode(code) || isGenericNotFoundCode(errorType) || isGenericNotFoundCode(normalizeErrorCode(info.status)) {
+		return StatusEndpointNotSupported
+	}
+	return StatusUnknown
+}
+
+type providerErrorInfo struct {
+	code      string
+	errorType string
+	message   string
+	status    string
+}
+
+// structuredProviderError reports whether body is a JSON provider error envelope
+// (an object carrying a non-empty `error` member) and extracts its identifying
+// fields. It accepts both an object error (OpenAI, Anthropic, Google) and a
+// string error (Ollama-style), while payloads like `{"detail":"Not Found"}` or a
+// non-JSON body stay unstructured.
+func structuredProviderError(body string) (providerErrorInfo, bool) {
+	trimmed := strings.TrimSpace(body)
+	if trimmed == "" || trimmed[0] != '{' {
+		return providerErrorInfo{}, false
+	}
+	var payload struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
+		return providerErrorInfo{}, false
+	}
+	raw := strings.TrimSpace(string(payload.Error))
+	if raw == "" || raw == "null" {
+		return providerErrorInfo{}, false
+	}
+	var asString string
+	if err := json.Unmarshal(payload.Error, &asString); err == nil {
+		return providerErrorInfo{message: strings.TrimSpace(asString)}, true
+	}
+	var object struct {
+		Code    any    `json:"code"`
+		Type    string `json:"type"`
+		Message string `json:"message"`
+		Status  string `json:"status"`
+	}
+	if err := json.Unmarshal(payload.Error, &object); err != nil {
+		return providerErrorInfo{}, false
+	}
+	info := providerErrorInfo{
+		errorType: strings.TrimSpace(object.Type),
+		message:   strings.TrimSpace(object.Message),
+		status:    strings.TrimSpace(object.Status),
+	}
+	if object.Code != nil {
+		info.code = strings.TrimSpace(fmt.Sprint(object.Code))
+	}
+	return info, true
+}
+
+func normalizeErrorCode(code string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(code)), "-", "_")
+}
+
+func isEndpointNotSupportedCode(code string) bool {
+	switch code {
+	case "endpoint_not_supported", "endpoint_not_found", "unsupported_endpoint",
+		"route_not_found", "path_not_found", "unknown_endpoint", "invalid_endpoint":
+		return true
+	default:
+		return false
+	}
+}
+
+// isGenericNotFoundCode recognizes a provider's named "not found" error type or
+// code. It runs only after the error text failed to blame the model, so a
+// provider that answers an unsupported endpoint with its generic not-found
+// envelope still yields a decisive endpoint result while model-specific
+// messages keep winning when they name the model.
+func isGenericNotFoundCode(code string) bool {
+	return code == "not_found" || code == "not_found_error" || code == "notfound"
+}
+
+func mentionsEndpoint(text string) bool {
+	for _, needle := range []string{"endpoint", "route", "path", "url", "method", "operation"} {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func mentionsUnsupported(text string) bool {
+	for _, needle := range []string{
+		"not supported",
+		"unsupported",
+		"not found",
+		"not_found",
+		"does not exist",
+		"no such",
+		"invalid",
+		"unknown",
+		"not implemented",
+	} {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func isModelNotFoundCode(code string) bool {
-	normalized := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(code)), "-", "_")
-	return normalized == "model_not_found" || normalized == "model_not_exist" || normalized == "modelnotfound"
+	switch normalizeErrorCode(code) {
+	case "model_not_found", "model_not_exist", "modelnotfound", "model_does_not_exist", "unknown_model",
+		"deployment_not_found", "deploymentnotfound":
+		return true
+	default:
+		return false
+	}
 }
 
 // errorCode pulls the error code out of an OpenAI-style error envelope.
@@ -714,20 +832,6 @@ func errorCode(body string) (code string, message string) {
 		message = payload.Error.Type
 	}
 	return code, message
-}
-
-func isPlainOrHTML(contentType, body string) bool {
-	mime := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
-	switch {
-	case strings.HasPrefix(mime, "text/plain"):
-		return true
-	case strings.HasPrefix(mime, "text/html"):
-		return true
-	case strings.HasPrefix(mime, "application/xhtml"):
-		return true
-	}
-	lower := strings.ToLower(strings.TrimSpace(body))
-	return strings.HasPrefix(lower, "<!doctype") || strings.HasPrefix(lower, "<html") || strings.HasPrefix(lower, "<")
 }
 
 func bodyMentionsSecret(body, apiKey string) bool {
@@ -756,6 +860,8 @@ func hintFor(status string) string {
 		return "the upstream does not know this model; re-sync the model list or fix the model's upstream_model"
 	case StatusEndpointNotSupported:
 		return "the upstream does not serve this path for this model; the gateway must use a different protocol"
+	case StatusUnknown:
+		return "the upstream answered 404 without a provider error body (reverse proxy or wrong path); capability was left unchanged"
 	case StatusInvalidRequest:
 		return "the upstream rejected the probe request as malformed"
 	case StatusRateLimited:
@@ -810,9 +916,9 @@ func buildSuggestions(report Report) []Suggestion {
 		}
 		tried = append(tried, result)
 	}
-	if byProtocol[ProtocolChatCompletions] == StatusOK &&
-		byProtocol[ProtocolResponses] == StatusEndpointNotSupported &&
-		report.Declared[ProtocolResponses] {
+	responsesMissing := byProtocol[ProtocolResponses] == StatusEndpointNotSupported ||
+		byProtocol[ProtocolResponses] == StatusModelNotFound
+	if byProtocol[ProtocolChatCompletions] == StatusOK && responsesMissing && report.Declared[ProtocolResponses] {
 		suggestions = append(suggestions, Suggestion{
 			Kind:       "disable_capability",
 			Capability: "responses",

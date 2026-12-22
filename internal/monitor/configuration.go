@@ -2,7 +2,6 @@ package monitor
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -30,30 +29,12 @@ func configurationAPIHandler(st *store.Store, rtr *router.Router, svc *channel.S
 			txService := svc.WithStore(tx)
 			factory(tx, nil, txService)(response, r)
 			if response.status >= http.StatusBadRequest {
-				// Failed discovery keeps its diagnostic run, but never changes routing.
-				if response.status == http.StatusBadGateway && strings.HasSuffix(r.URL.Path, "/probe") {
-					var result channelProbeResponse
-					if json.Unmarshal(response.body.Bytes(), &result) == nil && result.Status == "failed" {
-						return commit()
-					}
-				}
 				return rejected
 			}
 			if err := txService.MarkConfigurationInitialized(); err != nil {
 				return err
 			}
-			targets, err := txService.RuntimeTargets()
-			if err != nil {
-				return err
-			}
-			if rtr == nil {
-				prepared, err := router.New(&config.Config{})
-				if err != nil {
-					return err
-				}
-				return prepared.ReloadWithCommit(targets, commit)
-			}
-			return rtr.ReloadWithCommit(targets, commit)
+			return reloadRouterWithCommit(rtr, txService, commit)
 		})
 		if err != nil && !errors.Is(err, rejected) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "configuration not applied: " + err.Error()})
@@ -87,14 +68,40 @@ func (w *configurationResponse) Write(p []byte) (int, error) {
 	}
 	return w.body.Write(p)
 }
+
+// reloadRouterWithCommit prepares the routing snapshot from txService and
+// publishes it inside the commit callback, so the runtime only changes once the
+// database commit succeeds. A nil router still validates the prepared snapshot
+// the same way the Monitor does when it is constructed without one.
+func reloadRouterWithCommit(rtr *router.Router, txService *channel.Service, commit func() error) error {
+	targets, err := txService.RuntimeTargets()
+	if err != nil {
+		return err
+	}
+	if rtr == nil {
+		prepared, err := router.New(&config.Config{})
+		if err != nil {
+			return err
+		}
+		return prepared.ReloadWithCommit(targets, commit)
+	}
+	return rtr.ReloadWithCommit(targets, commit)
+}
+
 func channelListCreateAPIHandler(st *store.Store, rtr *router.Router, svc *channel.Service) http.HandlerFunc {
 	return configurationAPIHandler(st, rtr, svc, channelListCreateAPIHandlerUncommitted)
 }
 
 func channelDetailAPIHandler(st *store.Store, rtr *router.Router, svc *channel.Service) http.HandlerFunc {
-	return configurationAPIHandler(st, rtr, svc, channelDetailAPIHandlerUncommitted)
-}
-
-func providerProbeReportApplyAPIHandler(st *store.Store, rtr *router.Router, svc *channel.Service) http.HandlerFunc {
-	return configurationAPIHandler(st, rtr, svc, providerProbeReportApplyAPIHandlerUncommitted)
+	wrapped := configurationAPIHandler(st, rtr, svc, channelDetailAPIHandlerUncommitted)
+	return func(w http.ResponseWriter, r *http.Request) {
+		// Channel probe does network I/O outside the configuration transaction
+		// (see channelProbeAPIHandler), so it bypasses the generic wrapper while
+		// every other channel write keeps the transaction contract.
+		if channelID, ok := channelProbePathChannelID(r); ok {
+			channelProbeAPIHandler(st, rtr, svc, channelID)(w, r)
+			return
+		}
+		wrapped(w, r)
+	}
 }

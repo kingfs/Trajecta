@@ -104,7 +104,7 @@ Codex 兼容性：`tests/fixtures/codex/` 存放离线 fixture，`task test:code
 
 不存在 YAML 只读模式；Monitor 的渠道、模型和 alias 写操作始终写数据库。
 
-所有管理写操作（渠道、模型、alias、provider setup 与 probe apply）都在一个 `store.ConfigurationTransaction` 内执行，runtime 路由只在提交成功后才发布。
+所有管理写操作（渠道、模型、alias、provider setup、渠道探测写回与 provider probe apply）都在一个 `store.ConfigurationTransaction` 内执行，runtime 路由只在提交成功后才发布；渠道探测与 provider probe 的网络 I/O 在配置事务外完成（带请求 ctx/deadline），失败探测只写诊断行。
 
 配置来源与所有权（数据库唯一来源、`channels.initialized` 标记）见 [路由、渠道与凭据](./ROUTING_AND_CREDENTIALS.md)，`ConfigurationTransaction` 的锁顺序、事务范围与后台 refresh 的 best-effort 语义见 [架构与代码地图](./ARCHITECTURE.md)。
 
@@ -114,7 +114,7 @@ Codex 兼容性：`tests/fixtures/codex/` 存放离线 fixture，`task test:code
 - 渠道创建/编辑直接走渠道 CRUD（`POST /api/channels` 等）：表单归一化后的字段一次写入应用数据库，不回显 API key，只返回 `api_key_hint`、secret storage mode 与脱敏 header 状态；创建前可先用只读 `POST /api/provider-probe` 预览建议。旧的 `provider-setup/validate|apply` 两步端点已退役（无 UI/CLI/MCP 调用方）。
 - `POST /api/provider-probe/report` 与 `POST /api/provider-probe/report/apply` 提供只读批量 report 与显式批量写入；不接收或返回 API key，只填补缺失的 `api_type`、`protocol_family` 和未声明 capability。Monitor 写入成功后会 reload router。route-only probe 只判断路由是否存在，因此 Chat Completions 渠道不会再由它自动获得 `capabilities.responses`；该 capability 只适用于 `api_type` 为 `responses`/`responses_native` 或没有 Chat Completions backend 的渠道。
 - `POST /api/provider-model-test` 按渠道 + 模型做只读连通性测试：用解密后的 key 和模型线上名，按声明协议发最小 chat/responses/messages/generateContent 请求，返回每协议状态、HTTP 状态、延迟与建议；不写 probe 记录或 `last_probe_at`、不录制、不经过 router，逻辑失败也是 HTTP 200。Monitor 模型卡上的「连通性测试」按钮使用它。
-- `POST /api/provider-model-detect` 按模型自动识别接口并写回 `channel_models.supports_*`：探测集合以渠道已声明的协议为准（声明了哪些就探测哪些，包括跨协议族声明；未声明任何协议能力时回退为按协议族选择：OpenAI-compatible → chat/responses，Anthropic → messages，Google/Vertex → generateContent），并行、强制忽略现有声明；`ok` 写支持、`endpoint_not_supported`/`model_not_found` 写不支持、不确定结果不写；`overwrite=false` 只补 NULL。网络探测在配置锁外完成，之后一个 `ConfigurationTransaction` 写能力并 reload 路由；不写 `last_probe_at`/`channel_probe_runs`/cassette/logs。渠道/模型 API 返回计算后的 `interfaces`，Monitor 在启用模型时自动补全未声明接口，模型卡与渠道工具栏提供识别动作。
+- `POST /api/provider-model-detect` 按模型自动识别接口并写回 `channel_models.supports_*`：探测集合以渠道已声明的协议为准（声明了哪些就探测哪些，包括跨协议族声明；未声明任何协议能力时回退为按协议族选择：OpenAI-compatible → chat/responses，Anthropic → messages，Google/Vertex → generateContent），并行、强制忽略现有声明；`ok` 写支持、结构化 404 的 `endpoint_not_supported`/`model_not_found` 写不支持、`unknown`（纯文本/HTML/空 body/未知 JSON 404）与鉴权/超时/网络错误等不确定结果不写；`overwrite=false` 只补 NULL。网络探测在配置锁外完成，之后一个 `ConfigurationTransaction` 写能力并 reload 路由；不写 `last_probe_at`/`channel_probe_runs`/cassette/logs。渠道/模型 API 返回计算后的 `interfaces`，Monitor 在启用模型时自动补全未声明接口，模型卡与渠道工具栏提供识别动作。
 - `provider probe-apply` 复用同一 channel service 用例。
 - `config inspect` 输出脱敏 effective config，并用 `sources` 摘要标注字段来自 config file、default、effective、empty、derived 或 not_configured。
 - 渠道 probe 与接口识别由 Monitor/CLI 主动触发；serve 启动不再对 YAML 渠道做 provider probe。

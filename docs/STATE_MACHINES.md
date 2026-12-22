@@ -116,17 +116,18 @@
 ## 13. 配置事务与路由发布（`store.ConfigurationTransaction`、`Router.ReloadWithCommit`）
 
 - 状态：SQL 事务、`configMu → upstreamMu → reloadMu → router.mu`、内存 `targets`。
-- 事件：管理写入、模型识别、导入、启动。
+- 事件：管理写入、模型识别、渠道探测写回、provider probe apply、导入、启动。
 - 不变式：先 commit 再 publish；commit 失败不发布；发布快照不描述被回滚的配置；事务内不得嵌套事务。
-- 实现：`/api/provider-model-detect` 也改为在事务内 `ReloadWithCommit`，不再“先提交、reload 失败再返回 500”。
+- 实现：`/api/provider-model-detect`、渠道探测的成功写回与 `/api/provider-probe/report/apply` 都先在事务外完成网络探测，再在一个短事务内写库；有结果/字段写回时用 `ReloadWithCommit` 在提交前发布路由（渠道探测失败只写诊断、apply 无字段可补时只提交，不 reload），不再有 502 提交特例。`/api/provider-probe/report/apply` 的报告携带探测时的 `channel_configs.updated_at`，事务内发现渠道已变化则跳过该渠道（`skipped_reason`），不把旧建议写到已编辑的渠道上。
 
 ## 14. 渠道探测与模型可用性（`internal/channel`）
 
 - 状态：`channel_configs.last_probe_at`（成功探测锚点）、`channel_models.last_probe_at/last_seen_at`、`enabled`、probe runs。
 - 事件：手动探测、模型启用时的自动识别、并发探测、探测失败。
 - 不变式：较旧的探测结果不能覆盖较新的锚点；失败探测不移动锚点。
-- 实现：按 channel 串行化探测（进程内），使完成顺序等于开始顺序。
-- 已知边界：探测网络 I/O 仍在配置事务内执行，慢探测会阻塞其它管理写入；跨进程（多个 serve）没有分布式 fence。
+- 实现：`POST /api/channels/{id}/probe` 先读渠道快照并在配置事务外带请求 ctx/deadline 执行网络探测；成功结果写回与路由发布在一个短 `ConfigurationTransaction` 内完成，失败探测在单独短事务里只写 `channel_probe_runs` 与渠道 `last_probe_*`，不写 `channel_models`/`model_catalog`，502 不再提交半套配置。
+- 实现：按 channel 串行化探测（进程内），使完成顺序等于开始顺序；写回前以快照的 `channel_configs.updated_at` 做 fence，探测期间渠道被修改则返回 409、被删除则返回 404，均不写回任何结果。
+- 已知边界：跨进程（多个 serve）并发探测没有分布式 fence，只靠单进程串行化与 `updated_at` 比较防旧结果覆盖新配置。
 
 ## 15. 插件开关（`plugins.channels` / `plugins.detectors`）
 

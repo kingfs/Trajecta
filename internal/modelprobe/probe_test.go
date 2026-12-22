@@ -149,14 +149,16 @@ func TestRunChatCompletionsSendsMinimalBodyAndAuth(t *testing.T) {
 	}
 }
 
-func TestRunClassifiesNVIDIAResponsesPlain404AsEndpointNotSupported(t *testing.T) {
+func TestRunLeavesNVIDIAResponsesPlain404Unknown(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/chat/completions":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"object":"chat.completion","choices":[]}`))
 		case "/v1/responses":
-			// Exactly what NVIDIA NIM answers for a route it does not serve.
+			// NVIDIA NIM's plain-text answer for a route it does not serve. A
+			// reverse proxy or a wrong base URL answers the same way, so it
+			// cannot prove the endpoint or model is missing.
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte("404 page not found\n"))
@@ -179,8 +181,8 @@ func TestRunClassifiesNVIDIAResponsesPlain404AsEndpointNotSupported(t *testing.T
 		t.Fatalf("chat result = %+v", byProtocol[ProtocolChatCompletions])
 	}
 	responses := byProtocol[ProtocolResponses]
-	if responses.Status != StatusEndpointNotSupported {
-		t.Fatalf("responses status = %q, want endpoint_not_supported; result = %+v", responses.Status, responses)
+	if responses.Status != StatusUnknown {
+		t.Fatalf("responses status = %q, want unknown; result = %+v", responses.Status, responses)
 	}
 	if responses.HTTPStatus != http.StatusNotFound {
 		t.Fatalf("responses http status = %d", responses.HTTPStatus)
@@ -188,12 +190,11 @@ func TestRunClassifiesNVIDIAResponsesPlain404AsEndpointNotSupported(t *testing.T
 	if !responses.Declared {
 		t.Fatalf("responses declared = false")
 	}
-	if len(report.Suggestions) != 1 {
-		t.Fatalf("suggestions = %+v, want one disable_capability", report.Suggestions)
+	if !strings.Contains(responses.Hint, "left unchanged") {
+		t.Fatalf("responses hint = %q, want the inconclusive hint", responses.Hint)
 	}
-	suggestion := report.Suggestions[0]
-	if suggestion.Kind != "disable_capability" || suggestion.Capability != "responses" || suggestion.Scope != "model" {
-		t.Fatalf("suggestion = %+v", suggestion)
+	if len(report.Suggestions) != 0 {
+		t.Fatalf("suggestions = %+v, want none for an inconclusive 404", report.Suggestions)
 	}
 }
 
@@ -234,7 +235,7 @@ func TestRunAutoProbesDeclaredNonNativeResponses(t *testing.T) {
 			responses = &report.Results[i]
 		}
 	}
-	if responses == nil || responses.Status != StatusEndpointNotSupported || !responses.Declared {
+	if responses == nil || responses.Status != StatusUnknown || !responses.Declared {
 		t.Fatalf("responses result = %+v", responses)
 	}
 	const nativeHint = "declared Responses is not used natively; the gateway will answer /v1/responses through the local runtime unless the model is marked supports_responses=true"
@@ -244,8 +245,8 @@ func TestRunAutoProbesDeclaredNonNativeResponses(t *testing.T) {
 	if !strings.Contains(responses.Hint, nativeHint) {
 		t.Fatalf("responses hint = %q, want the native-runtime hint", responses.Hint)
 	}
-	if !hasSuggestion(report.Suggestions, "disable_capability", "model") {
-		t.Fatalf("suggestions = %+v, want disable_capability", report.Suggestions)
+	if len(report.Suggestions) != 0 {
+		t.Fatalf("suggestions = %+v, want none for a plain-text 404", report.Suggestions)
 	}
 }
 
@@ -416,9 +417,20 @@ func TestRunClassifiesStatusCodeFamilies(t *testing.T) {
 		{"bad request model code", http.StatusBadRequest, `{"error":{"code":"model_not_found","message":"no such model"}}`, "application/json", StatusModelNotFound},
 		{"model not found code", http.StatusNotFound, `{"error":{"code":"model_not_found","message":"no route"}}`, "application/json", StatusModelNotFound},
 		{"model does not exist", http.StatusNotFound, `{"error":{"message":"The model does not exist"}}`, "application/json", StatusModelNotFound},
-		{"plain page not found", http.StatusNotFound, "404 page not found\n", "text/plain; charset=utf-8", StatusEndpointNotSupported},
-		{"html not found", http.StatusNotFound, "<html><head><title>404</title></head></html>", "text/html", StatusEndpointNotSupported},
-		{"empty not found", http.StatusNotFound, "", "", StatusEndpointNotSupported},
+		{"structured endpoint not supported code", http.StatusNotFound, `{"error":{"code":"endpoint_not_supported","message":"endpoint not served"}}`, "application/json", StatusEndpointNotSupported},
+		{"structured endpoint code with model wording", http.StatusNotFound, `{"error":{"code":"endpoint_not_supported","message":"model x is not supported on this endpoint"}}`, "application/json", StatusEndpointNotSupported},
+		{"structured invalid url", http.StatusNotFound, `{"error":{"type":"invalid_request_error","message":"Invalid URL (POST /v1/responses)"}}`, "application/json", StatusEndpointNotSupported},
+		{"structured anthropic not found error", http.StatusNotFound, `{"type":"error","error":{"type":"not_found_error","message":"Not Found"}}`, "application/json", StatusEndpointNotSupported},
+		{"structured anthropic model not found", http.StatusNotFound, `{"type":"error","error":{"type":"not_found_error","message":"model: claude-x not found"}}`, "application/json", StatusModelNotFound},
+		{"structured google status not found", http.StatusNotFound, `{"error":{"code":404,"message":"Requested entity was not found","status":"NOT_FOUND"}}`, "application/json", StatusEndpointNotSupported},
+		{"structured azure deployment not found", http.StatusNotFound, `{"error":{"code":"DeploymentNotFound","message":"The API deployment for this resource does not exist."}}`, "application/json", StatusModelNotFound},
+		{"structured endpoint wording wins over model mention", http.StatusNotFound, `{"error":{"message":"model gpt-5 is not supported on this endpoint"}}`, "application/json", StatusEndpointNotSupported},
+		{"structured generic not found stays unknown", http.StatusNotFound, `{"error":{"message":"Not Found"}}`, "application/json", StatusUnknown},
+		{"plain page not found", http.StatusNotFound, "404 page not found\n", "text/plain; charset=utf-8", StatusUnknown},
+		{"html not found", http.StatusNotFound, "<html><head><title>404</title></head></html>", "text/html", StatusUnknown},
+		{"empty not found", http.StatusNotFound, "", "", StatusUnknown},
+		{"plain model not found stays unknown", http.StatusNotFound, "model not found", "text/plain", StatusUnknown},
+		{"fastapi detail not found stays unknown", http.StatusNotFound, `{"detail":"Not Found"}`, "application/json", StatusUnknown},
 		{"method not allowed", http.StatusMethodNotAllowed, "not allowed", "text/plain", StatusEndpointNotSupported},
 		{"not implemented", http.StatusNotImplemented, "", "", StatusEndpointNotSupported},
 		{"rate limited", http.StatusTooManyRequests, `{"error":{"message":"slow down"}}`, "application/json", StatusRateLimited},
@@ -566,7 +578,11 @@ func TestRunReportsAuthAndConfigSuggestions(t *testing.T) {
 	})
 
 	t.Run("all endpoint not supported", func(t *testing.T) {
-		server := httptest.NewServer(http.NotFoundHandler())
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":"endpoint_not_supported","message":"endpoint not served"}}`))
+		}))
 		defer server.Close()
 
 		target := openAITarget(server.URL)
@@ -577,6 +593,65 @@ func TestRunReportsAuthAndConfigSuggestions(t *testing.T) {
 			t.Fatalf("suggestions = %+v, want check_channel_config", report.Suggestions)
 		}
 	})
+}
+
+// A 404 on a declared Responses surface that the provider structured as
+// model_not_found or endpoint_not_supported is decisive either way, so a
+// working chat surface must suggest clearing Responses support for both. A
+// plain-text/reverse-proxy 404 stays unknown and suggests nothing.
+func TestRunSuggestsDisablingResponsesForDecisiveResponses404(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		body        string
+		contentType string
+		wantStatus  string
+	}{
+		{"endpoint not supported", `{"error":{"code":"endpoint_not_supported","message":"endpoint not served"}}`, "application/json", StatusEndpointNotSupported},
+		{"model not found", `{"error":{"code":"model_not_found","message":"model not found on this route"}}`, "application/json", StatusModelNotFound},
+		{"plain reverse proxy 404", "404 page not found\n", "text/plain; charset=utf-8", StatusUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/chat/completions" {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"choices":[]}`))
+					return
+				}
+				w.Header().Set("Content-Type", tc.contentType)
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+
+			target := openAITarget(server.URL)
+			target.Declared = declaredProtocols(ProtocolChatCompletions, ProtocolResponses)
+			report := Run(context.Background(), target, ProtocolAuto, nil)
+
+			byProtocol := map[Protocol]Result{}
+			for _, result := range report.Results {
+				byProtocol[result.Protocol] = result
+			}
+			if byProtocol[ProtocolChatCompletions].Status != StatusOK {
+				t.Fatalf("chat result = %+v", byProtocol[ProtocolChatCompletions])
+			}
+			if byProtocol[ProtocolResponses].Status != tc.wantStatus {
+				t.Fatalf("responses result = %+v, want status %q", byProtocol[ProtocolResponses], tc.wantStatus)
+			}
+			if tc.wantStatus == StatusUnknown {
+				if len(report.Suggestions) != 0 {
+					t.Fatalf("suggestions = %+v, want none for an unknown 404", report.Suggestions)
+				}
+				return
+			}
+			if report.Status != ReportStatusPartial {
+				t.Fatalf("status = %q, want partial", report.Status)
+			}
+			if len(report.Suggestions) != 1 || report.Suggestions[0].Kind != "disable_capability" ||
+				report.Suggestions[0].Capability != "responses" || report.Suggestions[0].Scope != "model" {
+				t.Fatalf("suggestions = %+v, want one model-scoped disable_capability for responses", report.Suggestions)
+			}
+		})
+	}
 }
 
 func TestRunWithoutDeclaredProtocolsIsUnsupported(t *testing.T) {
@@ -701,7 +776,7 @@ func TestRunForcedIgnoresDeclaredProtocols(t *testing.T) {
 	if byProtocol[ProtocolChatCompletions].Status != StatusOK {
 		t.Fatalf("chat result = %+v", byProtocol[ProtocolChatCompletions])
 	}
-	if byProtocol[ProtocolResponses].Status != StatusEndpointNotSupported {
+	if byProtocol[ProtocolResponses].Status != StatusUnknown {
 		t.Fatalf("responses result = %+v", byProtocol[ProtocolResponses])
 	}
 	if byProtocol[ProtocolChatCompletions].Declared {
