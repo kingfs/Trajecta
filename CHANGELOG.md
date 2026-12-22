@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - SSE 解码跨 64 KiB / fragment 边界正确剥离 CRLF；chaos delay 可随请求取消且每个客户端请求只执行一次，本地 Responses 入口同样执行 chaos 规则；本地 chaos `error` 在 entry 录制准备失败时按录制失败契约 fail-closed，不再只返回 chaos envelope。
 - 录制写盘遇到 ENOSPC/EDQUOT 归类为 `write_no_space` 容量事件并清理半成品，不留下半截 cassette；容量 statfs 结果缓存 5 秒，仅在状态跳变或 5 分钟节流窗口到期时写告警事件，恢复时写恢复事件，绝不自动删除已有 cassette；非容量写失败或删除失败写 `recording_write_failed` 事件。
 - 历史回填在 scope 切换时重置游标与完成标记；回填水位改为“终结水位”（窗口内 trace 达到终态才推进，失败按 `parse_max_attempts` 重试后显式终结）；旧格式回填状态升级后自愈重扫；分析队列设置 PATCH 在配置事务内合并，避免并发丢更新。
+- Monitor 请求/会话表格的根网格列改为 `minmax(0,1fr)` 并给滚动容器与行容器加 `min-w-0`、请求预览加 `overflow-wrap:anywhere`，修复手机宽度下长预览或长会话 ID 把表格撑到 527px、右侧路由与操作按钮被裁掉的问题；补充移动端 Playwright 回归用例。
+- 会话详情主标签切换改用 `setSearchParams` 函数式更新，同一任务内的连续切换（例如同步触发 Usage → Traces）不再因读取旧 `searchParams` 而停在第一个标签；补充 Playwright 回归用例。
 
 ## [3.7.7] - 2026-12-21
 

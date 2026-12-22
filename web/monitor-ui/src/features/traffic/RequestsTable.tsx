@@ -31,7 +31,8 @@ import { useVirtualRows, VIRTUAL_ROW_THRESHOLD } from "./useVirtualRows";
  * the header keeps `trace-table-head` because the overview's attention panels
  * and upstream detail strip the frame through those names.
  */
-const LIST = "trace-table request-list @container grid min-w-0 gap-0 overflow-hidden rounded-xl border border-border-subtle bg-card";
+const LIST =
+  "trace-table request-list @container grid grid-cols-1 min-w-0 gap-0 overflow-hidden rounded-xl border border-border-subtle bg-card";
 const HEAD =
   "trace-table-head hidden items-center gap-2.5 border-b border-border-subtle bg-secondary px-4 py-2.5 text-label font-semibold tracking-[0.08em] uppercase text-faint @min-[860px]:grid";
 
@@ -115,14 +116,14 @@ export function RequestsTable({
 
   return (
     <div className={LIST} data-slot="requests-table">
-      <div ref={scrollRef} className={virtual ? "request-list-scroll max-h-[70vh] overflow-auto" : ""}>
+      <div ref={scrollRef} className={virtual ? "request-list-scroll min-w-0 max-h-[70vh] overflow-auto" : "min-w-0"}>
         <div data-slot="requests-table-head" className={cn(HEAD, TRACE_TABLE_COLUMNS, virtual && "sticky top-0 z-10")} aria-hidden="true">
           {TRACE_COLUMNS.map((column) => (
             <span key={column}>{t(TRACE_COLUMN_LABEL_KEYS[column])}</span>
           ))}
         </div>
         {virtual ? (
-          <div className="relative" style={{ height: rowVirtualizer.getTotalSize() }}>
+          <div className="relative min-w-0" style={{ height: rowVirtualizer.getTotalSize() }}>
             {rowVirtualizer.getVirtualItems().map((virtualRow) => {
               const entry = flat[virtualRow.index];
               if (!entry) {
@@ -159,7 +160,7 @@ export function RequestsTable({
             })}
           </div>
         ) : (
-          <div>{flat.map((entry) => renderRow(entry))}</div>
+          <div className="min-w-0">{flat.map((entry) => renderRow(entry))}</div>
         )}
       </div>
     </div>

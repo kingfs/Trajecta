@@ -17,7 +17,7 @@ import { useVirtualRows, VIRTUAL_ROW_THRESHOLD } from "./useVirtualRows";
  * the panel header (with the page-number field the old list had) so the URL
  * page parameter keeps behaving exactly as before.
  */
-const LIST = "session-table @container grid min-w-0 gap-0 overflow-hidden rounded-xl border border-border-subtle bg-card";
+const LIST = "session-table @container grid grid-cols-1 min-w-0 gap-0 overflow-hidden rounded-xl border border-border-subtle bg-card";
 const HEAD =
   "session-table-head hidden items-center gap-2.5 border-b border-border-subtle bg-secondary px-4 py-2.5 text-label font-semibold tracking-[0.08em] uppercase text-faint @min-[760px]:grid";
 
@@ -57,14 +57,14 @@ export function SessionsTable({ items, loading = false, emptyAction }: SessionsT
 
   return (
     <div className={LIST} data-slot="sessions-table">
-      <div ref={scrollRef} className={virtual ? "session-list-scroll max-h-[70vh] overflow-auto" : ""}>
+      <div ref={scrollRef} className={virtual ? "session-list-scroll min-w-0 max-h-[70vh] overflow-auto" : "min-w-0"}>
         <div data-slot="sessions-table-head" className={cn(HEAD, SESSION_TABLE_COLUMNS, virtual && "sticky top-0 z-10")} aria-hidden="true">
           {SESSION_COLUMNS.map((column) => (
             <span key={column}>{t(SESSION_COLUMN_LABEL_KEYS[column])}</span>
           ))}
         </div>
         {virtual ? (
-          <div className="relative" style={{ height: rowVirtualizer.getTotalSize() }}>
+          <div className="relative min-w-0" style={{ height: rowVirtualizer.getTotalSize() }}>
             {rowVirtualizer.getVirtualItems().map((virtualRow) => {
               const item = items[virtualRow.index];
               if (!item) {
@@ -82,7 +82,7 @@ export function SessionsTable({ items, loading = false, emptyAction }: SessionsT
             })}
           </div>
         ) : (
-          <div>
+          <div className="min-w-0">
             {items.map((item) => (
               <SessionRow key={item.session_id} item={item} />
             ))}

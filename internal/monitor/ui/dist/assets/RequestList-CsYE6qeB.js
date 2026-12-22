@@ -1,0 +1,1 @@
+import{r as e}from"./markdown-Da8pqLDg.js";import{t}from"./RequestsTable-OYOODdJt.js";var n=e();function r(e){return(0,n.jsx)(t,{...e})}export{r as t};

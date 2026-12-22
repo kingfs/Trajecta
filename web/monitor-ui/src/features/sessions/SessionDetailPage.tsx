@@ -63,22 +63,31 @@ export function SessionDetailPage() {
   // `?tab=stats` address to the canonical pair) instead of throwing the reader
   // back to its landing view.
   const goTo = (nextTab: SessionTabValue, nextView?: string) => {
-    const next = new URLSearchParams(searchParams);
-    if (nextTab === "timeline") {
-      next.delete("tab");
-    } else {
-      next.set("tab", nextTab);
-    }
-    const targetView = nextView ?? (nextTab === tab ? view : DEFAULT_VIEWS[nextTab]);
-    if (targetView === DEFAULT_VIEWS[nextTab]) {
-      next.delete("view");
-    } else {
-      next.set("view", targetView);
-    }
-    if (next.toString() === searchParams.toString()) {
-      return;
-    }
-    setSearchParams(next, { replace: true });
+    // Functional update: two selections dispatched in the same task (rapid
+    // clicks or programmatic .click() calls) must build on each other's URL
+    // rather than both reading the render's stale `searchParams`. The old
+    // closure caused a same-task Usage -> Traces pair to end on Usage, because
+    // the second writer compared against the pre-first-click address and
+    // early-returned.
+    setSearchParams(
+      (current) => {
+        const located = resolveSessionLocation(current);
+        const next = new URLSearchParams(current);
+        if (nextTab === "timeline") {
+          next.delete("tab");
+        } else {
+          next.set("tab", nextTab);
+        }
+        const targetView = nextView ?? (nextTab === located.tab ? located.view : DEFAULT_VIEWS[nextTab]);
+        if (targetView === DEFAULT_VIEWS[nextTab]) {
+          next.delete("view");
+        } else {
+          next.set("view", targetView);
+        }
+        return next.toString() === current.toString() ? current : next;
+      },
+      { replace: true },
+    );
   };
 
   return (

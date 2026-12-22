@@ -3479,6 +3479,67 @@ test("a page above the virtual threshold renders only a window of request rows",
   await expect(table.locator('.trace-row[data-index="219"]')).toBeVisible();
 });
 
+// The table is one grid whose single track must be bounded by the container,
+// not by the widest unbreakable text in a row. A long secret-shaped preview or
+// a long session id used to expand that auto track to 527px inside a 308px
+// phone card and clip the route and action links behind overflow-hidden.
+test("a long unbroken preview or session id does not clip the table on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const base = traceListPayload();
+  const row = {
+    ...base.items[0],
+    request_preview: `sk-proj-${"A".repeat(120)}`,
+    session_id: `session-${"x".repeat(72)}`,
+  };
+  await page.route(/\/api\/traces(\?|$)/, (route) =>
+    route.fulfill({ json: { ...base, items: [row], total: 1, total_pages: 1 } }),
+  );
+  await page.goto("/traces");
+  const table = page.locator('[data-slot="requests-table"]');
+  await expect(table.locator(".trace-row").first()).toBeVisible();
+  const requestFit = await table.evaluate((root) => {
+    const row = root.querySelector("article.trace-row");
+    const links = [...root.querySelectorAll(".trace-row-actions a")];
+    const box = root.getBoundingClientRect();
+    return {
+      clientW: root.clientWidth,
+      scrollW: root.scrollWidth,
+      rowW: row.getBoundingClientRect().width,
+      linksInside: links.every((link) => {
+        const rect = link.getBoundingClientRect();
+        return rect.width > 0 && rect.right <= box.right + 1;
+      }),
+    };
+  });
+  expect(requestFit.scrollW, JSON.stringify(requestFit)).toBeLessThanOrEqual(requestFit.clientW + 1);
+  expect(requestFit.rowW, JSON.stringify(requestFit)).toBeLessThanOrEqual(requestFit.clientW + 1);
+  expect(requestFit.linksInside, JSON.stringify(requestFit)).toBe(true);
+
+  const sessions = sessionListPayload();
+  await page.route(/\/api\/sessions(\?|$)/, (route) =>
+    route.fulfill({
+      json: { ...sessions, items: [{ ...sessions.items[0], session_id: `session-${"y".repeat(84)}` }], total: 1 },
+    }),
+  );
+  await page.goto("/traces?tab=sessions");
+  const sessionsTable = page.locator('[data-slot="sessions-table"]');
+  await expect(sessionsTable.locator(".session-row").first()).toBeVisible();
+  const sessionFit = await sessionsTable.evaluate((root) => {
+    const row = root.querySelector("article.session-row");
+    const links = [...root.querySelectorAll("a")];
+    const box = root.getBoundingClientRect();
+    return {
+      clientW: root.clientWidth,
+      scrollW: root.scrollWidth,
+      rowW: row.getBoundingClientRect().width,
+      linksInside: links.every((link) => link.getBoundingClientRect().right <= box.right + 1),
+    };
+  });
+  expect(sessionFit.scrollW, JSON.stringify(sessionFit)).toBeLessThanOrEqual(sessionFit.clientW + 1);
+  expect(sessionFit.rowW, JSON.stringify(sessionFit)).toBeLessThanOrEqual(sessionFit.clientW + 1);
+  expect(sessionFit.linksInside, JSON.stringify(sessionFit)).toBe(true);
+});
+
 // The console has no refresh timers: the unread badge and every list are
 // refetched because the server said their topic changed. This drives the socket
 // the way the server does and counts the requests that follow, because "the page

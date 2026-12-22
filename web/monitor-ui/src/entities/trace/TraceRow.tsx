@@ -83,7 +83,7 @@ const MODEL_NAME = "trace-model-name block max-w-full min-w-0 truncate text-sm f
 const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
 const SUBLINE = "trace-subline inline-block text-xs leading-relaxed tabular-nums text-muted-foreground";
 const PREVIEW =
-  "trace-preview m-0 mt-2 line-clamp-2 max-w-full overflow-hidden text-xs leading-relaxed text-faint @min-[860px]:line-clamp-1";
+  "trace-preview m-0 mt-2 line-clamp-2 max-w-full overflow-hidden text-xs leading-relaxed text-faint [overflow-wrap:anywhere] @min-[860px]:line-clamp-1";
 const CHILD_RAIL = "trace-child-rail h-3.5 w-3.5 shrink-0 rounded-bl-[5px] border-b-2 border-l-2 border-warning-border";
 const ROUTE_CHIP =
   "trace-route-upstream inline-flex max-w-full min-w-0 items-center truncate rounded-md border border-success-border bg-success-soft px-1.5 text-caption font-medium text-success-strong hover:underline";

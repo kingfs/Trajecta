@@ -193,6 +193,22 @@ test("re-selecting the active primary tab keeps its sub-view", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Latency and tokens" })).toBeVisible();
 });
 
+test("same-task primary tab selections land on the last selected tab", async ({ page }) => {
+  await page.goto("/sessions/sess-1?tab=traces");
+  await expect(page.getByRole("tab", { name: "Traces" })).toHaveAttribute("aria-selected", "true");
+
+  // Both click handlers run before React can re-render the URL. The second
+  // writer must build on the first one's URL instead of reading the old
+  // ?tab=traces address and treating itself as a no-op.
+  await page.evaluate(() => {
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    tabs.find((tab) => tab.textContent.trim() === "Usage")?.click();
+    tabs.find((tab) => tab.textContent.trim() === "Traces")?.click();
+  });
+  await expect(page).toHaveURL(/\/sessions\/sess-1\?tab=traces$/);
+  await expect(page.getByRole("tab", { name: "Traces" })).toHaveAttribute("aria-selected", "true");
+});
+
 test("legacy ?tab= links land on the tab and sub-view that own the data", async ({ page }) => {
   const cases = [
     { query: "?tab=stats", tab: "Timeline", view: "Statistics" },
