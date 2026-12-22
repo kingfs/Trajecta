@@ -6,7 +6,7 @@
 
 ## 1. 转发请求生命周期（`internal/proxy/handler.go`）
 
-- 状态：`triedIDs`、`roundCandidateCount`、`retryAttempt`、`retryDeadline`、`waitSlotHeld`、每次尝试的 limiter lease。
+- 状态：`triedIDs`、`roundCandidateCount`、`retryAttempt`、`retryDeadline`、`waitSlotHeld`、每次尝试的 limiter lease、请求级 chaos 判定 `chaosEvaluated`/`chaosRes`。
 - 事件：选择成功/失败、转换失败、录制准备失败（写 `recording_prepare_failed` system event）、本地 runtime 构建失败/回退（只记日志与 trace 的 `routing.route_plan` 结果，不写 system event）、上游传输错误、可重试状态码、退避、客户端取消。
 - 迁移：`选择 → 获取 limiter lease → 发送 → Complete/Release → 下一候选 | 新一轮 | 返回`。每轮恰好一次 `Complete` 或 `Release`。
 - 不变式：
@@ -15,6 +15,7 @@
   - 客户端断开标记 `ClientCanceled`，不打开熔断；
   - 失败尝试的 cassette 被删除，最终只保留一次录制。
 - 实现：retry 循环按轮释放 lease；本地录制/构建失败标记 `RequestError`；录制准备失败（普通转发、本地 Responses 入口与内部 model call）fail-closed 返回 500 `internal_error` 与通用文案，并写 `recording_prepare_failed`；本地 runtime 构建失败时用同一个 `routeplan.DecideResponses` 以 `LocalAvailable=false` 重新决策，`prefer_local_server` 下可回退可选中 native 直通，否则保留 502 `local_responses_unavailable`（native 被健康门禁挡住时带 `Retry-After` / `X-Trajecta-Health`）；finalize 失败与 parse 入队失败写 `recording_finalize_failed` / `recording_parse_enqueue_failed`（指纹去重，不改变已返回的响应；finalize 失败通常无 trace id，parse 入队失败带 trace id）；容量类失败只保留 `capacity` 事件（这些生命周期事件对 `errors.As(*capacityError)` / `recorder.IsCapacityError` 过滤、不重复写）；客户端断开的 cassette 标注 `client disconnected...`；透传 handler 的 cassette 写入失败（separator/header/body）写入 `Meta.Error` + `recording.failed` 事件；本地 Responses entry 的响应体写入失败会关闭并删除半成品 entry cassette（不提交）、置内存中的 `Meta.Error` 并清空录制句柄、记日志，no-space 写 `capacity` 事件（单一 owner），非容量写失败或删除失败写 `recording_write_failed` 系统事件。
+- chaos 规则按客户端请求只判定一次：`delay` 至多等待一次且等待随请求 context 取消（取消时释放选择名额、删除未完成 cassette、不访问上游），重试不会重复等待；`error` 仍产生带 `chaos.injected` 事件的合成交换；本地 Responses 入口执行同一组规则，`error` 用同一协议错误 envelope 返回且不调用上游。本地 Responses 入口按请求体中的 requested model 匹配规则，透传按 alias 解析后的 wire model（`Meta.Model`）匹配；规则为 `*` 或未配置模型别名时两者一致。
 - 本地 Responses 在未向客户端发出事件时可按预算跨候选重试，见 `internal/proxy/responses_server.go`；已经输出事件后不可重试。
 
 ## 2. 渠道（target）健康与模型健康（`internal/router/router.go`）
@@ -127,6 +128,7 @@
 - 不变式：终态事件之后不再写字节；每个输出项的 added/delta/done 使用同一 index。
 - 实现：半写出的 `event:` 帧也把 `wrote` 置真，避免在半个终态帧后追加 JSON 错误体。
 - 实现：输出索引改为惰性分配——reasoning / message / function call 各自在第一次产出时领取索引，added/delta/done 不再改变；最终 `output` 按领取顺序排列。先 content 后 reasoning 的 provider 不会再出现同一个 item 两个索引。
+- 解码边界：`pkg/xir/stream.Decoder` 只在行终止符处剥离 CRLF 的 CR；`\r` 位于一个读 fragment 的最后一字节、`\n` 位于下一个 fragment 时仍按 CRLF 终止符剥离（不进入 data payload，也不计入 `maxLineBytes`）；行中间的裸 `\r` 是数据。
 
 ## 13. 配置事务与路由发布（`store.ConfigurationTransaction`、`Router.ReloadWithCommit`）
 
