@@ -218,6 +218,8 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	}
 	logInfo, err := a.recorder.PrepareLogFileWithOptionsAndBody(recordReq, prepareOpts, body)
 	if err != nil {
+		slog.Error("Failed to prepare responses chat completion recording", "path", recordReq.URL.Path, "err", err)
+		a.recorder.RecordPrepareFailure(recordReq, "responses_model_call", err)
 		a.router.Complete(selection, router.Outcome{
 			Success:      false,
 			StatusCode:   http.StatusInternalServerError,
@@ -226,7 +228,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 			RequestError: true,
 		})
 		completed = true
-		return runtime.ChatCompletionResponse{}, fmt.Errorf("prepare chat completion recording: %w", err)
+		return runtime.ChatCompletionResponse{}, runtime.RecordingPreparationError{Cause: err}
 	}
 	logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
 		Type: "routing.selection",
@@ -494,7 +496,7 @@ func (h *Handler) serveLocalResponsesWithBody(w http.ResponseWriter, r *http.Req
 	localHandler, err := h.localResponsesHandler()
 	if err != nil {
 		slog.Error("Local Responses server unavailable", "path", r.URL.Path, "err", err)
-		writeProxyError(w, r, http.StatusBadGateway, "local_responses_unavailable", "Local Responses server unavailable: "+err.Error())
+		writeProxyError(w, r, http.StatusBadGateway, "local_responses_unavailable", localResponsesUnavailableMessage)
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
@@ -510,7 +512,11 @@ func (h *Handler) serveLocalResponsesWithBody(w http.ResponseWriter, r *http.Req
 	entryRecorder, err := h.prepareLocalResponsesEntryRecording(r, body, localReq.URL.Path)
 	if err != nil {
 		slog.Error("Failed to prepare local Responses entry recording", "path", r.URL.Path, "err", err)
-		localHandler.ServeHTTP(w, localReq)
+		// A local Responses request without its entry cassette would return 200
+		// with no trace to replay or audit. Fail closed with the same internal
+		// error contract the pass-through recording path uses, and leave the
+		// failure visible to operators.
+		h.failRecordingPrepare(w, r, "responses_entry", err)
 		return
 	}
 

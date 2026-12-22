@@ -74,7 +74,7 @@ Postgres 的 auth 表由 application migration set 拥有：`auth migrate up` �
 
 ## 本地 Responses runtime
 
-本地 Responses execution mode 已实现且始终可用，没有配置开关：`responses_server.enabled` 字段与 `TRAJECTA_RESPONSES_ENABLED` 环境变量已被删除，`ResponsesServerConfig` 中不存在 `enabled` 字段；本地 runtime 采用惰性构建，`tools.web_search`、function executor、model profile 等可选配置出错不会阻塞服务启动，而是在首个真正需要它的本地 Responses 请求上以 502 报错。
+本地 Responses execution mode 已实现且始终可用，没有配置开关：`responses_server.enabled` 字段与 `TRAJECTA_RESPONSES_ENABLED` 环境变量已被删除，`ResponsesServerConfig` 中不存在 `enabled` 字段；本地 runtime 采用惰性构建，`tools.web_search`、function executor、model profile 等可选配置出错不会阻塞服务启动，而是在首个真正需要它的本地 Responses 请求上触发构建。构建失败在 `prefer_local_server` 下若存在可选中 native Responses 目标则本请求回退 native 直通，否则返回 502 `local_responses_unavailable`。
 
 `/v1/responses` 已实现按模型的 native／本地 runtime 二选一，`responses_strategy` 取值为 `auto`、`prefer_native`、`prefer_local_server`、`native_only`、`local_server_only`。执行模式、策略来源（应用库 `app_settings` 键 `routing.settings`）与按模型 capability 覆盖的完整机制见 [本地 Responses Runtime](./RESPONSES_RUNTIME.md)。
 
