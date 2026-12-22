@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -116,5 +117,125 @@ func TestAnalysisQueueAPIReportsAndResetsTheBackfillCursor(t *testing.T) {
 	}
 	if state := st.LoadBackfillState(t.Context()); !state.ProjectThrough.IsZero() {
 		t.Fatalf("state after reset = %+v", state)
+	}
+}
+
+// Two concurrent PATCHes must not overwrite one another with a stale snapshot:
+// the read-merge-write runs in the configuration transaction (and publication
+// is ordered with it), so both changes survive.
+func TestAnalysisQueueAPIConcurrentPatchesBothSurvive(t *testing.T) {
+	st := analysisQueueTestStore(t)
+	holder := observeworker.NewRuntimeSettings(store.DefaultAnalysisQueueSettings())
+	handler := analysisQueueAPIHandler(st, holder)
+
+	const rounds = 8
+	for round := 0; round < rounds; round++ {
+		if err := st.SaveAnalysisQueueSettings(t.Context(), store.DefaultAnalysisQueueSettings()); err != nil {
+			t.Fatalf("round %d: reset settings: %v", round, err)
+		}
+		holder.Set(store.DefaultAnalysisQueueSettings())
+		bodies := []string{
+			`{"parse_batch_size":25}`,
+			`{"analysis_batch_size":9}`,
+		}
+		recorders := make([]*httptest.ResponseRecorder, len(bodies))
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i, body := range bodies {
+			wg.Add(1)
+			go func(index int, payload string) {
+				defer wg.Done()
+				<-start
+				recorders[index] = httptest.NewRecorder()
+				handler.ServeHTTP(recorders[index], httptest.NewRequest(http.MethodPatch, "/api/settings/analysis-queue", strings.NewReader(payload)))
+			}(i, body)
+		}
+		close(start)
+		wg.Wait()
+		for i, recorder := range recorders {
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("round %d: PATCH %d status = %d, body = %s", round, i, recorder.Code, recorder.Body.String())
+			}
+		}
+		stored := st.LoadAnalysisQueueSettings(t.Context())
+		if stored.ParseBatchSize != 25 || stored.AnalysisBatchSize != 9 {
+			t.Fatalf("round %d: stored = %+v, want both concurrent changes", round, stored)
+		}
+		active := holder.Get()
+		if active.ParseBatchSize != 25 || active.AnalysisBatchSize != 9 {
+			t.Fatalf("round %d: runtime = %+v, want both concurrent changes published", round, active)
+		}
+	}
+}
+
+// A scope change invalidates the sweep's completion marker AND its cursor:
+// keeping the old watermark would make the next planner pass finish immediately
+// without scanning the traces the new scope includes. PATCHes that do not touch
+// the scope keep the cursor intact, and switching back resets it again.
+func TestAnalysisQueueAPIScopeChangeResetsBackfillCursorAndCompletion(t *testing.T) {
+	st := analysisQueueTestStore(t)
+	holder := observeworker.NewRuntimeSettings(store.DefaultAnalysisQueueSettings())
+	handler := analysisQueueAPIHandler(st, holder)
+	ctx := t.Context()
+	through := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
+	completed := time.Date(2026, 5, 13, 10, 0, 0, 0, time.UTC)
+	finishedState := func(scope string) store.BackfillCursor {
+		return store.BackfillCursor{
+			ProjectThrough:      through,
+			ProjectThroughTrace: "trace-oldest",
+			GenerationStartedAt: time.Date(2026, 5, 13, 8, 0, 0, 0, time.UTC),
+			Scope:               scope,
+			CompletedAt:         completed,
+		}
+	}
+	patch := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPatch, "/api/settings/analysis-queue", strings.NewReader(body)))
+		return recorder
+	}
+
+	if err := st.SaveBackfillState(ctx, finishedState(store.BackfillScopeDeclarers)); err != nil {
+		t.Fatalf("SaveBackfillState() error = %v", err)
+	}
+	// Unrelated pacing change: the completed sweep stays completed.
+	if recorder := patch(`{"parse_batch_size":25}`); recorder.Code != http.StatusOK {
+		t.Fatalf("pacing PATCH status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if state := st.LoadBackfillState(ctx); state.CompletedAt.IsZero() || !state.ProjectThrough.Equal(through) {
+		t.Fatalf("state after pacing PATCH = %+v, want the completed cursor preserved", state)
+	}
+
+	// declarers -> all resets both the cursor and the completion marker.
+	if recorder := patch(`{"backfill_scope":"all"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("scope PATCH status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if state := st.LoadBackfillState(ctx); !state.CompletedAt.IsZero() || !state.ProjectThrough.IsZero() || state.ProjectThroughTrace != "" {
+		t.Fatalf("state after scope change = %+v, want both cursor and completion cleared", state)
+	}
+	if stored := st.LoadAnalysisQueueSettings(ctx); stored.BackfillScope != store.BackfillScopeAll {
+		t.Fatalf("stored scope = %q, want all", stored.BackfillScope)
+	}
+	if active := holder.Get(); active.BackfillScope != store.BackfillScopeAll {
+		t.Fatalf("runtime scope = %q, want all", active.BackfillScope)
+	}
+
+	// Setting the same scope again is not a scope change.
+	if err := st.SaveBackfillState(ctx, finishedState(store.BackfillScopeAll)); err != nil {
+		t.Fatalf("SaveBackfillState() error = %v", err)
+	}
+	if recorder := patch(`{"backfill_scope":"all"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("same-scope PATCH status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if state := st.LoadBackfillState(ctx); state.CompletedAt.IsZero() {
+		t.Fatalf("state after same-scope PATCH = %+v, want the completed cursor preserved", state)
+	}
+
+	// all -> declarers is a scope change too and resets again.
+	if recorder := patch(`{"backfill_scope":"declarers"}`); recorder.Code != http.StatusOK {
+		t.Fatalf("switch-back PATCH status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if state := st.LoadBackfillState(ctx); !state.CompletedAt.IsZero() || !state.ProjectThrough.IsZero() {
+		t.Fatalf("state after switching back = %+v, want the cursor reset again", state)
 	}
 }

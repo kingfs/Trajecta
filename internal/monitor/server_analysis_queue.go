@@ -2,8 +2,10 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/kingfs/Trajecta/internal/observeworker"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
@@ -48,6 +50,14 @@ type analysisQueuePatch struct {
 	AnalysisIntervalMs   *int    `json:"analysis_interval_ms,omitempty"`
 }
 
+// analysisQueuePatchRejection aborts a PATCH when its merged result is invalid.
+type analysisQueuePatchRejection struct {
+	status int
+	body   any
+}
+
+func (e *analysisQueuePatchRejection) Error() string { return "analysis queue patch rejected" }
+
 // analysisQueueAPIHandler reads and writes the two-lane parse policy.
 //
 // The policy lives in `app_settings` rather than YAML because the right rate
@@ -57,6 +67,12 @@ type analysisQueuePatch struct {
 // A PATCH applies to the running worker immediately when one is attached; the
 // stored row is what a restart picks up.
 func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSettings) http.HandlerFunc {
+	// The configuration transaction orders the database writes. This mutex keeps
+	// the runtime publication in the same order as the commits: without it a
+	// fast second PATCH could publish before a slower first one and leave the
+	// worker pacing on the older policy. It also makes concurrent PATCHes merge
+	// deterministically instead of one overwriting the other's change.
+	var patchMu sync.Mutex
 	return func(w http.ResponseWriter, r *http.Request) {
 		if st == nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
@@ -88,25 +104,50 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 				RuntimeAttached:       settings != nil,
 			})
 		case http.MethodPatch:
-			current := st.LoadAnalysisQueueSettings(r.Context())
-			if settings != nil {
-				current = settings.Get()
-			}
 			var patch analysisQueuePatch
 			if err := httpx.DecodeJSON(w, r, &patch, httpx.DefaultMaxBodyBytes); err != nil {
 				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid analysis queue payload"})
 				return
 			}
-			current = mergeAnalysisQueuePatch(current, patch)
-			if message := store.ValidateAnalysisQueueSettings(current); message != "" {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": message})
-				return
-			}
-			if err := st.SaveAnalysisQueueSettings(r.Context(), current); err != nil {
+			patchMu.Lock()
+			defer patchMu.Unlock()
+			var saved store.AnalysisQueueSettings
+			// Read-merge-write inside the configuration transaction: two
+			// concurrent PATCHes are serialized with each other and with other
+			// management writes, so both changes survive instead of the later
+			// writer replacing a snapshot that predates the earlier one. The
+			// payload `version` in app_settings is a schema shape version, not
+			// this concurrency revision.
+			err := st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+				current := tx.LoadAnalysisQueueSettings(r.Context())
+				merged := mergeAnalysisQueuePatch(current, patch)
+				if message := store.ValidateAnalysisQueueSettings(merged); message != "" {
+					return &analysisQueuePatchRejection{status: http.StatusBadRequest, body: map[string]string{"error": message}}
+				}
+				if merged.BackfillScope != current.BackfillScope {
+					// The cursor is only meaningful for the scope that built it.
+					// Clearing CompletedAt alone would leave the old cursor in
+					// place and the next planner pass would immediately finish
+					// without scanning the newly included traces, so reset both.
+					if err := tx.ResetBackfillState(r.Context()); err != nil {
+						return err
+					}
+				}
+				if err := tx.SaveAnalysisQueueSettings(r.Context(), merged); err != nil {
+					return err
+				}
+				saved = tx.LoadAnalysisQueueSettings(r.Context())
+				return commit()
+			})
+			if err != nil {
+				var rejection *analysisQueuePatchRejection
+				if errors.As(err, &rejection) {
+					writeJSON(w, rejection.status, rejection.body)
+					return
+				}
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
-			saved := st.LoadAnalysisQueueSettings(r.Context())
 			// Publish before answering: a control that claims to have taken
 			// effect must already be pacing the loop when the response lands.
 			if settings != nil {

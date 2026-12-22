@@ -66,6 +66,7 @@
   - fresh 与 backfill 分车道 claim，fresh 不被历史队列饿死；
   - 解析期间 worker 每 60 秒调用 `HeartbeatParseJob(id, claim.attempts)` 刷新 `running` 行的 `updated_at`；只匹配 `status='running' AND attempts=claim.attempts`，失去 claim 的旧 worker 不会刷新新 claim。心跳失败只记 warn，不 panic、不重排；
   - 只有超过 5 分钟未更新的 `running` 行才会被 reclaim；存活 worker 的心跳让解析时间本身不再触发回收。心跳连续失败或进程崩溃超过 5 分钟后仍可能重复解析（幂等），但陈旧 worker 不能再改写新 claim 的状态。
+  - attempts 预算是刻意安全阀：stale reclaim（`ReclaimStaleParseJobs`）和进程崩溃只把 `running` 放回 `queued`，**不退还**已消耗的 attempts；只有关停中断走 `ReleaseParseJob` 才回退本次 attempt。不要把崩溃/回收消耗次数误认为“中断不计数”。
 - 验证：`formal/tla/JobQueue.tla`；`internal/store/job_invariants_test.go`、`internal/store/job_lease_test.go`、`internal/store/observation_tx_test.go`、`internal/observeworker/atomic_worker_test.go`、`internal/observeworker/job_heartbeat_test.go`。
 
 ## 7. 分析任务队列（`analysis_jobs`）
@@ -81,10 +82,17 @@
 
 ## 8. 历史扫描游标（`analysis.backfill`）
 
-- 状态：`ProjectThrough`、`ProjectThroughTrace`、`CompletedAt`，存于 `app_settings`。
-- 事件：planner 每 30 秒补队列、chunk 入队成功、候选为 0、队列 PATCH 修改 scope。
-- 不变式：游标单调向更旧时间推进；只有“候选为 0”才置 `CompletedAt`；`Queued==0` 时不推进，避免跳过窗口。
-- 已知边界：游标会越过仍在队列中的 trace；这些 trace 的解析失败不会触发重新归因。属于派生数据完备性问题，不影响转发/存储安全。
+- 状态：`ProjectThrough`/`ProjectThroughTrace`（终结水位）、`GenerationStartedAt`（本代起点，也是水位为零时的上界）、`Scope`、`CompletedAt`，存于 `app_settings`。
+- 事件：planner 每 30 秒补队列、新一代初始化、窗口入队、水位推进、候选为 0 时完成、队列 PATCH 修改 scope、显式 `reset-backfill`。
+- 不变式与实现：
+  - 候选 = 该 scope 内、无 `trace_projects` 行、`recorded_at` 早于水位的 trace；选择器包含 queued/running 的 parse job，用于区分在途、已终结与尚未处理；
+  - 只有本代起点之后达到终态（`parsed`/`degraded`/`failed`，其中失败由 `RequeueOrFailParseJob` 按 `parse_max_attempts` 受控重试、耗尽后显式标 `failed`）的候选才计入已终结；`queued`/`running` 阻塞水位，无 job 或终态早于本代起点的候选重新入 backfill 车道；
+  - 水位单调向更旧时间推进；只有窗口查询返回 0（无候选）才置 `CompletedAt`；窗口内有未终结候选时不完成；
+  - 声明不出项目的 trace 解析后仍是 `parsed`，因此无需项目行也能越过并终止，不会因“缺项目行”无限重排；
+  - scope 是游标语义的一部分：PATCH 修改 `backfill_scope` 时在同一 `ConfigurationTransaction` 内清空游标与 `CompletedAt`（只清 `CompletedAt` 会保留旧水位并立即再次完成，必须一起处理）；planner 也会在 `Scope` 与当前设置不一致时重置；显式 `reset-backfill` 同样清空游标、开启新一代；
+  - 队列策略 PATCH 的读改写在同一 `ConfigurationTransaction` 内串行化，提交后再通过 `settings.Set(saved)` 发布（发布顺序与提交顺序一致），并发 PATCH 不会以旧快照互相覆盖；不使用 P-20 的 payload `version` 作为并发修订号。
+- 已知边界：解析失败重试期间水位停在该 trace；reclaim/崩溃消耗 attempts 是刻意安全阀（见 §6），因此坏 cassette 会在有限次尝试后显式 `failed` 并被水位越过，不会无限重试；`declarers ↔ all` 切换会按新 scope 重扫历史（已归属 trace 跳过，未归属的按新一代重新解析）。
+- 验证：`internal/observeworker/queue_lane_test.go`（失败重试/耗尽显式失败/共享时间戳/scope 切换）、`internal/monitor/server_analysis_queue_test.go`（并发 PATCH、scope 重置游标与完成标记）。
 
 ## 9. 派生汇总刷新（`session_summaries`）
 

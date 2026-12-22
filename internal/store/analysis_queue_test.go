@@ -298,6 +298,41 @@ func TestBackfillCursorWireFormOmitsUnsetTimestamps(t *testing.T) {
 	}
 }
 
+func TestBackfillCursorPersistsGenerationAndScope(t *testing.T) {
+	st, err := newSQLiteTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	defer st.Close()
+	ctx := t.Context()
+
+	generation := time.Date(2026, 5, 13, 8, 0, 0, 0, time.UTC)
+	through := time.Date(2026, 5, 13, 9, 0, 0, 0, time.UTC)
+	completed := time.Date(2026, 5, 13, 10, 0, 0, 0, time.UTC)
+	want := BackfillCursor{
+		ProjectThrough:      through,
+		ProjectThroughTrace: "trace-oldest",
+		GenerationStartedAt: generation,
+		Scope:               BackfillScopeAll,
+		CompletedAt:         completed,
+	}
+	if err := st.SaveBackfillState(ctx, want); err != nil {
+		t.Fatalf("SaveBackfillState() error = %v", err)
+	}
+	got := st.LoadBackfillState(ctx)
+	if !got.ProjectThrough.Equal(through) || got.ProjectThroughTrace != "trace-oldest" ||
+		!got.GenerationStartedAt.Equal(generation) || got.Scope != BackfillScopeAll ||
+		!got.CompletedAt.Equal(completed) {
+		t.Fatalf("state = %+v, want %+v", got, want)
+	}
+	if err := st.ResetBackfillState(ctx); err != nil {
+		t.Fatalf("ResetBackfillState() error = %v", err)
+	}
+	if got := st.LoadBackfillState(ctx); !got.ProjectThrough.IsZero() || got.Scope != "" || !got.GenerationStartedAt.IsZero() || !got.CompletedAt.IsZero() {
+		t.Fatalf("state after reset = %+v, want the zero value", got)
+	}
+}
+
 func TestReleaseParseJobReturnsTheClaimWithoutCountingAnAttempt(t *testing.T) {
 	st, err := newSQLiteTestStore(t.TempDir())
 	if err != nil {
