@@ -205,10 +205,15 @@ func TestDecoderMaxLineBytesExcludesCRLF(t *testing.T) {
 // TestDecoderCRLFSplitAcrossFragmentBoundary pins the fix for a CRLF whose CR
 // is the last byte of one read fragment and whose LF starts the next one. The
 // decoder used to strip a trailing CR only when the current fragment completed
-// the line, so the CR was appended to the line and leaked into the data
-// payload. The same split happens at the default 64 KiB read buffer.
+// the line, so the CR was appended to the line and leaked into the payload.
+//
+// bufio clamps a smaller reader to minReadBufferSize (16 bytes), so
+// WithInitialBuffer(16) is the smallest real read buffer: the inputs below fill
+// exactly 16 bytes with CR as byte 16, forcing ReadSlice to return the first
+// fragment with bufio.ErrBufferFull. The same split happens at the default
+// 64 KiB read buffer.
 func TestDecoderCRLFSplitAcrossFragmentBoundary(t *testing.T) {
-	smallPayload := strings.Repeat("x", 9) // "data: " + 9 + "\r" is exactly 16 bytes
+	smallPayload := strings.Repeat("x", 9) // "data: " + 9 + "\r" = 16 bytes
 	bigPayload := strings.Repeat("y", DefaultInitialBuffer-len("data: ")-1)
 
 	tests := []struct {
@@ -219,23 +224,24 @@ func TestDecoderCRLFSplitAcrossFragmentBoundary(t *testing.T) {
 		wantEvt string
 	}{
 		{
-			name:  "small buffer puts CR on the last byte",
+			name:  "small buffer puts CR on byte 16 and LF in the next fragment",
 			input: "data: " + smallPayload + "\r\n\r\n",
 			want:  smallPayload,
 			opts:  []Option{WithInitialBuffer(16)},
 		},
 		{
-			name:  "default 64KiB buffer puts CR on the last byte",
+			name:  "default 64KiB buffer puts CR on byte 65536",
 			input: "data: " + bigPayload + "\r\n\r\n",
 			want:  bigPayload,
 			opts:  []Option{WithInitialBuffer(64 << 10)},
 		},
 		{
-			name:    "event field also has its CRLF split",
-			input:   "event: message\r\ndata: x\r\n\r\n",
+			// "event: message1" is 15 bytes, so CR is byte 16 of the buffer.
+			name:    "event field puts CR on byte 16 and LF in the next fragment",
+			input:   "event: message1\r\ndata: x\r\n\r\n",
 			want:    "x",
-			opts:    []Option{WithInitialBuffer(15)}, // "event: message\r"
-			wantEvt: "message",
+			opts:    []Option{WithInitialBuffer(16)},
+			wantEvt: "message1",
 		},
 	}
 	for _, tt := range tests {
@@ -253,6 +259,9 @@ func TestDecoderCRLFSplitAcrossFragmentBoundary(t *testing.T) {
 			if bytes.Contains(frame.Data, []byte("\r")) {
 				t.Fatalf("Data = %q, want no CR", frame.Data)
 			}
+			if strings.Contains(frame.Event, "\r") {
+				t.Fatalf("Event = %q, want no CR", frame.Event)
+			}
 		})
 	}
 }
@@ -267,6 +276,10 @@ func tail(b []byte, n int) []byte {
 // TestDecoderMaxLineBytesExcludesCRLFSplitAcrossFragments keeps the CRLF
 // length rule when the CR is held across a fragment boundary: the CR belongs
 // to the terminator, so a line exactly at maxLineBytes must not be rejected.
+//
+// The 15-byte line plus its CR fills the smallest real bufio buffer (16 bytes;
+// smaller WithInitialBuffer values are clamped), so the first fragment ends in
+// CR and the base decoder would count it against the limit and reject the line.
 func TestDecoderMaxLineBytesExcludesCRLFSplitAcrossFragments(t *testing.T) {
 	line := "data: " + strings.Repeat("x", 9) // 15 bytes; with CR it fills a 16-byte buffer
 	dec := NewDecoder(strings.NewReader(line+"\r\n\r\n"), WithMaxLineBytes(len(line)), WithInitialBuffer(16))
@@ -279,9 +292,48 @@ func TestDecoderMaxLineBytesExcludesCRLFSplitAcrossFragments(t *testing.T) {
 	}
 }
 
+// TestDecoderPendingDataCRCountsAgainstMaxLineBytes pins the other half of the
+// pending-CR length rule: a CR held at the end of a fragment is free only when
+// the next fragment starts with LF. When the next fragment starts with data,
+// the CR belongs to the line and counts toward maxLineBytes.
+func TestDecoderPendingDataCRCountsAgainstMaxLineBytes(t *testing.T) {
+	payload := strings.Repeat("x", 9)
+	// "data: " + 9x + CR fills the 16-byte buffer; the next fragment starts
+	// with "b", so the CR is data and the full line is 17 bytes.
+	input := "data: " + payload + "\rb\n\n"
+
+	t.Run("bare held CR counts over the limit", func(t *testing.T) {
+		dec := NewDecoder(strings.NewReader(input), WithMaxLineBytes(16), WithInitialBuffer(16))
+		if _, err := dec.Next(); !errors.Is(err, ErrLineTooLong) {
+			t.Fatalf("Next error = %v, want ErrLineTooLong", err)
+		}
+		// The framing error is terminal.
+		if _, err := dec.Next(); !errors.Is(err, ErrLineTooLong) {
+			t.Fatalf("second Next error = %v, want ErrLineTooLong", err)
+		}
+	})
+
+	t.Run("bare held CR fits at the exact limit", func(t *testing.T) {
+		dec := NewDecoder(strings.NewReader(input), WithMaxLineBytes(17), WithInitialBuffer(16))
+		frame, err := dec.Next()
+		if err != nil {
+			t.Fatalf("Next: %v", err)
+		}
+		if want := payload + "\rb"; string(frame.Data) != want {
+			t.Fatalf("Data = %q, want %q", frame.Data, want)
+		}
+	})
+}
+
 // TestDecoderBareCRIsData keeps a CR that is not part of a CRLF terminator in
 // the payload, including when the fragment boundary falls right after it.
+// The 16-byte cases place the CR at byte 16 of the real minimum bufio buffer,
+// so the next fragment starts after it; the 64 KiB case places it at byte
+// 65536 of the default buffer.
 func TestDecoderBareCRIsData(t *testing.T) {
+	payload := strings.Repeat("x", 9)
+	bigPayload := strings.Repeat("y", DefaultInitialBuffer-len("data: ")-1)
+
 	tests := []struct {
 		name  string
 		input string
@@ -289,9 +341,35 @@ func TestDecoderBareCRIsData(t *testing.T) {
 		want  string
 	}{
 		{name: "inside line", input: "data: a\rb\n\n", want: "a\rb"},
-		{name: "split right after CR", input: "data: a\rb\n\n", opts: []Option{WithInitialBuffer(8)}, want: "a\rb"},
+		{
+			name:  "held CR followed by data is kept",
+			input: "data: " + payload + "\rb\n\n",
+			opts:  []Option{WithInitialBuffer(16)},
+			want:  payload + "\rb",
+		},
+		{
+			// The CR at byte 16 is held; the next fragment starts with CRLF,
+			// so the held CR is data and the second CR is the terminator.
+			name:  "held CR before CRLF keeps the data CR",
+			input: "data: " + payload + "\r\r\n\n",
+			opts:  []Option{WithInitialBuffer(16)},
+			want:  payload + "\r",
+		},
 		{name: "two CRs before LF leave one data CR", input: "data: a\r\r\n\n", want: "a\r"},
-		{name: "two CRs split before LF", input: "data: a\r\r\n\n", opts: []Option{WithInitialBuffer(8)}, want: "a\r"},
+		{
+			name:  "64KiB boundary held CR followed by data is kept",
+			input: "data: " + bigPayload + "\rb\n\n",
+			opts:  []Option{WithInitialBuffer(64 << 10)},
+			want:  bigPayload + "\rb",
+		},
+		{
+			// The trailing CR fills the 16-byte buffer and EOF follows, so the
+			// held CR is trimmed by the existing EOF terminator rule.
+			name:  "EOF after held CR trims the terminator CR",
+			input: "data: " + payload + "\r",
+			opts:  []Option{WithInitialBuffer(16)},
+			want:  payload,
+		},
 		{name: "trailing CR at EOF is a terminator", input: "data: a\r", want: "a"},
 	}
 	for _, tt := range tests {

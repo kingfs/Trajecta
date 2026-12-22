@@ -6,7 +6,7 @@
 
 ## 1. 转发请求生命周期（`internal/proxy/handler.go`）
 
-- 状态：`triedIDs`、`roundCandidateCount`、`retryAttempt`、`retryDeadline`、`waitSlotHeld`、每次尝试的 limiter lease。
+- 状态：`triedIDs`、`roundCandidateCount`、`retryAttempt`、`retryDeadline`、`waitSlotHeld`、每次尝试的 limiter lease、请求级 chaos 判定 `chaosEvaluated`/`chaosRes`。
 - 事件：选择成功/失败、转换失败、本地录制准备失败、上游传输错误、可重试状态码、退避、客户端取消。
 - 迁移：`选择 → 获取 limiter lease → 发送 → Complete/Release → 下一候选 | 新一轮 | 返回`。每轮恰好一次 `Complete` 或 `Release`。
 - 不变式：
@@ -15,7 +15,7 @@
   - 客户端断开标记 `ClientCanceled`，不打开熔断；
   - 失败尝试的 cassette 被删除，最终只保留一次录制。
 - 实现：retry 循环按轮释放 lease；本地录制/构建失败标记 `RequestError`；客户端断开的 cassette 标注 `client disconnected...`；cassette 写入失败（separator/header/body）写入 `Meta.Error` + `recording.failed` 事件。
-- chaos 规则按客户端请求只判定一次：`delay` 至多等待一次且等待随请求 context 取消（取消时释放选择名额、删除未完成 cassette、不访问上游），重试不会重复等待；`error` 仍产生带 `chaos.injected` 事件的合成交换；本地 Responses 入口执行同一组规则，`error` 用同一协议错误 envelope 返回且不调用上游。
+- chaos 规则按客户端请求只判定一次：`delay` 至多等待一次且等待随请求 context 取消（取消时释放选择名额、删除未完成 cassette、不访问上游），重试不会重复等待；`error` 仍产生带 `chaos.injected` 事件的合成交换；本地 Responses 入口执行同一组规则，`error` 用同一协议错误 envelope 返回且不调用上游。本地 Responses 入口按请求体中的 requested model 匹配规则，透传按 alias 解析后的 wire model（`Meta.Model`）匹配；规则为 `*` 或未配置模型别名时两者一致。
 - 本地 Responses 在未向客户端发出事件时可按预算跨候选重试，见 `internal/proxy/responses_server.go`；已经输出事件后不可重试。
 
 ## 2. 渠道（target）健康与模型健康（`internal/router/router.go`）

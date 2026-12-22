@@ -3153,6 +3153,10 @@ func (h *Handler) writeLocalResponsesChaosError(w http.ResponseWriter, r *http.R
 	entryRecorder, err := h.prepareLocalResponsesEntryRecording(r, body, h.localResponsesTargetPath(r.URL.Path))
 	if err != nil {
 		slog.Error("Failed to prepare local Responses entry recording for chaos error", "path", r.URL.Path, "err", err)
+		// NOTE: once the recording-failure contract from #174 lands, record this
+		// prepare failure with recordRecordingPrepareFailure and fail closed
+		// through failRecordingPrepare (500 internal_error +
+		// recording_prepare_failed) instead of answering the chaos error.
 		writeLocalChaosErrorResponse(w, r, res)
 		return
 	}
