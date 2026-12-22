@@ -7,18 +7,61 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ## [Unreleased]
 
 ### Added
-- Monitor 渠道列表新增搜索与状态筛选（`?q=` / `?status=`，刷新和分享链接保留条件），模型页的模型广场改为「模型清单」表格（模型、提供方、渠道支持、上下文、最大输出、协议、状态），旧的 `?tab=square` 链接回落到清单。
-- Monitor 系统页每个标签顶部显示进程/数据库/队列状态摘要，分析队列标签加入项目识别健康与历史回填入口。
-- Monitor 的 About、Live 与上游详情读取失败后提供重试；质量页的发现项改为表格视图，保留描述、证据步骤与全部操作入口。
+- Monitor 请求列表改为新版七列桌面布局（时间 / 模型与状态 / 会话 / 速度 / 令牌 / 路由 / 操作），容器变窄时折成紧凑堆叠布局；超过 200 行启用窗口化渲染（滚动容器最高 70vh、表头吸顶）。失败分组与上游 child exchange 展开、harness/审计/观察标签、请求预览、九项指标 chip、会话跳转、trace 打开与失败定位、时间线与原始数据入口、cassette 下载均保留；新增可移除的活动筛选 chip，URL / 深链参数继续保留。
+- Monitor 会话列表改为新版五列桌面布局（会话 / 请求 / 健康度 / 令牌 / 操作），窄屏折成三行网格，超过 200 行同样启用窗口化渲染；保留健康度（成功率、平均 TTFT）、模型 / 来源 / 项目 / 渠道标签、流式请求数、令牌与总耗时、项目筛选与本页汇总。
+- 流量列表恢复 `TraceRow`、`SessionRow` 与 `useVirtualRows` 组件/Hook，并重新引入 `@tanstack/react-virtual` 依赖，为窗口化渲染服务（3.7.6 曾移除这批尚未被列表采用的实现）。
 
 ### Changed
-- Monitor 概览把 8 张统计卡合并为 4 格 KPI（保留原字段），趋势图改为按维度切换并保留 TTFT/延迟图，Breakdown 改为单列表加维度切换。
+- `docs/MONITOR_GUIDE.md` 的 `/traces` 一节同步请求 / 会话列表的新表格布局、窗口化渲染规则与失败分组行为；补充 traffic 行模型单测并更新受影响的 Playwright 用例。
+
+## [3.7.7] - 2026-12-21
+
+### Added
+- Monitor 渠道列表新增搜索与状态筛选（`?q=` / `?status=`，刷新和分享链接保留条件），搜索覆盖渠道 ID、名称、Base URL、preset/套餐、接口类型、协议族、描述与模型名，无匹配结果时给出空状态与「清空筛选」入口；列表行展示关键指标并可打开渠道探针弹窗。模型页的模型广场改为「模型清单」表格（模型、提供方、渠道支持、上下文、最大输出、协议、状态），保留搜索、范围切换、24 条/页分页、全部声明渠道芯片与目录外链，旧的 `?tab=square` 链接回落到清单。
+- Monitor 渠道详情重组为概览 / 模型 / 高级选项面板，模型详情重组为「事实与描述」卡、渠道覆盖表、协议面板与每渠道 Codex 配置卡；渠道的创建/编辑/删除/启停、整体与逐模型探测、发现结果应用、逐模型新增/删除/启停、协议编辑、连通性测试、接口识别、用量/趋势、探测历史与失败视图，以及模型详情的全部配置编辑、能力三态覆盖、探测/自动填充与用量趋势均保留。
+- Monitor 系统页每个标签顶部显示进程/数据库/队列状态摘要，分析队列标签加入项目识别健康与历史回填入口。
+- Monitor 的 About、Live 与上游详情读取失败后提供重试；质量页的发现项改为表格视图（级别、类别、标题、trace、检测器、节点、操作），保留描述、证据提示与全部 trace 入口。
+
+### Changed
+- Monitor 概览把 8 张统计卡合并为 4 格 KPI（保留原字段），趋势图改为按维度切换并保留 TTFT/延迟图，Breakdown 改为单列表加维度切换；版面改为图表与「需要复查」队列两列布局。
 - Monitor Trace 详情由 9 个顶层标签改为 会话 / 时间线 / 用量 / 原始数据 四个主标签：工具调用、资源、审计收进会话折叠区，轨迹与统计收进时间线，请求信息合并到用量，协议与请求/响应正文是原始数据的两个子视图；全部旧 `?tab=` 地址仍落到对应视图。
-- Monitor 会话详情改为 时间线 / 用量 / 追踪 三个主标签加 `?view=` 子视图，旧的 `?tab=` 名称仍能映射到对应主标签与子视图；页头改为会话 ID。
+- Monitor Trace 详情页头改为紧凑摘要（状态 / 端点 / 提供方 / 项目 / harness / 时间 / 会话 / 耗时 / TTFT / 路由与 token 读数），动作收敛为返回、下载、Responses 审计、重分析与溢出菜单中的修复统计；时间线内含记录事件 / 轨迹 / 统计三个子视图，原始数据内含请求 / 响应正文与协议两个子视图。
+- Monitor 会话详情改为 时间线 / 用量 / 追踪 三个主标签加 `?view=` 子视图，原有七个视图（时间线、轨迹、统计、性能、分析、追踪、审计）全部保留，旧的 `?tab=` 名称仍能映射到对应主标签与子视图；页头改为会话 ID 加单行健康摘要（请求 / 成功 / 失败 / Token 计数、模型、来源、提供方与项目）。
+- Monitor 的 Live、About 与上游详情按设计系统重排（PageHeader、StatStrip 读数条、面板、骨架屏与错误边界），保留全部原字段与操作：Live 的暂停 / 清空 / 列与密度偏好 / 实时流 / 队列 / 渠道健康 / 延迟与窗口图，About 的版本 / 提交 / 构建时间 / 标签 / 项目链接 / 更新检查，上游详情的 identity、路由健康、决策信号、模型面、失败时间线与 trace 表。
+- Monitor 的 Events、Access 与插件面板补齐新 UI 差异：凭据遮蔽卡换用共享 `Panel`（trace 审计卡与事件详情一致），插件详情与检测插件抽屉改用 `--z-overlay` / `--z-modal` 与 `--radius-sm` token；检测插件能力面板副标题保持常规字重。
+- `docs/MONITOR_GUIDE.md` 同步 trace 四主标签、会话三主标签、模型清单 / 详情、发现项与审计入口的说明，并补充 trace 标签、会话视图、模型协议、查询缓存等单测与受影响 Playwright 用例。
+
+### Performance
+- 会话详情的三个主标签拆成独立按需加载 chunk，首屏只下载当前标签；ATIF 轨迹预览、步骤账本与轨迹/统计内容继续按需读取。
 
 ### Fixed
 - Monitor 会话用量摘要的缓存命中率不再固定显示「—」，改为从会话性能读数计算；成功请求数重新显示在成功读数下。
 - 模型详情渠道覆盖行恢复「可调用 / 不可调用」状态文案，修复真实服务 Playwright 用例失败。
+- Trace 详情的旧 `?tab=` 兼容修正：`timeline` 作为主标签保留、`performance` 映射到用量；离开会话标签时清除 `hl` 定位高亮，避免返回时误标无关文本。
+- Trace 详情去掉重复动作：下载、返回与 Responses 审计不再同时出现在工具栏与溢出菜单；trace 写操作后不再单独刷新已并入详情响应的 performance 查询。
+- 系统页状态摘要仅在拿到运行时信息（`go_version`）时把进程标记为运行中，数据库仅在 `supported === true` 时标记为运行中，否则显示未知或不支持；过长的系统事实值换行，不再撑宽页面。
+- 会话详情重复点击当前主标签时保留当前子视图（旧 `?tab=` 地址在首次交互时改写为规范的 `?tab=` / `?view=`），轨迹视图的「全部 / 失败」筛选在子视图切换后保留；缺失的会话来源显示 `session` 占位。
+- 渠道列表表头与行使用同一套列宽轨道，修复列错位；筛选无结果时提供空状态与清空按钮，`?q=` / `?status=` 筛选状态收尾。
+- 模型清单与详情的协议徽标按可用渠道归一化为 `chat_completions` / `responses` / `messages` / `gemini`，没有可用渠道时回落到全部声明渠道。
+- 上游详情补齐真实服务用例，修正路由失败面板的横向溢出，并为局部区块补上 `breakdown-card` 样式钩子。
+
+## [3.7.6] - 2026-12-21
+
+### Added
+- `task ui:test:measure` / `bun run test:ui:measure`：在真实 fixture server（独立端口 4184）上以桌面 1440×900 与移动 390×844 两个视口遍历八条核心路由，断言每条路由完成渲染且不产生 console error；页面高度、横向溢出、触控目标与首屏 JS 体积写入 `web/monitor-ui/tools/ui_measure/out/latest.json`。CI 每次运行并把报告作为 `ui-measure-report` artifact 上传，布局数字仅记录用于对比（System 页已知横向溢出不阻断门禁）；`Taskfile.yml`、`CONTRIBUTING.md` 与 `docs/DEVELOPMENT.md` 同步该命令。
+
+### Changed
+- Monitor 剩余页面与面板迁移到共享 `Panel` 原语：About、Events、Overview、Access 连接面板、质量页（Analysis、DataHealth、Findings、Lineage、SecretSuppressions、XIR 结构）、流量页（Projects、Requests、Sessions）与 `SessionStepsPanel`；删除旧的 `surface.ts` / `ui/surface.tsx` 外壳。
+- `FilterBar` 完成折叠态与已选筛选计数的收尾，并补充折叠态的测试覆盖。
+- 发布记录整理：把待发布的 P-27/P-35/P-36/P-37 条目与 Monitor UI 工作移入 `[3.7.5]`，补齐 API 错误归一化、渲染边界、设计系统、查询缓存、Raw 搜索与懒加载等 review 修复的说明，收紧 Panel 与 measure 门禁等表述并对齐旧 `?tab=` 映射列表。
+
+### Removed
+- 移除 3.7.5 引入但未被列表采用的实体行组件与 Hook：`TraceRow`、`SessionRow`、`StepsPanel`、`CredentialMaskTable`、`BreakdownTable` 及其行模型、`useVirtualRows`，以及 `@tanstack/react-virtual` 依赖。
+
+### Fixed
+- Monitor 概览查询缓存不再把整个 `/api/overview` 当作实时读：普通窗口读按列表缓存，只有带 `live=1` 的同一端点使用实时 `staleTime`；当前没有调用方发送 `live=1`（`/live` 仍读窗口 URL），该分支保留给计划中的 UI live 模式，已退役的 `/api/overview/live` 路径从未存在。
+- 实时连接的记录级（`kind` / `id`）失效路径注明当前 dormant：服务端只发送 `{topic}` 变更，接收端实现保留以兼容后续生产者。
+- 质量页 Analysis / SecretSuppressions、`SessionStepsPanel`、流量页 Projects / Sessions 的面板副标题恢复常规字重，修复新 UI 迁移后副标题被标题字重加粗。
 
 ## [3.7.5] - 2026-12-18
 
