@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+- Monitor 请求列表改为新版七列桌面布局（时间 / 模型与状态 / 会话 / 速度 / 令牌 / 路由 / 操作），容器变窄时折成紧凑堆叠布局；超过 200 行启用窗口化渲染（滚动容器最高 70vh、表头吸顶）。失败分组与上游 child exchange 展开、harness/审计/观察标签、请求预览、九项指标 chip、会话跳转、trace 打开与失败定位、时间线与原始数据入口、cassette 下载均保留；新增可移除的活动筛选 chip，URL / 深链参数继续保留。
+- Monitor 会话列表改为新版五列桌面布局（会话 / 请求 / 健康度 / 令牌 / 操作），窄屏折成三行网格，超过 200 行同样启用窗口化渲染；保留健康度（成功率、平均 TTFT）、模型 / 来源 / 项目 / 渠道标签、流式请求数、令牌与总耗时、项目筛选与本页汇总。
+- 流量列表恢复 `TraceRow`、`SessionRow` 与 `useVirtualRows` 组件/Hook，并重新引入 `@tanstack/react-virtual` 依赖，为窗口化渲染服务（3.7.6 曾移除这批尚未被列表采用的实现）。
+
+### Changed
+- `docs/MONITOR_GUIDE.md` 的 `/traces` 一节同步请求 / 会话列表的新表格布局、窗口化渲染规则与失败分组行为；补充 traffic 行模型单测并更新受影响的 Playwright 用例。
+
 ## [3.7.7] - 2026-12-21
 
 ### Added
