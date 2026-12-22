@@ -55,12 +55,12 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `internal/sessionsteps`：trace 详情页时间线（Timeline）下「轨迹」「统计」两个子视图（会话详情复用）的按需读模型。默认 `section=numbers` 只读 `logs` 索引（耗时、TTFT、token 四桶、状态码、模型、是否流式），不读 cassette，也不读写派生缓存；`section=content` 才从 cassette 解析轮次/步骤分组与工具配对，**不新增表或列**；内容段的派生结果只写进可删除的 `{{output_dir}}/session-steps-cache/`（复用会话轨迹缓存的有界实现，`BuilderVersion` 参与缓存键）。Monitor 的轨迹/统计子视图首屏走 numbers 显示汇总数字，点击「加载内容」后才用 content 渲染轮次与内容，失败时保留数字段并提供局部重试。轮次边界是推断（上一次响应无工具调用则下一请求开新轮，带工具结果的请求延续本轮），工具用时是「响应结束到下次请求开始」的间隙，首 token 是首字节（非流式不适用），吞吐在推导出的生成跨度过短时不出值。解析受 4 秒预算与 4 并发约束，超预算的步骤只保留数字。
 - `internal/infra/probe`：探测传输核心——按协议构造最小请求、发送一次、统一超时/客户端策略与 `success`/`auth`/`not_found`/`rate_limited`/`timeout`/`network`/`upstream_error`/`invalid_response` 闭集分类；不写数据库、不录 cassette、不读配置。`internal/modelprobe`、`internal/providerprobe` 与 `internal/upstream.DiscoverModelsResolved` 通过它发送，适配器保留各自的 wire 形状与业务分类。
 - `internal/providerprobe`：provider 能力探测。
-- `internal/modelprobe`：按模型、按协议的最小请求连通性测试（chat/responses/messages/generateContent），把结果分类成 `ok`/`auth_failed`/`model_not_found`/`endpoint_not_supported` 等并给出可执行建议；只读，不写 store、不写 cassette、不经过 router。Monitor 的 `POST /api/provider-model-test` 与模型卡按钮使用它。
+- `internal/modelprobe`：按模型、按协议的最小请求连通性测试（chat/responses/messages/generateContent），把结果分类成 `ok`/`auth_failed`/`model_not_found`/`endpoint_not_supported`/`unknown` 等并给出可执行建议；404 只有响应体是 provider 结构化错误 envelope 时才判定为 `model_not_found` 或 `endpoint_not_supported`，纯文本/HTML/空 body/未知 404 保持 `unknown`。只读，不写 store、不写 cassette、不经过 router。Monitor 的 `POST /api/provider-model-test` 与模型卡按钮使用它。
 - `internal/modelinfo`：模型清单（Inventory）与模型详情页的静态模型元数据，来自编译进二进制的 [Argus](https://github.com/kingfs/Argus) 注册表（供应商、系列、中英文描述、上下文/最大输出、能力位、标签、官网/模型卡链接）；`Lookup` 先按 ID/别名精确匹配，再依次尝试去掉路由前缀、点分厂商命名空间、日期/修订后缀与数字间连字符改写，未命中就返回空而不做模糊猜测。查询是内存 map 读取，不访问网络；`GET /api/model-square` 与 `GET /api/models/{model}` 的 `facts` 字段使用它；模型清单条目另有 `protocols`（可用渠道 interfaces 的并集）用于协议 badge。
 - `internal/migrate`：把旧 V2 cassette 转换为 V3，并可选重建索引行。
 - `internal/auth`：认证 user/token 与 JWT。
 - `internal/config`：YAML/env 配置装载；`upstream` / `upstreams` 不是 YAML 键，加载时会被明确拒绝。
-- `internal/limit`：请求限流；`internal/redaction`：URL 与敏感参数脱敏；`internal/chaos`：配置驱动的故障注入（`action` 取 `delay`/`error`，大小写不敏感；`rate` 必须在 0.0~1.0，`status_code` 必须是 0 或 100~999，否则 `Load` 报错而不让规则静默失效或让 `WriteHeader` panic）。
+- `internal/limit`：请求限流；`internal/redaction`：URL 与敏感参数脱敏；`internal/chaos`：配置驱动的故障注入（`action` 取 `delay`/`error`，大小写不敏感；`rate` 必须在 0.0~1.0，`status_code` 必须是 0 或 100~999，否则 `Load` 报错而不让规则静默失效或让 `WriteHeader` panic；`delay` 按请求 context 可取消且每个客户端请求至多等待一次，重试不重复；透传与本地 Responses 入口都执行规则，本地入口按请求体模型匹配、透传按 alias 解析后的 wire model 匹配（规则 `*` 或未配置别名时一致），`error` 以统一协议错误 envelope 返回且不调用上游）。
 - `pkg/recordfile`：V2/V3 cassette 解析与写入。
 - `pkg/replay`：测试回放 transport。
 - `pkg/llm`：协议识别、adapter、usage 归一化与 stream `ResponsePipeline`；其 marshal 方法也供 `pkg/protocolconvert` 做请求/响应编码。
@@ -130,7 +130,7 @@ Timeline 事件（如 `llm.output_text.delta`、`llm.reasoning.delta`、`llm.too
 
 读取端继续支持 legacy `LLM_PROXY_V2`（固定 2KB JSON header block），并把改名前的 prelude magic `# llm-tracelab/v3` 同样识别为 V3；写入端只产出 `# trajecta/v3`。`LLM_PROXY_V3` 这个 meta header `version` 值是稳定的格式标识，刻意不随项目改名。cassette 保持人类可读；修改格式时先改 `pkg/recordfile`，再同步 recorder、monitor、replay。
 
-容量与保留是显式运维配置，不是隐式截断：`trace.response_body_limit_bytes`（0 = 不限）超限时**拒绝该次录制并写 `system_events`**，删除半成品文件，不写半截 cassette；`trace.min_free_bytes`（0 = 不检查）在输出盘余量不足时停止录制并告警；`trace.retention_days`（0 = 永久保留）只作为手动命令 `trajecta db cleanup retention` 的默认窗口，不会触发自动删除。该命令默认 dry-run，`--apply` 才按 `logs.recorded_at` 分批复用 request-cleanup 级联删除 `logs`、派生表、`upstream_exchanges` 与会话 summary，并只删除 `output_dir` 下扩展名为 `.http` 的 cassette。重要数据资产（cassette、`logs` 及其派生行）不得由定时任务、启动钩子或容量检查自动删除。三个键的默认值都保持历史行为（无限制）。
+容量与保留是显式运维配置，不是隐式截断：`trace.response_body_limit_bytes`（0 = 不限）超限时**拒绝该次录制并写 `system_events`**，删除半成品文件，不写半截 cassette；`trace.min_free_bytes`（0 = 不检查）由 recorder 按 `Recorder` 缓存 statfs 结果（5s），维护 `normal`/`near`/`hard`/`recovering` 状态，只在状态跳变或 5 分钟告警窗口到期时写 `category=capacity` 的 `system_events`；余量低于硬底线或读不到余量时 fail-closed 停止录制，读不到余量仍告警并返回 `free_space_unknown`。预检查通过后的写入失败（prepare、finalize 重写与本地 Responses entry 的响应体写入）用 `errors.Is` 识别 `syscall.ENOSPC`/`EDQUOT`（Windows 等价 `ERROR_DISK_FULL`/`ERROR_HANDLE_DISK_FULL`），归类为 `write_no_space` 容量事件（带可得的 trace、路径与原因，不含录制正文；trace 索引前失败通常没有 trace，按指纹合并），关闭并删除半成品文件，**绝不留下截断/半截 cassette**；prepare/finalize 的错误向上返回。本地 Responses entry 的响应体写入失败（no-space 或 EIO/EROFS 等非容量错误）同样关闭并删除半成品 entry cassette、置内存中的 `Meta.Error` 并清空句柄，不再提交半截 cassette；no-space 只写 `capacity` 事件，非容量写失败或删除失败另记日志并写 `recording_write_failed` 系统事件。容量事件是容量类失败的单一 owner：录制准备/完成失败生命周期事件（`recording_*_failed`）对 `errors.As` 判定为容量类的错误过滤、不重复写；同一状态在节流窗口内不新增 capacity 事件，但 `hard`/`unknown` 仍让每次录制检查 fail-closed。当前未覆盖：透传 `handler.go` 的响应体写入、synthetic/selection-failure/limit-rejection 辅助直写与 entry `writeHeader` 的 ENOSPC 分类/半成品清理。`trace.retention_days`（0 = 永久保留）只作为手动命令 `trajecta db cleanup retention` 的默认窗口，不会触发自动删除；容量压力事件也提示运维在确认后手动执行该命令。该命令默认 dry-run，`--apply` 才按 `logs.recorded_at` 分批复用 request-cleanup 级联删除 `logs`、派生表、`upstream_exchanges` 与会话 summary，并只删除 `output_dir` 下扩展名为 `.http` 的 cassette。重要数据资产（cassette、`logs` 及其派生行）不得由定时任务、启动钩子或容量检查自动删除；容量压力只告警并拒绝录制，不删除任何已有 cassette。三个键的默认值都保持历史行为（无限制）。
 
 `trace.minimal_cassette` 是最小 prelude 模式；仓库跟踪的 `config/config.yaml` 默认开启，未写该键的旧配置保持完整 prelude：meta 只保留 `version`/`layout`/identity/endpoint/model/time/status 等解析所需字段，不写 event；routing/harness/usage 仍由 recorder 的完整 `LogInfo.Header` 写入 DB。默认 false，保留现有完整 prelude。
 
@@ -164,7 +164,7 @@ Monitor 的会话轨迹导出在 `{{output_dir}}/trajectory-cache/` 维护一个
 
 ## 并发与一致性
 
-所有管理写入（渠道、模型、别名、provider setup 与 probe apply）共用一个 `store.ConfigurationTransaction`：
+所有管理写入（渠道、模型、别名、provider setup 与 probe apply）共用一个 `store.ConfigurationTransaction`；渠道探测与 provider probe apply 的网络 I/O 在事务外执行，只有结果写回进入短事务。渠道探测写回前以快照的 `updated_at` 做 fence（探测期间被修改返回 409、被删除返回 404，不写回），provider probe apply 携带探测时的渠道版本并跳过期间被修改的渠道（`skipped_reason`）：
 
 - 持进程级配置锁，按 `configMu` -> `upstreamMu` -> `reloadMu` -> `router.mu` 的顺序取锁，并使用单个 SQL 事务。
 - 回调必须显式 commit，其它退出路径回滚。

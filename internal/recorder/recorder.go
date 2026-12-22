@@ -86,6 +86,10 @@ type Recorder struct {
 	store     *store.Store
 	finalizer *asyncFinalizer
 	audit     *asyncMaskAuditWriter
+	// capacity is the per-recorder free-space observer: a short-lived statfs
+	// cache plus the normal/near/hard/recovering alert state machine. It only
+	// warns or refuses; it never deletes a recording.
+	capacity capacityGuard
 }
 
 func New(outputDir string, maskKey bool, st *store.Store) *Recorder {
@@ -94,7 +98,7 @@ func New(outputDir string, maskKey bool, st *store.Store) *Recorder {
 		MaskKey:   maskKey,
 		store:     st,
 	}
-	r.finalizer = newAsyncFinalizer(r.UpdateLogFile, DefaultFinalizeWorkers, DefaultFinalizeQueueDepth)
+	r.finalizer = newAsyncFinalizer(r.finalizeWithEvents, DefaultFinalizeWorkers, DefaultFinalizeQueueDepth)
 	r.audit = newAsyncMaskAuditWriter(r.persistMaskAudit, DefaultAuditWorkers, DefaultAuditQueueDepth)
 	return r
 }
@@ -111,7 +115,7 @@ func (r *Recorder) SubmitLogFile(info *LogInfo) error {
 		return nil
 	}
 	if r.finalizer == nil {
-		return r.UpdateLogFile(info)
+		return r.finalizeWithEvents(info)
 	}
 	return r.finalizer.submit(info)
 }
@@ -263,19 +267,20 @@ func (r *Recorder) PrepareLogFileWithOptionsAndBody(req *http.Request, opts Prep
 		now.Format("02"),
 	)
 	if err := os.MkdirAll(dirPath, 0o700); err != nil {
-		return nil, err
+		return nil, r.recordWriteFailure(opts.TraceID, "mkdir", dirPath, err)
 	}
 	if err := r.ensureFreeSpace(dirPath); err != nil {
-		r.recordCapacityEvent("", err)
+		// ensureFreeSpace already wrote the state-machine event for a low or
+		// unreadable filesystem; writing another one here would double count.
 		return nil, err
 	}
 
 	fileName := fmt.Sprintf("%s_%d.http", now.Format("20060102_150405"), now.Nanosecond())
 	logPath := filepath.Join(dirPath, fileName)
 
-	f, err := os.OpenFile(logPath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := openFileFunc(logPath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return nil, err
+		return nil, r.recordWriteFailure(opts.TraceID, "open", logPath, err)
 	}
 
 	originalHeaders := map[string]string{}
@@ -299,20 +304,17 @@ func (r *Recorder) PrepareLogFileWithOptionsAndBody(req *http.Request, opts Prep
 		}
 	}
 	if err != nil {
-		f.Close()
-		return nil, err
+		return nil, r.abortRecordingFile(opts.TraceID, logPath, f, "dump request", err).err
 	}
 
-	nHead, err := f.Write(reqDump)
+	nHead, err := writeFileFunc(f, reqDump)
 	if err != nil {
-		f.Close()
-		return nil, err
+		return nil, r.abortRecordingFile(opts.TraceID, logPath, f, "write request headers", err).err
 	}
 
-	nBody, err := f.Write(bodyBytes)
+	nBody, err := writeFileFunc(f, bodyBytes)
 	if err != nil {
-		f.Close()
-		return nil, err
+		return nil, r.abortRecordingFile(opts.TraceID, logPath, f, "write request body", err).err
 	}
 
 	header := RecordHeader{
@@ -590,7 +592,7 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 	// truncated file.
 	requestHead, err := prependPrelude(info, prelude)
 	if err != nil {
-		return err
+		return r.finalizeRecordingError(info, err)
 	}
 
 	if r.store != nil {
@@ -617,7 +619,8 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 		// exchange into an error. The next request re-records its own rows.
 		r.writeCredentialMaskAudit(traceID, info)
 		if err := r.store.EnqueueParseJob(traceID); err != nil {
-			slog.Warn("Trace parse job enqueue failed", "trace_id", traceID, "error", err)
+			slog.Warn("Trace parse job enqueue failed", "trace_id", traceID, "path", info.Path, "error", err)
+			r.recordParseEnqueueFailure(traceID, info, err)
 		}
 	}
 
@@ -675,7 +678,7 @@ func prependPrelude(info *LogInfo, prelude []byte) ([]byte, error) {
 		return nil, chmodErr
 	}
 
-	if _, err := tmp.Write(prelude); err != nil {
+	if _, err := writeFileFunc(tmp, prelude); err != nil {
 		discard()
 		return nil, err
 	}
@@ -683,7 +686,7 @@ func prependPrelude(info *LogInfo, prelude []byte) ([]byte, error) {
 		discard()
 		return nil, err
 	}
-	if _, err := io.Copy(tmp, info.File); err != nil {
+	if _, err := copyFileFunc(tmp, info.File); err != nil {
 		discard()
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -30,6 +31,13 @@ const (
 	responsesServerAcceptEncodingNoCompress = "identity"
 	responsesEntryMaxCapturedBodyBytes      = 2 << 20
 )
+
+// responsesEntryWriteBody records one chunk of a local Responses entry
+// response body. It is a variable so tests can inject a no-space write failure
+// without filling the test machine's disk.
+var responsesEntryWriteBody = func(f *os.File, data []byte) (int, error) {
+	return f.Write(data)
+}
 
 type responsesChatCompletionsAdapter struct {
 	router          *router.Router
@@ -218,6 +226,8 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	}
 	logInfo, err := a.recorder.PrepareLogFileWithOptionsAndBody(recordReq, prepareOpts, body)
 	if err != nil {
+		slog.Error("Failed to prepare responses chat completion recording", "path", recordReq.URL.Path, "err", err)
+		a.recorder.RecordPrepareFailure(recordReq, "responses_model_call", err)
 		a.router.Complete(selection, router.Outcome{
 			Success:      false,
 			StatusCode:   http.StatusInternalServerError,
@@ -226,7 +236,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 			RequestError: true,
 		})
 		completed = true
-		return runtime.ChatCompletionResponse{}, fmt.Errorf("prepare chat completion recording: %w", err)
+		return runtime.ChatCompletionResponse{}, runtime.RecordingPreparationError{Cause: err}
 	}
 	logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
 		Type: "routing.selection",
@@ -491,10 +501,29 @@ func (a *responsesChatCompletionsAdapter) recordUpstreamExchange(ctx context.Con
 }
 
 func (h *Handler) serveLocalResponsesWithBody(w http.ResponseWriter, r *http.Request, body []byte) {
+	// Chaos rules also cover the local Responses runtime; without this they
+	// only applied to pass-through traffic. Evaluate once per client request
+	// against the requested model at the local entry, before the entry
+	// recording is prepared and before any upstream call: a delay honors the
+	// request context, and an injected error answers with the unified protocol
+	// envelope without contacting any upstream. The runtime itself may already
+	// have been built, or a native fallback chosen, before this entry.
+	if chaosRes := h.evaluateChaos(requestModelFromBody(r, body)); chaosRes.ShouldInject {
+		switch chaosRes.Action {
+		case "delay":
+			if !waitForChaos(r.Context(), chaosRes.Delay) {
+				return
+			}
+		case "error":
+			h.writeLocalResponsesChaosError(w, r, body, chaosRes)
+			return
+		}
+	}
+
 	localHandler, err := h.localResponsesHandler()
 	if err != nil {
 		slog.Error("Local Responses server unavailable", "path", r.URL.Path, "err", err)
-		writeProxyError(w, r, http.StatusBadGateway, "local_responses_unavailable", "Local Responses server unavailable: "+err.Error())
+		writeProxyError(w, r, http.StatusBadGateway, "local_responses_unavailable", localResponsesUnavailableMessage)
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
@@ -510,7 +539,11 @@ func (h *Handler) serveLocalResponsesWithBody(w http.ResponseWriter, r *http.Req
 	entryRecorder, err := h.prepareLocalResponsesEntryRecording(r, body, localReq.URL.Path)
 	if err != nil {
 		slog.Error("Failed to prepare local Responses entry recording", "path", r.URL.Path, "err", err)
-		localHandler.ServeHTTP(w, localReq)
+		// A local Responses request without its entry cassette would return 200
+		// with no trace to replay or audit. Fail closed with the same internal
+		// error contract the pass-through recording path uses, and leave the
+		// failure visible to operators.
+		h.failRecordingPrepare(w, r, "responses_entry", err)
 		return
 	}
 
@@ -614,9 +647,22 @@ func (r *responsesEntryRecorder) writeBody(data []byte) {
 	if r.logInfo.Header.Meta.TTFTMs <= 0 && !r.startedAt.IsZero() {
 		r.logInfo.Header.Meta.TTFTMs = time.Since(r.startedAt).Milliseconds()
 	}
-	written, err := r.logInfo.File.Write(data)
+	written, err := responsesEntryWriteBody(r.logInfo.File, data)
 	if err != nil {
 		r.logInfo.Header.Meta.Error = "write responses entry response body: " + err.Error()
+		// The client response is unaffected because the tee already delivered
+		// these bytes to the client first. Close/remove the half-written entry
+		// cassette before it can be finalised: ENOSPC/EDQUOT writes the
+		// capacity event, while a non-capacity failure or a failed cleanup also
+		// writes a `recording_write_failed` event and is logged here. Do not
+		// discard the abort error: it carries the classified/no-space result or
+		// the cleanup failure for the log and system event.
+		abortErr := r.recorder.AbortIncompleteRecording(r.logInfo, "write responses entry response body", err)
+		slog.Error("Failed to write responses entry response body",
+			"path", r.logInfo.Path,
+			"trace_id", r.logInfo.Header.Meta.TraceID,
+			"error", err,
+			"abort_error", abortErr)
 		return
 	}
 	r.logInfo.Header.Layout.ResBodyLen += int64(written)

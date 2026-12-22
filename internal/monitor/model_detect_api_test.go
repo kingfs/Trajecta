@@ -68,9 +68,11 @@ func modelDetectChatAndResponsesUpstream(t *testing.T, responsesFails bool, resp
 				atomic.AddInt32(responsesCalls, 1)
 			}
 			if responsesFails {
-				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				// A decisive provider 404: the structured error says the model
+				// is not served on this route.
+				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusNotFound)
-				_, _ = w.Write([]byte("404 page not found\n"))
+				_, _ = w.Write([]byte(`{"error":{"code":"model_not_found","message":"model not found on this route"}}`))
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -146,7 +148,7 @@ func TestProviderModelDetectAPIAppliesDecisiveInterfaces(t *testing.T) {
 	if protocols["chat_completions"].Status != "ok" {
 		t.Fatalf("chat protocol = %+v", protocols["chat_completions"])
 	}
-	if protocols["responses"].Status != "endpoint_not_supported" || protocols["responses"].HTTPStatus != http.StatusNotFound {
+	if protocols["responses"].Status != "model_not_found" || protocols["responses"].HTTPStatus != http.StatusNotFound {
 		t.Fatalf("responses protocol = %+v", protocols["responses"])
 	}
 	if item.Applied.SupportsChatCompletions == nil || !*item.Applied.SupportsChatCompletions {
@@ -185,6 +187,87 @@ func TestProviderModelDetectAPIAppliesDecisiveInterfaces(t *testing.T) {
 	record = channelModelRecordFor(t, st, "deepseek-v4.1-flash")
 	if !record.LastProbeAt.Equal(probeAt) {
 		t.Fatalf("model last_probe_at = %s, want %s", record.LastProbeAt, probeAt)
+	}
+}
+
+// A reverse proxy, a mistyped base URL or an HTML error page answers 404 without
+// a provider error body. That 404 must not become a decisive supports_*=false:
+// a model that was declared Responses-capable keeps its value on detection.
+func TestProviderModelDetectAPIReverseProxy404DoesNotChangeDeclaredCapabilities(t *testing.T) {
+	var responsesCalls int32
+	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/chat/completions":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"pong"}}]}`))
+		case "/v1/responses":
+			atomic.AddInt32(&responsesCalls, 1)
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("404 page not found\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(upstreamServer.Close)
+	st := newModelDetectTestStore(t, upstreamServer.URL+"/v1", "chat_completions", "openai_compatible", "", "", "{}", []store.ChannelModelRecord{
+		{
+			Model:                   "declared-native",
+			Source:                  "manual",
+			Enabled:                 true,
+			SupportsChatCompletions: intPtr(0),
+			SupportsResponses:       intPtr(1),
+		},
+	})
+	handler := providerModelDetectAPIHandler(st, channel.NewService(st).WithHTTPClient(&http.Client{Timeout: 5 * time.Second}), nil)
+
+	// overwrite=false: explicit values are kept and nothing is reported as applied.
+	rr := postProviderModelDetect(t, handler, `{"channel_id":"nim"}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	if got := atomic.LoadInt32(&responsesCalls); got != 1 {
+		t.Fatalf("/v1/responses calls = %d, want 1", got)
+	}
+	var keep providerModelDetectResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &keep); err != nil {
+		t.Fatalf("json.Unmarshal(response) error = %v; body = %s", err, rr.Body.String())
+	}
+	if len(keep.Items) != 1 {
+		t.Fatalf("items = %+v", keep.Items)
+	}
+	protocols := map[string]providerModelDetectProtocol{}
+	for _, protocol := range keep.Items[0].Protocols {
+		protocols[protocol.Protocol] = protocol
+	}
+	if protocols["responses"].Status != "unknown" || protocols["responses"].HTTPStatus != http.StatusNotFound {
+		t.Fatalf("responses protocol = %+v, want unknown for a plain-text 404", protocols["responses"])
+	}
+	if keep.Items[0].Applied.SupportsChatCompletions != nil || keep.Items[0].Applied.SupportsResponses != nil {
+		t.Fatalf("applied = %+v, want nothing written by an inconclusive 404", keep.Items[0].Applied)
+	}
+	record := channelModelRecordFor(t, st, "declared-native")
+	if record.SupportsChatCompletions == nil || *record.SupportsChatCompletions != 0 ||
+		record.SupportsResponses == nil || *record.SupportsResponses != 1 {
+		t.Fatalf("overwrite=false changed declared capabilities: chat=%v responses=%v", record.SupportsChatCompletions, record.SupportsResponses)
+	}
+
+	// overwrite=true: the working chat surface may be corrected, but the plain
+	// 404 still cannot flip the declared supports_responses=true to false.
+	rr = postProviderModelDetect(t, handler, `{"channel_id":"nim","overwrite":true}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("overwrite status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	var overwritten providerModelDetectResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &overwritten); err != nil {
+		t.Fatalf("json.Unmarshal(response) error = %v; body = %s", err, rr.Body.String())
+	}
+	if overwritten.Items[0].Applied.SupportsResponses != nil {
+		t.Fatalf("applied supports_responses = %v, want nil (unchanged)", *overwritten.Items[0].Applied.SupportsResponses)
+	}
+	record = channelModelRecordFor(t, st, "declared-native")
+	if record.SupportsResponses == nil || *record.SupportsResponses != 1 {
+		t.Fatalf("a reverse-proxy 404 flipped supports_responses: %v", record.SupportsResponses)
 	}
 }
 

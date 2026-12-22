@@ -627,56 +627,191 @@ func splitCommaList(value string) []string {
 // instead of adding a second one.
 func (s *Store) EnqueueProjectBackfill(since time.Time, limit int) (int, error) {
 	_, queued, err := s.enqueueProjectBackfill(since, time.Time{}, "", nil, limit, ParsePriorityBackfill)
-	return queued.Queued, err
+	return queued, err
 }
 
-// ProjectBackfillPlan is one sweep step: what the selector found and what it
-// managed to queue.
+// ProjectBackfillSweep is one terminal-watermark step of the historical sweep.
 //
-// Candidates and Queued are reported separately because they answer different
-// questions. "No candidates" means the sweep reached the oldest trace and is
-// done; "candidates but nothing queued" is a failure to retry. Collapsing the
-// two would either mark a failed pass complete or advance the cursor past traces
-// that were never queued.
-type ProjectBackfillPlan struct {
-	Candidates int
-	Queued     int
-	// Oldest and OldestTraceID locate the last queued trace, which becomes the
-	// next cursor. They are only set when Queued > 0.
-	Oldest        time.Time
-	OldestTraceID string
+// Through/ThroughTrace is the watermark after advancing over the leading run of
+// settled candidates: every in-scope, unattributed trace newer than it is either
+// attributed or terminal in this generation. Candidates is how many candidate
+// rows were inspected, Settled how many the watermark moved over, and Queued how
+// many were queued for parsing in the backfill lane. Exhausted reports that no
+// candidate exists older than the watermark, which is the only condition under
+// which the caller marks the sweep complete.
+type ProjectBackfillSweep struct {
+	Through      time.Time
+	ThroughTrace string
+	Candidates   int
+	Settled      int
+	Queued       int
+	Exhausted    bool
 }
 
-// EnqueueProjectBackfillThrough queues the newest un-attributed traces recorded
-// before the cursor, and reports where the sweep should resume.
+// Per-pass bounds while walking over traces that are already settled. They only
+// matter when a previous window fully settled and the planner is catching up
+// across it; the watermark is saved after the pass, so the next pass resumes
+// there. The window cap also bounds round trips when the chunk size is tiny.
+const (
+	backfillSweepMaxScanRows = 20000
+	backfillSweepMaxWindows  = 64
+)
+
+// SweepProjectBackfill advances the terminal watermark and tops up the backfill
+// lane.
 //
-// The cursor is the (recorded_at, trace_id) of the last trace the previous pass
-// queued. The trace id breaks ties: a burst can record many requests inside one
-// microsecond, and a timestamp-only cursor would jump past the ones that did not
-// fit in the chunk - they would never be swept.
-// harnesses, when non-empty, restricts the sweep to those client_harness ids.
-// A historical sweep of every trace would re-parse hundreds of thousands of
-// plain SDK calls to find the few clients that declare a working directory, so
-// the caller can scope it to the harnesses that can. An empty list means "every
-// trace", which is what the manual backfill and an explicit `all` scope use.
-func (s *Store) EnqueueProjectBackfillThrough(through time.Time, throughTraceID string, harnesses []string, limit int) (ProjectBackfillPlan, error) {
-	candidates, queued, err := s.enqueueProjectBackfill(time.Time{}, through, throughTraceID, harnesses, limit, ParsePriorityBackfill)
-	return ProjectBackfillPlan{Candidates: candidates, Queued: queued.Queued, Oldest: queued.Oldest, OldestTraceID: queued.OldestTraceID}, err
-}
-
-type backfillQueued struct {
-	Queued        int
-	Oldest        time.Time
-	OldestTraceID string
-}
-
-func (s *Store) enqueueProjectBackfill(since, through time.Time, throughTraceID string, harnesses []string, limit int, lane string) (int, backfillQueued, error) {
+// A candidate counts as settled only when its parse job reached a terminal
+// state (parsed, degraded, or failed after parse_max_attempts) at or after
+// generationStart. A trace with no job, or whose last terminal job predates the
+// generation and therefore may have been parsed before project attribution
+// existed, is queued again. A queued or running trace blocks the watermark
+// until it settles; its retries are bounded by the worker's
+// RequeueOrFailParseJob budget, so a trace that keeps failing becomes explicitly
+// failed instead of looping forever or being skipped.
+//
+// through/throughTrace is the previous watermark (a zero through starts at
+// generationStart). harnesses is the sweep scope; empty means every trace.
+// Callers must persist generationStart before invoking this method: a job
+// enqueued here gets updated_at at or after that instant.
+func (s *Store) SweepProjectBackfill(through time.Time, throughTraceID string, harnesses []string, generationStart time.Time, limit int) (ProjectBackfillSweep, error) {
 	if limit <= 0 {
 		limit = 500
 	}
 	if limit > 5000 {
 		limit = 5000
 	}
+	bound := through
+	boundTrace := throughTraceID
+	if bound.IsZero() {
+		bound = generationStart
+		boundTrace = ""
+		if bound.IsZero() {
+			bound = time.Now().UTC()
+		}
+	}
+	result := ProjectBackfillSweep{Through: through, ThroughTrace: throughTraceID}
+	scanned := 0
+	for windows := 0; scanned < backfillSweepMaxScanRows && windows < backfillSweepMaxWindows; windows++ {
+		batch, err := s.projectBackfillSweepCandidates(bound, boundTrace, harnesses, generationStart, limit)
+		if err != nil {
+			return result, err
+		}
+		if len(batch) == 0 {
+			result.Exhausted = true
+			return result, nil
+		}
+		scanned += len(batch)
+		result.Candidates += len(batch)
+		settledPrefix := 0
+		for settledPrefix < len(batch) && batch[settledPrefix].settled {
+			settledPrefix++
+		}
+		if settledPrefix > 0 {
+			last := batch[settledPrefix-1]
+			result.Through = last.recorded
+			result.ThroughTrace = last.traceID
+			result.Settled += settledPrefix
+			bound = last.recorded
+			boundTrace = last.traceID
+		}
+		toQueue := make([]string, 0, len(batch)-settledPrefix)
+		for _, item := range batch[settledPrefix:] {
+			if item.unswept {
+				toQueue = append(toQueue, item.traceID)
+			}
+		}
+		if len(toQueue) > 0 {
+			queued, err := s.EnqueueParseJobsInLane(toQueue, ParsePriorityBackfill)
+			if err != nil {
+				return result, err
+			}
+			result.Queued += queued
+			return result, nil
+		}
+		if settledPrefix == len(batch) {
+			// The whole window settled, so the watermark moved to the window's
+			// oldest trace. Keep walking from there in this pass.
+			continue
+		}
+		// Candidates remain but none can be queued: the window is blocked on an
+		// in-flight trace. The watermark stays in front of it and the next pass
+		// retries; nothing older is skipped.
+		return result, nil
+	}
+	return result, nil
+}
+
+type backfillCandidate struct {
+	traceID  string
+	recorded time.Time
+	settled  bool
+	unswept  bool
+}
+
+// projectBackfillSweepCandidates reads the next window of candidate traces for
+// the terminal-watermark sweep. Unlike the one-shot selector it includes traces
+// whose parse job is queued, running or terminal, so the caller can distinguish
+// in-flight and settled traces from work this generation has not done yet.
+func (s *Store) projectBackfillSweepCandidates(through time.Time, throughTraceID string, harnesses []string, generationStart time.Time, limit int) ([]backfillCandidate, error) {
+	where, args := projectBackfillFilter(time.Time{}, through, throughTraceID, harnesses)
+	args = append(args, limit)
+	rows, err := s.db.Query(`
+		SELECT l.trace_id, l.recorded_at, p.status, p.updated_at
+		FROM logs l
+		LEFT JOIN parse_jobs p ON p.trace_id = l.trace_id
+		WHERE `+where+`
+			AND NOT EXISTS (SELECT 1 FROM trace_projects tp WHERE tp.trace_id = l.trace_id)
+			AND `+clientVisibleLogClause("l")+`
+		ORDER BY l.recorded_at DESC, l.trace_id DESC
+		LIMIT ?
+	`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]backfillCandidate, 0, limit)
+	for rows.Next() {
+		var (
+			traceID  string
+			recorded any
+			status   sql.NullString
+			updated  any
+		)
+		if err := rows.Scan(&traceID, &recorded, &status, &updated); err != nil {
+			return nil, err
+		}
+		at, err := timeParseValue(recorded)
+		if err != nil {
+			continue
+		}
+		item := backfillCandidate{traceID: traceID, recorded: at}
+		switch strings.TrimSpace(status.String) {
+		case "":
+			item.unswept = true
+		case "queued", "running":
+			// In flight: neither settled nor queued again.
+		default:
+			finishedAt, err := timeParseValue(updated)
+			if err == nil && (generationStart.IsZero() || !finishedAt.Before(generationStart)) {
+				item.settled = true
+			} else {
+				// A terminal job from before this generation may predate
+				// project attribution; re-run it instead of assuming the trace
+				// declares nothing.
+				item.unswept = true
+			}
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// projectBackfillFilter builds the shared predicate for the historical backfill
+// selectors. It returns a condition over `logs l` plus its bind arguments.
+func projectBackfillFilter(since, through time.Time, throughTraceID string, harnesses []string) (string, []any) {
 	where := "l.trace_id <> ''"
 	args := []any{}
 	if !since.IsZero() {
@@ -707,6 +842,17 @@ func (s *Store) enqueueProjectBackfill(since, through time.Time, throughTraceID 
 		}
 		where += " AND l.client_harness IN (" + strings.Join(placeholders, ",") + ")"
 	}
+	return where, args
+}
+
+func (s *Store) enqueueProjectBackfill(since, through time.Time, throughTraceID string, harnesses []string, limit int, lane string) (int, int, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	if limit > 5000 {
+		limit = 5000
+	}
+	where, args := projectBackfillFilter(since, through, throughTraceID, harnesses)
 	args = append(args, limit)
 	rows, err := s.db.Query(`
 		SELECT l.trace_id, l.recorded_at
@@ -722,7 +868,7 @@ func (s *Store) enqueueProjectBackfill(since, through time.Time, throughTraceID 
 		LIMIT ?
 	`, args...)
 	if err != nil {
-		return 0, backfillQueued{}, err
+		return 0, 0, err
 	}
 	type candidate struct {
 		traceID  string
@@ -734,7 +880,7 @@ func (s *Store) enqueueProjectBackfill(since, through time.Time, throughTraceID 
 		var recorded any
 		if err := rows.Scan(&traceID, &recorded); err != nil {
 			rows.Close()
-			return 0, backfillQueued{}, err
+			return 0, 0, err
 		}
 		at, err := timeParseValue(recorded)
 		if err != nil {
@@ -745,7 +891,7 @@ func (s *Store) enqueueProjectBackfill(since, through time.Time, throughTraceID 
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return 0, backfillQueued{}, err
+		return 0, 0, err
 	}
 	traceIDs := make([]string, 0, len(candidates))
 	for _, item := range candidates {
@@ -755,18 +901,9 @@ func (s *Store) enqueueProjectBackfill(since, through time.Time, throughTraceID 
 	// traces must never delay the trace the proxy recorded a second ago.
 	queued, err := s.EnqueueParseJobsInLane(traceIDs, lane)
 	if err != nil {
-		return len(candidates), backfillQueued{}, err
+		return len(candidates), 0, err
 	}
-	result := backfillQueued{Queued: queued}
-	// The cursor may only pass traces that are actually queued. Advancing it over
-	// a failed insert would skip that trace for good, so when a batch statement
-	// fails the caller gets the error and retries the same window.
-	if queued > 0 {
-		oldest := candidates[len(candidates)-1]
-		result.Oldest = oldest.recorded
-		result.OldestTraceID = oldest.traceID
-	}
-	return len(candidates), result, nil
+	return len(candidates), queued, nil
 }
 
 // ensureProjectSchema creates the project tables on Postgres. SQLite gets the

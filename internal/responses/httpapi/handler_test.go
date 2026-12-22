@@ -1273,3 +1273,39 @@ func assertError(t *testing.T, rec *httptest.ResponseRecorder, wantType, wantCod
 		t.Fatalf("error mismatch: %#v", got.Error)
 	}
 }
+
+// TestRecordingPreparationErrorIsStableAndHidesCause pins the M-3 contract:
+// a recording preparation failure maps to 500 internal_error with a generic
+// message, while the original filesystem/database cause stays wrapped for the
+// caller's logs and system events.
+func TestRecordingPreparationErrorIsStableAndHidesCause(t *testing.T) {
+	cause := errors.New("mkdir /secret/output/dir: permission denied")
+	err := runtime.RecordingPreparationError{Cause: cause}
+	if !errors.Is(err, cause) {
+		t.Fatal("RecordingPreparationError lost its cause")
+	}
+	status, typ, code := runtimeErrorClass(err)
+	if status != http.StatusInternalServerError || typ != "server_error" || code != "internal_error" {
+		t.Fatalf("runtimeErrorClass() = %d/%q/%q, want 500/server_error/internal_error", status, typ, code)
+	}
+	wrapped := fmt.Errorf("wrapped recording failure: %w", err)
+	if got := runtimeErrorMessage(wrapped); got != "Failed to prepare recording for this request" {
+		t.Fatalf("runtimeErrorMessage() = %q", got)
+	}
+	if body := runtimeErrorBody(wrapped); body.Code != "internal_error" || body.Message != "Failed to prepare recording for this request" {
+		t.Fatalf("runtimeErrorBody() = %+v", body)
+	}
+	rec := httptest.NewRecorder()
+	writeRuntimeError(rec, wrapped)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "/secret/output") || strings.Contains(rec.Body.String(), "permission denied") {
+		t.Fatalf("response leaked the internal cause: %s", rec.Body.String())
+	}
+	var envelope protocol.ErrorResponse
+	decodeBody(t, rec, &envelope)
+	if envelope.Error.Code != "internal_error" || envelope.Error.Message != "Failed to prepare recording for this request" {
+		t.Fatalf("envelope = %+v", envelope.Error)
+	}
+}

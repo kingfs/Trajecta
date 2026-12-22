@@ -993,7 +993,7 @@ func writeRuntimeError(w http.ResponseWriter, err error) {
 		return
 	}
 	status, errType, errCode := runtimeErrorClass(err)
-	writeError(w, status, err.Error(), errType, errCode)
+	writeError(w, status, runtimeErrorMessage(err), errType, errCode)
 }
 
 // runtimeErrorClass maps a runtime failure onto the status and the error kind
@@ -1005,6 +1005,13 @@ func writeRuntimeError(w http.ResponseWriter, err error) {
 // disagreed with the pass-through path, which preserves the upstream status for
 // the same condition. An unrecognised failure is still an internal 500.
 func runtimeErrorClass(err error) (int, string, string) {
+	var recordingErr runtime.RecordingPreparationError
+	if errors.As(err, &recordingErr) {
+		// A local recording-preparation failure is not an upstream failure:
+		// keep the stable internal_error contract the proxy uses and never
+		// leak the underlying filesystem/database detail to the client.
+		return http.StatusInternalServerError, "server_error", "internal_error"
+	}
 	var upstreamErr chatclient.HTTPError
 	if errors.As(err, &upstreamErr) && upstreamErr.StatusCode >= 400 && upstreamErr.StatusCode <= 599 {
 		errType, errCode := upstreamErrorKind(upstreamErr.StatusCode)
@@ -1025,6 +1032,17 @@ func runtimeErrorClass(err error) (int, string, string) {
 		return http.StatusGatewayTimeout, "server_error", "upstream_timeout"
 	}
 	return http.StatusInternalServerError, "server_error", "server_error"
+}
+
+// runtimeErrorMessage is the client-visible message for a runtime error.
+// RecordingPreparationError renders its stable generic text even if a caller
+// wrapped it with additional context, so internal paths never reach the client.
+func runtimeErrorMessage(err error) string {
+	var recordingErr runtime.RecordingPreparationError
+	if errors.As(err, &recordingErr) {
+		return recordingErr.Error()
+	}
+	return err.Error()
 }
 
 // upstreamErrorKind names an upstream status for the OpenAI-shaped envelope.
@@ -1069,7 +1087,7 @@ func runtimeErrorBody(err error) protocol.ErrorBody {
 	}
 	_, errType, errCode := runtimeErrorClass(err)
 	return protocol.ErrorBody{
-		Message: err.Error(),
+		Message: runtimeErrorMessage(err),
 		Type:    errType,
 		Code:    errCode,
 	}

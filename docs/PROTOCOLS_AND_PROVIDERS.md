@@ -149,6 +149,7 @@ host 推断的当前规则（按顺序匹配）：`api.deepseek.com` 且未指�
 
 - 探测集合以渠道已声明的协议为准：声明了哪些协议就探测哪些，包括跨协议族声明（例如 OpenAI-compatible 自定义渠道勾选了 Messages，`POST /api/provider-model-detect` 也会探测 `/v1/messages`，勾选的支持的协议就是配置依据）；渠道未声明任何协议能力时回退为按协议族选择：OpenAI-compatible 探测 `chat_completions` 与 `responses`，Anthropic 探测 `messages`，Google/Vertex 探测 `generate_content`。「强制」指的是不依据模型级已有的 `supports_*` 结论跳过实测。
 - 结论只写回 OpenAI-compatible 的两个模型级三态列：`ok` 写支持，`endpoint_not_supported`/`model_not_found` 写不支持，鉴权/超时/网络错误等不确定结果不写；`messages`/`generate_content` 是协议族级接口，只报告。
+- 404 只有响应体是 provider 结构化错误 envelope 时才给出决定性结论（`model_not_found` 或明确 endpoint/route/path 不支持的结构）；纯文本、HTML、空 body、没有 `error` 对象的 JSON 或未知 404 归为 `unknown`，不写任何 `supports_*` 列（反向代理或错误 base URL 不改变已声明能力）。
 - 识别在配置锁外完成网络探测，再在一个配置事务里写能力并 reload 路由；它不写 `last_probe_at`、`channel_probe_runs`、cassette 或 logs，也不经过 router，因此不会污染流量与用量。
 - 启用模型时前端会自动补全尚未声明的接口；模型卡的「识别接口」可以覆盖重新识别；渠道工具栏可以批量识别所有已启用模型。
 
@@ -174,6 +175,8 @@ trajecta --config config.yaml provider probe-apply --id openai-local --format js
 ```
 
 `provider probe-apply` 只填补空白的 `api_type`、`protocol_family` 和未设置的能力布尔；不写入 API key 或 header secret，也不覆盖显式 `api_type`、`protocol_family` 或显式 `false` 能力。省略 `--id` 时处理所有启用且有 `base_url` 的 channel。
+
+provider probe 的网络请求在配置事务外执行，apply 报告携带探测时每个渠道的 `channel_configs.updated_at` 快照；事务内发现渠道在探测期间被修改时跳过该渠道（`skipped_reason` 为 `channel changed while the probe was running`），不把基于旧配置的建议写入，其余渠道继续应用。
 
 capability registry 中没有 `vertex_native` 的 probe spec，因此 provider probe 与 `provider probe-apply` 不会给出 `vertex_native` 建议，也不会为 Vertex 上游建议或填补 Vertex 相关字段。
 

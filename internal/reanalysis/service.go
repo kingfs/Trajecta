@@ -326,10 +326,10 @@ func (s *Service) runRepairUsageJob(ctx context.Context, job store.AnalysisJobRe
 				// Interrupted, not failed: put the claim back so a restart does
 				// not wait out the stale cutoff, and never mark a canceled job
 				// failed.
-				_ = s.store.ReleaseAnalysisJob(job.ID)
+				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
-			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
+			_ = s.store.MarkAnalysisJobFailed(job.ID, job.Attempts, err.Error())
 		}
 	}()
 
@@ -350,7 +350,7 @@ func (s *Service) runRepairUsageJob(ctx context.Context, job store.AnalysisJobRe
 		err = marshalErr
 		return Result{}, err
 	}
-	if err = s.store.MarkAnalysisJobCompleted(job.ID, string(resultJSON)); err != nil {
+	if err = s.store.MarkAnalysisJobCompleted(job.ID, job.Attempts, string(resultJSON)); err != nil {
 		return Result{}, err
 	}
 	result.Job, err = s.store.GetAnalysisJob(job.ID)
@@ -579,10 +579,10 @@ func (s *Service) runTraceJob(ctx context.Context, job store.AnalysisJobRecord, 
 				// Interrupted, not failed: put the claim back so a restart does
 				// not wait out the stale cutoff, and never mark a canceled job
 				// failed.
-				_ = s.store.ReleaseAnalysisJob(job.ID)
+				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
-			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
+			_ = s.store.MarkAnalysisJobFailed(job.ID, job.Attempts, err.Error())
 		}
 	}()
 
@@ -591,18 +591,25 @@ func (s *Service) runTraceJob(ctx context.Context, job store.AnalysisJobRecord, 
 	// write the observation back, so it is the same read either way; the semantic
 	// nodes are no longer stored, which is why reading them back is not an option.
 	obs, err = observeworker.ReparseTraceWithEngine(ctx, s.store, s.registry, s.parserEngine, job.TargetID)
-	if err == nil && job.JobType != JobTypeTraceRescan {
-		err = s.store.SaveObservation(obs)
-	}
 	if err != nil {
 		return Result{}, err
 	}
-	// Refresh the derived indexes on every reparse, including a rescan: they
-	// are derived from the observation and this is the only path that has the
-	// parsed nodes. A rescan that used to be findings-only now also answers
-	// "what did this trace touch" and "which project was it working in".
-	if err = observeworker.PersistTraceDerivations(s.store, job.TargetID, obs); err != nil {
-		return Result{}, err
+	if job.JobType == JobTypeTraceRescan {
+		// A rescan leaves the stored observation and its parse job alone and
+		// updates only the derived indexes: it answers "what did this trace
+		// touch" and "which project was it working in" without changing the
+		// terminal parse state.
+		if err = observeworker.PersistTraceDerivations(s.store, job.TargetID, obs); err != nil {
+			return Result{}, err
+		}
+	} else {
+		// Observation, resources, project attribution and the terminal
+		// parse_jobs row commit in one transaction. Writing the observation
+		// first let a crash or a failed derivation leave a parsed job with no
+		// project row, which the backfill terminal watermark would then skip.
+		if err = observeworker.PersistObservationAndDerived(ctx, s.store, job.TargetID, obs); err != nil {
+			return Result{}, err
+		}
 	}
 
 	if job.JobType != JobTypeTraceRescan {
@@ -639,7 +646,7 @@ func (s *Service) runTraceJob(ctx context.Context, job store.AnalysisJobRecord, 
 		err = marshalErr
 		return Result{}, err
 	}
-	if err = s.store.MarkAnalysisJobCompleted(job.ID, string(resultJSON)); err != nil {
+	if err = s.store.MarkAnalysisJobCompleted(job.ID, job.Attempts, string(resultJSON)); err != nil {
 		return Result{}, err
 	}
 	result.Job, err = s.store.GetAnalysisJob(job.ID)
@@ -660,10 +667,10 @@ func (s *Service) runSessionJob(ctx context.Context, job store.AnalysisJobRecord
 				// Interrupted, not failed: put the claim back so a restart does
 				// not wait out the stale cutoff, and never mark a canceled job
 				// failed.
-				_ = s.store.ReleaseAnalysisJob(job.ID)
+				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
-			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
+			_ = s.store.MarkAnalysisJobFailed(job.ID, job.Attempts, err.Error())
 		}
 	}()
 
@@ -751,7 +758,7 @@ func (s *Service) runSessionJob(ctx context.Context, job store.AnalysisJobRecord
 		err = marshalErr
 		return Result{}, err
 	}
-	if err = s.store.MarkAnalysisJobCompleted(job.ID, string(resultJSON)); err != nil {
+	if err = s.store.MarkAnalysisJobCompleted(job.ID, job.Attempts, string(resultJSON)); err != nil {
 		return Result{}, err
 	}
 	result.Job, err = s.store.GetAnalysisJob(job.ID)
@@ -772,10 +779,10 @@ func (s *Service) runBatchJob(ctx context.Context, job store.AnalysisJobRecord, 
 				// Interrupted, not failed: put the claim back so a restart does
 				// not wait out the stale cutoff, and never mark a canceled job
 				// failed.
-				_ = s.store.ReleaseAnalysisJob(job.ID)
+				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
-			_ = s.store.MarkAnalysisJobFailed(job.ID, err.Error())
+			_ = s.store.MarkAnalysisJobFailed(job.ID, job.Attempts, err.Error())
 		}
 	}()
 	if opts.Limit <= 0 {
@@ -834,7 +841,7 @@ func (s *Service) runBatchJob(ctx context.Context, job store.AnalysisJobRecord, 
 		err = marshalErr
 		return Result{}, err
 	}
-	if err = s.store.MarkAnalysisJobCompleted(job.ID, string(resultJSON)); err != nil {
+	if err = s.store.MarkAnalysisJobCompleted(job.ID, job.Attempts, string(resultJSON)); err != nil {
 		return Result{}, err
 	}
 	result.Job, err = s.store.GetAnalysisJob(job.ID)

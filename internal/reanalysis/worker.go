@@ -130,7 +130,7 @@ func (w *Worker) runOnce(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			for _, pending := range jobs[i:] {
-				_ = w.store.ReleaseAnalysisJob(pending.ID)
+				_ = w.store.ReleaseAnalysisJob(pending.ID, pending.Attempts)
 			}
 			return
 		default:
@@ -140,7 +140,7 @@ func (w *Worker) runOnce(ctx context.Context) {
 			if ctx.Err() != nil {
 				// Shutdown, not a job failure: put the claim back so a restart
 				// does not wait out the stale cutoff.
-				_ = w.store.ReleaseAnalysisJob(job.ID)
+				_ = w.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 			}
 		}
 	}

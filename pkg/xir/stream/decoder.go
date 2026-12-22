@@ -188,15 +188,46 @@ func (d *Decoder) Close() error {
 // readLine returns one line without its terminator (LF or CRLF). A line whose
 // bytes exceed maxLineBytes returns ErrLineTooLong. At EOF a partial final line
 // is returned together with io.EOF.
+//
+// A CRLF terminator can be split across two read fragments when the read
+// buffer ends in CR (bufio.ErrBufferFull). The trailing CR is held back until
+// the next fragment shows whether LF follows: CR+LF is the terminator and
+// counts against neither the line nor maxLineBytes, while any other byte
+// after the CR proves it was bare data that belongs to the line.
 func (d *Decoder) readLine() ([]byte, error) {
 	d.line = d.line[:0]
+	pendingCR := false
 	for {
 		fragment, err := d.br.ReadSlice('\n')
+		if pendingCR {
+			// The previous full-buffer fragment ended in CR. ReadSlice stops at
+			// the first LF, so a fragment starting with LF is exactly the rest
+			// of that terminator; anything else means the CR was data. An empty
+			// fragment with an error drops the held CR just as an in-fragment
+			// trailing CR is trimmed by the error path below.
+			if len(fragment) > 0 && fragment[0] == '\n' {
+				return d.line, nil
+			}
+			if len(fragment) > 0 {
+				if len(d.line)+1 > d.maxLineBytes {
+					return nil, fmt.Errorf("%w (%d bytes, limit %d)", ErrLineTooLong, len(d.line)+1, d.maxLineBytes)
+				}
+				d.line = append(d.line, '\r')
+			}
+			pendingCR = false
+		}
 		if len(fragment) > 0 {
 			content := fragment
 			complete := err == nil
 			if complete {
 				content = fragment[:len(fragment)-1]
+			}
+			// An incomplete fragment ending in CR may be the first half of a
+			// split CRLF terminator; hold it until the next fragment decides,
+			// so it neither enters the line nor its length.
+			if err == bufio.ErrBufferFull && len(content) > 0 && content[len(content)-1] == '\r' {
+				pendingCR = true
+				content = content[:len(content)-1]
 			}
 			// A CR immediately before the terminator is part of CRLF and not
 			// part of the line, so it must not count against the line limit.

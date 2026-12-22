@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/ent/dao/upstreamexchange"
+	"github.com/kingfs/Trajecta/ent/dao/user"
 	"github.com/kingfs/Trajecta/internal/appdbmigrate"
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/channel"
@@ -4599,6 +4600,129 @@ debug:
 	defer st.Close()
 	if _, err := st.Login(context.Background(), "admin", "change-me-123", 0); err != nil {
 		t.Fatalf("Login() error = %v", err)
+	}
+}
+
+func TestRunAuthResetPasswordKeepsDisabledUserDisabled(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	configBody := []byte(strings.TrimSpace(`
+database:
+  driver: "sqlite"
+server:
+  port: "8080"
+monitor:
+  port: ""
+auth:
+  database_path: "` + filepath.Join(dir, "control.sqlite3") + `"
+debug:
+  output_dir: "` + dir + `"
+  mask_key: false
+`))
+	if err := os.WriteFile(configPath, configBody, 0o644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	if code := run([]string{"auth", "init-user", "-c", configPath, "--username", "admin", "--password", "change-me-123"}); code != 0 {
+		t.Fatalf("auth init-user code = %d, want 0", code)
+	}
+	if code := run([]string{"auth", "disable-user", "-c", configPath, "--username", "admin"}); code != 0 {
+		t.Fatalf("auth disable-user code = %d, want 0", code)
+	}
+	if code := run([]string{"auth", "reset-password", "-c", configPath, "--username", "admin", "--password", "changed-password-123"}); code != 0 {
+		t.Fatalf("auth reset-password code = %d, want 0", code)
+	}
+
+	st, err := auth.OpenDatabase("sqlite", filepath.Join(dir, "control.sqlite3"), 4, 4)
+	if err != nil {
+		t.Fatalf("auth.OpenDatabase() error = %v", err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	row, err := st.Client().User.Query().Where(user.UsernameEQ("admin")).Only(ctx)
+	if err != nil {
+		t.Fatalf("query admin error = %v", err)
+	}
+	if row.Enabled {
+		t.Fatal("auth reset-password re-enabled a disabled user")
+	}
+	if _, err := st.Login(ctx, "admin", "changed-password-123", time.Hour); err == nil {
+		t.Fatal("Login() with new password succeeded while user is disabled, want failure")
+	}
+
+	if code := run([]string{"auth", "enable-user", "-c", configPath, "--username", "admin"}); code != 0 {
+		t.Fatalf("auth enable-user code = %d, want 0", code)
+	}
+	if _, err := st.Login(ctx, "admin", "change-me-123", time.Hour); err == nil {
+		t.Fatal("Login() with old password succeeded after reset, want failure")
+	}
+	if _, err := st.Login(ctx, "admin", "changed-password-123", time.Hour); err != nil {
+		t.Fatalf("Login() with new password after enable-user error = %v", err)
+	}
+}
+
+func TestAuthResetPasswordDryRunJSONDoesNotMutate(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	configBody := []byte(strings.TrimSpace(`
+database:
+  driver: "sqlite"
+server:
+  port: "8080"
+monitor:
+  port: ""
+auth:
+  database_path: "` + filepath.Join(dir, "control.sqlite3") + `"
+debug:
+  output_dir: "` + dir + `"
+  mask_key: false
+`))
+	if err := os.WriteFile(configPath, configBody, 0o644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	if code := run([]string{"auth", "init-user", "-c", configPath, "--username", "admin", "--password", "change-me-123"}); code != 0 {
+		t.Fatalf("auth init-user code = %d, want 0", code)
+	}
+
+	cmd := newRootCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"-c", configPath, "--format", "json", "auth", "reset-password", "--username", "admin", "--password", "dry-run-password-123", "--dry-run"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v, output=%s", err, out.String())
+	}
+
+	var envelope struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			DryRun   bool   `json:"dry_run"`
+			Mutated  bool   `json:"mutated"`
+			Username string `json:"username"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v, output=%q", err, out.String())
+	}
+	if !envelope.OK || !envelope.Result.DryRun || envelope.Result.Mutated || envelope.Result.Username != "admin" {
+		t.Fatalf("dry-run envelope = %+v", envelope)
+	}
+
+	st, err := auth.OpenDatabase("sqlite", filepath.Join(dir, "control.sqlite3"), 4, 4)
+	if err != nil {
+		t.Fatalf("auth.OpenDatabase() error = %v", err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	if _, err := st.Login(ctx, "admin", "change-me-123", time.Hour); err != nil {
+		t.Fatalf("Login() with original password after dry-run error = %v", err)
+	}
+	if _, err := st.Login(ctx, "admin", "dry-run-password-123", time.Hour); err == nil {
+		t.Fatal("Login() with dry-run password succeeded, want failure")
 	}
 }
 

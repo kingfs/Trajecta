@@ -77,6 +77,11 @@ type Store struct {
 type storeShared struct {
 	configMu   sync.Mutex
 	upstreamMu sync.Mutex
+	// backfillMu serializes the historical sweep's cursor transitions with
+	// ResetBackfillState. The planner holds it across load -> sweep -> save so an
+	// explicit reset or a scope-change reset cannot land between the load and the
+	// save and be overwritten by the stale cursor.
+	backfillMu sync.Mutex
 	syncMu     sync.Mutex
 	eventMu    sync.Mutex
 	eventSeq   uint64

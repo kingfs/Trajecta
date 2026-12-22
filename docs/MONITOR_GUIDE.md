@@ -268,12 +268,12 @@ Trajecta 自身的事件收件箱：
 
 - `POST /api/provider-probe` 返回只读的 Detect provider 建议，不落库。
 - 创建/编辑直接走渠道 CRUD（`POST /api/channels` 等），表单归一化后的字段一次写入应用数据库；API key 不回显，只返回 `api_key_hint`、secret storage mode 和脱敏 header 状态。旧的 `provider-setup/validate|apply` 两步端点已退役。
-- 列表页的 Batch probe and apply 先跑 `POST /api/provider-probe/report` 预览，再用 `POST /api/provider-probe/report/apply` 对 detected 且存在可补字段的 provider 批量应用；批量应用只补缺失的 `api_type`、`protocol_family` 和未设置的 capability，不覆盖显式配置，也不覆盖显式 `false`。
+- 列表页的 Batch probe and apply 先跑 `POST /api/provider-probe/report` 预览，再用 `POST /api/provider-probe/report/apply` 对 detected 且存在可补字段的 provider 批量应用；批量应用只补缺失的 `api_type`、`protocol_family` 和未设置的 capability，不覆盖显式配置，也不覆盖显式 `false`；探测期间渠道被修改的条目会以 `skipped_reason` 跳过，不写入基于旧配置的建议。
 - provider probe 只检查路由是否存在：它给 `/v1/responses` 发空 body，`400 missing model` 也会被算作 endpoint 存在，所以不能证明某个模型在该协议上可用。因此 Chat Completions 渠道的 `capabilities.responses` 不再由 route-only probe 自动写入；模型级支持用按模型自动识别/连通性测试实测确认。
 
 **模型接口自动识别（推荐路径）。** 每个模型卡带一组接口标签：`Chat Completions`、`Native Responses`、`Responses via local`（`/v1/responses` 由本地 runtime 用 chat 翻译）、`Messages`（Anthropic 协议族）、`GenerateContent`（Gemini/Vertex）。在模型卡点「识别接口」会调用 `POST /api/provider-model-detect`，用该渠道已解密的 key 和模型线上名，对渠道**已声明支持**的协议并行发一次最小请求（8s/协议；例如自定义渠道勾选了 Messages，即使渠道解析为 OpenAI-compatible 协议族也会探测 `/v1/messages`；渠道未声明任何协议能力时回退为按协议族选择：OpenAI-compatible → Chat Completions + Responses，Anthropic → Messages，Gemini/Vertex → generateContent），把结论写入该模型的三态 `supports_*`（`overwrite=true` 会覆盖已有值）；启停开关打开某个模型时，前端会自动以 `overwrite=false` 补全尚未声明的接口；渠道工具栏的「识别已启用模型的接口」会批量处理该渠道所有已启用模型。识别只写模型能力，不写 `channel_probe_runs`/`last_probe_at`、不生成 cassette/logs、不经过 router，因此不会污染流量与用量。识别结果会决定 `/v1/responses` 是原生直通还是走本地翻译，接口由此不再需要猜。
 
-每个模型卡还有「连通性测试」按钮：它按当前声明协议发最小请求并给出逐协议结论，当 chat 可用而 `/v1/responses` 不可用时给出「关闭该模型的 Responses 支持」的一键操作（只写模型级 `supports_responses=false`，立即 reload 路由，不需要重启）。测试与识别都不写 probe 记录、不产生 cassette/logs、不进入用量统计。
+每个模型卡还有「连通性测试」按钮：它按当前声明协议发最小请求并给出逐协议结论，当 chat 可用而 `/v1/responses` 返回结构化 provider 错误（`endpoint_not_supported`/`model_not_found`）时给出「关闭该模型的 Responses 支持」的一键操作（只写模型级 `supports_responses=false`，立即 reload 路由，不需要重启）；纯文本、HTML、空 body 或未知 JSON 404 归为 `unknown`，不改变已声明的 `supports_*`。测试与识别都不写 probe 记录、不产生 cassette/logs、不进入用量统计。
 
 **模型清单是唯一授权来源。** 详情页的「同步模型」按钮执行一次探测，返回新增/移除数量，并保持每个模型原有的开启状态；新模型默认关闭。每行带一个状态：`enabled`（已开启且最近一次成功同步仍返回它）、`disabled`（已关闭）、`removed`（最近一次成功同步不再返回它，开关保留但不参与路由，重新同步后恢复）、`unverified`（操作者手动添加，或渠道从未成功同步过，可路由但标记未验证；失败的同步不会让状态变化）。`upstream_model`（发往上游的模型名）在行内显示；需要别名改写时在模型详情页设置。开启/关闭立即发布到路由，不需要重启；不支持「允许未知模型」——未开启的模型由代理直接返回 404 `model_not_enabled`（声明过但不可路由）或 `model_unknown`（没有渠道声明过），不会发往任何上游。
 
@@ -374,7 +374,7 @@ pprof 只在 `debug.pprof_enabled`（`TRAJECTA_DEBUG_PPROF_ENABLED`，默认 fal
 
 回填范围决定历史回填的成本：参考部署上 90% 的 cassette 是普通 SDK 调用，它们不可能声明工作目录，只扫声明者可省掉约九成 IO；`全部 trace` 用于覆盖尚未被 harness 分类器识别的客户端。
 
-历史回填不是一个一次性任务：planner 在水位不足时补一批，并按 `recorded_at` **从新到旧**推进，走到最旧的 trace 后自动标记完成。**游标**（`analysis.backfill` 的 `project_through`）是它能停下来的原因——没有游标的「缺项目行就回填」会让一条从不声明工作目录的 trace 每轮都被重新排队。「重新回填历史」按钮清空游标后从最新的 trace 重新走一遍，只排队解析，不改动已归属的数据。
+历史回填不是一个一次性任务：planner 在水位不足时补一批，并按 `recorded_at` **从新到旧**推进，走到最旧的 trace 后自动标记完成。**游标**（`analysis.backfill` 的 `project_through`）是它能停下来的原因——没有游标的「缺项目行就回填」会让一条从不声明工作目录的 trace 每轮都被重新排队。游标是**终结水位**：只有本代开始后已经解析完成（`parsed`/`degraded`，或达到最大尝试次数后显式 `failed`）的 trace 才会被越过；仍在排队/运行或刚失败的 trace 会挡住水位并按预算重试，不会被静默跳过。切换「回填范围」会同时清空完成标记和游标，让新范围从最新的 trace 重新扫描（只清完成标记会留着旧水位而立即再次完成）；「重新回填历史」按钮同样清空游标后从最新的 trace 重新走一遍，只排队解析，不改动已归属的数据。没有 `scope`/`generation_started_at` 的旧格式游标在升级后首次运行时会被自动作废一次，并从最新 trace 重新扫描历史（已归属 trace 跳过），因此升级后的首次回填可能需要较长时间；有大量历史或使用 `全部 trace` 的部署应安排在低峰。
 
 可靠性：超过 5 分钟未被更新仍处于 `running` 的任务在 worker 启动时（以及运行中每分钟）回到队列（解析期间每 60 秒刷新一次租约，因此仍在正常解析的任务不会被回收），进程被杀不会把 trace 永久卡住；解析失败会按「最大尝试次数」重试，超过才记为 failed；关停时被打断的解析会把任务归还队列并**回退这次尝试**，因此发布不会消耗 trace 的重试次数。页面顶部显示两条车道各自的待处理数与运行中数量、失败数、已归属 trace 数，以及历史回填的推进位置。
 
