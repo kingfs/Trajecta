@@ -271,7 +271,7 @@ func TestLongFakeDoesNotChainOnAnotherPEMHeader(t *testing.T) {
 
 	buf := []byte("intro -----BEGIN CERTIFICATE-----\n" + strings.Repeat("MI", 200) + "\n-----END CERTIFICATE-----\n")
 	v.mu.RLock()
-	settled, _ := v.restoreScan(buf, &streamState{})
+	settled, _ := v.restoreScan(buf, &streamState{}, false)
 	v.mu.RUnlock()
 	if settled != len(buf) {
 		t.Fatalf("restore held %d of %d bytes on a certificate header", len(buf)-settled, len(buf))

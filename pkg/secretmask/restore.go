@@ -89,7 +89,8 @@ type streamState struct {
 
 // Restore rewrites every fake in src back to its real value and returns a new
 // slice. It is the whole-body counterpart of Restorer, for callers that hold
-// the body in memory.
+// the body in memory, so it scans with final semantics: src is all the input
+// there will ever be and no prefix is held back for another read.
 //
 // Test seam: the production response path restores through the streaming
 // Restorer (under the UsageSniffer), never through this whole-body entry point.
@@ -106,7 +107,7 @@ func (v *Vault) Restore(src []byte) []byte {
 	}
 	out := make([]byte, len(src))
 	copy(out, src)
-	v.restoreScan(out, &streamState{})
+	v.restoreScan(out, &streamState{}, true)
 	return out
 }
 
@@ -127,7 +128,14 @@ func (v *Vault) Restore(src []byte) []byte {
 // serves every request, so a response being restored while another request masks
 // is the normal case, and an unguarded map read there is a fatal error rather
 // than a stale value.
-func (v *Vault) restoreScan(buf []byte, st *streamState) (int, int) {
+//
+// final tells the scan that buf is all the input this stream will ever carry.
+// A run whose escape-depth variants the buffer cannot separate, or a head the
+// buffer ends inside, can then no longer be resolved by a later read, so it is
+// passed over as ordinary bytes instead of stopping the scan: the undecided
+// bytes are never rewritten, and a complete stand-in later in the same tail is
+// still restored. With final unset, those positions wait for more input.
+func (v *Vault) restoreScan(buf []byte, st *streamState, final bool) (int, int) {
 	replaced := 0
 	i := st.cursor
 	if i < 0 {
@@ -239,19 +247,33 @@ func (v *Vault) restoreScan(buf []byte, st *streamState) (int, int) {
 				replaced++
 				continue
 			case undecided != nil:
-				st.cursor = i
-				return i, replaced
+				if !final {
+					st.cursor = i
+					return i, replaced
+				}
+				// No later read can complete a head the buffer ends inside, so
+				// it is not a stand-in here; pass over it and keep scanning the
+				// rest of the tail.
 			case len(prefixes) > 0:
 				// Hold the run back instead of rewriting it now: only a complete
 				// stand-in is rewritten, so a run that merely resembles one
 				// cannot corrupt the text it sits in.
 				chosen, decision := chooseChain(buf, i, prefixes)
 				if decision == chainWait {
-					// The variants share every byte the stream has delivered so
-					// far and the next run will decide between them; waiting is
-					// what turns that into a decision rather than a guess.
-					st.cursor = i
-					return i, replaced
+					if !final {
+						// The variants share every byte the stream has delivered
+						// so far and the next run will decide between them;
+						// waiting is what turns that into a decision rather than
+						// a guess.
+						st.cursor = i
+						return i, replaced
+					}
+					// No input is left to separate the variants, and none of
+					// them can complete within what remains. Treat the run like
+					// any other non-chain and pass over its first byte so a
+					// complete stand-in later in the tail is not held back
+					// with it.
+					decision = chainNone
 				}
 				if decision == chainNone {
 					break
@@ -629,10 +651,27 @@ func (r *Restorer) Read(p []byte) (int, error) {
 		}
 
 		if r.eof {
-			// Nothing more will arrive, so a chain that is still open can never
-			// resolve and the bytes it held are released exactly as they are.
+			// Nothing more will arrive. With no chain open, the withheld tail
+			// gets one final scan: a head the buffer ended inside or a run
+			// whose variants the stream never separated can no longer be
+			// resolved, so the scan passes over them and still restores a
+			// complete stand-in later in the tail. A chain that is still open
+			// is left alone; the bytes it held are released exactly as they
+			// are, so the all-or-nothing rule holds at EOF too.
+			if r.st.frag == nil && r.st.cursor < len(r.buf) {
+				r.v.mu.RLock()
+				settled, replaced := r.v.restoreScan(r.buf, &r.st, true)
+				r.v.mu.RUnlock()
+				r.settled = settled
+				r.restored += replaced
+			}
+			// A chain the final scan left open can never resolve now; release
+			// its withheld bytes untouched below.
 			if r.settled < len(r.buf) {
 				r.settled = len(r.buf)
+				continue
+			}
+			if r.settled > r.off {
 				continue
 			}
 			if r.err != nil {
@@ -653,7 +692,7 @@ func (r *Restorer) Read(p []byte) (int, error) {
 			// scan touches the vault's maps, the read above does not, and holding
 			// it over the network would stall every request that wants to mask.
 			r.v.mu.RLock()
-			settled, replaced := r.v.restoreScan(r.buf, &r.st)
+			settled, replaced := r.v.restoreScan(r.buf, &r.st, false)
 			r.v.mu.RUnlock()
 			r.settled = settled
 			r.restored += replaced
