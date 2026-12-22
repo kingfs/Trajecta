@@ -5,11 +5,11 @@ import { describe, it } from "node:test";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 /*
- * The old monitor lists keep their contract: only the proportion bar from
- * entities/breakdown is wired in. The unused row/table components and the
- * virtual-row hook were removed instead of replacing the legacy lists, which
- * carry more fields, grouping and reveal/locate actions; the hook was also
- * blocked on RequestList's failure groups, nested rows and sticky column head.
+ * BreakdownList keeps using only the proportion-bar model from
+ * entities/breakdown. The traffic tables later reintroduced entities/trace and
+ * entities/session with the full legacy fields, failure groups, nested rows and
+ * a windowed row hook for pages above its threshold, so the virtual-row blocker
+ * described here no longer applies to the row entity itself.
  */
 describe("BreakdownList ratio-bar integration", () => {
   const source = read("../src/components/monitor/BreakdownList.tsx");

@@ -1,13 +1,17 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { SessionList } from "@/components/monitor/SessionList";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { ErrorState } from "@/components/patterns/error-state";
+import { FilterField } from "@/components/patterns/filter-bar";
 import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RequestsFilters } from "@/features/traffic/RequestsFilters";
+import { SessionsTable } from "@/features/traffic/SessionsTable";
 import { useJSON } from "@/hooks/useJSON";
+import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type SessionList as SessionListData, sessionListSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
@@ -16,14 +20,10 @@ import { formatRawNumber, formatTokenCount, normalizeListWindow, setOrDeletePara
 const PAGE_SIZE = 50;
 
 /*
- * The new visual system, written as utilities so the panel keeps its shape once
- * the legacy sheet is gone. Every legacy class token stays on its element: the
- * smoke suite queries `panel-head`, `filter-bar` and `filter-chip`, and the
- * sibling panels share these same strings.
- *
- * The frame does not clip: the session list inside keeps a sticky column head,
- * and an `overflow-hidden` ancestor would turn that into a scroll container the
- * head sticks to instead of the viewport.
+ * Sessions as the new table: the summary strip still covers the current page
+ * (and says so), the project chip is still set by the project list and
+ * survives a tab switch, and the text filters keep applying through the same
+ * URL parameters (`q`/`provider`/`model`).
  */
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
@@ -36,6 +36,7 @@ type FilterState = {
 
 export function SessionsPanel() {
   const { t } = useI18n();
+  const refresh = useRefresh();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
   const query = searchParams.get("q") || "";
@@ -76,9 +77,36 @@ export function SessionsPanel() {
 
   const items = data?.items ?? [];
   const sessionStats = summarizeSessionItems(items);
+  const activeFilters = [
+    { key: "q", label: t("common.search"), value: query },
+    { key: "provider", label: t("sessions.provider"), value: provider },
+    { key: "model", label: t("common.model"), value: model },
+  ].filter((filter) => filter.value !== "");
   const goToPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
     next.set("page", String(nextPage));
+    setSearchParams(next);
+  };
+  const removeFilter = (key: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.delete(key);
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const clearFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    for (const key of ["q", "provider", "model"]) {
+      next.delete(key);
+    }
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const clearAllFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    for (const key of ["q", "provider", "model", "project"]) {
+      next.delete(key);
+    }
+    next.delete("page");
     setSearchParams(next);
   };
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
@@ -98,13 +126,9 @@ export function SessionsPanel() {
   };
   const resetFilters = () => {
     setFilters({ query: "", provider: "", model: "" });
-    const next = new URLSearchParams(searchParams);
-    next.set("page", "1");
-    next.delete("q");
-    next.delete("provider");
-    next.delete("model");
-    setSearchParams(next);
+    clearFilters();
   };
+  const hasActiveFilters = activeFilters.length > 0 || Boolean(project);
 
   return (
     <>
@@ -126,6 +150,7 @@ export function SessionsPanel() {
       <p className={`${MUTED} system-note m-0`}>{t("sessions.pageScope")}</p>
 
       <Panel
+        className="mb-0"
         title={
           <>
             <h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">{t("sessions.recentTitle")}</h2>
@@ -149,30 +174,47 @@ export function SessionsPanel() {
             ) : null}
           </>
         }
-        actions={<Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} onChange={goToPage} />}
+        actions={
+          <Pager page={data?.page ?? page} totalPages={Math.max(data?.total_pages ?? 1, 1)} total={data?.total} onChange={goToPage} />
+        }
       >
         <form className={FILTER_BAR} onSubmit={applyFilters}>
-          <Input
-            className="min-w-[260px]"
-            type="search"
-            placeholder={t("sessions.search")}
-            value={filters.query}
-            onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
-          />
-          <Input
-            className="min-w-[180px]"
-            type="text"
-            placeholder={t("sessions.provider")}
-            value={filters.provider}
-            onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
-          />
-          <Input
-            className="min-w-[180px]"
-            type="text"
-            placeholder={t("sessions.model")}
-            value={filters.model}
-            onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
-          />
+          <FilterField label={t("sessions.search")}>
+            {({ id }) => (
+              <Input
+                id={id}
+                className="min-w-[260px]"
+                type="search"
+                placeholder={t("sessions.search")}
+                value={filters.query}
+                onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+              />
+            )}
+          </FilterField>
+          <FilterField label={t("sessions.provider")}>
+            {({ id }) => (
+              <Input
+                id={id}
+                className="min-w-[180px]"
+                type="text"
+                placeholder={t("sessions.provider")}
+                value={filters.provider}
+                onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
+              />
+            )}
+          </FilterField>
+          <FilterField label={t("sessions.model")}>
+            {({ id }) => (
+              <Input
+                id={id}
+                className="min-w-[180px]"
+                type="text"
+                placeholder={t("sessions.model")}
+                value={filters.model}
+                onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
+              />
+            )}
+          </FilterField>
           <Button variant="ghost" type="submit">
             {t("common.apply")}
           </Button>
@@ -181,10 +223,23 @@ export function SessionsPanel() {
           </Button>
         </form>
 
-        {error ? <EmptyState title={t("sessions.loadError")} detail={error} tone="danger" /> : null}
-        {loading && !data ? <EmptyState title={t("sessions.loading")} detail={t("sessions.loadingDetail")} /> : null}
+        <RequestsFilters filters={activeFilters} onRemove={removeFilter} onClear={clearFilters} />
 
-        <SessionList items={items} />
+        {error ? <ErrorState title={t("sessions.loadError")} message={error} onRetry={refresh} /> : null}
+        {loading && !data ? <EmptyState title={t("sessions.loading")} detail={t("sessions.loadingDetail")} /> : null}
+        {!error ? (
+          <SessionsTable
+            items={items}
+            loading={loading}
+            emptyAction={
+              hasActiveFilters ? (
+                <Button variant="primary" className="min-h-11" onClick={clearAllFilters}>
+                  {t("common.clearFilters")}
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : null}
       </Panel>
     </>
   );

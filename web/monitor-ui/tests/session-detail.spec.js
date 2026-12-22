@@ -238,3 +238,32 @@ test("the failed-only trace filter survives a primary tab round-trip", async ({ 
   await expect(page.getByText("1 / 2 traces")).toBeVisible();
   await expect(page.getByRole("radio", { name: "Failed only" })).toHaveAttribute("aria-checked", "true");
 });
+
+// The session's repeated failures of the same status still collapse into one
+// expandable row in the redesigned table, in the place the first failure
+// appeared, and opening it brings the member rows back with their own actions.
+test("a session's repeated failures collapse into an expandable group", async ({ page }) => {
+  const failed = session.traces[1];
+  const grouped = {
+    ...session,
+    traces: [
+      session.traces[0],
+      { ...failed, id: "trace-fail-1", model: "gpt-fail-1", recorded_at: "2026-06-22T08:01:00Z" },
+      { ...failed, id: "trace-fail-2", model: "gpt-fail-2", recorded_at: "2026-06-22T08:02:00Z" },
+    ],
+  };
+  await page.route("**/api/sessions/sess-1", (route) => route.fulfill({ json: grouped }));
+
+  await page.goto("/sessions/sess-1?tab=traces");
+  await expect(page.locator(".trace-row")).toHaveCount(2);
+  const group = page.locator(".trace-row-group");
+  await expect(group).toHaveCount(1);
+  await expect(group).toContainText("2 failures");
+
+  await page.getByRole("button", { name: "Expand" }).click();
+  await expect(page.locator(".trace-row")).toHaveCount(4);
+  await expect(page.locator(".trace-row-grouped-child")).toHaveCount(2);
+  await expect(page.locator(".trace-row-grouped-child").first()).toContainText("gpt-fail-1");
+  await expect(page.locator(".trace-row-grouped-child").nth(1)).toContainText("gpt-fail-2");
+  await expect(group.getByRole("button", { name: "Collapse" })).toBeVisible();
+});
