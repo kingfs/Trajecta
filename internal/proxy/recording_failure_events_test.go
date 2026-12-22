@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/recorder"
+	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -310,12 +312,21 @@ func TestHandlerPreferLocalRuntimeBuildFailureFallsBackToNative(t *testing.T) {
 			server := httptest.NewServer(handler)
 			t.Cleanup(server.Close)
 
+			var nativeHealthBefore router.Snapshot
+			if tt.wantStatus == http.StatusOK {
+				nativeHealthBefore = snapshotForTarget(t, handler, "native-responses")
+			}
 			resp := doMatrixRequest(t, server.URL, protocolResponses, matrixModel, false)
 			if resp.status != tt.wantStatus {
 				t.Fatalf("status = %d, want %d; body=%s", resp.status, tt.wantStatus, resp.body)
 			}
 			if tt.wantErrorContain != "" && !strings.Contains(resp.body, tt.wantErrorContain) {
 				t.Fatalf("body = %q, want %q", resp.body, tt.wantErrorContain)
+			}
+			// The build failure cause stays in the log; the client sees the
+			// stable message and error code, not internal provider details.
+			if strings.Contains(resp.body, "provider is disabled") || strings.Contains(resp.body, "build web_search") {
+				t.Fatalf("client body leaks the local runtime build cause: %s", resp.body)
 			}
 			if got := chatUpstream.callCount(); got != tt.wantChatCalls {
 				t.Fatalf("chat upstream calls = %d, want %d", got, tt.wantChatCalls)
@@ -347,7 +358,242 @@ func TestHandlerPreferLocalRuntimeBuildFailureFallsBackToNative(t *testing.T) {
 			if plan["strategy"] != "prefer_local_server" {
 				t.Fatalf("route plan strategy = %v, want prefer_local_server", plan["strategy"])
 			}
+			if healthAfter := snapshotForTarget(t, handler, "native-responses"); healthAfter.HealthState != nativeHealthBefore.HealthState || healthAfter.ErrorRate != nativeHealthBefore.ErrorRate {
+				t.Fatalf("native target health changed across a successful fallback: before=%+v after=%+v", nativeHealthBefore, healthAfter)
+			}
 		})
+	}
+}
+
+func snapshotForTarget(t *testing.T, handler *Handler, targetID string) router.Snapshot {
+	t.Helper()
+	for _, snapshot := range handler.router.Snapshots() {
+		if snapshot.ID == targetID {
+			return snapshot
+		}
+	}
+	t.Fatalf("no router snapshot for target %q", targetID)
+	return router.Snapshot{}
+}
+
+// TestLocalRuntimeBuildFailureIsNotCached pins that a failed lazy build only
+// affects the request that triggered it: after the optional provider config is
+// fixed, the same handler builds the runtime and serves the next request
+// locally.
+func TestLocalRuntimeBuildFailureIsNotCached(t *testing.T) {
+	outputDir := t.TempDir()
+	st, err := newTestStore(outputDir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	chatUpstream := newMatrixUpstream(t, protocolChatCompletions)
+	cfg := &config.Config{
+		Upstreams: []config.UpstreamTargetConfig{
+			chatUpstream.target("chat-backend", 100, matrixModel),
+		},
+	}
+	cfg.Tools.WebSearch.Enabled = true
+	cfg.Tools.WebSearch.Provider = ""
+	cfg.Debug.OutputDir = outputDir
+	cfg.Debug.MaskKey = true
+	handler, err := NewHandlerWithAuth(cfg, st, nil, auth.AllowAnonymousForTest())
+	if err != nil {
+		t.Fatalf("NewHandlerWithAuth() error = %v", err)
+	}
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+
+	first := doMatrixRequest(t, server.URL, protocolResponses, matrixModel, false)
+	if first.status != http.StatusBadGateway {
+		t.Fatalf("first status = %d, want 502; body=%s", first.status, first.body)
+	}
+	if !strings.Contains(first.body, "local_responses_unavailable") {
+		t.Fatalf("first body = %q, want local_responses_unavailable", first.body)
+	}
+	if got := chatUpstream.callCount(); got != 0 {
+		t.Fatalf("chat upstream calls after failed build = %d, want 0", got)
+	}
+
+	// Repair the optional provider configuration; the failure must not have
+	// been cached by localResponsesHandler.
+	cfg.Tools.WebSearch.Enabled = false
+
+	second := doMatrixRequest(t, server.URL, protocolResponses, matrixModel, false)
+	if second.status != http.StatusOK {
+		t.Fatalf("second status = %d, want 200 after fixing config; body=%s", second.status, second.body)
+	}
+	if got := chatUpstream.callCount(); got != 1 {
+		t.Fatalf("chat upstream calls after recovery = %d, want 1", got)
+	}
+	recordPath := waitForRecordedHTTPByEndpoint(t, outputDir, "/v1/responses", time.Second)
+	parsed, err := waitForRecordedPrelude(recordPath, time.Second)
+	if err != nil {
+		t.Fatalf("waitForRecordedPrelude(%q) error = %v", recordPath, err)
+	}
+	if mode := routePlanAttrsFromPrelude(t, parsed)["execution_mode"]; mode != "responses_server" {
+		t.Fatalf("route plan execution_mode = %v, want responses_server after recovery", mode)
+	}
+}
+
+// TestLocalRuntimeModelCallPrepareFailureReturnsStableError guards M-3: when
+// the local runtime's internal Chat Completions exchange cannot be recorded,
+// the client gets the stable 500 internal_error envelope and generic message,
+// the raw filesystem cause stays in the log and recording_prepare_failed event,
+// and no upstream call is made.
+func TestLocalRuntimeModelCallPrepareFailureReturnsStableError(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		name := "non_stream"
+		if stream {
+			name = "stream"
+		}
+		t.Run(name, func(t *testing.T) {
+			outputDir := t.TempDir()
+			st, err := newTestStore(outputDir)
+			if err != nil {
+				t.Fatalf("newTestStore() error = %v", err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+
+			chatUpstream := newMatrixUpstream(t, protocolChatCompletions)
+			cfg := &config.Config{
+				Upstreams: []config.UpstreamTargetConfig{
+					chatUpstream.target("chat-backend", 100, matrixModel),
+				},
+			}
+			cfg.Debug.OutputDir = outputDir
+			cfg.Debug.MaskKey = true
+			handler, err := NewHandlerWithAuth(cfg, st, nil, auth.AllowAnonymousForTest())
+			if err != nil {
+				t.Fatalf("NewHandlerWithAuth() error = %v", err)
+			}
+			server := httptest.NewServer(handler)
+			t.Cleanup(server.Close)
+
+			// Block only the model-call site directory (the upstream host), so
+			// the entry cassette prepares normally while the internal chat
+			// completion recording fails.
+			parsedURL, err := url.Parse(chatUpstream.server.URL)
+			if err != nil {
+				t.Fatalf("url.Parse(%q) error = %v", chatUpstream.server.URL, err)
+			}
+			blockedHostPath := filepath.Join(outputDir, strings.ReplaceAll(parsedURL.Host, ":", "_"))
+			if err := os.WriteFile(blockedHostPath, []byte("not a directory"), 0o600); err != nil {
+				t.Fatalf("WriteFile(blocked host dir) error = %v", err)
+			}
+
+			resp := doMatrixRequest(t, server.URL, protocolResponses, matrixModel, stream)
+			if resp.status != http.StatusInternalServerError {
+				t.Fatalf("status = %d, want 500; body=%s", resp.status, resp.body)
+			}
+			if !strings.Contains(resp.body, `"internal_error"`) || !strings.Contains(resp.body, "Failed to prepare recording for this request") {
+				t.Fatalf("body = %q, want stable internal_error envelope", resp.body)
+			}
+			if strings.Contains(resp.body, outputDir) || strings.Contains(resp.body, "not a directory") {
+				t.Fatalf("client body leaks the internal recording cause: %s", resp.body)
+			}
+			if got := chatUpstream.callCount(); got != 0 {
+				t.Fatalf("chat upstream calls = %d, want 0 when the internal model-call recording cannot be prepared", got)
+			}
+			event := waitForSystemEvent(t, st, recorder.CategoryRecordingPrepareFailed, 3*time.Second)
+			details := decodeProxyFailureDetails(t, event)
+			if details["stage"] != "responses_model_call" {
+				t.Fatalf("event stage = %v, want responses_model_call", details["stage"])
+			}
+			if reason, _ := details["reason"].(string); !strings.Contains(reason, outputDir) {
+				t.Fatalf("event reason = %q, want the raw filesystem cause with the blocked path", reason)
+			}
+		})
+	}
+}
+
+// TestLocalRuntimeBuildFailureFallbackHealthUnavailable pins the fallback's
+// native-health edge: when the native Responses target is circuit-open, the
+// build failure still returns 502 local_responses_unavailable (it cannot fall
+// back), but it carries the normal Retry-After / health headers and the stable
+// client message.
+func TestLocalRuntimeBuildFailureFallbackHealthUnavailable(t *testing.T) {
+	outputDir := t.TempDir()
+	st, err := newTestStore(outputDir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.SaveAppSettingJSON(context.Background(), "routing.settings", map[string]string{"responses_strategy": "prefer_local_server"}); err != nil {
+		t.Fatalf("SaveAppSettingJSON() error = %v", err)
+	}
+
+	chatUpstream := newMatrixUpstream(t, protocolChatCompletions)
+	nativeUpstream := newMatrixUpstream(t, protocolResponses)
+	cfg := &config.Config{
+		Upstreams: []config.UpstreamTargetConfig{
+			chatUpstream.target("chat-backend", 100, matrixModel),
+			nativeUpstream.target("native-responses", 200, matrixModel),
+		},
+	}
+	cfg.Tools.WebSearch.Enabled = true
+	cfg.Tools.WebSearch.Provider = ""
+	cfg.Router.Selection.FailureThreshold = 1
+	cfg.Router.Selection.OpenWindow = 30 * time.Second
+	cfg.Debug.OutputDir = outputDir
+	cfg.Debug.MaskKey = true
+	handler, err := NewHandlerWithAuth(cfg, st, nil, auth.AllowAnonymousForTest())
+	if err != nil {
+		t.Fatalf("NewHandlerWithAuth() error = %v", err)
+	}
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+
+	// Open the native target's circuit with one failed selection completion.
+	body := []byte(`{"model":"` + matrixModel + `","input":"ping"}`)
+	selectReq := httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
+	selectReq.Header.Set("Content-Type", "application/json")
+	selection, err := handler.router.SelectWithBody(router.WithNativeResponsesPathRequirement(selectReq), body)
+	if err != nil {
+		t.Fatalf("router.SelectWithBody() error = %v", err)
+	}
+	if selection.Target.ID != "native-responses" {
+		t.Fatalf("selected target = %q, want native-responses to open its circuit", selection.Target.ID)
+	}
+	handler.router.Complete(selection, router.Outcome{Success: false, StatusCode: http.StatusBadGateway})
+	health := snapshotForTarget(t, handler, "native-responses")
+	modelHealth := health.ModelHealth[strings.ToLower(matrixModel)]
+	if health.HealthState != router.HealthOpen && modelHealth.HealthState != router.HealthOpen {
+		t.Fatalf("native channel/model health after failure = %q/%q, want open", health.HealthState, modelHealth.HealthState)
+	}
+
+	clientReq, err := http.NewRequest(http.MethodPost, server.URL+"/v1/responses", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("http.NewRequest() error = %v", err)
+	}
+	clientReq.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(clientReq)
+	if err != nil {
+		t.Fatalf("client.Do() error = %v", err)
+	}
+	respBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502; body=%s", resp.StatusCode, respBody)
+	}
+	if !strings.Contains(string(respBody), "local_responses_unavailable") {
+		t.Fatalf("body = %q, want local_responses_unavailable", respBody)
+	}
+	if strings.Contains(string(respBody), "provider is disabled") || strings.Contains(string(respBody), "build web_search") {
+		t.Fatalf("client body leaks the local runtime build cause: %s", respBody)
+	}
+	if got := chatUpstream.callCount(); got != 0 {
+		t.Fatalf("chat upstream calls = %d, want 0", got)
+	}
+	if got := nativeUpstream.callCount(); got != 0 {
+		t.Fatalf("native upstream calls = %d, want 0 while its circuit is open", got)
+	}
+	if got := resp.Header.Get("Retry-After"); got == "" {
+		t.Fatalf("response has no Retry-After header for an open native fallback; headers=%v", resp.Header)
+	}
+	if got := resp.Header.Get("X-Trajecta-Health"); got != "open" {
+		t.Fatalf("X-Trajecta-Health = %q, want open", got)
 	}
 }
 

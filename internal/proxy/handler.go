@@ -100,8 +100,9 @@ type aggregatedModelTopProvider struct {
 }
 
 const (
-	upstreamRetryBudget       = 30 * time.Second
-	upstreamRetryWaitCapacity = 16
+	upstreamRetryBudget              = 30 * time.Second
+	upstreamRetryWaitCapacity        = 16
+	localResponsesUnavailableMessage = "Local Responses server unavailable"
 )
 
 type retrySleeper func(context.Context, time.Duration) bool
@@ -1300,7 +1301,10 @@ func (h *Handler) serveLocalResponsesWhenChosen(w http.ResponseWriter, r *http.R
 		// The local runtime is built lazily. Carry that build out before taking
 		// the local path so a construction failure can be handled inside this
 		// request instead of failing a request a matching native target can
-		// still serve.
+		// still serve. This build/fallback decision precedes any local-path
+		// chaos injection: local chaos runs in serveLocalResponsesWithBody only
+		// once the runtime built, while a native fallback is evaluated by the
+		// ordinary pass-through loop (recorded as proxy_pass).
 		if _, err := h.localResponsesHandler(); err != nil {
 			slog.Error("Local Responses server unavailable", "path", r.URL.Path, "err", err)
 			// Re-run the shared policy with the runtime marked unavailable: under
@@ -1311,7 +1315,12 @@ func (h *Handler) serveLocalResponsesWhenChosen(w http.ResponseWriter, r *http.R
 			if !fallback.useLocal && fallback.rejectReason == "" {
 				return router.WithNativeResponsesPathRequirement(r), false
 			}
-			writeProxyError(w, r, http.StatusBadGateway, "local_responses_unavailable", "Local Responses server unavailable: "+err.Error())
+			// Keep the same transient-availability hint a regular rejection
+			// carries when the only native fallback is circuit-open or at its
+			// probation limit. The build error itself stays in the log; the
+			// client receives the stable message.
+			applyTransientAvailabilityHeaders(w, fallback.retryAfter, fallback.blockedByHealth)
+			writeProxyError(w, r, http.StatusBadGateway, "local_responses_unavailable", localResponsesUnavailableMessage)
 			return r, true
 		}
 		r = requestWithRoutePlanEvent(r, routePlanEventForLocalResponsesEntry(r, bodyBytes, decision, h.routerPolicy(), start))

@@ -7,14 +7,14 @@
 ## 1. 转发请求生命周期（`internal/proxy/handler.go`）
 
 - 状态：`triedIDs`、`roundCandidateCount`、`retryAttempt`、`retryDeadline`、`waitSlotHeld`、每次尝试的 limiter lease。
-- 事件：选择成功/失败、转换失败、录制准备失败、本地 runtime 构建失败/回退、上游传输错误、可重试状态码、退避、客户端取消。
+- 事件：选择成功/失败、转换失败、录制准备失败（写 `recording_prepare_failed` system event）、本地 runtime 构建失败/回退（只记日志与 trace 的 `routing.route_plan` 结果，不写 system event）、上游传输错误、可重试状态码、退避、客户端取消。
 - 迁移：`选择 → 获取 limiter lease → 发送 → Complete/Release → 下一候选 | 新一轮 | 返回`。每轮恰好一次 `Complete` 或 `Release`。
 - 不变式：
   - 一个客户端请求最多持有一个 limiter lease（按尝试释放，不能把重试次数累加成并发占用）；
   - 本地错误不产生上游健康惩罚（`Outcome.RequestError`）；
   - 客户端断开标记 `ClientCanceled`，不打开熔断；
   - 失败尝试的 cassette 被删除，最终只保留一次录制。
-- 实现：retry 循环按轮释放 lease；本地录制/构建失败标记 `RequestError`；录制准备失败（普通转发与本地 Responses 入口）fail-closed 返回 500 `internal_error` 并写 `recording_prepare_failed`；本地 runtime 构建失败时用同一个 `routeplan.DecideResponses` 以 `LocalAvailable=false` 重新决策，`prefer_local_server` 下可回退可选中 native 直通，否则保留 502 `local_responses_unavailable`；finalize 失败与 parse 入队失败写 `recording_finalize_failed` / `recording_parse_enqueue_failed`（指纹去重，不改变已返回的响应）；客户端断开的 cassette 标注 `client disconnected...`；cassette 写入失败（separator/header/body）写入 `Meta.Error` + `recording.failed` 事件。
+- 实现：retry 循环按轮释放 lease；本地录制/构建失败标记 `RequestError`；录制准备失败（普通转发、本地 Responses 入口与内部 model call）fail-closed 返回 500 `internal_error` 与通用文案，并写 `recording_prepare_failed`；本地 runtime 构建失败时用同一个 `routeplan.DecideResponses` 以 `LocalAvailable=false` 重新决策，`prefer_local_server` 下可回退可选中 native 直通，否则保留 502 `local_responses_unavailable`（native 被健康门禁挡住时带 `Retry-After` / `X-Trajecta-Health`）；finalize 失败与 parse 入队失败写 `recording_finalize_failed` / `recording_parse_enqueue_failed`（指纹去重，不改变已返回的响应；finalize 失败通常无 trace id，parse 入队失败带 trace id）；容量守卫分类的错误只写 `capacity` 事件，不重复写 `recording_*`；客户端断开的 cassette 标注 `client disconnected...`；cassette 写入失败（separator/header/body）写入 `Meta.Error` + `recording.failed` 事件。
 - 本地 Responses 在未向客户端发出事件时可按预算跨候选重试，见 `internal/proxy/responses_server.go`；已经输出事件后不可重试。
 
 ## 2. 渠道（target）健康与模型健康（`internal/router/router.go`）

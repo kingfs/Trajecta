@@ -1451,6 +1451,21 @@ func (e ResponseNotFoundError) Error() string {
 	return fmt.Sprintf("response %q not found", e.ID)
 }
 
+// RecordingPreparationError reports that the local runtime could not prepare
+// the cassette for one of its internal upstream model calls. Error() is the
+// stable client-visible message and deliberately hides Cause, which carries the
+// filesystem/database detail for logs and recording_prepare_failed system
+// events only.
+type RecordingPreparationError struct {
+	Cause error
+}
+
+func (e RecordingPreparationError) Error() string {
+	return "Failed to prepare recording for this request"
+}
+
+func (e RecordingPreparationError) Unwrap() error { return e.Cause }
+
 type UnsupportedHostedToolError struct {
 	Tool   string
 	Reason string

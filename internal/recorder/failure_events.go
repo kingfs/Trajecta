@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -29,14 +30,27 @@ const (
 	fingerprintRecordingParseEnqueueFailed = "recording.parse_enqueue_failed"
 )
 
+// IsCapacityError reports whether a recording failure was classified by the
+// recorder's capacity guard. Capacity-classified failures already write their
+// own `capacity` system event, so the generic recording_* helpers skip them:
+// the capacity event is the single owner of capacity alerts.
+func IsCapacityError(err error) bool {
+	var capacity *capacityError
+	return errors.As(err, &capacity)
+}
+
 // RecordPrepareFailure makes a failed attempt to start a cassette recording
 // visible to operators. stage names the caller that failed (for example
 // responses_entry or proxy_pass); the request id is the Responses request-audit
 // id when present, else the client-supplied X-Client-Request-Id, else a fresh
 // event id. The details carry the request path and redacted reason, never a
-// request body or header value.
+// request body or header value. A capacity-classified cause is skipped because
+// the capacity guard already recorded the single capacity event.
 func (r *Recorder) RecordPrepareFailure(req *http.Request, stage string, cause error) {
 	if r == nil || r.store == nil || cause == nil {
+		return
+	}
+	if IsCapacityError(cause) {
 		return
 	}
 	stage = strings.TrimSpace(stage)
@@ -96,18 +110,29 @@ func (r *Recorder) recordFinalizeFailure(info *LogInfo, cause error) {
 	if r == nil || r.store == nil || info == nil || cause == nil {
 		return
 	}
+	if IsCapacityError(cause) {
+		return
+	}
 	meta := info.Header.Meta
+	// Finalize failures happen while the prelude is being rewritten or before
+	// the trace row exists, so production almost always has no trace id yet.
+	// Carry it only when a caller already knows one; the request id and
+	// cassette path are what operators can correlate.
 	traceID := strings.TrimSpace(meta.TraceID)
 	requestID := strings.TrimSpace(meta.RequestID)
 	reason := redaction.MetadataText(cause.Error())
 	cassettePath := redaction.MetadataText(info.Path)
+	message := fmt.Sprintf("cassette=%s request_id=%s: %s", cassettePath, requestID, reason)
+	if traceID != "" {
+		message = fmt.Sprintf("cassette=%s trace_id=%s request_id=%s: %s", cassettePath, traceID, requestID, reason)
+	}
 	_, _ = r.store.UpsertSystemEvent(store.SystemEvent{
 		Fingerprint: fingerprintRecordingFinalizeFailed,
 		Source:      "recorder",
 		Category:    CategoryRecordingFinalizeFailed,
 		Severity:    "error",
 		Title:       "Recording finalize failed",
-		Message:     fmt.Sprintf("cassette=%s trace_id=%s request_id=%s: %s", cassettePath, traceID, requestID, reason),
+		Message:     message,
 		TraceID:     traceID,
 		Model:       strings.TrimSpace(meta.Model),
 		DetailsJSON: marshalRecordingFailureDetails(map[string]any{
@@ -136,13 +161,17 @@ func (r *Recorder) recordParseEnqueueFailure(traceID string, info *LogInfo, caus
 	requestID := strings.TrimSpace(meta.RequestID)
 	reason := redaction.MetadataText(cause.Error())
 	cassettePath := redaction.MetadataText(info.Path)
+	message := fmt.Sprintf("cassette=%s request_id=%s: %s", cassettePath, requestID, reason)
+	if traceID != "" {
+		message = fmt.Sprintf("trace_id=%s cassette=%s request_id=%s: %s", traceID, cassettePath, requestID, reason)
+	}
 	_, _ = r.store.UpsertSystemEvent(store.SystemEvent{
 		Fingerprint: fingerprintRecordingParseEnqueueFailed,
 		Source:      "recorder",
 		Category:    CategoryRecordingParseEnqueueFailed,
 		Severity:    "error",
 		Title:       "Trace parse job enqueue failed",
-		Message:     fmt.Sprintf("trace_id=%s cassette=%s request_id=%s: %s", traceID, cassettePath, requestID, reason),
+		Message:     message,
 		TraceID:     traceID,
 		Model:       strings.TrimSpace(meta.Model),
 		DetailsJSON: marshalRecordingFailureDetails(map[string]any{

@@ -174,10 +174,10 @@ curl "${TRAJECTA_URL}/v1/messages" \
 | `upstream_error` | 502 | 上游返回错误（报文里是最后一次失败的错误文本） |
 | `protocol_conversion_unsupported` | 400 | 已启用协议转换，但请求含有 IR 无法承载的内容（多模态、思考块、`response_format`、`reasoning_effort` 等）；请求在本地被拒绝，未发往上游 |
 | `local_responses_unavailable` | 502 | `/v1/responses` 需要本地 runtime 但本地 runtime 不可用，且本次请求没有可回退的 native Responses 目标 |
-| `internal_error` | 500 | 代理内部错误（录制准备失败、序列化失败等；普通转发与本地 `/v1/responses` 入口的录制准备失败均返回该码） |
+| `internal_error` | 500 | 代理内部错误（录制准备失败、序列化失败等；普通转发、本地 `/v1/responses` 入口与内部 model call 的录制准备失败均返回该码与通用文案） |
 | `chaos_injected` | 动态（chaos 规则的 `status_code`，未设置时 500；`chaosStatusCode` 只把 <100 或 >999 归一为 500） | chaos 故障注入按规则返回的合成上游错误（响应带 `X-Trajecta-Chaos: injected`） |
 <!-- trajecta:client-error-codes:end -->
 
-录制准备阶段失败（普通转发与本地 `/v1/responses` 入口）会 fail-closed 返回 500 `internal_error` 并写 `recording_prepare_failed` 系统事件；响应已经产生后的 finalize 失败与 parse job 入队失败保持原响应，写 `recording_finalize_failed` / `recording_parse_enqueue_failed` 系统事件。完整语义见 [RESPONSES_RUNTIME.md](./RESPONSES_RUNTIME.md#录制失败语义) 与 [STATE_MACHINES.md](./STATE_MACHINES.md)。
+录制准备阶段失败（普通转发、本地 `/v1/responses` 入口与内部 model call）会 fail-closed 返回 500 `internal_error` 与通用文案，并写 `recording_prepare_failed` 系统事件；响应已经产生后的 finalize 失败与 parse job 入队失败保持原响应，写 `recording_finalize_failed` / `recording_parse_enqueue_failed` 系统事件（finalize 失败发生在 trace 建立前，通常无 trace id，带 request id 与 cassette 路径；parse 入队失败带 trace id）。容量守卫分类的错误（`trace.min_free_bytes` 低磁盘/余量不可读、`trace.response_body_limit_bytes` 响应超限）只写 `capacity` 事件，不再重复写 `recording_*`。完整语义见 [RESPONSES_RUNTIME.md](./RESPONSES_RUNTIME.md#录制失败语义) 与 [STATE_MACHINES.md](./STATE_MACHINES.md)。
 
 转发失败同时会在 cassette 的 routing 事件里记录对应的 `reason` / 事件类型，因此同一个失败既能按上面的 `code` 处理，也能在 Monitor 的 Routing / Events 视图里追因。

@@ -228,7 +228,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 			RequestError: true,
 		})
 		completed = true
-		return runtime.ChatCompletionResponse{}, fmt.Errorf("prepare chat completion recording: %w", err)
+		return runtime.ChatCompletionResponse{}, runtime.RecordingPreparationError{Cause: err}
 	}
 	logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
 		Type: "routing.selection",
@@ -496,7 +496,7 @@ func (h *Handler) serveLocalResponsesWithBody(w http.ResponseWriter, r *http.Req
 	localHandler, err := h.localResponsesHandler()
 	if err != nil {
 		slog.Error("Local Responses server unavailable", "path", r.URL.Path, "err", err)
-		writeProxyError(w, r, http.StatusBadGateway, "local_responses_unavailable", "Local Responses server unavailable: "+err.Error())
+		writeProxyError(w, r, http.StatusBadGateway, "local_responses_unavailable", localResponsesUnavailableMessage)
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
