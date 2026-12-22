@@ -129,6 +129,96 @@ func TestLocalResponsesEntryPrepareFailureFailsClosed(t *testing.T) {
 	}
 }
 
+// TestLocalResponsesChaosErrorPrepareFailureFailsClosed guards the #41 + #43
+// integration: when a local chaos `error` rule matches but the entry cassette
+// cannot be prepared, the request must fail closed with the recording contract
+// (500 internal_error + recording_prepare_failed), not answer with only the
+// synthetic chaos envelope. This combination is the cross-PR case the
+// individual suites cannot observe.
+func TestLocalResponsesChaosErrorPrepareFailureFailsClosed(t *testing.T) {
+	outputDir := t.TempDir()
+	st, err := newTestStore(outputDir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	chatUpstream := newMatrixUpstream(t, protocolChatCompletions)
+	cfg := &config.Config{
+		Upstreams: []config.UpstreamTargetConfig{
+			chatUpstream.target("chat-backend", 100, matrixModel),
+		},
+	}
+	cfg.Debug.OutputDir = outputDir
+	cfg.Debug.MaskKey = true
+	cfg.Chaos.Enabled = true
+	cfg.Chaos.Rules = []config.ChaosRule{{
+		Model:      matrixModel,
+		Rate:       1,
+		Action:     "error",
+		StatusCode: http.StatusServiceUnavailable,
+		Message:    "local chaos injected",
+	}}
+	handler, err := NewHandlerWithAuth(cfg, st, nil, auth.AllowAnonymousForTest())
+	if err != nil {
+		t.Fatalf("NewHandlerWithAuth() error = %v", err)
+	}
+
+	blockedPath := filepath.Join(t.TempDir(), "blocked-output")
+	if err := os.WriteFile(blockedPath, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("WriteFile(blocked output) error = %v", err)
+	}
+	handler.recorder.OutputDir = blockedPath
+
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+
+	req, err := http.NewRequest(http.MethodPost, server.URL+"/v1/responses",
+		bytes.NewBufferString(`{"model":"`+matrixModel+`","input":"ping"}`))
+	if err != nil {
+		t.Fatalf("http.NewRequest() error = %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Client-Request-Id", "mf1-request-1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("client.Do() error = %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500 internal_error; body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), `"internal_error"`) {
+		t.Fatalf("error body = %s, want internal_error envelope", body)
+	}
+	if strings.Contains(string(body), "chaos_injected") || resp.Header.Get("X-Trajecta-Chaos") != "" {
+		t.Fatalf("failure answered as chaos injection instead of fail-closed recording error; headers=%v body=%s", resp.Header, body)
+	}
+	if got := chatUpstream.callCount(); got != 0 {
+		t.Fatalf("chat upstream calls = %d, want 0: neither the local runtime nor any upstream may run", got)
+	}
+	if cassettes := findCassettes(t, outputDir); len(cassettes) != 0 {
+		t.Fatalf("cassettes recorded despite the prepare failure: %v", cassettes)
+	}
+
+	event := waitForSystemEvent(t, st, recorder.CategoryRecordingPrepareFailed, 2*time.Second)
+	details := decodeProxyFailureDetails(t, event)
+	if details["stage"] != "responses_entry" {
+		t.Fatalf("event stage = %v, want responses_entry", details["stage"])
+	}
+	if details["endpoint"] != "/v1/responses" {
+		t.Fatalf("event endpoint = %v, want /v1/responses", details["endpoint"])
+	}
+	if details["request_id"] != "mf1-request-1" || details["client_request_id"] != "mf1-request-1" {
+		t.Fatalf("event request identity = %v / %v, want mf1-request-1", details["request_id"], details["client_request_id"])
+	}
+	if reason, _ := details["reason"].(string); reason == "" {
+		t.Fatalf("event reason is empty: %+v", details)
+	}
+}
+
 // TestSelectionFailurePrepareErrorStillRecordsEvent covers the auxiliary
 // failure paths that already return an error to the client: a selection
 // failure whose trace row cannot be recorded must not fail silently either.
