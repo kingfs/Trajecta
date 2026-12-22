@@ -246,7 +246,6 @@ export default {
   "channelDetail.testStatusAuthFailed": "鉴权失败",
   "channelDetail.testStatusModelNotFound": "模型不存在",
   "channelDetail.testStatusEndpointMissing": "端点不支持",
-  "channelDetail.testStatusUnknown": "未判定",
   "channelDetail.testStatusInvalidRequest": "请求无效",
   "channelDetail.testStatusRateLimited": "触发限流",
   "channelDetail.testStatusTimeout": "超时",

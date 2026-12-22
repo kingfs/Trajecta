@@ -66,11 +66,11 @@ describe("model test status table", () => {
     }
   });
 
-  it("marks only ok as a check and only skipped/unsupported/unknown as skips", () => {
+  it("marks only ok as a check and only skipped/unsupported as skips", () => {
     assert.equal(modelTestStatusMarker("ok"), "check");
     for (const status of MODEL_TEST_STATUSES) {
       if (status === "ok") continue;
-      if (status === "skipped" || status === "unsupported_protocol" || status === "unknown") {
+      if (status === "skipped" || status === "unsupported_protocol") {
         assert.equal(modelTestStatusMarker(status), "skip", status);
       } else {
         assert.equal(modelTestStatusMarker(status), "cross", status);
@@ -98,9 +98,6 @@ describe("model test status table", () => {
     }
     assert.equal(modelTestStatusTone("skipped"), "default");
     assert.equal(modelTestStatusTone("unsupported_protocol"), "default");
-    // An inconclusive 404 leaves the capability untouched; it is not a failure.
-    assert.equal(modelTestStatusTone("unknown"), "default");
-    assert.equal(modelTestStatusLabelKey("unknown"), "channelDetail.testStatusUnknown");
   });
 
   it("labels the incident status as a missing endpoint", () => {
