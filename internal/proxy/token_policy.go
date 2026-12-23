@@ -192,7 +192,7 @@ func (h *Handler) enforceTokenModelPolicy(w http.ResponseWriter, r *http.Request
 	// Everything else must resolve to one model while a restricted token is in
 	// use: a missing model would otherwise fail open on an upstream with a
 	// default model.
-	if r != nil && r.URL != nil && tokenPolicyExemptModelPath(r.URL.Path) {
+	if tokenPolicyExemptModelPath(r) {
 		return false
 	}
 	resolution := router.ResolveRequestModel(tokenPolicyRequestPath(r), bodyBytes)
@@ -221,15 +221,29 @@ func tokenPolicyRequestPath(r *http.Request) string {
 	return ""
 }
 
-// tokenPolicyExemptModelPath reports the only non-model proxy surface: the
-// aggregated model list (/v1/models, including the Gemini list alias). A
+// tokenPolicyExemptModelPath reports the non-model proxy surfaces that carry no
+// model at all: the aggregated model list (/v1/models, including the Gemini
+// list alias) and the local Responses read-only input_items subresource. A
 // model-detail path such as /v1/models/{id} or a model action must not match,
-// even though NormalizeEndpoint collapses both to /v1/models.
-func tokenPolicyExemptModelPath(rawPath string) bool {
-	if llm.ModelFromPath(rawPath) != "" {
+// even though NormalizeEndpoint collapses both to /v1/models; Responses creation
+// and compact stay subject to the allow-list.
+func tokenPolicyExemptModelPath(r *http.Request) bool {
+	if r == nil || r.URL == nil {
 		return false
 	}
-	return llm.NormalizeEndpoint(rawPath) == "/v1/models"
+	path := r.URL.Path
+	if llm.ModelFromPath(path) == "" && llm.NormalizeEndpoint(path) == "/v1/models" {
+		return true
+	}
+	if r.Method != http.MethodGet {
+		return false
+	}
+	rest, ok := strings.CutPrefix(pathClean(path), "/v1/responses/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	return len(parts) == 2 && parts[0] != "" && parts[1] == "input_items"
 }
 
 func writeTokenModelDenied(w http.ResponseWriter, r *http.Request, model string) {

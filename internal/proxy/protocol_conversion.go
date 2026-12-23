@@ -110,16 +110,31 @@ func (h *Handler) conversionForSelection(r *http.Request, selection *router.Sele
 	if q := r.URL.Query(); strings.EqualFold(q.Get("alt"), "sse") {
 		return nil, conversionRequestError("protocol conversion: Gemini SSE (?alt=sse) cannot be converted; use a native passthrough target")
 	}
-	wireModel := llm.ModelFromBody(upstreamBodyBytes)
-	if wireModel == "" {
-		// Path-model protocols (Gemini/Vertex) carry the model in the URL, not
-		// the body, so ModelFromBody finds nothing. Resolve the target's wire
-		// name exactly like the native path's path-segment rewrite does; an
-		// empty result means no mapping exists and the client name stays.
+	wireModel := ""
+	if llm.ModelFromPath(r.URL.Path) != "" {
+		// Path-model protocols (Gemini/Vertex) carry the authoritative model in
+		// the URL. A body `model` (some clients add one) is not the routed
+		// model, so it must never select the upstream wire model: the token
+		// allow-list authorized the path model, and conversion must send that
+		// model (through the target's alias/protocol-wire mapping, exactly
+		// like the native path-segment rewrite below).
 		if resolved := selection.Target.ResolveModelAliasForProtocol(selection.Request.ModelName, string(selection.Request.Protocol)); resolved != "" {
 			wireModel = resolved
 		} else {
 			wireModel = selection.Request.ModelName
+		}
+	} else {
+		// Chat/messages bodies carry the model in the body; this is the
+		// alias-rewritten body the gateway handed to the converter.
+		wireModel = llm.ModelFromBody(upstreamBodyBytes)
+		if wireModel == "" {
+			// Fallback for entrypoints whose adapter did not place a model in
+			// the body: resolve the routed client model like the native path.
+			if resolved := selection.Target.ResolveModelAliasForProtocol(selection.Request.ModelName, string(selection.Request.Protocol)); resolved != "" {
+				wireModel = resolved
+			} else {
+				wireModel = selection.Request.ModelName
+			}
 		}
 	}
 	wireModel = strings.TrimSpace(wireModel)
