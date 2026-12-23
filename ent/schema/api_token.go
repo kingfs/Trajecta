@@ -19,6 +19,11 @@ func (APIToken) Fields() []ent.Field {
 		field.String("token_hash").NotEmpty().Unique().Sensitive(),
 		field.String("prefix").NotEmpty(),
 		field.String("scope").Default("all"),
+		// AllowedModels is the optional model allow-list for this token. Empty
+		// means every model is allowed. It is stored as a JSON array.
+		field.JSON("allowed_models", []string{}).Optional(),
+		// RPMLimit caps requests per minute for this token. 0 means unlimited.
+		field.Int("rpm_limit").Default(0),
 		field.Bool("enabled").Default(true),
 		field.Time("created_at").Default(time.Now).Immutable(),
 		field.Time("expires_at").Optional().Nillable(),

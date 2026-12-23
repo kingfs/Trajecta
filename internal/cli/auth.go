@@ -14,6 +14,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/appdbmigrate"
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/spf13/cobra"
 )
 
@@ -39,14 +40,16 @@ type authUserOptions struct {
 }
 
 type authTokenOptions struct {
-	configPath string
-	username   string
-	name       string
-	scope      string
-	ttl        time.Duration
-	dryRun     bool
-	format     string
-	stdout     io.Writer
+	configPath    string
+	username      string
+	name          string
+	scope         string
+	ttl           time.Duration
+	allowedModels []string
+	rpmLimit      int
+	dryRun        bool
+	format        string
+	stdout        io.Writer
 }
 
 func newAuthCommand(runtime *Runtime) *cobra.Command {
@@ -222,6 +225,8 @@ func newAuthCreateTokenCommand(runtime *Runtime) *cobra.Command {
 	var name string
 	var scope string
 	var ttl time.Duration
+	var allowedModels []string
+	var rpmLimit int
 	var dryRun bool
 	cmd := &cobra.Command{
 		Use:   "create-token",
@@ -230,14 +235,16 @@ func newAuthCreateTokenCommand(runtime *Runtime) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return RunCode(func() int {
 				return runAuthCreateTokenWithOptions(authTokenOptions{
-					configPath: runtime.ConfigPath(),
-					username:   username,
-					name:       name,
-					scope:      scope,
-					ttl:        ttl,
-					dryRun:     dryRun,
-					format:     runtime.OutputFormat(),
-					stdout:     cmd.OutOrStdout(),
+					configPath:    runtime.ConfigPath(),
+					username:      username,
+					name:          name,
+					scope:         scope,
+					ttl:           ttl,
+					allowedModels: allowedModels,
+					rpmLimit:      rpmLimit,
+					dryRun:        dryRun,
+					format:        runtime.OutputFormat(),
+					stdout:        cmd.OutOrStdout(),
 				})
 			})
 		},
@@ -246,6 +253,8 @@ func newAuthCreateTokenCommand(runtime *Runtime) *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "cli", "Token name")
 	cmd.Flags().StringVar(&scope, "scope", auth.DefaultTokenScope, "Token scope: all (default), proxy or mcp")
 	cmd.Flags().DurationVar(&ttl, "ttl", 0, "Token TTL, 0 means no expiration")
+	cmd.Flags().StringSliceVar(&allowedModels, "allowed-models", nil, "Comma-separated models this token may call; empty means every model")
+	cmd.Flags().IntVar(&rpmLimit, "rpm-limit", 0, "Requests per minute allowed for this token; 0 means unlimited")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview token creation without changing the database")
 	return cmd
 }
@@ -529,11 +538,11 @@ func runAuthInitUserWithOptions(opts authUserOptions) int {
 			"role":     opts.role,
 		})
 	}
-	cfg, st, code := openAuthStoreForCommand(opts.configPath)
+	cfg, st, cleanup, code := openAuthStoreForCommand(opts.configPath)
 	if code != 0 {
 		return code
 	}
-	defer st.Close()
+	defer cleanup()
 	if _, err := st.CreateUserWithRole(context.Background(), opts.username, opts.password, opts.role); err != nil {
 		slog.Error("Create user failed", "error", err)
 		return 1
@@ -593,11 +602,11 @@ func runAuthSetEnabledWithOptions(opts authUserOptions, enabled bool) int {
 		result["mutated"] = false
 		return writeDryRunResult(opts.stdout, opts.format, "auth.set-enabled", result)
 	}
-	cfg, st, code := openAuthStoreForCommand(opts.configPath)
+	cfg, st, cleanup, code := openAuthStoreForCommand(opts.configPath)
 	if code != 0 {
 		return code
 	}
-	defer st.Close()
+	defer cleanup()
 	if err := st.SetUserEnabled(context.Background(), opts.username, enabled); err != nil {
 		slog.Error("Set user status failed", "error", err)
 		return 1
@@ -630,11 +639,11 @@ func runAuthSetRoleWithOptions(opts authUserOptions) int {
 			"role":     opts.role,
 		})
 	}
-	cfg, st, code := openAuthStoreForCommand(opts.configPath)
+	cfg, st, cleanup, code := openAuthStoreForCommand(opts.configPath)
 	if code != 0 {
 		return code
 	}
-	defer st.Close()
+	defer cleanup()
 	if err := st.SetUserRole(context.Background(), opts.username, opts.role); err != nil {
 		slog.Error("Set role failed", "error", err)
 		return 1
@@ -665,11 +674,11 @@ func runAuthResetPasswordWithOptions(opts authUserOptions) int {
 			"username": opts.username,
 		})
 	}
-	cfg, st, code := openAuthStoreForCommand(opts.configPath)
+	cfg, st, cleanup, code := openAuthStoreForCommand(opts.configPath)
 	if code != 0 {
 		return code
 	}
-	defer st.Close()
+	defer cleanup()
 	if err := st.ResetPassword(context.Background(), opts.username, opts.password); err != nil {
 		slog.Error("Reset password failed", "error", err)
 		return 1
@@ -688,33 +697,50 @@ func runAuthResetPasswordWithOptions(opts authUserOptions) int {
 }
 
 func runAuthCreateTokenWithOptions(opts authTokenOptions) int {
+	if opts.rpmLimit < 0 {
+		fmt.Fprintln(os.Stderr, "--rpm-limit must be non-negative")
+		return 2
+	}
+	allowedModels := auth.NormalizeAllowedModels(opts.allowedModels)
+	if allowedModels == nil {
+		allowedModels = []string{}
+	}
 	if opts.dryRun {
 		return writeDryRunResult(opts.stdout, opts.format, "auth.create-token", map[string]any{
-			"dry_run":  true,
-			"mutated":  false,
-			"username": opts.username,
-			"name":     opts.name,
-			"scope":    opts.scope,
-			"ttl":      opts.ttl.String(),
+			"dry_run":        true,
+			"mutated":        false,
+			"username":       opts.username,
+			"name":           opts.name,
+			"scope":          opts.scope,
+			"ttl":            opts.ttl.String(),
+			"allowed_models": allowedModels,
+			"rpm_limit":      opts.rpmLimit,
 		})
 	}
-	cfg, st, code := openAuthStoreForCommand(opts.configPath)
+	cfg, st, cleanup, code := openAuthStoreForCommand(opts.configPath)
 	if code != 0 {
 		return code
 	}
-	defer st.Close()
-	token, err := st.CreateToken(context.Background(), opts.username, opts.name, opts.scope, opts.ttl)
+	defer cleanup()
+	token, err := st.CreateTokenWithOptions(context.Background(), opts.username, opts.name, auth.TokenOptions{
+		Scope:         opts.scope,
+		TTL:           opts.ttl,
+		AllowedModels: allowedModels,
+		RPMLimit:      opts.rpmLimit,
+	})
 	if err != nil {
 		slog.Error("Create token failed", "error", err)
 		return 1
 	}
 	if opts.format == "json" {
 		if err := WriteResult(stdoutOrDefault(opts.stdout), opts.format, "auth.create-token", map[string]any{
-			"mutated":  true,
-			"username": opts.username,
-			"name":     opts.name,
-			"scope":    opts.scope,
-			"token":    token.Token,
+			"mutated":        true,
+			"username":       opts.username,
+			"name":           opts.name,
+			"scope":          opts.scope,
+			"allowed_models": allowedModels,
+			"rpm_limit":      token.RPMLimit,
+			"token":          token.Token,
 		}, nil); err != nil {
 			slog.Error("Write command result failed", "error", err)
 			return 1
@@ -745,16 +771,30 @@ func writeDryRunResult(stdout io.Writer, format string, command string, result m
 	return 0
 }
 
-func openAuthStoreForCommand(configPath string) (*config.Config, *auth.Store, int) {
+func openAuthStoreForCommand(configPath string) (*config.Config, *auth.Store, func(), int) {
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		slog.Error("Failed to load config", "path", configPath, "error", err)
-		return nil, nil, 1
+		return nil, nil, nil, 1
 	}
 	st, err := appdb.OpenAuthStore(cfg)
 	if err != nil {
 		slog.Error("Open auth store failed", "error", err)
-		return nil, nil, 1
+		return nil, nil, nil, 1
 	}
-	return cfg, st, 0
+	// Offline auth writes append their operation-audit rows through the
+	// application database. The auth store uses its own connection, so the audit
+	// row is written after the auth mutation (non-atomic); see docs/ARCHITECTURE.md.
+	auditStore, err := appdb.Open(cfg)
+	if err != nil {
+		_ = st.Close()
+		slog.Error("Open application store for operation audit failed", "error", err)
+		return nil, nil, nil, 1
+	}
+	st.SetAuditSink(authAuditSink(opaudit.NewRecorder(auditStore)))
+	cleanup := func() {
+		_ = st.Close()
+		_ = auditStore.Close()
+	}
+	return cfg, st, cleanup, 0
 }

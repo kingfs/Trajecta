@@ -58,6 +58,19 @@ func run() error {
 		return err
 	}
 	defer st.Close()
+	// The Monitor's Overview renders the onboarding checklist from
+	// GET /api/onboarding, whose token step reads the auth store. Production
+	// always mounts that store; this fixture gives it an isolated one too while
+	// keeping the anonymous verifier for the rest of the browser suite.
+	authDBPath := filepath.Join(outputDir, "control.sqlite3")
+	if err := auth.MigrateDatabaseUp("sqlite", authDBPath, 0); err != nil {
+		return fmt.Errorf("migrate fixture auth database: %w", err)
+	}
+	authStore, err := auth.OpenDatabase("sqlite", authDBPath, 4, 4)
+	if err != nil {
+		return fmt.Errorf("open fixture auth store: %w", err)
+	}
+	defer authStore.Close()
 	if err := seedStore(outputDir, st, upstream.URL); err != nil {
 		return err
 	}
@@ -87,6 +100,7 @@ func run() error {
 	// browser suite can focus on Monitor pages; production routes still fail closed.
 	monitor.RegisterRoutes(mux, st, monitor.RouteOptions{
 		ChannelService:      channel.NewService(st),
+		AuthStore:           authStore,
 		MonitorAuthVerifier: auth.AllowAnonymousForTest(),
 	})
 

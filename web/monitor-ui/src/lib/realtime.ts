@@ -32,6 +32,10 @@ export const REALTIME_TOPIC_PREFIXES = {
     "/api/traces",
     "/api/sessions",
     "/api/overview",
+    // The onboarding checklist reads the same three facts traffic and channel
+    // writes change (channel configuration, tokens are refreshed by the write
+    // that made them, and a newly indexed trace completes the trace step).
+    "/api/onboarding",
     "/api/findings",
     // The masked-credential pairs are written in the same finalize step that
     // indexes the trace, so a screen showing them is exactly as stale as the

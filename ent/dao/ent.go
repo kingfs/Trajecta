@@ -21,6 +21,7 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/credentialmaskaudit"
 	"github.com/kingfs/Trajecta/ent/dao/executionevent"
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
+	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
 	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/requestaudit"
@@ -104,6 +105,7 @@ func checkColumn(t, c string) error {
 			credentialmaskaudit.Table: credentialmaskaudit.ValidColumn,
 			executionevent.Table:      executionevent.ValidColumn,
 			modelcatalog.Table:        modelcatalog.ValidColumn,
+			operationauditlog.Table:   operationauditlog.ValidColumn,
 			parsejob.Table:            parsejob.ValidColumn,
 			parserversion.Table:       parserversion.ValidColumn,
 			requestaudit.Table:        requestaudit.ValidColumn,

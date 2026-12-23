@@ -1546,7 +1546,7 @@ func TestAuthTokensAPIListsCreatesAndRevokesCurrentUserTokens(t *testing.T) {
 	mux := http.NewServeMux()
 	registerRoutesForTest(mux, nil, RouteOptions{AuthStore: authStore, AuthVerifier: authStore, MonitorAuthVerifier: jwtManager, MonitorJWT: jwtManager})
 
-	createReq := httptest.NewRequest(http.MethodPost, "/api/auth/tokens", strings.NewReader(`{"name":"local-dev","scope":"api","ttl":"24h"}`))
+	createReq := httptest.NewRequest(http.MethodPost, "/api/auth/tokens", strings.NewReader(`{"name":"local-dev","scope":"api","ttl":"24h","allowed_models":["gpt-4o-mini"," gpt-4o-mini ","claude-3-7-sonnet"],"rpm_limit":60}`))
 	createReq.Header.Set("Authorization", "Bearer "+loginToken.Token)
 	createRR := httptest.NewRecorder()
 	mux.ServeHTTP(createRR, createReq)
@@ -1560,6 +1560,17 @@ func TestAuthTokensAPIListsCreatesAndRevokesCurrentUserTokens(t *testing.T) {
 	if created.Token == "" || created.Prefix == "" {
 		t.Fatalf("created token missing: %+v", created)
 	}
+	if !slices.Equal(created.AllowedModels, []string{"gpt-4o-mini", "claude-3-7-sonnet"}) || created.RPMLimit != 60 {
+		t.Fatalf("created token policy = %+v, want normalized allowed_models and rpm_limit", created)
+	}
+
+	badReq := httptest.NewRequest(http.MethodPost, "/api/auth/tokens", strings.NewReader(`{"name":"bad","rpm_limit":-1}`))
+	badReq.Header.Set("Authorization", "Bearer "+loginToken.Token)
+	badRR := httptest.NewRecorder()
+	mux.ServeHTTP(badRR, badReq)
+	if badRR.Code != http.StatusBadRequest {
+		t.Fatalf("negative rpm create status = %d, want 400; body=%s", badRR.Code, badRR.Body.String())
+	}
 
 	listReq := httptest.NewRequest(http.MethodGet, "/api/auth/tokens", nil)
 	listReq.Header.Set("Authorization", "Bearer "+loginToken.Token)
@@ -1571,6 +1582,9 @@ func TestAuthTokensAPIListsCreatesAndRevokesCurrentUserTokens(t *testing.T) {
 	var list tokenListResponse
 	if err := json.Unmarshal(listRR.Body.Bytes(), &list); err != nil {
 		t.Fatalf("json.Unmarshal(list) error = %v", err)
+	}
+	if strings.Contains(listRR.Body.String(), created.Token) {
+		t.Fatalf("token list leaked the raw token value: %s", listRR.Body.String())
 	}
 	if list.Total != 1 {
 		t.Fatalf("list total = %d, want created token only", list.Total)
@@ -1586,6 +1600,9 @@ func TestAuthTokensAPIListsCreatesAndRevokesCurrentUserTokens(t *testing.T) {
 	}
 	if target.ID == 0 || target.Prefix == "" || target.Status != "active" || target.Scope != "api" {
 		t.Fatalf("target token = %+v", target)
+	}
+	if !slices.Equal(target.AllowedModels, []string{"gpt-4o-mini", "claude-3-7-sonnet"}) || target.RPMLimit != 60 {
+		t.Fatalf("target token policy = %+v, want allowed_models and rpm_limit", target)
 	}
 
 	deleteReq := httptest.NewRequest(http.MethodDelete, "/api/auth/tokens/"+strconv.Itoa(target.ID), nil)
@@ -5454,15 +5471,24 @@ func TestRoutingInspectMatchesTheRoutersDryRun(t *testing.T) {
 	}
 
 	// And it is repeatable: two identical inspections agree.
-	firstResult := fmt.Sprintf("%+v", resp.Result)
+	// Compare the wire JSON, not %+v: SelectedTier is a *int so a fresh
+	// pointer per inspection has a different address while the JSON is equal.
+	firstResult, err := json.Marshal(resp.Result)
+	if err != nil {
+		t.Fatalf("marshal first inspect result: %v", err)
+	}
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/api/routing/inspect", strings.NewReader(body)))
 	var again routingInspectResponse
 	if err := json.Unmarshal(rr.Body.Bytes(), &again); err != nil {
 		t.Fatalf("decode second inspect response: %v", err)
 	}
-	if fmt.Sprintf("%+v", again.Result) != firstResult {
-		t.Fatalf("second inspect result changed: %+v != %s", again.Result, firstResult)
+	secondResult, err := json.Marshal(again.Result)
+	if err != nil {
+		t.Fatalf("marshal second inspect result: %v", err)
+	}
+	if string(secondResult) != string(firstResult) {
+		t.Fatalf("second inspect result changed: %s != %s", secondResult, firstResult)
 	}
 
 	// A rejected strategy plan still names the attempted mode/endpoint so the

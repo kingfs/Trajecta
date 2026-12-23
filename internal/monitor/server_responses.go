@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
@@ -268,6 +269,10 @@ func responsesFunctionExecutorsAPIHandler(state *ResponsesFunctionExecutorState)
 			)
 			if validateOnly {
 				summary, err = state.validate(req)
+				// validate_only is the default dry-run mode: it persists
+				// nothing and updates no runtime state, so it must not leave
+				// an operation-audit row (including for validation errors).
+				opaudit.MarkHandled(r.Context())
 			} else {
 				summary, err = state.apply(r.Context(), req)
 			}
@@ -283,6 +288,22 @@ func responsesFunctionExecutorsAPIHandler(state *ResponsesFunctionExecutorState)
 		default:
 			http.NotFound(w, r)
 		}
+	}
+}
+
+// responsesFunctionExecutorAuditSummary records only the safe effective
+// configuration facts: never executor commands, args, environment values,
+// static outputs or working-directory paths (operator-visible secrets may live
+// there). Counts and booleans describe the change without echoing payloads.
+func responsesFunctionExecutorAuditSummary(cfg config.ResponsesFunctionExecutorConfig) map[string]any {
+	summary := responsesFunctionExecutorsSummaryFromConfig(cfg)
+	return map[string]any{
+		"enabled":             summary.Enabled,
+		"timeout":             summary.Timeout,
+		"max_result_bytes":    summary.MaxResultBytes,
+		"redaction_arguments": summary.Redaction.Arguments,
+		"redaction_output":    summary.Redaction.Output,
+		"executor_count":      len(summary.Executors),
 	}
 }
 

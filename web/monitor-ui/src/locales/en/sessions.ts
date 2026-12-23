@@ -218,6 +218,16 @@ export default {
   "steps.timelineSelection": "Time selection · {count} steps",
   "steps.timelineClear": "Clear selection",
   "steps.timelineSelectionEmpty": "No steps in the selection.",
+  "steps.timelineContextSeries": "Context tokens",
+  "steps.timelineContextHint":
+    "Latest is each step's prompt size; cumulative adds up a turn's steps up to the current step and resets at the next turn. Both match the statistics table's context mode; the top-right figure is the peak for the selected mode (cumulative mode shows the largest single-turn total, not the window total).",
+  "steps.timelineContextPeak": "peak {value}",
+  "steps.timelineContextValue": "{mode} context {value}",
+  "steps.timelineContextLatestValue": "Latest context {value}",
+  "steps.timelineContextCumulativeValue": "Cumulative to this step {value}",
+  "steps.timelineContextAria": "Context tokens, {mode} mode, peak {peak}",
+  "steps.timelineToolsNote":
+    "Tools lane is the client-side gap from this response's end to the next request (it can include running the tool and assembling the next request), not the tool's own run time.",
   "steps.ledgerSearch": "Search trajectory",
   "steps.ledgerSearchPlaceholder": "Search steps, tools or content",
   "steps.ledgerMatches": "{count} matches",

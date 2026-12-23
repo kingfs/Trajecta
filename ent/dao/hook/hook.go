@@ -117,6 +117,18 @@ func (f ModelCatalogFunc) Mutate(ctx context.Context, m dao.Mutation) (dao.Value
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *dao.ModelCatalogMutation", m)
 }
 
+// The OperationAuditLogFunc type is an adapter to allow the use of ordinary
+// function as OperationAuditLog mutator.
+type OperationAuditLogFunc func(context.Context, *dao.OperationAuditLogMutation) (dao.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f OperationAuditLogFunc) Mutate(ctx context.Context, m dao.Mutation) (dao.Value, error) {
+	if mv, ok := m.(*dao.OperationAuditLogMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *dao.OperationAuditLogMutation", m)
+}
+
 // The ParseJobFunc type is an adapter to allow the use of ordinary
 // function as ParseJob mutator.
 type ParseJobFunc func(context.Context, *dao.ParseJobMutation) (dao.Value, error)

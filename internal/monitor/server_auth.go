@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/auth"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 )
 
@@ -362,6 +363,9 @@ func authChangePasswordAPIHandler(authStore *auth.Store) http.HandlerFunc {
 }
 func authTokensAPIHandler(authStore *auth.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		switch r.Method {
 		case http.MethodGet:
 			handleListAuthTokens(w, r, authStore)
@@ -420,15 +424,32 @@ func handleCreateAuthToken(w http.ResponseWriter, r *http.Request, authStore *au
 		}
 		ttl = parsed
 	}
-	token, err := authStore.CreateToken(r.Context(), principal.Username, req.Name, req.Scope, ttl)
+	token, err := authStore.CreateTokenWithOptions(r.Context(), principal.Username, req.Name, auth.TokenOptions{
+		Scope:         req.Scope,
+		TTL:           ttl,
+		AllowedModels: req.AllowedModels,
+		RPMLimit:      req.RPMLimit,
+	})
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, createTokenResponse{Token: token.Token, Prefix: token.Prefix})
+	allowedModels := token.AllowedModels
+	if allowedModels == nil {
+		allowedModels = []string{}
+	}
+	writeJSON(w, http.StatusOK, createTokenResponse{
+		Token:         token.Token,
+		Prefix:        token.Prefix,
+		AllowedModels: allowedModels,
+		RPMLimit:      token.RPMLimit,
+	})
 }
 func authTokenDetailAPIHandler(authStore *auth.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodDelete {
 			http.NotFound(w, r)
 			return
@@ -493,6 +514,11 @@ func monitorAuthRequired(next http.HandlerFunc, verifier auth.TokenVerifier) htt
 				return
 			}
 		}
+		// The operation-audit middleware sits outside this auth gate, so it
+		// cannot see a request's principal directly. Publish the verified actor
+		// into the shared request state before handlers run: 401/403 attempts
+		// and atomic configuration audits attribute themselves from here.
+		opaudit.SetActor(r.Context(), principal.UserID, principal.Username, principal.Role)
 		next(w, r.WithContext(auth.WithPrincipal(r.Context(), principal)))
 	}
 }

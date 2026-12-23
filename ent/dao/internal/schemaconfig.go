@@ -16,6 +16,7 @@ type SchemaConfig struct {
 	CredentialMaskAudit string // CredentialMaskAudit table.
 	ExecutionEvent      string // ExecutionEvent table.
 	ModelCatalog        string // ModelCatalog table.
+	OperationAuditLog   string // OperationAuditLog table.
 	ParseJob            string // ParseJob table.
 	ParserVersion       string // ParserVersion table.
 	RequestAudit        string // RequestAudit table.

@@ -84,7 +84,23 @@ describe("locale namespaces", () => {
       // every one exists in both languages.
       // The live-page cleanup removes live.window and adds the clear-list and
       // pause/resume hint keys (+3 -1).
-      assert.equal(seen.size, 2485, `${language} flattened key count changed`);
+      // The connectivity test's inconclusive `unknown` status adds
+      // channelDetail.testStatusUnknown and the neutral report summary add
+      // channelDetail.testSummaryInconclusive (+2).
+      // The Overview onboarding checklist adds 20 `overview.onboarding.*`
+      // keys (title/description/progress, collapse/expand, status, error and
+      // three titles/details/actions plus the completed trace action).
+      // The routing inspector adds 10 candidate/health/fallback labels (weight,
+      // priority, channel/model health, available_at, fallback order, alias
+      // chain, selected tier, disabled-channel and single-list notes).
+      // The 15a timeline overlay adds eight steps.* keys for the context
+      // curve, its peak label, tooltip/aria text and the tools-lane gap note
+      // (+8).
+      // B2-6 adds the 10 token policy keys (allowed models, RPM limit and the
+      // list's policy column labels); every one exists in both languages.
+      // Second-batch integration calibrates the combined count against the
+      // merged locale tables (2535 keys in each language).
+      assert.equal(seen.size, 2535, `${language} flattened key count changed`);
     }
   });
 });

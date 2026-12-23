@@ -22,6 +22,8 @@ CONFIG=config/examples/local-sqlite.yaml task run
 ```bash
 go run ./cmd/trajecta -c config/examples/local-sqlite.yaml auth init-user --username admin --password 'change-me'
 go run ./cmd/trajecta -c config/examples/local-sqlite.yaml auth create-token --username admin --name local-dev
+# 需要最小权限/限速时：只允许指定模型，并限制每分钟请求数
+go run ./cmd/trajecta -c config/examples/local-sqlite.yaml auth create-token --username admin --name limited --allowed-models gpt-4o-mini,claude-sonnet-4-5 --rpm-limit 60
 ```
 
 后续示例统一使用这两个 shell 变量；如果 `server.port` 不是 `8080`，请同步修改它们以及 SDK 的 `base_url`：
@@ -158,13 +160,14 @@ curl "${TRAJECTA_URL}/v1/messages" \
 | 错误码 | HTTP 状态 | 含义 |
 | --- | --- | --- |
 | `request_body_too_large` | 413 | 请求体超过 `responses_server.max_request_body_bytes` |
-| `invalid_request_body` | 400 | 读取请求体失败，或请求体不是合法 JSON |
+| `invalid_request_body` | 400 | 读取请求体失败、请求体不是合法 JSON，或受限 API token 的模型调用请求体顶层 `model` 键重复/大小写变体导致模型不唯一 |
 | `missing_model` | 400 | 请求没有给出模型名 |
 | `model_not_found` | 404 | `GET /v1/models/{id}` 的 id 既不可路由、也不在模型 registry 里（详情视图不再为任意 id 合成模型对象） |
 | `model_not_enabled` | 404 | 模型已在某个供应商同步到，但在所有供应商上都未开启；启用后即可路由（不会发往上游） |
 | `model_unknown` | 404 | 没有任何供应商声明该模型；先在供应商页同步模型并开启，或检查模型名 |
+| `model_not_allowed` | 403 | 当前 API token 的 `allowed_models` 白名单不允许该模型（也不允许任何解析后的目标模型），或受限 token 的模型调用无法解析出模型（fail-closed）；按路由器同一有效请求模型解析（路径模型优先），在鉴权后、选路与录制前本地拒绝，不访问上游 |
 | `invalid_api_key` | 401 | 代理入口的 `Authorization: Bearer <token>` 缺失或不匹配 |
-| `rate_limited` | 429 / 503 | 本地并发 limit 拒绝（429 事件 `limit.concurrency_rejected`；等待队列饱和时 503 事件 `limit.queue_saturated`） |
+| `rate_limited` | 429 / 503 | 本地并发 limit 拒绝（429 事件 `limit.concurrency_rejected`，带 `Retry-After`；等待队列饱和时 503 事件 `limit.queue_saturated`）或 API token 的 `rpm_limit` 超限（429，带按窗口计算的 `Retry-After`，不落 trace） |
 | `retry_queue_saturated` | 503 | 上游重试等待队列饱和，放弃本次请求 |
 | `no_supporting_target` | 502 | 没有任何 target 能为该模型与 endpoint 提供服务 |
 | `all_targets_open` | 502 | 全部候选 target 都处于熔断打开窗口 |
@@ -178,6 +181,6 @@ curl "${TRAJECTA_URL}/v1/messages" \
 | `chaos_injected` | 动态（chaos 规则的 `status_code`，未设置时 500；`chaosStatusCode` 只把 <100 或 >999 归一为 500） | chaos 故障注入按规则返回的合成上游错误（响应带 `X-Trajecta-Chaos: injected`） |
 <!-- trajecta:client-error-codes:end -->
 
-录制准备阶段失败（普通转发、本地 `/v1/responses` 入口与内部 model call）会 fail-closed 返回 500 `internal_error` 与通用文案，并写 `recording_prepare_failed` 系统事件；响应已经产生后的 finalize 失败与 parse job 入队失败保持原响应，写 `recording_finalize_failed` / `recording_parse_enqueue_failed` 系统事件（finalize 失败发生在 trace 建立前，通常无 trace id，带 request id 与 cassette 路径；parse 入队失败带 trace id）。容量类失败只写 `capacity` 事件、不再重复写 `recording_*`：除 `trace.min_free_bytes` 低磁盘/余量不可读与 `trace.response_body_limit_bytes` 响应超限外，录制写入过程中的 `ENOSPC`/`EDQUOT`（Windows 等价 `ERROR_DISK_FULL`/`ERROR_HANDLE_DISK_FULL`）归类为 `write_no_space`——prepare/finalize 写失败关闭并删除半成品 `.http`；本地 Responses entry 的响应体写入失败会关闭并删除半成品 entry cassette、置内存 `meta.error` 并记日志（no-space 只写 `capacity`，EIO/EROFS 等非容量写失败或删除失败另写 `recording_write_failed` 系统事件）。完整语义见 [RESPONSES_RUNTIME.md](./RESPONSES_RUNTIME.md#录制失败语义) 与 [STATE_MACHINES.md](./STATE_MACHINES.md)。
+录制准备阶段失败（普通转发、本地 `/v1/responses` 入口与内部 model call）会 fail-closed 返回 500 `internal_error` 与通用文案，并写 `recording_prepare_failed` 系统事件；响应已经产生后的 finalize 失败与 parse job 入队失败保持原响应，写 `recording_finalize_failed` / `recording_parse_enqueue_failed` 系统事件（finalize 失败发生在 trace 建立前，通常无 trace id，带 request id 与 cassette 路径；parse 入队失败带 trace id）。容量类失败只写 `capacity` 事件、不再重复写 `recording_*`：除 `trace.min_free_bytes` 低磁盘/余量不可读与 `trace.response_body_limit_bytes` 响应超限外，录制写入过程中的 `ENOSPC`/`EDQUOT`（Windows 等价 `ERROR_DISK_FULL`/`ERROR_HANDLE_DISK_FULL`）归类为 `write_no_space`——prepare/finalize 写失败关闭并删除半成品 `.http`；透传响应 separator/header/body、本地 Responses entry 的 separator/header/body、synthetic `count_tokens`/model-info、selection-failure/limit-rejection 辅助直写与内部 model call 响应写入失败同样关闭并删除半成品 cassette、清空录制句柄且不提交/不索引（no-space 只写 `capacity`，EIO/EROFS 等非容量写失败或删除失败另写 `recording_write_failed` 系统事件，事件路径/原因按 `redaction.MetadataText` 脱敏）；客户端已收到或继续接收的响应保持原样（本地 entry `writeBody` 继续置内存 `meta.error` 并记日志；synthetic `count_tokens` 维持原有 500 错误响应）；内部 model call 响应写失败是 fail-closed 例外：使该 model call 失败，并通过 `runtime.RecordingWriteError` 只向客户端返回稳定 500 `internal_error`/通用文案（流式已写出事件后以同码/同文案 `response.failed` 收尾），不暴露 cassette 路径或 errno，脱敏明细只进 `Meta.Error`、审计与系统事件；客户端断开或上游读错误保留合法前缀 cassette。完整语义见 [RESPONSES_RUNTIME.md](./RESPONSES_RUNTIME.md#录制失败语义) 与 [STATE_MACHINES.md](./STATE_MACHINES.md)。
 
 转发失败同时会在 cassette 的 routing 事件里记录对应的 `reason` / 事件类型，因此同一个失败既能按上面的 `code` 处理，也能在 Monitor 的 Routing / Events 视图里追因。

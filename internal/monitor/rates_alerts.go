@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 )
@@ -54,17 +55,40 @@ func ratesAlertsSettingsAPIHandler(st *store.Store) http.HandlerFunc {
 				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid rates alerts settings payload"})
 				return
 			}
-			settings, err := st.SaveRatesAlertsSettings(r.Context(), store.RatesAlertsSettings{
-				Enabled:  req.Enabled,
-				MaxRPM:   req.MaxRPM,
-				MaxTPM:   req.MaxTPM,
-				Severity: req.Severity,
+			var saved store.RatesAlertsSettings
+			var validationErr error
+			err := st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+				before, err := tx.LoadRatesAlertsSettings(r.Context())
+				if err != nil {
+					return err
+				}
+				result, err := tx.SaveRatesAlertsSettings(r.Context(), store.RatesAlertsSettings{
+					Enabled:  req.Enabled,
+					MaxRPM:   req.MaxRPM,
+					MaxTPM:   req.MaxTPM,
+					Severity: req.Severity,
+				})
+				if err != nil {
+					validationErr = err
+					return err
+				}
+				saved = result
+				opaudit.SetChangeSummary(r.Context(), ratesAlertsAuditSummary(before, saved))
+				if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+					return err
+				}
+				return commit()
 			})
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				if validationErr != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": validationErr.Error()})
+					return
+				}
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
-			writeJSON(w, http.StatusOK, newRatesAlertsSettingsView(settings))
+			opaudit.MarkHandled(r.Context())
+			writeJSON(w, http.StatusOK, newRatesAlertsSettingsView(saved))
 		default:
 			http.NotFound(w, r)
 		}

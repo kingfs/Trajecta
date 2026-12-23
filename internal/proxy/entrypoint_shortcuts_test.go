@@ -183,6 +183,9 @@ func TestHandlerPreSelectionRateLimitRejectsBeforeForwarding(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status = %d, want 429; body = %s", rec.Code, rec.Body.String())
 	}
+	if got := rec.Header().Get("Retry-After"); got == "" {
+		t.Fatal("concurrency 429 is missing Retry-After")
+	}
 	if !strings.Contains(rec.Body.String(), "rate_limited") {
 		t.Fatalf("body = %q, want the rate_limited error code", rec.Body.String())
 	}
@@ -216,9 +219,11 @@ func TestHandlerPreSelectionRateLimitRejectsBeforeForwarding(t *testing.T) {
 }
 
 // TestHandlerWithoutUpstreamTargetsAnswersWithASelectionFailure covers the guard
-// that runs before the request body is read: with no upstream target configured
-// nothing downstream can succeed, so the proxy answers with the selection-failure
-// envelope and records it instead of attempting a selection.
+// that runs after the request body is read and token model policy is applied: with
+// no upstream target configured nothing downstream can succeed, so the proxy answers
+// with the selection-failure envelope and records it instead of attempting a
+// selection. A body over the configured limit is rejected earlier as 413 and a
+// restricted token's disallowed model as 403; see the token policy tests.
 func TestHandlerWithoutUpstreamTargetsAnswersWithASelectionFailure(t *testing.T) {
 	outputDir := t.TempDir()
 	st, err := newTestStore(outputDir)

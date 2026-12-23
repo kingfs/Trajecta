@@ -14,7 +14,7 @@
   - 本地错误不产生上游健康惩罚（`Outcome.RequestError`）；
   - 客户端断开标记 `ClientCanceled`，不打开熔断；
   - 失败尝试的 cassette 被删除，最终只保留一次录制。
-- 实现：retry 循环按轮释放 lease；本地录制/构建失败标记 `RequestError`；录制准备失败（普通转发、本地 Responses 入口与内部 model call）fail-closed 返回 500 `internal_error` 与通用文案，并写 `recording_prepare_failed`；本地 runtime 构建失败时用同一个 `routeplan.DecideResponses` 以 `LocalAvailable=false` 重新决策，`prefer_local_server` 下可回退可选中 native 直通，否则保留 502 `local_responses_unavailable`（native 被健康门禁挡住时带 `Retry-After` / `X-Trajecta-Health`）；finalize 失败与 parse 入队失败写 `recording_finalize_failed` / `recording_parse_enqueue_failed`（指纹去重，不改变已返回的响应；finalize 失败通常无 trace id，parse 入队失败带 trace id）；容量类失败只保留 `capacity` 事件（这些生命周期事件对 `errors.As(*capacityError)` / `recorder.IsCapacityError` 过滤、不重复写）；客户端断开的 cassette 标注 `client disconnected...`；透传 handler 的 cassette 写入失败（separator/header/body）写入 `Meta.Error` + `recording.failed` 事件；本地 Responses entry 的响应体写入失败会关闭并删除半成品 entry cassette（不提交）、置内存中的 `Meta.Error` 并清空录制句柄、记日志，no-space 写 `capacity` 事件（单一 owner），非容量写失败或删除失败写 `recording_write_failed` 系统事件。
+- 实现：retry 循环按轮释放 lease；本地录制/构建失败标记 `RequestError`；录制准备失败（普通转发、本地 Responses 入口与内部 model call）fail-closed 返回 500 `internal_error` 与通用文案，并写 `recording_prepare_failed`；本地 runtime 构建失败时用同一个 `routeplan.DecideResponses` 以 `LocalAvailable=false` 重新决策，`prefer_local_server` 下可回退可选中 native 直通，否则保留 502 `local_responses_unavailable`（native 被健康门禁挡住时带 `Retry-After` / `X-Trajecta-Health`）；finalize 失败与 parse 入队失败写 `recording_finalize_failed` / `recording_parse_enqueue_failed`（指纹去重，不改变已返回的响应；finalize 失败通常无 trace id，parse 入队失败带 trace id）；容量类失败只保留 `capacity` 事件（这些生命周期事件对 `errors.As(*capacityError)` / `recorder.IsCapacityError` 过滤、不重复写）；客户端断开或上游读错误仍保留合法前缀 cassette（标注原因并在 finalize 索引）；cassette 写失败（透传响应 separator/header/body、synthetic `count_tokens`/model-info、selection-failure、limit-rejection 辅助直写、本地 Responses entry 的 separator/header/body 与内部 model call 响应 separator/header/body）一律关闭并删除半成品、清空录制句柄且不提交/不索引，no-space 只写 `capacity` 事件（单一 owner），非容量写失败或删除失败写 `recording_write_failed` 系统事件，事件路径/原因按 `redaction.MetadataText` 脱敏；已发给客户端的响应与辅助失败行仍返回各自原有结果；本地 Responses entry 的 `writeBody` 仍置内存中的 `Meta.Error` 并记日志；内部 model call 响应写失败使该 model call 失败，并通过 `runtime.RecordingWriteError` 对客户端只返回稳定 500 `internal_error`/通用文案（流式已写出事件后以同码/同文案 `response.failed` 收尾），不暴露路径或 errno，脱敏明细只保留在 `Meta.Error`、审计与系统事件。
 - chaos 规则按客户端请求只判定一次：`delay` 至多等待一次且等待随请求 context 取消（取消时释放选择名额、删除未完成 cassette、不访问上游），重试不会重复等待；`error` 仍产生带 `chaos.injected` 事件的合成交换；本地 Responses 入口执行同一组规则，`error` 用同一协议错误 envelope 返回且不调用上游。本地 Responses 入口按请求体中的 requested model 匹配规则，透传按 alias 解析后的 wire model（`Meta.Model`）匹配；规则为 `*` 或未配置模型别名时两者一致。
 - 本地 Responses 在未向客户端发出事件时可按预算跨候选重试，见 `internal/proxy/responses_server.go`；已经输出事件后不可重试。
 
@@ -52,6 +52,14 @@
 - 事件：Acquire（直接通过 / 入队 / 拒绝）、等待唤醒、ctx 取消、Release（once）。
 - 不变式：`inflight ≤ MaxConcurrent`、`queued ≤ MaxQueued`、等待取消后计数归零、state 仅在空闲时删除。
 - 实现：调用方不再 `defer` 每个尝试的 lease；否则一次重试 3 次会占 3 个名额。
+
+### 5.1 Token RPM 窗口（`internal/limit/rpm.go`）
+
+- 状态：进程内 `map[tokenID][]time.Time` 的 60 秒滑动窗口；`rpm_limit` 来自 token 行，`0` 或 `TokenID=0` 不限流。
+- 事件：`Allow`（窗口内数量未达上限则追加当前时间；达到上限则拒绝并返回最早记录离开窗口的等待时长，不记录本次拒绝）、每窗口至多一次的过期 sweep（删除空桶）。
+- 不变式：任意 60 秒内成功记录数 ≤ `rpm_limit`；被拒绝请求不占额度；过期时间戳只在当前 token 的下一次 `Allow` 或周期 sweep 时清理；状态仅存在本进程，重启归零、不跨实例。
+- 边界：RPM 在鉴权之后、模型白名单/选路/录制之前执行；`Retry-After` 由等待时长向上取整（至少 1 秒）；本地 Responses runtime 的内部 model call 不重复计数。
+- 验证：`internal/limit/rpm_test.go`（滑动窗口/Retry-After、按 token 隔离、0 不限、过期清理）、`internal/proxy/token_policy_test.go`。
 
 ## 6. 解析任务队列（`internal/store/job_store.go`、`observeworker`）
 
@@ -107,7 +115,9 @@
 
 - 状态：进程内待刷新集合 + 2 秒 ticker 兜底；写路径只登记，不自行聚合。
 - 不变式：一次写入一定会被后续 drain 看到（信号缓冲 1，且发送发生在插入之后）；读取方可接受亚秒级滞后。
-- 已知边界：`StartDerivedRefresh` 的 stop 闩锁使同一进程内不能重启 flusher（当前没有调用方需要）。
+- 生命周期：`StartDerivedRefresh` 仅在未关闭的 store 上生效（`Close` 之后为 no-op）：在 `derivedIdle` 或 `derivedStopped` 时创建新一组 stop/done 通道并启动 goroutine，因此同一进程内 Stop→Start 可重启 flusher。`StopDerivedRefresh` 只在把状态从 running 改为 stopped 的那一次关闭当前 stop 并等待该代 goroutine 退出，且不排空队列（`Close` 才 flush）；已处于 stopped 的重复/并发 Stop 立即返回，不等待上一代正在收尾的 flush（flush 之间由 `derivedFlushMu` 串行化）。`derivedAsync` 在首次 Start 后保持为真，Stop 后读取路径仍不自行 flush；重启后由新 goroutine 消费积压队列（含 Stop 期间缓存的唤醒信号）。
+- 并发：并发 Start 不会重复启动 goroutine；触发 running→stopped 的那次 Stop 等待的是它停止的那一代，旧 goroutine 退出关闭的是自己那一代的 done，不影响重启后的新一代。
+- 已知边界：`StopDerivedRefresh` 后若不再 `StartDerivedRefresh`，读取路径因 async 已闩锁而不会自行 flush，积压的派生刷新要等重新 Start 或 `Close`；`serve` 只在启动时 Start 一次、`Close` 时 Stop+flush，当前没有生产调用方依赖重启。
 
 ## 10. 凭据遮蔽事件对账（`ReconcileCredentialMaskEvents`）
 
@@ -196,7 +206,7 @@
 - 迁移：`available < minFree` → `hard`；`minFree <= available < minFree + minFree/10` → `near`；读盘失败 → `unknown`；回到 `normal` 时，若上一状态是 `near`/`hard`/`unknown` 则进入 `recovering` 并写一条 info 恢复事件，下一次 normal 样本清回 `normal`（不重复写事件）。
 - 事件：状态跳变立即写 `category=capacity` 的 `system_events`；同一状态的连续请求不写容量状态事件，直到 `capacityAlertInterval`（5min）窗口到期才 upsert 一次（`occurrence_count` 累加）。`hard` 与 `unknown` 仍让每次录制检查 fail-closed，`near` 允许继续录制；本节的“不每请求写库”只指容量状态事件，非容量录制失败的生命周期事件仍按请求 upsert（指纹合并）；生命周期事件（`recording_*_failed`）会过滤 `errors.As` 判定为容量类的错误，因此容量类失败只保留单一 `capacity` 事件。若事件写库失败，`recordCapacityAlert`/`recordCapacityEvent` 记 `slog.Warn`，状态与节流窗口照常推进（下一次状态跳变或窗口到期再写）。
 - 不变式：状态机只告警与拒绝录制，绝不删除任何已有 cassette；压力事件文案提示运维手动执行 `trajecta db cleanup retention`（默认 dry-run，`--apply` 才删除）。本节的 fail-closed 指 recorder 的录制检查；本地 Responses 入口请求的准备失败返回 500 `internal_error` 并记录 `recording_prepare_failed`（与普通转发一致）。
-- ENOSPC/EDQUOT 不走状态机采样，而是写入失败分类：prepare/finalize 与本地 Responses entry 的 `writeBody` 用 `errors.Is` 识别 `syscall.ENOSPC`/`EDQUOT`（Windows 等价 `ERROR_DISK_FULL`/`ERROR_HANDLE_DISK_FULL`），归类为 `write_no_space`，写 `capacity` 事件（可得的 trace、路径、操作与 errno，不含正文；生产调用方在 trace 索引前通常没有 trace，按指纹合并），关闭并删除半成品文件，返回 `capacityError`（`Unwrap` 保留底层 errno），绝不留下截断/半截 cassette。本地 entry 的 `writeBody` 失败会删除半成品 entry cassette、置内存中的 `Meta.Error`、清空 `File` 并记 `slog.Error`，不再提交；仅 no-space 写 `capacity` 事件，EIO/EROFS 等非容量写失败或删除失败另写 `recording_write_failed`（`recording.write_failed`）系统事件。当前未覆盖：透传 handler 响应体写入、synthetic/selection-failure/limit-rejection 辅助直写与 entry `writeHeader` 的 ENOSPC 分类/清理。`trace.response_body_limit_bytes` 仍在 finalize 检查，超限时删除录制并写 `response_body_too_large` 事件。
+- ENOSPC/EDQUOT 不走状态机采样，而是写入失败分类：prepare/finalize、本地 Responses entry 的 `writeHeader`/`writeBody`、透传响应 separator/header/body、synthetic `count_tokens`/model-info、selection-failure/limit-rejection 辅助直写与内部 model call 响应写入都用 `errors.Is` 识别 `syscall.ENOSPC`/`EDQUOT`（Windows 等价 `ERROR_DISK_FULL`/`ERROR_HANDLE_DISK_FULL`），归类为 `write_no_space`，写 `capacity` 事件（可得的 trace、路径、操作与 errno，不含正文；生产调用方在 trace 索引前通常没有 trace，按指纹合并），关闭并删除半成品文件，返回 `capacityError`（`Unwrap` 保留底层 errno；proxy 路径经 `redactedError` 包裹以脱敏展示文本，`errors.Is/As` 仍经 `Unwrap` 可达），绝不留下截断/半截 cassette。任一路径写失败都会清空 `File` 并停止提交/索引；仅 no-space 写 `capacity` 事件，EIO/EROFS 等非容量写失败或删除失败另写 `recording_write_failed`（`recording.write_failed`）系统事件，容量与写失败事件的路径/原因按 `redaction.MetadataText` 脱敏。本地 entry 的 `writeHeader` 失败不再写出截断 cassette，`writeBody` 失败继续置内存中的 `Meta.Error` 并记 `slog.Error`；透传响应的客户端输出保持不变；辅助失败行仍返回各自原有错误（synthetic `count_tokens` 维持原有 500 错误响应）；内部 model call 响应写失败使该 model call 失败、不索引截断 exchange，并通过 `runtime.RecordingWriteError` 向客户端返回稳定 500 `internal_error`/通用文案（`Failed to record response for this request`；流式已写出事件后以同码/同文案 `response.failed` 收尾），不泄露路径/errno，脱敏明细只留在 `Meta.Error`、审计与系统事件。客户端断开或上游读错误不触发半成品删除，合法前缀 cassette 继续索引并带 `Meta.Error`。`trace.response_body_limit_bytes` 仍在 finalize 检查，超限时删除录制并写 `response_body_too_large` 事件。
 
 ## Monitor 会话验证边界
 

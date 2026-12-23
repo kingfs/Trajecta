@@ -281,8 +281,11 @@ func TestProviderModelTestAPIExplicitProtocolOnlyProbesThatSurface(t *testing.T)
 	if got := atomic.LoadInt32(responsesCalls); got != 1 {
 		t.Fatalf("/v1/responses calls = %d, want 1", got)
 	}
-	if report.Status != "failed" {
-		t.Fatalf("status = %q, want failed", report.Status)
+	if report.Status != modelprobe.ReportStatusInconclusive {
+		t.Fatalf("status = %q, want inconclusive", report.Status)
+	}
+	if len(report.Suggestions) != 0 {
+		t.Fatalf("suggestions = %+v, want none for an inconclusive report", report.Suggestions)
 	}
 }
 

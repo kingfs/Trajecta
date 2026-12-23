@@ -13,10 +13,18 @@ type TokenVerifier interface {
 }
 
 type Principal struct {
-	UserID   int
+	UserID int
+	// TokenID identifies the api_tokens row behind an API-token principal.
+	// Monitor JWT sessions and the explicit anonymous test fixture carry 0.
+	TokenID  int
 	Username string
 	Role     string
 	Scope    string
+	// AllowedModels is the token's optional model allow-list; empty means every
+	// model is allowed.
+	AllowedModels []string
+	// RPMLimit caps the token's requests per minute; 0 means unlimited.
+	RPMLimit int
 	// SessionFingerprint binds a monitor JWT to the password hash that was
 	// current when it was issued. It is carried only inside the signed token and
 	// is cleared by SessionVerifier before the principal reaches a handler.

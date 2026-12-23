@@ -146,6 +146,15 @@ test("measures the eight core routes at both viewports", async ({ page }, testIn
         // wide system page, and the report is a baseline for comparison.
         entry.overflowsHorizontally = metrics.scrollWidth > metrics.innerWidth;
       }
+      if (route.name === "overview" && metrics) {
+        // The onboarding checklist is a default Overview read; a 503 on its
+        // endpoint used to replace it with the in-panel error fallback while
+        // the route itself still rendered. Pin that the loaded checklist, its
+        // three steps and the collapse control are actually on screen.
+        await expect.soft(page.locator(".onboarding-checklist")).toBeVisible();
+        await expect.soft(page.locator(".onboarding-checklist [data-onboarding-step]")).toHaveCount(3);
+        await expect.soft(page.locator(".onboarding-checklist").getByRole("button", { name: /^(Collapse|Expand)$/ })).toBeVisible();
+      }
       report.routes.push(entry);
 
       // Soft assertions keep the run going so every route still lands in the

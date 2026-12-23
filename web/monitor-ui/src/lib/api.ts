@@ -36,6 +36,7 @@ export const apiPaths = {
   authPassword: "/api/auth/password",
   authTokens: "/api/auth/tokens",
   overview: "/api/overview",
+  onboarding: "/api/onboarding",
   // The build identity and the About page's two switches. Readable by every
   // signed-in role, unlike the /api/system/* reads below.
   about: "/api/about",

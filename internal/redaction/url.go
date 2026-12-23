@@ -107,10 +107,21 @@ func redactMetadataSecretMatch(match string) string {
 	if strings.Contains(lower, `"type"`) && strings.Contains(lower, `"service_account"`) {
 		return redactedValue
 	}
-	for _, sep := range []string{":", "="} {
-		if idx := strings.Index(match, sep); idx >= 0 {
-			return match[:idx+1] + redactedValue
-		}
+	// Keep the key and its separator, then replace everything after it. Take
+	// the earliest separator: a value that itself contains a colon (a path
+	// followed by the filesystem error, for example `api_key=secret.http: no
+	// space`) must not move the split point past the key's `=`.
+	colon := strings.Index(match, ":")
+	equals := strings.Index(match, "=")
+	idx := -1
+	switch {
+	case colon >= 0 && (equals < 0 || colon < equals):
+		idx = colon
+	case equals >= 0:
+		idx = equals
+	}
+	if idx >= 0 {
+		return match[:idx+1] + redactedValue
 	}
 	return redactedValue
 }

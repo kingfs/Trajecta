@@ -113,6 +113,170 @@ export function buildTimelineSpans(turns: JSONPayload) {
 }
 
 /**
+ * One measured step on the context curve.
+ *
+ * `context` is the step's prompt size (`usage.context`) and `cumulative` is the
+ * turn's measured prompt sizes added up to and including this step. The two
+ * are the same numbers `StepsStatsTable` shows under its latest and cumulative
+ * context mode whenever a turn's last positive-context step has a parseable
+ * `started_at`: that step's point carries the table's `latestContext` as its
+ * `context` and the table's `context` sum as its `cumulative`; adding the
+ * turns' cumulative values gives the table's window total.
+ *
+ * A step with a positive context but an unparseable `started_at` still counts
+ * toward the turn's cumulative sum (the table counts it too) but gets no point
+ * of its own. If that step is the turn's last or only measured step, the
+ * turn's last drawn point can therefore be below the table's value, or the
+ * turn can have no point at all.
+ */
+export type TimelineContextPoint = {
+  traceID: string;
+  turnKey: string | number;
+  /** Epoch ms of the step start, the same anchor as its input span. */
+  start: number;
+  /** The step's own prompt size. */
+  context: number;
+  /** The turn's prompt sizes summed up to and including this step. */
+  cumulative: number;
+};
+
+/** The two context readings, mirroring the statistics table's two modes. */
+export type TimelineContextMode = "latest" | "cumulative";
+
+/** A context point placed on the zoomed timeline axis (a fraction, not a %). */
+export type TimelineContextSample = TimelineContextPoint & {
+  /** Screen fraction of the cursor; may fall outside 0..1 when panned. */
+  x: number;
+  /** The value drawn in the selected mode. */
+  value: number;
+};
+
+/** A context sample plus its 0..100 SVG coordinates. */
+export type TimelineContextShape = TimelineContextSample & {
+  xPercent: number;
+  yPercent: number;
+};
+
+/**
+ * One point per step that measured a positive `usage.context`.
+ *
+ * Steps without a measurement are skipped: the table treats a missing prompt
+ * size as absent (it carries the last measured value for the turn's latest
+ * column and adds nothing to the cumulative sum), so plotting a zero would
+ * invent a crash the recorded numbers do not support. A step whose start
+ * cannot be parsed still contributes to the turn's cumulative sum - the table
+ * counts its context - but cannot be placed on the axis, so it only affects
+ * the later points' cumulative value.
+ *
+ * `cumulative` restarts at each turn. When the turn's last positive-context
+ * step has a parseable start, the last point's `context` is
+ * `turnAggregate(turn).latestContext` and its `cumulative` is
+ * `turnAggregate(turn).context`; if that final measured step's start is
+ * unparseable, its context is only rolled into the points after it (if any),
+ * so the last drawn point may be below the turn's table value, and a turn
+ * whose only measured step has an unparseable start has no point.
+ */
+export function buildContextPoints(turns: JSONPayload): TimelineContextPoint[] {
+  const points: TimelineContextPoint[] = [];
+  for (const turn of turns || []) {
+    const steps = Array.isArray(turn?.steps) ? turn.steps : [];
+    let cumulative = 0;
+    for (const step of steps) {
+      const context = Number(step?.usage?.context);
+      if (!Number.isFinite(context) || context <= 0) continue;
+      cumulative += context;
+      const start = Date.parse(step?.started_at);
+      if (!Number.isFinite(start)) continue;
+      points.push({
+        traceID: step.trace_id,
+        turnKey: turn?.key || turn?.index,
+        start,
+        context,
+        cumulative,
+      });
+    }
+  }
+  return points;
+}
+
+/**
+ * Place the context points on the same axis the timeline spans were laid out
+ * on.
+ *
+ * Each point sits at its step's input marker (`domainLeft` of the `input`
+ * span), so the curve moves with every duration mode, zoom and pan without a
+ * second x model. `x` stays unclamped so a pan can hold the last value across
+ * the viewport; the SVG clips the path.
+ */
+export function layoutContextCurve(
+  points: TimelineContextPoint[],
+  layoutSpans: JSONPayload[],
+  { mode = "latest", viewport = { start: 0, end: 1 } }: JSONPayload = {},
+) {
+  const width = Math.max(0, viewport.end - viewport.start) || 1;
+  const anchors = new Map();
+  for (const span of layoutSpans || []) {
+    if (span?.lane !== "input" || anchors.has(span.traceID)) continue;
+    anchors.set(span.traceID, Number(span.domainLeft));
+  }
+  const samples: TimelineContextSample[] = [];
+  for (const point of points || []) {
+    const domainX = anchors.get(point.traceID);
+    if (!Number.isFinite(domainX)) continue;
+    samples.push({
+      ...point,
+      x: (domainX - viewport.start) / width,
+      value: mode === "cumulative" ? point.cumulative : point.context,
+    });
+  }
+  samples.sort((left, right) => left.x - right.x);
+  const max = samples.reduce((peak, sample) => Math.max(peak, sample.value), 0);
+  return { samples, max };
+}
+
+/**
+ * The step-after path through the samples, in a 0..100 box.
+ *
+ * Context is a per-step reading, so the line holds a value until the next step
+ * starts rather than interpolating between them; the first point starts the
+ * line and a sentinel extends the last value to 200% so panning past the final
+ * step still draws it. `top` is the headroom (in percent of the height) above
+ * the peak, so the highest point and its dot are not clipped. The area fill
+ * shares the same path down to the baseline.
+ */
+export function contextCurveGeometry(samples: TimelineContextSample[], maxValue: JSONPayload, { top = 8 } = {}) {
+  if (!Array.isArray(samples) || !samples.length || !(Number(maxValue) > 0)) {
+    return { line: "", area: "", points: [] as TimelineContextShape[] };
+  }
+  const peak = Number(maxValue);
+  const round = (value: JSONPayload) => Number(Number(value).toFixed(3));
+  const points: TimelineContextShape[] = samples.map((sample) => {
+    const ratio = Math.max(0, Math.min(1, Number(sample.value) / peak));
+    return {
+      ...sample,
+      xPercent: round(sample.x * 100),
+      yPercent: round(top + (1 - ratio) * (100 - top)),
+    };
+  });
+  const segments: string[] = [];
+  for (let index = 1; index < points.length; index += 1) {
+    const previous = points[index - 1];
+    const current = points[index];
+    if (!previous || !current) continue;
+    segments.push(`L ${current.xPercent} ${previous.yPercent}`);
+    segments.push(`L ${current.xPercent} ${current.yPercent}`);
+  }
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last) return { line: "", area: "", points: [] as TimelineContextShape[] };
+  const body = segments.length ? ` ${segments.join(" ")}` : "";
+  const tail = ` L 200 ${last.yPercent}`;
+  const line = `M ${first.xPercent} ${first.yPercent}${body}${tail}`;
+  const area = `M ${first.xPercent} 100 L ${first.xPercent} ${first.yPercent}${body}${tail} L 200 100 Z`;
+  return { line, area, points };
+}
+
+/**
  * Place the spans for one mode and viewport.
  *
  * `left`/`width` are the on-screen fractions (0..1, already zoomed and panned);

@@ -296,7 +296,8 @@ func (r *Router) explainResultForSelection(entrypoint routeplan.ClientEntrypoint
 		}
 		if selection.Decision != nil {
 			plan.PriorityMode = selection.Decision.PriorityMode
-			plan.SelectedTier = selection.Decision.SelectedTier
+			tier := selection.Decision.SelectedTier
+			plan.SelectedTier = &tier
 		}
 		plan.Reason = routeplan.ReasonSelected
 		return ExplainResult{Result: routeplan.Result{Plan: plan, Candidates: candidates}}
@@ -488,6 +489,8 @@ func (r *Router) planCandidates(decision *DecisionTrace, mode routeplan.Executio
 			ExecutionMode:    mode,
 			UpstreamEndpoint: endpoint,
 			UpstreamModel:    model,
+			Weight:           candidate.Weight,
+			Priority:         candidate.Priority,
 			Selectable:       candidate.Selectable,
 			Reason:           candidatePlanReason(candidate, endpoint, model, r),
 			Rank:             ranks[candidate.ID],

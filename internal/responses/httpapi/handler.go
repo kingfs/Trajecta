@@ -1012,6 +1012,12 @@ func runtimeErrorClass(err error) (int, string, string) {
 		// leak the underlying filesystem/database detail to the client.
 		return http.StatusInternalServerError, "server_error", "internal_error"
 	}
+	var recordingWriteErr runtime.RecordingWriteError
+	if errors.As(err, &recordingWriteErr) {
+		// A model-call response recording write failure is the same recording
+		// contract: stable 500 internal_error, never internal paths or errno.
+		return http.StatusInternalServerError, "server_error", "internal_error"
+	}
 	var upstreamErr chatclient.HTTPError
 	if errors.As(err, &upstreamErr) && upstreamErr.StatusCode >= 400 && upstreamErr.StatusCode <= 599 {
 		errType, errCode := upstreamErrorKind(upstreamErr.StatusCode)
@@ -1041,6 +1047,10 @@ func runtimeErrorMessage(err error) string {
 	var recordingErr runtime.RecordingPreparationError
 	if errors.As(err, &recordingErr) {
 		return recordingErr.Error()
+	}
+	var recordingWriteErr runtime.RecordingWriteError
+	if errors.As(err, &recordingWriteErr) {
+		return recordingWriteErr.Error()
 	}
 	return err.Error()
 }

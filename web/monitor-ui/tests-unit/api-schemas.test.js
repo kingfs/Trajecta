@@ -657,6 +657,19 @@ const payloads = {
     },
   },
 
+  // onboarding
+  onboardingStepSchema: { key: "channel", done: true },
+  onboardingSchema: {
+    steps: [
+      { key: "channel", done: true },
+      { key: "token", done: true },
+      { key: "trace", done: true, first_trace_id: "trace-first" },
+    ],
+    completed: true,
+    completed_count: 3,
+    total: 3,
+  },
+
   // traces
   traceStatsSchema: traceStats,
   traceListSchema: {
@@ -1180,6 +1193,16 @@ describe("api schemas reject a wrong type", () => {
     assert.throws(() => api.overviewSchema.parse({ ...payloads.overviewSchema, summary: { ...payloads.overviewSummarySchema, success_rate: "66.7" } }));
   });
 
+  it("rejects a wrong step type on the onboarding checklist", () => {
+    assert.throws(() =>
+      api.onboardingSchema.parse({
+        ...payloads.onboardingSchema,
+        steps: [{ key: "channel", done: "yes" }],
+      }),
+    );
+    assert.throws(() => api.onboardingSchema.parse({ ...payloads.onboardingSchema, completed: 3 }));
+  });
+
   it("names the offending path in the zod issue", () => {
     const result = api.traceListSchema.safeParse({ ...payloads.traceListSchema, items: [{ ...traceRowMinimal, status_code: "200" }] });
     assert.equal(result.success, false);
@@ -1233,5 +1256,13 @@ describe("api schemas stay permissive where the Go type says so", () => {
     const parsed = api.overviewSchema.parse(trafficOnly);
     assert.equal(parsed.analysis, undefined);
     assert.equal(parsed.observation, undefined);
+  });
+
+  it("accepts onboarding without the optional completed counters", () => {
+    const { completed_count: _completedCount, total: _total, ...minimal } = payloads.onboardingSchema;
+    const parsed = api.onboardingSchema.parse(minimal);
+    assert.equal(parsed.steps.length, 3);
+    assert.equal(parsed.completed_count, undefined);
+    assert.equal(parsed.total, undefined);
   });
 });

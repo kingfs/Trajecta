@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/redaction"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -432,7 +433,7 @@ func newWriteCapacityError(op, path string, cause error) *capacityError {
 	}
 	return &capacityError{
 		reason: capacityReasonWriteNoSpace,
-		detail: fmt.Sprintf("%s %s: %v", op, path, cause),
+		detail: redaction.MetadataText(fmt.Sprintf("%s %s: %v", op, path, cause)),
 		err:    cause,
 	}
 }
@@ -490,7 +491,7 @@ func (r *Recorder) abortRecordingFile(traceID, path string, f *os.File, op strin
 		return recordingAbort{err: result, cleanupErr: cleanupErr}
 	}
 	if cleanupErr != nil {
-		capErr.detail += fmt.Sprintf("; remove %s: %v", path, cleanupErr)
+		capErr.detail += redaction.MetadataText(fmt.Sprintf("; remove %s: %v", path, cleanupErr))
 	}
 	r.recordCapacityEvent(traceID, capErr)
 	return recordingAbort{err: capErr, capacity: capErr, cleanupErr: cleanupErr}
@@ -528,11 +529,15 @@ func (r *Recorder) recordRecordingWriteFailure(info *LogInfo, op string, cause e
 	if op == "" {
 		op = "write"
 	}
-	reason := cause.Error()
+	// Match the #41 metadata redaction boundary: a failure message is operator
+	// metadata, not a place for a credential or token-shaped value that happened
+	// to be in a path or filesystem error.
+	cassettePath := redaction.MetadataText(info.Path)
+	reason := redaction.MetadataText(cause.Error())
 	if abort.cleanupErr != nil {
-		reason += fmt.Sprintf("; cleanup: remove %s: %v", info.Path, abort.cleanupErr)
+		reason += fmt.Sprintf("; cleanup: remove %s: %s", cassettePath, redaction.MetadataText(abort.cleanupErr.Error()))
 	}
-	message := fmt.Sprintf("stage=%s cassette=%s", op, info.Path)
+	message := fmt.Sprintf("stage=%s cassette=%s", op, cassettePath)
 	// Production callers usually do not have a trace id yet (it is assigned
 	// when the trace is indexed); the path and request id correlate the failure
 	// until then. Include the trace in the message only when a caller knows one.
