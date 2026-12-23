@@ -90,6 +90,9 @@ describe("locale namespaces", () => {
       // The Overview onboarding checklist adds 20 `overview.onboarding.*`
       // keys (title/description/progress, collapse/expand, status, error and
       // three titles/details/actions plus the completed trace action).
+      // The routing inspector adds 10 candidate/health/fallback labels (weight,
+      // priority, channel/model health, available_at, fallback order, alias
+      // chain, selected tier, disabled-channel and single-list notes).
       assert.equal(seen.size, 2505, `${language} flattened key count changed`);
     }
   });

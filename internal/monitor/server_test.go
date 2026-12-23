@@ -5454,15 +5454,24 @@ func TestRoutingInspectMatchesTheRoutersDryRun(t *testing.T) {
 	}
 
 	// And it is repeatable: two identical inspections agree.
-	firstResult := fmt.Sprintf("%+v", resp.Result)
+	// Compare the wire JSON, not %+v: SelectedTier is a *int so a fresh
+	// pointer per inspection has a different address while the JSON is equal.
+	firstResult, err := json.Marshal(resp.Result)
+	if err != nil {
+		t.Fatalf("marshal first inspect result: %v", err)
+	}
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/api/routing/inspect", strings.NewReader(body)))
 	var again routingInspectResponse
 	if err := json.Unmarshal(rr.Body.Bytes(), &again); err != nil {
 		t.Fatalf("decode second inspect response: %v", err)
 	}
-	if fmt.Sprintf("%+v", again.Result) != firstResult {
-		t.Fatalf("second inspect result changed: %+v != %s", again.Result, firstResult)
+	secondResult, err := json.Marshal(again.Result)
+	if err != nil {
+		t.Fatalf("marshal second inspect result: %v", err)
+	}
+	if string(secondResult) != string(firstResult) {
+		t.Fatalf("second inspect result changed: %s != %s", secondResult, firstResult)
 	}
 
 	// A rejected strategy plan still names the attempted mode/endpoint so the
