@@ -15,6 +15,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/modelinfo"
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/providerprobe"
 	"github.com/kingfs/Trajecta/internal/router"
@@ -937,6 +938,8 @@ func channelListCreateAPIHandlerUncommitted(st *store.Store, rtr *router.Router,
 					return
 				}
 			}
+			opaudit.SetTarget(r.Context(), "channel", record.ID, record.Name)
+			opaudit.SetChangeSummary(r.Context(), channelCreateAuditSummary(record, createdModels))
 			if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 				return
@@ -954,6 +957,9 @@ func channelListCreateAPIHandlerUncommitted(st *store.Store, rtr *router.Router,
 
 func channelDetailAPIHandlerUncommitted(st *store.Store, rtr *router.Router, channelService *channel.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return
@@ -1042,12 +1048,16 @@ func channelBootstrapSettingsAPIHandler(st *store.Store, channelService *channel
 				if err := svc.WithStore(tx).ResetConfigurationInitialized(); err != nil {
 					return err
 				}
+				if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+					return err
+				}
 				return commit()
 			})
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
+			opaudit.MarkHandled(r.Context())
 			initialized, err := svc.HasConfiguration()
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -1062,6 +1072,9 @@ func channelBootstrapSettingsAPIHandler(st *store.Store, channelService *channel
 
 func modelAliasListCreateAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return
@@ -1090,6 +1103,8 @@ func modelAliasListCreateAPIHandler(st *store.Store) http.HandlerFunc {
 				writeAliasValidationError(w, err)
 				return
 			}
+			opaudit.SetTarget(r.Context(), "model_alias", record.ID, record.Alias)
+			opaudit.SetChangeSummary(r.Context(), modelAliasCreateAuditSummary(record))
 			writeJSON(w, http.StatusOK, modelAliasItemFromRecord(record))
 		default:
 			http.NotFound(w, r)
@@ -1099,6 +1114,9 @@ func modelAliasListCreateAPIHandler(st *store.Store) http.HandlerFunc {
 
 func modelAliasValidateAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return
@@ -1134,6 +1152,9 @@ func modelAliasValidateAPIHandler(st *store.Store) http.HandlerFunc {
 
 func modelAliasDetailAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return
@@ -1168,12 +1189,16 @@ func modelAliasDetailAPIHandler(st *store.Store) http.HandlerFunc {
 				writeAliasValidationError(w, err)
 				return
 			}
+			opaudit.SetTarget(r.Context(), "model_alias", record.ID, record.Alias)
+			opaudit.SetChangeSummary(r.Context(), modelAliasUpdateAuditSummary(existing, record))
 			writeJSON(w, http.StatusOK, modelAliasItemFromRecord(record))
 		case http.MethodDelete:
 			if err := st.DeleteModelAlias(id); err != nil {
 				writeAliasError(w, err)
 				return
 			}
+			opaudit.SetTarget(r.Context(), "model_alias", id, "")
+			opaudit.SetChangeSummary(r.Context(), map[string]any{"deleted": true})
 			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		default:
 			http.NotFound(w, r)

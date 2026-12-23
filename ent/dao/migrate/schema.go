@@ -370,6 +370,68 @@ var (
 		Columns:    ModelCatalogColumns,
 		PrimaryKey: []*schema.Column{ModelCatalogColumns[0]},
 	}
+	// OperationAuditLogsColumns holds the columns for the "operation_audit_logs" table.
+	OperationAuditLogsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString},
+		{Name: "occurred_at", Type: field.TypeTime},
+		{Name: "source", Type: field.TypeString, Default: ""},
+		{Name: "actor_user_id", Type: field.TypeInt, Default: 0},
+		{Name: "actor_username", Type: field.TypeString, Default: ""},
+		{Name: "actor_role", Type: field.TypeString, Default: ""},
+		{Name: "actor_token_id", Type: field.TypeInt, Default: 0},
+		{Name: "actor_token_prefix", Type: field.TypeString, Default: ""},
+		{Name: "action", Type: field.TypeString},
+		{Name: "target_type", Type: field.TypeString, Default: ""},
+		{Name: "target_id", Type: field.TypeString, Default: ""},
+		{Name: "target_label", Type: field.TypeString, Default: ""},
+		{Name: "outcome", Type: field.TypeString},
+		{Name: "error_code", Type: field.TypeString, Default: ""},
+		{Name: "http_method", Type: field.TypeString, Default: ""},
+		{Name: "route_pattern", Type: field.TypeString, Default: ""},
+		{Name: "request_id", Type: field.TypeString, Default: ""},
+		{Name: "client_ip", Type: field.TypeString, Default: ""},
+		{Name: "user_agent", Type: field.TypeString, Default: ""},
+		{Name: "change_summary_json", Type: field.TypeString, Default: "{}"},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// OperationAuditLogsTable holds the schema information for the "operation_audit_logs" table.
+	OperationAuditLogsTable = &schema.Table{
+		Name:       "operation_audit_logs",
+		Columns:    OperationAuditLogsColumns,
+		PrimaryKey: []*schema.Column{OperationAuditLogsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "operationauditlog_occurred_at_id",
+				Unique:  false,
+				Columns: []*schema.Column{OperationAuditLogsColumns[1], OperationAuditLogsColumns[0]},
+			},
+			{
+				Name:    "operationauditlog_actor_username_occurred_at",
+				Unique:  false,
+				Columns: []*schema.Column{OperationAuditLogsColumns[4], OperationAuditLogsColumns[1]},
+			},
+			{
+				Name:    "operationauditlog_action_occurred_at",
+				Unique:  false,
+				Columns: []*schema.Column{OperationAuditLogsColumns[8], OperationAuditLogsColumns[1]},
+			},
+			{
+				Name:    "operationauditlog_target_type_target_id_occurred_at",
+				Unique:  false,
+				Columns: []*schema.Column{OperationAuditLogsColumns[9], OperationAuditLogsColumns[10], OperationAuditLogsColumns[1]},
+			},
+			{
+				Name:    "operationauditlog_outcome_occurred_at",
+				Unique:  false,
+				Columns: []*schema.Column{OperationAuditLogsColumns[12], OperationAuditLogsColumns[1]},
+			},
+			{
+				Name:    "operationauditlog_source_occurred_at",
+				Unique:  false,
+				Columns: []*schema.Column{OperationAuditLogsColumns[2], OperationAuditLogsColumns[1]},
+			},
+		},
+	}
 	// ParseJobsColumns holds the columns for the "parse_jobs" table.
 	ParseJobsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -983,6 +1045,7 @@ var (
 		CredentialMaskAuditsTable,
 		ExecutionEventsTable,
 		ModelCatalogTable,
+		OperationAuditLogsTable,
 		ParseJobsTable,
 		ParserVersionsTable,
 		RequestAuditsTable,
@@ -1036,6 +1099,10 @@ func init() {
 	ModelCatalogTable.Annotation = &entsql.Annotation{
 		Table:          "model_catalog",
 		IncrementStart: func(i int) *int { return &i }(55834574848),
+	}
+	OperationAuditLogsTable.Annotation = &entsql.Annotation{
+		Table:          "operation_audit_logs",
+		IncrementStart: func(i int) *int { return &i }(124554051584),
 	}
 	ParseJobsTable.Annotation = &entsql.Annotation{
 		Table:          "parse_jobs",

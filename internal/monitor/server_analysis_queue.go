@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/kingfs/Trajecta/internal/observeworker"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 )
@@ -84,10 +85,21 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 			// orders it against the planner's load -> sweep -> save cycle.
 			patchMu.Lock()
 			defer patchMu.Unlock()
-			if err := st.ResetBackfillState(r.Context()); err != nil {
+			err := st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+				if err := tx.ResetBackfillState(r.Context()); err != nil {
+					return err
+				}
+				opaudit.SetChangeSummary(r.Context(), map[string]any{"reset_backfill": true})
+				if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+					return err
+				}
+				return commit()
+			})
+			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
+			opaudit.MarkHandled(r.Context())
 			writeJSON(w, http.StatusOK, analysisQueueView{
 				AnalysisQueueSettings: st.LoadAnalysisQueueSettings(r.Context()),
 				Queue:                 analysisQueueDepthFor(r.Context(), st),
@@ -153,6 +165,10 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 					return err
 				}
 				saved = tx.LoadAnalysisQueueSettings(r.Context())
+				opaudit.SetChangeSummary(r.Context(), analysisQueueAuditSummary(current, saved))
+				if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+					return err
+				}
 				return commit()
 			})
 			// Release only after ConfigurationTransaction returns, so the lock
@@ -170,6 +186,7 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
+			opaudit.MarkHandled(r.Context())
 			// Publish before answering: a control that claims to have taken
 			// effect must already be pacing the loop when the response lands.
 			if settings != nil {

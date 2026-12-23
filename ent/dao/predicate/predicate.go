@@ -33,6 +33,9 @@ type ExecutionEvent func(*sql.Selector)
 // ModelCatalog is the predicate function for modelcatalog builders.
 type ModelCatalog func(*sql.Selector)
 
+// OperationAuditLog is the predicate function for operationauditlog builders.
+type OperationAuditLog func(*sql.Selector)
+
 // ParseJob is the predicate function for parsejob builders.
 type ParseJob func(*sql.Selector)
 

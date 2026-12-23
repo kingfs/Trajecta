@@ -12,6 +12,7 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/credentialmaskaudit"
 	"github.com/kingfs/Trajecta/ent/dao/executionevent"
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
+	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
 	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/predicate"
@@ -36,7 +37,7 @@ import (
 
 // schemaGraph holds a representation of ent/schema at runtime.
 var schemaGraph = func() *sqlgraph.Schema {
-	graph := &sqlgraph.Schema{Nodes: make([]*sqlgraph.Node, 23)}
+	graph := &sqlgraph.Schema{Nodes: make([]*sqlgraph.Node, 24)}
 	graph.Nodes[0] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   apitoken.Table,
@@ -287,6 +288,39 @@ var schemaGraph = func() *sqlgraph.Schema {
 	}
 	graph.Nodes[9] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
+			Table:   operationauditlog.Table,
+			Columns: operationauditlog.Columns,
+			ID: &sqlgraph.FieldSpec{
+				Type:   field.TypeString,
+				Column: operationauditlog.FieldID,
+			},
+		},
+		Type: "OperationAuditLog",
+		Fields: map[string]*sqlgraph.FieldSpec{
+			operationauditlog.FieldOccurredAt:        {Type: field.TypeTime, Column: operationauditlog.FieldOccurredAt},
+			operationauditlog.FieldSource:            {Type: field.TypeString, Column: operationauditlog.FieldSource},
+			operationauditlog.FieldActorUserID:       {Type: field.TypeInt, Column: operationauditlog.FieldActorUserID},
+			operationauditlog.FieldActorUsername:     {Type: field.TypeString, Column: operationauditlog.FieldActorUsername},
+			operationauditlog.FieldActorRole:         {Type: field.TypeString, Column: operationauditlog.FieldActorRole},
+			operationauditlog.FieldActorTokenID:      {Type: field.TypeInt, Column: operationauditlog.FieldActorTokenID},
+			operationauditlog.FieldActorTokenPrefix:  {Type: field.TypeString, Column: operationauditlog.FieldActorTokenPrefix},
+			operationauditlog.FieldAction:            {Type: field.TypeString, Column: operationauditlog.FieldAction},
+			operationauditlog.FieldTargetType:        {Type: field.TypeString, Column: operationauditlog.FieldTargetType},
+			operationauditlog.FieldTargetID:          {Type: field.TypeString, Column: operationauditlog.FieldTargetID},
+			operationauditlog.FieldTargetLabel:       {Type: field.TypeString, Column: operationauditlog.FieldTargetLabel},
+			operationauditlog.FieldOutcome:           {Type: field.TypeString, Column: operationauditlog.FieldOutcome},
+			operationauditlog.FieldErrorCode:         {Type: field.TypeString, Column: operationauditlog.FieldErrorCode},
+			operationauditlog.FieldHTTPMethod:        {Type: field.TypeString, Column: operationauditlog.FieldHTTPMethod},
+			operationauditlog.FieldRoutePattern:      {Type: field.TypeString, Column: operationauditlog.FieldRoutePattern},
+			operationauditlog.FieldRequestID:         {Type: field.TypeString, Column: operationauditlog.FieldRequestID},
+			operationauditlog.FieldClientIP:          {Type: field.TypeString, Column: operationauditlog.FieldClientIP},
+			operationauditlog.FieldUserAgent:         {Type: field.TypeString, Column: operationauditlog.FieldUserAgent},
+			operationauditlog.FieldChangeSummaryJSON: {Type: field.TypeString, Column: operationauditlog.FieldChangeSummaryJSON},
+			operationauditlog.FieldCreatedAt:         {Type: field.TypeTime, Column: operationauditlog.FieldCreatedAt},
+		},
+	}
+	graph.Nodes[10] = &sqlgraph.Node{
+		NodeSpec: sqlgraph.NodeSpec{
 			Table:   parsejob.Table,
 			Columns: parsejob.Columns,
 			ID: &sqlgraph.FieldSpec{
@@ -305,7 +339,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			parsejob.FieldUpdatedAt: {Type: field.TypeTime, Column: parsejob.FieldUpdatedAt},
 		},
 	}
-	graph.Nodes[10] = &sqlgraph.Node{
+	graph.Nodes[11] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   parserversion.Table,
 			Columns: parserversion.Columns,
@@ -322,7 +356,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			parserversion.FieldCreatedAt:   {Type: field.TypeTime, Column: parserversion.FieldCreatedAt},
 		},
 	}
-	graph.Nodes[11] = &sqlgraph.Node{
+	graph.Nodes[12] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   requestaudit.Table,
 			Columns: requestaudit.Columns,
@@ -347,7 +381,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			requestaudit.FieldCreatedAt:       {Type: field.TypeTime, Column: requestaudit.FieldCreatedAt},
 		},
 	}
-	graph.Nodes[12] = &sqlgraph.Node{
+	graph.Nodes[13] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   response.Table,
 			Columns: response.Columns,
@@ -372,7 +406,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			response.FieldUpdatedAt:          {Type: field.TypeTime, Column: response.FieldUpdatedAt},
 		},
 	}
-	graph.Nodes[13] = &sqlgraph.Node{
+	graph.Nodes[14] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   responseitem.Table,
 			Columns: responseitem.Columns,
@@ -391,7 +425,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			responseitem.FieldUpdatedAt:      {Type: field.TypeTime, Column: responseitem.FieldUpdatedAt},
 		},
 	}
-	graph.Nodes[14] = &sqlgraph.Node{
+	graph.Nodes[15] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   systemevent.Table,
 			Columns: systemevent.Columns,
@@ -424,7 +458,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			systemevent.FieldResolvedAt:      {Type: field.TypeTime, Column: systemevent.FieldResolvedAt},
 		},
 	}
-	graph.Nodes[15] = &sqlgraph.Node{
+	graph.Nodes[16] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   toolcallaudit.Table,
 			Columns: toolcallaudit.Columns,
@@ -453,7 +487,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			toolcallaudit.FieldCreatedAt:      {Type: field.TypeTime, Column: toolcallaudit.FieldCreatedAt},
 		},
 	}
-	graph.Nodes[16] = &sqlgraph.Node{
+	graph.Nodes[17] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   tracefinding.Table,
 			Columns: tracefinding.Columns,
@@ -480,7 +514,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			tracefinding.FieldCreatedAt:       {Type: field.TypeTime, Column: tracefinding.FieldCreatedAt},
 		},
 	}
-	graph.Nodes[17] = &sqlgraph.Node{
+	graph.Nodes[18] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   tracelog.Table,
 			Columns: tracelog.Columns,
@@ -549,7 +583,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			tracelog.FieldClientHarnessTagsJSON:          {Type: field.TypeString, Column: tracelog.FieldClientHarnessTagsJSON},
 		},
 	}
-	graph.Nodes[18] = &sqlgraph.Node{
+	graph.Nodes[19] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   traceobservation.Table,
 			Columns: traceobservation.Columns,
@@ -578,7 +612,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			traceobservation.FieldUpdatedAt:        {Type: field.TypeTime, Column: traceobservation.FieldUpdatedAt},
 		},
 	}
-	graph.Nodes[19] = &sqlgraph.Node{
+	graph.Nodes[20] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   upstreamexchange.Table,
 			Columns: upstreamexchange.Columns,
@@ -609,7 +643,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			upstreamexchange.FieldErrorText:        {Type: field.TypeString, Column: upstreamexchange.FieldErrorText},
 		},
 	}
-	graph.Nodes[20] = &sqlgraph.Node{
+	graph.Nodes[21] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   upstreammodel.Table,
 			Columns: upstreammodel.Columns,
@@ -626,7 +660,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			upstreammodel.FieldSeenAt:     {Type: field.TypeTime, Column: upstreammodel.FieldSeenAt},
 		},
 	}
-	graph.Nodes[21] = &sqlgraph.Node{
+	graph.Nodes[22] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   upstreamtarget.Table,
 			Columns: upstreamtarget.Columns,
@@ -650,7 +684,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			upstreamtarget.FieldLastRefreshError:  {Type: field.TypeString, Column: upstreamtarget.FieldLastRefreshError},
 		},
 	}
-	graph.Nodes[22] = &sqlgraph.Node{
+	graph.Nodes[23] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   user.Table,
 			Columns: user.Columns,
@@ -1733,6 +1767,146 @@ func (f *ModelCatalogFilter) WhereLastUsedAt(p entql.TimeP) {
 }
 
 // addPredicate implements the predicateAdder interface.
+func (_q *OperationAuditLogQuery) addPredicate(pred func(s *sql.Selector)) {
+	_q.predicates = append(_q.predicates, pred)
+}
+
+// Filter returns a Filter implementation to apply filters on the OperationAuditLogQuery builder.
+func (_q *OperationAuditLogQuery) Filter() *OperationAuditLogFilter {
+	return &OperationAuditLogFilter{config: _q.config, predicateAdder: _q}
+}
+
+// addPredicate implements the predicateAdder interface.
+func (m *OperationAuditLogMutation) addPredicate(pred func(s *sql.Selector)) {
+	m.predicates = append(m.predicates, pred)
+}
+
+// Filter returns an entql.Where implementation to apply filters on the OperationAuditLogMutation builder.
+func (m *OperationAuditLogMutation) Filter() *OperationAuditLogFilter {
+	return &OperationAuditLogFilter{config: m.config, predicateAdder: m}
+}
+
+// OperationAuditLogFilter provides a generic filtering capability at runtime for OperationAuditLogQuery.
+type OperationAuditLogFilter struct {
+	predicateAdder
+	config
+}
+
+// Where applies the entql predicate on the query filter.
+func (f *OperationAuditLogFilter) Where(p entql.P) {
+	f.addPredicate(func(s *sql.Selector) {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[9].Type, p, s); err != nil {
+			s.AddError(err)
+		}
+	})
+}
+
+// WhereID applies the entql string predicate on the id field.
+func (f *OperationAuditLogFilter) WhereID(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldID))
+}
+
+// WhereOccurredAt applies the entql time.Time predicate on the occurred_at field.
+func (f *OperationAuditLogFilter) WhereOccurredAt(p entql.TimeP) {
+	f.Where(p.Field(operationauditlog.FieldOccurredAt))
+}
+
+// WhereSource applies the entql string predicate on the source field.
+func (f *OperationAuditLogFilter) WhereSource(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldSource))
+}
+
+// WhereActorUserID applies the entql int predicate on the actor_user_id field.
+func (f *OperationAuditLogFilter) WhereActorUserID(p entql.IntP) {
+	f.Where(p.Field(operationauditlog.FieldActorUserID))
+}
+
+// WhereActorUsername applies the entql string predicate on the actor_username field.
+func (f *OperationAuditLogFilter) WhereActorUsername(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldActorUsername))
+}
+
+// WhereActorRole applies the entql string predicate on the actor_role field.
+func (f *OperationAuditLogFilter) WhereActorRole(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldActorRole))
+}
+
+// WhereActorTokenID applies the entql int predicate on the actor_token_id field.
+func (f *OperationAuditLogFilter) WhereActorTokenID(p entql.IntP) {
+	f.Where(p.Field(operationauditlog.FieldActorTokenID))
+}
+
+// WhereActorTokenPrefix applies the entql string predicate on the actor_token_prefix field.
+func (f *OperationAuditLogFilter) WhereActorTokenPrefix(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldActorTokenPrefix))
+}
+
+// WhereAction applies the entql string predicate on the action field.
+func (f *OperationAuditLogFilter) WhereAction(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldAction))
+}
+
+// WhereTargetType applies the entql string predicate on the target_type field.
+func (f *OperationAuditLogFilter) WhereTargetType(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldTargetType))
+}
+
+// WhereTargetID applies the entql string predicate on the target_id field.
+func (f *OperationAuditLogFilter) WhereTargetID(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldTargetID))
+}
+
+// WhereTargetLabel applies the entql string predicate on the target_label field.
+func (f *OperationAuditLogFilter) WhereTargetLabel(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldTargetLabel))
+}
+
+// WhereOutcome applies the entql string predicate on the outcome field.
+func (f *OperationAuditLogFilter) WhereOutcome(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldOutcome))
+}
+
+// WhereErrorCode applies the entql string predicate on the error_code field.
+func (f *OperationAuditLogFilter) WhereErrorCode(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldErrorCode))
+}
+
+// WhereHTTPMethod applies the entql string predicate on the http_method field.
+func (f *OperationAuditLogFilter) WhereHTTPMethod(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldHTTPMethod))
+}
+
+// WhereRoutePattern applies the entql string predicate on the route_pattern field.
+func (f *OperationAuditLogFilter) WhereRoutePattern(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldRoutePattern))
+}
+
+// WhereRequestID applies the entql string predicate on the request_id field.
+func (f *OperationAuditLogFilter) WhereRequestID(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldRequestID))
+}
+
+// WhereClientIP applies the entql string predicate on the client_ip field.
+func (f *OperationAuditLogFilter) WhereClientIP(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldClientIP))
+}
+
+// WhereUserAgent applies the entql string predicate on the user_agent field.
+func (f *OperationAuditLogFilter) WhereUserAgent(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldUserAgent))
+}
+
+// WhereChangeSummaryJSON applies the entql string predicate on the change_summary_json field.
+func (f *OperationAuditLogFilter) WhereChangeSummaryJSON(p entql.StringP) {
+	f.Where(p.Field(operationauditlog.FieldChangeSummaryJSON))
+}
+
+// WhereCreatedAt applies the entql time.Time predicate on the created_at field.
+func (f *OperationAuditLogFilter) WhereCreatedAt(p entql.TimeP) {
+	f.Where(p.Field(operationauditlog.FieldCreatedAt))
+}
+
+// addPredicate implements the predicateAdder interface.
 func (_q *ParseJobQuery) addPredicate(pred func(s *sql.Selector)) {
 	_q.predicates = append(_q.predicates, pred)
 }
@@ -1761,7 +1935,7 @@ type ParseJobFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *ParseJobFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[9].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[10].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -1836,7 +2010,7 @@ type ParserVersionFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *ParserVersionFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[10].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[11].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -1896,7 +2070,7 @@ type RequestAuditFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *RequestAuditFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[11].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[12].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -1996,7 +2170,7 @@ type ResponseFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *ResponseFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[12].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[13].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2096,7 +2270,7 @@ type ResponseItemFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *ResponseItemFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[13].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[14].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2166,7 +2340,7 @@ type SystemEventFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *SystemEventFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[14].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[15].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2306,7 +2480,7 @@ type ToolCallAuditFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *ToolCallAuditFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[15].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[16].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2426,7 +2600,7 @@ type TraceFindingFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *TraceFindingFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[16].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[17].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2536,7 +2710,7 @@ type TraceLogFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *TraceLogFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[17].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[18].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2856,7 +3030,7 @@ type TraceObservationFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *TraceObservationFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[18].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[19].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2976,7 +3150,7 @@ type UpstreamExchangeFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *UpstreamExchangeFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[19].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[20].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -3106,7 +3280,7 @@ type UpstreamModelFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *UpstreamModelFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[20].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[21].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -3166,7 +3340,7 @@ type UpstreamTargetFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *UpstreamTargetFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[21].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[22].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -3261,7 +3435,7 @@ type UserFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *UserFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[22].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[23].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})

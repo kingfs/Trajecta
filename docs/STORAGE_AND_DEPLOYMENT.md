@@ -82,7 +82,7 @@ Raw cassette (.http, LLM_PROXY_V3)
 
 生产存储是 Postgres（compose 使用 `postgres:17-alpine`）。`database.driver` 接受 `postgres` / `postgresql`，并且必须提供显式 `database.dsn`：对非 SQLite driver，DSN 为空时 `DatabaseDSN()` 返回空串，迁移会直接报 `postgres application database dsn is required`。
 
-- 版本化迁移 SQL 签入在 `ent/postgres-migrations/`，由 `internal/appdbmigrate` 通过 `golang-migrate` 应用，版本与 dirty 状态记录在 `schema_migrations`。该目录覆盖 trace index、routing/channel/model、Responses 状态、audit/correlation、observation/finding、analysis、system events、凭据遮蔽审计（`credential_mask_audits`）、资源目录（`resources` / `trace_resources`）与项目归属（`trace_projects` / `session_projects` / 操作员合并表 `project_aliases`，迁移 `20261123120000_add_project_attribution`）等表。
+- 版本化迁移 SQL 签入在 `ent/postgres-migrations/`，由 `internal/appdbmigrate` 通过 `golang-migrate` 应用，版本与 dirty 状态记录在 `schema_migrations`。该目录覆盖 trace index、routing/channel/model、Responses 状态、audit/correlation、observation/finding、analysis、system events、凭据遮蔽审计（`credential_mask_audits`）、管理操作审计（`operation_audit_logs`，迁移 `20261223120000_add_operation_audit_logs`）、资源目录（`resources` / `trace_resources`）与项目归属（`trace_projects` / `session_projects` / 操作员合并表 `project_aliases`，迁移 `20261123120000_add_project_attribution`）等表。
 - Postgres 生成新迁移使用 ent 生成器（需要临时开发库，禁止生产 DSN）：
 
   ```bash
@@ -231,7 +231,7 @@ analysis_job -> detectors -> trace_findings（可选 LLM analysis）
 | --- | --- | --- |
 | 可由 cassette 重算 | `logs` 索引、`trace_observations`、`trace_findings`、`analysis_runs`、`parser_versions`、`session_summaries`、`parse_jobs` / `analysis_jobs` 队列状态 | 派生数据，可清空重建；reparse 结果幂等（节点树不落库，详情视图按需从 cassette 重解析） |
 | 由写入路径增量维护 | `session_summaries` | 随写入按 session 重建，但重建先记进进程内队列（上限 256 条）。进程内由谁消费取决于是否启动了后台 flusher：`serve` 调 `Store.StartDerivedRefresh()`，此后由后台 goroutine 唯一消费——写入会直接唤醒它，所以通常毫秒级落库，2 秒的 ticker 只作为漏唤醒与失败重试的兜底；此时读取端不再自己 flush，页面渲染不会为整会话重建买单，代价是读取端最多看到亚秒级的滞后（表现为某次请求暂时未计入会话合计，不会是错误或自相矛盾的行）。没有启动 flusher 的调用方（测试、无服务器的 CLI 命令）保持同步语义：读取端自己先 flush，因此读与它之前的写立即一致。`Store.Close()` 会先停 flusher 再 settle 队列（其余只 `Close` 的命令行入口由此覆盖），刷新失败时 work 会留在队列里等下一次 flush 重试而不是被丢弃。与 logs 的漂移用 `trajecta db summary rebuild sessions` 修复 |
-| 持久化状态（非 cassette 可推导） | channel/upstream 配置与模型目录、`app_settings`（如 `channels.initialized`、`routing.settings`）、`users` / `api_tokens`、`responses` / `response_items`、`request_audits` / `execution_events` / `tool_call_audits`、本地 channel secret 加密密钥 | 需要独立备份 |
+| 持久化状态（非 cassette 可推导） | channel/upstream 配置与模型目录、`app_settings`（如 `channels.initialized`、`routing.settings`）、`users` / `api_tokens`、`responses` / `response_items`、`request_audits` / `execution_events` / `tool_call_audits`、管理操作审计 `operation_audit_logs`（append-only 证据；应用层仅 insert/list、无 update/delete 调用，store 守卫测试防回归，数据库无 trigger/约束；#120 一期不进入 export/import bundle，也不带保留/清理命令）、本地 channel secret 加密密钥 | 需要独立备份 |
 | 可由 cassette 回填的索引字段 | `upstream_exchanges` 的 exchange metadata | `analyze backfill-exchanges` 只回填 DB 索引，不重写 cassette；`logs` 只作为推断输入被读取，不会被写入 |
 | 跨部署迁移 | 上述「持久化状态（非 cassette 可推导）」与原始 cassette | `trajecta export` 打包、`trajecta import --apply` 合并；见 [导入与导出](./IMPORT_EXPORT.md) |
 

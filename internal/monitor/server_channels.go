@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/kingfs/Trajecta/internal/channel"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -35,15 +36,20 @@ func decodeChannelProbeRequest(w http.ResponseWriter, r *http.Request) (channelP
 // in-flight upstream calls without holding the configuration write lock.
 var channelProbeTimeout = 30 * time.Second
 
-// channelProbePathChannelID reports whether r addresses the channel probe path
-// (/api/channels/{id}/probe[/...]) and returns the channel id.
+// channelProbePathChannelID reports whether r addresses the exact channel probe
+// path (/api/channels/{id}/probe) and returns the channel id. Extra path
+// segments are not the probe route: they fall through to the normal channel
+// detail handler's 404 instead of running a probe write un-audited.
 func channelProbePathChannelID(r *http.Request) (string, bool) {
 	if r == nil || r.URL == nil {
 		return "", false
 	}
+	if nonCanonicalWritePath(r.Method, r.URL.EscapedPath()) {
+		return "", false
+	}
 	rest := strings.TrimPrefix(pathClean(r.URL.Path), "/api/channels/")
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
-	if len(parts) < 2 || strings.TrimSpace(parts[0]) == "" || parts[1] != "probe" {
+	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || parts[1] != "probe" {
 		return "", false
 	}
 	return parts[0], true
@@ -63,6 +69,9 @@ func channelProbePathChannelID(r *http.Request) (string, bool) {
 // newer configuration.
 func channelProbeAPIHandler(st *store.Store, rtr *router.Router, channelService *channel.Service, channelID string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
@@ -117,12 +126,21 @@ func channelProbeAPIHandler(st *store.Store, rtr *router.Router, channelService 
 			if err := txSvc.MarkConfigurationInitialized(); err != nil {
 				return err
 			}
+			opaudit.SetChangeSummary(r.Context(), map[string]any{
+				"probe_status":     final.Status,
+				"discovered_count": final.DiscoveredCount,
+				"enabled_count":    final.EnabledCount,
+			})
+			if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+				return err
+			}
 			return reloadRouterWithCommit(rtr, txSvc, commit)
 		})
 		if txErr != nil {
 			writeChannelProbePersistError(w, txErr, "configuration not applied: ")
 			return
 		}
+		opaudit.MarkHandled(r.Context())
 		writeJSON(w, http.StatusOK, channelProbeResponseFromResult(final))
 	}
 }
@@ -200,6 +218,8 @@ func handleChannelConfig(w http.ResponseWriter, r *http.Request, st *store.Store
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
+		opaudit.SetTarget(r.Context(), "channel", channelID, record.Name)
+		opaudit.SetChangeSummary(r.Context(), channelUpdateAuditSummary(existing, record))
 		if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 			return
@@ -217,6 +237,8 @@ func handleChannelConfig(w http.ResponseWriter, r *http.Request, st *store.Store
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		opaudit.SetTarget(r.Context(), "channel", channelID, "")
+		opaudit.SetChangeSummary(r.Context(), map[string]any{"deleted": true})
 		if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 			return
@@ -269,6 +291,8 @@ func handleChannelModels(w http.ResponseWriter, r *http.Request, st *store.Store
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
+		opaudit.SetTarget(r.Context(), "channel_model", channelID+"/"+record.Model, record.Model)
+		opaudit.SetChangeSummary(r.Context(), channelModelCreateAuditSummary(record))
 		if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 			return
@@ -300,6 +324,13 @@ func handleChannelModelsBatch(w http.ResponseWriter, r *http.Request, st *store.
 			return
 		}
 	}
+	batchSummary := map[string]any{"enabled": req.Enabled}
+	if req.Enabled {
+		batchSummary["models_enabled"] = models
+	} else {
+		batchSummary["models_disabled"] = models
+	}
+	opaudit.SetChangeSummary(r.Context(), batchSummary)
 	if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 		return
@@ -321,6 +352,8 @@ func handleChannelModel(w http.ResponseWriter, r *http.Request, st *store.Store,
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
+		opaudit.SetTarget(r.Context(), "channel_model", channelID+"/"+model, model)
+		opaudit.SetChangeSummary(r.Context(), map[string]any{"deleted": true})
 		if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 			return
@@ -380,6 +413,8 @@ func handleChannelModel(w http.ResponseWriter, r *http.Request, st *store.Store,
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	opaudit.SetTarget(r.Context(), "channel_model", channelID+"/"+model, model)
+	opaudit.SetChangeSummary(r.Context(), channelModelUpdateAuditSummary(model, record))
 	if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 		return

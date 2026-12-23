@@ -59,6 +59,7 @@ func TestAPIGolden(t *testing.T) {
 		{name: "overview", path: "/api/overview?window=7d&sections=traffic", options: randomIDOptions},
 		{name: "settings-routing", path: "/api/settings/routing", options: baseOptions},
 		{name: "events", path: "/api/events?limit=10", options: randomIDOptions},
+		{name: "operation-audits", path: "/api/operation-audits", options: baseOptions},
 	}
 	for _, endpoint := range endpoints {
 		endpoint := endpoint

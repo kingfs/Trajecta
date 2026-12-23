@@ -17,6 +17,7 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/credentialmaskaudit"
 	"github.com/kingfs/Trajecta/ent/dao/executionevent"
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
+	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
 	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/predicate"
@@ -331,6 +332,33 @@ func (f TraverseModelCatalog) Traverse(ctx context.Context, q dao.Query) error {
 		return f(ctx, q)
 	}
 	return fmt.Errorf("unexpected query type %T. expect *dao.ModelCatalogQuery", q)
+}
+
+// The OperationAuditLogFunc type is an adapter to allow the use of ordinary function as a Querier.
+type OperationAuditLogFunc func(context.Context, *dao.OperationAuditLogQuery) (dao.Value, error)
+
+// Query calls f(ctx, q).
+func (f OperationAuditLogFunc) Query(ctx context.Context, q dao.Query) (dao.Value, error) {
+	if q, ok := q.(*dao.OperationAuditLogQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *dao.OperationAuditLogQuery", q)
+}
+
+// The TraverseOperationAuditLog type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseOperationAuditLog func(context.Context, *dao.OperationAuditLogQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseOperationAuditLog) Intercept(next dao.Querier) dao.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseOperationAuditLog) Traverse(ctx context.Context, q dao.Query) error {
+	if q, ok := q.(*dao.OperationAuditLogQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *dao.OperationAuditLogQuery", q)
 }
 
 // The ParseJobFunc type is an adapter to allow the use of ordinary function as a Querier.
@@ -732,6 +760,8 @@ func NewQuery(q dao.Query) (Query, error) {
 		return &query[*dao.ExecutionEventQuery, predicate.ExecutionEvent, executionevent.OrderOption]{typ: dao.TypeExecutionEvent, tq: q}, nil
 	case *dao.ModelCatalogQuery:
 		return &query[*dao.ModelCatalogQuery, predicate.ModelCatalog, modelcatalog.OrderOption]{typ: dao.TypeModelCatalog, tq: q}, nil
+	case *dao.OperationAuditLogQuery:
+		return &query[*dao.OperationAuditLogQuery, predicate.OperationAuditLog, operationauditlog.OrderOption]{typ: dao.TypeOperationAuditLog, tq: q}, nil
 	case *dao.ParseJobQuery:
 		return &query[*dao.ParseJobQuery, predicate.ParseJob, parsejob.OrderOption]{typ: dao.TypeParseJob, tq: q}, nil
 	case *dao.ParserVersionQuery:

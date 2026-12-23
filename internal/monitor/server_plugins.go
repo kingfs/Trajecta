@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 	pkgupstream "github.com/kingfs/Trajecta/pkg/upstream"
@@ -216,6 +217,9 @@ type pluginPatchRequest struct {
 // unless force is set, so the UI can recommend disabling the channels first.
 func pluginDetailAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodPatch {
 			w.Header().Set("Allow", http.MethodPatch)
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -280,6 +284,14 @@ func pluginDetailAPIHandler(st *store.Store) http.HandlerFunc {
 				return err
 			}
 			settings = loaded
+			opaudit.SetTarget(r.Context(), "plugin", plugin.ID, plugin.Name)
+			opaudit.SetChangeSummary(r.Context(), map[string]any{
+				"enabled": *req.Enabled,
+				"force":   req.Force,
+			})
+			if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+				return err
+			}
 			return commit()
 		})
 		if err != nil {
@@ -291,6 +303,7 @@ func pluginDetailAPIHandler(st *store.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		opaudit.MarkHandled(r.Context())
 		enabled := false
 		for _, id := range settings.Enabled {
 			if id == plugin.ID {

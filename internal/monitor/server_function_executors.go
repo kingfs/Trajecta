@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/store"
 )
@@ -75,9 +76,24 @@ func (s *ResponsesFunctionExecutorState) apply(ctx context.Context, req response
 		return responsesFunctionExecutorsSummary{}, err
 	}
 	if s.store != nil {
-		if err := s.store.SaveResponsesFunctionExecutorConfigSnapshot(ctx, updated); err != nil {
+		// The snapshot and its success audit row commit together. Runtime
+		// publication below happens only after the commit succeeds; the row is
+		// marked handled only after that commit, so a failed transaction leaves
+		// the request unhandled for the middleware's failure row.
+		err := s.store.ConfigurationTransaction(ctx, func(tx *store.Store, commit func() error) error {
+			if err := tx.SaveResponsesFunctionExecutorConfigSnapshot(ctx, updated); err != nil {
+				return err
+			}
+			opaudit.SetChangeSummary(ctx, responsesFunctionExecutorAuditSummary(updated))
+			if err := opaudit.RecordSuccessInTx(ctx, opaudit.NewRecorder(tx), tx); err != nil {
+				return err
+			}
+			return commit()
+		})
+		if err != nil {
 			return responsesFunctionExecutorsSummary{}, err
 		}
+		opaudit.MarkHandled(ctx)
 	}
 	if s.manager != nil {
 		if err := s.manager.Apply(updated); err != nil {
