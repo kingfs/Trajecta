@@ -6,14 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
-### Added
-- Monitor 请求列表改为新版七列桌面布局（时间 / 模型与状态 / 会话 / 速度 / 令牌 / 路由 / 操作），容器变窄时折成紧凑堆叠布局；超过 200 行启用窗口化渲染（滚动容器最高 70vh、表头吸顶）。失败分组与上游 child exchange 展开、harness/审计/观察标签、请求预览、九项指标 chip、会话跳转、trace 打开与失败定位、时间线与原始数据入口、cassette 下载均保留；新增可移除的活动筛选 chip，URL / 深链参数继续保留。
-- Monitor 会话列表改为新版五列桌面布局（会话 / 请求 / 健康度 / 令牌 / 操作），窄屏折成三行网格，超过 200 行同样启用窗口化渲染；保留健康度（成功率、平均 TTFT）、模型 / 来源 / 项目 / 渠道标签、流式请求数、令牌与总耗时、项目筛选与本页汇总。
-- 流量列表恢复 `TraceRow`、`SessionRow` 与 `useVirtualRows` 组件/Hook，并重新引入 `@tanstack/react-virtual` 依赖，为窗口化渲染服务（3.7.6 曾移除这批尚未被列表采用的实现）。
+## [3.7.9] - 2026-12-23
 
 ### Changed
 - Monitor 实时页固定展示当天：移除页面上的时间窗口选择（近 7 天 / 近 30 天 / 全部仍在概览、流量、渠道、模型、上游与事件页保留），旧链接的 `?window=` 会被移除并按当天读取；事件分布仍是与侧边栏同源的全局事件摘要。「暂停」现在冻结整页实时更新（读取退订实时主题并停止 5 秒采样，保留暂停时刻的所有读数，继续时重新订阅并加载最新数据）；「清空列表」只隐藏当前已显示的请求，之后新到的请求继续显示，不删除数据也不暂停接收。
-- `docs/MONITOR_GUIDE.md` 的 `/traces` 一节同步请求 / 会话列表的新表格布局、窗口化渲染规则与失败分组行为；补充 traffic 行模型单测并更新受影响的 Playwright 用例。
 
 ### Fixed
 - Monitor 质量页与系统页的标签在真实鼠标点击下不再闪一下后跳回默认标签：Radix 在 mousedown 激活标签后，额外的 click 处理器与从当前 URL 推导的默认标签一起把 `?tab=` 删掉；现在默认标签固定为 Issues / Runtime，旧地址和语义深链单独作为 fallback，并去重一次点击里的多次激活，只产生一条浏览器历史记录。
@@ -27,6 +23,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - 历史回填在 scope 切换时重置游标与完成标记；回填水位改为“终结水位”（窗口内 trace 达到终态才推进，失败按 `parse_max_attempts` 重试后显式终结）；旧格式回填状态升级后自愈重扫；分析队列设置 PATCH 在配置事务内合并，避免并发丢更新。
 - Monitor 请求/会话表格的根网格列改为 `minmax(0,1fr)` 并给滚动容器与行容器加 `min-w-0`、请求预览加 `overflow-wrap:anywhere`，修复手机宽度下长预览或长会话 ID 把表格撑到 527px、右侧路由与操作按钮被裁掉的问题；补充移动端 Playwright 回归用例。
 - 会话详情主标签切换改用 `setSearchParams` 函数式更新，同一任务内的连续切换（例如同步触发 Usage → Traces）不再因读取旧 `searchParams` 而停在第一个标签；补充 Playwright 回归用例。
+
+### Known Limitations
+- `POST /api/provider-model-detect` 对无法判定的 404 返回 `unknown` 且不写 `supports_*`；Monitor UI 对 `unknown` 的中性展示与本地化尚未跟进（仍显示裸 `unknown` 并计入 failed）。
+- 迁移中断恢复沿用人工运维边界：Postgres `schema_migrations` 为 dirty 时没有 force 命令，按 `docs/POSTGRES_OPERATIONS.md` 用 `db migrate status --check-db` 检查后人工完成或回退迁移；SQLite 半应用依赖启动时的表存在性探测与 `docs/STORAGE_AND_DEPLOYMENT.md` 的人工恢复步骤。
+- 单会话撤销按文档边界：JWT 无状态，不支持单独撤销某个会话；`auth reset-password` 使该用户全部现有登录失效，`auth disable-user` 在下次请求生效；退出只清浏览器 cookie，不撤销已泄露的 JWT（见 `docs/MONITOR_GUIDE.md`）。
+- 录制容量残余路径：`trace.response_body_limit_bytes` 仍在 finalize 阶段检查，超限时删除录制并写 `response_body_too_large`，响应超限前置检查/流式有界 writer 未做；透传 handler 响应体写入、synthetic/selection-failure/limit-rejection 辅助直写与本地 entry `writeHeader` 的 ENOSPC/EDQUOT 分类及半成品清理仍未覆盖。
+
+## [3.7.8] - 2026-12-22
+
+### Added
+- Monitor 请求列表改为新版七列桌面布局（时间 / 模型与状态 / 会话 / 速度 / 令牌 / 路由 / 操作），容器变窄时折成紧凑堆叠布局；超过 200 行启用窗口化渲染（滚动容器最高 70vh、表头吸顶）。失败分组与上游 child exchange 展开、harness/审计/观察标签、请求预览、九项指标 chip、会话跳转、trace 打开与失败定位、时间线与原始数据入口、cassette 下载均保留；新增可移除的活动筛选 chip，URL / 深链参数继续保留。
+- Monitor 会话列表改为新版五列桌面布局（会话 / 请求 / 健康度 / 令牌 / 操作），窄屏折成三行网格，超过 200 行同样启用窗口化渲染；保留健康度（成功率、平均 TTFT）、模型 / 来源 / 项目 / 渠道标签、流式请求数、令牌与总耗时、项目筛选与本页汇总。
+- 流量列表恢复 `TraceRow`、`SessionRow` 与 `useVirtualRows` 组件/Hook，并重新引入 `@tanstack/react-virtual` 依赖，为窗口化渲染服务（3.7.6 曾移除这批尚未被列表采用的实现）。
+
+### Changed
+- `docs/MONITOR_GUIDE.md` 的 `/traces` 一节同步请求 / 会话列表的新表格布局、窗口化渲染规则与失败分组行为；补充 traffic 行模型单测并更新受影响的 Playwright 用例。
 
 ## [3.7.7] - 2026-12-21
 
@@ -1171,14 +1183,32 @@ READMEs were rewritten as project landing pages.
 
 - The project was named llm-tracelab.
 
-[3.0.0]: https://github.com/kingfs/Trajecta/compare/v2.2.0...v3.0.0
-[3.0.1]: https://github.com/kingfs/Trajecta/compare/v3.0.0...v3.0.1
-[3.1.0]: https://github.com/kingfs/Trajecta/compare/v3.0.1...v3.1.0
-[Unreleased]: https://github.com/kingfs/Trajecta/compare/v3.3.2...HEAD
+[Unreleased]: https://github.com/kingfs/Trajecta/compare/v3.7.9...HEAD
+[3.7.9]: https://github.com/kingfs/Trajecta/compare/v3.7.8...v3.7.9
+[3.7.8]: https://github.com/kingfs/Trajecta/compare/v3.7.7...v3.7.8
+[3.7.7]: https://github.com/kingfs/Trajecta/compare/v3.7.6...v3.7.7
+[3.7.6]: https://github.com/kingfs/Trajecta/compare/v3.7.5...v3.7.6
+[3.7.5]: https://github.com/kingfs/Trajecta/compare/v3.7.4...v3.7.5
+[3.7.2]: https://github.com/kingfs/Trajecta/compare/v3.7.1...v3.7.2
+[3.7.0]: https://github.com/kingfs/Trajecta/compare/v3.6.1...v3.7.0
+[3.5.2]: https://github.com/kingfs/Trajecta/compare/v3.5.1...v3.5.2
+[3.5.1]: https://github.com/kingfs/Trajecta/compare/v3.5.0...v3.5.1
+[3.5.0]: https://github.com/kingfs/Trajecta/compare/v3.4.3...v3.5.0
+[3.4.3]: https://github.com/kingfs/Trajecta/compare/v3.4.2...v3.4.3
+[3.4.2]: https://github.com/kingfs/Trajecta/compare/v3.4.1...v3.4.2
+[3.4.1]: https://github.com/kingfs/Trajecta/compare/v3.4.0...v3.4.1
+[3.4.0]: https://github.com/kingfs/Trajecta/compare/v3.3.7...v3.4.0
+[3.3.6]: https://github.com/kingfs/Trajecta/compare/v3.3.5...v3.3.6
+[3.3.5]: https://github.com/kingfs/Trajecta/compare/v3.3.4...v3.3.5
+[3.3.4]: https://github.com/kingfs/Trajecta/compare/v3.3.3...v3.3.4
+[3.3.3]: https://github.com/kingfs/Trajecta/compare/v3.3.2...v3.3.3
 [3.3.2]: https://github.com/kingfs/Trajecta/compare/v3.3.1...v3.3.2
 [3.3.1]: https://github.com/kingfs/Trajecta/compare/v3.3.0...v3.3.1
 [3.3.0]: https://github.com/kingfs/Trajecta/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/kingfs/Trajecta/compare/v3.1.0...v3.2.0
+[3.1.0]: https://github.com/kingfs/Trajecta/compare/v3.0.1...v3.1.0
+[3.0.1]: https://github.com/kingfs/Trajecta/compare/v3.0.0...v3.0.1
+[3.0.0]: https://github.com/kingfs/Trajecta/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/kingfs/Trajecta/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/kingfs/Trajecta/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/kingfs/Trajecta/compare/v2.0.1...v2.1.0
