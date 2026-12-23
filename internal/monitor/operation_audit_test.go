@@ -360,7 +360,7 @@ func TestOperationAuditRecordsAuthTokenAndPasswordWrites(t *testing.T) {
 
 	// Successful token creation: the audit row carries id/name/scope, never the token.
 	rr := httptest.NewRecorder()
-	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/auth/tokens", `{"name":"agent","scope":"mcp","ttl":"1h"}`))
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/auth/tokens", `{"name":"agent","scope":"mcp","ttl":"1h","allowed_models":["gpt-4o"],"rpm_limit":60}`))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("POST /api/auth/tokens = %d, body=%s", rr.Code, rr.Body.String())
 	}
@@ -385,8 +385,12 @@ func TestOperationAuditRecordsAuthTokenAndPasswordWrites(t *testing.T) {
 	}
 	if createAudit.ActorUsername != "admin" || createAudit.RoutePattern != "/api/auth/tokens" ||
 		tokenSummary["name"] != "agent" || tokenSummary["scope"] != "mcp" ||
-		tokenSummary["prefix"] != created.Prefix || len(created.Prefix) != 12 {
+		tokenSummary["prefix"] != created.Prefix || len(created.Prefix) != 12 ||
+		tokenSummary["rpm_limit"] != float64(60) {
 		t.Fatalf("auth.token.create request/summary = %+v", createAudit)
+	}
+	if models, ok := tokenSummary["allowed_models"].([]any); !ok || len(models) != 1 || models[0] != "gpt-4o" {
+		t.Fatalf("auth.token.create allowed_models = %#v, want [gpt-4o]", tokenSummary["allowed_models"])
 	}
 	if raw := dumpOperationAudits(t, st); strings.Contains(raw, created.Token) {
 		t.Fatalf("auth audit leaked the token: %s", raw)

@@ -39,7 +39,8 @@ debug:
 		{"auth", "disable-user", "-c", configPath, "--username", "admin"},
 		{"auth", "enable-user", "-c", configPath, "--username", "admin"},
 		{"auth", "reset-password", "-c", configPath, "--username", "admin", "--password", "new-password-456"},
-		{"auth", "create-token", "-c", configPath, "--username", "admin", "--name", "agent", "--scope", "mcp"},
+		{"auth", "create-token", "-c", configPath, "--username", "admin", "--name", "agent", "--scope", "mcp",
+			"--allowed-models", "gpt-4o,claude-3-7-sonnet", "--rpm-limit", "12"},
 	}
 	for _, args := range commands {
 		if code := run(args); code != 0 {
@@ -120,6 +121,17 @@ debug:
 			if summary["name"] != "agent" || summary["scope"] != "mcp" ||
 				!regexp.MustCompile(`^sk-[A-Za-z0-9_-]{9}$`).MatchString(prefix) {
 				t.Errorf("auth.token.create summary = %s, want name/scope and the 12-character display prefix", success.ChangeSummaryJSON)
+			}
+			if success.TargetID == "" {
+				t.Errorf("auth.token.create target_id empty, want the created token id")
+			}
+			models, _ := summary["allowed_models"].([]any)
+			// SanitizeChangeSummary sorts list values for deterministic storage.
+			if len(models) != 2 || models[0] != "claude-3-7-sonnet" || models[1] != "gpt-4o" {
+				t.Errorf("auth.token.create allowed_models = %#v, want sorted [claude-3-7-sonnet gpt-4o]", summary["allowed_models"])
+			}
+			if rpm, _ := summary["rpm_limit"].(float64); rpm != 12 {
+				t.Errorf("auth.token.create rpm_limit = %#v, want 12", summary["rpm_limit"])
 			}
 		}
 	}

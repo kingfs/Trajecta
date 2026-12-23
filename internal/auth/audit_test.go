@@ -271,6 +271,64 @@ func TestAuthStoreTokenCreateAuditNormalizesEmptyNameAndRecordsPrefix(t *testing
 	}
 }
 
+func TestAuthStoreCreateTokenWithOptionsAuditsPolicyAndHonorsWithoutAudit(t *testing.T) {
+	st, sink := newAuditTestStore(t)
+	ctx := context.Background()
+	if _, err := st.CreateUserWithRole(ctx, "admin", "change-me-123", RoleAdmin); err != nil {
+		t.Fatalf("CreateUserWithRole() error = %v", err)
+	}
+
+	// The options-based creation path used by the Monitor and CLI carries the
+	// safe policy summary (allowed_models / rpm_limit) alongside id/name/prefix.
+	token, err := st.CreateTokenWithOptions(ctx, "admin", "policy-agent", TokenOptions{
+		Scope:         ScopeProxy,
+		TTL:           time.Hour,
+		AllowedModels: []string{" gpt-4o ", "GPT-4O", "", "claude-3-7-sonnet"},
+		RPMLimit:      17,
+	})
+	if err != nil {
+		t.Fatalf("CreateTokenWithOptions() error = %v", err)
+	}
+	event := sink.last()
+	if event.Action != "auth.token.create" || event.Outcome != AuditOutcomeSuccess ||
+		event.TargetType != "api_token" || event.TargetID == "" || event.TargetLabel != "policy-agent" {
+		t.Fatalf("policy token audit = %+v", event)
+	}
+	if event.ChangeSummary["name"] != "policy-agent" || event.ChangeSummary["scope"] != ScopeProxy ||
+		event.ChangeSummary["prefix"] != token.Prefix || event.ChangeSummary["rpm_limit"] != 17 {
+		t.Fatalf("policy token summary = %v", event.ChangeSummary)
+	}
+	models, ok := event.ChangeSummary["allowed_models"].([]string)
+	if !ok || len(models) != 2 || models[0] != "gpt-4o" || models[1] != "claude-3-7-sonnet" {
+		t.Fatalf("policy token allowed_models = %#v", event.ChangeSummary["allowed_models"])
+	}
+	assertNoSecretInAudit(t, event, token.Token)
+	assertNoSecretInAudit(t, event, hashToken(token.Token))
+
+	// The same helper must remain silent for an internal write that passes
+	// withoutAudit (the login session token path).
+	before := len(sink.snapshot())
+	if _, err := st.CreateTokenWithOptions(withoutAudit(ctx), "admin", "session", TokenOptions{Scope: ScopeAll}); err != nil {
+		t.Fatalf("CreateTokenWithOptions(withoutAudit) error = %v", err)
+	}
+	if after := len(sink.snapshot()); after != before {
+		t.Fatalf("withoutAudit CreateTokenWithOptions emitted %d audit events, want 0", after-before)
+	}
+
+	// A rejected options-based create is still audited as a failure without the
+	// prefix or policy leak.
+	if _, err := st.CreateTokenWithOptions(ctx, "admin", "bad-policy", TokenOptions{RPMLimit: -1}); err == nil {
+		t.Fatal("CreateTokenWithOptions(negative rpm) succeeded, want error")
+	}
+	event = sink.last()
+	if event.Action != "auth.token.create" || event.Outcome != AuditOutcomeFailure || event.Err == nil {
+		t.Fatalf("failed policy token audit = %+v", event)
+	}
+	if _, ok := event.ChangeSummary["prefix"]; ok {
+		t.Fatalf("failed policy token recorded a prefix: %v", event.ChangeSummary)
+	}
+}
+
 func TestAuthStoreAuditSinkFailureDoesNotFailMutation(t *testing.T) {
 	st, sink := newAuditTestStore(t)
 	sink.err = errors.New("audit store unavailable")
