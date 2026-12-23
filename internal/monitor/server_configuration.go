@@ -957,7 +957,7 @@ func channelListCreateAPIHandlerUncommitted(st *store.Store, rtr *router.Router,
 
 func channelDetailAPIHandlerUncommitted(st *store.Store, rtr *router.Router, channelService *channel.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if rejectNonCanonicalWritePath(w, r) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
 			return
 		}
 		if st == nil {
@@ -1072,7 +1072,7 @@ func channelBootstrapSettingsAPIHandler(st *store.Store, channelService *channel
 
 func modelAliasListCreateAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if rejectNonCanonicalWritePath(w, r) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
 			return
 		}
 		if st == nil {
@@ -1114,7 +1114,7 @@ func modelAliasListCreateAPIHandler(st *store.Store) http.HandlerFunc {
 
 func modelAliasValidateAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if rejectNonCanonicalWritePath(w, r) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
 			return
 		}
 		if st == nil {
@@ -1152,7 +1152,7 @@ func modelAliasValidateAPIHandler(st *store.Store) http.HandlerFunc {
 
 func modelAliasDetailAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if rejectNonCanonicalWritePath(w, r) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
 			return
 		}
 		if st == nil {

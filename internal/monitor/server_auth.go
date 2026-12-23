@@ -363,7 +363,7 @@ func authChangePasswordAPIHandler(authStore *auth.Store) http.HandlerFunc {
 }
 func authTokensAPIHandler(authStore *auth.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if rejectNonCanonicalWritePath(w, r) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
 			return
 		}
 		switch r.Method {
@@ -447,7 +447,7 @@ func handleCreateAuthToken(w http.ResponseWriter, r *http.Request, authStore *au
 }
 func authTokenDetailAPIHandler(authStore *auth.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if rejectNonCanonicalWritePath(w, r) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
 			return
 		}
 		if r.Method != http.MethodDelete {
