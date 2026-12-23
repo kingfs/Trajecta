@@ -7,7 +7,9 @@
 // request-scoped actor/target state that the Monitor middleware and handlers
 // share, the auth-store adapter, and the admin query DTO. It never records
 // passwords, password hashes, complete tokens, API keys, credentials, request or
-// response bodies, raw query strings or arbitrary error text.
+// response bodies, raw request paths/queries or arbitrary error text; the
+// normalized route pattern and bounded, URL-decoded target identifiers are the
+// only path-derived fields it stores.
 package opaudit
 
 import (
@@ -176,6 +178,7 @@ func OutcomeForStatus(status int) string {
 var changeSummaryKeyWhitelist = map[string]struct{}{
 	"action_note":            {},
 	"alias":                  {},
+	"allowed_models":         {},
 	"analysis_batch_size":    {},
 	"analysis_interval_ms":   {},
 	"api_type":               {},
@@ -197,11 +200,13 @@ var changeSummaryKeyWhitelist = map[string]struct{}{
 	"display_name":           {},
 	"enabled":                {},
 	"enabled_count":          {},
+	"executor_count":         {},
 	"expires_set":            {},
 	"force":                  {},
 	"headers_updated":        {},
 	"http_proxy_set":         {},
 	"https_proxy_set":        {},
+	"max_result_bytes":       {},
 	"model":                  {},
 	"model_discovery":        {},
 	"models_added":           {},
@@ -216,23 +221,29 @@ var changeSummaryKeyWhitelist = map[string]struct{}{
 	"password_reset":         {},
 	"plan":                   {},
 	"plan_engine":            {},
+	"prefix":                 {},
 	"priority":               {},
 	"priority_mode":          {},
 	"probe_status":           {},
 	"protocol_family":        {},
+	"provider_preset":        {},
 	"proxy_configured":       {},
 	"proxy_updated":          {},
+	"redaction_arguments":    {},
+	"redaction_output":       {},
 	"reset_backfill":         {},
 	"responses_strategy":     {},
 	"role":                   {},
 	"route_plan_log_level":   {},
 	"routing_profile":        {},
+	"rpm_limit":              {},
 	"scope":                  {},
 	"selection_policy":       {},
 	"settings_updated":       {},
 	"severity":               {},
 	"status":                 {},
 	"target_model":           {},
+	"timeout":                {},
 	"ttl_set":                {},
 	"weight":                 {},
 	"max_rpm":                {},

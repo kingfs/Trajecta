@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -86,7 +88,7 @@ debug:
 		"auth.user.disable":        {"user", "admin", "admin", `{"enabled":false}`},
 		"auth.user.enable":         {"user", "admin", "admin", `{"enabled":true}`},
 		"auth.user.password.reset": {"user", "admin", "admin", `{"password_reset":true}`},
-		"auth.token.create":        {"api_token", "", "agent", `{"name":"agent","scope":"mcp"}`},
+		"auth.token.create":        {"api_token", "", "agent", ""},
 	}
 	for action, want := range wantSuccess {
 		events := byAction[action]
@@ -106,8 +108,19 @@ debug:
 		if want.targetID != "" && success.TargetID != want.targetID {
 			t.Errorf("%s target_id = %q, want %q", action, success.TargetID, want.targetID)
 		}
-		if success.ChangeSummaryJSON != want.summary {
+		if want.summary != "" && success.ChangeSummaryJSON != want.summary {
 			t.Errorf("%s summary = %s, want %s", action, success.ChangeSummaryJSON, want.summary)
+		}
+		if action == "auth.token.create" {
+			var summary map[string]any
+			if err := json.Unmarshal([]byte(success.ChangeSummaryJSON), &summary); err != nil {
+				t.Fatalf("decode token create summary %q: %v", success.ChangeSummaryJSON, err)
+			}
+			prefix, _ := summary["prefix"].(string)
+			if summary["name"] != "agent" || summary["scope"] != "mcp" ||
+				!regexp.MustCompile(`^sk-[A-Za-z0-9_-]{9}$`).MatchString(prefix) {
+				t.Errorf("auth.token.create summary = %s, want name/scope and the 12-character display prefix", success.ChangeSummaryJSON)
+			}
 		}
 	}
 
@@ -127,10 +140,15 @@ debug:
 	}
 
 	raw := auditBlob(records)
-	for _, secret := range []string{"change-me-123", "new-password-456", "another-secret-789", "sk-"} {
+	for _, secret := range []string{"change-me-123", "new-password-456", "another-secret-789"} {
 		if strings.Contains(raw, secret) {
 			t.Fatalf("operation audit rows leaked secret material %q: %s", secret, raw)
 		}
+	}
+	// Only the 12-character display prefix may appear; a full sk- token (43
+	// base64url body characters) must never reach an audit row.
+	if regexp.MustCompile(`sk-[A-Za-z0-9_-]{13,}`).MatchString(raw) {
+		t.Fatalf("operation audit rows leaked a full token rather than the display prefix: %s", raw)
 	}
 }
 

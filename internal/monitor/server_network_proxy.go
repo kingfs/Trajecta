@@ -109,6 +109,11 @@ func networkProxySettingsAPIHandler(st *store.Store) http.HandlerFunc {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
+			// The success audit row committed with the stored settings. Mark
+			// handled before installing the compiled policy: Compile accepted
+			// this exact value above, so netproxy.Configure can only fail if
+			// the compile rule and this path diverge; a publication failure
+			// after commit is a server error, not a second audit row.
 			opaudit.MarkHandled(r.Context())
 			if err := netproxy.Configure(settings); err != nil {
 				// Compile already accepted the same value, so this is only

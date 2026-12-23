@@ -34,13 +34,22 @@ const (
 // provider-model-detect, MCP writes and reads) is intentionally out of scope
 // and returns an empty action so it is not audited yet.
 //
-// The raw path is never stored: only this pattern plus the safe target id.
+// The raw path and query are never stored: only this normalized pattern plus
+// the bounded, URL-decoded target id/label derived from the matched segment.
+//
+// Trailing slashes are accepted only where the concrete handler normalizes
+// them and still performs the write (resource detail/sub-resource paths). For
+// exact collection/settings endpoints a trailing slash has no matching handler
+// write, so it returns no action and is not turned into a misleading failure
+// row.
 func monitorOperationRoute(method, escapedPath string) (pattern, action, targetType, targetID, targetLabel string) {
 	method = strings.ToUpper(strings.TrimSpace(method))
 	if method != http.MethodPost && method != http.MethodPatch && method != http.MethodDelete {
 		return "", "", "", "", ""
 	}
-	escapedPath = strings.TrimRight(strings.TrimSpace(escapedPath), "/")
+	rawPath := strings.TrimSpace(escapedPath)
+	trailingSlash := strings.HasSuffix(rawPath, "/")
+	escapedPath = strings.TrimRight(rawPath, "/")
 	if escapedPath == "" {
 		return "", "", "", "", ""
 	}
@@ -59,6 +68,9 @@ func monitorOperationRoute(method, escapedPath string) (pattern, action, targetT
 
 	// Static one-segment endpoints under /api/<group>.
 	if len(segments) == 2 {
+		if trailingSlash {
+			return "", "", "", "", ""
+		}
 		switch segments[1] {
 		case "channels":
 			if method == http.MethodPost {
@@ -79,15 +91,18 @@ func monitorOperationRoute(method, escapedPath string) (pattern, action, targetT
 		case "auth":
 			switch second {
 			case "password":
-				if method == http.MethodPost {
+				if method == http.MethodPost && !trailingSlash {
 					return "/api/auth/password", "auth.user.password.reset", "user", "", ""
 				}
 			case "tokens":
-				if method == http.MethodPost {
+				if method == http.MethodPost && !trailingSlash {
 					return auditRouteAuthTokensBase, "auth.token.create", "api_token", "", ""
 				}
 			}
 		case "settings":
+			if trailingSlash {
+				return "", "", "", "", ""
+			}
 			switch second {
 			case "routing":
 				if method == http.MethodPatch {
@@ -121,7 +136,10 @@ func monitorOperationRoute(method, escapedPath string) (pattern, action, targetT
 				return "/api/channels/{channel_id}", "channel.delete", "channel", second, ""
 			}
 		case "model-aliases":
-			if second == "" {
+			// /api/model-aliases/validate is a POST-only, read-only preview
+			// route; a PATCH there reaches the detail handler and answers 404,
+			// so it must not be recorded as a failed alias update.
+			if second == "" || second == "validate" {
 				return "", "", "", "", ""
 			}
 			switch method {
@@ -137,6 +155,12 @@ func monitorOperationRoute(method, escapedPath string) (pattern, action, targetT
 		case "detector-plugins":
 			if second != "" && method == http.MethodPatch {
 				return auditRouteDetectorPluginsBase + "/{plugin_id}", "plugin.detector.update", "plugin", second, ""
+			}
+		case "responses":
+			// Only validate_only=false persists anything; the handler itself
+			// suppresses the audit row for validation-only (dry-run) calls.
+			if second == "function-executors" && method == http.MethodPost && !trailingSlash {
+				return "/api/responses/function-executors", "settings.function_executors.update", "settings", "function_executors", ""
 			}
 		}
 		return "", "", "", "", ""
@@ -157,7 +181,7 @@ func monitorOperationRoute(method, escapedPath string) (pattern, action, targetT
 			return auditRouteAuthTokensBase + "/{token_id}", "auth.token.revoke", "api_token", tokenID, ""
 		}
 		if group == "settings" {
-			if len(segments) == 4 && segments[2] == "analysis-queue" && segments[3] == "reset-backfill" && method == http.MethodPost {
+			if len(segments) == 4 && segments[2] == "analysis-queue" && segments[3] == "reset-backfill" && method == http.MethodPost && !trailingSlash {
 				return "/api/settings/analysis-queue/reset-backfill", "settings.analysis_queue.reset_backfill", "settings", "analysis_queue", ""
 			}
 			return "", "", "", "", ""
@@ -181,8 +205,8 @@ func monitorOperationRoute(method, escapedPath string) (pattern, action, targetT
 			if len(segments) == 5 && segments[4] == "batch" && method == http.MethodPatch {
 				return "/api/channels/{channel_id}/models/batch", "channel.model.batch_update", "channel", channelID, ""
 			}
-			if len(segments) >= 5 {
-				model := strings.Join(segments[4:], "/")
+			if len(segments) == 5 {
+				model := segments[4]
 				if model == "" {
 					return "", "", "", "", ""
 				}
@@ -256,30 +280,51 @@ func operationAuditMiddleware(next http.Handler, recorder *opaudit.Recorder) htt
 		})
 		req := r.WithContext(opaudit.WithRequestState(r.Context(), state))
 		statusWriter := &auditStatusWriter{ResponseWriter: w}
+		recordFallback := func(status int) {
+			meta, summary, handled := state.Snapshot()
+			if handled {
+				return
+			}
+			entry := operationAuditFallbackEntry(meta, summary, status)
+			if err := recorder.Record(req.Context(), entry); err != nil {
+				slog.Warn("record operation audit failed", "action", meta.Action, "status", status)
+			}
+		}
+		// A handler panic must still leave failure evidence even though net/http
+		// recovers it into a 500 outside this middleware. Record first, then
+		// re-panic so the server's normal connection/error handling is unchanged.
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				recordFallback(http.StatusInternalServerError)
+				panic(recovered)
+			}
+		}()
 		next.ServeHTTP(statusWriter, req)
 		status := statusWriter.status
 		if status == 0 {
 			status = http.StatusOK
 		}
-		meta, summary, handled := state.Snapshot()
-		if handled {
-			return
-		}
-		// A failed password change is rejected before the auth store is called,
-		// so no auth hook ran: attribute the attempt to the signed-in user.
-		if meta.TargetType == "user" && meta.TargetID == "" && meta.ActorUsername != "" {
-			meta.TargetID = meta.ActorUsername
-			meta.TargetLabel = meta.ActorUsername
-		}
-		entry := opaudit.EntryFromMeta(meta, summary)
-		if status >= http.StatusBadRequest {
-			entry.Outcome = opaudit.OutcomeForStatus(status)
-			entry.ErrorCode = opaudit.ErrorCodeForStatus(status)
-		} else {
-			entry.Outcome = opaudit.OutcomeSuccess
-		}
-		if err := recorder.Record(req.Context(), entry); err != nil {
-			slog.Warn("record operation audit failed", "action", meta.Action, "status", status)
-		}
+		recordFallback(status)
 	})
+}
+
+// operationAuditFallbackEntry builds the middleware's fallback row for a
+// request that did not record an explicit audit row. Only a 2xx response is
+// success: redirects and other non-2xx/non-error statuses are never recorded as
+// successful management operations.
+func operationAuditFallbackEntry(meta opaudit.Meta, summary map[string]any, status int) opaudit.Entry {
+	// A failed password change is rejected before the auth store is called, so
+	// no auth hook ran: attribute the attempt to the signed-in user.
+	if meta.TargetType == "user" && meta.TargetID == "" && meta.ActorUsername != "" {
+		meta.TargetID = meta.ActorUsername
+		meta.TargetLabel = meta.ActorUsername
+	}
+	entry := opaudit.EntryFromMeta(meta, summary)
+	if status >= http.StatusOK && status < http.StatusMultipleChoices {
+		entry.Outcome = opaudit.OutcomeSuccess
+		return entry
+	}
+	entry.Outcome = opaudit.OutcomeForStatus(status)
+	entry.ErrorCode = opaudit.ErrorCodeForStatus(status)
+	return entry
 }

@@ -63,6 +63,36 @@ func TestSanitizeChangeSummaryDropsSensitiveAndUnsafeValues(t *testing.T) {
 	}
 }
 
+func TestSanitizeChangeSummaryKeepsOperationAndTokenPolicyFields(t *testing.T) {
+	summary := map[string]any{
+		"provider_preset":     "qwen_coding",
+		"prefix":              "sk-abcdefgh",
+		"allowed_models":      []string{"gpt-4o", "claude-3-5-sonnet"},
+		"rpm_limit":           60,
+		"timeout":             "3s",
+		"max_result_bytes":    512,
+		"redaction_arguments": true,
+		"redaction_output":    false,
+		"executor_count":      2,
+	}
+	got := SanitizeChangeSummary(summary)
+	if len(got) != len(summary) {
+		t.Fatalf("sanitized keys = %v, want all of %v", got, summary)
+	}
+	for key, want := range summary {
+		if key == "allowed_models" {
+			values, ok := got[key].([]string)
+			if !ok || len(values) != 2 || values[0] != "claude-3-5-sonnet" || values[1] != "gpt-4o" {
+				t.Fatalf("allowed_models = %#v, want sorted list", got[key])
+			}
+			continue
+		}
+		if got[key] != want {
+			t.Fatalf("%s = %#v, want %#v", key, got[key], want)
+		}
+	}
+}
+
 func TestRecorderBuildRecordDefaultsAndSanitizes(t *testing.T) {
 	writer := &recordingWriter{}
 	recorder := NewRecorder(writer)
@@ -132,6 +162,8 @@ func TestErrorCodeAndOutcomeMapping(t *testing.T) {
 		{429, OutcomeFailure, "rate_limited"},
 		{500, OutcomeFailure, "internal_error"},
 		{503, OutcomeFailure, "unavailable"},
+		{302, OutcomeFailure, "http_302"},
+		{307, OutcomeFailure, "http_307"},
 	}
 	for _, tc := range cases {
 		if got := OutcomeForStatus(tc.status); got != tc.outcome {

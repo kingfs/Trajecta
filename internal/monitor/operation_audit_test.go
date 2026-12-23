@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/auth"
+	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/detector"
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -70,6 +72,17 @@ func findOperationAudit(t *testing.T, st *store.Store, action string) store.Oper
 	}
 	t.Fatalf("no operation audit row with action %q; rows=%s", action, dumpOperationAudits(t, st))
 	return store.OperationAuditRecord{}
+}
+
+func operationAuditsByAction(t *testing.T, st *store.Store, action string) []store.OperationAuditRecord {
+	t.Helper()
+	var out []store.OperationAuditRecord
+	for _, record := range listAllOperationAudits(t, st) {
+		if record.Action == action {
+			out = append(out, record)
+		}
+	}
+	return out
 }
 
 func dumpOperationAudits(t *testing.T, st *store.Store) string {
@@ -366,11 +379,16 @@ func TestOperationAuditRecordsAuthTokenAndPasswordWrites(t *testing.T) {
 	if createAudit.TargetType != "api_token" || createAudit.TargetID == "" || createAudit.TargetLabel != "agent" {
 		t.Fatalf("auth.token.create = %+v", createAudit)
 	}
+	var tokenSummary map[string]any
+	if err := json.Unmarshal([]byte(createAudit.ChangeSummaryJSON), &tokenSummary); err != nil {
+		t.Fatalf("decode auth.token.create summary: %v", err)
+	}
 	if createAudit.ActorUsername != "admin" || createAudit.RoutePattern != "/api/auth/tokens" ||
-		createAudit.ChangeSummaryJSON != `{"name":"agent","scope":"mcp"}` {
+		tokenSummary["name"] != "agent" || tokenSummary["scope"] != "mcp" ||
+		tokenSummary["prefix"] != created.Prefix || len(created.Prefix) != 12 {
 		t.Fatalf("auth.token.create request/summary = %+v", createAudit)
 	}
-	if raw := dumpOperationAudits(t, st); strings.Contains(raw, created.Token) || strings.Contains(raw, "sk-") {
+	if raw := dumpOperationAudits(t, st); strings.Contains(raw, created.Token) {
 		t.Fatalf("auth audit leaked the token: %s", raw)
 	}
 
@@ -551,6 +569,11 @@ func TestOperationAuditsAPIAdminOnlyFiltersAndKeyset(t *testing.T) {
 	if rr.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST /api/operation-audits = %d, want 405", rr.Code)
 	}
+	rr = httptest.NewRecorder()
+	adminMux.ServeHTTP(rr, authedRequest(http.MethodHead, "/api/operation-audits", ""))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("HEAD /api/operation-audits = %d, want 200", rr.Code)
+	}
 
 	// Non-admin and unauthenticated callers cannot read evidence.
 	viewerMux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: viewerTestPrincipal()})
@@ -564,5 +587,385 @@ func TestOperationAuditsAPIAdminOnlyFiltersAndKeyset(t *testing.T) {
 	unauthMux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/operation-audits", nil))
 	if rr.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated GET = %d, want 401", rr.Code)
+	}
+}
+
+func TestOperationAuditRecordsProviderPresetCreateAndUpdate(t *testing.T) {
+	st, rtr, svc := configurationFixture(t)
+	mux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: adminTestPrincipal()}, RouteOptions{Router: rtr, ChannelService: svc})
+
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/channels", `{
+		"name":"Preset Audit","base_url":"https://preset-audit.invalid/v1",
+		"api_key":"sk-preset-SECRET-should-not-persist",
+		"api_type":"chat_completions","protocol_family":"openai_compatible"
+	}`))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("create channel = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	var created channelItem
+	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created channel: %v", err)
+	}
+	createAudit := findOperationAudit(t, st, "channel.create")
+	var createSummary map[string]any
+	if err := json.Unmarshal([]byte(createAudit.ChangeSummaryJSON), &createSummary); err != nil {
+		t.Fatalf("decode channel.create summary: %v", err)
+	}
+	if _, ok := createSummary["provider_preset"]; ok {
+		t.Fatalf("channel.create summary recorded an empty provider_preset: %v", createSummary)
+	}
+
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPatch, "/api/channels/"+created.ID, `{"provider_preset":"openai"}`))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("update provider_preset = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	updates := operationAuditsByAction(t, st, "channel.update")
+	if len(updates) != 1 {
+		t.Fatalf("channel.update rows = %d, want 1; rows=%s", len(updates), dumpOperationAudits(t, st))
+	}
+	updateAudit := updates[0]
+	if updateAudit.ChangeSummaryJSON != `{"provider_preset":"openai"}` {
+		t.Fatalf("channel.update summary = %s, want provider_preset preserved", updateAudit.ChangeSummaryJSON)
+	}
+	if raw := dumpOperationAudits(t, st); strings.Contains(raw, "sk-preset-SECRET-should-not-persist") || strings.Contains(raw, "sk-dbuoio") {
+		t.Fatalf("provider preset audit leaked the API key: %s", raw)
+	}
+}
+
+func TestOperationAuditRecordsModelAliasAndChannelResetWrites(t *testing.T) {
+	st, rtr, svc := configurationFixture(t)
+	mux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: adminTestPrincipal()}, RouteOptions{Router: rtr, ChannelService: svc})
+
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/model-aliases", `{"alias":"audit-fast","target_model":"one","channel_id":"primary","enabled":true}`))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("create model alias = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	var created modelAliasItem
+	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created model alias: %v", err)
+	}
+	createAudit := findOperationAudit(t, st, "model_alias.create")
+	if createAudit.TargetType != "model_alias" || createAudit.TargetID != created.ID || createAudit.TargetLabel != "audit-fast" ||
+		createAudit.TargetID == "" || createAudit.RoutePattern != "/api/model-aliases" || createAudit.Outcome != "success" {
+		t.Fatalf("model_alias.create = %+v", createAudit)
+	}
+	if createAudit.ChangeSummaryJSON != `{"alias":"audit-fast","channel_id":"primary","created":true,"enabled":true,"target_model":"one"}` {
+		t.Fatalf("model_alias.create summary = %s", createAudit.ChangeSummaryJSON)
+	}
+
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPatch, "/api/model-aliases/"+created.ID, `{"channel_id":"primary","enabled":false}`))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("update model alias = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	updateAudit := findOperationAudit(t, st, "model_alias.update")
+	if updateAudit.TargetID != created.ID || updateAudit.RoutePattern != "/api/model-aliases/{alias_id}" ||
+		updateAudit.ChangeSummaryJSON != `{"enabled":false}` {
+		t.Fatalf("model_alias.update = %+v", updateAudit)
+	}
+
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodDelete, "/api/model-aliases/"+created.ID, ""))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("delete model alias = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	deleteAudit := findOperationAudit(t, st, "model_alias.delete")
+	if deleteAudit.TargetID != created.ID || deleteAudit.RoutePattern != "/api/model-aliases/{alias_id}" ||
+		deleteAudit.ChangeSummaryJSON != `{"deleted":true}` {
+		t.Fatalf("model_alias.delete = %+v", deleteAudit)
+	}
+
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodDelete, "/api/settings/channels", ""))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("reset channel marker = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	resetAudit := findOperationAudit(t, st, "settings.channels.reset")
+	if resetAudit.TargetType != "settings" || resetAudit.TargetID != "channels" ||
+		resetAudit.RoutePattern != "/api/settings/channels" || resetAudit.Outcome != "success" {
+		t.Fatalf("settings.channels.reset = %+v", resetAudit)
+	}
+	if resetAudit.ChangeSummaryJSON != `{}` {
+		t.Fatalf("settings.channels.reset summary = %s, want empty object", resetAudit.ChangeSummaryJSON)
+	}
+	for _, action := range []string{"model_alias.create", "model_alias.update", "model_alias.delete", "settings.channels.reset"} {
+		if rows := operationAuditsByAction(t, st, action); len(rows) != 1 {
+			t.Fatalf("%s rows = %d, want exactly 1 success row; rows=%s", action, len(rows), dumpOperationAudits(t, st))
+		}
+	}
+}
+
+func TestOperationAuditRecordsChannelProbeAndRejectsExtraPath(t *testing.T) {
+	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5"}]}`))
+	}))
+	defer upstreamServer.Close()
+
+	st := channelProbeTestStore(t, upstreamServer.URL+"/v1", time.Now().UTC().Add(-time.Hour), []store.ChannelModelRecord{
+		{Model: "gpt-5", Source: "manual", Enabled: true},
+	})
+	svc := channel.NewService(st)
+	mux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: adminTestPrincipal()}, RouteOptions{ChannelService: svc})
+
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/channels/primary/probe", `{"detect_provider":false,"enable_discovered":true}`))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("POST /api/channels/primary/probe = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	probes := operationAuditsByAction(t, st, "channel.probe")
+	if len(probes) != 1 {
+		t.Fatalf("channel.probe rows = %d, want 1; rows=%s", len(probes), dumpOperationAudits(t, st))
+	}
+	if probes[0].Outcome != "success" || probes[0].TargetType != "channel" || probes[0].TargetID != "primary" ||
+		probes[0].RoutePattern != "/api/channels/{channel_id}/probe" {
+		t.Fatalf("channel.probe success = %+v", probes[0])
+	}
+	var probeSummary map[string]any
+	if err := json.Unmarshal([]byte(probes[0].ChangeSummaryJSON), &probeSummary); err != nil {
+		t.Fatalf("decode channel.probe summary: %v", err)
+	}
+	if probeSummary["probe_status"] != "success" {
+		t.Fatalf("channel.probe summary = %v, want probe_status success", probeSummary)
+	}
+
+	// Extra path segments are not the probe route: no probe runs, no writeback
+	// and no audit row.
+	beforeRuns, err := st.ListChannelProbeRuns("primary", 20)
+	if err != nil {
+		t.Fatalf("ListChannelProbeRuns() error = %v", err)
+	}
+	beforeRecord, err := st.GetChannelConfig("primary")
+	if err != nil {
+		t.Fatalf("GetChannelConfig() error = %v", err)
+	}
+	beforeAudits := len(listAllOperationAudits(t, st))
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/channels/primary/probe/extra", `{"detect_provider":false}`))
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("POST /api/channels/primary/probe/extra = %d, want 404; body=%s", rr.Code, rr.Body.String())
+	}
+	afterRuns, err := st.ListChannelProbeRuns("primary", 20)
+	if err != nil {
+		t.Fatalf("ListChannelProbeRuns() after extra path error = %v", err)
+	}
+	afterRecord, err := st.GetChannelConfig("primary")
+	if err != nil {
+		t.Fatalf("GetChannelConfig() after extra path error = %v", err)
+	}
+	if len(afterRuns) != len(beforeRuns) || afterRecord.LastProbeAt != beforeRecord.LastProbeAt ||
+		afterRecord.LastProbeStatus != beforeRecord.LastProbeStatus {
+		t.Fatalf("extra probe path wrote state: runs %d->%d, record %+v -> %+v", len(beforeRuns), len(afterRuns), beforeRecord, afterRecord)
+	}
+	if afterAudits := len(listAllOperationAudits(t, st)); afterAudits != beforeAudits {
+		t.Fatalf("extra probe path wrote audit rows: %d -> %d; rows=%s", beforeAudits, afterAudits, dumpOperationAudits(t, st))
+	}
+
+	// A failed canonical probe records exactly one failure row.
+	failingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
+	}))
+	defer failingServer.Close()
+	failingStore := channelProbeTestStore(t, failingServer.URL+"/v1", time.Now().UTC().Add(-time.Hour), nil)
+	failingMux := muxWithPrincipal(t, failingStore, staticPrincipalVerifier{principal: adminTestPrincipal()}, RouteOptions{ChannelService: channel.NewService(failingStore)})
+	rr = httptest.NewRecorder()
+	failingMux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/channels/primary/probe", `{"detect_provider":false}`))
+	if rr.Code != http.StatusBadGateway {
+		t.Fatalf("failed probe = %d, want 502; body=%s", rr.Code, rr.Body.String())
+	}
+	failedProbes := operationAuditsByAction(t, failingStore, "channel.probe")
+	if len(failedProbes) != 1 || failedProbes[0].Outcome != "failure" || failedProbes[0].ErrorCode != "internal_error" {
+		t.Fatalf("failed probe audit = %+v", failedProbes)
+	}
+}
+
+func TestOperationAuditRecordsFunctionExecutorWrites(t *testing.T) {
+	st, err := newTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	mux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: adminTestPrincipal()})
+
+	// validate_only is the default dry-run path: no persistence and no row.
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/responses/function-executors", `{"enabled":true,"timeout":"2s"}`))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("validate-only function executors = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	if rows := listAllOperationAudits(t, st); len(rows) != 0 {
+		t.Fatalf("validate-only function executors wrote audit rows: %s", dumpOperationAudits(t, st))
+	}
+
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/responses/function-executors", `{
+		"validate_only":false,"enabled":true,"timeout":"4s","max_result_bytes":512,
+		"redaction":{"arguments":true,"output":false}
+	}`))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("apply function executors = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	success := operationAuditsByAction(t, st, "settings.function_executors.update")
+	if len(success) != 1 || success[0].Outcome != "success" || success[0].TargetType != "settings" ||
+		success[0].TargetID != "function_executors" || success[0].RoutePattern != "/api/responses/function-executors" {
+		t.Fatalf("settings.function_executors.update success = %+v", success)
+	}
+	if success[0].ChangeSummaryJSON != `{"enabled":true,"executor_count":0,"max_result_bytes":512,"redaction_arguments":true,"redaction_output":false,"timeout":"4s"}` {
+		t.Fatalf("settings.function_executors.update summary = %s", success[0].ChangeSummaryJSON)
+	}
+	persisted, ok, err := st.LoadResponsesFunctionExecutorConfigSnapshot(context.Background())
+	if err != nil || !ok || !persisted.Enabled || persisted.Timeout != 4*time.Second || persisted.MaxResultBytes != 512 {
+		t.Fatalf("persisted function executor config = %+v ok=%v err=%v", persisted, ok, err)
+	}
+
+	// An applying request rejected during validation is a failure row, and the
+	// earlier success row is not repeated.
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/responses/function-executors", `{"validate_only":false,"timeout":"not-a-duration"}`))
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("invalid function executors apply = %d, want 400; body=%s", rr.Code, rr.Body.String())
+	}
+	rows := operationAuditsByAction(t, st, "settings.function_executors.update")
+	if len(rows) != 2 {
+		t.Fatalf("settings.function_executors.update rows = %d, want success+failure; rows=%s", len(rows), dumpOperationAudits(t, st))
+	}
+	var failures int
+	for _, row := range rows {
+		if row.Outcome == "failure" {
+			failures++
+			if row.ErrorCode != "validation_failed" {
+				t.Fatalf("failed function executor audit error_code = %q, want validation_failed", row.ErrorCode)
+			}
+		}
+	}
+	if failures != 1 {
+		t.Fatalf("settings.function_executors.update failures = %d, want 1; rows=%s", failures, dumpOperationAudits(t, st))
+	}
+}
+
+func TestOperationAuditDoesNotRecordDryRunOrMisleadingRoutes(t *testing.T) {
+	st, rtr, svc := configurationFixture(t)
+	mux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: adminTestPrincipal()}, RouteOptions{Router: rtr, ChannelService: svc})
+
+	requests := []struct {
+		name       string
+		method     string
+		path       string
+		body       string
+		expectCode int
+	}{
+		{name: "alias validate patch", method: http.MethodPatch, path: "/api/model-aliases/validate", body: `{}`},
+		{name: "alias validate post", method: http.MethodPost, path: "/api/model-aliases/validate", body: `{"alias":"x","target_model":"one"}`, expectCode: http.StatusOK},
+		{name: "channel collection trailing slash", method: http.MethodPost, path: "/api/channels/", body: `{}`},
+		{name: "model alias collection trailing slash", method: http.MethodPost, path: "/api/model-aliases/", body: `{}`},
+		{name: "settings trailing slash", method: http.MethodPatch, path: "/api/settings/routing/", body: `{"responses_strategy":"native_only"}`},
+		{name: "channel reset trailing slash", method: http.MethodDelete, path: "/api/settings/channels/"},
+		{name: "channel model extra segment", method: http.MethodPatch, path: "/api/channels/primary/models/one/extra", body: `{"enabled":false}`},
+		{name: "channel probe extra segment", method: http.MethodPost, path: "/api/channels/primary/probe/extra", body: `{}`},
+		{name: "unknown route", method: http.MethodPatch, path: "/api/no-such-route", body: `{}`},
+	}
+	for _, tc := range requests {
+		t.Run(tc.name, func(t *testing.T) {
+			rr := httptest.NewRecorder()
+			mux.ServeHTTP(rr, authedRequest(tc.method, tc.path, tc.body))
+			if tc.expectCode != 0 {
+				if rr.Code != tc.expectCode {
+					t.Fatalf("%s %s = %d, want %d; body=%s", tc.method, tc.path, rr.Code, tc.expectCode, rr.Body.String())
+				}
+			} else if rr.Code == http.StatusOK {
+				t.Fatalf("%s %s unexpectedly succeeded (200)", tc.method, tc.path)
+			}
+			if rows := listAllOperationAudits(t, st); len(rows) != 0 {
+				t.Fatalf("%s %s wrote a misleading or residual audit row: %s", tc.method, tc.path, dumpOperationAudits(t, st))
+			}
+		})
+	}
+}
+
+func TestOperationAuditFallbackTreatsOnly2xxAsSuccess(t *testing.T) {
+	st, err := newTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	recorder := opaudit.NewRecorder(st)
+	handler := operationAuditMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusFound)
+	}), recorder)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodPatch, "/api/settings/routing", strings.NewReader(`{}`)))
+	if rr.Code != http.StatusFound {
+		t.Fatalf("redirect handler status = %d, want 302", rr.Code)
+	}
+	rows := operationAuditsByAction(t, st, "settings.routing.update")
+	if len(rows) != 1 || rows[0].Outcome != "failure" || rows[0].ErrorCode != "http_302" {
+		t.Fatalf("3xx fallback audit = %+v, want one failure row with http_302", rows)
+	}
+}
+
+func TestOperationAuditMiddlewareRecordsPanicAsFailure(t *testing.T) {
+	st, err := newTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	recorder := opaudit.NewRecorder(st)
+	handler := operationAuditMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic("boom-secret-should-not-be-stored")
+	}), recorder)
+	func() {
+		defer func() {
+			if recovered := recover(); recovered == nil {
+				t.Fatal("panic was not re-raised")
+			}
+		}()
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPatch, "/api/settings/routing", strings.NewReader(`{}`)))
+	}()
+	rows := operationAuditsByAction(t, st, "settings.routing.update")
+	if len(rows) != 1 || rows[0].Outcome != "failure" || rows[0].ErrorCode != "internal_error" {
+		t.Fatalf("panic fallback audit = %+v, want one failure row with internal_error", rows)
+	}
+	if raw := dumpOperationAudits(t, st); strings.Contains(raw, "boom-secret") {
+		t.Fatalf("panic audit stored the panic value: %s", raw)
+	}
+}
+
+func TestOperationAuditWriteFailureRollsBackConfigurationChange(t *testing.T) {
+	st, err := newTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.UpsertChannelConfig(store.ChannelConfigRecord{
+		ID: "primary", Name: "Primary", Enabled: true, BaseURL: "https://example.invalid/v1",
+		ProviderPreset: "openai", HeadersJSON: "{}",
+	}); err != nil {
+		t.Fatalf("UpsertChannelConfig() error = %v", err)
+	}
+	if _, err := st.EntClient().ExecContext(context.Background(), `CREATE TRIGGER fail_operation_audit_insert BEFORE INSERT ON operation_audit_logs BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil {
+		t.Fatalf("create audit failure trigger: %v", err)
+	}
+	mux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: adminTestPrincipal()}, RouteOptions{ChannelService: channel.NewService(st)})
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPatch, "/api/channels/primary", `{"name":"Should Roll Back"}`))
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("PATCH channel with failing audit insert = %d, want 500; body=%s", rr.Code, rr.Body.String())
+	}
+	saved, err := st.GetChannelConfig("primary")
+	if err != nil {
+		t.Fatalf("GetChannelConfig() error = %v", err)
+	}
+	if saved.Name != "Primary" {
+		t.Fatalf("business change committed despite audit failure: name=%q", saved.Name)
+	}
+	if rows := listAllOperationAudits(t, st); len(rows) != 0 {
+		t.Fatalf("audit rows written despite failing trigger: %s", dumpOperationAudits(t, st))
 	}
 }

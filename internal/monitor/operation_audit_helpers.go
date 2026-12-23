@@ -13,7 +13,6 @@ func channelCreateAuditSummary(record store.ChannelConfigRecord, models []string
 	summary := map[string]any{
 		"name":            record.Name,
 		"enabled":         record.Enabled,
-		"provider_preset": record.ProviderPreset,
 		"plan":            record.Plan,
 		"api_type":        record.APIType,
 		"model_discovery": record.ModelDiscovery,

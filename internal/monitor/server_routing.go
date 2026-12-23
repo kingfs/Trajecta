@@ -118,6 +118,13 @@ func routingSettingsAPIHandler(st *store.Store, rtr *router.Router) http.Handler
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
+			// The success audit row committed inside the transaction above. Mark
+			// handled before publishing the router snapshot: the audit records
+			// the committed configuration, and the setters below re-check only
+			// values the transaction already validated, so a publication error
+			// would otherwise leave both a committed success row and a fallback
+			// failure row for one request. If runtime publication ever becomes
+			// fallible, record that outcome before marking handled.
 			opaudit.MarkHandled(r.Context())
 			if rtr != nil {
 				if err := rtr.SetPriorityMode(saved.PriorityMode); err != nil {

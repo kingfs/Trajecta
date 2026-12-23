@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -50,6 +51,70 @@ func withoutAudit(ctx context.Context) context.Context {
 func auditSuppressed(ctx context.Context) bool {
 	suppressed, _ := ctx.Value(auditSuppressedKey{}).(bool)
 	return suppressed
+}
+
+// tokenCreateAudit owns the deferred auth.token.create audit event for one
+// token-creation attempt. The constructor normalizes an empty name to the
+// stored default "api-token" and captures scope; a caller fills the created
+// row id/label and the safe display prefix once the insert succeeds. extra
+// carries optional safe summary fields (for example the token policy fields
+// added by the token-identity branch) without leaking the raw token or hash.
+//
+// The helper is reusable across CreateToken and any future options-based
+// wrapper: construct it before the work, defer finish, and record the created
+// row through setCreated before returning. emitAudit still honors withoutAudit,
+// so the login session token is not reported as a management creation.
+type tokenCreateAudit struct {
+	event AuditEvent
+}
+
+func newTokenCreateAudit(name, scope string, extra map[string]any) *tokenCreateAudit {
+	displayName := strings.TrimSpace(name)
+	if displayName == "" {
+		displayName = "api-token"
+	}
+	summary := map[string]any{
+		"name":  displayName,
+		"scope": NormalizeTokenScope(scope),
+	}
+	for key, value := range extra {
+		summary[key] = value
+	}
+	return &tokenCreateAudit{event: AuditEvent{
+		Action:        "auth.token.create",
+		TargetType:    "api_token",
+		TargetLabel:   displayName,
+		ChangeSummary: summary,
+	}}
+}
+
+func (a *tokenCreateAudit) setCreated(id int, name, prefix string) {
+	if a == nil {
+		return
+	}
+	if id > 0 {
+		a.event.TargetID = strconv.Itoa(id)
+	}
+	if normalizedName := strings.TrimSpace(name); normalizedName != "" {
+		a.event.TargetLabel = normalizedName
+		a.event.ChangeSummary["name"] = normalizedName
+	}
+	if prefix = strings.TrimSpace(prefix); prefix != "" {
+		a.event.ChangeSummary["prefix"] = prefix
+	}
+}
+
+func (a *tokenCreateAudit) finish(ctx context.Context, s *Store, err error) {
+	if a == nil || s == nil {
+		return
+	}
+	if err != nil {
+		a.event.Outcome = AuditOutcomeFailure
+		a.event.Err = err
+	} else {
+		a.event.Outcome = AuditOutcomeSuccess
+	}
+	s.emitAudit(ctx, a.event)
 }
 
 // auditSinkState is guarded because RegisterRoutes installs the sink at startup

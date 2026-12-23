@@ -437,25 +437,8 @@ func (s *Store) AuthenticatePassword(ctx context.Context, username string, passw
 
 func (s *Store) CreateToken(ctx context.Context, username string, name string, scope string, ttl time.Duration) (result TokenResult, err error) {
 	username = normalizeUsername(username)
-	createdID := 0
-	createdName := ""
-	event := AuditEvent{Action: "auth.token.create", TargetType: "api_token", TargetLabel: strings.TrimSpace(name)}
-	defer func() {
-		if err != nil {
-			event.Outcome = AuditOutcomeFailure
-			event.Err = err
-			s.emitAudit(ctx, event)
-			return
-		}
-		if createdID > 0 {
-			event.TargetID = strconv.Itoa(createdID)
-		}
-		if createdName != "" {
-			event.TargetLabel = createdName
-		}
-		event.ChangeSummary = map[string]any{"name": strings.TrimSpace(name), "scope": NormalizeTokenScope(scope)}
-		s.emitAudit(ctx, event)
-	}()
+	audit := newTokenCreateAudit(name, scope, nil)
+	defer func() { audit.finish(ctx, s, err) }()
 	if ttl < 0 {
 		return TokenResult{}, errors.New("token ttl must be non-negative")
 	}
@@ -488,9 +471,9 @@ func (s *Store) CreateToken(ctx context.Context, username string, name string, s
 	if err != nil {
 		return TokenResult{}, err
 	}
-	createdID = tokenRow.ID
-	createdName = tokenRow.Name
-	return TokenResult{Token: raw, Prefix: tokenDisplayPrefix(raw)}, nil
+	prefix := tokenDisplayPrefix(raw)
+	audit.setCreated(tokenRow.ID, tokenRow.Name, prefix)
+	return TokenResult{Token: raw, Prefix: prefix}, nil
 }
 
 func (s *Store) ListTokens(ctx context.Context, username string) ([]TokenRecord, error) {

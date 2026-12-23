@@ -36,15 +36,17 @@ func decodeChannelProbeRequest(w http.ResponseWriter, r *http.Request) (channelP
 // in-flight upstream calls without holding the configuration write lock.
 var channelProbeTimeout = 30 * time.Second
 
-// channelProbePathChannelID reports whether r addresses the channel probe path
-// (/api/channels/{id}/probe[/...]) and returns the channel id.
+// channelProbePathChannelID reports whether r addresses the exact channel probe
+// path (/api/channels/{id}/probe) and returns the channel id. Extra path
+// segments are not the probe route: they fall through to the normal channel
+// detail handler's 404 instead of running a probe write un-audited.
 func channelProbePathChannelID(r *http.Request) (string, bool) {
 	if r == nil || r.URL == nil {
 		return "", false
 	}
 	rest := strings.TrimPrefix(pathClean(r.URL.Path), "/api/channels/")
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
-	if len(parts) < 2 || strings.TrimSpace(parts[0]) == "" || parts[1] != "probe" {
+	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || parts[1] != "probe" {
 		return "", false
 	}
 	return parts[0], true

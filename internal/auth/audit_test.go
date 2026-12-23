@@ -136,8 +136,12 @@ func TestAuthStoreAuditsUserAndTokenWrites(t *testing.T) {
 		event.TargetType != "api_token" || event.TargetID == "" || event.TargetLabel != "agent" {
 		t.Fatalf("create token audit = %+v", event)
 	}
-	if event.ChangeSummary["name"] != "agent" || event.ChangeSummary["scope"] != ScopeMCP {
+	if event.ChangeSummary["name"] != "agent" || event.ChangeSummary["scope"] != ScopeMCP ||
+		event.ChangeSummary["prefix"] != token.Prefix {
 		t.Fatalf("create token summary = %v", event.ChangeSummary)
+	}
+	if len(token.Prefix) != 12 || !strings.HasPrefix(token.Token, token.Prefix) {
+		t.Fatalf("create token prefix = %q, want the 12-character display prefix of the token", token.Prefix)
 	}
 	assertNoSecretInAudit(t, event, token.Token)
 	assertNoSecretInAudit(t, event, hashToken(token.Token))
@@ -206,6 +210,64 @@ func TestAuthStoreLoginTokenIsNotAuditedAsManagementCreate(t *testing.T) {
 	}
 	if after := len(sink.snapshot()); after != before+1 {
 		t.Fatalf("CreateToken emitted %d events, want 1", after-before)
+	}
+}
+
+func TestAuthStoreTokenCreateAuditNormalizesEmptyNameAndRecordsPrefix(t *testing.T) {
+	st, sink := newAuditTestStore(t)
+	ctx := context.Background()
+	if _, err := st.CreateUserWithRole(ctx, "admin", "change-me-123", RoleAdmin); err != nil {
+		t.Fatalf("CreateUserWithRole() error = %v", err)
+	}
+
+	token, err := st.CreateToken(ctx, "admin", "   ", ScopeMCP, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateToken(empty name) error = %v", err)
+	}
+	event := sink.last()
+	if event.Action != "auth.token.create" || event.Outcome != AuditOutcomeSuccess ||
+		event.TargetLabel != "api-token" || event.TargetID == "" {
+		t.Fatalf("empty-name token audit = %+v", event)
+	}
+	if event.ChangeSummary["name"] != "api-token" || event.ChangeSummary["scope"] != ScopeMCP ||
+		event.ChangeSummary["prefix"] != token.Prefix {
+		t.Fatalf("empty-name token summary = %v", event.ChangeSummary)
+	}
+	assertNoSecretInAudit(t, event, token.Token)
+
+	// A rejected create is still recorded with the normalized name and no prefix.
+	if _, err := st.CreateToken(ctx, "admin", "", ScopeAll, -time.Second); err == nil {
+		t.Fatal("CreateToken(negative ttl) succeeded, want error")
+	}
+	event = sink.last()
+	if event.Action != "auth.token.create" || event.Outcome != AuditOutcomeFailure || event.Err == nil {
+		t.Fatalf("failed token create audit = %+v", event)
+	}
+	if event.TargetLabel != "api-token" || event.ChangeSummary["name"] != "api-token" || event.ChangeSummary["scope"] != ScopeAll {
+		t.Fatalf("failed token create target/summary = %+v / %v", event, event.ChangeSummary)
+	}
+	if _, ok := event.ChangeSummary["prefix"]; ok {
+		t.Fatalf("failed token create recorded a prefix: %v", event.ChangeSummary)
+	}
+
+	// The helper accepts optional safe policy fields for an options-based token
+	// creation path (allowed models / RPM limit) while retaining the same
+	// normalized display name and prefix handling.
+	audit := newTokenCreateAudit("", ScopeAll, map[string]any{
+		"allowed_models": []string{"gpt-4o"},
+		"rpm_limit":      5,
+	})
+	if audit.event.ChangeSummary["name"] != "api-token" || audit.event.ChangeSummary["scope"] != ScopeAll ||
+		audit.event.ChangeSummary["rpm_limit"] != 5 {
+		t.Fatalf("helper summary = %v", audit.event.ChangeSummary)
+	}
+	models, ok := audit.event.ChangeSummary["allowed_models"].([]string)
+	if !ok || len(models) != 1 || models[0] != "gpt-4o" {
+		t.Fatalf("helper allowed_models = %#v", audit.event.ChangeSummary["allowed_models"])
+	}
+	audit.setCreated(0, "", "sk-1234567890")
+	if audit.event.TargetLabel != "api-token" || audit.event.ChangeSummary["prefix"] != "sk-1234567890" {
+		t.Fatalf("helper after setCreated = %+v", audit.event)
 	}
 }
 
