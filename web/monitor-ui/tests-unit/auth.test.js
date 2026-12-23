@@ -21,12 +21,16 @@ test("login verifies the cookie with auth/me rather than using the response toke
   }
 });
 
-test("a rejected session cookie does not produce a successful login or fallback admin", async (t) => {
+test("a rejected session cookie is reported as a browser cookie failure, not bad credentials", async (t) => {
   t.mock.method(globalThis, "fetch", async (path) => jsonResponse(
     path === apiPaths.authLogin ? 200 : 401,
     path === apiPaths.authLogin ? { token: "unused" } : { error: "unauthorized" },
   ));
-  await assert.rejects(loginMonitor({ username: "reader", password: "password" }), { status: 401, message: "unauthorized" });
+  await assert.rejects(loginMonitor({ username: "reader", password: "password" }), {
+    status: 401,
+    code: "session_not_established",
+    message: "browser did not keep the session cookie",
+  });
 });
 
 test("failed password verification never attempts auth/me", async (t) => {

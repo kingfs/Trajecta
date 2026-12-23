@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -237,7 +238,8 @@ func TestRealtimeSocketAuthenticatesFromTheSessionCookie(t *testing.T) {
 	// A browser cannot set an Authorization header on a WebSocket, so the
 	// HttpOnly session cookie is what authenticates the upgrade.
 	socketURL := "ws" + strings.TrimPrefix(server.URL, "http") + realtimeSocketPath
-	header := http.Header{"Cookie": []string{monitorSessionCookie + "=console-token"}, "Origin": []string{server.URL}}
+	cookieName := monitorSessionCookieNameForRequest(&http.Request{Host: strings.TrimPrefix(server.URL, "http://")})
+	header := http.Header{"Cookie": []string{cookieName + "=console-token"}, "Origin": []string{server.URL}}
 	conn, response, err := websocket.DefaultDialer.Dial(socketURL, header)
 	if err != nil {
 		status := 0
@@ -263,6 +265,57 @@ func TestRealtimeSocketAuthenticatesFromTheSessionCookie(t *testing.T) {
 		}
 		t.Fatalf("dial without a cookie status = %d, want 401", status)
 	}
+}
+
+type realtimeLeaseVerifier struct {
+	token   string
+	renewAt time.Time
+}
+
+func (v realtimeLeaseVerifier) VerifyToken(_ context.Context, token string) (auth.Principal, bool, error) {
+	if token != v.token {
+		return auth.Principal{}, false, nil
+	}
+	return auth.Principal{
+		UserID:         1,
+		Username:       "admin",
+		Role:           auth.RoleAdmin,
+		Scope:          auth.ScopeAll,
+		TokenExpiresAt: v.renewAt.Add(time.Hour),
+		RenewAt:        v.renewAt,
+	}, true, nil
+}
+
+func TestRealtimeSocketReauthenticatesWhenItsSessionLeaseIsDue(t *testing.T) {
+	t.Parallel()
+
+	st := newRealtimeTestStore(t)
+	hub := newRealtimeHub(st)
+	verifier := realtimeLeaseVerifier{token: "lease-token", renewAt: time.Now().Add(80 * time.Millisecond)}
+	mux := http.NewServeMux()
+	mux.HandleFunc(realtimeSocketPath, monitorAuthRequired(realtimeSocketAPIHandler(hub), verifier))
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	socketURL := "ws" + strings.TrimPrefix(server.URL, "http") + realtimeSocketPath
+	cookieName := monitorSessionCookieNameForRequest(&http.Request{Host: strings.TrimPrefix(server.URL, "http://")})
+	header := http.Header{"Cookie": []string{cookieName + "=lease-token"}, "Origin": []string{server.URL}}
+	conn, _, err := websocket.DefaultDialer.Dial(socketURL, header)
+	if err != nil {
+		t.Fatalf("dial with leased cookie error = %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = conn.ReadMessage()
+	var closeErr *websocket.CloseError
+	if !errors.As(err, &closeErr) || closeErr.Code != realtimeCloseReauth {
+		t.Fatalf("socket read after lease = %v, want close code %d", err, realtimeCloseReauth)
+	}
+	waitFor(t, func() bool {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		return len(hub.clients) == 0 && hub.unsubscribe == nil
+	}, "the reauthentication close did not release the socket and its store subscription")
 }
 
 // waitFor polls a condition with a deadline so the test does not depend on how

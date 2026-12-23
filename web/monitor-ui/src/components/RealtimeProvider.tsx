@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
+import { useAuth } from "@/lib/auth";
 import {
   matchingResourceKeys,
   RealtimeStatus,
@@ -43,6 +44,7 @@ const RECONNECT_MAX_MS = 300_000;
 // which makes every TypeScript caller that renders a child a type error.
 export function RealtimeProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const { revalidate } = useAuth();
   const socketRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -143,6 +145,12 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         if (disposed) {
           return;
         }
+        // A socket proves who was authenticated at upgrade, not that the
+        // session still exists now. The server closes a healthy socket when its
+        // rolling renewal is due; this ordinary HTTP check renews the cookie
+        // before the reconnect, or ends the UI on a definitive 401. A network
+        // failure leaves the screen alone while the reconnect backoff runs.
+        void revalidate();
         // The console has no refresh timers, so a socket that cannot connect is
         // the one failure a reader cannot see: say it once, with the delay the
         // retry will use, and let the sidebar indicator carry the state from
@@ -176,7 +184,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }
       socketRef.current = null;
     };
-  }, [queryClient]);
+  }, [queryClient, revalidate]);
 
   return children;
 }

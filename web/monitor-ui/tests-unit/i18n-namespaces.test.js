@@ -84,7 +84,10 @@ describe("locale namespaces", () => {
       // every one exists in both languages.
       // The live-page cleanup removes live.window and adds the clear-list and
       // pause/resume hint keys (+3 -1).
-      assert.equal(seen.size, 2485, `${language} flattened key count changed`);
+      // The auth screen now says only what the reader needs: removed the
+      // explanatory paragraphs and token/cookie internals, and added explicit
+      // sign-in progress and browser/session failure messages.
+      assert.equal(seen.size, 2483, `${language} flattened key count changed`);
     }
   });
 });

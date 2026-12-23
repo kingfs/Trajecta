@@ -1,7 +1,10 @@
 package monitor
 
 import (
+	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net"
@@ -26,13 +29,74 @@ const (
 	// and far below a useful online guessing rate.
 	loginMaxFailures   = 10
 	loginFailureWindow = 15 * time.Minute
-	// SameSite is defense in depth, not a substitute for the Origin check:
-	// sibling origins on the same site can still send a Lax cookie.
+	// SameSite is defense in depth, not a substitute for the Origin check or
+	// the per-origin name below. There is deliberately no single global session
+	// cookie: cookies ignore ports, so two Monitor listeners on the same host
+	// would otherwise overwrite one shared slot and receive each other's token.
 	monitorSessionCookie = "trajecta_monitor_session"
-	// Cookies are not port-scoped. Keep the session off the proxy's /v1 paths
-	// and the management MCP endpoint, even on the same hostname.
+	// Keep the session off the proxy's /v1 paths and the management MCP
+	// endpoint, even on the same hostname.
 	monitorSessionCookiePath = "/api"
 )
+
+func monitorSessionCookieNameForRequest(r *http.Request) string {
+	authority := strings.ToLower(strings.TrimSpace(r.Host))
+	if host, port, err := net.SplitHostPort(authority); err == nil {
+		host = strings.TrimSuffix(host, ".")
+		// Browsers omit the default port in Host; canonicalise an explicit
+		// default to the same name so :443 and the bare hostname share one
+		// login while every non-default port gets its own.
+		if port == "80" || port == "443" {
+			authority = host
+		} else {
+			authority = net.JoinHostPort(host, port)
+		}
+	} else if strings.HasPrefix(authority, "[") && strings.HasSuffix(authority, "]") {
+		authority = strings.TrimSuffix(strings.TrimPrefix(authority, "["), "]")
+	} else {
+		authority = strings.TrimSuffix(authority, ".")
+	}
+	sum := sha256.Sum256([]byte("trajecta-monitor-session:" + authority))
+	return monitorSessionCookie + "_" + hex.EncodeToString(sum[:8])
+}
+
+func setMonitorSessionCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int, secure bool) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     monitorSessionCookieNameForRequest(r),
+		Value:    value,
+		Path:     monitorSessionCookiePath,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		MaxAge:   maxAge,
+	})
+}
+
+// clearLegacyMonitorSessionCookies retires the pre-isolation names, including
+// the original root-path cookie. It never touches another listener's scoped
+// name. New logins can therefore replace their own cookie in one Set-Cookie;
+// only an explicit logout also expires the scoped name.
+func clearLegacyMonitorSessionCookies(w http.ResponseWriter, secure bool) {
+	for _, path := range []string{monitorSessionCookiePath, "/"} {
+		http.SetCookie(w, &http.Cookie{
+			Name:     monitorSessionCookie,
+			Value:    "",
+			Path:     path,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			Secure:   secure,
+			MaxAge:   -1,
+		})
+	}
+}
+
+// clearMonitorSessionCookies removes this request authority's cookie plus the
+// pre-isolation shared names. Other Monitor listeners on the same host are
+// untouched because their per-origin names hash differently.
+func clearMonitorSessionCookies(w http.ResponseWriter, r *http.Request, secure bool) {
+	setMonitorSessionCookie(w, r, "", -1, secure)
+	clearLegacyMonitorSessionCookies(w, secure)
+}
 
 func authStatusAPIHandler(verifier auth.TokenVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -90,16 +154,8 @@ func authLoginAPIHandler(authStore *auth.Store, jwtManager *auth.JWTManager, ttl
 			return
 		}
 		throttle.reset(key)
-		clearLegacyMonitorCookie(w, secureCookie)
-		http.SetCookie(w, &http.Cookie{
-			Name:     monitorSessionCookie,
-			Value:    token.Token,
-			Path:     monitorSessionCookiePath,
-			HttpOnly: true,
-			SameSite: http.SameSiteLaxMode,
-			Secure:   secureCookie,
-			MaxAge:   int(ttl.Seconds()),
-		})
+		clearLegacyMonitorSessionCookies(w, secureCookie)
+		setMonitorSessionCookie(w, r, token.Token, int(ttl.Seconds()), secureCookie)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
 }
@@ -117,26 +173,9 @@ func authLogoutAPIHandler(secureCookie bool) http.HandlerFunc {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "same-origin request required"})
 			return
 		}
-		clearLegacyMonitorCookie(w, secureCookie)
-		http.SetCookie(w, &http.Cookie{
-			Name:     monitorSessionCookie,
-			Value:    "",
-			Path:     monitorSessionCookiePath,
-			HttpOnly: true,
-			SameSite: http.SameSiteLaxMode,
-			Secure:   secureCookie,
-			MaxAge:   -1,
-		})
+		clearMonitorSessionCookies(w, r, secureCookie)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
-}
-
-// clearLegacyMonitorCookie retires the original PR's overly broad cookie.
-func clearLegacyMonitorCookie(w http.ResponseWriter, secure bool) {
-	http.SetCookie(w, &http.Cookie{
-		Name: monitorSessionCookie, Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
-	})
 }
 
 // loginThrottle is an in-memory, per-(IP, username) failure counter. It is not
@@ -465,6 +504,47 @@ func authTokenDetailAPIHandler(authStore *auth.Store) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
 }
+
+// monitorSessionAuth carries monitor-specific cookie settings beside the
+// verifier. RegisterRoutes wraps its verifier once, so the ordinary and admin
+// auth gates share the same rolling-session policy without changing every
+// route's call signature.
+type monitorSessionAuth struct {
+	verifier     auth.TokenVerifier
+	secureCookie bool
+}
+
+func (v *monitorSessionAuth) VerifyToken(ctx context.Context, token string) (auth.Principal, bool, error) {
+	if v == nil || v.verifier == nil {
+		return auth.Principal{}, false, nil
+	}
+	return v.verifier.VerifyToken(ctx, token)
+}
+
+func (v *monitorSessionAuth) VerifySessionToken(ctx context.Context, token string) (auth.Principal, auth.TokenResult, bool, error) {
+	if v == nil || v.verifier == nil {
+		return auth.Principal{}, auth.TokenResult{}, false, nil
+	}
+	if rolling, ok := v.verifier.(auth.SessionTokenVerifier); ok {
+		return rolling.VerifySessionToken(ctx, token)
+	}
+	principal, ok, err := v.verifier.VerifyToken(ctx, token)
+	return principal, auth.TokenResult{}, ok, err
+}
+
+func monitorSecureSessionCookie(verifier auth.TokenVerifier) bool {
+	policy, ok := verifier.(*monitorSessionAuth)
+	return ok && policy.secureCookie
+}
+
+func writeMonitorAuthUnavailable(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+		"code":  "auth_unavailable",
+		"error": "authentication service is temporarily unavailable",
+	})
+}
+
 func monitorAuthRequired(next http.HandlerFunc, verifier auth.TokenVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Internal in-process callers (MCP tools) pass the authenticated
@@ -477,17 +557,47 @@ func monitorAuthRequired(next http.HandlerFunc, verifier auth.TokenVerifier) htt
 				return
 			}
 			authReq := r
-			if cookie, cookieErr := r.Cookie(monitorSessionCookie); cookieErr == nil && strings.TrimSpace(cookie.Value) != "" && r.Header.Get("Authorization") == "" {
+			cookieValue := ""
+			if cookie, cookieErr := r.Cookie(monitorSessionCookieNameForRequest(r)); cookieErr == nil && strings.TrimSpace(cookie.Value) != "" && r.Header.Get("Authorization") == "" {
 				if (r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions || pathClean(r.URL.Path) == realtimeSocketPath) && !monitorRequestSameOrigin(r) {
 					writeJSON(w, http.StatusForbidden, map[string]string{"error": "same-origin request required"})
 					return
 				}
+				cookieValue = cookie.Value
 				authReq = r.Clone(r.Context())
 				authReq.Header = r.Header.Clone()
 				authReq.Header.Set("Authorization", "Bearer "+cookie.Value)
 			}
-			principal, ok = auth.VerifyRequest(authReq, verifier)
+			if cookieValue != "" {
+				if sessionVerifier, valid := verifier.(auth.SessionTokenVerifier); valid {
+					var renewed auth.TokenResult
+					var verifyErr error
+					principal, renewed, ok, verifyErr = sessionVerifier.VerifySessionToken(r.Context(), cookieValue)
+					if verifyErr != nil {
+						// A database or verifier outage is not proof that the
+						// browser session ended. Keep 5xx distinct from 401 so
+						// clients do not erase a still-valid signed-in state.
+						writeMonitorAuthUnavailable(w)
+						return
+					}
+					if ok && renewed.Token != "" {
+						// The cookie lifetime mirrors the lifetime the signed
+						// replacement actually carries, not a fresh full TTL: near
+						// the absolute deadline the token is deliberately shorter.
+						cookieTTL := int(principal.TokenExpiresAt.Sub(principal.TokenIssuedAt) / time.Second)
+						if cookieTTL < 1 {
+							cookieTTL = 1
+						}
+						setMonitorSessionCookie(w, r, renewed.Token, cookieTTL, monitorSecureSessionCookie(verifier))
+					}
+				} else {
+					principal, ok = auth.VerifyRequest(authReq, verifier)
+				}
+			} else {
+				principal, ok = auth.VerifyRequest(authReq, verifier)
+			}
 			if !ok {
+				w.Header().Set("Cache-Control", "no-store")
 				w.Header().Set("WWW-Authenticate", `Bearer realm="trajecta-monitor"`)
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 				return

@@ -19,7 +19,7 @@ compose 把宿主机 `./config/certs` 挂到容器 `/certs`，并默认把 Monit
 
 从旧版本升级时注意：原来的证书放在 compose 的 `caddy-certs` 卷里，换成 `./config/certs` bind mount 后不会自动出现。如果之前在「系统 → TLS 证书」页导入过证书，先把卷里的 `active.crt` / `active.key` 复制到 `./config/certs` 再启动，否则进程会生成新的自签名占位（旧卷随后可以删除）。
 
-Monitor 的会话 Cookie 默认带 `Secure`（`auth.cookie_secure: true`），所以 Monitor 只能用 HTTPS 访问；从局域网 IP 用明文 HTTP 登录时浏览器会丢弃会话 Cookie。
+Monitor 的会话 Cookie 默认带 `Secure`（`auth.cookie_secure: true`），所以 Monitor 只能用 HTTPS 访问；从局域网 IP 用明文 HTTP 登录时浏览器会丢弃会话 Cookie。会话 Cookie 名按外部 `Host` 的主机名与端口生成作用域，能避免同主机多个 Monitor 端口共用 Cookie 槽位；浏览器本身不按端口隔离 Cookie，同主机其他端口仍会收到请求头中的 Cookie，所以不同信任域仍须使用不同主机名或网络隔离。反向代理必须原样保留外部 `Host`（含端口），否则作用域会随内部地址变化。
 
 宿主端口默认只绑定 `127.0.0.1`，远程客户端无法直接连接。确需外部访问时显式设置 `TRAJECTA_HOST_BIND_ADDRESS`（通常 `0.0.0.0`），并配置防火墙。此变量不控制 Postgres 与可选 searxng：Postgres 在生产文件里完全不发布宿主端口；searxng 使用单独的 `SEARXNG_BIND_ADDRESS`（默认 `127.0.0.1`）。
 

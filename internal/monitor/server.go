@@ -165,6 +165,9 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	if monitorVerifier == nil {
 		monitorVerifier = opt.AuthVerifier
 	}
+	if monitorVerifier != nil && !auth.IsAnonymousForTest(monitorVerifier) {
+		monitorVerifier = &monitorSessionAuth{verifier: monitorVerifier, secureCookie: opt.SecureMonitorCookie}
+	}
 	functionExecutorState := opt.ResponsesFunctionExecutorState
 	if functionExecutorState == nil {
 		stateOptions := []ResponsesFunctionExecutorStateOption{}

@@ -4,12 +4,22 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type principalContextKey struct{}
 
 type TokenVerifier interface {
 	VerifyToken(ctx context.Context, token string) (Principal, bool, error)
+}
+
+// SessionTokenVerifier verifies a session token and also returns a replacement
+// token when the rolling portion of its lifetime is due. The replacement is
+// empty while the current token is still fresh, when its absolute deadline has
+// been reached, or for a verifier that does not implement rolling sessions.
+type SessionTokenVerifier interface {
+	TokenVerifier
+	VerifySessionToken(ctx context.Context, token string) (Principal, TokenResult, bool, error)
 }
 
 type Principal struct {
@@ -21,6 +31,16 @@ type Principal struct {
 	// current when it was issued. It is carried only inside the signed token and
 	// is cleared by SessionVerifier before the principal reaches a handler.
 	SessionFingerprint string
+	// The fields below are server-side scheduling metadata from the verified
+	// JWT. They let authenticated middleware slide the idle lifetime without
+	// extending the absolute session deadline, and let long-lived transports
+	// stop and re-authenticate on the same schedule as ordinary requests. They
+	// are never serialized into a response.
+	SessionStartedAt time.Time
+	SessionExpiresAt time.Time
+	TokenIssuedAt    time.Time
+	TokenExpiresAt   time.Time
+	RenewAt          time.Time
 }
 
 func BearerToken(header string) (string, bool) {
