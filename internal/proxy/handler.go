@@ -270,6 +270,7 @@ type Handler struct {
 	router       *router.Router
 	authVerifier auth.TokenVerifier
 	limiter      *limit.Limiter
+	tokenRPM     *limit.RPMWindow
 	store        *store.Store
 
 	responsesPath    string
@@ -549,6 +550,7 @@ func newHandler(cfg *config.Config, st *store.Store, functionExecutorManager *fu
 			maskRef:         maskRef,
 			irScope:         strings.EqualFold(strings.TrimSpace(cfg.SecretMasking.HotPathScope), "ir"),
 			minimalCassette: cfg.Trace.MinimalCassette,
+			tokenResolver:   &tokenModelResolver{router: rtr, cfg: cfg},
 		}, responseStore, runtimeOptions...)
 		return httpapi.NewHandler(
 			rt,
@@ -567,6 +569,7 @@ func newHandler(cfg *config.Config, st *store.Store, functionExecutorManager *fu
 		router:           rtr,
 		store:            st,
 		limiter:          localLimiter,
+		tokenRPM:         limit.NewRPMWindow(limit.DefaultRPMWindow),
 		responsesPath:    responsesPath,
 		responsesBuilder: buildLocalResponses,
 		secretVault:      secretVault,
@@ -796,10 +799,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
 
-	if h.serveEntrypointShortcuts(w, r, start) {
+	// Authenticate once and keep the full principal on the request context: the
+	// token policy (RPMLimit, AllowedModels) is derived from it.
+	var authenticated bool
+	r, authenticated = h.authenticateProxyRequest(w, r)
+	if !authenticated {
 		return
 	}
-	if h.rejectWhenNoUpstreamTargets(w, r, start) {
+	if h.enforceTokenRPM(w, r) {
+		return
+	}
+
+	if h.serveEntrypointShortcuts(w, r, start) {
 		return
 	}
 
@@ -808,6 +819,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("Failed to read request body", "error", err)
 		writeRequestBodyError(w, r, err)
+		return
+	}
+	// Token policy runs after authentication (and the per-token RPM check) and
+	// before target selection or recording, so a denied model never reaches an
+	// upstream and never creates a cassette.
+	if h.enforceTokenModelPolicy(w, r, bodyBytes) {
+		return
+	}
+	if h.rejectWhenNoUpstreamTargets(w, r, start) {
 		return
 	}
 	if h.responsesBuilder != nil && h.localResponsesPath(r.URL.Path) {
@@ -1251,14 +1271,6 @@ func writeProxyHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) serveEntrypointShortcuts(w http.ResponseWriter, r *http.Request, start time.Time) bool {
-	if !auth.RequestAuthorized(r, h.authVerifier) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="trajecta-proxy"`)
-		// The proxy surface is consumed by LLM SDKs, so the rejection must use
-		// the protocol error envelope; a bare text/plain "Unauthorized" is the
-		// first failure a misconfigured SDK hits and it cannot be parsed.
-		writeProxyError(w, r, http.StatusUnauthorized, "invalid_api_key", "Unauthorized")
-		return true
-	}
 	if isOpenAIModelDetailRequest(r) {
 		h.serveOpenAIModelDetail(w, r, start)
 		return true
@@ -1338,6 +1350,10 @@ func (h *Handler) serveLocalResponsesWhenChosen(w http.ResponseWriter, r *http.R
 			return r, true
 		}
 		r = requestWithRoutePlanEvent(r, routePlanEventForLocalResponsesEntry(r, bodyBytes, decision, h.routerPolicy(), start))
+		// The local runtime orchestrates internal Chat Completions calls; keep
+		// the client's entry model beside the token identity so those calls can
+		// apply the same allow-list semantics.
+		r = r.WithContext(withTokenEntryModel(r.Context(), requestModelFromBody(r, bodyBytes)))
 		h.serveLocalResponsesWithBody(w, r, bodyBytes)
 		return r, true
 	}
@@ -2846,6 +2862,10 @@ func pathClean(rawPath string) string {
 
 func (h *Handler) serveOpenAIModelDetail(w http.ResponseWriter, r *http.Request, start time.Time) {
 	model := llm.ModelFromPath(r.URL.Path)
+	if principal, ok := auth.PrincipalFromContext(r.Context()); ok && !h.tokenModelResolver().allows(principal, model) {
+		writeTokenModelDenied(w, r, model)
+		return
+	}
 	if !h.modelDetailKnown(model) {
 		// Answering 200 with a synthesized object made a typo indistinguishable from a real model,
 		// and the OpenAI clients treat an unknown id as 404 model_not_found, so the detail view
@@ -2888,6 +2908,10 @@ func (h *Handler) serveOllamaShow(w http.ResponseWriter, r *http.Request, start 
 		writeProxyError(w, r, http.StatusBadRequest, "missing_model", "missing model name")
 		return
 	}
+	if principal, ok := auth.PrincipalFromContext(r.Context()); ok && !h.tokenModelResolver().allows(principal, model) {
+		writeTokenModelDenied(w, r, model)
+		return
+	}
 	if !h.modelDetailKnown(model) {
 		// Same rule as GET /v1/models/{id}: Ollama answers 404 for a model it does not have, and a
 		// synthesized manifest for a typo is indistinguishable from a real one. The error body stays
@@ -2917,6 +2941,18 @@ func (h *Handler) serveAggregatedModelList(w http.ResponseWriter, r *http.Reques
 	var models []string
 	if h != nil && h.router != nil {
 		models = h.router.AggregatedModels()
+	}
+	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
+		resolver := h.tokenModelResolver()
+		filtered := make([]string, 0, len(models))
+		for _, model := range models {
+			// A listed model (including an alias name, which RuntimeTargets also
+			// lists) is visible when the same rule used for requests permits it.
+			if resolver.allows(principal, model) {
+				filtered = append(filtered, model)
+			}
+		}
+		models = filtered
 	}
 	payload := aggregatedModelListResponse{
 		Object: "list",

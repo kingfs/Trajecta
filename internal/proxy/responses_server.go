@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/gateway"
 	"github.com/kingfs/Trajecta/internal/netproxy"
 	"github.com/kingfs/Trajecta/internal/recorder"
@@ -50,6 +51,7 @@ type responsesChatCompletionsAdapter struct {
 	maskRef         *maskerHolder
 	irScope         bool
 	minimalCassette bool
+	tokenResolver   *tokenModelResolver
 }
 
 var _ runtime.ChatCompletionsClient = (*responsesChatCompletionsAdapter)(nil)
@@ -62,6 +64,35 @@ func (a *responsesChatCompletionsAdapter) ChatCompletion(ctx context.Context, ch
 func (a *responsesChatCompletionsAdapter) ChatCompletionStream(ctx context.Context, chatReq runtime.ChatCompletionRequest, handle runtime.ChatStreamCallback) (runtime.ChatCompletionResponse, error) {
 	chatReq.Stream = true
 	return a.chatCompletion(ctx, chatReq, handle)
+}
+
+// authorizeTokenModel applies the entry request's token allow-list to an
+// internal Chat Completions call. The client-requested model travels in the
+// context, so the call is permitted when either the entry model or the internal
+// model matches the allow-list (directly or through any configured mapping).
+// The returned error is shaped like an upstream HTTP rejection so the runtime
+// exposes the 403 instead of an internal error.
+func (a *responsesChatCompletionsAdapter) authorizeTokenModel(ctx context.Context, model string) error {
+	principal, ok := auth.PrincipalFromContext(ctx)
+	if !ok || len(auth.NormalizeAllowedModels(principal.AllowedModels)) == 0 {
+		return nil
+	}
+	resolver := a.tokenResolver
+	if resolver == nil {
+		resolver = &tokenModelResolver{}
+	}
+	models := []string{model}
+	if entryModel := tokenEntryModelFromContext(ctx); entryModel != "" && !strings.EqualFold(entryModel, model) {
+		models = append(models, entryModel)
+	}
+	if resolver.allows(principal, models...) {
+		return nil
+	}
+	return chatclient.HTTPError{
+		StatusCode: http.StatusForbidden,
+		Status:     http.StatusText(http.StatusForbidden),
+		Body:       fmt.Sprintf("model %q is not allowed for this API token", strings.TrimSpace(model)),
+	}
 }
 
 // responsesChatAttempt carries the per-attempt facts the retry loop needs. The
@@ -127,6 +158,12 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	}
 	if a.recorder == nil {
 		return runtime.ChatCompletionResponse{}, errors.New("responses chat completions recorder is required")
+	}
+	// The local runtime inherits the entry request's token identity (and entry
+	// model) through the request context. Enforce the same allow-list on the
+	// internal model call so a model rewrite cannot bypass it.
+	if err := a.authorizeTokenModel(ctx, chatReq.Model); err != nil {
+		return runtime.ChatCompletionResponse{}, err
 	}
 	body, err := json.Marshal(chatReq)
 	if err != nil {

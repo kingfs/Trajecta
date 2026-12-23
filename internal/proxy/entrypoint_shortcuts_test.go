@@ -183,6 +183,9 @@ func TestHandlerPreSelectionRateLimitRejectsBeforeForwarding(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status = %d, want 429; body = %s", rec.Code, rec.Body.String())
 	}
+	if got := rec.Header().Get("Retry-After"); got == "" {
+		t.Fatal("concurrency 429 is missing Retry-After")
+	}
 	if !strings.Contains(rec.Body.String(), "rate_limited") {
 		t.Fatalf("body = %q, want the rate_limited error code", rec.Body.String())
 	}

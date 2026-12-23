@@ -10,6 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/kingfs/Trajecta/ent/dao/apitoken"
 	"github.com/kingfs/Trajecta/ent/dao/internal"
@@ -84,6 +85,45 @@ func (_u *APITokenUpdate) SetNillableScope(v *string) *APITokenUpdate {
 	if v != nil {
 		_u.SetScope(*v)
 	}
+	return _u
+}
+
+// SetAllowedModels sets the "allowed_models" field.
+func (_u *APITokenUpdate) SetAllowedModels(v []string) *APITokenUpdate {
+	_u.mutation.SetAllowedModels(v)
+	return _u
+}
+
+// AppendAllowedModels appends value to the "allowed_models" field.
+func (_u *APITokenUpdate) AppendAllowedModels(v []string) *APITokenUpdate {
+	_u.mutation.AppendAllowedModels(v)
+	return _u
+}
+
+// ClearAllowedModels clears the value of the "allowed_models" field.
+func (_u *APITokenUpdate) ClearAllowedModels() *APITokenUpdate {
+	_u.mutation.ClearAllowedModels()
+	return _u
+}
+
+// SetRpmLimit sets the "rpm_limit" field.
+func (_u *APITokenUpdate) SetRpmLimit(v int) *APITokenUpdate {
+	_u.mutation.ResetRpmLimit()
+	_u.mutation.SetRpmLimit(v)
+	return _u
+}
+
+// SetNillableRpmLimit sets the "rpm_limit" field if the given value is not nil.
+func (_u *APITokenUpdate) SetNillableRpmLimit(v *int) *APITokenUpdate {
+	if v != nil {
+		_u.SetRpmLimit(*v)
+	}
+	return _u
+}
+
+// AddRpmLimit adds value to the "rpm_limit" field.
+func (_u *APITokenUpdate) AddRpmLimit(v int) *APITokenUpdate {
+	_u.mutation.AddRpmLimit(v)
 	return _u
 }
 
@@ -243,6 +283,23 @@ func (_u *APITokenUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Scope(); ok {
 		_spec.SetField(apitoken.FieldScope, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.AllowedModels(); ok {
+		_spec.SetField(apitoken.FieldAllowedModels, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAllowedModels(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, apitoken.FieldAllowedModels, value)
+		})
+	}
+	if _u.mutation.AllowedModelsCleared() {
+		_spec.ClearField(apitoken.FieldAllowedModels, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.RpmLimit(); ok {
+		_spec.SetField(apitoken.FieldRpmLimit, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedRpmLimit(); ok {
+		_spec.AddField(apitoken.FieldRpmLimit, field.TypeInt, value)
+	}
 	if value, ok := _u.mutation.Enabled(); ok {
 		_spec.SetField(apitoken.FieldEnabled, field.TypeBool, value)
 	}
@@ -366,6 +423,45 @@ func (_u *APITokenUpdateOne) SetNillableScope(v *string) *APITokenUpdateOne {
 	if v != nil {
 		_u.SetScope(*v)
 	}
+	return _u
+}
+
+// SetAllowedModels sets the "allowed_models" field.
+func (_u *APITokenUpdateOne) SetAllowedModels(v []string) *APITokenUpdateOne {
+	_u.mutation.SetAllowedModels(v)
+	return _u
+}
+
+// AppendAllowedModels appends value to the "allowed_models" field.
+func (_u *APITokenUpdateOne) AppendAllowedModels(v []string) *APITokenUpdateOne {
+	_u.mutation.AppendAllowedModels(v)
+	return _u
+}
+
+// ClearAllowedModels clears the value of the "allowed_models" field.
+func (_u *APITokenUpdateOne) ClearAllowedModels() *APITokenUpdateOne {
+	_u.mutation.ClearAllowedModels()
+	return _u
+}
+
+// SetRpmLimit sets the "rpm_limit" field.
+func (_u *APITokenUpdateOne) SetRpmLimit(v int) *APITokenUpdateOne {
+	_u.mutation.ResetRpmLimit()
+	_u.mutation.SetRpmLimit(v)
+	return _u
+}
+
+// SetNillableRpmLimit sets the "rpm_limit" field if the given value is not nil.
+func (_u *APITokenUpdateOne) SetNillableRpmLimit(v *int) *APITokenUpdateOne {
+	if v != nil {
+		_u.SetRpmLimit(*v)
+	}
+	return _u
+}
+
+// AddRpmLimit adds value to the "rpm_limit" field.
+func (_u *APITokenUpdateOne) AddRpmLimit(v int) *APITokenUpdateOne {
+	_u.mutation.AddRpmLimit(v)
 	return _u
 }
 
@@ -554,6 +650,23 @@ func (_u *APITokenUpdateOne) sqlSave(ctx context.Context) (_node *APIToken, err 
 	}
 	if value, ok := _u.mutation.Scope(); ok {
 		_spec.SetField(apitoken.FieldScope, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.AllowedModels(); ok {
+		_spec.SetField(apitoken.FieldAllowedModels, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAllowedModels(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, apitoken.FieldAllowedModels, value)
+		})
+	}
+	if _u.mutation.AllowedModelsCleared() {
+		_spec.ClearField(apitoken.FieldAllowedModels, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.RpmLimit(); ok {
+		_spec.SetField(apitoken.FieldRpmLimit, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedRpmLimit(); ok {
+		_spec.AddField(apitoken.FieldRpmLimit, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.Enabled(); ok {
 		_spec.SetField(apitoken.FieldEnabled, field.TypeBool, value)

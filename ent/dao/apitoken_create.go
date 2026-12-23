@@ -55,6 +55,26 @@ func (_c *APITokenCreate) SetNillableScope(v *string) *APITokenCreate {
 	return _c
 }
 
+// SetAllowedModels sets the "allowed_models" field.
+func (_c *APITokenCreate) SetAllowedModels(v []string) *APITokenCreate {
+	_c.mutation.SetAllowedModels(v)
+	return _c
+}
+
+// SetRpmLimit sets the "rpm_limit" field.
+func (_c *APITokenCreate) SetRpmLimit(v int) *APITokenCreate {
+	_c.mutation.SetRpmLimit(v)
+	return _c
+}
+
+// SetNillableRpmLimit sets the "rpm_limit" field if the given value is not nil.
+func (_c *APITokenCreate) SetNillableRpmLimit(v *int) *APITokenCreate {
+	if v != nil {
+		_c.SetRpmLimit(*v)
+	}
+	return _c
+}
+
 // SetEnabled sets the "enabled" field.
 func (_c *APITokenCreate) SetEnabled(v bool) *APITokenCreate {
 	_c.mutation.SetEnabled(v)
@@ -161,6 +181,10 @@ func (_c *APITokenCreate) defaults() {
 		v := apitoken.DefaultScope
 		_c.mutation.SetScope(v)
 	}
+	if _, ok := _c.mutation.RpmLimit(); !ok {
+		v := apitoken.DefaultRpmLimit
+		_c.mutation.SetRpmLimit(v)
+	}
 	if _, ok := _c.mutation.Enabled(); !ok {
 		v := apitoken.DefaultEnabled
 		_c.mutation.SetEnabled(v)
@@ -199,6 +223,9 @@ func (_c *APITokenCreate) check() error {
 	}
 	if _, ok := _c.mutation.Scope(); !ok {
 		return &ValidationError{Name: "scope", err: errors.New(`dao: missing required field "APIToken.scope"`)}
+	}
+	if _, ok := _c.mutation.RpmLimit(); !ok {
+		return &ValidationError{Name: "rpm_limit", err: errors.New(`dao: missing required field "APIToken.rpm_limit"`)}
 	}
 	if _, ok := _c.mutation.Enabled(); !ok {
 		return &ValidationError{Name: "enabled", err: errors.New(`dao: missing required field "APIToken.enabled"`)}
@@ -252,6 +279,14 @@ func (_c *APITokenCreate) createSpec() (*APIToken, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Scope(); ok {
 		_spec.SetField(apitoken.FieldScope, field.TypeString, value)
 		_node.Scope = value
+	}
+	if value, ok := _c.mutation.AllowedModels(); ok {
+		_spec.SetField(apitoken.FieldAllowedModels, field.TypeJSON, value)
+		_node.AllowedModels = value
+	}
+	if value, ok := _c.mutation.RpmLimit(); ok {
+		_spec.SetField(apitoken.FieldRpmLimit, field.TypeInt, value)
+		_node.RpmLimit = value
 	}
 	if value, ok := _c.mutation.Enabled(); ok {
 		_spec.SetField(apitoken.FieldEnabled, field.TypeBool, value)
@@ -384,6 +419,42 @@ func (u *APITokenUpsert) SetScope(v string) *APITokenUpsert {
 // UpdateScope sets the "scope" field to the value that was provided on create.
 func (u *APITokenUpsert) UpdateScope() *APITokenUpsert {
 	u.SetExcluded(apitoken.FieldScope)
+	return u
+}
+
+// SetAllowedModels sets the "allowed_models" field.
+func (u *APITokenUpsert) SetAllowedModels(v []string) *APITokenUpsert {
+	u.Set(apitoken.FieldAllowedModels, v)
+	return u
+}
+
+// UpdateAllowedModels sets the "allowed_models" field to the value that was provided on create.
+func (u *APITokenUpsert) UpdateAllowedModels() *APITokenUpsert {
+	u.SetExcluded(apitoken.FieldAllowedModels)
+	return u
+}
+
+// ClearAllowedModels clears the value of the "allowed_models" field.
+func (u *APITokenUpsert) ClearAllowedModels() *APITokenUpsert {
+	u.SetNull(apitoken.FieldAllowedModels)
+	return u
+}
+
+// SetRpmLimit sets the "rpm_limit" field.
+func (u *APITokenUpsert) SetRpmLimit(v int) *APITokenUpsert {
+	u.Set(apitoken.FieldRpmLimit, v)
+	return u
+}
+
+// UpdateRpmLimit sets the "rpm_limit" field to the value that was provided on create.
+func (u *APITokenUpsert) UpdateRpmLimit() *APITokenUpsert {
+	u.SetExcluded(apitoken.FieldRpmLimit)
+	return u
+}
+
+// AddRpmLimit adds v to the "rpm_limit" field.
+func (u *APITokenUpsert) AddRpmLimit(v int) *APITokenUpsert {
+	u.Add(apitoken.FieldRpmLimit, v)
 	return u
 }
 
@@ -533,6 +604,48 @@ func (u *APITokenUpsertOne) SetScope(v string) *APITokenUpsertOne {
 func (u *APITokenUpsertOne) UpdateScope() *APITokenUpsertOne {
 	return u.Update(func(s *APITokenUpsert) {
 		s.UpdateScope()
+	})
+}
+
+// SetAllowedModels sets the "allowed_models" field.
+func (u *APITokenUpsertOne) SetAllowedModels(v []string) *APITokenUpsertOne {
+	return u.Update(func(s *APITokenUpsert) {
+		s.SetAllowedModels(v)
+	})
+}
+
+// UpdateAllowedModels sets the "allowed_models" field to the value that was provided on create.
+func (u *APITokenUpsertOne) UpdateAllowedModels() *APITokenUpsertOne {
+	return u.Update(func(s *APITokenUpsert) {
+		s.UpdateAllowedModels()
+	})
+}
+
+// ClearAllowedModels clears the value of the "allowed_models" field.
+func (u *APITokenUpsertOne) ClearAllowedModels() *APITokenUpsertOne {
+	return u.Update(func(s *APITokenUpsert) {
+		s.ClearAllowedModels()
+	})
+}
+
+// SetRpmLimit sets the "rpm_limit" field.
+func (u *APITokenUpsertOne) SetRpmLimit(v int) *APITokenUpsertOne {
+	return u.Update(func(s *APITokenUpsert) {
+		s.SetRpmLimit(v)
+	})
+}
+
+// AddRpmLimit adds v to the "rpm_limit" field.
+func (u *APITokenUpsertOne) AddRpmLimit(v int) *APITokenUpsertOne {
+	return u.Update(func(s *APITokenUpsert) {
+		s.AddRpmLimit(v)
+	})
+}
+
+// UpdateRpmLimit sets the "rpm_limit" field to the value that was provided on create.
+func (u *APITokenUpsertOne) UpdateRpmLimit() *APITokenUpsertOne {
+	return u.Update(func(s *APITokenUpsert) {
+		s.UpdateRpmLimit()
 	})
 }
 
@@ -856,6 +969,48 @@ func (u *APITokenUpsertBulk) SetScope(v string) *APITokenUpsertBulk {
 func (u *APITokenUpsertBulk) UpdateScope() *APITokenUpsertBulk {
 	return u.Update(func(s *APITokenUpsert) {
 		s.UpdateScope()
+	})
+}
+
+// SetAllowedModels sets the "allowed_models" field.
+func (u *APITokenUpsertBulk) SetAllowedModels(v []string) *APITokenUpsertBulk {
+	return u.Update(func(s *APITokenUpsert) {
+		s.SetAllowedModels(v)
+	})
+}
+
+// UpdateAllowedModels sets the "allowed_models" field to the value that was provided on create.
+func (u *APITokenUpsertBulk) UpdateAllowedModels() *APITokenUpsertBulk {
+	return u.Update(func(s *APITokenUpsert) {
+		s.UpdateAllowedModels()
+	})
+}
+
+// ClearAllowedModels clears the value of the "allowed_models" field.
+func (u *APITokenUpsertBulk) ClearAllowedModels() *APITokenUpsertBulk {
+	return u.Update(func(s *APITokenUpsert) {
+		s.ClearAllowedModels()
+	})
+}
+
+// SetRpmLimit sets the "rpm_limit" field.
+func (u *APITokenUpsertBulk) SetRpmLimit(v int) *APITokenUpsertBulk {
+	return u.Update(func(s *APITokenUpsert) {
+		s.SetRpmLimit(v)
+	})
+}
+
+// AddRpmLimit adds v to the "rpm_limit" field.
+func (u *APITokenUpsertBulk) AddRpmLimit(v int) *APITokenUpsertBulk {
+	return u.Update(func(s *APITokenUpsert) {
+		s.AddRpmLimit(v)
+	})
+}
+
+// UpdateRpmLimit sets the "rpm_limit" field to the value that was provided on create.
+func (u *APITokenUpsertBulk) UpdateRpmLimit() *APITokenUpsertBulk {
+	return u.Update(func(s *APITokenUpsert) {
+		s.UpdateRpmLimit()
 	})
 }
 

@@ -48,14 +48,16 @@ var schemaGraph = func() *sqlgraph.Schema {
 		},
 		Type: "APIToken",
 		Fields: map[string]*sqlgraph.FieldSpec{
-			apitoken.FieldName:       {Type: field.TypeString, Column: apitoken.FieldName},
-			apitoken.FieldTokenHash:  {Type: field.TypeString, Column: apitoken.FieldTokenHash},
-			apitoken.FieldPrefix:     {Type: field.TypeString, Column: apitoken.FieldPrefix},
-			apitoken.FieldScope:      {Type: field.TypeString, Column: apitoken.FieldScope},
-			apitoken.FieldEnabled:    {Type: field.TypeBool, Column: apitoken.FieldEnabled},
-			apitoken.FieldCreatedAt:  {Type: field.TypeTime, Column: apitoken.FieldCreatedAt},
-			apitoken.FieldExpiresAt:  {Type: field.TypeTime, Column: apitoken.FieldExpiresAt},
-			apitoken.FieldLastUsedAt: {Type: field.TypeTime, Column: apitoken.FieldLastUsedAt},
+			apitoken.FieldName:          {Type: field.TypeString, Column: apitoken.FieldName},
+			apitoken.FieldTokenHash:     {Type: field.TypeString, Column: apitoken.FieldTokenHash},
+			apitoken.FieldPrefix:        {Type: field.TypeString, Column: apitoken.FieldPrefix},
+			apitoken.FieldScope:         {Type: field.TypeString, Column: apitoken.FieldScope},
+			apitoken.FieldAllowedModels: {Type: field.TypeJSON, Column: apitoken.FieldAllowedModels},
+			apitoken.FieldRpmLimit:      {Type: field.TypeInt, Column: apitoken.FieldRpmLimit},
+			apitoken.FieldEnabled:       {Type: field.TypeBool, Column: apitoken.FieldEnabled},
+			apitoken.FieldCreatedAt:     {Type: field.TypeTime, Column: apitoken.FieldCreatedAt},
+			apitoken.FieldExpiresAt:     {Type: field.TypeTime, Column: apitoken.FieldExpiresAt},
+			apitoken.FieldLastUsedAt:    {Type: field.TypeTime, Column: apitoken.FieldLastUsedAt},
 		},
 	}
 	graph.Nodes[1] = &sqlgraph.Node{
@@ -759,6 +761,16 @@ func (f *APITokenFilter) WherePrefix(p entql.StringP) {
 // WhereScope applies the entql string predicate on the scope field.
 func (f *APITokenFilter) WhereScope(p entql.StringP) {
 	f.Where(p.Field(apitoken.FieldScope))
+}
+
+// WhereAllowedModels applies the entql json.RawMessage predicate on the allowed_models field.
+func (f *APITokenFilter) WhereAllowedModels(p entql.BytesP) {
+	f.Where(p.Field(apitoken.FieldAllowedModels))
+}
+
+// WhereRpmLimit applies the entql int predicate on the rpm_limit field.
+func (f *APITokenFilter) WhereRpmLimit(p entql.IntP) {
+	f.Where(p.Field(apitoken.FieldRpmLimit))
 }
 
 // WhereEnabled applies the entql bool predicate on the enabled field.
