@@ -23,6 +23,7 @@ test("a collection URL maps to the topic that covers it", () => {
   assert.equal(realtimeTopicForURL("/api/traces?window=7d&page=2"), "traffic");
   assert.equal(realtimeTopicForURL("/api/sessions?window=7d"), "traffic");
   assert.equal(realtimeTopicForURL("/api/overview?window=all"), "traffic");
+  assert.equal(realtimeTopicForURL(apiPaths.onboarding), "traffic");
   assert.equal(realtimeTopicForURL("/api/findings?window=all"), "traffic");
   assert.equal(realtimeTopicForURL("/api/analysis/jobs"), "traffic");
   assert.equal(realtimeTopicForURL(apiPaths.settingsAnalysisQueue), "traffic");

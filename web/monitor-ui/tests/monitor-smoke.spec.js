@@ -94,6 +94,9 @@ test.beforeEach(async ({ page }) => {
     if (path === "/api/auth/status") {
       return route.fulfill({ json: { auth_required: false } });
     }
+    if (path === "/api/onboarding") {
+      return route.fulfill({ json: onboardingPayload() });
+    }
     if (path === "/api/events/summary") {
       return route.fulfill({ json: eventSummaryPayload() });
     }
@@ -121,6 +124,8 @@ test.beforeEach(async ({ page }) => {
       expect(body.name).toBe("local-dev");
       expect(body.scope).toBe("api");
       expect(body.ttl).toMatch(/^(\d+s)?$/);
+      expect(Array.isArray(body.allowed_models)).toBe(true);
+      expect(typeof body.rpm_limit).toBe("number");
       return route.fulfill({ json: { token: `sk-${"a".repeat(40)}`, prefix: "sk-aaaaaaaa" } });
     }
     if (path === "/api/models/gpt-5") {
@@ -596,8 +601,11 @@ test("API tokens are created in a dialog and copied from it", async ({ page, con
   await expect(page.getByRole("heading", { name: "Active tokens" })).toBeVisible();
 
   // Scope is neither a choice nor a column: every row would read the same word.
-  await expect(page.locator(".token-table-head span")).toHaveCount(7);
+  await expect(page.locator(".token-table-head span")).toHaveCount(8);
   await expect(page.locator(".token-table-head")).not.toContainText("Scope");
+  await expect(page.locator(".token-table-head")).toContainText("Policy");
+  await expect(page.locator(".token-policy").first()).toContainText("gpt-4o-mini");
+  await expect(page.locator(".token-policy").first()).toContainText("60 req/min");
 
   // The form is not on the page until the button opens it.
   await expect(page.locator("#token-name")).toHaveCount(0);
@@ -608,8 +616,16 @@ test("API tokens are created in a dialog and copied from it", async ({ page, con
   // expiry is a time picker rather than a free-text TTL.
   await expect(page.locator("#token-scope")).toHaveCount(0);
   await expect(page.locator("#token-expiry")).toHaveAttribute("type", "datetime-local");
+  await expect(page.locator("#token-allowed-models")).toBeVisible();
+  await expect(page.locator("#token-rpm-limit")).toBeVisible();
   await page.locator("#token-expiry").fill("2030-01-02T10:30");
+  await page.locator("#token-allowed-models").fill("gpt-4o-mini, claude-sonnet-4-5");
+  await page.locator("#token-rpm-limit").fill("60");
+  const created = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/auth/tokens");
   await page.getByRole("button", { name: "Generate token" }).click();
+  const createdBody = (await created).postDataJSON();
+  expect(createdBody.allowed_models).toEqual(["gpt-4o-mini", "claude-sonnet-4-5"]);
+  expect(createdBody.rpm_limit).toBe(60);
 
   const secret = page.locator(".token-secret-value");
   await expect(secret).toHaveText(`sk-${"a".repeat(40)}`);
@@ -634,7 +650,10 @@ test("a token with no expiry sends no ttl", async ({ page }) => {
   const created = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/auth/tokens");
   await page.getByRole("button", { name: "Generate token" }).click();
 
-  expect((await created).postDataJSON().ttl).toBe("");
+  const createdBody = (await created).postDataJSON();
+  expect(createdBody.ttl).toBe("");
+  expect(createdBody.allowed_models).toEqual([]);
+  expect(createdBody.rpm_limit).toBe(0);
   await expect(page.locator(".token-secret-value")).toBeVisible();
 });
 
@@ -709,6 +728,19 @@ test("the routing page keeps the routing settings and the dry-run inspector", as
   await expect(page.getByText("Execution", { exact: true })).toBeVisible();
   await expect(page.getByText("proxy_pass", { exact: true })).toBeVisible();
   await expect(page.getByText("/v1/responses", { exact: true })).toBeVisible();
+  await expect(page.getByText("alias gpt-5 → gpt-4o", { exact: true })).toBeVisible();
+  await expect(page.getByText("Selected tier", { exact: true })).toBeVisible();
+  await expect(page.getByText("selected (1)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Fallback order (1)", { exact: true })).toBeVisible();
+  await expect(page.getByText("filtered (1)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Channel health: healthy").first()).toBeVisible();
+  await expect(page.getByText("Model health: open", { exact: true })).toBeVisible();
+  await expect(page.getByText("requires_responses", { exact: true })).toBeVisible();
+  await expect(
+    page
+      .locator("article.routing-candidate-card", { hasText: "openai-backup:default" })
+      .locator(".detail-meta-pill", { hasText: "Priority" }),
+  ).toContainText("0");
 });
 
 // The square's filter is the part a unit test cannot see: the scope switch and
@@ -2034,10 +2066,23 @@ function tokenListPayload() {
   return {
     total: 2,
     items: [
-      { id: 1, name: "local-dev", prefix: "sk-aaaaaaa", scope: "api", enabled: true, status: "active", created_at: new Date().toISOString(), expires_at: future, last_used_at: new Date().toISOString() },
+      { id: 1, name: "local-dev", prefix: "sk-aaaaaaa", scope: "api", enabled: true, status: "active", allowed_models: ["gpt-4o-mini"], rpm_limit: 60, created_at: new Date().toISOString(), expires_at: future, last_used_at: new Date().toISOString() },
       // A token minted before the sk- rename still lists under its old prefix.
-      { id: 2, name: "legacy-cli", prefix: "llmtl_bbbbb", scope: "api", enabled: true, status: "expired", created_at: past, expires_at: past },
+      { id: 2, name: "legacy-cli", prefix: "llmtl_bbbbb", scope: "api", enabled: true, status: "expired", allowed_models: [], rpm_limit: 0, created_at: past, expires_at: past },
     ],
+  };
+}
+
+function onboardingPayload() {
+  return {
+    steps: [
+      { key: "channel", done: true },
+      { key: "token", done: false },
+      { key: "trace", done: true, first_trace_id: "trace-routed" },
+    ],
+    completed: false,
+    completed_count: 2,
+    total: 3,
   };
 }
 
@@ -2603,6 +2648,54 @@ function routingSettingsPayload() {
 }
 
 function routeInspectPayload(request) {
+  const candidates = [
+    {
+      candidate_id: "openai-primary:default",
+      route_target_id: "openai-primary:default",
+      channel_id: "openai-primary",
+      execution_mode: "proxy_pass",
+      upstream_endpoint: "responses",
+      upstream_model: request.model,
+      weight: 2.5,
+      priority: 200,
+      selectable: true,
+      reason: "selected",
+      rank: 1,
+      health_state: "healthy",
+    },
+    {
+      candidate_id: "openai-backup:default",
+      route_target_id: "openai-backup:default",
+      channel_id: "openai-backup",
+      execution_mode: "proxy_pass",
+      upstream_endpoint: "responses",
+      upstream_model: "gpt-4o",
+      weight: 1.25,
+      // Priority 0 is the channel schema default and the lowest strict tier;
+      // it must render as 0, not as the "-" missing-value marker.
+      priority: 0,
+      selectable: true,
+      reason: "selected",
+      rank: 2,
+      health_state: "degraded",
+    },
+    {
+      candidate_id: "chat-only:default",
+      route_target_id: "chat-only:default",
+      channel_id: "chat-only",
+      execution_mode: "proxy_pass",
+      upstream_endpoint: "chat_completions",
+      upstream_model: request.model,
+      weight: 1,
+      priority: 10,
+      selectable: false,
+      reason: "requires_responses",
+      rank: 0,
+      health_state: "healthy",
+      model_health_state: "open",
+      available_at: "2026-12-23T12:30:00Z",
+    },
+  ];
   return {
     request,
     result: {
@@ -2615,9 +2708,17 @@ function routeInspectPayload(request) {
         selected_route_target_id: "openai-primary:default",
         selected_channel_id: "openai-primary",
         requested_model: request.model,
-        resolved_model_candidates: [{ model: request.model, channel_id: "openai-primary", source: "channel" }],
+        priority_mode: "compat",
+        selected_tier: 200,
+        resolved_model_candidates: [
+          { model: request.model, source: "request" },
+          { model: "gpt-4o", alias: request.model, channel_id: "openai-backup", source: "alias" },
+        ],
+        // The router sends the same slice in both places; the page must render
+        // the fallback order once, from this single candidate list.
+        fallbacks_considered: candidates,
       },
-      candidates: [],
+      candidates,
     },
   };
 }
@@ -3145,6 +3246,102 @@ test("model-card connectivity test shows per-protocol results and disables Respo
   await expect(status.getByRole("button", { name: "Disable Responses for this model" })).toHaveCount(0);
 });
 
+// An inconclusive 404 is not a failed endpoint: the backend leaves the declared
+// capability untouched, so the chip has to show the neutral dash and
+// "inconclusive" rather than a cross, and no disable-Responses action appears.
+test("model-card connectivity test shows an inconclusive 404 as neutral", async ({ page }) => {
+  await page.route("**/api/provider-model-test", (route) => {
+    const body = route.request().postDataJSON();
+    const payload = providerModelTestPayload(body);
+    payload.status = "partial";
+    payload.results[1] = {
+      ...payload.results[1],
+      status: "unknown",
+      error: "404 page not found",
+      hint: "the upstream answered 404 without a provider error body (reverse proxy or wrong path); capability was left unchanged",
+    };
+    payload.suggestions = [];
+    return route.fulfill({ json: payload });
+  });
+  await page.goto("/providers/openai-primary");
+  const card = page.locator(".provider-model-card").filter({ hasText: "gpt-5" }).first();
+  await card.getByRole("button", { name: "Test connectivity for gpt-5" }).click();
+
+  const status = card.getByRole("status");
+  await expect(status).toBeVisible();
+  await expect(status).toContainText("partially working");
+  await expect(status).toContainText("✓ Chat Completions · 314 ms");
+  await expect(status).toContainText("– Responses · 88 ms · 404 inconclusive");
+  await expect(status).not.toContainText("✗ Responses");
+  await expect(status.getByRole("button", { name: "Disable Responses for this model" })).toHaveCount(0);
+});
+
+// The realistic all-unknown case: only Responses is declared and the upstream
+// answers with a plain 404, so the backend reports the whole probe as
+// `inconclusive`. The block header must be neutral too, not just the chip. A
+// v3.7.9-era backend reports the same payload as `failed`; the UI keeps that
+// payload neutral when no chip is a definite failure.
+test("model-card connectivity test shows an all-unknown report as inconclusive, not failed", async ({ page }) => {
+  let backendStatus = "inconclusive";
+  await page.route("**/api/provider-model-test", (route) => {
+    const body = route.request().postDataJSON();
+    const now = new Date().toISOString();
+    return route.fulfill({
+      json: {
+        channel_id: body.channel_id,
+        model: body.model,
+        wire_model: body.model,
+        protocol_family: "openai_compatible",
+        channel_enabled: true,
+        model_enabled: true,
+        model_state: "enabled",
+        routable: true,
+        declared: { chat_completions: false, responses: true, models: true },
+        native_responses: false,
+        status: backendStatus,
+        started_at: now,
+        completed_at: now,
+        duration_ms: 380,
+        results: [
+          {
+            protocol: "responses",
+            declared: true,
+            method: "POST",
+            path: "/v1/responses",
+            url: "https://api.openai.example/v1/responses",
+            status: "unknown",
+            http_status: 404,
+            latency_ms: 88,
+            error: "404 page not found",
+            hint: "the upstream answered 404 without a provider error body (reverse proxy or wrong path); capability was left unchanged",
+          },
+        ],
+        suggestions: [],
+        warnings: [],
+      },
+    });
+  });
+
+  for (const status of ["inconclusive", "failed"]) {
+    backendStatus = status;
+    await page.goto("/providers/openai-primary");
+    const card = page.locator(".provider-model-card").filter({ hasText: "gpt-5" }).first();
+    await card.getByRole("button", { name: "Test connectivity for gpt-5" }).click();
+
+    const result = card.getByRole("status");
+    await expect(result).toBeVisible();
+    await expect(result).toContainText("Connectivity test");
+    await expect(result).toContainText("inconclusive");
+    await expect(result).not.toContainText("failed");
+    await expect(result).toContainText("– Responses · 88 ms · 404 inconclusive");
+    await expect(result).not.toContainText("✗");
+    const chip = result.locator(".provider-model-test-chip");
+    await expect(chip).toHaveCount(1);
+    await expect(chip).not.toHaveClass(/danger|warning/);
+    await expect(result.getByRole("button", { name: "Disable Responses for this model" })).toHaveCount(0);
+  }
+});
+
 test("provider toggle failure is visible and preserves the displayed choice", async ({ page }) => {
   await page.route("**/api/channels/openai-primary", (route) => {
     if (route.request().method() === "PATCH") return route.fulfill({ status: 409, json: { error: "Upstreams are managed by YAML credentials" } });
@@ -3600,6 +3797,40 @@ test("the overview and the rail share one global event-summary request", async (
   // with a different URL, which is exactly the duplication this pins.
   await page.waitForTimeout(300);
   expect(summaries).toEqual(["all"]);
+});
+
+// The onboarding checklist is its own read on the Overview and its collapse
+// preference is per signed-in user. Local no-auth fixtures name that user
+// "local", so the key is pinned here as well as in the real-server suite.
+test("the overview onboarding checklist links each step and remembers its collapse", async ({ page }) => {
+  await page.goto("/overview");
+  await expect(page.getByRole("heading", { name: "Get started" })).toBeVisible();
+  const panel = page.locator(".onboarding-checklist");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator("[data-onboarding-step]")).toHaveCount(3);
+  await expect(panel.getByText("2 of 3 done")).toBeVisible();
+  await expect(panel.locator('[data-onboarding-step="channel"]')).toHaveAttribute("data-done", "true");
+  await expect(panel.locator('[data-onboarding-step="token"]')).toHaveAttribute("data-done", "false");
+  await expect(panel.locator('[data-onboarding-step="trace"]')).toHaveAttribute("data-done", "true");
+  await expect(panel.getByRole("link", { name: "Go to channels" })).toHaveAttribute("href", "/channels");
+  await expect(panel.getByRole("link", { name: "Manage tokens" })).toHaveAttribute("href", "/connect?tab=tokens");
+  await expect(panel.getByRole("link", { name: "View first trace" })).toHaveAttribute("href", "/traces/trace-routed");
+
+  const toggle = panel.getByRole("button", { name: "Collapse" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await toggle.click();
+  await expect(panel.getByRole("button", { name: "Expand" })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#overview-onboarding-steps")).toBeHidden();
+  expect(await page.evaluate(() => window.localStorage.getItem("trajecta.monitor.onboarding.collapsed.local"))).toBe("true");
+
+  await page.reload();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Expand" })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#overview-onboarding-steps")).toBeHidden();
+  await panel.getByRole("button", { name: "Expand" }).click();
+  await expect(panel.getByRole("button", { name: "Collapse" })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#overview-onboarding-steps")).toBeVisible();
+  expect(await page.evaluate(() => window.localStorage.getItem("trajecta.monitor.onboarding.collapsed.local"))).toBe("false");
 });
 
 // The new dashboard keeps one four-cell KPI strip, but every number the old

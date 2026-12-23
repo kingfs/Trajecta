@@ -14,6 +14,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/detector"
 	"github.com/kingfs/Trajecta/internal/observeworker"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
@@ -183,132 +184,149 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 		}
 		functionExecutorState = NewResponsesFunctionExecutorState(opt.ResponsesFunctionExecutors, stateOptions...)
 	}
-	mux.HandleFunc("/api/auth/status", authStatusAPIHandler(monitorVerifier))
-	mux.HandleFunc("/api/auth/login", authLoginAPIHandler(opt.AuthStore, opt.MonitorJWT, opt.SessionTTL, opt.SecureMonitorCookie))
-	mux.HandleFunc("/api/auth/logout", authLogoutAPIHandler(opt.SecureMonitorCookie))
+	// All Monitor routes live on an inner mux so the operation-audit middleware
+	// can wrap every response without changing each handler signature. Calls in
+	// this function still register literal patterns for the route-auth test.
+	routes := http.NewServeMux()
+	var routeRecorder *opaudit.Recorder
+	if st != nil {
+		routeRecorder = opaudit.NewRecorder(st)
+		if opt.AuthStore != nil {
+			// User/token writes on the auth store's own connection emit operation
+			// audits through this sink; the non-atomic window is documented.
+			opt.AuthStore.SetAuditSink(opaudit.NewAuthSink(routeRecorder, opaudit.Meta{Source: opaudit.SourceMonitor}))
+		}
+	}
+	routes.HandleFunc("/api/auth/status", authStatusAPIHandler(monitorVerifier))
+	routes.HandleFunc("/api/auth/login", authLoginAPIHandler(opt.AuthStore, opt.MonitorJWT, opt.SessionTTL, opt.SecureMonitorCookie))
+	routes.HandleFunc("/api/auth/logout", authLogoutAPIHandler(opt.SecureMonitorCookie))
 	// A liveness probe must not require an operator token (a container runtime
 	// cannot hold one) and must not report anything about the deployment: one
 	// fixed JSON object, no store reads.
-	mux.HandleFunc("/healthz", healthAPIHandler())
-	mux.HandleFunc("/api/auth/check", monitorAuthRequired(authCheckAPIHandler(), monitorVerifier))
-	mux.HandleFunc("/api/auth/me", monitorAuthRequired(authMeAPIHandler(), monitorVerifier))
-	mux.HandleFunc("/api/auth/password", monitorAuthRequired(authChangePasswordAPIHandler(opt.AuthStore), monitorVerifier))
-	mux.HandleFunc("/api/auth/tokens", monitorAuthRequired(authTokensAPIHandler(opt.AuthStore), monitorVerifier))
-	mux.HandleFunc("/api/auth/tokens/", monitorAuthRequired(authTokenDetailAPIHandler(opt.AuthStore), monitorVerifier))
-	mux.HandleFunc("/api/overview", monitorAuthRequired(overviewAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/healthz", healthAPIHandler())
+	routes.HandleFunc("/api/auth/check", monitorAuthRequired(authCheckAPIHandler(), monitorVerifier))
+	routes.HandleFunc("/api/auth/me", monitorAuthRequired(authMeAPIHandler(), monitorVerifier))
+	routes.HandleFunc("/api/auth/password", monitorAuthRequired(authChangePasswordAPIHandler(opt.AuthStore), monitorVerifier))
+	routes.HandleFunc("/api/auth/tokens", monitorAuthRequired(authTokensAPIHandler(opt.AuthStore), monitorVerifier))
+	routes.HandleFunc("/api/auth/tokens/", monitorAuthRequired(authTokenDetailAPIHandler(opt.AuthStore), monitorVerifier))
+	routes.HandleFunc("/api/overview", monitorAuthRequired(overviewAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/onboarding", monitorAuthRequired(onboardingAPIHandler(st, opt.AuthStore), monitorVerifier))
 	// The About page is the one page every signed-in role may open: it reports
 	// which build is running and where the project lives, and nothing about the
 	// deployment. The release lookup behind it is user-initiated and cached; see
 	// server_about_release.go.
-	mux.HandleFunc("/api/about", monitorAuthRequired(aboutAPIHandler(opt.About, &installIdentity{store: st}), monitorVerifier))
-	mux.HandleFunc("/api/version/latest", monitorAuthRequired(versionCheckAPIHandler(opt.About, newReleaseChecker(releaseFeedURL, opt.About.Build)), monitorVerifier))
-	mux.HandleFunc("/api/events/summary", monitorAuthRequired(systemEventSummaryAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/events/read-all", monitorAuthRequired(systemEventReadAllAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/events/stream", monitorAuthRequired(systemEventStreamAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/about", monitorAuthRequired(aboutAPIHandler(opt.About, &installIdentity{store: st}), monitorVerifier))
+	routes.HandleFunc("/api/version/latest", monitorAuthRequired(versionCheckAPIHandler(opt.About, newReleaseChecker(releaseFeedURL, opt.About.Build)), monitorVerifier))
+	routes.HandleFunc("/api/events/summary", monitorAuthRequired(systemEventSummaryAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/events/read-all", monitorAuthRequired(systemEventReadAllAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/events/stream", monitorAuthRequired(systemEventStreamAPIHandler(st), monitorVerifier))
 	// The console reads the realtime socket; /api/events/stream stays for
 	// integrations that already speak SSE.
 	realtime := newRealtimeHub(st)
-	mux.HandleFunc("/api/events/ws", monitorAuthRequired(realtimeSocketAPIHandler(realtime), monitorVerifier))
-	mux.HandleFunc("/api/events", monitorAuthRequired(systemEventListAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/events/", monitorAuthRequired(systemEventDetailAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/responses/function-executors", monitorAdminRequired(responsesFunctionExecutorsAPIHandler(functionExecutorState), monitorVerifier))
-	mux.HandleFunc("/api/responses/audit/trace", monitorAuthRequired(responsesAuditTraceAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/responses/audit/tool-calls", monitorAuthRequired(responsesToolCallAuditsAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/events/ws", monitorAuthRequired(realtimeSocketAPIHandler(realtime), monitorVerifier))
+	routes.HandleFunc("/api/events", monitorAuthRequired(systemEventListAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/events/", monitorAuthRequired(systemEventDetailAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/responses/function-executors", monitorAdminRequired(responsesFunctionExecutorsAPIHandler(functionExecutorState), monitorVerifier))
+	routes.HandleFunc("/api/responses/audit/trace", monitorAuthRequired(responsesAuditTraceAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/responses/audit/tool-calls", monitorAuthRequired(responsesToolCallAuditsAPIHandler(st), monitorVerifier))
 	// /api/routing/exchanges and /api/routing/summary were retired (P3 API-only
 	// dead-endpoint audit): no UI, MCP or CLI caller remained. Unregistered
 	// /api/* paths fall through to appHandler and answer 404.
-	mux.HandleFunc("/api/routing/inspect", monitorAuthRequired(routingInspectAPIHandler(st, opt.Router), monitorVerifier))
-	mux.HandleFunc("/api/settings/routing", monitorAdminRequired(routingSettingsAPIHandler(st, opt.Router), monitorVerifier))
+	routes.HandleFunc("/api/routing/inspect", monitorAuthRequired(routingInspectAPIHandler(st, opt.Router), monitorVerifier))
+	routes.HandleFunc("/api/settings/routing", monitorAdminRequired(routingSettingsAPIHandler(st, opt.Router), monitorVerifier))
 	// Both routes share one handler so the PATCH publication mutex and the
 	// reset path serialize against each other too, not only against themselves.
 	analysisQueueHandler := analysisQueueAPIHandler(st, opt.AnalysisQueue)
-	mux.HandleFunc("/api/settings/analysis-queue", monitorAdminRequired(analysisQueueHandler, monitorVerifier))
-	mux.HandleFunc("/api/settings/analysis-queue/reset-backfill", monitorAdminRequired(analysisQueueHandler, monitorVerifier))
-	mux.HandleFunc("/api/settings/channels", monitorAuthRequired(channelBootstrapSettingsAPIHandler(st, opt.ChannelService), monitorVerifier))
+	routes.HandleFunc("/api/settings/analysis-queue", monitorAdminRequired(analysisQueueHandler, monitorVerifier))
+	routes.HandleFunc("/api/settings/analysis-queue/reset-backfill", monitorAdminRequired(analysisQueueHandler, monitorVerifier))
+	routes.HandleFunc("/api/settings/channels", monitorAuthRequired(channelBootstrapSettingsAPIHandler(st, opt.ChannelService), monitorVerifier))
 	// The proxy URL may carry credentials and changing it moves every outbound
 	// request, so this is admin-only like the rest of the system surface.
-	mux.HandleFunc("/api/settings/network-proxy", monitorAdminRequired(networkProxySettingsAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/settings/rates-alerts", monitorAdminRequired(ratesAlertsSettingsAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/model-aliases/validate", monitorAuthRequired(modelAliasValidateAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/model-aliases", monitorAdminRequired(configurationAPIHandler(st, opt.Router, opt.ChannelService, func(st *store.Store, _ *router.Router, _ *channel.Service) http.HandlerFunc {
+	routes.HandleFunc("/api/settings/network-proxy", monitorAdminRequired(networkProxySettingsAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/settings/rates-alerts", monitorAdminRequired(ratesAlertsSettingsAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/model-aliases/validate", monitorAuthRequired(modelAliasValidateAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/model-aliases", monitorAdminRequired(configurationAPIHandler(st, opt.Router, opt.ChannelService, func(st *store.Store, _ *router.Router, _ *channel.Service) http.HandlerFunc {
 		return modelAliasListCreateAPIHandler(st)
 	}), monitorVerifier))
-	mux.HandleFunc("/api/model-aliases/", monitorAdminRequired(configurationAPIHandler(st, opt.Router, opt.ChannelService, func(st *store.Store, _ *router.Router, _ *channel.Service) http.HandlerFunc {
+	routes.HandleFunc("/api/model-aliases/", monitorAdminRequired(configurationAPIHandler(st, opt.Router, opt.ChannelService, func(st *store.Store, _ *router.Router, _ *channel.Service) http.HandlerFunc {
 		return modelAliasDetailAPIHandler(st)
 	}), monitorVerifier))
 	// P-16b: the four list read routes go through the transport and the P-16a
 	// read models; each pre-transport handler stays reachable via ?legacy=1.
 	listReads := query.NewListReadService(query.ListReadOptions{Store: st, Location: DisplayLocation})
-	mux.HandleFunc("/api/traces", monitorAuthRequired(httpmonitor.NewTraceListHandler(listReads, listAPIHandler(st)), monitorVerifier))
-	mux.HandleFunc("/api/traces/", monitorAuthRequired(traceAPIHandlerWithSuppression(st, opt.Router, suppressionCheckerFrom(opt.SecretSuppressions), opt.Detectors), monitorVerifier))
-	mux.HandleFunc("/api/resources", monitorAuthRequired(resourcesAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/resources/backfill", monitorAdminRequired(resourceBackfillAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/traces", monitorAuthRequired(httpmonitor.NewTraceListHandler(listReads, listAPIHandler(st)), monitorVerifier))
+	routes.HandleFunc("/api/traces/", monitorAuthRequired(traceAPIHandlerWithSuppression(st, opt.Router, suppressionCheckerFrom(opt.SecretSuppressions), opt.Detectors), monitorVerifier))
+	routes.HandleFunc("/api/resources", monitorAuthRequired(resourcesAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/resources/backfill", monitorAdminRequired(resourceBackfillAPIHandler(st), monitorVerifier))
 	// Project attribution: the directory a harness declared in its prompt, per
 	// session (the list this page reads) and per trace (the detail field).
-	mux.HandleFunc("/api/projects", monitorAuthRequired(projectsAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/projects/detection", monitorAuthRequired(projectDetectionAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/project-aliases", monitorAdminRequired(projectAliasesAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/projects/backfill", monitorAdminRequired(projectBackfillAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/sessions", monitorAuthRequired(httpmonitor.NewSessionListHandler(listReads, sessionListAPIHandler(st)), monitorVerifier))
-	mux.HandleFunc("/api/sessions/", monitorAuthRequired(sessionDetailAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/findings", monitorAuthRequired(findingListAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/analysis/batch/reanalyze", monitorAdminRequired(analysisBatchReanalyzeAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/analysis/jobs", monitorAuthRequired(analysisJobListAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/analysis/jobs/", monitorAuthRequired(analysisJobDetailAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/analysis", monitorAuthRequired(analysisListAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/models", monitorAuthRequired(httpmonitor.NewModelListHandler(listReads, modelListAPIHandler(st)), monitorVerifier))
-	mux.HandleFunc("/api/models/", monitorAuthRequired(modelDetailAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/projects", monitorAuthRequired(projectsAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/projects/detection", monitorAuthRequired(projectDetectionAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/project-aliases", monitorAdminRequired(projectAliasesAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/projects/backfill", monitorAdminRequired(projectBackfillAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/sessions", monitorAuthRequired(httpmonitor.NewSessionListHandler(listReads, sessionListAPIHandler(st)), monitorVerifier))
+	routes.HandleFunc("/api/sessions/", monitorAuthRequired(sessionDetailAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/findings", monitorAuthRequired(findingListAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/analysis/batch/reanalyze", monitorAdminRequired(analysisBatchReanalyzeAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/analysis/jobs", monitorAuthRequired(analysisJobListAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/analysis/jobs/", monitorAuthRequired(analysisJobDetailAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/analysis", monitorAuthRequired(analysisListAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/models", monitorAuthRequired(httpmonitor.NewModelListHandler(listReads, modelListAPIHandler(st)), monitorVerifier))
+	routes.HandleFunc("/api/models/", monitorAuthRequired(modelDetailAPIHandler(st), monitorVerifier))
 	// The model square is the configuration-facing list: every model an enabled
 	// channel exposes, with its catalogue card. /api/models above stays the
 	// traffic-facing list and is unchanged.
-	mux.HandleFunc("/api/model-square", monitorAuthRequired(modelSquareAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/model-square", monitorAuthRequired(modelSquareAPIHandler(st), monitorVerifier))
 	// /api/secrets/local-key was retired (P3): the CLI `db secret` reads the
 	// store directly and was the only operator entry point.
-	mux.HandleFunc("/api/secret-masks", monitorAdminRequired(credentialMaskAuditListAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/secret-masks/", monitorAdminRequired(credentialMaskAuditDetailAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/secret-masks", monitorAdminRequired(credentialMaskAuditListAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/secret-masks/", monitorAdminRequired(credentialMaskAuditDetailAPIHandler(st), monitorVerifier))
 	// The global real-to-stand-in mapping file behind 质量 → 遮蔽映射. Unlike the
 	// audit rows above, these pairs are not tied to one trace; they are what the
 	// vault consults before rendering a new fake.
-	mux.HandleFunc("/api/secret-mappings", monitorAdminRequired(secretMappingListAPIHandler(opt.SecretMappings), monitorVerifier))
-	mux.HandleFunc("/api/secret-mappings/", monitorAdminRequired(secretMappingDeleteAPIHandler(opt.SecretMappings), monitorVerifier))
+	routes.HandleFunc("/api/secret-mappings", monitorAdminRequired(secretMappingListAPIHandler(opt.SecretMappings), monitorVerifier))
+	routes.HandleFunc("/api/secret-mappings/", monitorAdminRequired(secretMappingDeleteAPIHandler(opt.SecretMappings), monitorVerifier))
 	// The false-positive list consulted before a replacement is rendered. It is
 	// policy, not an audit: an entry stops masking, and removing it re-enables
 	// the rule the next time the value appears.
-	mux.HandleFunc("/api/secret-suppressions", monitorAdminRequired(secretSuppressionAPIHandler(opt.SecretSuppressions), monitorVerifier))
-	mux.HandleFunc("/api/secret-suppressions/", monitorAdminRequired(secretSuppressionDeleteAPIHandler(opt.SecretSuppressions), monitorVerifier))
+	routes.HandleFunc("/api/secret-suppressions", monitorAdminRequired(secretSuppressionAPIHandler(opt.SecretSuppressions), monitorVerifier))
+	routes.HandleFunc("/api/secret-suppressions/", monitorAdminRequired(secretSuppressionDeleteAPIHandler(opt.SecretSuppressions), monitorVerifier))
 	// /api/provider-setup/ (validate/apply) was retired (P3): the create dialog
 	// now uses /api/provider-probe plus /api/channels; no live caller remained.
-	mux.HandleFunc("/api/provider-probe/report/apply", monitorAdminRequired(providerProbeReportApplyAPIHandler(st, opt.Router, opt.ChannelService), monitorVerifier))
-	mux.HandleFunc("/api/provider-probe/report", monitorAdminRequired(providerProbeReportAPIHandler(st, opt.ChannelService), monitorVerifier))
-	mux.HandleFunc("/api/provider-probe", monitorAdminRequired(providerProbeAPIHandler(), monitorVerifier))
-	mux.HandleFunc("/api/provider-model-test", monitorAdminRequired(providerModelTestAPIHandler(st, opt.ChannelService), monitorVerifier))
-	mux.HandleFunc("/api/provider-model-detect", monitorAdminRequired(providerModelDetectAPIHandler(st, opt.ChannelService, opt.Router), monitorVerifier))
-	mux.HandleFunc("/api/channels", monitorAdminRequired(httpmonitor.NewChannelListHandler(listReads, channelListCreateAPIHandler(st, opt.Router, opt.ChannelService)), monitorVerifier))
-	mux.HandleFunc("/api/channels/", monitorAdminRequired(channelDetailAPIHandler(st, opt.Router, opt.ChannelService), monitorVerifier))
-	mux.HandleFunc("/api/provider-presets", monitorAuthRequired(providerPresetAPIHandler(), monitorVerifier))
-	mux.HandleFunc("/api/catalog/providers", monitorAuthRequired(providerCatalogAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/provider-probe/report/apply", monitorAdminRequired(providerProbeReportApplyAPIHandler(st, opt.Router, opt.ChannelService), monitorVerifier))
+	routes.HandleFunc("/api/provider-probe/report", monitorAdminRequired(providerProbeReportAPIHandler(st, opt.ChannelService), monitorVerifier))
+	routes.HandleFunc("/api/provider-probe", monitorAdminRequired(providerProbeAPIHandler(), monitorVerifier))
+	routes.HandleFunc("/api/provider-model-test", monitorAdminRequired(providerModelTestAPIHandler(st, opt.ChannelService), monitorVerifier))
+	routes.HandleFunc("/api/provider-model-detect", monitorAdminRequired(providerModelDetectAPIHandler(st, opt.ChannelService, opt.Router), monitorVerifier))
+	routes.HandleFunc("/api/channels", monitorAdminRequired(httpmonitor.NewChannelListHandler(listReads, channelListCreateAPIHandler(st, opt.Router, opt.ChannelService)), monitorVerifier))
+	routes.HandleFunc("/api/channels/", monitorAdminRequired(channelDetailAPIHandler(st, opt.Router, opt.ChannelService), monitorVerifier))
+	routes.HandleFunc("/api/provider-presets", monitorAuthRequired(providerPresetAPIHandler(), monitorVerifier))
+	routes.HandleFunc("/api/catalog/providers", monitorAuthRequired(providerCatalogAPIHandler(st), monitorVerifier))
 	// Channel plugins gate the official catalog only; routing never depends on
 	// them. The management surface is admin-only like the other settings.
-	mux.HandleFunc("/api/plugins", monitorAdminRequired(pluginsAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/plugins/", monitorAdminRequired(pluginDetailAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/plugins", monitorAdminRequired(pluginsAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/plugins/", monitorAdminRequired(pluginDetailAPIHandler(st), monitorVerifier))
 	// Detection plugins gate which detectors run (masking, audit, reanalysis);
 	// the forwarding core never depends on a plugin identity. Admin-only.
-	mux.HandleFunc("/api/detector-plugins", monitorAdminRequired(detectorPluginsAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/detector-plugins/stats", monitorAdminRequired(detectorPluginStatsAPIHandler(st, opt.Detectors, opt.SecretMappings, opt.SecretSuppressions), monitorVerifier))
-	mux.HandleFunc("/api/detector-plugins/secretmask/test", monitorAdminRequired(detectorSandboxAPIHandler(opt.SecretSuppressions), monitorVerifier))
-	mux.HandleFunc("/api/detector-plugins/", monitorAdminRequired(detectorPluginDetailAPIHandler(st, opt.Detectors, opt.SecretMappings), monitorVerifier))
+	routes.HandleFunc("/api/detector-plugins", monitorAdminRequired(detectorPluginsAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/detector-plugins/stats", monitorAdminRequired(detectorPluginStatsAPIHandler(st, opt.Detectors, opt.SecretMappings, opt.SecretSuppressions), monitorVerifier))
+	routes.HandleFunc("/api/detector-plugins/secretmask/test", monitorAdminRequired(detectorSandboxAPIHandler(opt.SecretSuppressions), monitorVerifier))
+	routes.HandleFunc("/api/detector-plugins/", monitorAdminRequired(detectorPluginDetailAPIHandler(st, opt.Detectors, opt.SecretMappings), monitorVerifier))
 	// The static XIR structure map (质量 → XIR 结构): metadata only, no traffic
 	// and no store reads, so any signed-in role can render it. The plugin
 	// overlay comes from the admin-only detector-plugins catalog above.
-	mux.HandleFunc("/api/xir/structure", monitorAuthRequired(xirStructureAPIHandler(), monitorVerifier))
-	mux.HandleFunc("/api/upstreams", monitorAuthRequired(upstreamListAPIHandler(st, opt.Router), monitorVerifier))
-	mux.HandleFunc("/api/upstreams/", monitorAuthRequired(upstreamDetailAPIHandler(st, opt.Router), monitorVerifier))
+	routes.HandleFunc("/api/xir/structure", monitorAuthRequired(xirStructureAPIHandler(), monitorVerifier))
+	routes.HandleFunc("/api/upstreams", monitorAuthRequired(upstreamListAPIHandler(st, opt.Router), monitorVerifier))
+	routes.HandleFunc("/api/upstreams/", monitorAuthRequired(upstreamDetailAPIHandler(st, opt.Router), monitorVerifier))
 	// The system page is admin-only: it exposes process internals, the database
 	// statistics and (when armed) statement text.
-	mux.HandleFunc("/api/system/runtime", monitorAdminRequired(systemRuntimeAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/system/db", monitorAdminRequired(systemDatabaseAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/system/slow-queries", monitorAdminRequired(systemSlowQueriesAPIHandler(st), monitorVerifier))
-	mux.HandleFunc("/api/system/host", monitorAdminRequired(systemHostAPIHandler(), monitorVerifier))
+	routes.HandleFunc("/api/system/runtime", monitorAdminRequired(systemRuntimeAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/system/db", monitorAdminRequired(systemDatabaseAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/system/slow-queries", monitorAdminRequired(systemSlowQueriesAPIHandler(st), monitorVerifier))
+	routes.HandleFunc("/api/system/host", monitorAdminRequired(systemHostAPIHandler(), monitorVerifier))
+	// Admin-only operation-audit evidence query (#120 phase 1). Read-only; the
+	// table has no update/delete management API.
+	routes.HandleFunc("/api/operation-audits", monitorAdminRequired(operationAuditsAPIHandler(st), monitorVerifier))
 	// pprof is mounted on the Monitor mux; see registerPprofHandlers.
 	if opt.DebugPprofEnabled {
 		registerPprofHandlers(mux, monitorVerifier)
@@ -317,7 +335,16 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 			http.NotFound(w, r)
 		})
 	}
-	mux.Handle("/", appHandler())
+	routes.Handle("/", appHandler())
+	var routeHandler http.Handler
+	if routeRecorder != nil {
+		routeHandler = operationAuditMiddleware(routes, routeRecorder)
+	} else {
+		routeHandler = rejectNonCanonicalAuditedWritePaths(routes)
+	}
+	// The provided mux keeps caller-owned routes (MCP, fixtures, pprof); the
+	// Monitor API and SPA fall through this single root handler.
+	mux.Handle("/", routeHandler)
 }
 
 func parseAnalyticsWindow(value string) (string, time.Time) {

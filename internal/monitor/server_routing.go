@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/routeplan"
 	"github.com/kingfs/Trajecta/internal/router"
@@ -81,37 +82,61 @@ func routingSettingsAPIHandler(st *store.Store, rtr *router.Router) http.Handler
 			}
 			writeJSON(w, http.StatusOK, settings)
 		case http.MethodPatch:
-			settings, err := loadRoutingSettings(r.Context(), st)
-			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-				return
-			}
 			var req routingSettingsView
 			if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
 				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid routing settings payload"})
 				return
 			}
-			settings = mergeRoutingSettings(settings, req)
-			if err := validateRoutingSettings(settings); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-				return
-			}
-			settings.UpdatedAt = time.Now().UTC()
-			if err := st.SaveAppSettingJSON(r.Context(), routingSettingsKey, settings); err != nil {
+			var saved routingSettingsView
+			var validationErr error
+			err := st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+				current, err := loadRoutingSettings(r.Context(), tx)
+				if err != nil {
+					return err
+				}
+				merged := mergeRoutingSettings(current, req)
+				if err := validateRoutingSettings(merged); err != nil {
+					validationErr = err
+					return err
+				}
+				merged.UpdatedAt = time.Now().UTC()
+				if err := tx.SaveAppSettingJSON(r.Context(), routingSettingsKey, merged); err != nil {
+					return err
+				}
+				saved = merged
+				opaudit.SetChangeSummary(r.Context(), routingSettingsAuditSummary(current, merged))
+				if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+					return err
+				}
+				return commit()
+			})
+			if err != nil {
+				if validationErr != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": validationErr.Error()})
+					return
+				}
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
+			// The success audit row committed inside the transaction above. Mark
+			// handled before publishing the router snapshot: the audit records
+			// the committed configuration, and the setters below re-check only
+			// values the transaction already validated, so a publication error
+			// would otherwise leave both a committed success row and a fallback
+			// failure row for one request. If runtime publication ever becomes
+			// fallible, record that outcome before marking handled.
+			opaudit.MarkHandled(r.Context())
 			if rtr != nil {
-				if err := rtr.SetPriorityMode(settings.PriorityMode); err != nil {
+				if err := rtr.SetPriorityMode(saved.PriorityMode); err != nil {
 					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 					return
 				}
-				if err := rtr.SetPlanEngine(settings.PlanEngine); err != nil {
+				if err := rtr.SetPlanEngine(saved.PlanEngine); err != nil {
 					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 					return
 				}
 			}
-			writeJSON(w, http.StatusOK, settings)
+			writeJSON(w, http.StatusOK, saved)
 		default:
 			http.NotFound(w, r)
 		}

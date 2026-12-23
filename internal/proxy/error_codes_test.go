@@ -349,6 +349,7 @@ var httpStatusNumbers = map[string]int{
 	"StatusBadRequest":            http.StatusBadRequest,
 	"StatusUnauthorized":          http.StatusUnauthorized,
 	"StatusRequestEntityTooLarge": http.StatusRequestEntityTooLarge,
+	"StatusForbidden":             http.StatusForbidden,
 	"StatusNotFound":              http.StatusNotFound,
 	"StatusTooManyRequests":       http.StatusTooManyRequests,
 	"StatusInternalServerError":   http.StatusInternalServerError,

@@ -138,6 +138,17 @@ func TestMetadataTextRedactsCredentialMaterial(t *testing.T) {
 	}
 }
 
+func TestMetadataTextRedactsValueWithTrailingErrorSeparator(t *testing.T) {
+	raw := `write /tmp/api_key=sk-leak-secret.http: no space left on device`
+	got := MetadataText(raw)
+	if strings.Contains(got, "sk-leak-secret") {
+		t.Fatalf("MetadataText() leaked a credential before the target's ':': %q", got)
+	}
+	if !strings.Contains(got, "api_key=REDACTED") {
+		t.Fatalf("MetadataText() = %q, want the redacted api_key value", got)
+	}
+}
+
 func TestSafeCredentialHintRedactsSecretLikeHints(t *testing.T) {
 	if got := SafeCredentialHint("Bearer sk-live-token"); got != "Bearer REDACTED" {
 		t.Fatalf("SafeCredentialHint() = %q, want redacted bearer hint", got)

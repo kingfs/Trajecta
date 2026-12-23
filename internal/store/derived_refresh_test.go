@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,6 +68,143 @@ func TestBackgroundDerivedRefreshDrainsOnTheWriteSignal(t *testing.T) {
 				DerivedRefreshInterval/4, st.derivedQueueDepth())
 		}
 		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// TestBackgroundDerivedRefreshRestartsAfterStop covers the restartable
+// lifecycle: Stop ends one flusher generation, and a later Start creates a new
+// one that drains both the work deferred while stopped and subsequent writes.
+func TestBackgroundDerivedRefreshRestartsAfterStop(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newSQLiteTestStore(dir)
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	defer st.Close()
+
+	st.StartDerivedRefresh()
+	st.StopDerivedRefresh()
+
+	// With the flusher stopped, async mode stays latched: a read must not drain
+	// the queue, so the deferred work waits for the restarted flusher.
+	st.markSessionSummariesOnly(t, "session-restart")
+	if depth := st.derivedQueueDepth(); depth == 0 {
+		t.Fatal("the deferred queue is empty, so the test cannot observe the restarted flusher")
+	}
+	if _, err := st.GetSession("session-restart"); err != nil {
+		t.Fatalf("GetSession() error = %v", err)
+	}
+	if depth := st.derivedQueueDepth(); depth == 0 {
+		t.Fatal("a read drained the deferred queue after StopDerivedRefresh")
+	}
+
+	waitForSessionSummary := func(sessionID string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			if st.derivedQueueDepth() == 0 {
+				var summaries int
+				err := st.db.QueryRow(`SELECT COUNT(*) FROM session_summaries WHERE session_id = ?`, sessionID).Scan(&summaries)
+				if err == nil && summaries > 0 {
+					return
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the restarted flusher did not apply %s; depth = %d", sessionID, st.derivedQueueDepth())
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	st.StartDerivedRefresh()
+	waitForSessionSummary("session-restart")
+
+	// A write after the restart is picked up directly, without a reader.
+	st.markSessionSummariesOnly(t, "session-restart-second")
+	waitForSessionSummary("session-restart-second")
+}
+
+// TestStartDerivedRefreshAfterCloseIsNoOp guards the restart path against a
+// store whose database is already closed: Close stopped and drained, and a
+// later Start must not launch a flusher against the closed handle.
+func TestStartDerivedRefreshAfterCloseIsNoOp(t *testing.T) {
+	t.Run("never started", func(t *testing.T) {
+		dir := t.TempDir()
+		st, err := newSQLiteTestStore(dir)
+		if err != nil {
+			t.Fatalf("newSQLiteTestStore() error = %v", err)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+		st.StartDerivedRefresh()
+		if state := st.derivedLifecycleState(); state != derivedIdle {
+			t.Fatalf("derived state = %d, want idle after Start on a closed store", state)
+		}
+		if st.shared.derivedAsync.Load() {
+			t.Fatal("derivedAsync was set by Start on a closed store")
+		}
+	})
+
+	t.Run("after stop", func(t *testing.T) {
+		dir := t.TempDir()
+		st, err := newSQLiteTestStore(dir)
+		if err != nil {
+			t.Fatalf("newSQLiteTestStore() error = %v", err)
+		}
+		st.StartDerivedRefresh()
+		if err := st.Close(); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+		st.StartDerivedRefresh()
+		if state := st.derivedLifecycleState(); state != derivedStopped {
+			t.Fatalf("derived state = %d, want stopped after Start on a closed store", state)
+		}
+	})
+}
+
+// TestDerivedRefreshConcurrentStartStopRestarts checks that Start/Stop cycling
+// from several goroutines neither races, deadlocks, nor loses the final
+// restart: after the cycle a Start must leave a flusher that drains the queue.
+func TestDerivedRefreshConcurrentStartStopRestarts(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newSQLiteTestStore(dir)
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	defer st.Close()
+
+	var wg sync.WaitGroup
+	for worker := 0; worker < 6; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < 10; i++ {
+				if (worker+i)%2 == 0 {
+					st.StartDerivedRefresh()
+				} else {
+					st.StopDerivedRefresh()
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
+
+	st.StartDerivedRefresh()
+	st.markSessionSummariesOnly(t, "session-concurrent-restart")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if st.derivedQueueDepth() == 0 {
+			var summaries int
+			err := st.db.QueryRow(`SELECT COUNT(*) FROM session_summaries WHERE session_id = ?`, "session-concurrent-restart").Scan(&summaries)
+			if err == nil && summaries > 0 {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the flusher did not drain after concurrent Start/Stop; depth = %d", st.derivedQueueDepth())
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
@@ -206,4 +344,16 @@ func (s *Store) derivedQueueDepth() int {
 	shared.derivedMu.Lock()
 	defer shared.derivedMu.Unlock()
 	return shared.derivedQueueSizeLocked()
+}
+
+// derivedLifecycleState reads the flusher lifecycle under its lock; tests use
+// it to assert that Start on a closed store did not create a generation.
+func (s *Store) derivedLifecycleState() int {
+	if s == nil || s.shared == nil {
+		return derivedIdle
+	}
+	shared := s.shared
+	shared.derivedLifeMu.Lock()
+	defer shared.derivedLifeMu.Unlock()
+	return shared.derivedState
 }

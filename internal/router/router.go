@@ -2877,6 +2877,30 @@ func requestModel(rawPath string, body []byte) string {
 	return modelFromEnvelope(rawPath, body, env, err)
 }
 
+// RequestModelResolution is the effective route model plus the body-key
+// ambiguity flag from the same envelope parse. Proxy token authorization calls
+// ResolveRequestModel so it authorizes exactly the model route selection uses:
+// the path-carried Gemini/Vertex model first, then the exact body `model`, then
+// the /v1/models sentinel, then the llm.ModelFromBody fallback.
+type RequestModelResolution struct {
+	Model              string
+	ModelKeysAmbiguous bool
+}
+
+// ResolveRequestModel is the single effective-model resolver shared by route
+// selection and token policy. It must not be reimplemented with a second JSON
+// parser: encoding/json matches `model` case-insensitively while the XIR
+// envelope matches only the exact key, and a mismatch between the two would let
+// a body such as {"model":"evil","MODEL":"allowed"} pass one layer and reach
+// the other.
+func ResolveRequestModel(rawPath string, body []byte) RequestModelResolution {
+	env, envErr := xir.ParseEnvelope(body)
+	return RequestModelResolution{
+		Model:              modelFromEnvelope(rawPath, body, env, envErr),
+		ModelKeysAmbiguous: envErr == nil && env.ModelKeysAmbiguous,
+	}
+}
+
 // modelFromEnvelope resolves the request model from an already-parsed routing
 // envelope, preserving the historical precedence exactly: the Gemini/Vertex
 // path model is authoritative, then the envelope's body model, then /v1/models

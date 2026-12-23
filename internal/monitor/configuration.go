@@ -8,6 +8,7 @@ import (
 
 	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 )
@@ -18,6 +19,9 @@ type configurationHandlerFactory func(*store.Store, *router.Router, *channel.Ser
 // succeed. Existing handlers operate on the transaction, with reload deferred.
 func configurationAPIHandler(st *store.Store, rtr *router.Router, svc *channel.Service, factory configurationHandlerFactory) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil || r.Method == http.MethodGet || r.Method == http.MethodHead || strings.HasSuffix(r.URL.Path, "/validate") {
 			factory(st, rtr, svc)(w, r)
 			return
@@ -34,11 +38,21 @@ func configurationAPIHandler(st *store.Store, rtr *router.Router, svc *channel.S
 			if err := txService.MarkConfigurationInitialized(); err != nil {
 				return err
 			}
+			// Record the operation-audit success row inside the same transaction
+			// as the configuration write: a commit always carries its evidence,
+			// and a rolled-back request is recorded as a failure by the outer
+			// middleware's short write instead.
+			if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+				return err
+			}
 			return reloadRouterWithCommit(rtr, txService, commit)
 		})
 		if err != nil && !errors.Is(err, rejected) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "configuration not applied: " + err.Error()})
 			return
+		}
+		if err == nil {
+			opaudit.MarkHandled(r.Context())
 		}
 		for key, values := range response.header {
 			w.Header()[key] = values
@@ -95,6 +109,9 @@ func channelListCreateAPIHandler(st *store.Store, rtr *router.Router, svc *chann
 func channelDetailAPIHandler(st *store.Store, rtr *router.Router, svc *channel.Service) http.HandlerFunc {
 	wrapped := configurationAPIHandler(st, rtr, svc, channelDetailAPIHandlerUncommitted)
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		// Channel probe does network I/O outside the configuration transaction
 		// (see channelProbeAPIHandler), so it bypasses the generic wrapper while
 		// every other channel write keeps the transaction contract.

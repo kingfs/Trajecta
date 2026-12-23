@@ -1,6 +1,7 @@
 package router
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -210,7 +211,71 @@ func TestExplainExposesPriorityModeAndSelectedTier(t *testing.T) {
 	if result.Result.Plan.PriorityMode != "strict" {
 		t.Fatalf("PriorityMode = %q, want strict", result.Result.Plan.PriorityMode)
 	}
-	if result.Result.Plan.SelectedTier != 100 {
-		t.Fatalf("SelectedTier = %d, want 100", result.Result.Plan.SelectedTier)
+	if result.Result.Plan.SelectedTier == nil || *result.Result.Plan.SelectedTier != 100 {
+		t.Fatalf("SelectedTier = %v, want 100", result.Result.Plan.SelectedTier)
+	}
+}
+
+// TestExplainReportsZeroSelectedTierOnlyForASelection pins the pointer
+// contract: a strict tier of 0 is emitted as "selected_tier":0 when a target
+// was chosen, while a plan with no selection (unknown model here) omits the
+// field rather than reporting an ambiguous 0.
+func TestExplainReportsZeroSelectedTierOnlyForASelection(t *testing.T) {
+	cfg := &config.Config{
+		Upstreams: []config.UpstreamTargetConfig{
+			{
+				ID:             "zero-tier",
+				Enabled:        boolPtr(true),
+				Priority:       0,
+				Weight:         1,
+				ModelDiscovery: ModelDiscoveryStaticOnly,
+				StaticModels:   []string{"gpt-5"},
+				Upstream: config.UpstreamConfig{
+					BaseURL:        "https://zero.example/v1",
+					ProviderPreset: "openai",
+					APIType:        "chat_completions",
+				},
+			},
+		},
+	}
+	cfg.Router.Selection.Epsilon = float64Ptr(0)
+	cfg.Router.Selection.PriorityMode = "strict"
+	rtr := priorityModeRouter(t, cfg)
+
+	selected := rtr.Explain(ExplainRequest{
+		RawPath: "/v1/chat/completions",
+		Body:    []byte(`{"model":"gpt-5","messages":[{"role":"user","content":"hi"}]}`),
+	})
+	if selected.Error != "" {
+		t.Fatalf("Explain(selected) error = %q", selected.Error)
+	}
+	plan := selected.Result.Plan
+	if plan.SelectedTier == nil || *plan.SelectedTier != 0 {
+		t.Fatalf("SelectedTier = %v, want a pointer to 0 for the selected tier", plan.SelectedTier)
+	}
+	encoded, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatalf("json.Marshal(selected plan) error = %v", err)
+	}
+	if !strings.Contains(string(encoded), `"selected_tier":0`) {
+		t.Fatalf("selected plan JSON = %s, want selected_tier 0", encoded)
+	}
+
+	unselected := rtr.Explain(ExplainRequest{
+		RawPath: "/v1/chat/completions",
+		Body:    []byte(`{"model":"unknown-model","messages":[{"role":"user","content":"hi"}]}`),
+	})
+	if unselected.Error == "" {
+		t.Fatal("Explain(unknown model) error is empty, want a selection failure")
+	}
+	if unselected.Result.Plan.SelectedTier != nil {
+		t.Fatalf("SelectedTier = %v on a failed plan, want nil", *unselected.Result.Plan.SelectedTier)
+	}
+	encoded, err = json.Marshal(unselected.Result.Plan)
+	if err != nil {
+		t.Fatalf("json.Marshal(failed plan) error = %v", err)
+	}
+	if strings.Contains(string(encoded), `"selected_tier"`) {
+		t.Fatalf("failed plan JSON = %s, want no selected_tier field", encoded)
 	}
 }

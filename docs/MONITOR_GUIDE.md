@@ -31,9 +31,11 @@ JWT 是 HMAC 签名但无状态的，所以服务端每次请求还会用 token 
 
 ## 个人 API token
 
-「令牌」页面（`/api/auth/tokens`）管理当前用户的个人 API token：创建、撤销、删除。列表列为 name、prefix、status、created、expires、last_used。
+「令牌」页面（`/api/auth/tokens`）管理当前用户的个人 API token：创建、撤销、删除。列表列为 name、prefix、status、policy、created、expires、last_used；policy 列显示 token 的允许模型与每分钟请求数（未限制时显示「全部模型」与「不限制 RPM」）。
 
-创建不是一个常驻卡片，而是列表页头部的按钮：点击后弹出对话框（`TokensPanel` 的 `CreateTokenDialog`）。表单只有两项——名称，以及**到期时间**（`datetime-local` 选择器）。到期时间默认为空，代表永不过期；填了就必须晚于当前时间，对话框把它换算成 API 接受的 `ttl` 时长（`<秒数>s`）再提交，`ttl` 本身不出现在表单和列表里。对话框不提供 scope 选择，创建时固定写历史值 `api` 存入记录；服务端把 `api` 视为全量访问（与 `all` 相同）。需要最小权限 token 时用 CLI：`trajecta auth create-token --scope proxy|mcp`。`proxy` 只被代理端口接受、`/mcp` 会拒绝；`mcp` 相反；`all` 是默认的全量值。列表仍不显示 scope，因为 Monitor 自己创建的每个 token 都是 `api`。创建成功后表单原位换成 token 明文：令牌只显示这一次，对话框保持打开，明文右侧是复制按钮。取消、关闭或点「完成」后原文不可再取，只保留 prefix。
+创建不是一个常驻卡片，而是列表页头部的按钮：点击后弹出对话框（`TokensPanel` 的 `CreateTokenDialog`）。表单有四项——名称、**到期时间**（`datetime-local` 选择器）、**允许的模型**（逗号分隔的精确模型名）与**每分钟请求数**（非负整数）。到期时间默认为空，代表永不过期；填了就必须晚于当前时间，对话框把它换算成 API 接受的 `ttl` 时长（`<秒数>s`）再提交，`ttl` 本身不出现在表单和列表里。允许的模型留空表示不限制模型；模型名按大小写不敏感精确匹配，配置的别名解析后的目标名、渠道线上模型名与 Responses model profile 的 `upstream_model` 也视为匹配（详见 [路由、渠道与凭据](./ROUTING_AND_CREDENTIALS.md) 的「API Token 模型白名单与 RPM」）。每分钟请求数留空或 `0` 表示不限制；该限制是进程内 60 秒滑动窗口，重启归零、不跨实例，只在代理数据面生效（MCP 管理面不因这两个字段改变权限）；被 RPM 或白名单拒绝的请求带 `Retry-After`（RPM）或 403 `model_not_allowed`（模型），不访问上游、不落 trace。受限 token 的模型调用必须能唯一解析模型：Gemini/Vertex 路径模型与 body `model` 同时存在时以路径模型为准（协议转换发往上游的也是路径模型），缺模型返回 403，顶层 `model` 键重复或大小写变体返回 400；`/v1/models` 聚合列表与只读 `GET /v1/responses/{id}/input_items` 是非模型例外（前者按白名单过滤）。对话框不提供 scope 选择，创建时固定写历史值 `api` 存入记录；服务端把 `api` 视为全量访问（与 `all` 相同）。需要最小权限 token 时用 CLI：`trajecta auth create-token --scope proxy|mcp`；同一命令还支持 `--allowed-models gpt-4o-mini,claude-sonnet-4-5` 与 `--rpm-limit 60`。`proxy` 只被代理端口接受、`/mcp` 会拒绝；`mcp` 相反；`all` 是默认的全量值。列表仍不显示 scope，因为 Monitor 自己创建的每个 token 都是 `api`。创建成功后表单原位换成 token 明文：令牌只显示这一次，对话框保持打开，明文右侧是复制按钮。取消、关闭或点「完成」后原文不可再取，只保留 prefix。
+
+本页与 `POST/GET /api/auth/tokens` 会接收并返回 `allowed_models`（JSON 字符串数组）与 `rpm_limit`（整数）；列表响应不包含 token 明文。明确未做：`tpm_limit`、月预算（`monthly_budget_usd`）、`project_id`/Workspace 隔离与 `logs.token_id` 用量归因，这些留待后续与 #121/#14 一起设计；旧 token 两列为空/0，行为不变。
 
 复制按钮先用异步 Clipboard API，失败或该 API 不存在（例如 Monitor 通过纯 HTTP 的局域网地址访问时就不是安全上下文）时退回 `document.execCommand("copy")`；两条路都失败会提示手动复制，明文本身用 `user-select: all`，单击即整段选中，因此手工 Ctrl+C 始终可行（`web/monitor-ui/src/lib/clipboard.ts`）。
 
@@ -70,6 +72,8 @@ trace 列表、trace 详情、会话详情与上游详情上的指标统一渲�
 ### 监控
 
 #### 概览 `/overview`
+
+页面顶部固定渲染「接入引导」三步清单（配置渠道 → 创建令牌 → 录制首条 Trace），空库和有数据状态下都显示；它由独立的 `GET /api/onboarding`（需登录，不并入 `/api/overview` 载荷）提供，不阻塞下方的 KPI、趋势与复查队列。三步完成状态完全由现有事实实时计算，不建表、不写 `app_settings`：渠道步要求至少一个 enabled 渠道且存在可路由的 enabled `channel_models`（按 `channel.ModelRoutable`，未被最近一次成功同步移除；`last_probe_status=success` 不是硬条件；渠道配置走不解密的元数据读取，单个渠道密钥损坏不会让清单失败）；令牌步要求当前登录用户存在 enabled 且未过期的 API token（与 `/api/auth/tokens` 同源，他人的 token 不计；仅测试/隔离夹具未配置 auth store 时令牌步保持未完成，其余步骤照常返回而非 503）；Trace 步要求 `logs` 中存在任一条 client-visible 行（`exchange_kind` 为空、`entry` 或 `proxy`），并返回录制时间最早的那条 `first_trace_id`。三步分别链接 `/channels`、`/connect?tab=tokens`、`/traces`（Trace 步完成且有 `first_trace_id` 时链接 `/traces/<id>`）。清单可在面板内手动收起/展开，偏好按当前用户名存入浏览器 `localStorage`（键 `trajecta.monitor.onboarding.collapsed.<username>`，用户名小写归一并进行 URL 编码，缺省为 `local`）；加载失败只在该面板内给出错误与重试，不阻塞概览主体。首个管理员仍由 CLI 创建（见「启动与登录」）；本清单不提供匿名入口，也不包含浏览器 Playground（#13b 未实现）。
 
 时间窗口内的请求量、成功/失败数、Token、RPM/TPM、平均 TTFT、延迟、发现项和系统事件概览。RPM/TPM 分别是每分钟客户端查询数与每分钟 Token 数（一条 client-visible trace 记录 = 一次查询，所以厂商口径的 QPM 与这里的 RPM 是同一个量）：KPI 主数值是最近 60 秒的滚动速率（与厂商配额的检查口径一致；数据不足 60 秒也按 60 秒计，不做归一化），副信息给出窗口平均与窗口内最忙的一分钟（峰值）；窗口平均是「窗口总量 ÷ 窗口起点到该窗口内最新一行的跨度」，不是墙钟跨度，`全部` 没有有限跨度所以平均显示 0；峰值只统计趋势图扫描的展示桶范围（近 7 天扫描 14 个 12 小时桶：约 6.5 天历史加当前桶；`全部` 扫描 14 个 24 小时桶：约 13 天历史加当前桶），不是整个范围的真实峰值。模型、渠道与上游的详情/列表页同样展示当前速率与窗口平均。Token 口径有两套且刻意不同：概览与用量页的 TPM 汇总所有行的 `total_tokens`，统计（Stats）与上游页只累加 2xx 响应。全局速率统计 client-visible 行（`exchange_kind` 为空、`entry`、`proxy`），而上游与模型维度按各自聚合的口径统计全部 `logs` 行，包含本地 Responses runtime 的内部 `exchange_kind=model` 子调用，所以走本地 runtime 的流量其模型/上游 RPM 可能约为全局 RPM 的两倍，模型阈值也可能先于全局阈值触发——三档用同一组阈值数字，但统计口径不同。模型维度按小写模型 id 聚合（`LOWER(model)`），`GPT-5` 与 `gpt-5` 是同一个模型。速率告警在「路由 → 限流」配置（`GET`/`PATCH /api/settings/rates-alerts`，仅 admin）：当前一分钟速率超过 `max_rpm`/`max_tpm` 时在系统事件中产生一条 `rate_breach`（`source=rates`、`category=rate_breach`），全局、上游与模型维度用同一套阈值；告警只观测，从不拦截或改写流量。评估是机会式的：最多每进程每分钟一次，且只由一次成功的概览加载触发——没有打开 Monitor 就不评估。某个阈值改成 0 表示关闭该维度；关闭告警、或 scope 不再超限/不再有流量时，之前未读的 `rate_breach` 会被自动标记为已解决（同样要等一次成功的概览加载；`read`/`ignored` 不会被覆盖）；持续超限只更新同一条事件并累加 occurrence，不新增行。概览页在存在未读超限事件时直接给出入口。概览采用左侧趋势与分布、右侧需要复查队列的两栏布局（窄屏上下排列）：趋势面板用分段控件切换请求/失败、Token、RPM/TPM，TTFT 与延迟图保留在下方；主要拆分收敛为一个面板，用分段控件在模型、渠道、端点、上游、路由失败、发现类别之间切换，而不是六列并排。概览的数据由实时 socket 推送（见「实时推送」一节），并给出两条去向链接：质量页的发现项与事件收件箱。已配置渠道的列表与派生数据健康度不再放在这里——前者的完整版本在「渠道」页，后者是解析管道的属性而不是最近一小时流量的属性，现已移到「质量 → 分析」里的数据健康面板。概览页只向 `GET /api/overview` 请求 `sections=traffic` 这一半，解析管道的 `sections=health` 由数据健康面板单独请求：健康段按设计覆盖全部 trace，两页都不再为对方不需要的聚合扫描整张 `logs` / `trace_findings`。右侧系统事件角标与导航栏共用同一个 `GET /api/events/summary?window=all`，因此一次页面加载只有一次摘要请求，两处数字也必然一致。四格 KPI 读数条在 1440px 一排；所有统计条在 900px 以下折成两列，720px 以下单元格内边距与数值再缩小一档；「需要复查」队列只保留模型、状态、预览和行操作，延迟与 token 读数留在流量列表与详情页，避免同一页重复两次指标。
 
@@ -130,7 +134,9 @@ trace 详情页有四个主标签：会话（Conversation）/ 时间线（Timeli
 
 窗口可以 **双向翻页**：顶部「加载更早的步骤 / 加载更新的步骤」按 trace id 作游标（不是偏移量），所以翻页期间新录进来的会话不会让行重复或跳过。翻页是把相邻窗口拼接到同一张表/账本上并重新编号：轮次序号会随历史加载而变化，因此界面上每轮同时标出它的绝对步号区间（如 `#114–#212`），而「展开/折叠」与搜索匹配按轮次的稳定身份（该轮第一步的 trace id）保存，不会因为重新编号而丢失。两端都加载完时，合计行才给出整段会话的轮数。
 
-轨迹页顶部是一条 **时间线**，三条泳道对应一步的三段事实：**输入**（请求开始的时刻，代理只看到这一点，因此是没有时长的标记）、**模型**（上游交换，内部有一条首字节分界线）、**工具**（本次响应结束到下一次请求开始的间隙，也就是客户端执行工具的时间）。轮次起点画成竖线，当前 trace 的步有描边。
+轨迹页顶部是一条 **时间线**，三条泳道对应一步的三段事实：**输入**（请求开始的时刻，代理只看到这一点，因此是没有时长的标记）、**模型**（上游交换，内部有一条首字节分界线）、**工具**（本次响应结束到下一次请求开始的客户端间隙，可能包含工具执行与下一轮请求组装，**不是工具内部耗时**）。轮次起点画成竖线，当前 trace 的步有描边。
+
+三条泳道下方是与时间线共用横轴的 **Context Token 曲线**：每个点落在该步输入标记的时刻，纵轴是该步的提示词大小（`usage.context`）；没有上报 context 的步骤不画点（累计值仍按表格口径把缺失当 0）；`started_at` 不可解析的步骤不落点，但仍按表格口径计入其后可解析点的本轮累计。「上下文口径」切换与统计表一致——**最新**是每步自己的提示词大小；**累计**是同一轮内截至当前步的各步 `usage.context` 之和、下一轮重新开始。只要该轮最后一个有 context 的步骤时间可解析，曲线最后一点就分别等于表格该轮的最新/累计值，各轮累计相加等于统计表的窗口合计；若本轮最后（或唯一）一个有 context 的步骤时间不可解析，该步不落点，曲线最后点会低于表格本轮值，整轮可能没有点。曲线右上角是选中口径下所有点的峰值（累计口径下为单轮累计最大值，不是窗口合计；窗口合计见统计表）。曲线与时间线共享刻度、缩放、平移和选区：悬停任一步的泳道段会在提示框里同时给出该步的最新/截至该步累计上下文，点曲线上的圆点与点时间线 span 一样选中该步。
 
 时间线有四种刻度，由「时长」与「实际时间」两个开关组合而成：
 
@@ -141,14 +147,14 @@ trace 详情页有四个主标签：会话（Conversation）/ 时间线（Timeli
 | 开 | 关 | 真实时长 | 真实时间，去掉轮次之间的空闲 | 真实时长 |
 | 开 | 开 | 实际时间线 | 真实时间（保留空闲） | 真实时长 |
 
-交互：**拖动**选出一段区间（不是拖动的单击视为选中落点的那一步），下方的轨迹立刻只保留选中的步骤，标题旁出现「时间选区 · N 步」可一键清除；**滚轮**以光标为中心缩放（最小到整段的 2%）；**右键拖动**平移；**双击**或 **Esc** 清除选区，双击空白处同时复位缩放；悬停 300 毫秒显示该段的名称、起止时刻与总时长（模型泳道另有首 token）。轨迹搜索与时间线联动：命中的步骤在时间线上高亮、其余淡出，因此「某个工具在哪段时间被调用」可以直接看出来。两个开关的状态记在本地存储里，跨页面保持。时间线是这张图的「预览」，正文仍是下面的轨迹列表，因此屏幕阅读器读到的是列表而不是图的几何。
+交互：**单击**一个 span 或曲线圆点会选中落点的那一步（不是拖动的单击），下方的轨迹立刻筛选为仅保留选中的步骤，并高亮该步的步骤/助手/工具行、滚动到第一条选中行；**拖动**选出一段区间，下方的轨迹只保留选中的步骤，选中的每一行都高亮并滚动到第一条，标题旁出现「时间选区 · N 步」可一键清除；**滚轮**以光标为中心缩放（最小到整段的 2%）；**右键拖动**平移；**双击**或 **Esc** 清除选区，双击空白处同时复位缩放；悬停 300 毫秒显示该段的名称、起止时刻与总时长（模型泳道另有首 token，所有泳道另给出该步上下文，工具泳道并注明它是客户端间隙而非工具执行耗时）。轨迹搜索与时间线联动：命中的步骤在时间线上高亮、其余淡出，因此「某个工具在哪段时间被调用」可以直接看出来。两个开关的状态记在本地存储里，跨页面保持。时间线是这张图的「预览」，正文仍是下面的轨迹列表，因此屏幕阅读器读到的是列表而不是图的几何。
 
 同一套读模型也用在该 **会话详情页**：页头下是 时间线 / 用量 / 追踪 三个主标签（默认 时间线），子视图由 `?view=` 记录：旧 轨迹 / 统计 收进时间线，旧 性能 / 分析 收进用量，旧 审计 收进追踪；旧书签里的 `?tab=stats` 等值仍按原样落到对应的主标签与子视图。ATIF 导出预览收进时间线 → 轨迹 子视图底部的「ATIF 会话轨迹」折叠块（读取失败时自动展开），导出按钮仍在页头。这个预览会重新解析整个会话的 cassette（生产上 514 请求的会话约 24 秒、2.4 MB），因此**只在展开时读取**，不随页面打开而付这笔开销。
 
 **项目归属**在会话详情页与 trace 详情页上显示为一枚可点击的标签（项目目录的最后一段，悬停给出完整路径、来源与「已切换目录」），点击跳到该项目筛选后的会话列表。归属来自客户端在提示词里声明的目录；没有声明的会话没有标签。
 
-- **统计**：轮次行是合计，点开是每一步；列为 轮次/步骤 · 触发 · 执行内容 · 上下文 · 输出 · 缓存命中 · 首 token · 模型用时 · 输出速度 · 工具用时 · 总用时。总用时是四段条（浅色首 token、主色生成、橙色工具等待、灰色其余），条长按平方根刻度，步只在同一轮内比较、轮只在窗口内比较。「上下文口径」在最新（该轮最后一步的提示词大小）与累计（该轮各步之和）之间切换；「显示合计行」给出窗口合计。
-- **轨迹**：同一份数据按事实顺序铺开——轮次、步骤、助手回答、工具调用与其结果，支持搜索（命中项连同所属轮次/步骤一起保留）、按轮次折叠与当前 trace 高亮。点任一步骤跳到那条 trace 的同一标签页。
+- **统计**：轮次行是合计，点开是每一步；列为 轮次/步骤 · 触发 · 执行内容 · 上下文 · 输出 · 缓存命中 · 首 token · 模型用时 · 输出速度 · 工具用时 · 总用时。总用时是四段条（浅色首 token、主色生成、橙色工具等待、灰色其余），条长按平方根刻度，步只在同一轮内比较、轮只在窗口内比较。「上下文口径」在最新（该轮最后一步的提示词大小）与累计（该轮各步之和）之间切换；「显示合计行」给出窗口合计。轨迹时间线的 Context Token 曲线与此同一口径。
+- **轨迹**：同一份数据按事实顺序铺开——轮次、步骤、助手回答、工具调用与其结果，支持搜索（命中项连同所属轮次/步骤一起保留）、按轮次折叠与当前 trace 高亮。时间线单击/选区选中的步骤会筛选并高亮账本中对应的步骤/助手/工具行，并滚动到第一条选中行；被折叠的轮次仍会露出选中的行。点任一步骤跳到那条 trace 的同一标签页。
 
 数据边界（这是本页最关键的一条）：**不新增任何表或列，也不缓存到数据库**。轨迹/统计页首屏只请求 `section=numbers`，用 `logs` 索引的汇总数字和窗口范围先渲染页面；点击「加载内容」后才会请求 `section=content`，从 cassette 解析轮次、步骤与工具内容，内容段的派生结果才写进可随时删除的 `{{output_dir}}/session-steps-cache/`（复用会话轨迹缓存的有界磁盘缓存，512 条 / 512 MiB）。内容段每次构建有 4 秒 cassette 预算与 4 个并发读取，超预算的步骤只显示数字并标「N 步未解析」，不会拖住页面。
 
@@ -157,7 +163,7 @@ trace 详情页有四个主标签：会话（Conversation）/ 时间线（Timeli
 - 上下文 = 未缓存输入 + 缓存读 + 缓存写，三者不重叠。OpenAI 族的 `prompt_tokens` 已包含命中缓存的部分，读取时会减去；Anthropic 的 `input_tokens` 本就不含缓存桶，直接相加。缓存命中率是 token 加权，不是各步比例的平均。
 - 首 token 是「请求发出到响应首字节」；非流式请求没有独立首字节（实测 TTFT 约等于总耗时），此时该列显示 `—`，输出速度改用总耗时计算。
 - trace 详情页头部读的是 cassette prelude；`trace.minimal_cassette` 会把 prelude 里的耗时与 usage 清零，所以缺失的字段由 `logs` 索引补齐（cassette 自带的非零值不会被覆盖）。这样头部与「统计」页对同一次交换给出相同的耗时。
-- 工具用时是「本次响应结束到下一次请求开始」的间隙。代理看不到工具本身的执行，这段间隙包含客户端工具执行、并行调度与下一轮请求组装，界面上按这个口径说明。
+- 工具用时（也是时间线的工具泳道）是「本次响应结束到下一次请求开始」的客户端间隙。代理看不到工具本身的执行，这段间隙包含客户端工具执行、并行调度与下一轮请求组装，界面上按这个口径说明，不应当读作工具内部耗时。
 - 轮次与步骤由客户端请求序列推断：上一次响应没有工具调用则下一请求开启新一轮；有工具调用时，请求里带回工具结果则仍在同一轮，改用新的用户消息则是插话（新轮）。推断结果在标题处标「推断」；字节完全相同的重复请求标「重试」。缓存压缩、审批、上下文注入来源属 agent 内部事件，代理不可见，因此不展示。
 
 端点：`GET /api/traces/{id}/session-steps`（窗口以该 trace 为终点，会话由此 trace 解析）与 `GET /api/sessions/{id}/steps`（窗口以会话最新一步为终点）。可选参数 `section`（`numbers` 或缺省：只读 `logs` 索引，不读 cassette、也不读写派生缓存；`content`：读 cassette 返回轮次、预览和工具明细，行为与两段式之前相同）、`limit`（默认 100，上限 500）、`before` / `after`（两个方向的翻页游标，取相邻步骤的 trace id）、`budget_ms`（cassette 预算，默认 4000，上限 10000）。`section=numbers` 的响应 `window.content_deferred=true`、`window.content_pending=window.returned`、`turns` 为空、`totals.turns=null`，并带 `content_pending` warning；`section=content` 才返回轮次与内容。Monitor 的轨迹/统计页首屏先请求 `section=numbers`，显示索引汇总数字和步骤范围；用户点击「加载内容」后才请求 `section=content` 渲染轮次、步骤和工具内容，加载失败时保留数字段并提供局部重试，加载成功后的翻页继续使用 content。非法 `section` 返回 400。游标优先于焦点：带 `before` 时窗口结束在该 trace 之前，带 `after` 时从该 trace 之后开始。响应里的 `totals` 覆盖整段会话，`turns` 只覆盖窗口，`window.has_before` / `has_after` 说明两侧是否还有步骤。
@@ -275,7 +281,7 @@ Trajecta 自身的事件收件箱：
 
 **模型接口自动识别（推荐路径）。** 每个模型卡带一组接口标签：`Chat Completions`、`Native Responses`、`Responses via local`（`/v1/responses` 由本地 runtime 用 chat 翻译）、`Messages`（Anthropic 协议族）、`GenerateContent`（Gemini/Vertex）。在模型卡点「识别接口」会调用 `POST /api/provider-model-detect`，用该渠道已解密的 key 和模型线上名，对渠道**已声明支持**的协议并行发一次最小请求（8s/协议；例如自定义渠道勾选了 Messages，即使渠道解析为 OpenAI-compatible 协议族也会探测 `/v1/messages`；渠道未声明任何协议能力时回退为按协议族选择：OpenAI-compatible → Chat Completions + Responses，Anthropic → Messages，Gemini/Vertex → generateContent），把结论写入该模型的三态 `supports_*`（`overwrite=true` 会覆盖已有值）；启停开关打开某个模型时，前端会自动以 `overwrite=false` 补全尚未声明的接口；渠道工具栏的「识别已启用模型的接口」会批量处理该渠道所有已启用模型。识别只写模型能力，不写 `channel_probe_runs`/`last_probe_at`、不生成 cassette/logs、不经过 router，因此不会污染流量与用量。识别结果会决定 `/v1/responses` 是原生直通还是走本地翻译，接口由此不再需要猜。
 
-每个模型卡还有「连通性测试」按钮：它按当前声明协议发最小请求并给出逐协议结论，当 chat 可用而 `/v1/responses` 返回结构化 provider 错误（`endpoint_not_supported`/`model_not_found`）时给出「关闭该模型的 Responses 支持」的一键操作（只写模型级 `supports_responses=false`，立即 reload 路由，不需要重启）；纯文本、HTML、空 body 或未知 JSON 404 归为 `unknown`，不改变已声明的 `supports_*`。测试与识别都不写 probe 记录、不产生 cassette/logs、不进入用量统计。
+每个模型卡还有「连通性测试」按钮：它按当前声明协议发最小请求并给出逐协议结论，当 chat 可用而 `/v1/responses` 返回结构化 provider 错误（`endpoint_not_supported`/`model_not_found`）时给出「关闭该模型的 Responses 支持」的一键操作（只写模型级 `supports_responses=false`，立即 reload 路由，不需要重启）；纯文本、HTML、空 body 或未知 JSON 404 归为 `unknown`，不改变已声明的 `supports_*`，界面把该协议结果以中性的「未判定 / inconclusive」芯片展示，不使用失败叉号。所有已尝试协议都是 `unknown` 时，报告级状态为 `inconclusive`，结果块头同样以中性的「未判定 / inconclusive」显示（不是失败）；混合场景（如 chat 可用、`/v1/responses` 为 `unknown`）仍为 `partial`。若旧版后端把全 `unknown` 报告为 `failed`，界面在没有任何失败协议时也按中性未判定展示。测试与识别都不写 probe 记录、不产生 cassette/logs、不进入用量统计。
 
 **模型清单是唯一授权来源。** 详情页的「同步模型」按钮执行一次探测，返回新增/移除数量，并保持每个模型原有的开启状态；新模型默认关闭。每行带一个状态：`enabled`（已开启且最近一次成功同步仍返回它）、`disabled`（已关闭）、`removed`（最近一次成功同步不再返回它，开关保留但不参与路由，重新同步后恢复）、`unverified`（操作者手动添加，或渠道从未成功同步过，可路由但标记未验证；失败的同步不会让状态变化）。`upstream_model`（发往上游的模型名）在行内显示；需要别名改写时在模型详情页设置。开启/关闭立即发布到路由，不需要重启；不支持「允许未知模型」——未开启的模型由代理直接返回 404 `model_not_enabled`（声明过但不可路由）或 `model_unknown`（没有渠道声明过），不会发往任何上游。
 
@@ -301,6 +307,7 @@ Trajecta 自身的事件收件箱：
 - 速率告警阈值（`GET`/`PATCH /api/settings/rates-alerts`，仅 admin）在「限流」标签页，只产生系统事件，不拦截或改写流量。
 - 模型别名（`/api/model-aliases`、`/api/model-aliases/validate`）在模型页的「模型别名」标签页。
 - 路由检查器（`POST /api/routing/inspect`）在「检查器」标签页。它不再使用独立的 planner：handler 构造 prospective request 后调用 `router.Explain` 的 dry-run，候选过滤、健康/熔断、执行模式与选择都与转发路径同一实现（dry-run 不读写 sticky、不增加 inflight，因此可重复且不影响线上）。候选的能力判定与转发热路径共用同一个谓词（`upstream.ResolvedUpstream.SupportsRawPath`：协议族 → API surface → adapter），因此「只写 provider preset、不写 `api_type`」的渠道（如 `config/examples/anthropic.yaml`、`google_genai.yaml`、`vertex.yaml`）会按解析后的协议族回答，而不是按空的 `api_type` 被当成 Chat Completions 渠道：Anthropic 渠道对 `/v1/messages` 报可服务、对 `/v1/chat/completions` 报 `requires_chat_completions`，Google/Vertex 渠道对这三个可预演 endpoint 都报不可服务。模型级能力覆盖同样按转发路径的投影读取（`channel.ChannelModelCapabilities`：别名键携带其目标模型行的覆盖），因此「别名名恰好也是该渠道已声明模型名」时，Inspector 与代理都会用别名目标行的覆盖，而不会用被遮蔽模型行自己的声明。未开启模型的可路由性也按同一条规则判断：候选会以 `model_not_enabled`（渠道声明过但已关闭/已被上游移除）或 `model_not_matched`（没有任何渠道声明）被排除——与转发热路径一致，不会因为该渠道的模型集合暂时为空就放行。
+- 检查器结果按「已选中 / 备选顺序 / 已过滤」分组为一份候选列表：`plan.fallbacks_considered` 与 `result.candidates` 是同一 slice，页面只渲染一次，备选组按 `rank` 排序；每张候选卡展示 `reason`、`rank`、`weight`、`priority`（含合法的 `0`）、`health_state`、`model_health_state`、`available_at` 与通道，计划摘要展示 `priority_mode` / `selected_tier`（仅选中目标时展示，包含 tier 0），别名解析在「已解析模型」中显示别名 → 目标模型链。页面同时注明：已停用渠道在候选构建前已被过滤、不会出现（Non-Goal：Gemini 入口、sticky/session 预览、Header 输入；渠道/模型健康面板与手动重置属 #17b，后续单独处理）。
 - 最近选中的路由记录不再单独成页：它们作为每条 trace 自身的事实留在流量页与 trace 详情；旧的 `GET /api/routing/exchanges`、`GET /api/routing/summary` 端点已退役（无 UI/CLI/MCP 调用方）。
 
 ### 系统
@@ -459,7 +466,21 @@ Deep link 支持 query 参数 `tab`（`conversation`、`protocol`、`trajectory`
 
 `GET /api/responses/function-executors` 返回当前进程的 server-side function executor 摘要，供「系统 → 服务端工具」标签页使用；响应不返回 `static_response` 的 output 或 `external_command` 的 command 等敏感内容。
 
-`POST /api/responses/function-executors` 是 Monitor 的写入口：默认 `validate_only=true`，只返回归一化摘要和 warnings；`validate_only=false` 时把非敏感 overlay 持久化到应用库 `app_settings`，并热更新当前进程的 executor registry，后续新请求生效。字段、redaction 与进程约束语义见 [本地 Responses Runtime](./RESPONSES_RUNTIME.md)。
+`POST /api/responses/function-executors` 是 Monitor 的写入口：默认 `validate_only=true`，只返回归一化摘要和 warnings（dry-run，不写审计行）；`validate_only=false` 时把非敏感 overlay 持久化到应用库 `app_settings`，并热更新当前进程的 executor registry，后续新请求生效。持久化写入与成功审计行在同一个 `ConfigurationTransaction` 提交，记为 `settings.function_executors.update`（只记录 enabled/timeout/max_result_bytes/redaction 与执行器数量，不记录 command/args/env/静态输出/工作目录）。字段、redaction 与进程约束语义见 [本地 Responses Runtime](./RESPONSES_RUNTIME.md)。
+
+## 管理操作审计（API，一期）
+
+管理操作审计（#120）现在记录管理员/敏感管理写操作：谁在什么时候、从 Monitor 还是 CLI、对哪个目标、做了什么、成功/失败/被拒绝。它是 `operation_audit_logs` 表（append-only，规则与字段见 [架构](./ARCHITECTURE.md) 的存储边界一节），与 LLM 流量审计（请求/响应审计、凭据替换审计、findings）和通知型 `system_events` 相互独立。本期没有新增 Monitor 页面或 CLI 查询命令；查询面只有管理员 API：
+
+`GET /api/operation-audits`（admin-only；未认证 401、非管理员 403）返回最新在前的操作审计行。查询参数：`since`/`until`（RFC3339 时间或 UTC 日期；日期形式的 `until` 含当日日终）、`actor`（`actor_username` 精确匹配或数字 `actor_user_id`）、`action`、`target_type`、`target_id`、`outcome`（`success`/`failure`/`denied`）、`source`（`monitor`/`cli`/`mcp`/`system`）、`q`（只搜索安全标识列）与 `limit`（默认 50、上限 200）、`cursor`（keyset 翻页）。响应为 `items`（含 `id`、`occurred_at`、`source`、`actor_*`、`action`、`target_*`、`outcome`、`error_code`、`http_method`、`route_pattern`、`request_id`、`client_ip`、`user_agent`、`change_summary` 对象与 `created_at`）、`total`、`limit`、`next_cursor`、`has_more`、`refreshed_at`；未知 `outcome`/`source`、非法时间/游标/limit 或 `since > until` 返回 400，除 GET/HEAD 外的请求返回 405。`q` 对动作、操作者、目标、`route_pattern`、`error_code`、`request_id`、`client_ip` 等安全列做前后通配的 `LIKE` 并每页执行 `COUNT(*)`，且一期没有保留期/清理，表变大后会全表扫描；请优先用 `since`/`until`/`action`/`outcome` 等条件收窄，查询与保留策略属于后续阶段。
+
+**一期覆盖的写点（#120a，仅下列路由/命令受审计）**：用户（CLI 的创建、改角色、启用、禁用、重置密码、删除测试 seam）与个人 API Token（Monitor 自助创建/撤销/删除、CLI 创建、登录时不把会话 token 记为 Token 创建）；渠道（创建、更新、删除、渠道 probe 写回、渠道初始标记重置）与渠道模型（新增、更新、批量启停、删除）；模型别名（创建、更新、删除）；渠道插件开关与检测插件开关；路由、网络代理、分析队列（含重置回填游标）、速率告警设置；`POST /api/responses/function-executors` 的 `validate_only=false` 持久化写入（`settings.function_executors.update`）。Monitor 的同范围写请求在未授权、越权、校验失败、不存在/冲突或服务端失败（含 handler panic）时也会留下 `denied`/`failure` 记录（含稳定 `error_code`，不保存响应正文或原始错误文本）；仅 2xx 记为 `success`，3xx 不记成功；GET/HEAD 等读请求与 `validate_only=true` 的 dry-run 不产生操作审计。成功配置写与其审计行在同一个 `ConfigurationTransaction` 提交；auth store 与 CLI 的写入在独立连接上，存在写后短写的非原子窗口（详见 [架构](./ARCHITECTURE.md)）。
+
+**明确未覆盖（不产生审计行）**：`POST /api/analysis/jobs/{id}/cancel`；`POST /api/events/read-all` 与 `POST /api/events/{id}/read|resolve|ignore`；登录签发的 `monitor-login` 会话 token（不记 `auth.token.create`）；`POST /api/responses/function-executors` 的 `validate_only=true` dry-run；CLI 运维/迁移写命令（例如 `db cleanup ... --apply`、`layout apply`、`layout sanitize-paths`、`db migrate`、`provider probe-apply`、`import`）；以及 export/import bundle、secret mapping/suppression、project aliases、backfill、reanalyze、`provider-probe/report/apply`、`provider-model-detect`、MCP 写入、CLI/MCP 查询、Monitor 页面、审计导出与清理/保留期。一期只承诺上述列明写点，其余写路径均不产生审计行。
+
+**安全口径与边界**：绝不记录密码、密码哈希、完整 Token、API key、代理 URL/凭据、请求/响应体、原始 path/query 或任意错误文本；`route_pattern` 是归一化路由模板，`target_id`/`target_label` 是从匹配路径解码并截断的资源标识，query 只用于过滤且不写回。`change_summary` 只保留白名单字段（例如 `enabled`、`role`、`models_added`、`provider_preset`、`allowed_models`、`rpm_limit`，代理只记是否已配置的布尔值）；个人 Token 只记 id、名称、scope 与 12 字符展示 prefix（不记明文/hash），空名称规范为 `api-token`；用户只记名称/角色/启用状态与是否重置密码。表上没有普通管理 API 的修改或删除入口；append-only 目前是应用层约定：store 只暴露 `InsertOperationAudit`/`ListOperationAudits`，ent 生成器仍会生成 `OperationAuditLog.Update/Delete` builder，数据库也没有 trigger/约束，由 `internal/store` 的 `TestOperationAuditRemainsAppendOnlyInProductionCode` 守卫防止生产代码误用；清理/保留期命令、导出与 transfer bundle、Monitor 页面和 CLI/MCP 查询留待 #120 后续阶段。
+
+**非规范路径**：只有在落入一期审计前缀的写请求（POST/PATCH/DELETE 等）使用**会改变段结构**的编码路径——编码 `/`（`%2F`/`%2f`）、编码的 `.`/`..` 段、空段、尾斜杠、控制字符（`%00`/`%7F`）或反斜杠（`%5C`）——时，才会在进入路由和鉴权前直接返回 404，不写回也不产生审计行（admin、viewer、未认证结果一致，不会出现绕过的成功行或错配目标行）。字面 `//`、`.`、`..` 由外层 `http.ServeMux` 先归一并 307 重定向，未跟随重定向的请求没有写回也没有审计行；认证后的规范目标写请求照常审计。无害的百分号编码（例如标识符/静态路由词中的 `%3A`、`%20`、`%70rimary`、`%63hannels`、`%6dodels`）分类器与 handler 只解码一次、结果一致，照常执行并记录解码后的 action/target：渠道详情 `PATCH /api/channels/team%3Aprod`、模型子路由 `PATCH /api/channels/team%3Aprod/models/m1`（含 Model 段编码斜杠 `%2F`）与模型别名详情都按单次解码的 ID 寻址；双编码别名 `mal%253A1` 指向字面 ID `mal%3A1`，成功/失败审计行的 target 也一致为 `mal%3A1`。该判定不作用于非审计路由：`POST /api/sessions/{id}/reanalyze`（含编码 session ID 与尾斜杠）和 `POST /api/models/{model}/spec-lookup`（模型名含 `/`/`:` 的编码形式）保持既有行为。合法模型名中的编码斜杠是一期审计前缀内的结构性例外：`/api/channels/{id}/models/{model}` 的 `{model}` 作为单个转义段可携带 `%2F`（例如 `vip%2Fdeepseek-v4-pro`），但点段、空段、反斜杠、控制字符和尾斜杠仍被拒绝，并正常记录 `channel.model.update`/`delete`。
 
 ## 排障建议
 
@@ -485,6 +506,7 @@ Monitor 是嵌入二进制的 SPA，源码在 `web/monitor-ui`，生产部署不
 
 - 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 - Monitor 没有用户管理界面：用户由 `auth init-user`、`auth reset-password`、`auth create-token` 等 CLI 命令创建和维护，界面只支持修改自己的密码。
+- 管理操作审计一期只提供 admin-only `GET /api/operation-audits` 查询 API，没有 Monitor 页面、CLI 查询、审计导出或清理/保留期命令；一期只审计上面列明的写点（含 `function-executors` 的 `validate_only=false`），其余写点（analysis cancel、events 状态、CLI 运维写等）不产生审计行，留待 #120 后续阶段。
 - Monitor API 不接受个人 API token；个人 token 面向 proxy 与 MCP。
 - 渠道、模型和别名始终由 Monitor 写入应用数据库；不存在 YAML 只读模式。
 - 写接口不接受 `output`、`command`、`args`、`env` 等敏感可执行字段，Monitor overlay 不能创建新的可执行 command；字段语义见 [本地 Responses Runtime](./RESPONSES_RUNTIME.md)。

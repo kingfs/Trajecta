@@ -256,3 +256,46 @@ test("real monitor server pushes a store change to the console socket", async ({
     .toBe(true);
   await expect.poll(() => listRequests.length, { timeout: 10_000 }).toBeGreaterThan(before);
 });
+
+// The Overview's onboarding checklist is its own read against the real server.
+// The fixture has an enabled channel with routable models and seeded traces but
+// no API token for the anonymous test principal, so the channel and trace steps
+// are done and the token step is the next action. The response must be a 200
+// (the earlier fixture had no auth store and this route answered 503).
+test("real monitor server renders the overview onboarding checklist", async ({ page }) => {
+  const fixture = await page.request.get("/__fixture/state").then((response) => response.json());
+  const onboardingResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/onboarding");
+  await page.goto("/overview");
+  expect((await onboardingResponse).status()).toBe(200);
+
+  await expect(page.getByRole("heading", { name: "Get started" })).toBeVisible();
+  const panel = page.locator(".onboarding-checklist");
+  await expect(panel.locator("[data-onboarding-step]")).toHaveCount(3);
+  await expect(panel.getByText("2 of 3 done")).toBeVisible();
+  await expect(panel.locator('[data-onboarding-step="channel"]')).toHaveAttribute("data-done", "true");
+  await expect(panel.locator('[data-onboarding-step="token"]')).toHaveAttribute("data-done", "false");
+  await expect(panel.locator('[data-onboarding-step="trace"]')).toHaveAttribute("data-done", "true");
+  await expect(panel.getByRole("link", { name: "Go to channels" })).toHaveAttribute("href", "/channels");
+  await expect(panel.getByRole("link", { name: "Manage tokens" })).toHaveAttribute("href", "/connect?tab=tokens");
+  await expect(panel.getByRole("link", { name: "View first trace" })).toHaveAttribute(
+    "href",
+    `/traces/${fixture.shorthand_trace_id}`,
+  );
+
+  // Manual collapse is remembered per signed-in user across a reload.
+  await panel.getByRole("button", { name: "Collapse" }).click();
+  await expect(page.locator("#overview-onboarding-steps")).toBeHidden();
+  expect(await page.evaluate(() => window.localStorage.getItem("trajecta.monitor.onboarding.collapsed.anonymous-test"))).toBe(
+    "true",
+  );
+  await expect.poll(() => page.locator(".onboarding-checklist").getByRole("button", { name: "Expand" }).count()).toBe(1);
+
+  await page.reload();
+  await expect(panel.getByRole("button", { name: "Expand" })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#overview-onboarding-steps")).toBeHidden();
+  await panel.getByRole("button", { name: "Expand" }).click();
+  await expect(page.locator("#overview-onboarding-steps")).toBeVisible();
+  expect(await page.evaluate(() => window.localStorage.getItem("trajecta.monitor.onboarding.collapsed.anonymous-test"))).toBe(
+    "false",
+  );
+});

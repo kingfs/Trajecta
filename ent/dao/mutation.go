@@ -20,6 +20,7 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/credentialmaskaudit"
 	"github.com/kingfs/Trajecta/ent/dao/executionevent"
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
+	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
 	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/predicate"
@@ -55,6 +56,7 @@ const (
 	TypeCredentialMaskAudit = "CredentialMaskAudit"
 	TypeExecutionEvent      = "ExecutionEvent"
 	TypeModelCatalog        = "ModelCatalog"
+	TypeOperationAuditLog   = "OperationAuditLog"
 	TypeParseJob            = "ParseJob"
 	TypeParserVersion       = "ParserVersion"
 	TypeRequestAudit        = "RequestAudit"
@@ -74,23 +76,27 @@ const (
 // APITokenMutation represents an operation that mutates the APIToken nodes in the graph.
 type APITokenMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *int
-	name          *string
-	token_hash    *string
-	prefix        *string
-	scope         *string
-	enabled       *bool
-	created_at    *time.Time
-	expires_at    *time.Time
-	last_used_at  *time.Time
-	clearedFields map[string]struct{}
-	user          *int
-	cleareduser   bool
-	done          bool
-	oldValue      func(context.Context) (*APIToken, error)
-	predicates    []predicate.APIToken
+	op                   Op
+	typ                  string
+	id                   *int
+	name                 *string
+	token_hash           *string
+	prefix               *string
+	scope                *string
+	allowed_models       *[]string
+	appendallowed_models []string
+	rpm_limit            *int
+	addrpm_limit         *int
+	enabled              *bool
+	created_at           *time.Time
+	expires_at           *time.Time
+	last_used_at         *time.Time
+	clearedFields        map[string]struct{}
+	user                 *int
+	cleareduser          bool
+	done                 bool
+	oldValue             func(context.Context) (*APIToken, error)
+	predicates           []predicate.APIToken
 }
 
 var _ ent.Mutation = (*APITokenMutation)(nil)
@@ -333,6 +339,127 @@ func (m *APITokenMutation) OldScope(ctx context.Context) (v string, err error) {
 // ResetScope resets all changes to the "scope" field.
 func (m *APITokenMutation) ResetScope() {
 	m.scope = nil
+}
+
+// SetAllowedModels sets the "allowed_models" field.
+func (m *APITokenMutation) SetAllowedModels(s []string) {
+	m.allowed_models = &s
+	m.appendallowed_models = nil
+}
+
+// AllowedModels returns the value of the "allowed_models" field in the mutation.
+func (m *APITokenMutation) AllowedModels() (r []string, exists bool) {
+	v := m.allowed_models
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAllowedModels returns the old "allowed_models" field's value of the APIToken entity.
+// If the APIToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *APITokenMutation) OldAllowedModels(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAllowedModels is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAllowedModels requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAllowedModels: %w", err)
+	}
+	return oldValue.AllowedModels, nil
+}
+
+// AppendAllowedModels adds s to the "allowed_models" field.
+func (m *APITokenMutation) AppendAllowedModels(s []string) {
+	m.appendallowed_models = append(m.appendallowed_models, s...)
+}
+
+// AppendedAllowedModels returns the list of values that were appended to the "allowed_models" field in this mutation.
+func (m *APITokenMutation) AppendedAllowedModels() ([]string, bool) {
+	if len(m.appendallowed_models) == 0 {
+		return nil, false
+	}
+	return m.appendallowed_models, true
+}
+
+// ClearAllowedModels clears the value of the "allowed_models" field.
+func (m *APITokenMutation) ClearAllowedModels() {
+	m.allowed_models = nil
+	m.appendallowed_models = nil
+	m.clearedFields[apitoken.FieldAllowedModels] = struct{}{}
+}
+
+// AllowedModelsCleared returns if the "allowed_models" field was cleared in this mutation.
+func (m *APITokenMutation) AllowedModelsCleared() bool {
+	_, ok := m.clearedFields[apitoken.FieldAllowedModels]
+	return ok
+}
+
+// ResetAllowedModels resets all changes to the "allowed_models" field.
+func (m *APITokenMutation) ResetAllowedModels() {
+	m.allowed_models = nil
+	m.appendallowed_models = nil
+	delete(m.clearedFields, apitoken.FieldAllowedModels)
+}
+
+// SetRpmLimit sets the "rpm_limit" field.
+func (m *APITokenMutation) SetRpmLimit(i int) {
+	m.rpm_limit = &i
+	m.addrpm_limit = nil
+}
+
+// RpmLimit returns the value of the "rpm_limit" field in the mutation.
+func (m *APITokenMutation) RpmLimit() (r int, exists bool) {
+	v := m.rpm_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRpmLimit returns the old "rpm_limit" field's value of the APIToken entity.
+// If the APIToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *APITokenMutation) OldRpmLimit(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRpmLimit is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRpmLimit requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRpmLimit: %w", err)
+	}
+	return oldValue.RpmLimit, nil
+}
+
+// AddRpmLimit adds i to the "rpm_limit" field.
+func (m *APITokenMutation) AddRpmLimit(i int) {
+	if m.addrpm_limit != nil {
+		*m.addrpm_limit += i
+	} else {
+		m.addrpm_limit = &i
+	}
+}
+
+// AddedRpmLimit returns the value that was added to the "rpm_limit" field in this mutation.
+func (m *APITokenMutation) AddedRpmLimit() (r int, exists bool) {
+	v := m.addrpm_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRpmLimit resets all changes to the "rpm_limit" field.
+func (m *APITokenMutation) ResetRpmLimit() {
+	m.rpm_limit = nil
+	m.addrpm_limit = nil
 }
 
 // SetEnabled sets the "enabled" field.
@@ -578,7 +705,7 @@ func (m *APITokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *APITokenMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 10)
 	if m.name != nil {
 		fields = append(fields, apitoken.FieldName)
 	}
@@ -590,6 +717,12 @@ func (m *APITokenMutation) Fields() []string {
 	}
 	if m.scope != nil {
 		fields = append(fields, apitoken.FieldScope)
+	}
+	if m.allowed_models != nil {
+		fields = append(fields, apitoken.FieldAllowedModels)
+	}
+	if m.rpm_limit != nil {
+		fields = append(fields, apitoken.FieldRpmLimit)
 	}
 	if m.enabled != nil {
 		fields = append(fields, apitoken.FieldEnabled)
@@ -619,6 +752,10 @@ func (m *APITokenMutation) Field(name string) (ent.Value, bool) {
 		return m.Prefix()
 	case apitoken.FieldScope:
 		return m.Scope()
+	case apitoken.FieldAllowedModels:
+		return m.AllowedModels()
+	case apitoken.FieldRpmLimit:
+		return m.RpmLimit()
 	case apitoken.FieldEnabled:
 		return m.Enabled()
 	case apitoken.FieldCreatedAt:
@@ -644,6 +781,10 @@ func (m *APITokenMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldPrefix(ctx)
 	case apitoken.FieldScope:
 		return m.OldScope(ctx)
+	case apitoken.FieldAllowedModels:
+		return m.OldAllowedModels(ctx)
+	case apitoken.FieldRpmLimit:
+		return m.OldRpmLimit(ctx)
 	case apitoken.FieldEnabled:
 		return m.OldEnabled(ctx)
 	case apitoken.FieldCreatedAt:
@@ -689,6 +830,20 @@ func (m *APITokenMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetScope(v)
 		return nil
+	case apitoken.FieldAllowedModels:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAllowedModels(v)
+		return nil
+	case apitoken.FieldRpmLimit:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRpmLimit(v)
+		return nil
 	case apitoken.FieldEnabled:
 		v, ok := value.(bool)
 		if !ok {
@@ -724,13 +879,21 @@ func (m *APITokenMutation) SetField(name string, value ent.Value) error {
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *APITokenMutation) AddedFields() []string {
-	return nil
+	var fields []string
+	if m.addrpm_limit != nil {
+		fields = append(fields, apitoken.FieldRpmLimit)
+	}
+	return fields
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *APITokenMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case apitoken.FieldRpmLimit:
+		return m.AddedRpmLimit()
+	}
 	return nil, false
 }
 
@@ -739,6 +902,13 @@ func (m *APITokenMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *APITokenMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case apitoken.FieldRpmLimit:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRpmLimit(v)
+		return nil
 	}
 	return fmt.Errorf("unknown APIToken numeric field %s", name)
 }
@@ -747,6 +917,9 @@ func (m *APITokenMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *APITokenMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(apitoken.FieldAllowedModels) {
+		fields = append(fields, apitoken.FieldAllowedModels)
+	}
 	if m.FieldCleared(apitoken.FieldExpiresAt) {
 		fields = append(fields, apitoken.FieldExpiresAt)
 	}
@@ -767,6 +940,9 @@ func (m *APITokenMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *APITokenMutation) ClearField(name string) error {
 	switch name {
+	case apitoken.FieldAllowedModels:
+		m.ClearAllowedModels()
+		return nil
 	case apitoken.FieldExpiresAt:
 		m.ClearExpiresAt()
 		return nil
@@ -792,6 +968,12 @@ func (m *APITokenMutation) ResetField(name string) error {
 		return nil
 	case apitoken.FieldScope:
 		m.ResetScope()
+		return nil
+	case apitoken.FieldAllowedModels:
+		m.ResetAllowedModels()
+		return nil
+	case apitoken.FieldRpmLimit:
+		m.ResetRpmLimit()
 		return nil
 	case apitoken.FieldEnabled:
 		m.ResetEnabled()
@@ -10682,6 +10864,1433 @@ func (m *ModelCatalogMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *ModelCatalogMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown ModelCatalog edge %s", name)
+}
+
+// OperationAuditLogMutation represents an operation that mutates the OperationAuditLog nodes in the graph.
+type OperationAuditLogMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *string
+	occurred_at         *time.Time
+	source              *string
+	actor_user_id       *int
+	addactor_user_id    *int
+	actor_username      *string
+	actor_role          *string
+	actor_token_id      *int
+	addactor_token_id   *int
+	actor_token_prefix  *string
+	action              *string
+	target_type         *string
+	target_id           *string
+	target_label        *string
+	outcome             *string
+	error_code          *string
+	http_method         *string
+	route_pattern       *string
+	request_id          *string
+	client_ip           *string
+	user_agent          *string
+	change_summary_json *string
+	created_at          *time.Time
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*OperationAuditLog, error)
+	predicates          []predicate.OperationAuditLog
+}
+
+var _ ent.Mutation = (*OperationAuditLogMutation)(nil)
+
+// operationauditlogOption allows management of the mutation configuration using functional options.
+type operationauditlogOption func(*OperationAuditLogMutation)
+
+// newOperationAuditLogMutation creates new mutation for the OperationAuditLog entity.
+func newOperationAuditLogMutation(c config, op Op, opts ...operationauditlogOption) *OperationAuditLogMutation {
+	m := &OperationAuditLogMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeOperationAuditLog,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withOperationAuditLogID sets the ID field of the mutation.
+func withOperationAuditLogID(id string) operationauditlogOption {
+	return func(m *OperationAuditLogMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *OperationAuditLog
+		)
+		m.oldValue = func(ctx context.Context) (*OperationAuditLog, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().OperationAuditLog.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withOperationAuditLog sets the old OperationAuditLog of the mutation.
+func withOperationAuditLog(node *OperationAuditLog) operationauditlogOption {
+	return func(m *OperationAuditLogMutation) {
+		m.oldValue = func(context.Context) (*OperationAuditLog, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m OperationAuditLogMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m OperationAuditLogMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("dao: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of OperationAuditLog entities.
+func (m *OperationAuditLogMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *OperationAuditLogMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *OperationAuditLogMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().OperationAuditLog.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetOccurredAt sets the "occurred_at" field.
+func (m *OperationAuditLogMutation) SetOccurredAt(t time.Time) {
+	m.occurred_at = &t
+}
+
+// OccurredAt returns the value of the "occurred_at" field in the mutation.
+func (m *OperationAuditLogMutation) OccurredAt() (r time.Time, exists bool) {
+	v := m.occurred_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOccurredAt returns the old "occurred_at" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldOccurredAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOccurredAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOccurredAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOccurredAt: %w", err)
+	}
+	return oldValue.OccurredAt, nil
+}
+
+// ResetOccurredAt resets all changes to the "occurred_at" field.
+func (m *OperationAuditLogMutation) ResetOccurredAt() {
+	m.occurred_at = nil
+}
+
+// SetSource sets the "source" field.
+func (m *OperationAuditLogMutation) SetSource(s string) {
+	m.source = &s
+}
+
+// Source returns the value of the "source" field in the mutation.
+func (m *OperationAuditLogMutation) Source() (r string, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSource returns the old "source" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldSource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSource: %w", err)
+	}
+	return oldValue.Source, nil
+}
+
+// ResetSource resets all changes to the "source" field.
+func (m *OperationAuditLogMutation) ResetSource() {
+	m.source = nil
+}
+
+// SetActorUserID sets the "actor_user_id" field.
+func (m *OperationAuditLogMutation) SetActorUserID(i int) {
+	m.actor_user_id = &i
+	m.addactor_user_id = nil
+}
+
+// ActorUserID returns the value of the "actor_user_id" field in the mutation.
+func (m *OperationAuditLogMutation) ActorUserID() (r int, exists bool) {
+	v := m.actor_user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorUserID returns the old "actor_user_id" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldActorUserID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorUserID: %w", err)
+	}
+	return oldValue.ActorUserID, nil
+}
+
+// AddActorUserID adds i to the "actor_user_id" field.
+func (m *OperationAuditLogMutation) AddActorUserID(i int) {
+	if m.addactor_user_id != nil {
+		*m.addactor_user_id += i
+	} else {
+		m.addactor_user_id = &i
+	}
+}
+
+// AddedActorUserID returns the value that was added to the "actor_user_id" field in this mutation.
+func (m *OperationAuditLogMutation) AddedActorUserID() (r int, exists bool) {
+	v := m.addactor_user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetActorUserID resets all changes to the "actor_user_id" field.
+func (m *OperationAuditLogMutation) ResetActorUserID() {
+	m.actor_user_id = nil
+	m.addactor_user_id = nil
+}
+
+// SetActorUsername sets the "actor_username" field.
+func (m *OperationAuditLogMutation) SetActorUsername(s string) {
+	m.actor_username = &s
+}
+
+// ActorUsername returns the value of the "actor_username" field in the mutation.
+func (m *OperationAuditLogMutation) ActorUsername() (r string, exists bool) {
+	v := m.actor_username
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorUsername returns the old "actor_username" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldActorUsername(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorUsername is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorUsername requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorUsername: %w", err)
+	}
+	return oldValue.ActorUsername, nil
+}
+
+// ResetActorUsername resets all changes to the "actor_username" field.
+func (m *OperationAuditLogMutation) ResetActorUsername() {
+	m.actor_username = nil
+}
+
+// SetActorRole sets the "actor_role" field.
+func (m *OperationAuditLogMutation) SetActorRole(s string) {
+	m.actor_role = &s
+}
+
+// ActorRole returns the value of the "actor_role" field in the mutation.
+func (m *OperationAuditLogMutation) ActorRole() (r string, exists bool) {
+	v := m.actor_role
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorRole returns the old "actor_role" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldActorRole(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorRole is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorRole requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorRole: %w", err)
+	}
+	return oldValue.ActorRole, nil
+}
+
+// ResetActorRole resets all changes to the "actor_role" field.
+func (m *OperationAuditLogMutation) ResetActorRole() {
+	m.actor_role = nil
+}
+
+// SetActorTokenID sets the "actor_token_id" field.
+func (m *OperationAuditLogMutation) SetActorTokenID(i int) {
+	m.actor_token_id = &i
+	m.addactor_token_id = nil
+}
+
+// ActorTokenID returns the value of the "actor_token_id" field in the mutation.
+func (m *OperationAuditLogMutation) ActorTokenID() (r int, exists bool) {
+	v := m.actor_token_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorTokenID returns the old "actor_token_id" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldActorTokenID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorTokenID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorTokenID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorTokenID: %w", err)
+	}
+	return oldValue.ActorTokenID, nil
+}
+
+// AddActorTokenID adds i to the "actor_token_id" field.
+func (m *OperationAuditLogMutation) AddActorTokenID(i int) {
+	if m.addactor_token_id != nil {
+		*m.addactor_token_id += i
+	} else {
+		m.addactor_token_id = &i
+	}
+}
+
+// AddedActorTokenID returns the value that was added to the "actor_token_id" field in this mutation.
+func (m *OperationAuditLogMutation) AddedActorTokenID() (r int, exists bool) {
+	v := m.addactor_token_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetActorTokenID resets all changes to the "actor_token_id" field.
+func (m *OperationAuditLogMutation) ResetActorTokenID() {
+	m.actor_token_id = nil
+	m.addactor_token_id = nil
+}
+
+// SetActorTokenPrefix sets the "actor_token_prefix" field.
+func (m *OperationAuditLogMutation) SetActorTokenPrefix(s string) {
+	m.actor_token_prefix = &s
+}
+
+// ActorTokenPrefix returns the value of the "actor_token_prefix" field in the mutation.
+func (m *OperationAuditLogMutation) ActorTokenPrefix() (r string, exists bool) {
+	v := m.actor_token_prefix
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorTokenPrefix returns the old "actor_token_prefix" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldActorTokenPrefix(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorTokenPrefix is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorTokenPrefix requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorTokenPrefix: %w", err)
+	}
+	return oldValue.ActorTokenPrefix, nil
+}
+
+// ResetActorTokenPrefix resets all changes to the "actor_token_prefix" field.
+func (m *OperationAuditLogMutation) ResetActorTokenPrefix() {
+	m.actor_token_prefix = nil
+}
+
+// SetAction sets the "action" field.
+func (m *OperationAuditLogMutation) SetAction(s string) {
+	m.action = &s
+}
+
+// Action returns the value of the "action" field in the mutation.
+func (m *OperationAuditLogMutation) Action() (r string, exists bool) {
+	v := m.action
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAction returns the old "action" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldAction(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAction is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAction requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAction: %w", err)
+	}
+	return oldValue.Action, nil
+}
+
+// ResetAction resets all changes to the "action" field.
+func (m *OperationAuditLogMutation) ResetAction() {
+	m.action = nil
+}
+
+// SetTargetType sets the "target_type" field.
+func (m *OperationAuditLogMutation) SetTargetType(s string) {
+	m.target_type = &s
+}
+
+// TargetType returns the value of the "target_type" field in the mutation.
+func (m *OperationAuditLogMutation) TargetType() (r string, exists bool) {
+	v := m.target_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTargetType returns the old "target_type" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldTargetType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTargetType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTargetType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTargetType: %w", err)
+	}
+	return oldValue.TargetType, nil
+}
+
+// ResetTargetType resets all changes to the "target_type" field.
+func (m *OperationAuditLogMutation) ResetTargetType() {
+	m.target_type = nil
+}
+
+// SetTargetID sets the "target_id" field.
+func (m *OperationAuditLogMutation) SetTargetID(s string) {
+	m.target_id = &s
+}
+
+// TargetID returns the value of the "target_id" field in the mutation.
+func (m *OperationAuditLogMutation) TargetID() (r string, exists bool) {
+	v := m.target_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTargetID returns the old "target_id" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldTargetID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTargetID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTargetID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTargetID: %w", err)
+	}
+	return oldValue.TargetID, nil
+}
+
+// ResetTargetID resets all changes to the "target_id" field.
+func (m *OperationAuditLogMutation) ResetTargetID() {
+	m.target_id = nil
+}
+
+// SetTargetLabel sets the "target_label" field.
+func (m *OperationAuditLogMutation) SetTargetLabel(s string) {
+	m.target_label = &s
+}
+
+// TargetLabel returns the value of the "target_label" field in the mutation.
+func (m *OperationAuditLogMutation) TargetLabel() (r string, exists bool) {
+	v := m.target_label
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTargetLabel returns the old "target_label" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldTargetLabel(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTargetLabel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTargetLabel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTargetLabel: %w", err)
+	}
+	return oldValue.TargetLabel, nil
+}
+
+// ResetTargetLabel resets all changes to the "target_label" field.
+func (m *OperationAuditLogMutation) ResetTargetLabel() {
+	m.target_label = nil
+}
+
+// SetOutcome sets the "outcome" field.
+func (m *OperationAuditLogMutation) SetOutcome(s string) {
+	m.outcome = &s
+}
+
+// Outcome returns the value of the "outcome" field in the mutation.
+func (m *OperationAuditLogMutation) Outcome() (r string, exists bool) {
+	v := m.outcome
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOutcome returns the old "outcome" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldOutcome(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOutcome is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOutcome requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOutcome: %w", err)
+	}
+	return oldValue.Outcome, nil
+}
+
+// ResetOutcome resets all changes to the "outcome" field.
+func (m *OperationAuditLogMutation) ResetOutcome() {
+	m.outcome = nil
+}
+
+// SetErrorCode sets the "error_code" field.
+func (m *OperationAuditLogMutation) SetErrorCode(s string) {
+	m.error_code = &s
+}
+
+// ErrorCode returns the value of the "error_code" field in the mutation.
+func (m *OperationAuditLogMutation) ErrorCode() (r string, exists bool) {
+	v := m.error_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorCode returns the old "error_code" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldErrorCode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorCode: %w", err)
+	}
+	return oldValue.ErrorCode, nil
+}
+
+// ResetErrorCode resets all changes to the "error_code" field.
+func (m *OperationAuditLogMutation) ResetErrorCode() {
+	m.error_code = nil
+}
+
+// SetHTTPMethod sets the "http_method" field.
+func (m *OperationAuditLogMutation) SetHTTPMethod(s string) {
+	m.http_method = &s
+}
+
+// HTTPMethod returns the value of the "http_method" field in the mutation.
+func (m *OperationAuditLogMutation) HTTPMethod() (r string, exists bool) {
+	v := m.http_method
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldHTTPMethod returns the old "http_method" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldHTTPMethod(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldHTTPMethod is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldHTTPMethod requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldHTTPMethod: %w", err)
+	}
+	return oldValue.HTTPMethod, nil
+}
+
+// ResetHTTPMethod resets all changes to the "http_method" field.
+func (m *OperationAuditLogMutation) ResetHTTPMethod() {
+	m.http_method = nil
+}
+
+// SetRoutePattern sets the "route_pattern" field.
+func (m *OperationAuditLogMutation) SetRoutePattern(s string) {
+	m.route_pattern = &s
+}
+
+// RoutePattern returns the value of the "route_pattern" field in the mutation.
+func (m *OperationAuditLogMutation) RoutePattern() (r string, exists bool) {
+	v := m.route_pattern
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRoutePattern returns the old "route_pattern" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldRoutePattern(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRoutePattern is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRoutePattern requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRoutePattern: %w", err)
+	}
+	return oldValue.RoutePattern, nil
+}
+
+// ResetRoutePattern resets all changes to the "route_pattern" field.
+func (m *OperationAuditLogMutation) ResetRoutePattern() {
+	m.route_pattern = nil
+}
+
+// SetRequestID sets the "request_id" field.
+func (m *OperationAuditLogMutation) SetRequestID(s string) {
+	m.request_id = &s
+}
+
+// RequestID returns the value of the "request_id" field in the mutation.
+func (m *OperationAuditLogMutation) RequestID() (r string, exists bool) {
+	v := m.request_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestID returns the old "request_id" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldRequestID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestID: %w", err)
+	}
+	return oldValue.RequestID, nil
+}
+
+// ResetRequestID resets all changes to the "request_id" field.
+func (m *OperationAuditLogMutation) ResetRequestID() {
+	m.request_id = nil
+}
+
+// SetClientIP sets the "client_ip" field.
+func (m *OperationAuditLogMutation) SetClientIP(s string) {
+	m.client_ip = &s
+}
+
+// ClientIP returns the value of the "client_ip" field in the mutation.
+func (m *OperationAuditLogMutation) ClientIP() (r string, exists bool) {
+	v := m.client_ip
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClientIP returns the old "client_ip" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldClientIP(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClientIP is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClientIP requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClientIP: %w", err)
+	}
+	return oldValue.ClientIP, nil
+}
+
+// ResetClientIP resets all changes to the "client_ip" field.
+func (m *OperationAuditLogMutation) ResetClientIP() {
+	m.client_ip = nil
+}
+
+// SetUserAgent sets the "user_agent" field.
+func (m *OperationAuditLogMutation) SetUserAgent(s string) {
+	m.user_agent = &s
+}
+
+// UserAgent returns the value of the "user_agent" field in the mutation.
+func (m *OperationAuditLogMutation) UserAgent() (r string, exists bool) {
+	v := m.user_agent
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserAgent returns the old "user_agent" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldUserAgent(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserAgent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserAgent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserAgent: %w", err)
+	}
+	return oldValue.UserAgent, nil
+}
+
+// ResetUserAgent resets all changes to the "user_agent" field.
+func (m *OperationAuditLogMutation) ResetUserAgent() {
+	m.user_agent = nil
+}
+
+// SetChangeSummaryJSON sets the "change_summary_json" field.
+func (m *OperationAuditLogMutation) SetChangeSummaryJSON(s string) {
+	m.change_summary_json = &s
+}
+
+// ChangeSummaryJSON returns the value of the "change_summary_json" field in the mutation.
+func (m *OperationAuditLogMutation) ChangeSummaryJSON() (r string, exists bool) {
+	v := m.change_summary_json
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldChangeSummaryJSON returns the old "change_summary_json" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldChangeSummaryJSON(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldChangeSummaryJSON is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldChangeSummaryJSON requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldChangeSummaryJSON: %w", err)
+	}
+	return oldValue.ChangeSummaryJSON, nil
+}
+
+// ResetChangeSummaryJSON resets all changes to the "change_summary_json" field.
+func (m *OperationAuditLogMutation) ResetChangeSummaryJSON() {
+	m.change_summary_json = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *OperationAuditLogMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *OperationAuditLogMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the OperationAuditLog entity.
+// If the OperationAuditLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OperationAuditLogMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *OperationAuditLogMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// Where appends a list predicates to the OperationAuditLogMutation builder.
+func (m *OperationAuditLogMutation) Where(ps ...predicate.OperationAuditLog) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the OperationAuditLogMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *OperationAuditLogMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.OperationAuditLog, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *OperationAuditLogMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *OperationAuditLogMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (OperationAuditLog).
+func (m *OperationAuditLogMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *OperationAuditLogMutation) Fields() []string {
+	fields := make([]string, 0, 20)
+	if m.occurred_at != nil {
+		fields = append(fields, operationauditlog.FieldOccurredAt)
+	}
+	if m.source != nil {
+		fields = append(fields, operationauditlog.FieldSource)
+	}
+	if m.actor_user_id != nil {
+		fields = append(fields, operationauditlog.FieldActorUserID)
+	}
+	if m.actor_username != nil {
+		fields = append(fields, operationauditlog.FieldActorUsername)
+	}
+	if m.actor_role != nil {
+		fields = append(fields, operationauditlog.FieldActorRole)
+	}
+	if m.actor_token_id != nil {
+		fields = append(fields, operationauditlog.FieldActorTokenID)
+	}
+	if m.actor_token_prefix != nil {
+		fields = append(fields, operationauditlog.FieldActorTokenPrefix)
+	}
+	if m.action != nil {
+		fields = append(fields, operationauditlog.FieldAction)
+	}
+	if m.target_type != nil {
+		fields = append(fields, operationauditlog.FieldTargetType)
+	}
+	if m.target_id != nil {
+		fields = append(fields, operationauditlog.FieldTargetID)
+	}
+	if m.target_label != nil {
+		fields = append(fields, operationauditlog.FieldTargetLabel)
+	}
+	if m.outcome != nil {
+		fields = append(fields, operationauditlog.FieldOutcome)
+	}
+	if m.error_code != nil {
+		fields = append(fields, operationauditlog.FieldErrorCode)
+	}
+	if m.http_method != nil {
+		fields = append(fields, operationauditlog.FieldHTTPMethod)
+	}
+	if m.route_pattern != nil {
+		fields = append(fields, operationauditlog.FieldRoutePattern)
+	}
+	if m.request_id != nil {
+		fields = append(fields, operationauditlog.FieldRequestID)
+	}
+	if m.client_ip != nil {
+		fields = append(fields, operationauditlog.FieldClientIP)
+	}
+	if m.user_agent != nil {
+		fields = append(fields, operationauditlog.FieldUserAgent)
+	}
+	if m.change_summary_json != nil {
+		fields = append(fields, operationauditlog.FieldChangeSummaryJSON)
+	}
+	if m.created_at != nil {
+		fields = append(fields, operationauditlog.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *OperationAuditLogMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case operationauditlog.FieldOccurredAt:
+		return m.OccurredAt()
+	case operationauditlog.FieldSource:
+		return m.Source()
+	case operationauditlog.FieldActorUserID:
+		return m.ActorUserID()
+	case operationauditlog.FieldActorUsername:
+		return m.ActorUsername()
+	case operationauditlog.FieldActorRole:
+		return m.ActorRole()
+	case operationauditlog.FieldActorTokenID:
+		return m.ActorTokenID()
+	case operationauditlog.FieldActorTokenPrefix:
+		return m.ActorTokenPrefix()
+	case operationauditlog.FieldAction:
+		return m.Action()
+	case operationauditlog.FieldTargetType:
+		return m.TargetType()
+	case operationauditlog.FieldTargetID:
+		return m.TargetID()
+	case operationauditlog.FieldTargetLabel:
+		return m.TargetLabel()
+	case operationauditlog.FieldOutcome:
+		return m.Outcome()
+	case operationauditlog.FieldErrorCode:
+		return m.ErrorCode()
+	case operationauditlog.FieldHTTPMethod:
+		return m.HTTPMethod()
+	case operationauditlog.FieldRoutePattern:
+		return m.RoutePattern()
+	case operationauditlog.FieldRequestID:
+		return m.RequestID()
+	case operationauditlog.FieldClientIP:
+		return m.ClientIP()
+	case operationauditlog.FieldUserAgent:
+		return m.UserAgent()
+	case operationauditlog.FieldChangeSummaryJSON:
+		return m.ChangeSummaryJSON()
+	case operationauditlog.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *OperationAuditLogMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case operationauditlog.FieldOccurredAt:
+		return m.OldOccurredAt(ctx)
+	case operationauditlog.FieldSource:
+		return m.OldSource(ctx)
+	case operationauditlog.FieldActorUserID:
+		return m.OldActorUserID(ctx)
+	case operationauditlog.FieldActorUsername:
+		return m.OldActorUsername(ctx)
+	case operationauditlog.FieldActorRole:
+		return m.OldActorRole(ctx)
+	case operationauditlog.FieldActorTokenID:
+		return m.OldActorTokenID(ctx)
+	case operationauditlog.FieldActorTokenPrefix:
+		return m.OldActorTokenPrefix(ctx)
+	case operationauditlog.FieldAction:
+		return m.OldAction(ctx)
+	case operationauditlog.FieldTargetType:
+		return m.OldTargetType(ctx)
+	case operationauditlog.FieldTargetID:
+		return m.OldTargetID(ctx)
+	case operationauditlog.FieldTargetLabel:
+		return m.OldTargetLabel(ctx)
+	case operationauditlog.FieldOutcome:
+		return m.OldOutcome(ctx)
+	case operationauditlog.FieldErrorCode:
+		return m.OldErrorCode(ctx)
+	case operationauditlog.FieldHTTPMethod:
+		return m.OldHTTPMethod(ctx)
+	case operationauditlog.FieldRoutePattern:
+		return m.OldRoutePattern(ctx)
+	case operationauditlog.FieldRequestID:
+		return m.OldRequestID(ctx)
+	case operationauditlog.FieldClientIP:
+		return m.OldClientIP(ctx)
+	case operationauditlog.FieldUserAgent:
+		return m.OldUserAgent(ctx)
+	case operationauditlog.FieldChangeSummaryJSON:
+		return m.OldChangeSummaryJSON(ctx)
+	case operationauditlog.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown OperationAuditLog field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OperationAuditLogMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case operationauditlog.FieldOccurredAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOccurredAt(v)
+		return nil
+	case operationauditlog.FieldSource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSource(v)
+		return nil
+	case operationauditlog.FieldActorUserID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorUserID(v)
+		return nil
+	case operationauditlog.FieldActorUsername:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorUsername(v)
+		return nil
+	case operationauditlog.FieldActorRole:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorRole(v)
+		return nil
+	case operationauditlog.FieldActorTokenID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorTokenID(v)
+		return nil
+	case operationauditlog.FieldActorTokenPrefix:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorTokenPrefix(v)
+		return nil
+	case operationauditlog.FieldAction:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAction(v)
+		return nil
+	case operationauditlog.FieldTargetType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTargetType(v)
+		return nil
+	case operationauditlog.FieldTargetID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTargetID(v)
+		return nil
+	case operationauditlog.FieldTargetLabel:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTargetLabel(v)
+		return nil
+	case operationauditlog.FieldOutcome:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOutcome(v)
+		return nil
+	case operationauditlog.FieldErrorCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorCode(v)
+		return nil
+	case operationauditlog.FieldHTTPMethod:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetHTTPMethod(v)
+		return nil
+	case operationauditlog.FieldRoutePattern:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRoutePattern(v)
+		return nil
+	case operationauditlog.FieldRequestID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestID(v)
+		return nil
+	case operationauditlog.FieldClientIP:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClientIP(v)
+		return nil
+	case operationauditlog.FieldUserAgent:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserAgent(v)
+		return nil
+	case operationauditlog.FieldChangeSummaryJSON:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetChangeSummaryJSON(v)
+		return nil
+	case operationauditlog.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OperationAuditLog field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *OperationAuditLogMutation) AddedFields() []string {
+	var fields []string
+	if m.addactor_user_id != nil {
+		fields = append(fields, operationauditlog.FieldActorUserID)
+	}
+	if m.addactor_token_id != nil {
+		fields = append(fields, operationauditlog.FieldActorTokenID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *OperationAuditLogMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case operationauditlog.FieldActorUserID:
+		return m.AddedActorUserID()
+	case operationauditlog.FieldActorTokenID:
+		return m.AddedActorTokenID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OperationAuditLogMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case operationauditlog.FieldActorUserID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddActorUserID(v)
+		return nil
+	case operationauditlog.FieldActorTokenID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddActorTokenID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OperationAuditLog numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *OperationAuditLogMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *OperationAuditLogMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *OperationAuditLogMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown OperationAuditLog nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *OperationAuditLogMutation) ResetField(name string) error {
+	switch name {
+	case operationauditlog.FieldOccurredAt:
+		m.ResetOccurredAt()
+		return nil
+	case operationauditlog.FieldSource:
+		m.ResetSource()
+		return nil
+	case operationauditlog.FieldActorUserID:
+		m.ResetActorUserID()
+		return nil
+	case operationauditlog.FieldActorUsername:
+		m.ResetActorUsername()
+		return nil
+	case operationauditlog.FieldActorRole:
+		m.ResetActorRole()
+		return nil
+	case operationauditlog.FieldActorTokenID:
+		m.ResetActorTokenID()
+		return nil
+	case operationauditlog.FieldActorTokenPrefix:
+		m.ResetActorTokenPrefix()
+		return nil
+	case operationauditlog.FieldAction:
+		m.ResetAction()
+		return nil
+	case operationauditlog.FieldTargetType:
+		m.ResetTargetType()
+		return nil
+	case operationauditlog.FieldTargetID:
+		m.ResetTargetID()
+		return nil
+	case operationauditlog.FieldTargetLabel:
+		m.ResetTargetLabel()
+		return nil
+	case operationauditlog.FieldOutcome:
+		m.ResetOutcome()
+		return nil
+	case operationauditlog.FieldErrorCode:
+		m.ResetErrorCode()
+		return nil
+	case operationauditlog.FieldHTTPMethod:
+		m.ResetHTTPMethod()
+		return nil
+	case operationauditlog.FieldRoutePattern:
+		m.ResetRoutePattern()
+		return nil
+	case operationauditlog.FieldRequestID:
+		m.ResetRequestID()
+		return nil
+	case operationauditlog.FieldClientIP:
+		m.ResetClientIP()
+		return nil
+	case operationauditlog.FieldUserAgent:
+		m.ResetUserAgent()
+		return nil
+	case operationauditlog.FieldChangeSummaryJSON:
+		m.ResetChangeSummaryJSON()
+		return nil
+	case operationauditlog.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown OperationAuditLog field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *OperationAuditLogMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *OperationAuditLogMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *OperationAuditLogMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *OperationAuditLogMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *OperationAuditLogMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *OperationAuditLogMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *OperationAuditLogMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown OperationAuditLog unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *OperationAuditLogMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown OperationAuditLog edge %s", name)
 }
 
 // ParseJobMutation represents an operation that mutates the ParseJob nodes in the graph.

@@ -25,14 +25,18 @@ type changePasswordRequest struct {
 }
 
 type createTokenRequest struct {
-	Name  string `json:"name"`
-	Scope string `json:"scope"`
-	TTL   string `json:"ttl"`
+	Name          string   `json:"name"`
+	Scope         string   `json:"scope"`
+	TTL           string   `json:"ttl"`
+	AllowedModels []string `json:"allowed_models"`
+	RPMLimit      int      `json:"rpm_limit"`
 }
 
 type createTokenResponse struct {
-	Token  string `json:"token"`
-	Prefix string `json:"prefix"`
+	Token         string   `json:"token"`
+	Prefix        string   `json:"prefix"`
+	AllowedModels []string `json:"allowed_models"`
+	RPMLimit      int      `json:"rpm_limit"`
 }
 
 type tokenListResponse struct {
@@ -41,28 +45,36 @@ type tokenListResponse struct {
 }
 
 type tokenItem struct {
-	ID         int        `json:"id"`
-	Name       string     `json:"name"`
-	Prefix     string     `json:"prefix"`
-	Scope      string     `json:"scope"`
-	Enabled    bool       `json:"enabled"`
-	Status     string     `json:"status"`
-	CreatedAt  time.Time  `json:"created_at"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	ID            int        `json:"id"`
+	Name          string     `json:"name"`
+	Prefix        string     `json:"prefix"`
+	Scope         string     `json:"scope"`
+	AllowedModels []string   `json:"allowed_models"`
+	RPMLimit      int        `json:"rpm_limit"`
+	Enabled       bool       `json:"enabled"`
+	Status        string     `json:"status"`
+	CreatedAt     time.Time  `json:"created_at"`
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
 }
 
 func tokenItemFromRecord(record auth.TokenRecord) tokenItem {
+	allowedModels := record.AllowedModels
+	if allowedModels == nil {
+		allowedModels = []string{}
+	}
 	return tokenItem{
-		ID:         record.ID,
-		Name:       record.Name,
-		Prefix:     record.Prefix,
-		Scope:      record.Scope,
-		Enabled:    record.Enabled,
-		Status:     tokenStatus(record),
-		CreatedAt:  record.CreatedAt,
-		ExpiresAt:  record.ExpiresAt,
-		LastUsedAt: record.LastUsedAt,
+		ID:            record.ID,
+		Name:          record.Name,
+		Prefix:        record.Prefix,
+		Scope:         record.Scope,
+		AllowedModels: allowedModels,
+		RPMLimit:      record.RPMLimit,
+		Enabled:       record.Enabled,
+		Status:        tokenStatus(record),
+		CreatedAt:     record.CreatedAt,
+		ExpiresAt:     record.ExpiresAt,
+		LastUsedAt:    record.LastUsedAt,
 	}
 }
 

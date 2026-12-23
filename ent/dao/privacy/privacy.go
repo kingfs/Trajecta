@@ -327,6 +327,30 @@ func (f ModelCatalogMutationRuleFunc) EvalMutation(ctx context.Context, m dao.Mu
 	return Denyf("dao/privacy: unexpected mutation type %T, expect *dao.ModelCatalogMutation", m)
 }
 
+// The OperationAuditLogQueryRuleFunc type is an adapter to allow the use of ordinary
+// functions as a query rule.
+type OperationAuditLogQueryRuleFunc func(context.Context, *dao.OperationAuditLogQuery) error
+
+// EvalQuery return f(ctx, q).
+func (f OperationAuditLogQueryRuleFunc) EvalQuery(ctx context.Context, q dao.Query) error {
+	if q, ok := q.(*dao.OperationAuditLogQuery); ok {
+		return f(ctx, q)
+	}
+	return Denyf("dao/privacy: unexpected query type %T, expect *dao.OperationAuditLogQuery", q)
+}
+
+// The OperationAuditLogMutationRuleFunc type is an adapter to allow the use of ordinary
+// functions as a mutation rule.
+type OperationAuditLogMutationRuleFunc func(context.Context, *dao.OperationAuditLogMutation) error
+
+// EvalMutation calls f(ctx, m).
+func (f OperationAuditLogMutationRuleFunc) EvalMutation(ctx context.Context, m dao.Mutation) error {
+	if m, ok := m.(*dao.OperationAuditLogMutation); ok {
+		return f(ctx, m)
+	}
+	return Denyf("dao/privacy: unexpected mutation type %T, expect *dao.OperationAuditLogMutation", m)
+}
+
 // The ParseJobQueryRuleFunc type is an adapter to allow the use of ordinary
 // functions as a query rule.
 type ParseJobQueryRuleFunc func(context.Context, *dao.ParseJobQuery) error
@@ -716,6 +740,8 @@ func queryFilter(q dao.Query) (Filter, error) {
 		return q.Filter(), nil
 	case *dao.ModelCatalogQuery:
 		return q.Filter(), nil
+	case *dao.OperationAuditLogQuery:
+		return q.Filter(), nil
 	case *dao.ParseJobQuery:
 		return q.Filter(), nil
 	case *dao.ParserVersionQuery:
@@ -768,6 +794,8 @@ func mutationFilter(m dao.Mutation) (Filter, error) {
 	case *dao.ExecutionEventMutation:
 		return m.Filter(), nil
 	case *dao.ModelCatalogMutation:
+		return m.Filter(), nil
+	case *dao.OperationAuditLogMutation:
 		return m.Filter(), nil
 	case *dao.ParseJobMutation:
 		return m.Filter(), nil

@@ -346,6 +346,31 @@ export const overviewSchema = z.object({
 });
 export type Overview = z.infer<typeof overviewSchema>;
 
+/* --------------------------------------------------------------- onboarding */
+
+/** One step of `GET /api/onboarding`. */
+export const onboardingStepSchema = z.object({
+  key: z.string(),
+  done: z.boolean(),
+  first_trace_id: z.string().optional(),
+});
+export type OnboardingStep = z.infer<typeof onboardingStepSchema>;
+
+/**
+ * `GET /api/onboarding` -> `onboardingResponse`.
+ *
+ * `completed` is true only when all three steps are done; `completed_count`
+ * and `total` are optional so a minimal caller/fixture can omit the counters
+ * (the page derives progress from the steps themselves).
+ */
+export const onboardingSchema = z.object({
+  steps: z.array(onboardingStepSchema),
+  completed: z.boolean(),
+  completed_count: z.number().optional(),
+  total: z.number().optional(),
+});
+export type Onboarding = z.infer<typeof onboardingSchema>;
+
 /* -------------------------------------------------------------------- traces */
 
 /** `LogStats`: the totals above the trace list. */

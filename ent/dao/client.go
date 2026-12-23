@@ -24,6 +24,7 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/credentialmaskaudit"
 	"github.com/kingfs/Trajecta/ent/dao/executionevent"
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
+	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
 	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/requestaudit"
@@ -67,6 +68,8 @@ type Client struct {
 	ExecutionEvent *ExecutionEventClient
 	// ModelCatalog is the client for interacting with the ModelCatalog builders.
 	ModelCatalog *ModelCatalogClient
+	// OperationAuditLog is the client for interacting with the OperationAuditLog builders.
+	OperationAuditLog *OperationAuditLogClient
 	// ParseJob is the client for interacting with the ParseJob builders.
 	ParseJob *ParseJobClient
 	// ParserVersion is the client for interacting with the ParserVersion builders.
@@ -115,6 +118,7 @@ func (c *Client) init() {
 	c.CredentialMaskAudit = NewCredentialMaskAuditClient(c.config)
 	c.ExecutionEvent = NewExecutionEventClient(c.config)
 	c.ModelCatalog = NewModelCatalogClient(c.config)
+	c.OperationAuditLog = NewOperationAuditLogClient(c.config)
 	c.ParseJob = NewParseJobClient(c.config)
 	c.ParserVersion = NewParserVersionClient(c.config)
 	c.RequestAudit = NewRequestAuditClient(c.config)
@@ -232,6 +236,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		CredentialMaskAudit: NewCredentialMaskAuditClient(cfg),
 		ExecutionEvent:      NewExecutionEventClient(cfg),
 		ModelCatalog:        NewModelCatalogClient(cfg),
+		OperationAuditLog:   NewOperationAuditLogClient(cfg),
 		ParseJob:            NewParseJobClient(cfg),
 		ParserVersion:       NewParserVersionClient(cfg),
 		RequestAudit:        NewRequestAuditClient(cfg),
@@ -274,6 +279,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		CredentialMaskAudit: NewCredentialMaskAuditClient(cfg),
 		ExecutionEvent:      NewExecutionEventClient(cfg),
 		ModelCatalog:        NewModelCatalogClient(cfg),
+		OperationAuditLog:   NewOperationAuditLogClient(cfg),
 		ParseJob:            NewParseJobClient(cfg),
 		ParserVersion:       NewParserVersionClient(cfg),
 		RequestAudit:        NewRequestAuditClient(cfg),
@@ -319,9 +325,10 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.APIToken, c.AnalysisJob, c.AnalysisRun, c.ChannelConfig, c.ChannelModel,
 		c.ChannelProbeRun, c.CredentialMaskAudit, c.ExecutionEvent, c.ModelCatalog,
-		c.ParseJob, c.ParserVersion, c.RequestAudit, c.Response, c.ResponseItem,
-		c.SystemEvent, c.ToolCallAudit, c.TraceFinding, c.TraceLog, c.TraceObservation,
-		c.UpstreamExchange, c.UpstreamModel, c.UpstreamTarget, c.User,
+		c.OperationAuditLog, c.ParseJob, c.ParserVersion, c.RequestAudit, c.Response,
+		c.ResponseItem, c.SystemEvent, c.ToolCallAudit, c.TraceFinding, c.TraceLog,
+		c.TraceObservation, c.UpstreamExchange, c.UpstreamModel, c.UpstreamTarget,
+		c.User,
 	} {
 		n.Use(hooks...)
 	}
@@ -333,9 +340,10 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.APIToken, c.AnalysisJob, c.AnalysisRun, c.ChannelConfig, c.ChannelModel,
 		c.ChannelProbeRun, c.CredentialMaskAudit, c.ExecutionEvent, c.ModelCatalog,
-		c.ParseJob, c.ParserVersion, c.RequestAudit, c.Response, c.ResponseItem,
-		c.SystemEvent, c.ToolCallAudit, c.TraceFinding, c.TraceLog, c.TraceObservation,
-		c.UpstreamExchange, c.UpstreamModel, c.UpstreamTarget, c.User,
+		c.OperationAuditLog, c.ParseJob, c.ParserVersion, c.RequestAudit, c.Response,
+		c.ResponseItem, c.SystemEvent, c.ToolCallAudit, c.TraceFinding, c.TraceLog,
+		c.TraceObservation, c.UpstreamExchange, c.UpstreamModel, c.UpstreamTarget,
+		c.User,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -362,6 +370,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.ExecutionEvent.mutate(ctx, m)
 	case *ModelCatalogMutation:
 		return c.ModelCatalog.mutate(ctx, m)
+	case *OperationAuditLogMutation:
+		return c.OperationAuditLog.mutate(ctx, m)
 	case *ParseJobMutation:
 		return c.ParseJob.mutate(ctx, m)
 	case *ParserVersionMutation:
@@ -1608,6 +1618,139 @@ func (c *ModelCatalogClient) mutate(ctx context.Context, m *ModelCatalogMutation
 		return (&ModelCatalogDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("dao: unknown ModelCatalog mutation op: %q", m.Op())
+	}
+}
+
+// OperationAuditLogClient is a client for the OperationAuditLog schema.
+type OperationAuditLogClient struct {
+	config
+}
+
+// NewOperationAuditLogClient returns a client for the OperationAuditLog from the given config.
+func NewOperationAuditLogClient(c config) *OperationAuditLogClient {
+	return &OperationAuditLogClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `operationauditlog.Hooks(f(g(h())))`.
+func (c *OperationAuditLogClient) Use(hooks ...Hook) {
+	c.hooks.OperationAuditLog = append(c.hooks.OperationAuditLog, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `operationauditlog.Intercept(f(g(h())))`.
+func (c *OperationAuditLogClient) Intercept(interceptors ...Interceptor) {
+	c.inters.OperationAuditLog = append(c.inters.OperationAuditLog, interceptors...)
+}
+
+// Create returns a builder for creating a OperationAuditLog entity.
+func (c *OperationAuditLogClient) Create() *OperationAuditLogCreate {
+	mutation := newOperationAuditLogMutation(c.config, OpCreate)
+	return &OperationAuditLogCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of OperationAuditLog entities.
+func (c *OperationAuditLogClient) CreateBulk(builders ...*OperationAuditLogCreate) *OperationAuditLogCreateBulk {
+	return &OperationAuditLogCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *OperationAuditLogClient) MapCreateBulk(slice any, setFunc func(*OperationAuditLogCreate, int)) *OperationAuditLogCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &OperationAuditLogCreateBulk{err: fmt.Errorf("calling to OperationAuditLogClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*OperationAuditLogCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &OperationAuditLogCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for OperationAuditLog.
+func (c *OperationAuditLogClient) Update() *OperationAuditLogUpdate {
+	mutation := newOperationAuditLogMutation(c.config, OpUpdate)
+	return &OperationAuditLogUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *OperationAuditLogClient) UpdateOne(_m *OperationAuditLog) *OperationAuditLogUpdateOne {
+	mutation := newOperationAuditLogMutation(c.config, OpUpdateOne, withOperationAuditLog(_m))
+	return &OperationAuditLogUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *OperationAuditLogClient) UpdateOneID(id string) *OperationAuditLogUpdateOne {
+	mutation := newOperationAuditLogMutation(c.config, OpUpdateOne, withOperationAuditLogID(id))
+	return &OperationAuditLogUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for OperationAuditLog.
+func (c *OperationAuditLogClient) Delete() *OperationAuditLogDelete {
+	mutation := newOperationAuditLogMutation(c.config, OpDelete)
+	return &OperationAuditLogDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *OperationAuditLogClient) DeleteOne(_m *OperationAuditLog) *OperationAuditLogDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *OperationAuditLogClient) DeleteOneID(id string) *OperationAuditLogDeleteOne {
+	builder := c.Delete().Where(operationauditlog.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &OperationAuditLogDeleteOne{builder}
+}
+
+// Query returns a query builder for OperationAuditLog.
+func (c *OperationAuditLogClient) Query() *OperationAuditLogQuery {
+	return &OperationAuditLogQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeOperationAuditLog},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a OperationAuditLog entity by its id.
+func (c *OperationAuditLogClient) Get(ctx context.Context, id string) (*OperationAuditLog, error) {
+	return c.Query().Where(operationauditlog.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *OperationAuditLogClient) GetX(ctx context.Context, id string) *OperationAuditLog {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *OperationAuditLogClient) Hooks() []Hook {
+	return c.hooks.OperationAuditLog
+}
+
+// Interceptors returns the client interceptors.
+func (c *OperationAuditLogClient) Interceptors() []Interceptor {
+	return c.inters.OperationAuditLog
+}
+
+func (c *OperationAuditLogClient) mutate(ctx context.Context, m *OperationAuditLogMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&OperationAuditLogCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&OperationAuditLogUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&OperationAuditLogUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&OperationAuditLogDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("dao: unknown OperationAuditLog mutation op: %q", m.Op())
 	}
 }
 
@@ -3496,17 +3639,19 @@ func (c *UserClient) mutate(ctx context.Context, m *UserMutation) (Value, error)
 type (
 	hooks struct {
 		APIToken, AnalysisJob, AnalysisRun, ChannelConfig, ChannelModel,
-		ChannelProbeRun, CredentialMaskAudit, ExecutionEvent, ModelCatalog, ParseJob,
-		ParserVersion, RequestAudit, Response, ResponseItem, SystemEvent,
-		ToolCallAudit, TraceFinding, TraceLog, TraceObservation, UpstreamExchange,
-		UpstreamModel, UpstreamTarget, User []ent.Hook
+		ChannelProbeRun, CredentialMaskAudit, ExecutionEvent, ModelCatalog,
+		OperationAuditLog, ParseJob, ParserVersion, RequestAudit, Response,
+		ResponseItem, SystemEvent, ToolCallAudit, TraceFinding, TraceLog,
+		TraceObservation, UpstreamExchange, UpstreamModel, UpstreamTarget,
+		User []ent.Hook
 	}
 	inters struct {
 		APIToken, AnalysisJob, AnalysisRun, ChannelConfig, ChannelModel,
-		ChannelProbeRun, CredentialMaskAudit, ExecutionEvent, ModelCatalog, ParseJob,
-		ParserVersion, RequestAudit, Response, ResponseItem, SystemEvent,
-		ToolCallAudit, TraceFinding, TraceLog, TraceObservation, UpstreamExchange,
-		UpstreamModel, UpstreamTarget, User []ent.Interceptor
+		ChannelProbeRun, CredentialMaskAudit, ExecutionEvent, ModelCatalog,
+		OperationAuditLog, ParseJob, ParserVersion, RequestAudit, Response,
+		ResponseItem, SystemEvent, ToolCallAudit, TraceFinding, TraceLog,
+		TraceObservation, UpstreamExchange, UpstreamModel, UpstreamTarget,
+		User []ent.Interceptor
 	}
 )
 

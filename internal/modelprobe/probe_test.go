@@ -198,6 +198,110 @@ func TestRunLeavesNVIDIAResponsesPlain404Unknown(t *testing.T) {
 	}
 }
 
+// A reverse proxy, a wrong base URL or an upstream that answers plain 404s can
+// leave every tried protocol unknown. That report is inconclusive, not failed:
+// no answer proved an endpoint or model is missing, and nothing may be written
+// from it. A definite failure mixed with unknown still reports failed.
+func TestRunReportsAllUnknownAsInconclusive(t *testing.T) {
+	plainNotFound := func(t *testing.T) *httptest.Server {
+		t.Helper()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("404 page not found\n"))
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+
+	t.Run("single declared protocol", func(t *testing.T) {
+		server := plainNotFound(t)
+		target := openAITarget(server.URL)
+		target.Declared = declaredProtocols(ProtocolResponses)
+		report := Run(context.Background(), target, ProtocolAuto, nil)
+
+		if len(report.Results) != 1 || report.Results[0].Protocol != ProtocolResponses ||
+			report.Results[0].Status != StatusUnknown {
+			t.Fatalf("results = %+v, want one unknown responses result", report.Results)
+		}
+		if report.Status != ReportStatusInconclusive {
+			t.Fatalf("status = %q, want inconclusive", report.Status)
+		}
+		if len(report.Suggestions) != 0 {
+			t.Fatalf("suggestions = %+v, want none", report.Suggestions)
+		}
+	})
+
+	t.Run("every declared protocol", func(t *testing.T) {
+		server := plainNotFound(t)
+		target := openAITarget(server.URL)
+		target.Declared = declaredProtocols(ProtocolChatCompletions, ProtocolResponses)
+		report := Run(context.Background(), target, ProtocolAuto, nil)
+
+		if len(report.Results) != 2 {
+			t.Fatalf("results = %+v, want chat and responses", report.Results)
+		}
+		for _, result := range report.Results {
+			if result.Status != StatusUnknown {
+				t.Fatalf("result = %+v, want unknown", result)
+			}
+		}
+		if report.Status != ReportStatusInconclusive {
+			t.Fatalf("status = %q, want inconclusive", report.Status)
+		}
+	})
+
+	t.Run("forced single protocol", func(t *testing.T) {
+		server := plainNotFound(t)
+		target := openAITarget(server.URL)
+		target.Declared = declaredProtocols()
+		report := RunForced(context.Background(), target, []Protocol{ProtocolResponses}, nil)
+
+		if len(report.Results) != 1 || report.Results[0].Status != StatusUnknown {
+			t.Fatalf("results = %+v, want one unknown result", report.Results)
+		}
+		if report.Status != ReportStatusInconclusive {
+			t.Fatalf("status = %q, want inconclusive", report.Status)
+		}
+	})
+
+	t.Run("definite failure mixed with unknown stays failed", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1/chat/completions":
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte("404 page not found\n"))
+			case "/v1/responses":
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":{"message":"unauthorized"}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+
+		target := openAITarget(server.URL)
+		target.Declared = declaredProtocols(ProtocolChatCompletions, ProtocolResponses)
+		report := Run(context.Background(), target, ProtocolAuto, nil)
+
+		byProtocol := map[Protocol]Result{}
+		for _, result := range report.Results {
+			byProtocol[result.Protocol] = result
+		}
+		if byProtocol[ProtocolChatCompletions].Status != StatusUnknown {
+			t.Fatalf("chat result = %+v, want unknown", byProtocol[ProtocolChatCompletions])
+		}
+		if byProtocol[ProtocolResponses].Status != StatusAuthFailed {
+			t.Fatalf("responses result = %+v, want auth_failed", byProtocol[ProtocolResponses])
+		}
+		if report.Status != ReportStatusFailed {
+			t.Fatalf("status = %q, want failed when a definite failure is mixed with unknown", report.Status)
+		}
+	})
+}
+
 func TestRunAutoProbesDeclaredNonNativeResponses(t *testing.T) {
 	// The incident shape: the channel declares Responses support, but the gateway will
 	// not pass `/v1/responses` through natively. The probe must still test the route so

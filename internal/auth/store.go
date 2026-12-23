@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,7 @@ type Store struct {
 	client         *dao.Client
 	db             *sql.DB
 	path           string
+	auditSink      auditSinkState
 	lastUsedMu     sync.Mutex
 	lastUsedWrites map[int]time.Time
 }
@@ -51,19 +53,55 @@ const (
 )
 
 type TokenResult struct {
-	Token  string
-	Prefix string
+	Token         string
+	Prefix        string
+	AllowedModels []string
+	RPMLimit      int
+}
+
+// TokenOptions carries the optional policy attached to a newly created token.
+// Zero values keep the historical behaviour: Scope empty means ScopeAll, TTL 0
+// never expires, empty AllowedModels allows every model and RPMLimit 0 is
+// unlimited.
+type TokenOptions struct {
+	Scope         string
+	TTL           time.Duration
+	AllowedModels []string
+	RPMLimit      int
 }
 
 type TokenRecord struct {
-	ID         int
-	Name       string
-	Prefix     string
-	Scope      string
-	Enabled    bool
-	CreatedAt  time.Time
-	ExpiresAt  *time.Time
-	LastUsedAt *time.Time
+	ID            int
+	Name          string
+	Prefix        string
+	Scope         string
+	AllowedModels []string
+	RPMLimit      int
+	Enabled       bool
+	CreatedAt     time.Time
+	ExpiresAt     *time.Time
+	LastUsedAt    *time.Time
+}
+
+// NormalizeAllowedModels trims each name, drops empty entries and removes
+// case-insensitive duplicates while keeping the first spelling. An empty input
+// (or one containing only blanks) returns nil, which means "every model".
+func NormalizeAllowedModels(models []string) []string {
+	var out []string
+	seen := make(map[string]struct{}, len(models))
+	for _, model := range models {
+		model = strings.TrimSpace(model)
+		if model == "" {
+			continue
+		}
+		key := strings.ToLower(model)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, model)
+	}
+	return out
 }
 
 func OpenDatabase(driver string, dsn string, maxOpenConns int, maxIdleConns int) (*Store, error) {
@@ -214,12 +252,24 @@ func normalizeRole(role string) (string, error) {
 // CreateUserWithRole is CreateUser with an explicit role. The role is validated
 // here rather than in the CLI so every caller (including tests and future
 // management code) gets the same set.
-func (s *Store) CreateUserWithRole(ctx context.Context, username string, password string, role string) (*dao.User, error) {
+func (s *Store) CreateUserWithRole(ctx context.Context, username string, password string, role string) (row *dao.User, err error) {
 	username = normalizeUsername(username)
+	event := AuditEvent{Action: "auth.user.create", TargetType: "user", TargetID: username, TargetLabel: username}
+	defer func() {
+		if err != nil {
+			event.Outcome = AuditOutcomeFailure
+			event.Err = err
+		} else if row != nil {
+			event.TargetID = strconv.Itoa(row.ID)
+			event.TargetLabel = row.Username
+			event.ChangeSummary = map[string]any{"role": row.Role, "enabled": row.Enabled}
+		}
+		s.emitAudit(ctx, event)
+	}()
 	if username == "" {
 		return nil, errors.New("username is required")
 	}
-	role, err := normalizeRole(role)
+	role, err = normalizeRole(role)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +277,7 @@ func (s *Store) CreateUserWithRole(ctx context.Context, username string, passwor
 	if err != nil {
 		return nil, err
 	}
-	row, err := s.client.User.Create().
+	row, err = s.client.User.Create().
 		SetUsername(username).
 		SetPasswordHash(hash).
 		SetRole(role).
@@ -241,12 +291,27 @@ func (s *Store) CreateUserWithRole(ctx context.Context, username string, passwor
 // SetUserRole changes an existing user's role. monitorAdminRequired reads the
 // role from the auth store on every request (via SessionVerifier), so the change
 // applies to live sessions immediately.
-func (s *Store) SetUserRole(ctx context.Context, username string, role string) error {
+func (s *Store) SetUserRole(ctx context.Context, username string, role string) (err error) {
 	username = normalizeUsername(username)
+	event := AuditEvent{Action: "auth.user.role.update", TargetType: "user", TargetID: username, TargetLabel: username}
+	defer func() {
+		if err != nil {
+			event.Outcome = AuditOutcomeFailure
+			event.Err = err
+			s.emitAudit(ctx, event)
+			return
+		}
+		normalized, normalizeErr := normalizeRole(role)
+		if normalizeErr != nil {
+			normalized = role
+		}
+		event.ChangeSummary = map[string]any{"role": normalized}
+		s.emitAudit(ctx, event)
+	}()
 	if username == "" {
 		return errors.New("username is required")
 	}
-	role, err := normalizeRole(role)
+	role, err = normalizeRole(role)
 	if err != nil {
 		return err
 	}
@@ -263,8 +328,22 @@ func (s *Store) SetUserRole(ctx context.Context, username string, role string) e
 // SetUserEnabled disables or re-enables an existing user. A disabled user's
 // personal tokens already fail VerifyToken; SessionVerifier makes their monitor
 // JWT fail on the next request too.
-func (s *Store) SetUserEnabled(ctx context.Context, username string, enabled bool) error {
+func (s *Store) SetUserEnabled(ctx context.Context, username string, enabled bool) (err error) {
 	username = normalizeUsername(username)
+	action := "auth.user.disable"
+	if enabled {
+		action = "auth.user.enable"
+	}
+	event := AuditEvent{Action: action, TargetType: "user", TargetID: username, TargetLabel: username}
+	defer func() {
+		if err != nil {
+			event.Outcome = AuditOutcomeFailure
+			event.Err = err
+		} else {
+			event.ChangeSummary = map[string]any{"enabled": enabled}
+		}
+		s.emitAudit(ctx, event)
+	}()
 	if username == "" {
 		return errors.New("username is required")
 	}
@@ -285,8 +364,19 @@ func (s *Store) SetUserEnabled(ctx context.Context, username string, enabled boo
 // deletion - the session verifier must reject a deleted user's JWT, and the
 // Postgres integration fixture must clean up its unique username - and there is
 // no production API to migrate those assertions to.
-func (s *Store) DeleteUser(ctx context.Context, username string) error {
+func (s *Store) DeleteUser(ctx context.Context, username string) (err error) {
 	username = normalizeUsername(username)
+	deleted := false
+	event := AuditEvent{Action: "auth.user.delete", TargetType: "user", TargetID: username, TargetLabel: username}
+	defer func() {
+		if err != nil {
+			event.Outcome = AuditOutcomeFailure
+			event.Err = err
+		} else {
+			event.ChangeSummary = map[string]any{"deleted": deleted}
+		}
+		s.emitAudit(ctx, event)
+	}()
 	if username == "" {
 		return errors.New("username is required")
 	}
@@ -300,11 +390,25 @@ func (s *Store) DeleteUser(ctx context.Context, username string) error {
 	if _, err := s.client.APIToken.Delete().Where(apitoken.HasUserWith(user.IDEQ(userRow.ID))).Exec(ctx); err != nil {
 		return err
 	}
-	return s.client.User.DeleteOneID(userRow.ID).Exec(ctx)
+	if err := s.client.User.DeleteOneID(userRow.ID).Exec(ctx); err != nil {
+		return err
+	}
+	deleted = true
+	return nil
 }
 
-func (s *Store) ResetPassword(ctx context.Context, username string, password string) error {
+func (s *Store) ResetPassword(ctx context.Context, username string, password string) (err error) {
 	username = normalizeUsername(username)
+	event := AuditEvent{Action: "auth.user.password.reset", TargetType: "user", TargetID: username, TargetLabel: username}
+	defer func() {
+		if err != nil {
+			event.Outcome = AuditOutcomeFailure
+			event.Err = err
+		} else {
+			event.ChangeSummary = map[string]any{"password_reset": true}
+		}
+		s.emitAudit(ctx, event)
+	}()
 	if username == "" {
 		return errors.New("username is required")
 	}
@@ -336,7 +440,9 @@ func (s *Store) Login(ctx context.Context, username string, password string, ttl
 	if err := s.deleteTokensByName(ctx, username, "monitor-login"); err != nil {
 		return TokenResult{}, err
 	}
-	return s.CreateToken(ctx, username, "monitor-login", DefaultTokenScope, ttl)
+	// The session token minted by login is not a management token creation and
+	// must not show up as auth.token.create in the operation audit.
+	return s.CreateToken(withoutAudit(ctx), username, "monitor-login", DefaultTokenScope, ttl)
 }
 
 func (s *Store) VerifyPassword(ctx context.Context, username string, password string) error {
@@ -366,9 +472,31 @@ func (s *Store) AuthenticatePassword(ctx context.Context, username string, passw
 }
 
 func (s *Store) CreateToken(ctx context.Context, username string, name string, scope string, ttl time.Duration) (TokenResult, error) {
+	return s.CreateTokenWithOptions(ctx, username, name, TokenOptions{Scope: scope, TTL: ttl})
+}
+
+// CreateTokenWithOptions creates an API token with its optional model
+// allow-list and requests-per-minute limit. Existing callers that only need the
+// historical fields keep using CreateToken.
+//
+// The auth.token.create audit event is emitted from this path so every
+// management caller (Monitor, CLI) is covered. Login mints its session token
+// with withoutAudit so it is not reported as a management creation.
+func (s *Store) CreateTokenWithOptions(ctx context.Context, username string, name string, opts TokenOptions) (result TokenResult, err error) {
 	username = normalizeUsername(username)
+	allowedModels := NormalizeAllowedModels(opts.AllowedModels)
+	auditExtra := map[string]any{"rpm_limit": opts.RPMLimit}
+	if len(allowedModels) > 0 {
+		auditExtra["allowed_models"] = allowedModels
+	}
+	audit := newTokenCreateAudit(name, opts.Scope, auditExtra)
+	defer func() { audit.finish(ctx, s, err) }()
+	ttl := opts.TTL
 	if ttl < 0 {
 		return TokenResult{}, errors.New("token ttl must be non-negative")
+	}
+	if opts.RPMLimit < 0 {
+		return TokenResult{}, errors.New("token rpm limit must be non-negative")
 	}
 	row, err := s.client.User.Query().Where(user.UsernameEQ(username), user.EnabledEQ(true)).Only(ctx)
 	if err != nil {
@@ -381,7 +509,7 @@ func (s *Store) CreateToken(ctx context.Context, username string, name string, s
 	if err != nil {
 		return TokenResult{}, err
 	}
-	scope = NormalizeTokenScope(scope)
+	scope := NormalizeTokenScope(opts.Scope)
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "api-token"
@@ -391,14 +519,26 @@ func (s *Store) CreateToken(ctx context.Context, username string, name string, s
 		SetTokenHash(hashToken(raw)).
 		SetPrefix(tokenDisplayPrefix(raw)).
 		SetScope(scope).
+		SetRpmLimit(opts.RPMLimit).
 		SetUser(row)
+	if len(allowedModels) > 0 {
+		create.SetAllowedModels(allowedModels)
+	}
 	if ttl > 0 {
 		create.SetExpiresAt(time.Now().UTC().Add(ttl))
 	}
-	if _, err := create.Save(ctx); err != nil {
+	tokenRow, err := create.Save(ctx)
+	if err != nil {
 		return TokenResult{}, err
 	}
-	return TokenResult{Token: raw, Prefix: tokenDisplayPrefix(raw)}, nil
+	prefix := tokenDisplayPrefix(raw)
+	audit.setCreated(tokenRow.ID, tokenRow.Name, prefix)
+	return TokenResult{
+		Token:         raw,
+		Prefix:        prefix,
+		AllowedModels: allowedModels,
+		RPMLimit:      opts.RPMLimit,
+	}, nil
 }
 
 func (s *Store) ListTokens(ctx context.Context, username string) ([]TokenRecord, error) {
@@ -420,8 +560,18 @@ func (s *Store) ListTokens(ctx context.Context, username string) ([]TokenRecord,
 	return out, nil
 }
 
-func (s *Store) RevokeToken(ctx context.Context, username string, tokenID int) error {
+func (s *Store) RevokeToken(ctx context.Context, username string, tokenID int) (err error) {
 	username = normalizeUsername(username)
+	event := AuditEvent{Action: "auth.token.revoke", TargetType: "api_token", TargetID: strconv.Itoa(tokenID)}
+	defer func() {
+		if err != nil {
+			event.Outcome = AuditOutcomeFailure
+			event.Err = err
+		} else {
+			event.ChangeSummary = map[string]any{"enabled": false}
+		}
+		s.emitAudit(ctx, event)
+	}()
 	if username == "" {
 		return errors.New("username is required")
 	}
@@ -441,8 +591,18 @@ func (s *Store) RevokeToken(ctx context.Context, username string, tokenID int) e
 	return nil
 }
 
-func (s *Store) DeleteToken(ctx context.Context, username string, tokenID int) error {
+func (s *Store) DeleteToken(ctx context.Context, username string, tokenID int) (err error) {
 	username = normalizeUsername(username)
+	event := AuditEvent{Action: "auth.token.delete", TargetType: "api_token", TargetID: strconv.Itoa(tokenID)}
+	defer func() {
+		if err != nil {
+			event.Outcome = AuditOutcomeFailure
+			event.Err = err
+		} else {
+			event.ChangeSummary = map[string]any{"deleted": true}
+		}
+		s.emitAudit(ctx, event)
+	}()
 	if username == "" {
 		return errors.New("username is required")
 	}
@@ -529,10 +689,13 @@ func (s *Store) VerifyToken(ctx context.Context, token string) (Principal, bool,
 		}
 	}
 	return Principal{
-		UserID:   u.ID,
-		Username: u.Username,
-		Role:     u.Role,
-		Scope:    row.Scope,
+		UserID:        u.ID,
+		TokenID:       row.ID,
+		Username:      u.Username,
+		Role:          u.Role,
+		Scope:         row.Scope,
+		AllowedModels: append([]string(nil), row.AllowedModels...),
+		RPMLimit:      row.RpmLimit,
 	}, true, nil
 }
 
@@ -559,14 +722,16 @@ func (s *Store) SessionState(ctx context.Context, userID int) (SessionState, boo
 
 func tokenRecordFromEnt(row *dao.APIToken) TokenRecord {
 	return TokenRecord{
-		ID:         row.ID,
-		Name:       row.Name,
-		Prefix:     row.Prefix,
-		Scope:      row.Scope,
-		Enabled:    row.Enabled,
-		CreatedAt:  row.CreatedAt,
-		ExpiresAt:  row.ExpiresAt,
-		LastUsedAt: row.LastUsedAt,
+		ID:            row.ID,
+		Name:          row.Name,
+		Prefix:        row.Prefix,
+		Scope:         row.Scope,
+		AllowedModels: append([]string(nil), row.AllowedModels...),
+		RPMLimit:      row.RpmLimit,
+		Enabled:       row.Enabled,
+		CreatedAt:     row.CreatedAt,
+		ExpiresAt:     row.ExpiresAt,
+		LastUsedAt:    row.LastUsedAt,
 	}
 }
 

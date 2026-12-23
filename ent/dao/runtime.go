@@ -14,6 +14,7 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/credentialmaskaudit"
 	"github.com/kingfs/Trajecta/ent/dao/executionevent"
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
+	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
 	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/requestaudit"
@@ -53,12 +54,16 @@ func init() {
 	apitokenDescScope := apitokenFields[3].Descriptor()
 	// apitoken.DefaultScope holds the default value on creation for the scope field.
 	apitoken.DefaultScope = apitokenDescScope.Default.(string)
+	// apitokenDescRpmLimit is the schema descriptor for rpm_limit field.
+	apitokenDescRpmLimit := apitokenFields[5].Descriptor()
+	// apitoken.DefaultRpmLimit holds the default value on creation for the rpm_limit field.
+	apitoken.DefaultRpmLimit = apitokenDescRpmLimit.Default.(int)
 	// apitokenDescEnabled is the schema descriptor for enabled field.
-	apitokenDescEnabled := apitokenFields[4].Descriptor()
+	apitokenDescEnabled := apitokenFields[6].Descriptor()
 	// apitoken.DefaultEnabled holds the default value on creation for the enabled field.
 	apitoken.DefaultEnabled = apitokenDescEnabled.Default.(bool)
 	// apitokenDescCreatedAt is the schema descriptor for created_at field.
-	apitokenDescCreatedAt := apitokenFields[5].Descriptor()
+	apitokenDescCreatedAt := apitokenFields[7].Descriptor()
 	// apitoken.DefaultCreatedAt holds the default value on creation for the created_at field.
 	apitoken.DefaultCreatedAt = apitokenDescCreatedAt.Default.(func() time.Time)
 	analysisjobFields := schema.AnalysisJob{}.Fields()
@@ -501,6 +506,88 @@ func init() {
 	modelcatalogDescID := modelcatalogFields[0].Descriptor()
 	// modelcatalog.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	modelcatalog.IDValidator = modelcatalogDescID.Validators[0].(func(string) error)
+	operationauditlogFields := schema.OperationAuditLog{}.Fields()
+	_ = operationauditlogFields
+	// operationauditlogDescSource is the schema descriptor for source field.
+	operationauditlogDescSource := operationauditlogFields[2].Descriptor()
+	// operationauditlog.DefaultSource holds the default value on creation for the source field.
+	operationauditlog.DefaultSource = operationauditlogDescSource.Default.(string)
+	// operationauditlogDescActorUserID is the schema descriptor for actor_user_id field.
+	operationauditlogDescActorUserID := operationauditlogFields[3].Descriptor()
+	// operationauditlog.DefaultActorUserID holds the default value on creation for the actor_user_id field.
+	operationauditlog.DefaultActorUserID = operationauditlogDescActorUserID.Default.(int)
+	// operationauditlogDescActorUsername is the schema descriptor for actor_username field.
+	operationauditlogDescActorUsername := operationauditlogFields[4].Descriptor()
+	// operationauditlog.DefaultActorUsername holds the default value on creation for the actor_username field.
+	operationauditlog.DefaultActorUsername = operationauditlogDescActorUsername.Default.(string)
+	// operationauditlogDescActorRole is the schema descriptor for actor_role field.
+	operationauditlogDescActorRole := operationauditlogFields[5].Descriptor()
+	// operationauditlog.DefaultActorRole holds the default value on creation for the actor_role field.
+	operationauditlog.DefaultActorRole = operationauditlogDescActorRole.Default.(string)
+	// operationauditlogDescActorTokenID is the schema descriptor for actor_token_id field.
+	operationauditlogDescActorTokenID := operationauditlogFields[6].Descriptor()
+	// operationauditlog.DefaultActorTokenID holds the default value on creation for the actor_token_id field.
+	operationauditlog.DefaultActorTokenID = operationauditlogDescActorTokenID.Default.(int)
+	// operationauditlogDescActorTokenPrefix is the schema descriptor for actor_token_prefix field.
+	operationauditlogDescActorTokenPrefix := operationauditlogFields[7].Descriptor()
+	// operationauditlog.DefaultActorTokenPrefix holds the default value on creation for the actor_token_prefix field.
+	operationauditlog.DefaultActorTokenPrefix = operationauditlogDescActorTokenPrefix.Default.(string)
+	// operationauditlogDescAction is the schema descriptor for action field.
+	operationauditlogDescAction := operationauditlogFields[8].Descriptor()
+	// operationauditlog.ActionValidator is a validator for the "action" field. It is called by the builders before save.
+	operationauditlog.ActionValidator = operationauditlogDescAction.Validators[0].(func(string) error)
+	// operationauditlogDescTargetType is the schema descriptor for target_type field.
+	operationauditlogDescTargetType := operationauditlogFields[9].Descriptor()
+	// operationauditlog.DefaultTargetType holds the default value on creation for the target_type field.
+	operationauditlog.DefaultTargetType = operationauditlogDescTargetType.Default.(string)
+	// operationauditlogDescTargetID is the schema descriptor for target_id field.
+	operationauditlogDescTargetID := operationauditlogFields[10].Descriptor()
+	// operationauditlog.DefaultTargetID holds the default value on creation for the target_id field.
+	operationauditlog.DefaultTargetID = operationauditlogDescTargetID.Default.(string)
+	// operationauditlogDescTargetLabel is the schema descriptor for target_label field.
+	operationauditlogDescTargetLabel := operationauditlogFields[11].Descriptor()
+	// operationauditlog.DefaultTargetLabel holds the default value on creation for the target_label field.
+	operationauditlog.DefaultTargetLabel = operationauditlogDescTargetLabel.Default.(string)
+	// operationauditlogDescOutcome is the schema descriptor for outcome field.
+	operationauditlogDescOutcome := operationauditlogFields[12].Descriptor()
+	// operationauditlog.OutcomeValidator is a validator for the "outcome" field. It is called by the builders before save.
+	operationauditlog.OutcomeValidator = operationauditlogDescOutcome.Validators[0].(func(string) error)
+	// operationauditlogDescErrorCode is the schema descriptor for error_code field.
+	operationauditlogDescErrorCode := operationauditlogFields[13].Descriptor()
+	// operationauditlog.DefaultErrorCode holds the default value on creation for the error_code field.
+	operationauditlog.DefaultErrorCode = operationauditlogDescErrorCode.Default.(string)
+	// operationauditlogDescHTTPMethod is the schema descriptor for http_method field.
+	operationauditlogDescHTTPMethod := operationauditlogFields[14].Descriptor()
+	// operationauditlog.DefaultHTTPMethod holds the default value on creation for the http_method field.
+	operationauditlog.DefaultHTTPMethod = operationauditlogDescHTTPMethod.Default.(string)
+	// operationauditlogDescRoutePattern is the schema descriptor for route_pattern field.
+	operationauditlogDescRoutePattern := operationauditlogFields[15].Descriptor()
+	// operationauditlog.DefaultRoutePattern holds the default value on creation for the route_pattern field.
+	operationauditlog.DefaultRoutePattern = operationauditlogDescRoutePattern.Default.(string)
+	// operationauditlogDescRequestID is the schema descriptor for request_id field.
+	operationauditlogDescRequestID := operationauditlogFields[16].Descriptor()
+	// operationauditlog.DefaultRequestID holds the default value on creation for the request_id field.
+	operationauditlog.DefaultRequestID = operationauditlogDescRequestID.Default.(string)
+	// operationauditlogDescClientIP is the schema descriptor for client_ip field.
+	operationauditlogDescClientIP := operationauditlogFields[17].Descriptor()
+	// operationauditlog.DefaultClientIP holds the default value on creation for the client_ip field.
+	operationauditlog.DefaultClientIP = operationauditlogDescClientIP.Default.(string)
+	// operationauditlogDescUserAgent is the schema descriptor for user_agent field.
+	operationauditlogDescUserAgent := operationauditlogFields[18].Descriptor()
+	// operationauditlog.DefaultUserAgent holds the default value on creation for the user_agent field.
+	operationauditlog.DefaultUserAgent = operationauditlogDescUserAgent.Default.(string)
+	// operationauditlogDescChangeSummaryJSON is the schema descriptor for change_summary_json field.
+	operationauditlogDescChangeSummaryJSON := operationauditlogFields[19].Descriptor()
+	// operationauditlog.DefaultChangeSummaryJSON holds the default value on creation for the change_summary_json field.
+	operationauditlog.DefaultChangeSummaryJSON = operationauditlogDescChangeSummaryJSON.Default.(string)
+	// operationauditlogDescCreatedAt is the schema descriptor for created_at field.
+	operationauditlogDescCreatedAt := operationauditlogFields[20].Descriptor()
+	// operationauditlog.DefaultCreatedAt holds the default value on creation for the created_at field.
+	operationauditlog.DefaultCreatedAt = operationauditlogDescCreatedAt.Default.(func() time.Time)
+	// operationauditlogDescID is the schema descriptor for id field.
+	operationauditlogDescID := operationauditlogFields[0].Descriptor()
+	// operationauditlog.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	operationauditlog.IDValidator = operationauditlogDescID.Validators[0].(func(string) error)
 	parsejobFields := schema.ParseJob{}.Fields()
 	_ = parsejobFields
 	// parsejobDescTraceID is the schema descriptor for trace_id field.

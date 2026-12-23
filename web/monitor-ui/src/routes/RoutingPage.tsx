@@ -6,11 +6,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/sonner";
+import {
+  groupInspectorCandidates,
+  type InspectCandidate,
+  type InspectResolvedCandidate,
+  type InspectResult,
+  inspectorCandidates,
+} from "@/features/routing/inspector";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, patchJSON, postJSON, requestJSON } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { formatCount } from "@/lib/monitor";
+import { formatCount, formatDateTime, formatHealthLabel, healthTone } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
 
 /*
@@ -77,39 +84,6 @@ type AliasValidation = {
 type AliasList = { items: Alias[] | null };
 
 type InspectForm = { endpoint: string; model: string; stream: boolean; tools: boolean };
-
-type InspectPlan = {
-  execution_mode?: string;
-  reason?: string;
-  selected_candidate_id?: string;
-  selected_route_target_id?: string;
-  selected_channel_id?: string;
-  upstream_endpoint?: string;
-  upstream_model?: string;
-  requested_model?: string;
-  resolved_model_candidates?: InspectCandidate[];
-};
-
-type InspectCandidate = {
-  model?: string;
-  alias?: string;
-  source?: string;
-  channel_id?: string;
-  candidate_id?: string;
-  route_target_id?: string;
-  execution_mode?: string;
-  upstream_endpoint?: string;
-  upstream_model?: string;
-  selectable?: boolean;
-  reason?: string;
-  rank?: number;
-};
-
-type InspectResult = {
-  error?: string;
-  request?: { model?: string };
-  result?: { plan?: InspectPlan; candidates?: InspectCandidate[] };
-};
 
 export function RoutingSettingsPanel() {
   const { t } = useI18n();
@@ -647,11 +621,15 @@ export function RouteInspectorPanel() {
 function RouteInspectorResult({ result }: { result: InspectResult }) {
   const { t } = useI18n();
   const plan = result?.result?.plan || {};
-  const candidates = Array.isArray(result?.result?.candidates) ? result.result.candidates : [];
+  // The router copies one candidate slice into both result.candidates and
+  // plan.fallbacks_considered; the helper picks one list so the page never
+  // draws the fallback order twice.
+  const candidates = inspectorCandidates(result);
   const hasPlan = Boolean(plan.execution_mode || plan.selected_candidate_id || plan.upstream_endpoint || plan.upstream_model);
   return (
     <div className="grid min-w-0 gap-4 routing-summary-stack">
       {result.error ? <EmptyState title={t("routing.noExecutableRoute")} detail={result.error} tone="danger" compact /> : null}
+      <p className="m-0 text-xs leading-relaxed text-muted-foreground trace-subline">{t("routing.disabledChannelsNote")}</p>
       {hasPlan ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 session-breakdown-grid">
           <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
@@ -664,6 +642,14 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
             <span className="text-xs leading-relaxed break-words text-muted-foreground trace-subline">
               {formatInspectValue(plan.reason || t("routing.selected"))}
             </span>
+            {plan.priority_mode || plan.selected_tier !== undefined ? (
+              <div className="flex flex-wrap items-center gap-1.5 detail-meta-strip">
+                {plan.priority_mode ? <DetailMetaPill label={t("routing.priorityMode")} value={plan.priority_mode} /> : null}
+                {plan.selected_tier !== undefined ? (
+                  <DetailMetaPill label={t("routing.selectedTier")} value={formatInspectValue(plan.selected_tier)} />
+                ) : null}
+              </div>
+            ) : null}
           </section>
           <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
             <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
@@ -706,7 +692,7 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
             {t("routing.resolvedModels")}
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 routing-candidate-list">
-            {plan.resolved_model_candidates.map((candidate: InspectCandidate, index: number) => (
+            {plan.resolved_model_candidates.map((candidate: InspectResolvedCandidate, index: number) => (
               <article
                 className="grid min-w-0 gap-3 rounded-xl border border-success-border bg-success-soft p-4 routing-candidate-card routing-candidate-card-active"
                 // biome-ignore lint/suspicious/noArrayIndexKey: two resolved candidates can repeat model and channel
@@ -718,7 +704,12 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
                       {candidate.model || t("routing.unknownModel")}
                     </strong>
                     <span className="font-mono block text-xs leading-relaxed break-words text-muted-foreground trace-subline mono">
-                      {candidate.alias ? t("routing.aliasPrefix", { alias: candidate.alias }) : candidate.source || "request"}
+                      {candidate.alias
+                        ? t("routing.aliasChainTo", {
+                            alias: candidate.alias,
+                            model: candidate.model || t("routing.unknownModel"),
+                          })
+                        : candidate.source || "request"}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
@@ -750,54 +741,97 @@ function RouteInspectorResult({ result }: { result: InspectResult }) {
 
 function RouteInspectorCandidates({ candidates, selectedID }: { candidates: InspectCandidate[]; selectedID?: string }) {
   const { t } = useI18n();
+  const groups = groupInspectorCandidates(candidates, selectedID || "");
+  const sections = [
+    { key: "selected", title: t("routing.selected"), items: groups.selected },
+    // Fallback order is the selectable group ordered by rank; the router
+    // returns the same slice as `fallbacks_considered`, so it is rendered here
+    // once instead of as a second list.
+    { key: "selectable", title: t("routing.fallbackOrder"), items: groups.selectable },
+    { key: "filtered", title: t("routing.filtered"), items: groups.filtered },
+  ].filter((section) => section.items.length > 0);
+  if (!sections.length) {
+    return null;
+  }
   return (
     <section className="grid min-w-0 gap-2 rounded-xl border border-border-subtle bg-secondary p-4 breakdown-card">
       <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
         {t("routing.candidateReasons")}
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 routing-candidate-list">
-        {candidates.map((candidate, index) => {
-          const selected = candidate.selectable && candidate.candidate_id === selectedID;
-          return (
-            <article
-              className={
-                candidate.selectable
-                  ? "grid min-w-0 gap-3 rounded-xl border border-success-border bg-success-soft p-4 routing-candidate-card routing-candidate-card-active"
-                  : "grid min-w-0 gap-3 rounded-xl border border-border-subtle bg-card p-4 routing-candidate-card"
-              }
-              // biome-ignore lint/suspicious/noArrayIndexKey: two candidates can share the same target, endpoint and mode
-              key={`${candidate.candidate_id || "candidate"}-${candidate.execution_mode}-${candidate.upstream_endpoint}-${index}`}
-            >
-              <div className="flex min-w-0 flex-wrap items-start justify-between gap-3.5 routing-candidate-head">
-                <div className="min-w-0">
-                  <strong className="block text-sm font-semibold break-words text-foreground">
-                    {candidate.route_target_id || candidate.candidate_id || t("routing.unknownTarget")}
-                  </strong>
-                  <span className="font-mono block text-xs leading-relaxed break-words text-muted-foreground trace-subline mono">
-                    {t("routing.viaEndpoint", {
-                      mode: formatInspectValue(candidate.execution_mode),
-                      endpoint: formatInspectValue(candidate.upstream_endpoint),
-                    })}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
-                  <InlineTag tone={candidate.selectable ? "green" : "gold"}>
-                    {selected ? t("routing.selected") : candidate.selectable ? t("routing.selectable") : t("routing.filtered")}
-                  </InlineTag>
-                  <InlineTag>{formatInspectValue(candidate.reason)}</InlineTag>
-                  {candidate.channel_id ? <InlineTag tone="accent">{candidate.channel_id}</InlineTag> : null}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 detail-meta-strip">
-                <DetailMetaPill label={t("routing.model")} value={candidate.upstream_model || "-"} mono />
-                <DetailMetaPill label={t("routing.rank")} value={candidate.rank ?? "-"} />
-                <DetailMetaPill label={t("routing.candidate")} value={candidate.candidate_id || "-"} mono />
-              </div>
-            </article>
-          );
-        })}
+      <p className="m-0 text-xs leading-relaxed text-muted-foreground trace-subline">{t("routing.sameCandidateListNote")}</p>
+      <div className="grid min-w-0 gap-4">
+        {sections.map((section) => (
+          <div className="grid min-w-0 gap-2" key={section.key}>
+            <div className="text-label font-semibold tracking-[0.08em] text-faint mb-0 uppercase breakdown-title">
+              {section.title} ({formatCount(section.items.length)})
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 routing-candidate-list">
+              {section.items.map((candidate, index) => (
+                <RouteInspectorCandidateCard
+                  candidate={candidate}
+                  selected={Boolean(candidate.selectable) && candidate.candidate_id === selectedID}
+                  // biome-ignore lint/suspicious/noArrayIndexKey: two candidates can share the same target, endpoint and mode
+                  key={`${section.key}-${candidate.candidate_id || "candidate"}-${candidate.execution_mode}-${candidate.upstream_endpoint}-${index}`}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
     </section>
+  );
+}
+
+function RouteInspectorCandidateCard({ candidate, selected }: { candidate: InspectCandidate; selected: boolean }) {
+  const { t } = useI18n();
+  const selectable = Boolean(candidate.selectable);
+  return (
+    <article
+      className={
+        selectable
+          ? "grid min-w-0 gap-3 rounded-xl border border-success-border bg-success-soft p-4 routing-candidate-card routing-candidate-card-active"
+          : "grid min-w-0 gap-3 rounded-xl border border-border-subtle bg-card p-4 routing-candidate-card"
+      }
+    >
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3.5 routing-candidate-head">
+        <div className="min-w-0">
+          <strong className="block text-sm font-semibold break-words text-foreground">
+            {candidate.route_target_id || candidate.candidate_id || t("routing.unknownTarget")}
+          </strong>
+          <span className="font-mono block text-xs leading-relaxed break-words text-muted-foreground trace-subline mono">
+            {t("routing.viaEndpoint", {
+              mode: formatInspectValue(candidate.execution_mode),
+              endpoint: formatInspectValue(candidate.upstream_endpoint),
+            })}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
+          <InlineTag tone={selectable ? "green" : "gold"}>
+            {selected ? t("routing.selected") : selectable ? t("routing.selectable") : t("routing.filtered")}
+          </InlineTag>
+          <InlineTag>{formatInspectValue(candidate.reason)}</InlineTag>
+          {candidate.channel_id ? <InlineTag tone="accent">{candidate.channel_id}</InlineTag> : null}
+          {candidate.health_state ? (
+            <InlineTag tone={healthTone(candidate.health_state)}>
+              {t("routing.health")}: {formatHealthLabel(candidate.health_state)}
+            </InlineTag>
+          ) : null}
+          {candidate.model_health_state ? (
+            <InlineTag tone={healthTone(candidate.model_health_state)}>
+              {t("routing.modelHealth")}: {formatHealthLabel(candidate.model_health_state)}
+            </InlineTag>
+          ) : null}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 detail-meta-strip">
+        <DetailMetaPill label={t("routing.model")} value={candidate.upstream_model || "-"} mono />
+        <DetailMetaPill label={t("routing.rank")} value={formatInspectValue(candidate.rank)} />
+        <DetailMetaPill label={t("routing.weight")} value={formatInspectValue(candidate.weight)} />
+        <DetailMetaPill label={t("routing.priority")} value={formatInspectValue(candidate.priority)} />
+        <DetailMetaPill label={t("routing.availableAt")} value={formatInspectAvailableAt(candidate.available_at)} />
+        <DetailMetaPill label={t("routing.candidate")} value={candidate.candidate_id || "-"} mono />
+      </div>
+    </article>
   );
 }
 
@@ -863,4 +897,12 @@ function isAliasSaveDisabled(form: Partial<AliasForm> = {}, validation: AliasVal
 
 function formatInspectValue(value: unknown) {
   return value === undefined || value === null || value === "" ? "-" : String(value);
+}
+
+function formatInspectAvailableAt(value?: string) {
+  if (!value) {
+    return "-";
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : formatDateTime(value);
 }

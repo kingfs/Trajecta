@@ -50,6 +50,12 @@ func proxyErrorEnvelope(r *http.Request, statusCode int, code, message string) [
 
 func writeProxyError(w http.ResponseWriter, r *http.Request, statusCode int, code, message string) {
 	body := proxyErrorEnvelope(r, statusCode, code, message)
+	// Rate-limit answers carry Retry-After. Token RPM sets its exact window
+	// value before calling this; the concurrency limiter has no schedule, so it
+	// gets the conventional one-second hint instead of an empty header.
+	if statusCode == http.StatusTooManyRequests && w.Header().Get("Retry-After") == "" {
+		w.Header().Set("Retry-After", "1")
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Trajecta-Error-Source", "proxy")
