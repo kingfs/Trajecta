@@ -84,7 +84,9 @@ describe("locale namespaces", () => {
       // every one exists in both languages.
       // The live-page cleanup removes live.window and adds the clear-list and
       // pause/resume hint keys (+3 -1).
-      assert.equal(seen.size, 2485, `${language} flattened key count changed`);
+      // B2-6 adds the 10 token policy keys (allowed models, RPM limit and the
+      // list's policy column labels); every one exists in both languages.
+      assert.equal(seen.size, 2495, `${language} flattened key count changed`);
     }
   });
 });
