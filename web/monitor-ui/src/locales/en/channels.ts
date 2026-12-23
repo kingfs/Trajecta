@@ -263,6 +263,7 @@ export default {
   "channelDetail.testSummaryOk": "all protocols work",
   "channelDetail.testSummaryPartial": "partially working",
   "channelDetail.testSummaryFailed": "failed",
+  "channelDetail.testSummaryInconclusive": "inconclusive",
   "channelDetail.testSummaryUnsupported": "not declared",
   "channelDetail.testLatency": "{ms} ms",
   "channelDetail.testLatencySeconds": "{seconds} s",

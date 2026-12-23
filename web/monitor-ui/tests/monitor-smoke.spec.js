@@ -3175,6 +3175,72 @@ test("model-card connectivity test shows an inconclusive 404 as neutral", async 
   await expect(status.getByRole("button", { name: "Disable Responses for this model" })).toHaveCount(0);
 });
 
+// The realistic all-unknown case: only Responses is declared and the upstream
+// answers with a plain 404, so the backend reports the whole probe as
+// `inconclusive`. The block header must be neutral too, not just the chip. A
+// v3.7.9-era backend reports the same payload as `failed`; the UI keeps that
+// payload neutral when no chip is a definite failure.
+test("model-card connectivity test shows an all-unknown report as inconclusive, not failed", async ({ page }) => {
+  let backendStatus = "inconclusive";
+  await page.route("**/api/provider-model-test", (route) => {
+    const body = route.request().postDataJSON();
+    const now = new Date().toISOString();
+    return route.fulfill({
+      json: {
+        channel_id: body.channel_id,
+        model: body.model,
+        wire_model: body.model,
+        protocol_family: "openai_compatible",
+        channel_enabled: true,
+        model_enabled: true,
+        model_state: "enabled",
+        routable: true,
+        declared: { chat_completions: false, responses: true, models: true },
+        native_responses: false,
+        status: backendStatus,
+        started_at: now,
+        completed_at: now,
+        duration_ms: 380,
+        results: [
+          {
+            protocol: "responses",
+            declared: true,
+            method: "POST",
+            path: "/v1/responses",
+            url: "https://api.openai.example/v1/responses",
+            status: "unknown",
+            http_status: 404,
+            latency_ms: 88,
+            error: "404 page not found",
+            hint: "the upstream answered 404 without a provider error body (reverse proxy or wrong path); capability was left unchanged",
+          },
+        ],
+        suggestions: [],
+        warnings: [],
+      },
+    });
+  });
+
+  for (const status of ["inconclusive", "failed"]) {
+    backendStatus = status;
+    await page.goto("/providers/openai-primary");
+    const card = page.locator(".provider-model-card").filter({ hasText: "gpt-5" }).first();
+    await card.getByRole("button", { name: "Test connectivity for gpt-5" }).click();
+
+    const result = card.getByRole("status");
+    await expect(result).toBeVisible();
+    await expect(result).toContainText("Connectivity test");
+    await expect(result).toContainText("inconclusive");
+    await expect(result).not.toContainText("failed");
+    await expect(result).toContainText("– Responses · 88 ms · 404 inconclusive");
+    await expect(result).not.toContainText("✗");
+    const chip = result.locator(".provider-model-test-chip");
+    await expect(chip).toHaveCount(1);
+    await expect(chip).not.toHaveClass(/danger|warning/);
+    await expect(result.getByRole("button", { name: "Disable Responses for this model" })).toHaveCount(0);
+  }
+});
+
 test("provider toggle failure is visible and preserves the displayed choice", async ({ page }) => {
   await page.route("**/api/channels/openai-primary", (route) => {
     if (route.request().method() === "PATCH") return route.fulfill({ status: 409, json: { error: "Upstreams are managed by YAML credentials" } });

@@ -258,6 +258,7 @@ export default {
   "channelDetail.testSummaryOk": "所有协议可用",
   "channelDetail.testSummaryPartial": "部分可用",
   "channelDetail.testSummaryFailed": "失败",
+  "channelDetail.testSummaryInconclusive": "未判定",
   "channelDetail.testSummaryUnsupported": "未声明",
   "channelDetail.testLatency": "{ms} 毫秒",
   "channelDetail.testLatencySeconds": "{seconds} 秒",

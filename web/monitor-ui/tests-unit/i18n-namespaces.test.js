@@ -85,8 +85,9 @@ describe("locale namespaces", () => {
       // The live-page cleanup removes live.window and adds the clear-list and
       // pause/resume hint keys (+3 -1).
       // The connectivity test's inconclusive `unknown` status adds
-      // channelDetail.testStatusUnknown (+1).
-      assert.equal(seen.size, 2486, `${language} flattened key count changed`);
+      // channelDetail.testStatusUnknown and the neutral report summary add
+      // channelDetail.testSummaryInconclusive (+2).
+      assert.equal(seen.size, 2487, `${language} flattened key count changed`);
     }
   });
 });

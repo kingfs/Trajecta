@@ -88,11 +88,13 @@ describe("lookup behaviour", () => {
     assert.equal(zhT("plugins.tabDetection"), "检测插件");
   });
 
-  it("localizes the inconclusive connectivity-test status", async () => {
+  it("localizes the inconclusive connectivity-test status and summary", async () => {
     const enT = await translator("en");
     const zhT = await translator("zh-CN");
     assert.equal(enT("channelDetail.testStatusUnknown"), "inconclusive");
     assert.equal(zhT("channelDetail.testStatusUnknown"), "未判定");
+    assert.equal(enT("channelDetail.testSummaryInconclusive"), "inconclusive");
+    assert.equal(zhT("channelDetail.testSummaryInconclusive"), "未判定");
   });
 
   it("leaves a value that is only a brace pair alone", async () => {

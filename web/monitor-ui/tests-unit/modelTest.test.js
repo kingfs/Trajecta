@@ -238,6 +238,12 @@ describe("summarizeModelTest", () => {
     assert.equal(summarizeModelTest({ ...base, status: "failed" }).tone, "danger");
     assert.equal(summarizeModelTest({ ...base, status: "unsupported" }).tone, "default");
     assert.equal(summarizeModelTest({ ...base, status: "partial" }).summaryLabelKey, "channelDetail.testSummaryPartial");
+    const inconclusive = summarizeModelTest({
+      status: "inconclusive",
+      results: [{ protocol: "responses", status: "unknown", latency_ms: 20 }],
+    });
+    assert.equal(inconclusive.tone, "default");
+    assert.equal(inconclusive.summaryLabelKey, "channelDetail.testSummaryInconclusive");
   });
 
   it("counts worked, failed and skipped protocols", () => {
@@ -249,19 +255,54 @@ describe("summarizeModelTest", () => {
     assert.equal(summary.durationMs, 412);
   });
 
-  it("keeps an inconclusive unknown protocol out of the failed count", () => {
-    const summary = summarizeModelTest({
-      status: "failed",
-      results: [{ protocol: "responses", status: "unknown", latency_ms: 20 }],
-    });
+  const allUnknown = {
+    status: "inconclusive",
+    results: [{ protocol: "responses", status: "unknown", latency_ms: 20 }],
+  };
+
+  it("keeps an all-unknown inconclusive report neutral and out of the failed count", () => {
+    const summary = summarizeModelTest(allUnknown);
     assert.equal(summary.total, 1);
     assert.equal(summary.ok, 0);
     assert.equal(summary.failed, 0);
     assert.equal(summary.skipped, 1);
+    assert.equal(summary.tone, "default");
+    assert.equal(summary.summaryLabelKey, "channelDetail.testSummaryInconclusive");
     assert.deepEqual(
       summary.chips.map((chip) => [chip.marker, chip.tone, chip.labelKey]),
       [["skip", "default", "channelDetail.testStatusUnknown"]],
     );
+  });
+
+  it("keeps a legacy all-unknown failed report neutral too", () => {
+    // v3.7.9-era backends reported the same all-unknown payload as `failed`.
+    const summary = summarizeModelTest({ ...allUnknown, status: "failed" });
+    assert.equal(summary.status, "failed");
+    assert.equal(summary.failed, 0);
+    assert.equal(summary.tone, "default");
+    assert.equal(summary.summaryLabelKey, "channelDetail.testSummaryInconclusive");
+  });
+
+  it("keeps a definite failure failed even when another protocol is unknown", () => {
+    const summary = summarizeModelTest({
+      status: "failed",
+      results: [
+        { protocol: "chat_completions", status: "unknown" },
+        { protocol: "responses", status: "auth_failed" },
+      ],
+    });
+    assert.equal(summary.ok, 0);
+    assert.equal(summary.failed, 1);
+    assert.equal(summary.skipped, 1);
+    assert.equal(summary.tone, "danger");
+    assert.equal(summary.summaryLabelKey, "channelDetail.testSummaryFailed");
+  });
+
+  it("does not turn a failed report with no chip detail neutral", () => {
+    const summary = summarizeModelTest({ status: "failed" });
+    assert.equal(summary.chips.length, 0);
+    assert.equal(summary.tone, "danger");
+    assert.equal(summary.summaryLabelKey, "channelDetail.testSummaryFailed");
   });
 
   it("survives an empty or unknown result", () => {
