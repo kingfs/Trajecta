@@ -28,7 +28,9 @@ const DerivedRefreshInterval = 2 * time.Second
 // applies the queue before it answers. That is what every test and the
 // server-less CLI commands want, because it makes a read immediately consistent
 // with the write that preceded it.
-// Lifecycle states under derivedLifeMu. Stop before Start is a no-op that must not
+// Lifecycle states under derivedLifeMu. `derivedIdle` is the initial state, and
+// `derivedStopped` is restartable: Start creates a fresh stop/done pair and a
+// new goroutine for either of them. Stop before Start is a no-op that must not
 // consume the stop path: a caller may stop a store that was never started and
 // still start and stop it afterwards.
 const (
@@ -44,21 +46,25 @@ func (s *Store) StartDerivedRefresh() {
 	shared := s.shared
 	shared.derivedLifeMu.Lock()
 	defer shared.derivedLifeMu.Unlock()
-	if shared.derivedState == derivedIdle {
-		shared.derivedStop = make(chan struct{})
-		shared.derivedDone = make(chan struct{})
+	if shared.derivedState == derivedIdle || shared.derivedState == derivedStopped {
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		shared.derivedStop = stop
+		shared.derivedDone = done
 		shared.derivedState = derivedRunning
-		go shared.runDerivedRefresh(s)
+		go shared.runDerivedRefresh(s, stop, done)
 	}
 	// Set after the goroutine exists, so a reader can never see async mode with
-	// nobody consuming the queue. Stays latched across Stop, as before.
+	// nobody consuming the queue. Stays latched across Stop, so a stopped store
+	// keeps the same read path until it is restarted or closed.
 	shared.derivedAsync.Store(true)
 }
 
 // StopDerivedRefresh ends the background flusher and waits for its goroutine
 // to exit, so a flush already in flight cannot drain the queue after Stop
 // returns. It is idempotent, and it does not drain: the caller flushes (Close
-// does) so the last writes are not lost.
+// does) so the last writes are not lost. A later StartDerivedRefresh restarts
+// the flusher with a fresh goroutine and channels.
 func (s *Store) StopDerivedRefresh() {
 	if s == nil || s.shared == nil {
 		return
@@ -110,13 +116,17 @@ func (s *Store) flushDerivedBeforeRead() {
 	s.flushDerivedRefresh()
 }
 
-func (shared *storeShared) runDerivedRefresh(s *Store) {
-	defer close(shared.derivedDone)
+// runDerivedRefresh is one flusher generation. stop and done are passed in
+// rather than read from shared: a Stop followed by a Start replaces them, and
+// the old goroutine must close the done channel its own Stop is waiting on,
+// not the one belonging to the new generation.
+func (shared *storeShared) runDerivedRefresh(s *Store, stop <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
 	ticker := time.NewTicker(DerivedRefreshInterval)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-shared.derivedStop:
+		case <-stop:
 			return
 		case <-shared.derivedSignal:
 		case <-ticker.C:
