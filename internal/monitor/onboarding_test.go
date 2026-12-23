@@ -270,6 +270,17 @@ func TestOnboardingTracksExistingFactsWithoutWritingState(t *testing.T) {
 		t.Fatalf("trace step first_trace_id = %q, want earliest client-visible trace %q", trace.FirstTraceID, firstTraceID)
 	}
 
+	// Lock the wire contract: the JSON field names matter to the browser even
+	// when decoding into our own struct would round-trip a wrong tag.
+	rawReq := httptest.NewRequest(http.MethodGet, "/api/onboarding", nil)
+	rawReq.Header.Set("Authorization", "Bearer "+loginToken.Token)
+	rawRR := httptest.NewRecorder()
+	mux.ServeHTTP(rawRR, rawReq)
+	if rawRR.Code != http.StatusOK {
+		t.Fatalf("GET /api/onboarding raw = %d, want 200; body=%s", rawRR.Code, rawRR.Body.String())
+	}
+	assertOnboardingJSONContract(t, rawRR.Body.Bytes())
+
 	// Reading the checklist must not add tables or write any app_settings row.
 	if afterStore := sqliteStateSnapshot(t, storeDBPath); !reflect.DeepEqual(afterStore, beforeStore) {
 		t.Fatalf("onboarding changed the application database schema/settings:\nbefore=%v\nafter=%v", beforeStore, afterStore)
@@ -288,6 +299,173 @@ func TestOnboardingTracksExistingFactsWithoutWritingState(t *testing.T) {
 	}
 }
 
+// TestOnboardingAnonymousFixtureWithoutAuthStore mirrors the real-server test
+// fixture shape: AllowAnonymousForTest with no AuthStore. The checklist must
+// still answer 200 with channel/trace facts; only the token step stays open.
+func TestOnboardingAnonymousFixtureWithoutAuthStore(t *testing.T) {
+	t.Parallel()
+
+	outputDir := t.TempDir()
+	st, err := newTestStore(outputDir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	if _, err := st.UpsertChannelConfig(store.ChannelConfigRecord{
+		ID:             "fixture-ready",
+		Name:           "Fixture ready",
+		BaseURL:        "https://fixture.invalid/v1",
+		ProviderPreset: "openai",
+		APIType:        "chat_completions",
+		ProtocolFamily: "openai_compatible",
+		Enabled:        true,
+	}); err != nil {
+		t.Fatalf("UpsertChannelConfig() error = %v", err)
+	}
+	if _, err := st.UpsertChannelModels("fixture-ready", []store.ChannelModelRecord{
+		{Model: "gpt-fixture", Source: "manual", Enabled: true},
+	}); err != nil {
+		t.Fatalf("UpsertChannelModels() error = %v", err)
+	}
+	recorded := time.Now().UTC().Add(-time.Minute)
+	path := filepath.Join(outputDir, "onboarding-anon.http")
+	writeGoldenCassette(t, path, "req-onboarding-anon", recorded, 200, `{"ok":true}`)
+	traceID, err := st.UpsertLogWithGroupingAndTraceID(path, goldenTraceHeader("req-onboarding-anon", recorded, 200, len(`{"ok":true}`)), store.GroupingInfo{})
+	if err != nil {
+		t.Fatalf("UpsertLogWithGroupingAndTraceID() error = %v", err)
+	}
+
+	mux := http.NewServeMux()
+	// No AuthStore, no explicit verifier: registerRoutesForTest installs the
+	// test-only anonymous verifier, exactly like monitor_real_server.go.
+	registerRoutesForTest(mux, st)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/onboarding", nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /api/onboarding without AuthStore = %d, want 200; body=%s", rr.Code, rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), "auth store") {
+		t.Fatalf("anonymous fixture response mentions auth store: %s", rr.Body.String())
+	}
+	var resp onboardingResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("json.Unmarshal(onboarding) error = %v; body=%s", err, rr.Body.String())
+	}
+	assertOnboardingShape(t, resp)
+	channel := onboardingStepByKey(t, resp, "channel")
+	token := onboardingStepByKey(t, resp, "token")
+	trace := onboardingStepByKey(t, resp, "trace")
+	if !channel.Done || token.Done || !trace.Done {
+		t.Fatalf("anonymous fixture steps = channel:%v token:%v trace:%v, want true/false/true; resp=%+v",
+			channel.Done, token.Done, trace.Done, resp)
+	}
+	if trace.FirstTraceID != traceID {
+		t.Fatalf("anonymous fixture first_trace_id = %q, want %q", trace.FirstTraceID, traceID)
+	}
+	if resp.Completed || resp.CompletedCount != 2 || resp.Total != 3 {
+		t.Fatalf("anonymous fixture progress = completed:%v count:%d total:%d, want false/2/3",
+			resp.Completed, resp.CompletedCount, resp.Total)
+	}
+}
+
+// TestOnboardingIgnoresUndecryptableChannelSecrets proves the channel step
+// reads channel metadata instead of decrypting every channel secret: a corrupt
+// API key ciphertext must not turn the whole checklist into a 500 or leak the
+// channel id or decryption error in the response.
+func TestOnboardingIgnoresUndecryptableChannelSecrets(t *testing.T) {
+	t.Parallel()
+
+	outputDir := t.TempDir()
+	st, err := newTestStore(outputDir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	authDBPath := filepath.Join(t.TempDir(), "control.sqlite3")
+	if err := auth.MigrateDatabaseUp("sqlite", authDBPath, 0); err != nil {
+		t.Fatalf("auth.MigrateDatabaseUp() error = %v", err)
+	}
+	authStore, err := auth.OpenDatabase("sqlite", authDBPath, 4, 4)
+	if err != nil {
+		t.Fatalf("auth.OpenDatabase() error = %v", err)
+	}
+	t.Cleanup(func() { _ = authStore.Close() })
+
+	if _, err := st.UpsertChannelConfig(store.ChannelConfigRecord{
+		ID:               "bad-secret",
+		Name:             "Bad secret",
+		BaseURL:          "https://bad-secret.invalid/v1",
+		ProviderPreset:   "openai",
+		APIType:          "chat_completions",
+		ProtocolFamily:   "openai_compatible",
+		APIKeyCiphertext: []byte("sk-should-not-be-decrypted"),
+		HeadersJSON:      `{"Authorization":"Bearer test-header-value"}`,
+		Enabled:          true,
+	}); err != nil {
+		t.Fatalf("UpsertChannelConfig() error = %v", err)
+	}
+	if _, err := st.UpsertChannelModels("bad-secret", []store.ChannelModelRecord{
+		{Model: "gpt-bad-secret", Source: "manual", Enabled: true},
+	}); err != nil {
+		t.Fatalf("UpsertChannelModels() error = %v", err)
+	}
+
+	rawDB, err := sql.Open("sqlite", filepath.Join(outputDir, "trace_index.sqlite3"))
+	if err != nil {
+		t.Fatalf("sql.Open(%s) error = %v", outputDir, err)
+	}
+	if _, err := rawDB.Exec(`PRAGMA busy_timeout = 5000`); err != nil {
+		_ = rawDB.Close()
+		t.Fatalf("PRAGMA busy_timeout error = %v", err)
+	}
+	if _, err := rawDB.Exec(`UPDATE channel_configs SET api_key_ciphertext = ? WHERE id = ?`, []byte("tlsec:v1:not-base64"), "bad-secret"); err != nil {
+		_ = rawDB.Close()
+		t.Fatalf("corrupt api key ciphertext error = %v", err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatalf("close raw db error = %v", err)
+	}
+	if _, err := st.ListChannelConfigs(); err == nil {
+		t.Fatal("ListChannelConfigs() succeeded with an undecryptable key; the fixture did not corrupt the secret")
+	}
+
+	mux := http.NewServeMux()
+	registerRoutesForTest(mux, st, RouteOptions{
+		AuthStore:           authStore,
+		MonitorAuthVerifier: auth.AllowAnonymousForTest(),
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/onboarding", nil)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /api/onboarding with an undecryptable channel secret = %d, want 200; body=%s", rr.Code, rr.Body.String())
+	}
+	body := rr.Body.String()
+	for _, forbidden := range []string{"bad-secret", "decrypt", "api key", "tlsec", "should-not-be-decrypted"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("onboarding response leaked %q: %s", forbidden, body)
+		}
+	}
+	var resp onboardingResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("json.Unmarshal(onboarding) error = %v; body=%s", err, body)
+	}
+	assertOnboardingShape(t, resp)
+	if channel := onboardingStepByKey(t, resp, "channel"); !channel.Done {
+		t.Fatalf("channel step = %+v, want done from the enabled channel's routable model", channel)
+	}
+	if token := onboardingStepByKey(t, resp, "token"); token.Done {
+		t.Fatalf("token step = %+v, want not done without a token", token)
+	}
+	if trace := onboardingStepByKey(t, resp, "trace"); trace.Done {
+		t.Fatalf("trace step = %+v, want not done without a trace", trace)
+	}
+}
+
 func assertOnboardingShape(t *testing.T, resp onboardingResponse) {
 	t.Helper()
 	if len(resp.Steps) != 3 {
@@ -298,6 +476,41 @@ func assertOnboardingShape(t *testing.T, resp onboardingResponse) {
 		if resp.Steps[i].Key != key {
 			t.Fatalf("onboarding step[%d] key = %q, want %q", i, resp.Steps[i].Key, key)
 		}
+	}
+}
+
+func assertOnboardingJSONContract(t *testing.T, body []byte) {
+	t.Helper()
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("json.Unmarshal(raw onboarding) error = %v; body=%s", err, body)
+	}
+	for _, key := range []string{"steps", "completed", "completed_count", "total"} {
+		if _, ok := payload[key]; !ok {
+			t.Fatalf("onboarding JSON missing %q: %s", key, body)
+		}
+	}
+	var steps []map[string]json.RawMessage
+	if err := json.Unmarshal(payload["steps"], &steps); err != nil {
+		t.Fatalf("json.Unmarshal(raw steps) error = %v; body=%s", err, body)
+	}
+	want := []string{"channel", "token", "trace"}
+	if len(steps) != len(want) {
+		t.Fatalf("onboarding raw steps = %d, want %d: %s", len(steps), len(want), body)
+	}
+	for i, key := range want {
+		var gotKey string
+		if err := json.Unmarshal(steps[i]["key"], &gotKey); err != nil || gotKey != key {
+			t.Fatalf("onboarding raw step[%d] key = %q (err=%v), want %q", i, gotKey, err, key)
+		}
+		var done bool
+		if err := json.Unmarshal(steps[i]["done"], &done); err != nil {
+			t.Fatalf("onboarding raw step[%d] missing boolean done: %s", i, body)
+		}
+	}
+	var traceID string
+	if err := json.Unmarshal(steps[2]["first_trace_id"], &traceID); err != nil || traceID == "" {
+		t.Fatalf("onboarding raw trace step missing first_trace_id: %s", body)
 	}
 }
 

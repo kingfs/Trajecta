@@ -11,9 +11,10 @@ import (
 // "Client-visible" is the same predicate the trace list and the count paths
 // use (clientVisibleLogClause): a local Responses runtime internal model call
 // (exchange_kind = "model") is not a client-visible trace. Ordering by
-// recorded_at then trace_id walks the tracelog_recent_client_visible partial
-// index in reverse and LIMIT 1 stops on the first matching row, so the read
-// never scans the table or opens a cassette.
+// recorded_at then trace_id walks the client-visible partial index in reverse
+// (tracelog_recent_client_visible in SQLite, tracelog_recent_client_visible_idx
+// in Postgres) and LIMIT 1 stops on the first matching row, so the read never
+// scans the table or opens a cassette.
 func (s *Store) FirstClientVisibleTraceID() (string, bool, error) {
 	if s == nil || s.db == nil {
 		return "", false, errors.New("store is not open")

@@ -41,10 +41,6 @@ func onboardingAPIHandler(st *store.Store, authStore *auth.Store) http.HandlerFu
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return
 		}
-		if authStore == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "auth store not configured"})
-			return
-		}
 		principal, ok := auth.PrincipalFromContext(r.Context())
 		if !ok || strings.TrimSpace(principal.Username) == "" {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
@@ -56,16 +52,22 @@ func onboardingAPIHandler(st *store.Store, authStore *auth.Store) http.HandlerFu
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "onboarding channel: " + err.Error()})
 			return
 		}
-		tokens, err := authStore.ListTokens(r.Context(), principal.Username)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "onboarding tokens: " + err.Error()})
-			return
-		}
 		tokenDone := false
-		for _, token := range tokens {
-			if tokenStatus(token) == "active" {
-				tokenDone = true
-				break
+		// serve always mounts the auth store, but isolated test fixtures run the
+		// anonymous verifier without one. The token step then simply stays open
+		// while the channel and trace facts are still answered; a 503 here would
+		// turn every Overview visit in such a harness into a console error.
+		if authStore != nil {
+			tokens, err := authStore.ListTokens(r.Context(), principal.Username)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "onboarding tokens: " + err.Error()})
+				return
+			}
+			for _, token := range tokens {
+				if tokenStatus(token) == "active" {
+					tokenDone = true
+					break
+				}
 			}
 		}
 		firstTraceID, traceDone, err := st.FirstClientVisibleTraceID()
@@ -104,8 +106,13 @@ func onboardingAPIHandler(st *store.Store, authStore *auth.Store) http.HandlerFu
 // model the latest successful sync dropped is excluded while an operator
 // declared or not-yet-probed model still counts. Probe health is not a routing
 // condition and last_probe_status is deliberately not consulted.
+//
+// The channel read is the metadata projection, not ListChannelConfigs: only
+// Enabled and LastProbeAt are needed, so decryption of every channel API
+// key/header is pointless and one undecryptable secret must not fail the whole
+// checklist (the model square and plugins read the same way).
 func onboardingChannelReady(st *store.Store) (bool, error) {
-	channels, err := st.ListChannelConfigs()
+	channels, err := st.ListChannelConfigMetadata()
 	if err != nil {
 		return false, err
 	}
