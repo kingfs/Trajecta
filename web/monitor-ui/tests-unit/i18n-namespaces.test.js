@@ -96,7 +96,9 @@ describe("locale namespaces", () => {
       // The 15a timeline overlay adds eight steps.* keys for the context
       // curve, its peak label, tooltip/aria text and the tools-lane gap note
       // (+8).
-      assert.equal(seen.size, 2513, `${language} flattened key count changed`);
+      // B2-6 adds the 10 token policy keys (allowed models, RPM limit and the
+      // list's policy column labels); every one exists in both languages.
+      assert.equal(seen.size, 2523, `${language} flattened key count changed`);
     }
   });
 });

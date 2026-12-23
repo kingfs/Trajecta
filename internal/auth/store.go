@@ -51,19 +51,55 @@ const (
 )
 
 type TokenResult struct {
-	Token  string
-	Prefix string
+	Token         string
+	Prefix        string
+	AllowedModels []string
+	RPMLimit      int
+}
+
+// TokenOptions carries the optional policy attached to a newly created token.
+// Zero values keep the historical behaviour: Scope empty means ScopeAll, TTL 0
+// never expires, empty AllowedModels allows every model and RPMLimit 0 is
+// unlimited.
+type TokenOptions struct {
+	Scope         string
+	TTL           time.Duration
+	AllowedModels []string
+	RPMLimit      int
 }
 
 type TokenRecord struct {
-	ID         int
-	Name       string
-	Prefix     string
-	Scope      string
-	Enabled    bool
-	CreatedAt  time.Time
-	ExpiresAt  *time.Time
-	LastUsedAt *time.Time
+	ID            int
+	Name          string
+	Prefix        string
+	Scope         string
+	AllowedModels []string
+	RPMLimit      int
+	Enabled       bool
+	CreatedAt     time.Time
+	ExpiresAt     *time.Time
+	LastUsedAt    *time.Time
+}
+
+// NormalizeAllowedModels trims each name, drops empty entries and removes
+// case-insensitive duplicates while keeping the first spelling. An empty input
+// (or one containing only blanks) returns nil, which means "every model".
+func NormalizeAllowedModels(models []string) []string {
+	var out []string
+	seen := make(map[string]struct{}, len(models))
+	for _, model := range models {
+		model = strings.TrimSpace(model)
+		if model == "" {
+			continue
+		}
+		key := strings.ToLower(model)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, model)
+	}
+	return out
 }
 
 func OpenDatabase(driver string, dsn string, maxOpenConns int, maxIdleConns int) (*Store, error) {
@@ -366,10 +402,22 @@ func (s *Store) AuthenticatePassword(ctx context.Context, username string, passw
 }
 
 func (s *Store) CreateToken(ctx context.Context, username string, name string, scope string, ttl time.Duration) (TokenResult, error) {
+	return s.CreateTokenWithOptions(ctx, username, name, TokenOptions{Scope: scope, TTL: ttl})
+}
+
+// CreateTokenWithOptions creates an API token with its optional model
+// allow-list and requests-per-minute limit. Existing callers that only need the
+// historical fields keep using CreateToken.
+func (s *Store) CreateTokenWithOptions(ctx context.Context, username string, name string, opts TokenOptions) (TokenResult, error) {
 	username = normalizeUsername(username)
+	ttl := opts.TTL
 	if ttl < 0 {
 		return TokenResult{}, errors.New("token ttl must be non-negative")
 	}
+	if opts.RPMLimit < 0 {
+		return TokenResult{}, errors.New("token rpm limit must be non-negative")
+	}
+	allowedModels := NormalizeAllowedModels(opts.AllowedModels)
 	row, err := s.client.User.Query().Where(user.UsernameEQ(username), user.EnabledEQ(true)).Only(ctx)
 	if err != nil {
 		if dao.IsNotFound(err) {
@@ -381,7 +429,7 @@ func (s *Store) CreateToken(ctx context.Context, username string, name string, s
 	if err != nil {
 		return TokenResult{}, err
 	}
-	scope = NormalizeTokenScope(scope)
+	scope := NormalizeTokenScope(opts.Scope)
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "api-token"
@@ -391,14 +439,23 @@ func (s *Store) CreateToken(ctx context.Context, username string, name string, s
 		SetTokenHash(hashToken(raw)).
 		SetPrefix(tokenDisplayPrefix(raw)).
 		SetScope(scope).
+		SetRpmLimit(opts.RPMLimit).
 		SetUser(row)
+	if len(allowedModels) > 0 {
+		create.SetAllowedModels(allowedModels)
+	}
 	if ttl > 0 {
 		create.SetExpiresAt(time.Now().UTC().Add(ttl))
 	}
 	if _, err := create.Save(ctx); err != nil {
 		return TokenResult{}, err
 	}
-	return TokenResult{Token: raw, Prefix: tokenDisplayPrefix(raw)}, nil
+	return TokenResult{
+		Token:         raw,
+		Prefix:        tokenDisplayPrefix(raw),
+		AllowedModels: allowedModels,
+		RPMLimit:      opts.RPMLimit,
+	}, nil
 }
 
 func (s *Store) ListTokens(ctx context.Context, username string) ([]TokenRecord, error) {
@@ -529,10 +586,13 @@ func (s *Store) VerifyToken(ctx context.Context, token string) (Principal, bool,
 		}
 	}
 	return Principal{
-		UserID:   u.ID,
-		Username: u.Username,
-		Role:     u.Role,
-		Scope:    row.Scope,
+		UserID:        u.ID,
+		TokenID:       row.ID,
+		Username:      u.Username,
+		Role:          u.Role,
+		Scope:         row.Scope,
+		AllowedModels: append([]string(nil), row.AllowedModels...),
+		RPMLimit:      row.RpmLimit,
 	}, true, nil
 }
 
@@ -559,14 +619,16 @@ func (s *Store) SessionState(ctx context.Context, userID int) (SessionState, boo
 
 func tokenRecordFromEnt(row *dao.APIToken) TokenRecord {
 	return TokenRecord{
-		ID:         row.ID,
-		Name:       row.Name,
-		Prefix:     row.Prefix,
-		Scope:      row.Scope,
-		Enabled:    row.Enabled,
-		CreatedAt:  row.CreatedAt,
-		ExpiresAt:  row.ExpiresAt,
-		LastUsedAt: row.LastUsedAt,
+		ID:            row.ID,
+		Name:          row.Name,
+		Prefix:        row.Prefix,
+		Scope:         row.Scope,
+		AllowedModels: append([]string(nil), row.AllowedModels...),
+		RPMLimit:      row.RpmLimit,
+		Enabled:       row.Enabled,
+		CreatedAt:     row.CreatedAt,
+		ExpiresAt:     row.ExpiresAt,
+		LastUsedAt:    row.LastUsedAt,
 	}
 }
 

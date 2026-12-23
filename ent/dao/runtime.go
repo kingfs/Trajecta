@@ -53,12 +53,16 @@ func init() {
 	apitokenDescScope := apitokenFields[3].Descriptor()
 	// apitoken.DefaultScope holds the default value on creation for the scope field.
 	apitoken.DefaultScope = apitokenDescScope.Default.(string)
+	// apitokenDescRpmLimit is the schema descriptor for rpm_limit field.
+	apitokenDescRpmLimit := apitokenFields[5].Descriptor()
+	// apitoken.DefaultRpmLimit holds the default value on creation for the rpm_limit field.
+	apitoken.DefaultRpmLimit = apitokenDescRpmLimit.Default.(int)
 	// apitokenDescEnabled is the schema descriptor for enabled field.
-	apitokenDescEnabled := apitokenFields[4].Descriptor()
+	apitokenDescEnabled := apitokenFields[6].Descriptor()
 	// apitoken.DefaultEnabled holds the default value on creation for the enabled field.
 	apitoken.DefaultEnabled = apitokenDescEnabled.Default.(bool)
 	// apitokenDescCreatedAt is the schema descriptor for created_at field.
-	apitokenDescCreatedAt := apitokenFields[5].Descriptor()
+	apitokenDescCreatedAt := apitokenFields[7].Descriptor()
 	// apitoken.DefaultCreatedAt holds the default value on creation for the created_at field.
 	apitoken.DefaultCreatedAt = apitokenDescCreatedAt.Default.(func() time.Time)
 	analysisjobFields := schema.AnalysisJob{}.Fields()

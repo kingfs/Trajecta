@@ -53,6 +53,14 @@
 - 不变式：`inflight ≤ MaxConcurrent`、`queued ≤ MaxQueued`、等待取消后计数归零、state 仅在空闲时删除。
 - 实现：调用方不再 `defer` 每个尝试的 lease；否则一次重试 3 次会占 3 个名额。
 
+### 5.1 Token RPM 窗口（`internal/limit/rpm.go`）
+
+- 状态：进程内 `map[tokenID][]time.Time` 的 60 秒滑动窗口；`rpm_limit` 来自 token 行，`0` 或 `TokenID=0` 不限流。
+- 事件：`Allow`（窗口内数量未达上限则追加当前时间；达到上限则拒绝并返回最早记录离开窗口的等待时长，不记录本次拒绝）、每窗口至多一次的过期 sweep（删除空桶）。
+- 不变式：任意 60 秒内成功记录数 ≤ `rpm_limit`；被拒绝请求不占额度；过期时间戳只在当前 token 的下一次 `Allow` 或周期 sweep 时清理；状态仅存在本进程，重启归零、不跨实例。
+- 边界：RPM 在鉴权之后、模型白名单/选路/录制之前执行；`Retry-After` 由等待时长向上取整（至少 1 秒）；本地 Responses runtime 的内部 model call 不重复计数。
+- 验证：`internal/limit/rpm_test.go`（滑动窗口/Retry-After、按 token 隔离、0 不限、过期清理）、`internal/proxy/token_policy_test.go`。
+
 ## 6. 解析任务队列（`internal/store/job_store.go`、`observeworker`）
 
 - 状态：`status ∈ {queued, running, parsed, degraded, failed}`、`priority ∈ {fresh, backfill}`、`attempts`、`updated_at`（claim 租约）。

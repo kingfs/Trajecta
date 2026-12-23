@@ -22,6 +22,8 @@ CONFIG=config/examples/local-sqlite.yaml task run
 ```bash
 go run ./cmd/trajecta -c config/examples/local-sqlite.yaml auth init-user --username admin --password 'change-me'
 go run ./cmd/trajecta -c config/examples/local-sqlite.yaml auth create-token --username admin --name local-dev
+# 需要最小权限/限速时：只允许指定模型，并限制每分钟请求数
+go run ./cmd/trajecta -c config/examples/local-sqlite.yaml auth create-token --username admin --name limited --allowed-models gpt-4o-mini,claude-sonnet-4-5 --rpm-limit 60
 ```
 
 后续示例统一使用这两个 shell 变量；如果 `server.port` 不是 `8080`，请同步修改它们以及 SDK 的 `base_url`：
@@ -158,13 +160,14 @@ curl "${TRAJECTA_URL}/v1/messages" \
 | 错误码 | HTTP 状态 | 含义 |
 | --- | --- | --- |
 | `request_body_too_large` | 413 | 请求体超过 `responses_server.max_request_body_bytes` |
-| `invalid_request_body` | 400 | 读取请求体失败，或请求体不是合法 JSON |
+| `invalid_request_body` | 400 | 读取请求体失败、请求体不是合法 JSON，或受限 API token 的模型调用请求体顶层 `model` 键重复/大小写变体导致模型不唯一 |
 | `missing_model` | 400 | 请求没有给出模型名 |
 | `model_not_found` | 404 | `GET /v1/models/{id}` 的 id 既不可路由、也不在模型 registry 里（详情视图不再为任意 id 合成模型对象） |
 | `model_not_enabled` | 404 | 模型已在某个供应商同步到，但在所有供应商上都未开启；启用后即可路由（不会发往上游） |
 | `model_unknown` | 404 | 没有任何供应商声明该模型；先在供应商页同步模型并开启，或检查模型名 |
+| `model_not_allowed` | 403 | 当前 API token 的 `allowed_models` 白名单不允许该模型（也不允许任何解析后的目标模型），或受限 token 的模型调用无法解析出模型（fail-closed）；按路由器同一有效请求模型解析（路径模型优先），在鉴权后、选路与录制前本地拒绝，不访问上游 |
 | `invalid_api_key` | 401 | 代理入口的 `Authorization: Bearer <token>` 缺失或不匹配 |
-| `rate_limited` | 429 / 503 | 本地并发 limit 拒绝（429 事件 `limit.concurrency_rejected`；等待队列饱和时 503 事件 `limit.queue_saturated`） |
+| `rate_limited` | 429 / 503 | 本地并发 limit 拒绝（429 事件 `limit.concurrency_rejected`，带 `Retry-After`；等待队列饱和时 503 事件 `limit.queue_saturated`）或 API token 的 `rpm_limit` 超限（429，带按窗口计算的 `Retry-After`，不落 trace） |
 | `retry_queue_saturated` | 503 | 上游重试等待队列饱和，放弃本次请求 |
 | `no_supporting_target` | 502 | 没有任何 target 能为该模型与 endpoint 提供服务 |
 | `all_targets_open` | 502 | 全部候选 target 都处于熔断打开窗口 |

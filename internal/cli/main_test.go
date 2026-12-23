@@ -1435,7 +1435,7 @@ func TestAuthCreateTokenDryRunJSONDoesNotRequireDatabase(t *testing.T) {
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
-	cmd.SetArgs([]string{"auth", "create-token", "--dry-run", "--format", "json", "--username", "admin", "--name", "agent"})
+	cmd.SetArgs([]string{"auth", "create-token", "--dry-run", "--format", "json", "--username", "admin", "--name", "agent", "--allowed-models", "gpt-4o-mini,claude-3", "--rpm-limit", "30"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -1443,10 +1443,12 @@ func TestAuthCreateTokenDryRunJSONDoesNotRequireDatabase(t *testing.T) {
 	var envelope struct {
 		OK     bool `json:"ok"`
 		Result struct {
-			DryRun  bool   `json:"dry_run"`
-			Mutated bool   `json:"mutated"`
-			Name    string `json:"name"`
-			Token   string `json:"token"`
+			DryRun        bool     `json:"dry_run"`
+			Mutated       bool     `json:"mutated"`
+			Name          string   `json:"name"`
+			Token         string   `json:"token"`
+			AllowedModels []string `json:"allowed_models"`
+			RPMLimit      int      `json:"rpm_limit"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
@@ -1454,6 +1456,9 @@ func TestAuthCreateTokenDryRunJSONDoesNotRequireDatabase(t *testing.T) {
 	}
 	if !envelope.OK || !envelope.Result.DryRun || envelope.Result.Mutated || envelope.Result.Name != "agent" || envelope.Result.Token != "" {
 		t.Fatalf("dry-run envelope = %+v", envelope)
+	}
+	if len(envelope.Result.AllowedModels) != 2 || envelope.Result.AllowedModels[0] != "gpt-4o-mini" || envelope.Result.AllowedModels[1] != "claude-3" || envelope.Result.RPMLimit != 30 {
+		t.Fatalf("dry-run policy = %+v, want allowed_models and rpm_limit", envelope.Result)
 	}
 }
 
@@ -4592,6 +4597,12 @@ debug:
 	if code := run([]string{"auth", "create-token", "-c", configPath, "--username", "admin", "--name", "test"}); code != 0 {
 		t.Fatalf("auth create-token code = %d, want 0", code)
 	}
+	if code := run([]string{"auth", "create-token", "-c", configPath, "--username", "admin", "--name", "policy", "--allowed-models", "gpt-4o-mini, claude-3", "--rpm-limit", "15"}); code != 0 {
+		t.Fatalf("auth create-token with policy code = %d, want 0", code)
+	}
+	if code := run([]string{"auth", "create-token", "-c", configPath, "--username", "admin", "--name", "bad", "--rpm-limit=-1"}); code != ExitCodeUsage {
+		t.Fatalf("auth create-token negative rpm code = %d, want %d", code, ExitCodeUsage)
+	}
 
 	st, err := auth.OpenDatabase("sqlite", filepath.Join(dir, "control.sqlite3"), 4, 4)
 	if err != nil {
@@ -4600,6 +4611,22 @@ debug:
 	defer st.Close()
 	if _, err := st.Login(context.Background(), "admin", "change-me-123", 0); err != nil {
 		t.Fatalf("Login() error = %v", err)
+	}
+	tokens, err := st.ListTokens(context.Background(), "admin")
+	if err != nil {
+		t.Fatalf("ListTokens() error = %v", err)
+	}
+	var policy *auth.TokenRecord
+	for i := range tokens {
+		if tokens[i].Name == "policy" {
+			policy = &tokens[i]
+		}
+	}
+	if policy == nil {
+		t.Fatalf("created policy token not listed: %+v", tokens)
+	}
+	if len(policy.AllowedModels) != 2 || policy.AllowedModels[0] != "gpt-4o-mini" || policy.AllowedModels[1] != "claude-3" || policy.RPMLimit != 15 {
+		t.Fatalf("policy token = %+v, want allowed_models=[gpt-4o-mini claude-3] rpm_limit=15", policy)
 	}
 }
 

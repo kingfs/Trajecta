@@ -16,6 +16,7 @@ import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
+import { parseAllowedModels, parseRPMLimit, tokenPolicyView } from "@/lib/tokenPolicy";
 import { cn } from "@/lib/utils";
 
 // The only scope a Monitor-issued token can carry. It is still stored with the
@@ -45,13 +46,13 @@ const TOKEN_SECRET = "token-secret flex items-stretch gap-2.5";
 const TOKEN_SECRET_VALUE =
   "token-secret-value min-w-0 flex-1 rounded-md border border-border bg-input px-3 py-2.5 font-mono text-sm break-words text-foreground select-all";
 /*
- * The token list keeps its seven columns on a wide screen and collapses to one
+ * The token list keeps its eight columns on a wide screen and collapses to one
  * card-like row per token below 900px, which is the breakpoint the legacy sheet
- * used. The columns are all `minmax(0, …)` so a long date or prefix wraps
- * instead of widening the panel.
+ * used. The columns are all `minmax(0, …)` so a long date, prefix or model
+ * allow-list wraps instead of widening the panel.
  */
 const TOKEN_COLUMNS =
-  "min-[901px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]";
+  "min-[901px]:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.6fr)_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_auto]";
 const TOKEN_TABLE =
   "token-table grid overflow-hidden rounded-xl border border-border-subtle bg-card max-[900px]:gap-2.5 max-[900px]:rounded-none max-[900px]:border-0 max-[900px]:bg-transparent";
 const TOKEN_HEAD = cn(
@@ -70,6 +71,8 @@ type AuthToken = {
   name?: string;
   prefix?: string;
   scope?: string;
+  allowed_models?: string[] | null;
+  rpm_limit?: number | null;
   status?: string;
   created_at: string;
   expires_at?: string;
@@ -172,6 +175,8 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   const { t } = useI18n();
   const [name, setName] = useState("local-dev");
   const [expiresAt, setExpiresAt] = useState("");
+  const [allowedModels, setAllowedModels] = useState("");
+  const [rpmLimit, setRpmLimit] = useState("");
   const [created, setCreated] = useState<CreatedToken | null>(null);
   // The floor of the picker is fixed when the dialog opens; recomputing it on
   // every render would move the minimum under the reader as the clock ticks.
@@ -180,7 +185,14 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   const createToken = useWriteMutation({
     // The API still speaks a Go duration. The reader picks an instant and the
     // dialog turns it into the time left; empty means a token that never expires.
-    mutationFn: () => postJSON(apiPaths.authTokens, { name, scope: TOKEN_SCOPE, ttl: ttlFromExpiresAt(expiresAt) }),
+    mutationFn: () =>
+      postJSON(apiPaths.authTokens, {
+        name,
+        scope: TOKEN_SCOPE,
+        ttl: ttlFromExpiresAt(expiresAt),
+        allowed_models: parseAllowedModels(allowedModels),
+        rpm_limit: parseRPMLimit(rpmLimit) ?? 0,
+      }),
     error: "tokens.createError",
     onSuccess: (payload: CreatedToken | null) => {
       setCreated(payload);
@@ -192,6 +204,10 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
     event.preventDefault();
     if (expiresAt && !(new Date(expiresAt).getTime() > Date.now())) {
       toast.error(t("tokens.expiryInPast"));
+      return;
+    }
+    if (parseRPMLimit(rpmLimit) === null) {
+      toast.error(t("tokens.rpmInvalid"));
       return;
     }
     createToken.mutate();
@@ -256,6 +272,31 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
                 />
               </label>
               <p className={`${FIELD_HINT} token-field-hint`}>{t("tokens.expiresHint")}</p>
+              <label className={`${FIELD} token-field`} htmlFor="token-allowed-models">
+                <span>{t("tokens.allowedModels")}</span>
+                <Input
+                  id="token-allowed-models"
+                  type="text"
+                  value={allowedModels}
+                  onChange={(event) => setAllowedModels(event.target.value)}
+                  placeholder={t("tokens.allowedModelsPlaceholder")}
+                  autoComplete="off"
+                />
+              </label>
+              <label className={`${FIELD} token-field`} htmlFor="token-rpm-limit">
+                <span>{t("tokens.rpmLimit")}</span>
+                <Input
+                  id="token-rpm-limit"
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  value={rpmLimit}
+                  onChange={(event) => setRpmLimit(event.target.value)}
+                  placeholder={t("tokens.rpmLimitPlaceholder")}
+                />
+              </label>
+              <p className={`${FIELD_HINT} token-field-hint`}>{t("tokens.policyHint")}</p>
             </div>
             <DialogFooter className={DIALOG_FOOT}>
               <Button variant="ghost" type="button" onClick={onClose}>
@@ -337,6 +378,7 @@ function TokenTable({
         <span>{t("tokens.name")}</span>
         <span>{t("tokens.prefix")}</span>
         <span>{t("common.status")}</span>
+        <span>{t("tokens.policy")}</span>
         <span>{t("common.created")}</span>
         <span>{t("tokens.expires")}</span>
         <span>{t("tokens.lastUsed")}</span>
@@ -347,6 +389,7 @@ function TokenTable({
           <strong className="min-w-0 text-sm font-semibold break-words text-foreground">{item.name || "api-token"}</strong>
           <code className="mono min-w-0 font-mono text-xs break-words text-muted-foreground">{item.prefix || "-"}</code>
           <InlineTag tone={statusTone(item.status)}>{item.status || "unknown"}</InlineTag>
+          <TokenPolicyCell item={item} />
           <span className={TOKEN_CELL}>{formatDateTime(item.created_at)}</span>
           <span className={TOKEN_CELL}>{item.expires_at ? formatDateTime(item.expires_at) : t("common.never")}</span>
           <span className={TOKEN_CELL}>{item.last_used_at ? formatDateTime(item.last_used_at) : t("common.never")}</span>
@@ -365,6 +408,19 @@ function TokenTable({
           </div>
         </article>
       ))}
+    </div>
+  );
+}
+
+function TokenPolicyCell({ item }: { item: AuthToken }) {
+  const { t } = useI18n();
+  const { models, rpm } = tokenPolicyView(item);
+  return (
+    <div className="token-policy flex min-w-0 flex-col gap-0.5">
+      <span className={TOKEN_CELL} title={models.length ? models.join(", ") : undefined}>
+        {models.length ? models.join(", ") : t("tokens.allModels")}
+      </span>
+      <span className={TOKEN_CELL}>{rpm > 0 ? t("tokens.rpmPerMinute", { count: rpm }) : t("tokens.rpmUnlimited")}</span>
     </div>
   );
 }

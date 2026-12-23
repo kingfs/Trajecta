@@ -29,9 +29,11 @@ JWT 是 HMAC 签名但无状态的，所以服务端每次请求还会用 token 
 
 ## 个人 API token
 
-「令牌」页面（`/api/auth/tokens`）管理当前用户的个人 API token：创建、撤销、删除。列表列为 name、prefix、status、created、expires、last_used。
+「令牌」页面（`/api/auth/tokens`）管理当前用户的个人 API token：创建、撤销、删除。列表列为 name、prefix、status、policy、created、expires、last_used；policy 列显示 token 的允许模型与每分钟请求数（未限制时显示「全部模型」与「不限制 RPM」）。
 
-创建不是一个常驻卡片，而是列表页头部的按钮：点击后弹出对话框（`TokensPanel` 的 `CreateTokenDialog`）。表单只有两项——名称，以及**到期时间**（`datetime-local` 选择器）。到期时间默认为空，代表永不过期；填了就必须晚于当前时间，对话框把它换算成 API 接受的 `ttl` 时长（`<秒数>s`）再提交，`ttl` 本身不出现在表单和列表里。对话框不提供 scope 选择，创建时固定写历史值 `api` 存入记录；服务端把 `api` 视为全量访问（与 `all` 相同）。需要最小权限 token 时用 CLI：`trajecta auth create-token --scope proxy|mcp`。`proxy` 只被代理端口接受、`/mcp` 会拒绝；`mcp` 相反；`all` 是默认的全量值。列表仍不显示 scope，因为 Monitor 自己创建的每个 token 都是 `api`。创建成功后表单原位换成 token 明文：令牌只显示这一次，对话框保持打开，明文右侧是复制按钮。取消、关闭或点「完成」后原文不可再取，只保留 prefix。
+创建不是一个常驻卡片，而是列表页头部的按钮：点击后弹出对话框（`TokensPanel` 的 `CreateTokenDialog`）。表单有四项——名称、**到期时间**（`datetime-local` 选择器）、**允许的模型**（逗号分隔的精确模型名）与**每分钟请求数**（非负整数）。到期时间默认为空，代表永不过期；填了就必须晚于当前时间，对话框把它换算成 API 接受的 `ttl` 时长（`<秒数>s`）再提交，`ttl` 本身不出现在表单和列表里。允许的模型留空表示不限制模型；模型名按大小写不敏感精确匹配，配置的别名解析后的目标名、渠道线上模型名与 Responses model profile 的 `upstream_model` 也视为匹配（详见 [路由、渠道与凭据](./ROUTING_AND_CREDENTIALS.md) 的「API Token 模型白名单与 RPM」）。每分钟请求数留空或 `0` 表示不限制；该限制是进程内 60 秒滑动窗口，重启归零、不跨实例，只在代理数据面生效（MCP 管理面不因这两个字段改变权限）；被 RPM 或白名单拒绝的请求带 `Retry-After`（RPM）或 403 `model_not_allowed`（模型），不访问上游、不落 trace。受限 token 的模型调用必须能唯一解析模型：Gemini/Vertex 路径模型与 body `model` 同时存在时以路径模型为准（协议转换发往上游的也是路径模型），缺模型返回 403，顶层 `model` 键重复或大小写变体返回 400；`/v1/models` 聚合列表与只读 `GET /v1/responses/{id}/input_items` 是非模型例外（前者按白名单过滤）。对话框不提供 scope 选择，创建时固定写历史值 `api` 存入记录；服务端把 `api` 视为全量访问（与 `all` 相同）。需要最小权限 token 时用 CLI：`trajecta auth create-token --scope proxy|mcp`；同一命令还支持 `--allowed-models gpt-4o-mini,claude-sonnet-4-5` 与 `--rpm-limit 60`。`proxy` 只被代理端口接受、`/mcp` 会拒绝；`mcp` 相反；`all` 是默认的全量值。列表仍不显示 scope，因为 Monitor 自己创建的每个 token 都是 `api`。创建成功后表单原位换成 token 明文：令牌只显示这一次，对话框保持打开，明文右侧是复制按钮。取消、关闭或点「完成」后原文不可再取，只保留 prefix。
+
+本页与 `POST/GET /api/auth/tokens` 会接收并返回 `allowed_models`（JSON 字符串数组）与 `rpm_limit`（整数）；列表响应不包含 token 明文。明确未做：`tpm_limit`、月预算（`monthly_budget_usd`）、`project_id`/Workspace 隔离与 `logs.token_id` 用量归因，这些留待后续与 #121/#14 一起设计；旧 token 两列为空/0，行为不变。
 
 复制按钮先用异步 Clipboard API，失败或该 API 不存在（例如 Monitor 通过纯 HTTP 的局域网地址访问时就不是安全上下文）时退回 `document.execCommand("copy")`；两条路都失败会提示手动复制，明文本身用 `user-select: all`，单击即整段选中，因此手工 Ctrl+C 始终可行（`web/monitor-ui/src/lib/clipboard.ts`）。
 

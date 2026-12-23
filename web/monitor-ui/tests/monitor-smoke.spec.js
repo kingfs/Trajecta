@@ -124,6 +124,8 @@ test.beforeEach(async ({ page }) => {
       expect(body.name).toBe("local-dev");
       expect(body.scope).toBe("api");
       expect(body.ttl).toMatch(/^(\d+s)?$/);
+      expect(Array.isArray(body.allowed_models)).toBe(true);
+      expect(typeof body.rpm_limit).toBe("number");
       return route.fulfill({ json: { token: `sk-${"a".repeat(40)}`, prefix: "sk-aaaaaaaa" } });
     }
     if (path === "/api/models/gpt-5") {
@@ -599,8 +601,11 @@ test("API tokens are created in a dialog and copied from it", async ({ page, con
   await expect(page.getByRole("heading", { name: "Active tokens" })).toBeVisible();
 
   // Scope is neither a choice nor a column: every row would read the same word.
-  await expect(page.locator(".token-table-head span")).toHaveCount(7);
+  await expect(page.locator(".token-table-head span")).toHaveCount(8);
   await expect(page.locator(".token-table-head")).not.toContainText("Scope");
+  await expect(page.locator(".token-table-head")).toContainText("Policy");
+  await expect(page.locator(".token-policy").first()).toContainText("gpt-4o-mini");
+  await expect(page.locator(".token-policy").first()).toContainText("60 req/min");
 
   // The form is not on the page until the button opens it.
   await expect(page.locator("#token-name")).toHaveCount(0);
@@ -611,8 +616,16 @@ test("API tokens are created in a dialog and copied from it", async ({ page, con
   // expiry is a time picker rather than a free-text TTL.
   await expect(page.locator("#token-scope")).toHaveCount(0);
   await expect(page.locator("#token-expiry")).toHaveAttribute("type", "datetime-local");
+  await expect(page.locator("#token-allowed-models")).toBeVisible();
+  await expect(page.locator("#token-rpm-limit")).toBeVisible();
   await page.locator("#token-expiry").fill("2030-01-02T10:30");
+  await page.locator("#token-allowed-models").fill("gpt-4o-mini, claude-sonnet-4-5");
+  await page.locator("#token-rpm-limit").fill("60");
+  const created = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/auth/tokens");
   await page.getByRole("button", { name: "Generate token" }).click();
+  const createdBody = (await created).postDataJSON();
+  expect(createdBody.allowed_models).toEqual(["gpt-4o-mini", "claude-sonnet-4-5"]);
+  expect(createdBody.rpm_limit).toBe(60);
 
   const secret = page.locator(".token-secret-value");
   await expect(secret).toHaveText(`sk-${"a".repeat(40)}`);
@@ -637,7 +650,10 @@ test("a token with no expiry sends no ttl", async ({ page }) => {
   const created = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/auth/tokens");
   await page.getByRole("button", { name: "Generate token" }).click();
 
-  expect((await created).postDataJSON().ttl).toBe("");
+  const createdBody = (await created).postDataJSON();
+  expect(createdBody.ttl).toBe("");
+  expect(createdBody.allowed_models).toEqual([]);
+  expect(createdBody.rpm_limit).toBe(0);
   await expect(page.locator(".token-secret-value")).toBeVisible();
 });
 
@@ -2050,9 +2066,9 @@ function tokenListPayload() {
   return {
     total: 2,
     items: [
-      { id: 1, name: "local-dev", prefix: "sk-aaaaaaa", scope: "api", enabled: true, status: "active", created_at: new Date().toISOString(), expires_at: future, last_used_at: new Date().toISOString() },
+      { id: 1, name: "local-dev", prefix: "sk-aaaaaaa", scope: "api", enabled: true, status: "active", allowed_models: ["gpt-4o-mini"], rpm_limit: 60, created_at: new Date().toISOString(), expires_at: future, last_used_at: new Date().toISOString() },
       // A token minted before the sk- rename still lists under its old prefix.
-      { id: 2, name: "legacy-cli", prefix: "llmtl_bbbbb", scope: "api", enabled: true, status: "expired", created_at: past, expires_at: past },
+      { id: 2, name: "legacy-cli", prefix: "llmtl_bbbbb", scope: "api", enabled: true, status: "expired", allowed_models: [], rpm_limit: 0, created_at: past, expires_at: past },
     ],
   };
 }

@@ -12,11 +12,17 @@ import (
 // forwarding path can read the model, stream flag, tool/structured-output
 // presence and output cap once and share them between routing and recording.
 type Envelope struct {
-	Model            string
-	Stream           bool
-	Tools            bool
-	StructuredOutput bool
-	MaxTokens        float64
+	Model string
+	// ModelKeysAmbiguous reports that the top-level object has more than one
+	// model member once case variants are counted (for example `model` plus
+	// `MODEL`, or a duplicate `model`). Routing still picks a model with the
+	// historical precedence; callers that authorize a single model reject such
+	// a body instead of trusting one parser's pick.
+	ModelKeysAmbiguous bool
+	Stream             bool
+	Tools              bool
+	StructuredOutput   bool
+	MaxTokens          float64
 
 	PreviousResponseID string
 	PromptCacheKey     string
@@ -43,6 +49,16 @@ func ParseEnvelope(raw []byte) (Envelope, error) {
 	var env Envelope
 	if value, ok := root.StringField("model"); ok {
 		env.Model = strings.TrimSpace(value)
+	}
+	modelKeys := 0
+	for _, member := range root.Members {
+		if strings.EqualFold(member.Key, "model") {
+			modelKeys++
+			if modelKeys > 1 {
+				env.ModelKeysAmbiguous = true
+				break
+			}
+		}
 	}
 	env.Stream = boolField(root, "stream")
 	env.Tools = nonEmptyArray(root, "tools") || nonEmptyArray(root, "functions")

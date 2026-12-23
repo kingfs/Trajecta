@@ -26,6 +26,7 @@ const (
 	CodeModelNotFound                 Code = "model_not_found"
 	CodeUnauthorized                  Code = "invalid_api_key"
 	CodeForbidden                     Code = "forbidden"
+	CodeModelNotAllowed               Code = "model_not_allowed"
 	CodeNotFound                      Code = "not_found"
 	CodeConflict                      Code = "conflict"
 	CodeRateLimited                   Code = "rate_limited"
@@ -68,6 +69,7 @@ var registry = map[Code]definition{
 	CodeModelNotFound:      {http.StatusNotFound, "the model is not known to this proxy"},
 	CodeUnauthorized:       {http.StatusUnauthorized, "unauthorized"},
 	CodeForbidden:          {http.StatusForbidden, "forbidden"},
+	CodeModelNotAllowed:    {http.StatusForbidden, "the model is not allowed for this API token"},
 	CodeNotFound:           {http.StatusNotFound, "not found"},
 	CodeConflict:           {http.StatusConflict, "conflict"},
 	CodeRateLimited:        {http.StatusTooManyRequests, "rate limit exceeded"},

@@ -58,9 +58,9 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `internal/modelprobe`：按模型、按协议的最小请求连通性测试（chat/responses/messages/generateContent），把结果分类成 `ok`/`auth_failed`/`model_not_found`/`endpoint_not_supported`/`unknown` 等并给出可执行建议；404 只有响应体是 provider 结构化错误 envelope 时才判定为 `model_not_found` 或 `endpoint_not_supported`，纯文本/HTML/空 body/未知 404 保持 `unknown`。只读，不写 store、不写 cassette、不经过 router。Monitor 的 `POST /api/provider-model-test` 与模型卡按钮使用它。
 - `internal/modelinfo`：模型清单（Inventory）与模型详情页的静态模型元数据，来自编译进二进制的 [Argus](https://github.com/kingfs/Argus) 注册表（供应商、系列、中英文描述、上下文/最大输出、能力位、标签、官网/模型卡链接）；`Lookup` 先按 ID/别名精确匹配，再依次尝试去掉路由前缀、点分厂商命名空间、日期/修订后缀与数字间连字符改写，未命中就返回空而不做模糊猜测。查询是内存 map 读取，不访问网络；`GET /api/model-square` 与 `GET /api/models/{model}` 的 `facts` 字段使用它；模型清单条目另有 `protocols`（可用渠道 interfaces 的并集）用于协议 badge。
 - `internal/migrate`：把旧 V2 cassette 转换为 V3，并可选重建索引行。
-- `internal/auth`：认证 user/token 与 JWT。
+- `internal/auth`：认证 user/token 与 JWT；`VerifyToken` 把 token 行的 `ID`（`Principal.TokenID`）、`allowed_models`、`rpm_limit` 填入 principal，`ScopedVerifier` 保留，Monitor JWT 为 0。
 - `internal/config`：YAML/env 配置装载；`upstream` / `upstreams` 不是 YAML 键，加载时会被明确拒绝。
-- `internal/limit`：请求限流；`internal/redaction`：URL 与敏感参数脱敏；`internal/chaos`：配置驱动的故障注入（`action` 取 `delay`/`error`，大小写不敏感；`rate` 必须在 0.0~1.0，`status_code` 必须是 0 或 100~999，否则 `Load` 报错而不让规则静默失效或让 `WriteHeader` panic；`delay` 按请求 context 可取消且每个客户端请求至多等待一次，重试不重复；透传与本地 Responses 入口都执行规则，本地入口按请求体模型匹配、透传按 alias 解析后的 wire model 匹配（规则 `*` 或未配置别名时一致），`error` 以统一协议错误 envelope 返回且不调用上游）。
+- `internal/limit`：请求限流（并发/队列 limiter 与按 token 的进程内 60 秒 RPM 滑动窗口 `rpm.go`）；`internal/redaction`：URL 与敏感参数脱敏；`internal/chaos`：配置驱动的故障注入（`action` 取 `delay`/`error`，大小写不敏感；`rate` 必须在 0.0~1.0，`status_code` 必须是 0 或 100~999，否则 `Load` 报错而不让规则静默失效或让 `WriteHeader` panic；`delay` 按请求 context 可取消且每个客户端请求至多等待一次，重试不重复；透传与本地 Responses 入口都执行规则，本地入口按请求体模型匹配、透传按 alias 解析后的 wire model 匹配（规则 `*` 或未配置别名时一致），`error` 以统一协议错误 envelope 返回且不调用上游）。
 - `pkg/recordfile`：V2/V3 cassette 解析与写入。
 - `pkg/replay`：测试回放 transport。
 - `pkg/llm`：协议识别、adapter、usage 归一化与 stream `ResponsePipeline`；其 marshal 方法也供 `pkg/protocolconvert` 做请求/响应编码。

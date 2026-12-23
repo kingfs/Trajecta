@@ -16,6 +16,8 @@ var (
 		{Name: "token_hash", Type: field.TypeString, Unique: true},
 		{Name: "prefix", Type: field.TypeString},
 		{Name: "scope", Type: field.TypeString, Default: "all"},
+		{Name: "allowed_models", Type: field.TypeJSON, Nullable: true},
+		{Name: "rpm_limit", Type: field.TypeInt, Default: 0},
 		{Name: "enabled", Type: field.TypeBool, Default: true},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
@@ -30,7 +32,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "api_tokens_users_tokens",
-				Columns:    []*schema.Column{APITokensColumns[9]},
+				Columns:    []*schema.Column{APITokensColumns[11]},
 				RefColumns: []*schema.Column{UsersColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -44,7 +46,7 @@ var (
 			{
 				Name:    "apitoken_enabled",
 				Unique:  false,
-				Columns: []*schema.Column{APITokensColumns[5]},
+				Columns: []*schema.Column{APITokensColumns[7]},
 			},
 		},
 	}

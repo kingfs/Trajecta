@@ -74,23 +74,27 @@ const (
 // APITokenMutation represents an operation that mutates the APIToken nodes in the graph.
 type APITokenMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *int
-	name          *string
-	token_hash    *string
-	prefix        *string
-	scope         *string
-	enabled       *bool
-	created_at    *time.Time
-	expires_at    *time.Time
-	last_used_at  *time.Time
-	clearedFields map[string]struct{}
-	user          *int
-	cleareduser   bool
-	done          bool
-	oldValue      func(context.Context) (*APIToken, error)
-	predicates    []predicate.APIToken
+	op                   Op
+	typ                  string
+	id                   *int
+	name                 *string
+	token_hash           *string
+	prefix               *string
+	scope                *string
+	allowed_models       *[]string
+	appendallowed_models []string
+	rpm_limit            *int
+	addrpm_limit         *int
+	enabled              *bool
+	created_at           *time.Time
+	expires_at           *time.Time
+	last_used_at         *time.Time
+	clearedFields        map[string]struct{}
+	user                 *int
+	cleareduser          bool
+	done                 bool
+	oldValue             func(context.Context) (*APIToken, error)
+	predicates           []predicate.APIToken
 }
 
 var _ ent.Mutation = (*APITokenMutation)(nil)
@@ -333,6 +337,127 @@ func (m *APITokenMutation) OldScope(ctx context.Context) (v string, err error) {
 // ResetScope resets all changes to the "scope" field.
 func (m *APITokenMutation) ResetScope() {
 	m.scope = nil
+}
+
+// SetAllowedModels sets the "allowed_models" field.
+func (m *APITokenMutation) SetAllowedModels(s []string) {
+	m.allowed_models = &s
+	m.appendallowed_models = nil
+}
+
+// AllowedModels returns the value of the "allowed_models" field in the mutation.
+func (m *APITokenMutation) AllowedModels() (r []string, exists bool) {
+	v := m.allowed_models
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAllowedModels returns the old "allowed_models" field's value of the APIToken entity.
+// If the APIToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *APITokenMutation) OldAllowedModels(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAllowedModels is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAllowedModels requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAllowedModels: %w", err)
+	}
+	return oldValue.AllowedModels, nil
+}
+
+// AppendAllowedModels adds s to the "allowed_models" field.
+func (m *APITokenMutation) AppendAllowedModels(s []string) {
+	m.appendallowed_models = append(m.appendallowed_models, s...)
+}
+
+// AppendedAllowedModels returns the list of values that were appended to the "allowed_models" field in this mutation.
+func (m *APITokenMutation) AppendedAllowedModels() ([]string, bool) {
+	if len(m.appendallowed_models) == 0 {
+		return nil, false
+	}
+	return m.appendallowed_models, true
+}
+
+// ClearAllowedModels clears the value of the "allowed_models" field.
+func (m *APITokenMutation) ClearAllowedModels() {
+	m.allowed_models = nil
+	m.appendallowed_models = nil
+	m.clearedFields[apitoken.FieldAllowedModels] = struct{}{}
+}
+
+// AllowedModelsCleared returns if the "allowed_models" field was cleared in this mutation.
+func (m *APITokenMutation) AllowedModelsCleared() bool {
+	_, ok := m.clearedFields[apitoken.FieldAllowedModels]
+	return ok
+}
+
+// ResetAllowedModels resets all changes to the "allowed_models" field.
+func (m *APITokenMutation) ResetAllowedModels() {
+	m.allowed_models = nil
+	m.appendallowed_models = nil
+	delete(m.clearedFields, apitoken.FieldAllowedModels)
+}
+
+// SetRpmLimit sets the "rpm_limit" field.
+func (m *APITokenMutation) SetRpmLimit(i int) {
+	m.rpm_limit = &i
+	m.addrpm_limit = nil
+}
+
+// RpmLimit returns the value of the "rpm_limit" field in the mutation.
+func (m *APITokenMutation) RpmLimit() (r int, exists bool) {
+	v := m.rpm_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRpmLimit returns the old "rpm_limit" field's value of the APIToken entity.
+// If the APIToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *APITokenMutation) OldRpmLimit(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRpmLimit is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRpmLimit requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRpmLimit: %w", err)
+	}
+	return oldValue.RpmLimit, nil
+}
+
+// AddRpmLimit adds i to the "rpm_limit" field.
+func (m *APITokenMutation) AddRpmLimit(i int) {
+	if m.addrpm_limit != nil {
+		*m.addrpm_limit += i
+	} else {
+		m.addrpm_limit = &i
+	}
+}
+
+// AddedRpmLimit returns the value that was added to the "rpm_limit" field in this mutation.
+func (m *APITokenMutation) AddedRpmLimit() (r int, exists bool) {
+	v := m.addrpm_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRpmLimit resets all changes to the "rpm_limit" field.
+func (m *APITokenMutation) ResetRpmLimit() {
+	m.rpm_limit = nil
+	m.addrpm_limit = nil
 }
 
 // SetEnabled sets the "enabled" field.
@@ -578,7 +703,7 @@ func (m *APITokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *APITokenMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 10)
 	if m.name != nil {
 		fields = append(fields, apitoken.FieldName)
 	}
@@ -590,6 +715,12 @@ func (m *APITokenMutation) Fields() []string {
 	}
 	if m.scope != nil {
 		fields = append(fields, apitoken.FieldScope)
+	}
+	if m.allowed_models != nil {
+		fields = append(fields, apitoken.FieldAllowedModels)
+	}
+	if m.rpm_limit != nil {
+		fields = append(fields, apitoken.FieldRpmLimit)
 	}
 	if m.enabled != nil {
 		fields = append(fields, apitoken.FieldEnabled)
@@ -619,6 +750,10 @@ func (m *APITokenMutation) Field(name string) (ent.Value, bool) {
 		return m.Prefix()
 	case apitoken.FieldScope:
 		return m.Scope()
+	case apitoken.FieldAllowedModels:
+		return m.AllowedModels()
+	case apitoken.FieldRpmLimit:
+		return m.RpmLimit()
 	case apitoken.FieldEnabled:
 		return m.Enabled()
 	case apitoken.FieldCreatedAt:
@@ -644,6 +779,10 @@ func (m *APITokenMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldPrefix(ctx)
 	case apitoken.FieldScope:
 		return m.OldScope(ctx)
+	case apitoken.FieldAllowedModels:
+		return m.OldAllowedModels(ctx)
+	case apitoken.FieldRpmLimit:
+		return m.OldRpmLimit(ctx)
 	case apitoken.FieldEnabled:
 		return m.OldEnabled(ctx)
 	case apitoken.FieldCreatedAt:
@@ -689,6 +828,20 @@ func (m *APITokenMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetScope(v)
 		return nil
+	case apitoken.FieldAllowedModels:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAllowedModels(v)
+		return nil
+	case apitoken.FieldRpmLimit:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRpmLimit(v)
+		return nil
 	case apitoken.FieldEnabled:
 		v, ok := value.(bool)
 		if !ok {
@@ -724,13 +877,21 @@ func (m *APITokenMutation) SetField(name string, value ent.Value) error {
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *APITokenMutation) AddedFields() []string {
-	return nil
+	var fields []string
+	if m.addrpm_limit != nil {
+		fields = append(fields, apitoken.FieldRpmLimit)
+	}
+	return fields
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *APITokenMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case apitoken.FieldRpmLimit:
+		return m.AddedRpmLimit()
+	}
 	return nil, false
 }
 
@@ -739,6 +900,13 @@ func (m *APITokenMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *APITokenMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case apitoken.FieldRpmLimit:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRpmLimit(v)
+		return nil
 	}
 	return fmt.Errorf("unknown APIToken numeric field %s", name)
 }
@@ -747,6 +915,9 @@ func (m *APITokenMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *APITokenMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(apitoken.FieldAllowedModels) {
+		fields = append(fields, apitoken.FieldAllowedModels)
+	}
 	if m.FieldCleared(apitoken.FieldExpiresAt) {
 		fields = append(fields, apitoken.FieldExpiresAt)
 	}
@@ -767,6 +938,9 @@ func (m *APITokenMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *APITokenMutation) ClearField(name string) error {
 	switch name {
+	case apitoken.FieldAllowedModels:
+		m.ClearAllowedModels()
+		return nil
 	case apitoken.FieldExpiresAt:
 		m.ClearExpiresAt()
 		return nil
@@ -792,6 +966,12 @@ func (m *APITokenMutation) ResetField(name string) error {
 		return nil
 	case apitoken.FieldScope:
 		m.ResetScope()
+		return nil
+	case apitoken.FieldAllowedModels:
+		m.ResetAllowedModels()
+		return nil
+	case apitoken.FieldRpmLimit:
+		m.ResetRpmLimit()
 		return nil
 	case apitoken.FieldEnabled:
 		m.ResetEnabled()
