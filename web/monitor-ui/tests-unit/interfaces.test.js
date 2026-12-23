@@ -190,6 +190,17 @@ describe("detectProtocolChips", () => {
     assert.deepEqual(detectProtocolChips({ protocols: "nope" }), []);
     assert.equal(detectProtocolChips({ protocols: [null] })[0].status, "");
   });
+
+  it("renders an inconclusive unknown probe as a neutral skip chip", () => {
+    const [chip] = detectProtocolChips({
+      protocols: [{ protocol: "responses", status: "unknown", http_status: 404, latency_ms: 14 }],
+    });
+    assert.deepEqual([chip.tone, chip.marker, chip.labelKey], [
+      "default",
+      "skip",
+      "channelDetail.testStatusUnknown",
+    ]);
+  });
 });
 
 describe("detectAppliedFields / detectAppliedLabels", () => {

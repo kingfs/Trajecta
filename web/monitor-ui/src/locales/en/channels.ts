@@ -251,6 +251,7 @@ export default {
   "channelDetail.testStatusAuthFailed": "authentication failed",
   "channelDetail.testStatusModelNotFound": "model not found",
   "channelDetail.testStatusEndpointMissing": "endpoint not supported",
+  "channelDetail.testStatusUnknown": "inconclusive",
   "channelDetail.testStatusInvalidRequest": "invalid request",
   "channelDetail.testStatusRateLimited": "rate limited",
   "channelDetail.testStatusTimeout": "timed out",

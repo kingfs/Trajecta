@@ -2,10 +2,10 @@
  * The pure half of the per-model connectivity test.
  *
  * The browser test can only reach the statuses its mock happens to return, and
- * the interesting table here is much wider than that: eleven failure states that
- * have to keep their own words and their own tone. These assertions pin the
- * whole table once, plus the payload shape (no credential) and the one
- * actionable suggestion the UI is allowed to offer.
+ * the interesting table here is much wider than that: the failure, skip and
+ * inconclusive states that have to keep their own words and their own tone.
+ * These assertions pin the whole table once, plus the payload shape (no
+ * credential) and the one actionable suggestion the UI is allowed to offer.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -66,11 +66,11 @@ describe("model test status table", () => {
     }
   });
 
-  it("marks only ok as a check and only skipped/unsupported as skips", () => {
+  it("marks only ok as a check and keeps skipped, unsupported and unknown off cross", () => {
     assert.equal(modelTestStatusMarker("ok"), "check");
     for (const status of MODEL_TEST_STATUSES) {
       if (status === "ok") continue;
-      if (status === "skipped" || status === "unsupported_protocol") {
+      if (status === "skipped" || status === "unsupported_protocol" || status === "unknown") {
         assert.equal(modelTestStatusMarker(status), "skip", status);
       } else {
         assert.equal(modelTestStatusMarker(status), "cross", status);
@@ -98,6 +98,12 @@ describe("model test status table", () => {
     }
     assert.equal(modelTestStatusTone("skipped"), "default");
     assert.equal(modelTestStatusTone("unsupported_protocol"), "default");
+  });
+
+  it("renders an inconclusive unknown as neutral, not as a failure", () => {
+    assert.equal(modelTestStatusTone("unknown"), "default");
+    assert.equal(modelTestStatusMarker("unknown"), "skip");
+    assert.equal(modelTestStatusLabelKey("unknown"), "channelDetail.testStatusUnknown");
   });
 
   it("labels the incident status as a missing endpoint", () => {
@@ -196,6 +202,19 @@ describe("modelTestChips", () => {
     assert.match(responses.title, /404 page not found/);
   });
 
+  it("projects an inconclusive unknown as a neutral skip chip", () => {
+    const [chip] = modelTestChips({
+      results: [{ protocol: "responses", status: "unknown", http_status: 404, latency_ms: 20, error: "404 page not found" }],
+    });
+    assert.deepEqual([chip.protocol, chip.tone, chip.marker, chip.labelKey], [
+      "responses",
+      "default",
+      "skip",
+      "channelDetail.testStatusUnknown",
+    ]);
+    assert.equal(chip.httpStatus, 404);
+  });
+
   it("tolerates a payload without results or with malformed entries", () => {
     assert.deepEqual(modelTestChips({}), []);
     assert.deepEqual(modelTestChips({ results: "nope" }), []);
@@ -228,6 +247,21 @@ describe("summarizeModelTest", () => {
     assert.equal(summary.failed, 1);
     assert.equal(summary.skipped, 1);
     assert.equal(summary.durationMs, 412);
+  });
+
+  it("keeps an inconclusive unknown protocol out of the failed count", () => {
+    const summary = summarizeModelTest({
+      status: "failed",
+      results: [{ protocol: "responses", status: "unknown", latency_ms: 20 }],
+    });
+    assert.equal(summary.total, 1);
+    assert.equal(summary.ok, 0);
+    assert.equal(summary.failed, 0);
+    assert.equal(summary.skipped, 1);
+    assert.deepEqual(
+      summary.chips.map((chip) => [chip.marker, chip.tone, chip.labelKey]),
+      [["skip", "default", "channelDetail.testStatusUnknown"]],
+    );
   });
 
   it("survives an empty or unknown result", () => {

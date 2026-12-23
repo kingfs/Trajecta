@@ -1418,7 +1418,8 @@ function ModelTestPending({ labelKey = "channelDetail.testing" }: { labelKey?: s
 
 // Markers are characters, not colours: the chip's tone only reinforces what
 // the glyph and the words already say. That is also why the failing chips print
-// the HTTP status next to the status label.
+// the HTTP status next to the status label. An inconclusive `unknown` result
+// uses the neutral dash and its own words instead of the cross marker.
 const TEST_MARKERS: Record<string, string> = {
   check: "✓",
   cross: "✗",
@@ -1460,7 +1461,8 @@ function ModelTestResult({ result, disabling, onDisableResponses }: ModelTestRes
             }
             // The success chip is the bare protocol and its latency, as in
             // "✓ Chat Completions · 314 ms": repeating "ok" adds no information.
-            // A failing or skipped one names the outcome after the status code.
+            // A failing, skipped or inconclusive one names the outcome after
+            // the status code.
             if (chip.marker !== "check") {
               const statusText = chip.labelKey ? t(chip.labelKey) : chip.status;
               parts.push(chip.httpStatus ? `${chip.httpStatus} ${statusText}` : statusText);

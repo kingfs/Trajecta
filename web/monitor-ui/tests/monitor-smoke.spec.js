@@ -3145,6 +3145,36 @@ test("model-card connectivity test shows per-protocol results and disables Respo
   await expect(status.getByRole("button", { name: "Disable Responses for this model" })).toHaveCount(0);
 });
 
+// An inconclusive 404 is not a failed endpoint: the backend leaves the declared
+// capability untouched, so the chip has to show the neutral dash and
+// "inconclusive" rather than a cross, and no disable-Responses action appears.
+test("model-card connectivity test shows an inconclusive 404 as neutral", async ({ page }) => {
+  await page.route("**/api/provider-model-test", (route) => {
+    const body = route.request().postDataJSON();
+    const payload = providerModelTestPayload(body);
+    payload.status = "partial";
+    payload.results[1] = {
+      ...payload.results[1],
+      status: "unknown",
+      error: "404 page not found",
+      hint: "the upstream answered 404 without a provider error body (reverse proxy or wrong path); capability was left unchanged",
+    };
+    payload.suggestions = [];
+    return route.fulfill({ json: payload });
+  });
+  await page.goto("/providers/openai-primary");
+  const card = page.locator(".provider-model-card").filter({ hasText: "gpt-5" }).first();
+  await card.getByRole("button", { name: "Test connectivity for gpt-5" }).click();
+
+  const status = card.getByRole("status");
+  await expect(status).toBeVisible();
+  await expect(status).toContainText("partially working");
+  await expect(status).toContainText("✓ Chat Completions · 314 ms");
+  await expect(status).toContainText("– Responses · 88 ms · 404 inconclusive");
+  await expect(status).not.toContainText("✗ Responses");
+  await expect(status.getByRole("button", { name: "Disable Responses for this model" })).toHaveCount(0);
+});
+
 test("provider toggle failure is visible and preserves the displayed choice", async ({ page }) => {
   await page.route("**/api/channels/openai-primary", (route) => {
     if (route.request().method() === "PATCH") return route.fulfill({ status: 409, json: { error: "Upstreams are managed by YAML credentials" } });

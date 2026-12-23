@@ -10,6 +10,8 @@ import type { JSONPayload } from "./api";
  *
  * The status vocabulary comes from the API and is deliberately wider than
  * "ok/failed": a model that answers chat but 404s `/v1/responses` is neither.
+ * A 404 without a provider error envelope is `unknown` rather than a failure:
+ * the probe could not tell whether the endpoint or the model is missing.
  * Keeping the mapping here means the unit test can pin every value once instead
  * of a browser test having to click through twelve mocked upstream responses.
  */
@@ -24,6 +26,7 @@ export const MODEL_TEST_STATUSES = [
   "auth_failed",
   "model_not_found",
   "endpoint_not_supported",
+  "unknown",
   "invalid_request",
   "rate_limited",
   "timeout",
@@ -43,6 +46,7 @@ const MODEL_TEST_STATUS_META = {
   auth_failed: { tone: "danger", marker: "cross", labelKey: "channelDetail.testStatusAuthFailed" },
   model_not_found: { tone: "danger", marker: "cross", labelKey: "channelDetail.testStatusModelNotFound" },
   endpoint_not_supported: { tone: "danger", marker: "cross", labelKey: "channelDetail.testStatusEndpointMissing" },
+  unknown: { tone: "default", marker: "skip", labelKey: "channelDetail.testStatusUnknown" },
   invalid_request: { tone: "danger", marker: "cross", labelKey: "channelDetail.testStatusInvalidRequest" },
   rate_limited: { tone: "gold", marker: "cross", labelKey: "channelDetail.testStatusRateLimited" },
   timeout: { tone: "gold", marker: "cross", labelKey: "channelDetail.testStatusTimeout" },
@@ -201,11 +205,16 @@ export function modelTestChips(result: JSONPayload = {}) {
  * The block header: does the model work at all, and over which protocols. The
  * counts drive the summary line; the chips drive the detail.
  *
+ * `failed` is exactly the chips with the `cross` marker. `unknown` is not a
+ * definite failure, so it shares the non-failure `skipped` bucket with the
+ * protocols that were skipped or unsupported for this model.
+ *
  * @param result
  */
 export function summarizeModelTest(result: JSONPayload = {}) {
   const chips = modelTestChips(result);
   const ok = chips.filter((chip: JSONPayload) => chip.marker === "check").length;
+  // `skip` covers skipped, unsupported_protocol and the inconclusive unknown.
   const skipped = chips.filter((chip: JSONPayload) => chip.marker === "skip").length;
   const status = String(result?.status || "");
   const summary = (SUMMARY_META as Record<string, JSONPayload>)[status] || { tone: "default", labelKey: null };
