@@ -345,6 +345,65 @@ func TestExplainRanksCandidatesInSelectionOrder(t *testing.T) {
 	}
 }
 
+// TestExplainReportsCandidateWeightAndPriority pins that the inspector's
+// candidate DTO carries the target's cost inputs. Filtered candidates keep
+// them too: an operator needs to see the priority/weight of a channel that was
+// excluded for another reason, not just of the ones that reached ranking.
+func TestExplainReportsCandidateWeightAndPriority(t *testing.T) {
+	enabled := true
+	targets := []config.UpstreamTargetConfig{
+		{
+			ID:             "heavy",
+			Enabled:        &enabled,
+			Priority:       200,
+			Weight:         2.5,
+			ModelDiscovery: ModelDiscoveryStaticOnly,
+			StaticModels:   []string{"gpt-5"},
+			Upstream: config.UpstreamConfig{
+				BaseURL:        "https://heavy.example/v1",
+				ProviderPreset: "openai",
+				APIType:        "chat_completions",
+			},
+		},
+		{
+			ID:             "messages-only",
+			Enabled:        &enabled,
+			Priority:       10,
+			Weight:         0.5,
+			ModelDiscovery: ModelDiscoveryStaticOnly,
+			StaticModels:   []string{"gpt-5"},
+			Upstream: config.UpstreamConfig{
+				BaseURL:        "https://messages.example/v1",
+				ProviderPreset: "anthropic",
+				APIType:        "messages",
+			},
+		},
+	}
+	rtr := explainTestRouter(t, targets...)
+	explained := rtr.Explain(ExplainRequest{
+		RawPath: "/v1/chat/completions",
+		Body:    []byte(`{"model":"gpt-5","messages":[{"role":"user","content":"hi"}]}`),
+	})
+	if explained.Error != "" {
+		t.Fatalf("Explain() error = %q", explained.Error)
+	}
+	candidates := explainPlanCandidatesByID(explained.Result)
+	heavy, ok := candidates["heavy"]
+	if !ok || heavy.Weight != 2.5 || heavy.Priority != 200 || !heavy.Selectable {
+		t.Fatalf("heavy candidate = %+v (present %v), want weight 2.5, priority 200, selectable", heavy, ok)
+	}
+	filtered, ok := candidates["messages-only"]
+	if !ok {
+		t.Fatalf("explained candidates = %+v, want the messages-only candidate listed", candidates)
+	}
+	if filtered.Weight != 0.5 || filtered.Priority != 10 {
+		t.Fatalf("filtered candidate weight/priority = %v/%v, want 0.5/10", filtered.Weight, filtered.Priority)
+	}
+	if filtered.Selectable || filtered.Reason != routeplan.ReasonRequiresChatCompletions {
+		t.Fatalf("filtered candidate = %+v, want unselectable requires_chat_completions", filtered)
+	}
+}
+
 // TestExplainExpandsModelAliases pins resolved_model_candidates: the router
 // expands a requested alias to every upstream wire model a target resolves it
 // to, and the inspector reports that set instead of the single request model.

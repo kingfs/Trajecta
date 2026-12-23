@@ -709,6 +709,14 @@ test("the routing page keeps the routing settings and the dry-run inspector", as
   await expect(page.getByText("Execution", { exact: true })).toBeVisible();
   await expect(page.getByText("proxy_pass", { exact: true })).toBeVisible();
   await expect(page.getByText("/v1/responses", { exact: true })).toBeVisible();
+  await expect(page.getByText("alias gpt-5 → gpt-4o", { exact: true })).toBeVisible();
+  await expect(page.getByText("Selected tier", { exact: true })).toBeVisible();
+  await expect(page.getByText("selected (1)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Fallback order (1)", { exact: true })).toBeVisible();
+  await expect(page.getByText("filtered (1)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Channel health: healthy").first()).toBeVisible();
+  await expect(page.getByText("Model health: open", { exact: true })).toBeVisible();
+  await expect(page.getByText("requires_responses", { exact: true })).toBeVisible();
 });
 
 // The square's filter is the part a unit test cannot see: the scope switch and
@@ -2603,6 +2611,52 @@ function routingSettingsPayload() {
 }
 
 function routeInspectPayload(request) {
+  const candidates = [
+    {
+      candidate_id: "openai-primary:default",
+      route_target_id: "openai-primary:default",
+      channel_id: "openai-primary",
+      execution_mode: "proxy_pass",
+      upstream_endpoint: "responses",
+      upstream_model: request.model,
+      weight: 2.5,
+      priority: 200,
+      selectable: true,
+      reason: "selected",
+      rank: 1,
+      health_state: "healthy",
+    },
+    {
+      candidate_id: "openai-backup:default",
+      route_target_id: "openai-backup:default",
+      channel_id: "openai-backup",
+      execution_mode: "proxy_pass",
+      upstream_endpoint: "responses",
+      upstream_model: "gpt-4o",
+      weight: 1.25,
+      priority: 100,
+      selectable: true,
+      reason: "selected",
+      rank: 2,
+      health_state: "degraded",
+    },
+    {
+      candidate_id: "chat-only:default",
+      route_target_id: "chat-only:default",
+      channel_id: "chat-only",
+      execution_mode: "proxy_pass",
+      upstream_endpoint: "chat_completions",
+      upstream_model: request.model,
+      weight: 1,
+      priority: 10,
+      selectable: false,
+      reason: "requires_responses",
+      rank: 0,
+      health_state: "healthy",
+      model_health_state: "open",
+      available_at: "2026-12-23T12:30:00Z",
+    },
+  ];
   return {
     request,
     result: {
@@ -2615,9 +2669,17 @@ function routeInspectPayload(request) {
         selected_route_target_id: "openai-primary:default",
         selected_channel_id: "openai-primary",
         requested_model: request.model,
-        resolved_model_candidates: [{ model: request.model, channel_id: "openai-primary", source: "channel" }],
+        priority_mode: "compat",
+        selected_tier: 200,
+        resolved_model_candidates: [
+          { model: request.model, source: "request" },
+          { model: "gpt-4o", alias: request.model, channel_id: "openai-backup", source: "alias" },
+        ],
+        // The router sends the same slice in both places; the page must render
+        // the fallback order once, from this single candidate list.
+        fallbacks_considered: candidates,
       },
-      candidates: [],
+      candidates,
     },
   };
 }

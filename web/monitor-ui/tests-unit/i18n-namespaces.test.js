@@ -84,7 +84,10 @@ describe("locale namespaces", () => {
       // every one exists in both languages.
       // The live-page cleanup removes live.window and adds the clear-list and
       // pause/resume hint keys (+3 -1).
-      assert.equal(seen.size, 2485, `${language} flattened key count changed`);
+      // The routing inspector adds 10 candidate/health/fallback labels (weight,
+      // priority, channel/model health, available_at, fallback order, alias
+      // chain, selected tier, disabled-channel and single-list notes).
+      assert.equal(seen.size, 2495, `${language} flattened key count changed`);
     }
   });
 });

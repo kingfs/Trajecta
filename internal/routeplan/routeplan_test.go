@@ -152,6 +152,8 @@ func TestResultJSONKeepsTheInspectorShape(t *testing.T) {
 			Reason:                  ReasonSelected,
 			FallbacksConsidered: []PlanCandidate{{
 				CandidateID:   "primary",
+				Weight:        2.5,
+				Priority:      100,
 				Selectable:    true,
 				Reason:        ReasonSelected,
 				HealthState:   "healthy",
@@ -161,6 +163,8 @@ func TestResultJSONKeepsTheInspectorShape(t *testing.T) {
 		},
 		Candidates: []PlanCandidate{{
 			CandidateID:      "primary",
+			Weight:           2.5,
+			Priority:         100,
 			Selectable:       true,
 			Reason:           ReasonSelected,
 			ExecutionMode:    ExecutionModeProxyPass,
@@ -194,6 +198,56 @@ func TestResultJSONKeepsTheInspectorShape(t *testing.T) {
 		if _, ok := plan[key]; !ok {
 			t.Fatalf("plan JSON keys = %v, missing %q", keysOf(plan), key)
 		}
+	}
+	var fallbacks []PlanCandidate
+	if err := json.Unmarshal(plan["fallbacks_considered"], &fallbacks); err != nil {
+		t.Fatalf("decode fallbacks_considered: %v", err)
+	}
+	if len(fallbacks) != 1 || fallbacks[0].Weight != 2.5 || fallbacks[0].Priority != 100 {
+		t.Fatalf("fallbacks_considered = %+v, want weight 2.5 and priority 100", fallbacks)
+	}
+}
+
+// TestPlanCandidateDecodesResponseWithoutWeightOrPriority pins the additive
+// wire contract: a candidate payload from an older build has no weight or
+// priority keys and must still decode, leaving the fields at their zero
+// values. Consumers that predate those fields likewise ignore them.
+func TestPlanCandidateDecodesResponseWithoutWeightOrPriority(t *testing.T) {
+	legacy := []byte(`{
+		"candidate_id": "primary",
+		"route_target_id": "primary",
+		"channel_id": "chan",
+		"execution_mode": "proxy_pass",
+		"upstream_endpoint": "responses",
+		"upstream_model": "gpt-5",
+		"selectable": true,
+		"reason": "selected",
+		"rank": 1,
+		"health_state": "healthy"
+	}`)
+	var candidate PlanCandidate
+	if err := json.Unmarshal(legacy, &candidate); err != nil {
+		t.Fatalf("decode legacy candidate: %v", err)
+	}
+	if candidate.CandidateID != "primary" || !candidate.Selectable || candidate.Reason != ReasonSelected {
+		t.Fatalf("legacy candidate decoded as %+v", candidate)
+	}
+	if candidate.Weight != 0 || candidate.Priority != 0 {
+		t.Fatalf("legacy candidate weight/priority = %v/%v, want zero defaults", candidate.Weight, candidate.Priority)
+	}
+
+	// A response sending the new fields to a consumer that only knows the old
+	// shape must not fail: unknown JSON fields are ignored by encoding/json.
+	withNewFields := []byte(`{"candidate_id":"primary","selectable":true,"weight":2.5,"priority":100}`)
+	var legacyShape struct {
+		CandidateID string `json:"candidate_id"`
+		Selectable  bool   `json:"selectable"`
+	}
+	if err := json.Unmarshal(withNewFields, &legacyShape); err != nil {
+		t.Fatalf("decode new response into legacy shape: %v", err)
+	}
+	if legacyShape.CandidateID != "primary" || !legacyShape.Selectable {
+		t.Fatalf("legacy shape decoded as %+v", legacyShape)
 	}
 }
 

@@ -299,6 +299,7 @@ Trajecta 自身的事件收件箱：
 - 速率告警阈值（`GET`/`PATCH /api/settings/rates-alerts`，仅 admin）在「限流」标签页，只产生系统事件，不拦截或改写流量。
 - 模型别名（`/api/model-aliases`、`/api/model-aliases/validate`）在模型页的「模型别名」标签页。
 - 路由检查器（`POST /api/routing/inspect`）在「检查器」标签页。它不再使用独立的 planner：handler 构造 prospective request 后调用 `router.Explain` 的 dry-run，候选过滤、健康/熔断、执行模式与选择都与转发路径同一实现（dry-run 不读写 sticky、不增加 inflight，因此可重复且不影响线上）。候选的能力判定与转发热路径共用同一个谓词（`upstream.ResolvedUpstream.SupportsRawPath`：协议族 → API surface → adapter），因此「只写 provider preset、不写 `api_type`」的渠道（如 `config/examples/anthropic.yaml`、`google_genai.yaml`、`vertex.yaml`）会按解析后的协议族回答，而不是按空的 `api_type` 被当成 Chat Completions 渠道：Anthropic 渠道对 `/v1/messages` 报可服务、对 `/v1/chat/completions` 报 `requires_chat_completions`，Google/Vertex 渠道对这三个可预演 endpoint 都报不可服务。模型级能力覆盖同样按转发路径的投影读取（`channel.ChannelModelCapabilities`：别名键携带其目标模型行的覆盖），因此「别名名恰好也是该渠道已声明模型名」时，Inspector 与代理都会用别名目标行的覆盖，而不会用被遮蔽模型行自己的声明。未开启模型的可路由性也按同一条规则判断：候选会以 `model_not_enabled`（渠道声明过但已关闭/已被上游移除）或 `model_not_matched`（没有任何渠道声明）被排除——与转发热路径一致，不会因为该渠道的模型集合暂时为空就放行。
+- 检查器结果按「已选中 / 备选顺序 / 已过滤」分组为一份候选列表：`plan.fallbacks_considered` 与 `result.candidates` 是同一 slice，页面只渲染一次，备选组按 `rank` 排序；每张候选卡展示 `reason`、`rank`、`weight`、`priority`、`health_state`、`model_health_state`、`available_at` 与通道，计划摘要展示 `priority_mode` / `selected_tier`，别名解析在「已解析模型」中显示别名 → 目标模型链。页面同时注明：已停用渠道在候选构建前已被过滤、不会出现（Non-Goal：Gemini 入口、sticky/session 预览、Header 输入；渠道/模型健康面板与手动重置属 #17b，后续单独处理）。
 - 最近选中的路由记录不再单独成页：它们作为每条 trace 自身的事实留在流量页与 trace 详情；旧的 `GET /api/routing/exchanges`、`GET /api/routing/summary` 端点已退役（无 UI/CLI/MCP 调用方）。
 
 ### 系统

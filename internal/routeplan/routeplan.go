@@ -113,9 +113,15 @@ type PlanCandidate struct {
 	ExecutionMode    ExecutionMode    `json:"execution_mode,omitempty"`
 	UpstreamEndpoint UpstreamEndpoint `json:"upstream_endpoint,omitempty"`
 	UpstreamModel    string           `json:"upstream_model,omitempty"`
-	Selectable       bool             `json:"selectable"`
-	Reason           string           `json:"reason,omitempty"`
-	Rank             int              `json:"rank"`
+	// Weight and Priority are the target's selection cost inputs copied from
+	// the router's CandidateDecision so a reader can see which knobs produced
+	// Rank. Both are optional in the wire shape: earlier responses omitted
+	// them and existing consumers must keep decoding those responses.
+	Weight     float64 `json:"weight,omitempty"`
+	Priority   int     `json:"priority,omitempty"`
+	Selectable bool    `json:"selectable"`
+	Reason     string  `json:"reason,omitempty"`
+	Rank       int     `json:"rank"`
 	// HealthState mirrors the runtime health used to decide Selectable so a caller
 	// can explain why a structurally capable candidate was filtered out.
 	HealthState string     `json:"health_state,omitempty"`
