@@ -1,1 +1,0 @@
-import{h as e}from"./tanstack-BV2p-gBZ.js";function t(){let t=e();return()=>t.invalidateQueries()}export{t};
