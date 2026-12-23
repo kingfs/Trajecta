@@ -82,6 +82,29 @@ const numbersPage = {
   warnings: [{ code: "content_pending", message: "content was deferred", count: 2 }],
 };
 
+// Three turns, four measured steps, ten seconds apart so the real-time modes
+// have gaps to compress. Each step has a tool gap, so the tools lane exists.
+const curveStep = (globalIndex, context) => {
+  const startedAt = new Date(Date.parse("2026-05-01T09:00:00Z") + (globalIndex - 1) * 10_000).toISOString();
+  return streamStep(globalIndex, {
+    started_at: startedAt,
+    ended_at: new Date(Date.parse(startedAt) + 1000).toISOString(),
+    usage: { input: 10, cache_read: 90, cache_write: 0, context, output: 20, cache_hit: 0.9 },
+    timing: { ttft_ms: 200, model_ms: 1000, decode_ms: 800, tps: 25, tool_wait_ms: 500, wall_ms: 1500 },
+  });
+};
+
+const curvePage = {
+  ...firstPage,
+  window: { returned: 4, first_step: 1, last_step: 4, has_before: false, has_after: false, content_pending: 0, budget_ms: 4000 },
+  totals: { ...totals, steps: 4, context: 7600, output: 80 },
+  turns: [
+    turn(1, [curveStep(1, 1000)], "one"),
+    turn(2, [curveStep(2, 1500), curveStep(3, 2500)], "two"),
+    turn(3, [curveStep(4, 2600)], "three"),
+  ],
+};
+
 const traceDetail = {
   id: "trace-1",
   header: {
@@ -316,6 +339,180 @@ test("a ledger search marks the matching spans on the timeline", async ({ page }
   await page.getByRole("searchbox").fill("nothing-matches-this");
   await expect(page.locator(".timeline-span-match")).toHaveCount(0);
   await expect(page.locator(".timeline-span-dimmed")).not.toHaveCount(0);
+});
+
+test("the timeline overlays the context curve and switches latest/cumulative with the table's numbers", async ({ page }) => {
+  await page.route("**/api/traces/trace-1/session-steps*", (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: url.searchParams.get("section") === "numbers" ? numbersPage : curvePage });
+  });
+  await page.goto("/traces/trace-1?tab=trajectory");
+  await loadStepContent(page);
+
+  const band = page.locator(".timeline-context");
+  await expect(band).toBeVisible();
+  await expect(band).toHaveAttribute("data-context-mode", "latest");
+  await expect(page.locator(".timeline-context-dot")).toHaveCount(4);
+  await expect(page.locator(".timeline-context-peak")).toHaveText("2.6K");
+
+  const values = () =>
+    page.locator(".timeline-context-dot").evaluateAll((dots) =>
+      Object.fromEntries(
+        dots.map((dot) => [
+          dot.getAttribute("data-trace-id"),
+          {
+            value: dot.getAttribute("data-context-value"),
+            latest: dot.getAttribute("data-context-latest"),
+            cumulative: dot.getAttribute("data-context-cumulative"),
+          },
+        ]),
+      ),
+    );
+  expect(await values()).toEqual({
+    "trace-1": { value: "1000", latest: "1000", cumulative: "1000" },
+    "trace-2": { value: "1500", latest: "1500", cumulative: "1500" },
+    "trace-3": { value: "2500", latest: "2500", cumulative: "4000" },
+    "trace-4": { value: "2600", latest: "2600", cumulative: "2600" },
+  });
+  const latestPath = await page.locator(".timeline-context-series path").nth(1).getAttribute("d");
+
+  await page.getByRole("radio", { name: "Cumulative" }).click();
+  await expect(band).toHaveAttribute("data-context-mode", "cumulative");
+  await expect(page.locator(".timeline-context-peak")).toHaveText("4K");
+  expect(await values()).toEqual({
+    "trace-1": { value: "1000", latest: "1000", cumulative: "1000" },
+    "trace-2": { value: "1500", latest: "1500", cumulative: "1500" },
+    "trace-3": { value: "4000", latest: "2500", cumulative: "4000" },
+    "trace-4": { value: "2600", latest: "2600", cumulative: "2600" },
+  });
+  await expect(page.locator(".timeline-context-series path").nth(1)).not.toHaveAttribute("d", latestPath);
+
+  // The table's turn rows carry the same readings: latest is each turn's last
+  // measured prompt size, cumulative is the turn's steps added up. At each
+  // turn's last dot the curve shows exactly those numbers.
+  await page.goto("/traces/trace-1?tab=stats");
+  await loadStepContent(page);
+  const turnContexts = () =>
+    page
+      .locator("tr.steps-row-turn")
+      .evaluateAll((rows) => rows.map((row) => row.querySelectorAll("td")[3]?.textContent?.trim()));
+  expect(await turnContexts()).toEqual(["1K", "2.5K", "2.6K"]);
+  await page.getByRole("radio", { name: "Cumulative" }).click();
+  expect(await turnContexts()).toEqual(["1K", "4K", "2.6K"]);
+});
+
+test("the context curve shares the timeline's axis through duration mode and zoom", async ({ page }) => {
+  await page.route("**/api/traces/trace-1/session-steps*", (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: url.searchParams.get("section") === "numbers" ? numbersPage : curvePage });
+  });
+  await page.goto("/traces/trace-1?tab=trajectory");
+  await loadStepContent(page);
+
+  // The dot centre sits on the step's input marker, which marks its start.
+  const gap = async (traceID) => {
+    const dot = await page.locator(`.timeline-context-dot[data-trace-id="${traceID}"]`).boundingBox();
+    const input = await page.locator(`.timeline-lane [data-trace-id="${traceID}"].timeline-span-input`).boundingBox();
+    return Math.abs(dot.x + dot.width / 2 - input.x);
+  };
+  expect(await gap("trace-3")).toBeLessThan(1.5);
+
+  const durationBefore = (await page.locator('.timeline-lane [data-trace-id="trace-3"].timeline-span-model').boundingBox()).x;
+  await page.getByRole("button", { name: "Duration" }).click();
+  const durationAfter = (await page.locator('.timeline-lane [data-trace-id="trace-3"].timeline-span-model').boundingBox()).x;
+  expect(durationAfter, "real durations move the spans and the curve together").not.toBe(durationBefore);
+  expect(await gap("trace-3")).toBeLessThan(1.5);
+
+  const track = await page.locator(".timeline-track").boundingBox();
+  await page.mouse.move(track.x + track.width * 0.5, track.y + track.height * 0.5);
+  await page.mouse.wheel(0, -500);
+  expect(await gap("trace-3")).toBeLessThan(1.5);
+});
+
+test("clicking and dragging the timeline highlights and scrolls to the selected ledger rows", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__ledgerScrolls = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...args) {
+      window.__ledgerScrolls.push(this.getAttribute("data-trace-id"));
+      return original.apply(this, args);
+    };
+  });
+  await page.route("**/api/traces/trace-1/session-steps*", (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: url.searchParams.get("section") === "numbers" ? numbersPage : curvePage });
+  });
+  await page.goto("/traces/trace-1?tab=trajectory");
+  await loadStepContent(page);
+  await expect(page.locator(".ledger-row-selected")).toHaveCount(0);
+
+  // Clicking a span selects that step (pointer capture retargets pointerup, so
+  // the press target is what makes this work). The ledger filters to it and
+  // highlights its step, answer and tool rows; the step row scrolls into view.
+  await page.evaluate(() => {
+    window.__ledgerScrolls = [];
+  });
+  await page.locator('.timeline-lane [data-trace-id="trace-2"].timeline-span-model').click();
+  await expect(page.locator(".ledger-focus")).toContainText("1 steps");
+  await expect(page.locator(".ledger-row-step")).toHaveCount(1);
+  await expect(page.locator(".ledger-row-step.ledger-row-selected")).toHaveAttribute("data-trace-id", "trace-2");
+  await expect(page.locator(".ledger-row-answer.ledger-row-selected")).not.toHaveCount(0);
+  await expect(page.locator(".ledger-row-tool.ledger-row-selected")).not.toHaveCount(0);
+  await expect.poll(async () => page.evaluate(() => window.__ledgerScrolls)).toContain("trace-2");
+  await expect(page.locator(".ledger-row-selected").first()).toBeVisible();
+
+  // Dragging a range highlights every selected step and scrolls to the first;
+  // the selection is the same state that filters the ledger.
+  await page.evaluate(() => {
+    window.__ledgerScrolls = [];
+  });
+  const firstModel = await page.locator('.timeline-lane [data-trace-id="trace-1"].timeline-span-model').boundingBox();
+  const lastModel = await page.locator('.timeline-lane [data-trace-id="trace-4"].timeline-span-model').boundingBox();
+  const y = firstModel.y + firstModel.height / 2;
+  await page.mouse.move(firstModel.x + firstModel.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(lastModel.x + lastModel.width / 2, y, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator(".ledger-focus")).toContainText("4 steps");
+  await expect(page.locator(".ledger-row-step.ledger-row-selected")).toHaveCount(4);
+  await expect(page.locator(".ledger-row-step.ledger-row-selected").first()).toHaveAttribute("data-trace-id", "trace-1");
+  await expect.poll(async () => page.evaluate(() => window.__ledgerScrolls)).toContain("trace-1");
+
+  // A click without a drag on a context dot selects its step as well.
+  await page.locator(".timeline-track").dblclick({ position: { x: 12, y: 8 } });
+  await expect(page.locator(".ledger-row-selected")).toHaveCount(0);
+  await page.evaluate(() => {
+    window.__ledgerScrolls = [];
+  });
+  await page.locator('.timeline-context-dot[data-trace-id="trace-3"]').click({ force: true });
+  await expect(page.locator(".ledger-focus")).toContainText("1 steps");
+  await expect(page.locator(".ledger-row-step.ledger-row-selected")).toHaveAttribute("data-trace-id", "trace-3");
+  await expect.poll(async () => page.evaluate(() => window.__ledgerScrolls)).toContain("trace-3");
+});
+
+test("the timeline states the tools-lane gap and shows context readings on hover", async ({ page }) => {
+  await page.route("**/api/traces/trace-1/session-steps*", (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: url.searchParams.get("section") === "numbers" ? numbersPage : curvePage });
+  });
+  await page.goto("/traces/trace-1?tab=trajectory");
+  await loadStepContent(page);
+
+  await expect(page.locator(".timeline-note").nth(0)).toContainText("Latest is each step's prompt size");
+  await expect(page.locator(".timeline-note").nth(1)).toContainText("Tools lane is the client-side gap");
+  await expect(page.locator(".timeline-note").nth(1)).toContainText("not the tool's own run time");
+
+  await page.locator(".timeline-lane .timeline-span-tools").first().hover();
+  const tooltip = page.getByRole("tooltip");
+  await expect(tooltip).toBeVisible({ timeout: 3000 });
+  await expect(tooltip).toContainText("Tools");
+  await expect(tooltip).toContainText("Tools lane is the client-side gap");
+  await expect(tooltip).toContainText("Latest context 1K");
+
+  await page.getByRole("radio", { name: "Cumulative" }).click();
+  await page.locator(".timeline-lane .timeline-span-tools").last().hover();
+  await expect(tooltip).toBeVisible({ timeout: 3000 });
+  await expect(tooltip).toContainText("Cumulative this turn 2.6K");
 });
 
 test("protocol tab shows the exchange's usage and timing", async ({ page }) => {
