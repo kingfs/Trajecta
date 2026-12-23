@@ -397,9 +397,12 @@ test("the timeline overlays the context curve and switches latest/cumulative wit
     page
       .locator("tr.steps-row-turn")
       .evaluateAll((rows) => rows.map((row) => row.querySelectorAll("td")[3]?.textContent?.trim()));
-  expect(await turnContexts()).toEqual(["1K", "2.5K", "2.6K"]);
+  // The content section is a second async request; the numbers-only placeholder
+  // renders before `StepsStatsTable` (and its turn rows) mounts, so poll for
+  // the rows instead of reading an empty table once.
+  await expect.poll(turnContexts).toEqual(["1K", "2.5K", "2.6K"]);
   await page.getByRole("radio", { name: "Cumulative" }).click();
-  expect(await turnContexts()).toEqual(["1K", "4K", "2.6K"]);
+  await expect.poll(turnContexts).toEqual(["1K", "4K", "2.6K"]);
 });
 
 test("the context curve shares the timeline's axis through duration mode and zoom", async ({ page }) => {
