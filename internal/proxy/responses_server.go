@@ -300,12 +300,13 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	var isStream bool
 	var chatResp runtime.ChatCompletionResponse
 	if handle != nil && statusCode >= 200 && statusCode < 300 && llm.DetectStreamingResponse(httpResp.Header) {
-		chatResp, isStream, err = recordResponsesServerChatStreamResponse(logInfo, httpResp, start, handle, a.secretVault)
+		chatResp, isStream, err = recordResponsesServerChatStreamResponse(a.recorder, logInfo, httpResp, start, handle, a.secretVault)
 	} else {
-		respBody, isStream, err = recordResponsesServerChatResponse(logInfo, httpResp, start, a.secretVault)
+		respBody, isStream, err = recordResponsesServerChatResponse(a.recorder, logInfo, httpResp, start, a.secretVault)
 	}
 	if err != nil {
-		logInfo.Header.Meta.Error = err.Error()
+		detail := responsesModelCallFailureDetail(err)
+		logInfo.Header.Meta.Error = detail
 		logInfo.Header.Meta.StatusCode = httpResp.StatusCode
 		logInfo.Header.Meta.ContentLength = logInfo.Header.Layout.ResBodyLen
 		logInfo.Header.Layout.IsStream = llm.DetectStreamingResponse(httpResp.Header)
@@ -317,7 +318,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 			EventType: "response.model_call",
 			Phase:     "model_call",
 			Status:    modelCallStatus,
-			Message:   err.Error(),
+			Message:   detail,
 		})
 		a.recordUpstreamExchange(ctx, logInfo, start, time.Now(), httpResp.StatusCode)
 		a.router.Complete(selection, router.Outcome{
@@ -620,17 +621,23 @@ func (r *responsesEntryRecorder) writeHeader(statusCode int, header http.Header)
 	if r == nil || r.logInfo == nil || r.logInfo.File == nil {
 		return
 	}
-	if _, err := r.logInfo.File.Write([]byte("\n")); err != nil {
+	if _, err := responseCassetteWrite(r.logInfo.File, []byte("\n")); err != nil {
 		r.logInfo.Header.Meta.Error = "write responses entry response separator: " + err.Error()
+		// Close/remove the half-written entry cassette before it can be
+		// finalised; the client still receives its response. ENOSPC/EDQUOT
+		// writes the single capacity event, any other failure or a failed
+		// cleanup writes recording_write_failed.
+		abortRecordingWrite(r.recorder, r.logInfo, "write responses entry response separator", err)
 		return
 	}
 	status := fmt.Sprintf("%d %s", statusCode, http.StatusText(statusCode))
 	headerBuf := bytes.NewBufferString("HTTP/1.1 " + status + "\r\n")
 	header.Write(headerBuf)
 	headerBuf.WriteString("\r\n")
-	n, err := r.logInfo.File.Write(headerBuf.Bytes())
+	n, err := responseCassetteWrite(r.logInfo.File, headerBuf.Bytes())
 	if err != nil {
 		r.logInfo.Header.Meta.Error = "write responses entry response header: " + err.Error()
+		abortRecordingWrite(r.recorder, r.logInfo, "write responses entry response header", err)
 		return
 	}
 	r.logInfo.Header.Layout.ResHeaderLen = int64(n)
@@ -875,17 +882,21 @@ func applyCorrelationHeaders(dst http.Header, ctx context.Context) {
 	}
 }
 
-func recordResponsesServerChatResponse(logInfo *recorder.LogInfo, resp *http.Response, startedAt time.Time, vault *secretmask.Vault) ([]byte, bool, error) {
+func recordResponsesServerChatResponse(rec *recorder.Recorder, logInfo *recorder.LogInfo, resp *http.Response, startedAt time.Time, vault *secretmask.Vault) ([]byte, bool, error) {
 	if logInfo == nil || logInfo.File == nil {
 		return nil, false, errors.New("responses chat completions log file is required")
 	}
-	sniffer, isStream, restorer, err := responsesServerChatResponseSniffer(logInfo, resp, startedAt, vault)
+	sniffer, isStream, restorer, err := responsesServerChatResponseSniffer(rec, logInfo, resp, startedAt, vault)
 	if err != nil {
 		return nil, false, err
 	}
 	respBody, readErr := io.ReadAll(sniffer)
 	closeErr := sniffer.Close()
 	recordSecretRestored(logInfo, restorer, startedAt)
+	if writeErr := sniffer.WriteErr; writeErr != nil {
+		abortErr := abortRecordingWrite(rec, logInfo, "write chat completion response body", writeErr)
+		return respBody, isStream, runtime.RecordingWriteError{Cause: fmt.Errorf("write chat completion response body: %w", abortErr)}
+	}
 	if readErr != nil {
 		return respBody, isStream, fmt.Errorf("read chat completion response body: %w", readErr)
 	}
@@ -906,17 +917,21 @@ func recordSecretRestored(logInfo *recorder.LogInfo, restorer *secretmask.Restor
 	logInfo.Events = append(logInfo.Events, secretRestoredEvent(restorer.Restored(), at))
 }
 
-func recordResponsesServerChatStreamResponse(logInfo *recorder.LogInfo, resp *http.Response, startedAt time.Time, handle runtime.ChatStreamCallback, vault *secretmask.Vault) (runtime.ChatCompletionResponse, bool, error) {
+func recordResponsesServerChatStreamResponse(rec *recorder.Recorder, logInfo *recorder.LogInfo, resp *http.Response, startedAt time.Time, handle runtime.ChatStreamCallback, vault *secretmask.Vault) (runtime.ChatCompletionResponse, bool, error) {
 	if logInfo == nil || logInfo.File == nil {
 		return runtime.ChatCompletionResponse{}, false, errors.New("responses chat completions log file is required")
 	}
-	sniffer, isStream, restorer, err := responsesServerChatResponseSniffer(logInfo, resp, startedAt, vault)
+	sniffer, isStream, restorer, err := responsesServerChatResponseSniffer(rec, logInfo, resp, startedAt, vault)
 	if err != nil {
 		return runtime.ChatCompletionResponse{}, false, err
 	}
 	chatResp, readErr := chatclient.AggregateChatCompletionStreamWithCallback(sniffer, handle)
 	closeErr := sniffer.Close()
 	recordSecretRestored(logInfo, restorer, startedAt)
+	if writeErr := sniffer.WriteErr; writeErr != nil {
+		abortErr := abortRecordingWrite(rec, logInfo, "write chat completion response body", writeErr)
+		return runtime.ChatCompletionResponse{}, isStream, runtime.RecordingWriteError{Cause: fmt.Errorf("write chat completion response body: %w", abortErr)}
+	}
 	if readErr != nil {
 		return runtime.ChatCompletionResponse{}, isStream, readErr
 	}
@@ -926,16 +941,18 @@ func recordResponsesServerChatStreamResponse(logInfo *recorder.LogInfo, resp *ht
 	return chatResp, isStream, nil
 }
 
-func responsesServerChatResponseSniffer(logInfo *recorder.LogInfo, resp *http.Response, startedAt time.Time, vault *secretmask.Vault) (*gateway.UsageSniffer, bool, *secretmask.Restorer, error) {
-	if _, err := logInfo.File.Write([]byte("\n")); err != nil {
-		return nil, false, nil, fmt.Errorf("write chat completion response separator: %w", err)
+func responsesServerChatResponseSniffer(rec *recorder.Recorder, logInfo *recorder.LogInfo, resp *http.Response, startedAt time.Time, vault *secretmask.Vault) (*gateway.UsageSniffer, bool, *secretmask.Restorer, error) {
+	if _, err := responseCassetteWrite(logInfo.File, []byte("\n")); err != nil {
+		abortErr := abortRecordingWrite(rec, logInfo, "write chat completion response separator", err)
+		return nil, false, nil, runtime.RecordingWriteError{Cause: fmt.Errorf("write chat completion response separator: %w", abortErr)}
 	}
 	headerBuf := bytes.NewBufferString(fmt.Sprintf("%s %s\r\n", resp.Proto, resp.Status))
 	resp.Header.Write(headerBuf)
 	headerBuf.WriteString("\r\n")
-	nHead, err := logInfo.File.Write(headerBuf.Bytes())
+	nHead, err := responseCassetteWrite(logInfo.File, headerBuf.Bytes())
 	if err != nil {
-		return nil, false, nil, fmt.Errorf("write chat completion response header: %w", err)
+		abortErr := abortRecordingWrite(rec, logInfo, "write chat completion response header", err)
+		return nil, false, nil, runtime.RecordingWriteError{Cause: fmt.Errorf("write chat completion response header: %w", abortErr)}
 	}
 	logInfo.Header.Layout.ResHeaderLen = int64(nHead)
 
@@ -950,7 +967,7 @@ func responsesServerChatResponseSniffer(logInfo *recorder.LogInfo, resp *http.Re
 	}
 	return &gateway.UsageSniffer{
 		Source:      respBody,
-		File:        logInfo.File,
+		File:        responseCassetteBody(logInfo),
 		Count:       &logInfo.Header.Layout.ResBodyLen,
 		Usage:       &logInfo.Usage,
 		RecordUsage: &logInfo.Header.Usage,
@@ -983,6 +1000,23 @@ func responsesModelCallFailureStatus(err error) string {
 		return "cancelled"
 	}
 	return "failed"
+}
+
+// responsesModelCallFailureDetail is the operator-facing reason for a failed
+// model call. A recording write failure is wrapped in
+// runtime.RecordingWriteError for the client, so unwrap its already-redacted
+// cause here; that keeps the detailed stage/path/errno in Meta.Error, the
+// model-call execution event and the upstream-exchange row while the client
+// sees only the stable generic message.
+func responsesModelCallFailureDetail(err error) string {
+	if err == nil {
+		return ""
+	}
+	var writeErr runtime.RecordingWriteError
+	if errors.As(err, &writeErr) && writeErr.Cause != nil {
+		return writeErr.Cause.Error()
+	}
+	return err.Error()
 }
 
 func cloneURL(in *url.URL) *url.URL {

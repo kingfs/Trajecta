@@ -2349,22 +2349,26 @@ func (h *Handler) writeUpstreamResponse(
 
 	isStream := llm.DetectStreamingResponse(resp.Header)
 
-	// Write separator and response header to log file. A failed write here makes
-	// the record structurally unreadable (the layout offsets no longer describe
-	// the bytes), so it is surfaced on the trace instead of being dropped.
-	if _, err := logInfo.File.Write([]byte("\n")); err != nil {
-		logInfo.Header.Meta.Error = "failed to write response separator to cassette: " + err.Error()
-		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{Type: "recording.failed", Time: start, Attributes: map[string]interface{}{"error": err.Error()}})
-	}
+	// Write separator and response header to log file. A failed write makes the
+	// record structurally unreadable, so the incomplete cassette is closed and
+	// removed instead of being indexed. The response is still delivered to the
+	// client below: a local recording failure must not alter the wire response.
 	headerBuf := bytes.NewBufferString(fmt.Sprintf("%s %s\r\n", resp.Proto, resp.Status))
 	resp.Header.Write(headerBuf)
 	headerBuf.WriteString("\r\n")
-	n, headerErr := logInfo.File.Write(headerBuf.Bytes())
-	logInfo.Header.Layout.ResHeaderLen = int64(n)
 	logInfo.Header.Layout.IsStream = isStream
-	if headerErr != nil {
-		logInfo.Header.Meta.Error = "failed to write response header to cassette: " + headerErr.Error()
-		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{Type: "recording.failed", Time: start, Attributes: map[string]interface{}{"error": headerErr.Error()}})
+	if logInfo.File != nil {
+		if _, err := responseCassetteWrite(logInfo.File, []byte("\n")); err != nil {
+			logInfo.Header.Meta.Error = "failed to write response separator to cassette: " + err.Error()
+			abortRecordingWrite(h.recorder, logInfo, "write response separator to cassette", err)
+		} else {
+			n, headerErr := responseCassetteWrite(logInfo.File, headerBuf.Bytes())
+			logInfo.Header.Layout.ResHeaderLen = int64(n)
+			if headerErr != nil {
+				logInfo.Header.Meta.Error = "failed to write response header to cassette: " + headerErr.Error()
+				abortRecordingWrite(h.recorder, logInfo, "write response header to cassette", headerErr)
+			}
+		}
 	}
 
 	// Wrap response body with UsageSniffer. The restorer goes underneath the
@@ -2378,7 +2382,7 @@ func (h *Handler) writeUpstreamResponse(
 	responsePipeline := gateway.NewResponsePipeline(gateway.ResponsePipelineOptions{
 		Upstream:    resp.Body,
 		Vault:       vault,
-		File:        logInfo.File,
+		File:        responseCassetteBody(logInfo),
 		Count:       &logInfo.Header.Layout.ResBodyLen,
 		Usage:       &logInfo.Usage,
 		RecordUsage: &logInfo.Header.Usage,
@@ -2413,9 +2417,13 @@ func (h *Handler) writeUpstreamResponse(
 			logInfo.Header.Meta.Error = "failed to copy response body: " + err.Error()
 		}
 	}
-	if writeErr := responsePipeline.WriteError(); writeErr != nil && logInfo.Header.Meta.Error == "" {
-		logInfo.Header.Meta.Error = "failed to write response body to cassette: " + writeErr.Error()
-		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{Type: "recording.failed", Time: start, Attributes: map[string]interface{}{"error": writeErr.Error()}})
+	if writeErr := responsePipeline.WriteError(); writeErr != nil {
+		// A cassette write failure is not an upstream read failure or a client
+		// disconnect: only this case must discard the incomplete recording.
+		if logInfo.Header.Meta.Error == "" {
+			logInfo.Header.Meta.Error = "failed to write response body to cassette: " + writeErr.Error()
+		}
+		abortRecordingWrite(h.recorder, logInfo, "write response body to cassette", writeErr)
 	}
 
 	// Close the sniffer so Finalize() runs before we call UpdateLogFile.
@@ -2434,8 +2442,10 @@ func (h *Handler) writeUpstreamResponse(
 	logInfo.Header.Meta.ContentLength = written
 	logInfo.Header.Meta.TTFTMs = ttft
 
-	if uErr := h.recorder.SubmitLogFile(logInfo); uErr != nil {
-		slog.Error("Failed to update log file", "path", logInfo.Path, "err", uErr)
+	if logInfo.File != nil {
+		if uErr := h.recorder.SubmitLogFile(logInfo); uErr != nil {
+			slog.Error("Failed to update log file", "path", logInfo.Path, "err", uErr)
+		}
 	}
 	h.router.Complete(selection, router.Outcome{
 		Success:        code >= 200 && code < 300 && logInfo.Header.Meta.Error == "",
@@ -2520,23 +2530,20 @@ func (h *Handler) writeSyntheticAnthropicCountTokens(
 	fmt.Fprintf(headerBuf, "Content-Length: %d\r\n", len(responseBody))
 	headerBuf.WriteString("\r\n")
 
-	if _, err := logInfo.File.Write([]byte("\n")); err != nil {
-		slog.Error("Failed to write synthetic count_tokens separator", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+	if _, err := responseCassetteWrite(logInfo.File, []byte("\n")); err != nil {
+		abortRecordingWrite(h.recorder, logInfo, "write synthetic count_tokens response separator", err)
 		writeProxyError(irw, r, http.StatusInternalServerError, "internal_error", "failed to record count_tokens response")
 		return
 	}
-	nHead, err := logInfo.File.Write(headerBuf.Bytes())
+	nHead, err := responseCassetteWrite(logInfo.File, headerBuf.Bytes())
 	if err != nil {
-		slog.Error("Failed to write synthetic count_tokens response header", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+		abortRecordingWrite(h.recorder, logInfo, "write synthetic count_tokens response header", err)
 		writeProxyError(irw, r, http.StatusInternalServerError, "internal_error", "failed to record count_tokens response")
 		return
 	}
-	nBody, err := logInfo.File.Write(responseBody)
+	nBody, err := responseCassetteWrite(logInfo.File, responseBody)
 	if err != nil {
-		slog.Error("Failed to write synthetic count_tokens response body", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+		abortRecordingWrite(h.recorder, logInfo, "write synthetic count_tokens response body", err)
 		writeProxyError(irw, r, http.StatusInternalServerError, "internal_error", "failed to record count_tokens response")
 		return
 	}
@@ -2970,21 +2977,18 @@ func (h *Handler) serveSyntheticModelJSON(w http.ResponseWriter, r *http.Request
 	headerBuf.WriteString("Content-Type: application/json\r\n")
 	fmt.Fprintf(headerBuf, "Content-Length: %d\r\n", len(body))
 	headerBuf.WriteString("\r\n")
-	if _, err := logInfo.File.Write([]byte("\n")); err != nil {
-		slog.Error("Failed to write synthetic model-info separator", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+	if _, err := responseCassetteWrite(logInfo.File, []byte("\n")); err != nil {
+		abortRecordingWrite(h.recorder, logInfo, "write synthetic model-info response separator", err)
 		return
 	}
-	nHead, err := logInfo.File.Write(headerBuf.Bytes())
+	nHead, err := responseCassetteWrite(logInfo.File, headerBuf.Bytes())
 	if err != nil {
-		slog.Error("Failed to write synthetic model-info response header", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+		abortRecordingWrite(h.recorder, logInfo, "write synthetic model-info response header", err)
 		return
 	}
-	nBody, err := logInfo.File.Write(body)
+	nBody, err := responseCassetteWrite(logInfo.File, body)
 	if err != nil {
-		slog.Error("Failed to write synthetic model-info response body", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+		abortRecordingWrite(h.recorder, logInfo, "write synthetic model-info response body", err)
 		return
 	}
 
@@ -3066,21 +3070,18 @@ func (h *Handler) recordSelectionFailure(r *http.Request, start time.Time, statu
 	fmt.Fprintf(headerBuf, "Content-Length: %d\r\n", len(body))
 	headerBuf.WriteString("\r\n")
 
-	if _, err := logInfo.File.Write([]byte("\n")); err != nil {
-		slog.Error("Failed to write selection-failure separator", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+	if _, err := responseCassetteWrite(logInfo.File, []byte("\n")); err != nil {
+		abortRecordingWrite(h.recorder, logInfo, "write selection-failure response separator", err)
 		return
 	}
-	nHead, err := logInfo.File.Write(headerBuf.Bytes())
+	nHead, err := responseCassetteWrite(logInfo.File, headerBuf.Bytes())
 	if err != nil {
-		slog.Error("Failed to write selection-failure response header", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+		abortRecordingWrite(h.recorder, logInfo, "write selection-failure response header", err)
 		return
 	}
-	nBody, err := logInfo.File.Write(body)
+	nBody, err := responseCassetteWrite(logInfo.File, body)
 	if err != nil {
-		slog.Error("Failed to write selection-failure response body", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+		abortRecordingWrite(h.recorder, logInfo, "write selection-failure response body", err)
 		return
 	}
 
@@ -3334,21 +3335,18 @@ func (h *Handler) recordLimitRejectionWithBody(r *http.Request, start time.Time,
 	fmt.Fprintf(headerBuf, "Content-Length: %d\r\n", len(body))
 	headerBuf.WriteString("\r\n")
 
-	if _, err := logInfo.File.Write([]byte("\n")); err != nil {
-		slog.Error("Failed to write limit-rejection separator", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+	if _, err := responseCassetteWrite(logInfo.File, []byte("\n")); err != nil {
+		abortRecordingWrite(h.recorder, logInfo, "write limit-rejection response separator", err)
 		return
 	}
-	nHead, err := logInfo.File.Write(headerBuf.Bytes())
+	nHead, err := responseCassetteWrite(logInfo.File, headerBuf.Bytes())
 	if err != nil {
-		slog.Error("Failed to write limit-rejection response header", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+		abortRecordingWrite(h.recorder, logInfo, "write limit-rejection response header", err)
 		return
 	}
-	nBody, err := logInfo.File.Write(body)
+	nBody, err := responseCassetteWrite(logInfo.File, body)
 	if err != nil {
-		slog.Error("Failed to write limit-rejection response body", "path", logInfo.Path, "err", err)
-		_ = logInfo.File.Close()
+		abortRecordingWrite(h.recorder, logInfo, "write limit-rejection response body", err)
 		return
 	}
 
