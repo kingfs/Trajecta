@@ -124,6 +124,16 @@ describe("route inspector candidate groups", () => {
     assert.equal(groups.selectable[0].available_at, undefined);
   });
 
+  it("keeps a legitimate priority of 0 instead of treating it as missing", () => {
+    const zeroPriority = { ...selected, candidate_id: "zero-priority", priority: 0 };
+    const got = inspectorCandidates({ result: { candidates: [zeroPriority] } });
+    assert.equal(got.length, 1);
+    assert.equal(got[0].priority, 0);
+    assert.notEqual(got[0].priority, undefined);
+    const groups = groupInspectorCandidates(got, "zero-priority");
+    assert.equal(groups.selected[0].priority, 0);
+  });
+
   it("places a candidate with no selectable flag in the filtered group", () => {
     const groups = groupInspectorCandidates([{ candidate_id: "old", reason: "model_not_matched" }], "old");
     assert.deepEqual(groups.filtered.map((candidate) => candidate.candidate_id), ["old"]);

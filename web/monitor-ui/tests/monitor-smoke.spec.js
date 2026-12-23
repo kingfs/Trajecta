@@ -717,6 +717,11 @@ test("the routing page keeps the routing settings and the dry-run inspector", as
   await expect(page.getByText("Channel health: healthy").first()).toBeVisible();
   await expect(page.getByText("Model health: open", { exact: true })).toBeVisible();
   await expect(page.getByText("requires_responses", { exact: true })).toBeVisible();
+  await expect(
+    page
+      .locator("article.routing-candidate-card", { hasText: "openai-backup:default" })
+      .locator(".detail-meta-pill", { hasText: "Priority" }),
+  ).toContainText("0");
 });
 
 // The square's filter is the part a unit test cannot see: the scope switch and
@@ -2634,7 +2639,9 @@ function routeInspectPayload(request) {
       upstream_endpoint: "responses",
       upstream_model: "gpt-4o",
       weight: 1.25,
-      priority: 100,
+      // Priority 0 is the channel schema default and the lowest strict tier;
+      // it must render as 0, not as the "-" missing-value marker.
+      priority: 0,
       selectable: true,
       reason: "selected",
       rank: 2,

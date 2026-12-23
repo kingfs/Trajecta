@@ -13,9 +13,10 @@ import (
 
 // TestRoutingInspectReportsCandidateWeightPriorityAndFallbackOrder pins the
 // additive inspect fields: each candidate reports the channel's weight and
-// priority, and the plan's fallbacks_considered is the same ordered list as
-// candidates (the router copies one slice into both) so the UI has a single
-// source for the fallback order.
+// priority (including priority 0, a legitimate default tier), and the plan's
+// fallbacks_considered is the same ordered list as candidates (the router
+// copies one slice into both) so the UI has a single source for the fallback
+// order.
 func TestRoutingInspectReportsCandidateWeightPriorityAndFallbackOrder(t *testing.T) {
 	st, err := newTestStore(t.TempDir())
 	if err != nil {
@@ -29,6 +30,7 @@ func TestRoutingInspectReportsCandidateWeightPriorityAndFallbackOrder(t *testing
 	}{
 		"primary": {priority: 200, weight: 2.5},
 		"backup":  {priority: 100, weight: 1.25},
+		"zero":    {priority: 0, weight: 0.75},
 	}
 	for _, channel := range []store.ChannelConfigRecord{
 		{
@@ -49,6 +51,16 @@ func TestRoutingInspectReportsCandidateWeightPriorityAndFallbackOrder(t *testing
 			APIType:        upstream.APITypeChatCompletions,
 			Priority:       100,
 			Weight:         1.25,
+			Enabled:        true,
+		},
+		{
+			ID:             "zero",
+			Name:           "Zero priority",
+			BaseURL:        "https://zero.example/v1",
+			ProviderPreset: "openai",
+			APIType:        upstream.APITypeChatCompletions,
+			Priority:       0,
+			Weight:         0.75,
 			Enabled:        true,
 		},
 	} {
@@ -87,9 +99,10 @@ func TestRoutingInspectReportsCandidateWeightPriorityAndFallbackOrder(t *testing
 	}
 
 	// The raw JSON must carry the new fields so an external consumer receives
-	// them, and fallbacks_considered must not be a second/divergent list.
+	// them, including a legitimate priority of 0, and fallbacks_considered
+	// must not be a second/divergent list.
 	raw := rr.Body.String()
-	for _, field := range []string{`"weight":2.5`, `"priority":200`, `"weight":1.25`, `"priority":100`} {
+	for _, field := range []string{`"weight":2.5`, `"priority":200`, `"weight":1.25`, `"priority":100`, `"weight":0.75`, `"priority":0`} {
 		if !strings.Contains(raw, field) {
 			t.Fatalf("inspect response missing %s: %s", field, raw)
 		}

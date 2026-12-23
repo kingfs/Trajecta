@@ -88,9 +88,11 @@ type RoutePlan struct {
 	SelectedChannelID       string                   `json:"selected_channel_id,omitempty"`
 	UpstreamModel           string                   `json:"upstream_model,omitempty"`
 	// PriorityMode and SelectedTier expose how the router interpreted
-	// channel priority for this decision (compat vs strict).
+	// channel priority for this decision (compat vs strict). SelectedTier is
+	// nil when the plan selected no target (a rejection or failure) so a
+	// selected tier of 0 is reported as 0 only for an actual selection.
 	PriorityMode        string            `json:"priority_mode,omitempty"`
-	SelectedTier        int               `json:"selected_tier,omitempty"`
+	SelectedTier        *int              `json:"selected_tier,omitempty"`
 	Strategy            ResponsesStrategy `json:"strategy,omitempty"`
 	Reason              string            `json:"reason,omitempty"`
 	FallbacksConsidered []PlanCandidate   `json:"fallbacks_considered,omitempty"`
@@ -115,10 +117,11 @@ type PlanCandidate struct {
 	UpstreamModel    string           `json:"upstream_model,omitempty"`
 	// Weight and Priority are the target's selection cost inputs copied from
 	// the router's CandidateDecision so a reader can see which knobs produced
-	// Rank. Both are optional in the wire shape: earlier responses omitted
-	// them and existing consumers must keep decoding those responses.
-	Weight     float64 `json:"weight,omitempty"`
-	Priority   int     `json:"priority,omitempty"`
+	// Rank. New responses always include both, matching CandidateDecision
+	// (priority 0 is a legitimate tier); earlier responses may omit them,
+	// which decodes to the zero values, and older consumers ignore new fields.
+	Weight     float64 `json:"weight"`
+	Priority   int     `json:"priority"`
 	Selectable bool    `json:"selectable"`
 	Reason     string  `json:"reason,omitempty"`
 	Rank       int     `json:"rank"`

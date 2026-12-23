@@ -251,6 +251,35 @@ func TestPlanCandidateDecodesResponseWithoutWeightOrPriority(t *testing.T) {
 	}
 }
 
+// TestPlanCandidateSerializesZeroPriorityAndWeight pins that the new fields
+// are unconditional in responses: priority 0 is a legitimate tier (the channel
+// schema defaults to it and strict mode treats it as the lowest tier), so it
+// must not be dropped by omitempty the way it was before this fix.
+func TestPlanCandidateSerializesZeroPriorityAndWeight(t *testing.T) {
+	encoded, err := json.Marshal(PlanCandidate{
+		CandidateID: "zero",
+		Selectable:  true,
+		Reason:      ReasonSelected,
+		Rank:        1,
+	})
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	for key, want := range map[string]string{"priority": "0", "weight": "0"} {
+		got, ok := decoded[key]
+		if !ok {
+			t.Fatalf("candidate JSON keys = %v, missing %q (encoded: %s)", keysOf(decoded), key, encoded)
+		}
+		if string(got) != want {
+			t.Fatalf("candidate %s = %s, want %s (encoded: %s)", key, got, want, encoded)
+		}
+	}
+}
+
 func keysOf[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for key := range m {
