@@ -253,9 +253,16 @@ func operationAuditMiddleware(next http.Handler, recorder *opaudit.Recorder) htt
 		})
 	}
 	if recorder == nil {
-		return next
+		return rejectNonCanonicalWritePaths(next)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Reject non-canonical write paths before routing, auth or audit state.
+		// The handlers re-dispatch from pathClean(r.URL.Path); letting encoded
+		// slashes/dot segments reach them could perform a write the audit route
+		// classifier never mapped (or map it to a different target/action).
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		pattern, action, targetType, targetID, targetLabel := monitorOperationRoute(r.Method, r.URL.EscapedPath())
 		if action == "" {
 			next.ServeHTTP(w, r)

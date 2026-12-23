@@ -471,6 +471,8 @@ Deep link 支持 query 参数 `tab`（`conversation`、`protocol`、`trajectory`
 
 **安全口径与边界**：绝不记录密码、密码哈希、完整 Token、API key、代理 URL/凭据、请求/响应体、原始 path/query 或任意错误文本；`route_pattern` 是归一化路由模板，`target_id`/`target_label` 是从匹配路径解码并截断的资源标识，query 只用于过滤且不写回。`change_summary` 只保留白名单字段（例如 `enabled`、`role`、`models_added`、`provider_preset`、`allowed_models`、`rpm_limit`，代理只记是否已配置的布尔值）；个人 Token 只记 id、名称、scope 与 12 字符展示 prefix（不记明文/hash），空名称规范为 `api-token`；用户只记名称/角色/启用状态与是否重置密码。表上没有普通管理 API 的修改或删除入口；append-only 目前是应用层约定：store 只暴露 `InsertOperationAudit`/`ListOperationAudits`，ent 生成器仍会生成 `OperationAuditLog.Update/Delete` builder，数据库也没有 trigger/约束，由 `internal/store` 的 `TestOperationAuditRemainsAppendOnlyInProductionCode` 守卫防止生产代码误用；清理/保留期命令、导出与 transfer bundle、Monitor 页面和 CLI/MCP 查询留待 #120 后续阶段。
 
+**非规范路径**：写方法（POST/PATCH/DELETE 等）如果使用会改变段结构的非规范路径——编码 `/`（`%2F`/`%2f`）、字面或编码的 `.`/`..` 段、尾斜杠、空段、静态/标识段百分号编码、控制字符或反斜杠——会在进入路由和鉴权前直接返回 404，不写回也不产生审计行（admin、viewer、未认证结果一致，不会出现绕过的成功行或错配目标行）。合法模型名中的编码斜杠是唯一例外：`/api/channels/{id}/models/{model}` 的 `{model}` 作为单个转义段可携带 `%2F`（例如 `vip%2Fdeepseek-v4-pro`），但点段、空段、反斜杠、控制字符和尾斜杠仍被拒绝，并正常记录 `channel.model.update`/`delete`。
+
 ## 排障建议
 
 请求失败时按顺序查看：

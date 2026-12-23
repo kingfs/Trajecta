@@ -957,6 +957,9 @@ func channelListCreateAPIHandlerUncommitted(st *store.Store, rtr *router.Router,
 
 func channelDetailAPIHandlerUncommitted(st *store.Store, rtr *router.Router, channelService *channel.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return
@@ -1069,6 +1072,9 @@ func channelBootstrapSettingsAPIHandler(st *store.Store, channelService *channel
 
 func modelAliasListCreateAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return
@@ -1108,6 +1114,9 @@ func modelAliasListCreateAPIHandler(st *store.Store) http.HandlerFunc {
 
 func modelAliasValidateAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return
@@ -1143,6 +1152,9 @@ func modelAliasValidateAPIHandler(st *store.Store) http.HandlerFunc {
 
 func modelAliasDetailAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return

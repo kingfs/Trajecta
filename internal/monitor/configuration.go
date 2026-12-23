@@ -19,6 +19,9 @@ type configurationHandlerFactory func(*store.Store, *router.Router, *channel.Ser
 // succeed. Existing handlers operate on the transaction, with reload deferred.
 func configurationAPIHandler(st *store.Store, rtr *router.Router, svc *channel.Service, factory configurationHandlerFactory) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil || r.Method == http.MethodGet || r.Method == http.MethodHead || strings.HasSuffix(r.URL.Path, "/validate") {
 			factory(st, rtr, svc)(w, r)
 			return
@@ -106,6 +109,9 @@ func channelListCreateAPIHandler(st *store.Store, rtr *router.Router, svc *chann
 func channelDetailAPIHandler(st *store.Store, rtr *router.Router, svc *channel.Service) http.HandlerFunc {
 	wrapped := configurationAPIHandler(st, rtr, svc, channelDetailAPIHandlerUncommitted)
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		// Channel probe does network I/O outside the configuration transaction
 		// (see channelProbeAPIHandler), so it bypasses the generic wrapper while
 		// every other channel write keeps the transaction contract.

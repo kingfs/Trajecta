@@ -93,6 +93,9 @@ type detectorPluginPatchRequest struct {
 // answers 409 plugin_in_use unless force is set.
 func detectorPluginDetailAPIHandler(st *store.Store, rt *detector.Runtime, mappings SecretMappingAdmin) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodPatch {
 			w.Header().Set("Allow", http.MethodPatch)
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})

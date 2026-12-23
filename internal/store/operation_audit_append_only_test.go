@@ -13,16 +13,20 @@ import (
 // are only inserted and read. The database has no trigger/constraint and ent
 // still generates update/delete builders, so a regression would otherwise be
 // silent. The guard fails if production code under internal/ or cmd/ starts
-// updating/deleting rows, names the generated ent entity, or adds a store
-// method other than the two explicit read/write entry points.
+// updating/deleting rows, names the generated ent entity, or adds any
+// *store.Store method in a file touching the operation-audit surface other than
+// the two explicit entry points (plus the SQLite schema upgrade hook, which
+// only creates the table/indexes).
 func TestOperationAuditRemainsAppendOnlyInProductionCode(t *testing.T) {
 	root := filepath.Join("..", "..")
 	entityIdentifier := regexp.MustCompile(`\bOperationAuditLog\b|operationauditlog\.(?:Update|Delete|DeleteOne|DeleteID)|dao\.OperationAuditLog`)
 	forbiddenSQL := regexp.MustCompile(`(?i)\b(?:UPDATE|DELETE\s+FROM|TRUNCATE|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+operation_audit_logs\b`)
-	storeMethod := regexp.MustCompile(`func \(s \*Store\) ([A-Za-z0-9_]*OperationAudit[A-Za-z0-9_]*)\(`)
+	storeMethod := regexp.MustCompile(`func \(s \*Store\) ([A-Za-z0-9_]+)\(`)
+	auditSurface := regexp.MustCompile(`operation_audit_logs|OperationAuditRecord|OperationAuditFilter|OperationAuditCursor|OperationAuditPage|InsertOperationAudit|ListOperationAudits`)
 	allowedMethods := map[string]bool{
-		"InsertOperationAudit": true,
-		"ListOperationAudits":  true,
+		"InsertOperationAudit":      true,
+		"ListOperationAudits":       true,
+		"applySQLiteSchemaUpgrades": true,
 	}
 
 	for _, top := range []string{"internal", "cmd"} {
@@ -45,9 +49,11 @@ func TestOperationAuditRemainsAppendOnlyInProductionCode(t *testing.T) {
 			if forbiddenSQL.MatchString(text) {
 				t.Errorf("%s contains an update/delete/truncate statement for operation_audit_logs", path)
 			}
-			for _, match := range storeMethod.FindAllStringSubmatch(text, -1) {
-				if !allowedMethods[match[1]] {
-					t.Errorf("%s adds Store.%s on operation audit; only InsertOperationAudit and ListOperationAudits are allowed", path, match[1])
+			if strings.HasPrefix(filepath.ToSlash(path), "internal/store/") && auditSurface.MatchString(text) {
+				for _, match := range storeMethod.FindAllStringSubmatch(text, -1) {
+					if !allowedMethods[match[1]] {
+						t.Errorf("%s adds Store.%s on a file touching operation audit; only InsertOperationAudit and ListOperationAudits are allowed", path, match[1])
+					}
 				}
 			}
 			return nil

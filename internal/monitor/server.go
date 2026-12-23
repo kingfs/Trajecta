@@ -332,9 +332,9 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 		})
 	}
 	routes.Handle("/", appHandler())
-	var routeHandler http.Handler = routes
+	routeHandler := rejectNonCanonicalWritePaths(http.Handler(routes))
 	if routeRecorder != nil {
-		routeHandler = operationAuditMiddleware(routes, routeRecorder)
+		routeHandler = operationAuditMiddleware(routeHandler, routeRecorder)
 	}
 	// The provided mux keeps caller-owned routes (MCP, fixtures, pprof); the
 	// Monitor API and SPA fall through this single root handler.

@@ -44,6 +44,9 @@ func channelProbePathChannelID(r *http.Request) (string, bool) {
 	if r == nil || r.URL == nil {
 		return "", false
 	}
+	if nonCanonicalWritePath(r.Method, r.URL.EscapedPath()) {
+		return "", false
+	}
 	rest := strings.TrimPrefix(pathClean(r.URL.Path), "/api/channels/")
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || parts[1] != "probe" {
@@ -66,6 +69,9 @@ func channelProbePathChannelID(r *http.Request) (string, bool) {
 // newer configuration.
 func channelProbeAPIHandler(st *store.Store, rtr *router.Router, channelService *channel.Service, channelID string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return

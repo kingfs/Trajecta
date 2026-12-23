@@ -616,6 +616,36 @@ func TestOperationAuditRecordsProviderPresetCreateAndUpdate(t *testing.T) {
 		t.Fatalf("channel.create summary recorded an empty provider_preset: %v", createSummary)
 	}
 
+	// A create request that explicitly names a preset must keep provider_preset
+	// in the whitelisted summary (the field the follow-up review reproduced).
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/channels", `{
+		"name":"Preset With Value","base_url":"https://preset-value.invalid/v1",
+		"api_key":"sk-preset-key-12345",
+		"provider_preset":"openai",
+		"api_type":"chat_completions","protocol_family":"openai_compatible"
+	}`))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("create channel with provider_preset = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	var presetCreate store.OperationAuditRecord
+	for _, row := range operationAuditsByAction(t, st, "channel.create") {
+		if row.TargetLabel == "Preset With Value" {
+			presetCreate = row
+			break
+		}
+	}
+	if presetCreate.ID == "" {
+		t.Fatalf("channel.create row for explicit provider_preset missing; rows=%s", dumpOperationAudits(t, st))
+	}
+	var presetCreateSummary map[string]any
+	if err := json.Unmarshal([]byte(presetCreate.ChangeSummaryJSON), &presetCreateSummary); err != nil {
+		t.Fatalf("decode explicit-preset create summary: %v", err)
+	}
+	if presetCreateSummary["provider_preset"] != "openai" {
+		t.Fatalf("channel.create explicit provider_preset summary = %s, want provider_preset openai", presetCreate.ChangeSummaryJSON)
+	}
+
 	rr = httptest.NewRecorder()
 	mux.ServeHTTP(rr, authedRequest(http.MethodPatch, "/api/channels/"+created.ID, `{"provider_preset":"openai"}`))
 	if rr.Code != http.StatusOK {
@@ -629,7 +659,7 @@ func TestOperationAuditRecordsProviderPresetCreateAndUpdate(t *testing.T) {
 	if updateAudit.ChangeSummaryJSON != `{"provider_preset":"openai"}` {
 		t.Fatalf("channel.update summary = %s, want provider_preset preserved", updateAudit.ChangeSummaryJSON)
 	}
-	if raw := dumpOperationAudits(t, st); strings.Contains(raw, "sk-preset-SECRET-should-not-persist") || strings.Contains(raw, "sk-dbuoio") {
+	if raw := dumpOperationAudits(t, st); strings.Contains(raw, "sk-preset-key-12345") || strings.Contains(raw, "sk-dbuoio") {
 		t.Fatalf("provider preset audit leaked the API key: %s", raw)
 	}
 }
