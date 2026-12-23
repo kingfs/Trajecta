@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+- Monitor 概览新增三步 onboarding 清单（`GET /api/onboarding`）：按当前用户的真实事实展示渠道、API Token 与首条客户端可见 trace 是否就绪，并链接到对应页面。接口只读，渠道判定使用元数据投影（不解密渠道密钥），不建表、不写 `app_settings`，也不触碰录制或路由路径；折叠状态保存在本地存储。真实服务夹具挂载隔离 auth store，未配置 auth store 的隔离夹具下 token 步保持未完成、其余步骤照常返回。
+- 路由检查器补全（`POST /api/routing/inspect` 与 Monitor 路由页）：候选始终输出 `weight`、`priority`（包括合法 `priority: 0`；旧响应缺字段时解码为 0），`selected_tier` 仅在有选中目标时输出（`strict` 模式下 tier 0 也输出 `0`）；`fallbacks_considered` 与 `candidates` 同源同序，检查器按「已选中 / 备选顺序 / 已过滤」单列表分组，并展示别名链、渠道/模型健康与可用时间。检查器仍是 dry-run，不读写 sticky、不增加 inflight；不覆盖 Gemini 入口、sticky/Header 输入与已禁用渠道。
+- Trace 与会话详情时间线新增上下文 Token 曲线叠加：复用时间线坐标轴，支持 latest 与累计口径并与步骤账本/统计表数字对齐，显示峰值、悬停提示，点击或拖动选区联动账本高亮与滚动；窄屏下表头换行且不溢出。
+- 个人 API Token 策略：`api_tokens` 新增 `allowed_models`（JSON 数组，`NULL`/空表示不限制）与 `rpm_limit`（整数，`0` 表示不限制），由 Postgres 迁移 `20261223121000_add_api_token_policy` 与 SQLite auth 迁移同步，并重建 ent schema/DAO；`auth.VerifyToken` 把 token 行 ID（`Principal.TokenID`）与策略写入 principal。CLI `auth create-token` 新增 `--allowed-models` / `--rpm-limit`，JSON 与 dry-run 输出包含这两个字段；Monitor Token 对话框可维护策略，列表展示策略列。代理在鉴权后立即执行 RPM（进程内 60 秒滑动窗口，按 `TokenID` 分桶，超限返回 429 `rate_limited`，`Retry-After` 为最早一条记录离开窗口的秒数，被拒请求不记入窗口），随后读取请求体并执行模型白名单：与路由器共用有效请求模型解析，支持路径模型（Gemini/Vertex/Publisher/Project 及 `:action`）、别名与 protocol wire model；默认开启的协议转换以路径模型及其 alias/wire 映射为准，不读取 body 中不同的 `model`；请求无法确定唯一模型时返回 403 `model_not_allowed`，顶层 `model` 键重复或大小写歧义返回 400 `invalid_request_body`；`/v1/models` 聚合列表按白名单过滤，`/v1/models/{model}` 与 Ollama `/api/show` 同受约束；本地 Responses 内部 model call 继承入口 token 身份与入口模型，不重复消耗 RPM；只读 `GET <responses_server.path>/{id}/input_items` 为非模型例外。受限 token 的策略拒绝发生在选路与录制之前，不访问上游也不产生 cassette/trace。
+- 管理操作审计一期：新增 `internal/opaudit` 与 append-only 的 `operation_audit_logs` 表（Postgres 迁移 `20261223120000_add_operation_audit_logs`，与 SQLite 启动 schema、ent schema 一致），记录 source、actor、动作、目标、结果、稳定错误码、`X-Request-Id`/`request_id`、归一化 `route_pattern`、client ip/user agent 与白名单 `change_summary_json`，绝不保存密码、哈希、完整 token、API key、凭据、body、原始 path/query 或任意错误文本。Monitor 的内层路由 mux 外挂审计中间件：生成请求 id、归一化具体路径到路由模板、捕获已验证 actor，并对未被显式记录的写请求补写失败/拒绝行（401/403 为 `denied`，400/404/409/5xx 与 panic 为 `failure`，仅 2xx 为 `success`，3xx 不记成功；GET/HEAD/OPTIONS 不产生行）；配置类成功写入与审计行在同一个 `ConfigurationTransaction` 内提交，业务回滚时一起回滚。auth 用户/Token 写入通过 auth-store sink 记录（登录签发的会话 token 不记为 `auth.token.create`），CLI auth 写入使用 `source=cli`；Token 创建审计记录目标 id、名称、scope、12 字符展示 prefix 与安全策略摘要（`allowed_models`/`rpm_limit`），空名称规范为 `api-token`，失败尝试不带 prefix。新增 admin-only `GET /api/operation-audits`（`since`/`until`/`actor`/`action`/`target_type`/`target_id`/`outcome`/`source`/`q`/`limit`/`cursor` keyset 分页；除 GET/HEAD 外 405）。一期覆盖写点、明确未覆盖项（`POST /api/analysis/jobs/{id}/cancel`、events 读/解/忽略、CLI 运维/迁移写命令等）与后续阶段边界已写入文档；append-only 为应用层约定并带 `internal/store` 守卫测试。审计前缀上的写请求若使用会改变段结构的非规范路径（编码 `/`、字面或编码点段、空段、尾斜杠、控制字符/反斜杠）会在路由/鉴权前 404，不写回也不记行；无害百分号编码（如自定义渠道/别名 ID 中的 `%3A`、`%20`）与 `/api/channels/{id}/models/{model}` 的合法编码模型名照常执行并正确归因；非审计路由（如 `/api/sessions/{id}/reanalyze`、`/api/models/{model}/spec-lookup` POST）保持原有编码路径行为。
+- `POST /api/provider-model-test` 报告级 `status` 新增 `inconclusive`：所有已尝试协议均为 `unknown` 时不再报告 `failed`，不产生建议、不写能力；混合「`unknown` + 确定性失败」仍为 `failed`，`partial` 表示至少一个成功且其余未成功。Monitor 模型卡结果块按中性「未判定」展示，旧后端 `failed` 且无失败芯片的响应同样中性兜底。
+
+### Changed
+- 发布记录整理：`CHANGELOG.md` 将 3.7.8 与 3.7.9 的条目归入各自版本并保留其历史 Known Limitations，`[Unreleased]` 仅记录下一版本变更。
+- 文档同步：`MONITOR_GUIDE`、`ROUTING_AND_CREDENTIALS`、`ARCHITECTURE`、`STATE_MACHINES`、`STORAGE_AND_DEPLOYMENT`、`IMPLEMENTATION_STATUS`、`PROXY_USAGE_EXAMPLES`、`RESPONSES_RUNTIME`、`DEVELOPMENT` 与 `AGENTS.md` 补充本批功能、存储/审计边界、未覆盖清单与算子口径。
+
+### Fixed
+- 录制残余写路径：透传响应的 separator/header/body、本地 Responses entry 的 header/body、synthetic `count_tokens`/model-info、selection-failure/limit-rejection 辅助直写以及内部 model call 响应写入失败时，都会关闭并清理半成品 cassette、清空录制句柄且不再提交/索引截断记录；`ENOSPC`/`EDQUOT`（及平台等价错误）归类为单一 owner 的 `write_no_space` 容量事件，其他写失败或删除失败写 `recording_write_failed`（事件路径/原因按 `redaction.MetadataText` 脱敏）。客户端已收到或正在接收的响应保持原样，客户端断开与上游读错误继续保留合法前缀 cassette；内部 model call 响应写失败为 fail-closed 例外：使该 model call 失败，并经 `runtime.RecordingWriteError` 向客户端返回稳定 500 `internal_error` 通用文案（不暴露路径或 errno），脱敏明细只留在 `Meta.Error`、审计与系统事件。
+- 派生数据刷新可重启：`StartDerivedRefresh` 在 `StopDerivedRefresh` 之后可以重新拉起后台 flusher；`Close` 之后调用 `StartDerivedRefresh` 为 no-op；`Stop` 只等待本次触发 running→stopped 的那一代，不排空队列，flush 由 `derivedFlushMu` 串行化，`derivedAsync` 跨 Stop 保持。
+
 ## [3.7.9] - 2026-12-23
 
 ### Changed
