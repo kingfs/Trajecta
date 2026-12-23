@@ -22,6 +22,8 @@
 - Monitor 受保护 API 未配置 verifier 且没有进程内 principal 时返回 503；`/api/auth/status` 同样返回 503 和 `auth_required: true`，不再把缺失配置报告为匿名模式。登录页所需的状态、登录入口和无敏感信息的 `/healthz` 无需预先登录。
 - 外部 Monitor 请求必须通过配置的 verifier，即使 context 已有 principal，也不能跳过校验。MCP 的内部 Monitor mux 没有 verifier，只复用外层 MCP middleware 已认证的 context principal，管理员接口仍检查角色。外部 HTTP 客户端不能通过请求头构造该 context 值。
 - 隔离测试通过 `auth.AllowAnonymousForTest()` 显式选择匿名管理员；`ScopedVerifier` 保留这一全 scope 测试身份。生产构造路径不使用此逃生口。Monitor 测试 helper 仅在两个 verifier 都未配置时注入它，不覆盖 `AuthVerifier` 的回退语义。
+- API token 鉴权由 `auth.Store.VerifyToken` 每次请求回查 token 行并填入 `auth.Principal` 的 `TokenID`、`Scope`、`AllowedModels` 与 `RPMLimit`；`ScopedVerifier` 原样保留这些字段。Monitor JWT（`SessionVerifier`）与匿名测试身份没有 token 行，保持 `TokenID=0` 且无模型/RPM 策略。token 过期、撤销或所属用户禁用在下一次请求立即生效（鉴权仍以数据库为准）。
+- 代理保留完整 principal 到请求 context，并在鉴权后、选路/录制前执行 token 策略：鉴权 401 → token RPM 429 → 模型白名单 403。被 token 策略拒绝的请求不访问上游、不创建 cassette 或 trace；`/v1/models` 列表按白名单过滤，模型详情与 Ollama `/api/show` 同样受白名单约束。细节见下方「API Token 模型白名单与 RPM」。
 
 ## 数据模型
 
@@ -166,9 +168,26 @@ SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` �
 - 当 `limits.enabled = true` 时，未知 scope 在配置加载期直接报错 `limits.scope %q is not supported; use one of global, header, channel, route_target, credential`；`header` scope 缺少 `limits.channel_key_header` 也会报错。因此不会出现“限流被静默忽略”。
 - pre-selection 判定 `global` 与 `header`（按 `channel_key_header` 取值分桶，取不到时归入 `missing`）。
 - post-selection 判定 `channel`（键为 channel ID）、`route_target`（键为 route target ID）、`credential`（键为 channel + credential）——三者都依赖 router 选择结果中的凭据身份。
-- 拒绝语义：并发拒绝返回 `429` 与 `limit.concurrency_rejected`；队列饱和返回 `503` 与 `limit.queue_saturated`。当前没有速率（时间窗口）限制。
+- 拒绝语义：并发拒绝返回 `429` 与 `limit.concurrency_rejected`，并带 `Retry-After: 1`（该 limiter 没有具体解锁时刻，只给固定 1 秒提示）；队列饱和返回 `503` 与 `limit.queue_saturated`。该并发 limiter 本身仍没有时间窗口；按 token 的 RPM 是另一层，见下一节。
 - 拒绝会写入带 `limit_key_fingerprint` 的事件，不写原始 limit key。
 - tracked 的 `config/config.yaml` 目前没有 `limits` 示例块，实际字段以 `internal/config` 结构体为准。
+
+## API Token 模型白名单与 RPM
+
+`api_tokens` 增加两列（Postgres 迁移 `20261223120000_add_api_token_policy` 与同名 SQLite auth 迁移，ent schema/DAO 同步）：
+
+- `allowed_models`：JSON 字符串数组（Postgres `jsonb NULL`、SQLite `json NULL`）。`NULL`/空数组表示不限制。创建时去首尾空白、忽略空项、按大小写不敏感去重并保留首次拼写；匹配同样按大小写不敏感的完整名称，不支持通配符。旧 token 该列为空，行为不变。
+- `rpm_limit`：整数（Postgres `bigint`），默认 `0` 表示不限制；负数在创建时被拒绝。单位为每分钟请求数。
+
+执行语义：
+
+- 模型白名单：从请求体提取模型名（`/v1/chat/completions`、`/v1/responses`、`/v1/messages` 等；无请求体模型时回退到路径模型，如 Gemini），请求被允许当且仅当「客户端请求名」或「该请求在配置里解析出的任一名称」命中白名单：`model_aliases.target_model`、渠道 `channel_models.upstream_model` / protocol wire alias、`responses_server.model_profiles[].upstream_model`。这是**请求名或解析后目标名任一匹配**；反向不成立——白名单里只写别名 `fast` 时，直接请求其目标 `gpt-4o-mini` 仍需 `gpt-4o-mini` 本身命中。不匹配返回协议族 403 `model_not_allowed`：OpenAI/Responses 为 `{"error":{"code":"model_not_allowed","type":"invalid_request_error",...}}`，Anthropic 为 `{"type":"error","error":{"type":"permission_error",...}}`。
+- 覆盖入口：`/v1/chat/completions`、`/v1/responses`（原生直通与本地 runtime 入口）、`/v1/messages`，以及带模型的其他代理路径（含 Gemini path 模型、`/v1/models/{model}`、Ollama `/api/show`）。`/v1/models` 聚合列表用同一规则过滤，只保留 token 可调用的模型名（`RuntimeTargets` 同时列出别名时，别名与可解析到的目标按规则各自出现）。
+- 本地 Responses runtime：入口请求先按白名单校验；随后 runtime 通过请求 context 把入口 token 身份与入口模型带入每一次内部 Chat Completions/model call。内部调用在入口模型或内部模型任一命中白名单时允许（因此 `model_profiles[].upstream_model` 改写与别名解析都能工作），否则在发往上游前以 403 拒绝；内部调用不额外消耗 RPM，RPM 只统计客户端入口请求。
+- RPM：`internal/limit/rpm.go` 的进程内 60 秒滑动窗口，按 `TokenID` 分桶。窗口内达到 `rpm_limit` 后返回 429 `rate_limited`，`Retry-After` 为最早一条记录离开窗口所需秒数（向上取整，至少 1 秒）；被拒绝的请求不记入窗口。仅本进程有效：重启归零、不跨实例、不持久化。
+- 顺序与记录：鉴权后立即执行 RPM，因此所有已鉴权的代理请求（含 `/v1/models` 与随后会被模型白名单拒绝的请求）都先占用 RPM 窗口；RPM 超限优先返回 429。模型白名单在请求体读取后、选路/并发限流/录制前执行。入口的模型白名单 403 与 RPM 429 都不访问上游、不写 cassette、不产生 trace（与鉴权 401 一致；并发 limit 的 429 仍按原行为记录 trace）。本地 Responses runtime 的内部调用若在入口已通过后仍被兜底拒绝，同样不会发往上游，但入口 trace 已由 entry 录制创建。
+- 作用范围：白名单与 RPM 只约束代理数据面；MCP 管理面按 token `scope` 鉴权，不因这两个字段改变权限。
+- 明确未做（留待后续与 #121/#14 一起设计）：`tpm_limit`、`monthly_budget_usd`、`project_id`/Workspace 隔离、`logs.token_id` 归因列与按 token 的用量/成本统计；RPM 也不跨进程或跨实例共享。
 
 ## 安全 metadata 与脱敏
 

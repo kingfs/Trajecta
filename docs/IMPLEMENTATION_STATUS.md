@@ -60,7 +60,7 @@ provider detection 属于部分实现：手动 `provider probe`、只读 `provid
 - Responses 与审计：`responses`、`response_items`、`request_audits`、`execution_events`、`upstream_exchanges`、`tool_call_audits`。
 - 渠道与模型：`channel_configs`、`channel_models`、`channel_probe_runs`、`model_catalog`、`model_aliases`。`upstream_targets` / `upstream_models` 仅为遗留兼容投影，不是当前配置事实源。
 - eval 与实验（已退役）：`internal/evals` 包、store 的 eval 方法簇与 `datasets`、`dataset_examples`、`eval_runs`、`scores`、`experiment_runs` 五张表的运行时代码已整体删除，UI/CLI/MCP 均无入口。新 SQLite 库不再建这五张表；Postgres 历史迁移仍会建表（迁移历史不重写），旧库数据原样保留。`trajecta export` 不再导出 eval 表，`trajecta import` 对旧 bundle 携带的 eval 表容忍跳过（按表记 `skipped_legacy`，不报错）；`db cleanup requests --purge-references` 保留对旧库 eval 引用行的清理能力，表不存在时自动跳过。
-- 其他：`app_settings`、`session_summaries`、`users`、`api_tokens`。
+- 其他：`app_settings`、`session_summaries`、`users`、`api_tokens`（含 `allowed_models` 与 `rpm_limit`，见 [路由、渠道与凭据](./ROUTING_AND_CREDENTIALS.md)）。
 
 `semantic_nodes` 与 `overview_metric_buckets` / `overview_metric_bucket_members` 已不再被写入或读取：SQLite 启动 schema 不再建这三张表，必需表检查（`internal/appdbmigrate`、`internal/store`）也不再要求它们；语义节点树改由 Protocol/详情视图按需从 cassette 重解析（`Store.SaveObservation` 只写 `trace_observations` 的紧凑摘要），Overview 直接聚合 `logs`，路由事实则落到 `logs` 新增的 `route_target_id` / `channel_id` / `credential_id` / `sticky_status` / `sticky_previous_upstream_id` 五列上。这三张表都已由 Postgres 迁移正式 DROP：`overview_metric_buckets` / `overview_metric_bucket_members` 由 `20261009120000_drop_overview_metric_tables`，`semantic_nodes` 由 `20261111000000_drop_semantic_nodes`；新库不会建表，旧库升级时数据随表删除，down 迁移只重建空表、不恢复数据（详见 [存储与部署](./STORAGE_AND_DEPLOYMENT.md)）。派生汇总命令当前只有 `trajecta db summary rebuild sessions`，`trajecta db summary rebuild overview` 已随派生表一起移除。
 
