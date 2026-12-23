@@ -217,7 +217,7 @@ type pluginPatchRequest struct {
 // unless force is set, so the UI can recommend disabling the channels first.
 func pluginDetailAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if rejectNonCanonicalWritePath(w, r) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
 			return
 		}
 		if r.Method != http.MethodPatch {

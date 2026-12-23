@@ -37,11 +37,10 @@ const (
 // The raw path and query are never stored: only this normalized pattern plus
 // the bounded, URL-decoded target id/label derived from the matched segment.
 //
-// Trailing slashes are accepted only where the concrete handler normalizes
-// them and still performs the write (resource detail/sub-resource paths). For
-// exact collection/settings endpoints a trailing slash has no matching handler
-// write, so it returns no action and is not turned into a misleading failure
-// row.
+// The escaped-path form unescapes each raw segment; the decoded form classifies
+// the same pathClean(r.URL.Path) value handlers dispatch from. The middleware
+// compares both so a structurally encoded path (encoded slash, dot segment or
+// empty segment) can neither bypass a mapped action nor be misattributed.
 func monitorOperationRoute(method, escapedPath string) (pattern, action, targetType, targetID, targetLabel string) {
 	method = strings.ToUpper(strings.TrimSpace(method))
 	if method != http.MethodPost && method != http.MethodPatch && method != http.MethodDelete {
@@ -62,6 +61,29 @@ func monitorOperationRoute(method, escapedPath string) (pattern, action, targetT
 		}
 		segments[i] = decoded
 	}
+	return monitorOperationRouteSegments(method, segments, trailingSlash)
+}
+
+// monitorOperationRouteDecoded classifies a decoded path (typically
+// pathClean(r.URL.Path), the same value prefix handlers dispatch from). It
+// exists so the middleware can detect when structural URL encoding makes the
+// escaped-path classification disagree with the handler's decoded route.
+func monitorOperationRouteDecoded(method, decodedPath string) (pattern, action, targetType, targetID, targetLabel string) {
+	method = strings.ToUpper(strings.TrimSpace(method))
+	if method != http.MethodPost && method != http.MethodPatch && method != http.MethodDelete {
+		return "", "", "", "", ""
+	}
+	decodedPath = strings.TrimSpace(decodedPath)
+	trailingSlash := strings.HasSuffix(decodedPath, "/")
+	decodedPath = strings.TrimRight(decodedPath, "/")
+	if decodedPath == "" {
+		return "", "", "", "", ""
+	}
+	segments := strings.Split(strings.TrimPrefix(decodedPath, "/"), "/")
+	return monitorOperationRouteSegments(method, segments, trailingSlash)
+}
+
+func monitorOperationRouteSegments(method string, segments []string, trailingSlash bool) (pattern, action, targetType, targetID, targetLabel string) {
 	if len(segments) < 2 || segments[0] != "api" {
 		return "", "", "", "", ""
 	}
@@ -253,17 +275,25 @@ func operationAuditMiddleware(next http.Handler, recorder *opaudit.Recorder) htt
 		})
 	}
 	if recorder == nil {
-		return rejectNonCanonicalWritePaths(next)
+		return rejectNonCanonicalAuditedWritePaths(next)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Reject non-canonical write paths before routing, auth or audit state.
-		// The handlers re-dispatch from pathClean(r.URL.Path); letting encoded
-		// slashes/dot segments reach them could perform a write the audit route
-		// classifier never mapped (or map it to a different target/action).
-		if rejectNonCanonicalWritePath(w, r) {
+		// Classify both the escaped path and the decoded pathClean(r.URL.Path)
+		// that prefix handlers dispatch from. If either maps to an audited
+		// phase-1 write and the path has a structural encoding change, reject
+		// before routing/auth/audit state so the write cannot happen under a
+		// different segment structure than the classifier saw.
+		rawPattern, rawAction, rawType, rawID, rawLabel := monitorOperationRoute(r.Method, r.URL.EscapedPath())
+		cleanPattern, cleanAction, cleanType, cleanID, cleanLabel := monitorOperationRouteDecoded(r.Method, pathClean(r.URL.Path))
+		if (rawAction != "" || cleanAction != "") &&
+			structuralNonCanonicalWritePath(r.Method, r.URL.EscapedPath(), r.URL.Path) {
+			http.NotFound(w, r)
 			return
 		}
-		pattern, action, targetType, targetID, targetLabel := monitorOperationRoute(r.Method, r.URL.EscapedPath())
+		pattern, action, targetType, targetID, targetLabel := rawPattern, rawAction, rawType, rawID, rawLabel
+		if action == "" {
+			pattern, action, targetType, targetID, targetLabel = cleanPattern, cleanAction, cleanType, cleanID, cleanLabel
+		}
 		if action == "" {
 			next.ServeHTTP(w, r)
 			return
