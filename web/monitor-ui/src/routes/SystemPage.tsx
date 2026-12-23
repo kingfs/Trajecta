@@ -34,7 +34,6 @@ import { ToolsPanel } from "./system/ToolsPanel";
 // The new dashboard's status summary sits above every tab and the project
 // detection health panel joins the queue tab, beside the parse/backfill policy
 // it reports on. Both are additions: every old panel and tab keeps its place.
-const TAB_IDS = new Set(["runtime", "network", "database", "queue", "tools"]);
 const LEGACY_TABS: Record<string, string> = {
   host: "runtime",
   server: "runtime",
@@ -45,7 +44,10 @@ export function SystemPage() {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
   const requested = searchParams.get("tab") || "";
-  const initialTab = TAB_IDS.has(requested) ? requested : LEGACY_TABS[requested] || "runtime";
+  // `runtime` is the canonical default (the URL omits `?tab=` for it); legacy
+  // tab names still resolve to their merged tab, but a valid `?tab=` is
+  // handled by TabbedPage itself and never becomes the fallback.
+  const fallbackTab = LEGACY_TABS[requested] || "runtime";
   // Every tab carries the same status line under the tab strip, so a reader
   // switching between database and queue never loses the process/database/queue
   // summary. Only the active tab mounts, so exactly one summary is live.
@@ -59,7 +61,8 @@ export function SystemPage() {
   return (
     <TabbedPage
       title={t("system.title")}
-      defaultTab={initialTab}
+      defaultTab="runtime"
+      fallbackTab={fallbackTab}
       tabs={[
         {
           id: "runtime",

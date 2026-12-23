@@ -32,6 +32,12 @@ export type UseJSONOptions<T = unknown> = {
   /** Poll interval in ms, or false to stop polling. */
   refetchInterval?: number | false;
   /**
+   * Whether the read subscribes to its realtime topic (default true). A page
+   * that pauses its live view passes false while paused so socket invalidations
+   * no longer refetch the frozen reads; re-enabling it re-subscribes.
+   */
+  realtime?: boolean;
+  /**
    * Optional runtime contract for the response, from `lib/api/schemas.ts`.
    *
    * Without it the hook stays exactly what it was: an untyped read whose `data`
@@ -66,7 +72,7 @@ export function useJSON<T = unknown>(url: string | null | undefined, deps: reado
   // A falsy url parks the hook: nothing is requested and the state stays idle.
   // Callers use it to wait for a parent resource before firing sub-resources.
   const enabled = typeof url === "string" && url !== "";
-  const { refetchInterval, schema, ...rest } = options;
+  const { refetchInterval, schema, realtime = true, ...rest } = options;
   const queryKey = ["GET", url, ...deps];
 
   const query = useQuery<T>({
@@ -89,7 +95,7 @@ export function useJSON<T = unknown>(url: string | null | undefined, deps: reado
   // effect depends on the serialised key and registers the parsed one. The
   // registry only ever compares keys by content (TanStack Query hashes them),
   // which is what makes the round trip safe.
-  const topic = enabled ? realtimeTopicForURL(url as string) : "";
+  const topic = enabled && realtime ? realtimeTopicForURL(url as string) : "";
   const registrationKey = topic ? JSON.stringify(queryKey) : "";
   useEffect(() => {
     if (!registrationKey) {

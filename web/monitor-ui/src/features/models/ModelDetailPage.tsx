@@ -147,6 +147,9 @@ export function ModelDetailPage() {
     } else {
       next.set("tab", nextTab);
     }
+    if (next.toString() === searchParams.toString()) {
+      return;
+    }
     setSearchParams(next);
   };
 

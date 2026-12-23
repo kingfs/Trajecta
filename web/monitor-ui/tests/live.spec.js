@@ -27,7 +27,16 @@ const performance = {
 };
 
 async function mockLive(page) {
-  const state = { fresh: 4, backfill: 120, inflight: 0, items: [trace], queueReads: 0, healthReads: 0, socket: null };
+  const state = {
+    fresh: 4,
+    backfill: 120,
+    inflight: 0,
+    items: [trace],
+    queueReads: 0,
+    healthReads: 0,
+    urls: [],
+    socket: null,
+  };
   await page.addInitScript(() => localStorage.setItem("trajecta.monitor.language", "en"));
   await page.routeWebSocket(/\/api\/events\/ws/, (socket) => {
     state.socket = socket;
@@ -35,6 +44,7 @@ async function mockLive(page) {
   });
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
+    state.urls.push(url.pathname + url.search);
     switch (url.pathname) {
       case "/api/auth/status":
         return route.fulfill({ json: { auth_required: false } });
@@ -115,28 +125,66 @@ test("idle sockets still sample in-flight requests and queue starts", async ({ p
   expect({ queue: state.queueReads, health: state.healthReads }).toEqual(reads);
 });
 
-test("pausing freezes rows while live counters and the cache keep updating", async ({ page }) => {
+test("pausing freezes the whole live page until resume loads the latest data", async ({ page }) => {
   const state = await mockLive(page);
   await page.goto("/live");
   await expect(page.getByRole("cell", { name: /model-one/ })).toBeVisible();
+  await expect(queueCell(page, "fresh")).toHaveText("4");
+  await expect(page.getByTitle("Requests the proxy is handling right now")).toHaveText("in flight 0");
   await expect.poll(() => state.socket !== null).toBe(true);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(page.getByText(/This page is not receiving live updates/)).toBeVisible();
   state.items = [{ ...trace, id: "next-trace", model: "model-two" }];
   state.fresh = 0;
+  state.inflight = 1;
   state.socket.send(JSON.stringify({ topic: "traffic" }));
-  await expect(queueCell(page, "fresh")).toHaveText("0", { timeout: 2000 });
+  await page.waitForTimeout(700);
+  // Paused: socket pushes and the 5-second sampler no longer touch the page.
+  await expect(queueCell(page, "fresh")).toHaveText("4");
+  await expect(page.getByTitle("Requests the proxy is handling right now")).toHaveText("in flight 0");
   await expect(page.getByRole("cell", { name: /model-one/ })).toBeVisible();
   await expect(page.getByRole("cell", { name: /model-two/ })).toHaveCount(0);
+  const pausedReads = { queue: state.queueReads, health: state.healthReads };
+  await page.waitForTimeout(1200);
+  expect({ queue: state.queueReads, health: state.healthReads }).toEqual(pausedReads);
   await page.getByRole("button", { name: "Resume", exact: true }).click();
   await expect(page.getByRole("cell", { name: /model-two/ })).toBeVisible();
+  await expect(queueCell(page, "fresh")).toHaveText("0");
+  await expect(page.getByTitle("Requests the proxy is handling right now")).toHaveText("in flight 1");
 });
 
-test("trace navigation returns to the live page and its selected window", async ({ page }) => {
-  await mockLive(page);
+test("clear list hides already shown rows while new requests keep arriving", async ({ page }) => {
+  const state = await mockLive(page);
+  await page.goto("/live");
+  await expect(page.getByRole("cell", { name: /model-one/ })).toBeVisible();
+  await page.getByRole("button", { name: "Clear list", exact: true }).click();
+  await expect(page.getByRole("cell", { name: /model-one/ })).toHaveCount(0);
+  await expect(page.getByText("No traffic yet")).toBeVisible();
+  await page.waitForTimeout(30);
+  state.items = [{ ...trace, id: "after-clear", model: "model-after", recorded_at: new Date().toISOString() }];
+  state.socket.send(JSON.stringify({ topic: "traffic" }));
+  await expect(page.getByRole("cell", { name: /model-after/ })).toBeVisible({ timeout: 3000 });
+});
+
+test("live page always reads today and strips a legacy window parameter", async ({ page }) => {
+  const state = await mockLive(page);
   await page.goto("/live?window=7d");
+  await expect(page.getByRole("cell", { name: /model-one/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/live$/);
+  await expect(page.getByRole("radiogroup", { name: /window/i })).toHaveCount(0);
+  const windowed = state.urls.filter(
+    (url) => url.startsWith("/api/overview") || url.startsWith("/api/traces?") || url.startsWith("/api/upstreams"),
+  );
+  expect(windowed.length).toBeGreaterThan(0);
+  for (const url of windowed) {
+    expect(new URL("https://example.test" + url).searchParams.get("window")).toBe("today");
+  }
+  // The event mix remains the global inbox summary, not a traffic window.
+  expect(state.urls.some((url) => url.startsWith("/api/events/summary?window=all"))).toBe(true);
+
   await page.getByRole("cell", { name: /model-one/ }).click();
-  await expect(page).toHaveURL(/\/traces\/live-trace\?view=live&window=7d$/);
+  await expect(page).toHaveURL(/\/traces\/live-trace\?view=live$/);
   await page.getByRole("link", { name: "Back to list", exact: true }).click();
-  await expect(page).toHaveURL(/\/live\?window=7d$/);
+  await expect(page).toHaveURL(/\/live$/);
   await expect(page.getByRole("cell", { name: /model-one/ })).toBeVisible();
 });

@@ -12,9 +12,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - 流量列表恢复 `TraceRow`、`SessionRow` 与 `useVirtualRows` 组件/Hook，并重新引入 `@tanstack/react-virtual` 依赖，为窗口化渲染服务（3.7.6 曾移除这批尚未被列表采用的实现）。
 
 ### Changed
+- Monitor 实时页固定展示当天：移除页面上的时间窗口选择（近 7 天 / 近 30 天 / 全部仍在概览、流量、渠道、模型、上游与事件页保留），旧链接的 `?window=` 会被移除并按当天读取；事件分布仍是与侧边栏同源的全局事件摘要。「暂停」现在冻结整页实时更新（读取退订实时主题并停止 5 秒采样，保留暂停时刻的所有读数，继续时重新订阅并加载最新数据）；「清空列表」只隐藏当前已显示的请求，之后新到的请求继续显示，不删除数据也不暂停接收。
 - `docs/MONITOR_GUIDE.md` 的 `/traces` 一节同步请求 / 会话列表的新表格布局、窗口化渲染规则与失败分组行为；补充 traffic 行模型单测并更新受影响的 Playwright 用例。
 
 ### Fixed
+- Monitor 质量页与系统页的标签在真实鼠标点击下不再闪一下后跳回默认标签：Radix 在 mousedown 激活标签后，额外的 click 处理器与从当前 URL 推导的默认标签一起把 `?tab=` 删掉；现在默认标签固定为 Issues / Runtime，旧地址和语义深链单独作为 fallback，并去重一次点击里的多次激活，只产生一条浏览器历史记录。
 - 渠道/模型探测不再把反向代理、纯文本、HTML 或空 body 的普通 404 当成“不支持”（`unknown` 不写 `supports_*`），并把渠道探测与批量探测结果应用移出配置事务：探测在事务外执行并带请求上下文/超时，写回前按渠道 `updated_at` 快照校验（单渠道探测冲突返回 409、渠道被删返回 404；批量 apply 跳过探测期间被修改的渠道）；失败探测只写诊断行，不写模型或目录。
 - 密码重置（CLI 与 Monitor）只更新密码，不再顺带启用被禁用账号；解禁必须显式执行 `auth enable-user`。
 - 分析任务的完成、失败与释放校验 claim token（attempts）；stale reclaim 后旧 worker 的晚到写入被拒绝，且不再写错误的失败事件。

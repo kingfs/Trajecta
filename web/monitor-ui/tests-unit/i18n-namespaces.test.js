@@ -82,7 +82,9 @@ describe("locale namespaces", () => {
       // context/protocols/availability labels and the facts card).
       // UI-12 adds the 10 system status-summary and project-detection keys;
       // every one exists in both languages.
-      assert.equal(seen.size, 2483, `${language} flattened key count changed`);
+      // The live-page cleanup removes live.window and adds the clear-list and
+      // pause/resume hint keys (+3 -1).
+      assert.equal(seen.size, 2485, `${language} flattened key count changed`);
     }
   });
 });

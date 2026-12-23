@@ -23,7 +23,6 @@ const XirStructurePanel = lazy(() => import("./quality/XirStructurePanel").then(
 // The configuration form that used to share this page moved to 系统 → 服务端工具.
 // Old `?tab=` values are mapped onto the merged tabs, and a lineage deep link
 // still opens the lineage tab instead of the findings list.
-const TAB_IDS = new Set(["issues", "security", "lineage", "analysis", "xir"]);
 const LEGACY_TABS: Record<string, string> = {
   findings: "issues",
   mappings: "security",
@@ -39,8 +38,11 @@ export function QualityPage() {
   // the findings list instead of the trace it linked to.
   const lineageRequested = searchParams.has("response_id") || searchParams.has("request_audit_id");
   const requested = searchParams.get("tab") || "";
-  const requestedTab = TAB_IDS.has(requested) ? requested : LEGACY_TABS[requested] || "issues";
-  const initialTab = lineageRequested ? "lineage" : requestedTab;
+  // `issues` is the canonical default (the URL omits `?tab=` for it). The
+  // fallback for an unrecognised/legacy tab may instead be the lineage deep
+  // link; it must not be derived from the current `?tab=` value, or clicking
+  // the active tab would delete `?tab=` and jump back to Issues.
+  const fallbackTab = lineageRequested ? "lineage" : LEGACY_TABS[requested] || "issues";
   // The old mappings/suppressions tabs are both halves of Security; keep the
   // deep link pointing at the half it named.
   const securityInitialTab = requested === "suppressions" ? "suppressions" : "mappings";
@@ -55,7 +57,8 @@ export function QualityPage() {
   return (
     <TabbedPage
       title={t("nav.quality")}
-      defaultTab={initialTab}
+      defaultTab="issues"
+      fallbackTab={fallbackTab}
       tabs={[
         { id: "issues", label: t("quality.tabIssues"), element: <FindingsPanel /> },
         // The mapping table and suppression list are the two halves of the

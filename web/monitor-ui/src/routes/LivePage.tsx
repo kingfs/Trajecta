@@ -1,5 +1,5 @@
 import { AlertTriangle, Pause, Play, Trash2 } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { type BreakdownItem, BreakdownList } from "@/components/monitor/BreakdownList";
 import { AsyncBoundary } from "@/components/patterns/async-boundary";
@@ -11,7 +11,6 @@ import { PageHeader } from "@/components/patterns/page-header";
 import { Panel } from "@/components/patterns/panel";
 import { SkeletonCard, SkeletonList, SkeletonStatStrip, SkeletonTable } from "@/components/patterns/skeleton";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
-import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Button } from "@/components/ui/button";
 import { DataBars } from "@/components/ui/data-bars";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
@@ -43,8 +42,6 @@ import {
   formatProviderTag,
   formatRateAvg,
   formatTokenCount,
-  normalizeAnalyticsWindow,
-  setOrDeleteParam,
 } from "@/lib/monitor";
 import { RealtimeStatus } from "@/lib/realtime";
 import { z } from "../lib/api/zod.ts";
@@ -70,14 +67,15 @@ import {
  * The page keeps the live-console shape the design system gives every page: the
  * readout strip answers the four headline questions across the top, the stream
  * and the two readings of the last hundred requests sit underneath, and the
- * window's trends and distributions close the page. `暂停` freezes only the
- * stream - the socket keeps filling the query cache and every number beside it
- * keeps moving, which is what makes it possible to actually read a row.
+ * day's trends and distributions close the page. The page is always today's
+ * wire: historical windows belong to the report pages (/overview, /traces, the
+ * channel/model/upstream detail pages). `暂停` freezes the whole page - its
+ * reads unsubscribe from the realtime topics, the 5-second sampler stops, and
+ * the snapshot taken at the click stays on screen until 继续 loads the latest.
  *
  * The overview's still-useful sections did not disappear with it: its KPI tiles
  * became the strip's four cells, its two rates, its event feed and its six
- * top-breakdown dimensions are all here, the last one as the 窗口分布 panel,
- * because /live is where a window reading belongs now.
+ * top-breakdown dimensions are all here, the last one as the 窗口分布 panel.
  */
 const STREAM_SIZE = 100;
 const LIVE_SAMPLE_MS = 5_000;
@@ -117,6 +115,14 @@ const queueSchema = z.object({
 });
 type QueueView = z.infer<typeof queueSchema>;
 
+type LiveReadSnapshot = {
+  overview: Overview | null;
+  stream: TraceList | null;
+  events: EventSummary | null;
+  channelHealth: ChannelHealth | null;
+  queue: QueueView | null;
+};
+
 const BREAKDOWN_DIMENSIONS: { id: string; labelKey: string; key: keyof Overview["breakdown"]; formatter: (item: CountItem) => string }[] = [
   { id: "models", labelKey: "nav.models", key: "models", formatter: (item) => item.label || "unknown-model" },
   { id: "providers", labelKey: "nav.providers", key: "providers", formatter: (item) => formatProviderTag(item.label) },
@@ -155,23 +161,22 @@ const REALTIME_TITLE: Record<string, string> = {
   [RealtimeStatus.RETRYING]: "realtime.retrying",
 };
 
-function breakdownLink(dimensionId: string, label: string, windowValue: string) {
+function breakdownLink(dimensionId: string, label: string) {
   const value = String(label || "").trim();
   if (!value) {
     return "";
   }
-  const windowParam = windowValue && windowValue !== "today" ? `&window=${encodeURIComponent(windowValue)}` : "";
   switch (dimensionId) {
     case "models":
-      return buildModelLink(value, windowValue, "usage");
+      return buildModelLink(value, "today", "usage");
     case "providers":
-      return `/traces?provider=${encodeURIComponent(value)}${windowParam}`;
+      return `/traces?provider=${encodeURIComponent(value)}`;
     case "endpoints":
-      return `/traces?endpoint=${encodeURIComponent(value)}${windowParam}`;
+      return `/traces?endpoint=${encodeURIComponent(value)}`;
     case "upstreams":
-      return `/traces?upstream=${encodeURIComponent(value)}${windowParam}`;
+      return `/traces?upstream=${encodeURIComponent(value)}`;
     case "routingFailures":
-      return `/events?category=routing_failure${windowParam}`;
+      return `/events?category=routing_failure`;
     case "findingCategories":
       return `/audit?category=${encodeURIComponent(value)}`;
     default:
@@ -196,56 +201,104 @@ export function LivePage() {
   const refresh = useRefresh();
   const [paused, setPaused] = useState(false);
   const [frozen, setFrozen] = useState<TraceListItem[]>([]);
+  const [snapshot, setSnapshot] = useState<LiveReadSnapshot | null>(null);
   const [clearedAt, setClearedAt] = useState("");
   const [breakdownId, setBreakdownId] = useState("models");
-  // The window is URL state like every other control on the page: a link to a
-  // live view of the last week is the same information as the clicks that got
-  // there.
   const [searchParams, setSearchParams] = useSearchParams();
-  const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
+  const wasPaused = useRef(false);
+
+  // The live page is the current day's wire. The other time windows remain on
+  // /overview, /traces and the other report pages, so a legacy `window=` on
+  // this route is stripped instead of silently driving a historical read.
+  useEffect(() => {
+    if (searchParams.has("window")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("window");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   // Every read is independent: the stream must be able to load (or fail) without
-  // holding up the KPIs, and the channel health must not wait for the window read.
-  const overview = useJSON<Overview>(apiURL(apiPaths.overview, { window: windowValue, sections: "traffic" }), [windowValue], {
+  // holding up the KPIs, and the channel health must not wait for the overview.
+  // Pausing disables the reads and unregisters them from the realtime topics,
+  // so neither socket pushes nor the 5-second sampler change the frozen page.
+  const overview = useJSON<Overview>(apiURL(apiPaths.overview, { window: "today", sections: "traffic" }), [], {
     schema: overviewSchema,
+    enabled: !paused,
+    realtime: !paused,
   });
-  const stream = useJSON<TraceList>(
-    apiURL(apiPaths.traces, { page: "1", page_size: String(STREAM_SIZE), window: windowValue }),
-    [windowValue],
-    { schema: traceListSchema },
-  );
-  const events = useJSON<EventSummary>(apiURL(apiPaths.eventsSummary, { window: "all" }), [], { schema: eventSummarySchema });
-  const channelHealth = useJSON<ChannelHealth>(apiURL(CHANNEL_HEALTH_URL, { window: windowValue }), [windowValue], {
+  const stream = useJSON<TraceList>(apiURL(apiPaths.traces, { page: "1", page_size: String(STREAM_SIZE), window: "today" }), [], {
+    schema: traceListSchema,
+    enabled: !paused,
+    realtime: !paused,
+  });
+  // The event mix is the installation-wide inbox summary shared with the
+  // sidebar and /overview (not a traffic time window); it stays `all`.
+  const events = useJSON<EventSummary>(apiURL(apiPaths.eventsSummary, { window: "all" }), [], {
+    schema: eventSummarySchema,
+    enabled: !paused,
+    realtime: !paused,
+  });
+  const channelHealth = useJSON<ChannelHealth>(apiURL(CHANNEL_HEALTH_URL, { window: "today" }), [], {
     schema: channelHealthSchema,
-    refetchInterval: LIVE_SAMPLE_MS,
+    refetchInterval: paused ? false : LIVE_SAMPLE_MS,
+    enabled: !paused,
+    realtime: !paused,
   });
-  const queue = useJSON<QueueView>(apiPaths.settingsAnalysisQueue, [], { schema: queueSchema, refetchInterval: LIVE_SAMPLE_MS });
+  const queue = useJSON<QueueView>(apiPaths.settingsAnalysisQueue, [], {
+    schema: queueSchema,
+    refetchInterval: paused ? false : LIVE_SAMPLE_MS,
+    enabled: !paused,
+    realtime: !paused,
+  });
 
-  const summary = overview.data?.summary;
-  const timeline = overview.data?.timeline ?? [];
-  const breakdown = overview.data?.breakdown;
-  const liveRows = stream.data?.items ?? [];
+  // While paused the page shows the snapshot taken at the pause click; the
+  // underlying reads are disabled and unregistered above.
+  const overviewView = paused && snapshot ? { loading: false, error: "", data: snapshot.overview } : overview;
+  const streamView = paused && snapshot ? { loading: false, error: "", data: snapshot.stream } : stream;
+  const eventsView = paused && snapshot ? { loading: false, error: "", data: snapshot.events } : events;
+  const channelHealthView = paused && snapshot ? { loading: false, error: "", data: snapshot.channelHealth } : channelHealth;
+  const queueView = paused && snapshot ? { loading: false, error: "", data: snapshot.queue } : queue;
+
+  const summary = overviewView.data?.summary;
+  const timeline = overviewView.data?.timeline ?? [];
+  const breakdown = overviewView.data?.breakdown;
+  const liveRows = streamView.data?.items ?? [];
   const rows = clearedAt ? rowsSince(paused ? frozen : liveRows, clearedAt) : paused ? frozen : liveRows;
-
-  const setWindow = (nextWindow: string) => {
-    const next = new URLSearchParams(searchParams);
-    // The default window is written as an absent parameter, so a plain link to
-    // the page does not carry `window=today`.
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
-    setSearchParams(next);
-  };
 
   const togglePause = () => {
     if (paused) {
+      setSnapshot(null);
       setPaused(false);
       return;
     }
+    setSnapshot({
+      overview: overview.data,
+      stream: stream.data,
+      events: events.data,
+      channelHealth: channelHealth.data,
+      queue: queue.data,
+    });
     setFrozen(rows);
     setPaused(true);
   };
 
-  // 清空 keeps the live feed running and drops what is already read. Recording
-  // the instant rather than the ids keeps the filter correct as the list refetches.
+  // Resuming re-enables the reads and loads the latest data after the pause.
+  useEffect(() => {
+    if (paused) {
+      wasPaused.current = true;
+      return;
+    }
+    if (wasPaused.current) {
+      wasPaused.current = false;
+      refresh();
+    }
+  }, [paused, refresh]);
+
+  // 清空列表 hides the rows already on screen and keeps receiving: only
+  // requests recorded after the click appear. It does not delete any trace or
+  // pause the feed, and counters are unaffected. Recording the instant rather
+  // than the ids keeps the filter correct as the list refetches.
   const clearStream = () => {
     const instant = new Date().toISOString();
     setClearedAt(instant);
@@ -254,15 +307,15 @@ export function LivePage() {
     }
   };
 
-  const channelItems: ChannelItem[] = channelHealth.data?.items ?? [];
+  const channelItems: ChannelItem[] = channelHealthView.data?.items ?? [];
   const degraded = channelItems.filter((item) => item.enabled && item.health_state && item.health_state !== "healthy");
   const inflight = sumInflight(channelItems);
   // The queue endpoint's depth lives under `queue` (the live counters), not in
   // the policy fields beside it. A missing counter stays zero rather than being
   // guessed from a different number.
-  const queueDepth = Number(queue.data?.queue?.fresh_queued ?? 0);
-  const backfillDepth = Number(queue.data?.queue?.backfill_queued ?? 0);
-  const unreadEvents = Number(events.data?.unread ?? 0);
+  const queueDepth = Number(queueView.data?.queue?.fresh_queued ?? 0);
+  const backfillDepth = Number(queueView.data?.queue?.backfill_queued ?? 0);
+  const unreadEvents = Number(eventsView.data?.unread ?? 0);
 
   // The latency reading is over the hundred rows the stream is already showing,
   // not over the window: a live page reports fresh shape, and the window's own
@@ -284,7 +337,7 @@ export function LivePage() {
   const tpmSpark = useMemo(() => timeline.map((item) => Number(item.tpm || 0)), [timeline]);
 
   const activeBreakdown = BREAKDOWN_DIMENSIONS.find((dimension) => dimension.id === breakdownId) ?? BREAKDOWN_DIMENSIONS[0];
-  const eventCategories = (events.data?.by_category ?? []).slice(0, 4);
+  const eventCategories = (eventsView.data?.by_category ?? []).slice(0, 4);
 
   const columns = useMemo<DataTableColumn<TraceListItem>[]>(
     () => [
@@ -370,12 +423,16 @@ export function LivePage() {
         title={t("live.title")}
         actions={
           <>
-            <WindowToggle value={windowValue} onChange={setWindow} label={t("live.window")} />
-            <Button variant="ghost" size="sm" onClick={clearStream}>
+            <Button variant="ghost" size="sm" onClick={clearStream} title={t("live.clearHint")}>
               <Trash2 size={13} aria-hidden="true" />
               {t("live.clear")}
             </Button>
-            <Button variant={paused ? "primary" : "default"} size="sm" onClick={togglePause}>
+            <Button
+              variant={paused ? "primary" : "default"}
+              size="sm"
+              onClick={togglePause}
+              title={paused ? t("live.resumeHint") : t("live.pauseHint")}
+            >
               {paused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
               {paused ? t("live.resume") : t("live.pause")}
             </Button>
@@ -393,9 +450,9 @@ export function LivePage() {
       ) : null}
 
       <AsyncBoundary
-        loading={overview.loading}
-        error={overview.error}
-        data={overview.data}
+        loading={overviewView.loading}
+        error={overviewView.error}
+        data={overviewView.data}
         errorTitle={t("overview.loadError")}
         skeleton={<SkeletonStatStrip count={4} />}
         onRetry={refresh}
@@ -455,9 +512,9 @@ export function LivePage() {
           actions={<span className="text-xs text-faint tabular-nums">{formatCount(rows.length)}</span>}
         >
           <AsyncBoundary
-            loading={stream.loading}
-            error={stream.error}
-            data={stream.data}
+            loading={streamView.loading}
+            error={streamView.error}
+            data={streamView.data}
             errorTitle={t("live.streamError")}
             skeleton={<SkeletonTable rows={10} columns={6} />}
             onRetry={refresh}
@@ -472,7 +529,7 @@ export function LivePage() {
                   getRowId={(item) => String(item.id)}
                   onRowClick={(item) => {
                     const link = buildTraceLink(item.id, "live");
-                    navigate(windowValue === "today" ? link : `${link}&window=${encodeURIComponent(windowValue)}`);
+                    navigate(link);
                   }}
                   empty={<EmptyState title={t("live.noTraffic")} detail={t("live.noTrafficDetail")} compact />}
                 />
@@ -499,9 +556,9 @@ export function LivePage() {
             flush
           >
             <AsyncBoundary
-              loading={channelHealth.loading}
-              error={channelHealth.error}
-              data={channelHealth.data}
+              loading={channelHealthView.loading}
+              error={channelHealthView.error}
+              data={channelHealthView.data}
               errorTitle={t("live.channelsError")}
               skeleton={<SkeletonList rows={4} />}
               onRetry={refresh}
@@ -529,9 +586,9 @@ export function LivePage() {
 
           <Panel title={t("live.queue")} flush>
             <AsyncBoundary
-              loading={queue.loading}
-              error={queue.error}
-              data={queue.data}
+              loading={queueView.loading}
+              error={queueView.error}
+              data={queueView.data}
               errorTitle={t("live.queueError")}
               skeleton={<SkeletonList rows={1} />}
               onRetry={refresh}
@@ -565,9 +622,9 @@ export function LivePage() {
             flush
           >
             <AsyncBoundary
-              loading={events.loading}
-              error={events.error}
-              data={events.data}
+              loading={eventsView.loading}
+              error={eventsView.error}
+              data={eventsView.data}
               errorTitle={t("live.eventsError")}
               skeleton={<SkeletonList rows={2} />}
               onRetry={refresh}
@@ -600,7 +657,7 @@ export function LivePage() {
               </span>
             }
           >
-            {stream.loading && !stream.data ? (
+            {streamView.loading && !streamView.data ? (
               <SkeletonList rows={3} className="p-0" />
             ) : latency.count === 0 ? (
               <p className="m-0 text-xs text-faint" role="status">
@@ -624,9 +681,9 @@ export function LivePage() {
           }
         >
           <AsyncBoundary
-            loading={overview.loading}
-            error={overview.error}
-            data={overview.data}
+            loading={overviewView.loading}
+            error={overviewView.error}
+            data={overviewView.data}
             errorTitle={t("overview.loadError")}
             skeleton={<SkeletonCard lines={4} className="border-0 bg-transparent p-0 shadow-none" />}
             onRetry={refresh}
@@ -659,9 +716,9 @@ export function LivePage() {
           }
         >
           <AsyncBoundary
-            loading={overview.loading}
-            error={overview.error}
-            data={overview.data}
+            loading={overviewView.loading}
+            error={overviewView.error}
+            data={overviewView.data}
             errorTitle={t("overview.loadError")}
             skeleton={<SkeletonCard lines={4} className="border-0 bg-transparent p-0 shadow-none" />}
             onRetry={refresh}
@@ -702,9 +759,9 @@ export function LivePage() {
         }
       >
         <AsyncBoundary
-          loading={overview.loading}
-          error={overview.error}
-          data={overview.data}
+          loading={overviewView.loading}
+          error={overviewView.error}
+          data={overviewView.data}
           errorTitle={t("overview.loadError")}
           skeleton={<SkeletonList rows={4} className="p-0" />}
           onRetry={refresh}
@@ -714,7 +771,7 @@ export function LivePage() {
               title={t(activeBreakdown?.labelKey ?? "overview.distribution")}
               items={breakdown?.[activeBreakdown?.key ?? "models"] ?? []}
               formatter={activeBreakdown?.formatter ?? ((item: BreakdownItem) => item.label)}
-              linkFor={(item: BreakdownItem) => breakdownLink(activeBreakdown?.id ?? "models", item.label, windowValue)}
+              linkFor={(item: BreakdownItem) => breakdownLink(activeBreakdown?.id ?? "models", item.label)}
             />
           )}
         </AsyncBoundary>

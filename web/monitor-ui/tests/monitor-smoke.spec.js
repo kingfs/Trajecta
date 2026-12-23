@@ -3840,6 +3840,69 @@ test("page tabs are reachable and operable from the keyboard", async ({ page }) 
   await expect(page).toHaveURL(/\/traces$/);
 });
 
+// Radix activates a tab on pointer-down, then focus can activate it again and
+// a click handler runs after that. The quality and system pages make their
+// canonical default tab depend on the incoming URL, so the trailing click used
+// to delete `?tab=` after the tab had flashed in and drop the reader back on
+// Issues / Runtime. A normal click also spans a frame between down and up;
+// Playwright's instantaneous click did not catch it.
+test("a normal mouse click on a quality or system tab stays on that tab", async ({ page }) => {
+  const slowClick = async (locator) => {
+    const box = await locator.boundingBox();
+    expect(box).not.toBeNull();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.waitForTimeout(140);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+  };
+
+  await page.goto("/audit");
+  const security = page.getByRole("tab", { name: "Security" });
+  await expect(security).toBeVisible();
+  const historyBefore = await page.evaluate(() => history.length);
+  await slowClick(security);
+  await expect(page).toHaveURL(/\/audit\?tab=security$/);
+  await expect(security).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => page.evaluate(() => history.length)).toBe(historyBefore + 1);
+
+  // Re-selecting the active tab keeps the canonical `?tab=` instead of
+  // deleting it and reverting to Issues.
+  await slowClick(security);
+  await expect(page).toHaveURL(/\/audit\?tab=security$/);
+  await expect(security).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => page.evaluate(() => history.length)).toBe(historyBefore + 1);
+
+  await page.goto("/system");
+  const database = page.getByRole("tab", { name: "Database", exact: true });
+  await expect(database).toBeVisible();
+  const systemHistory = await page.evaluate(() => history.length);
+  await slowClick(database);
+  await expect(page).toHaveURL(/\/system\?tab=database$/);
+  await expect(database).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => page.evaluate(() => history.length)).toBe(systemHistory + 1);
+
+  // A page with a static default (Traffic) still pushes one history entry per
+  // click; pointer-down, focus and click must not each push the same URL.
+  await page.goto("/traces");
+  const sessions = page.getByRole("tab", { name: "Sessions" });
+  await expect(sessions).toBeVisible();
+  const trafficHistory = await page.evaluate(() => history.length);
+  await slowClick(sessions);
+  await expect(page).toHaveURL(/\/traces\?tab=sessions$/);
+  await expect(sessions).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => page.evaluate(() => history.length)).toBe(trafficHistory + 1);
+
+  // A legacy address still lands on its merged tab, and switching away works.
+  await page.goto("/system?tab=slow");
+  await expect(page.getByRole("tab", { name: "Database", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Network proxy" }).click();
+  await expect(page).toHaveURL(/\/system\?tab=network$/);
+  await expect(page.getByRole("tab", { name: "Network proxy" })).toHaveAttribute("aria-selected", "true");
+});
+
 // The toolbar icon buttons were `<button className="icon-button">` and are the
 // button primitive now. The primitive's variant has to keep the box the class
 // described - a 32px square with no fill and the subtle hairline - because a

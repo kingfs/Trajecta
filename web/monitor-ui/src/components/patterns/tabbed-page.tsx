@@ -1,4 +1,5 @@
 import type React from "react";
+import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/lib/i18n";
@@ -15,9 +16,14 @@ import { PageHeader } from "./page-header";
  * was unreachable from the keyboard. Radix implements the pattern.
  *
  * The controlled `value`/`onValueChange` pair is what keeps the URL the source
- * of truth; `Tabs` holds no state of its own here. `onClick` is therefore
- * redundant with Radix's own change event, and stays because the detail pages
- * render the strip inside their own `Tabs` root and pass a setter directly.
+ * of truth; `Tabs` holds no state of its own here. Radix activates on pointer
+ * down, keyboard and focus, and deliberately does not call `onValueChange`
+ * when a trigger is already selected. The click handler stays because
+ * re-selecting the active tab is meaningful on the detail pages (it
+ * canonicalises legacy `?tab=` addresses and keeps the current sub-view), and
+ * because programmatic clicks and assistive technology only dispatch click.
+ * Consumers deduplicate the resulting repeated selections so one gesture still
+ * writes at most one navigation.
  */
 export type TabStripTab = {
   id: string;
@@ -81,28 +87,54 @@ export type TabbedPageTab = TabStripTab & {
 export type TabbedPageProps = {
   title: string;
   tabs: TabbedPageTab[];
+  /** The tab written without `?tab=`; also the fallback for an unknown/missing `?tab=`. */
   defaultTab?: string;
+  /**
+   * Tab shown for a missing or unrecognised `?tab=` when a deep link or a
+   * legacy address owns that URL. It must not depend on the `?tab=` value
+   * itself: deriving it from the current tab made clicking the active tab
+   * (and Radix's focus activation after mousedown) delete `?tab=` and fall
+   * back to the first tab.
+   */
+  fallbackTab?: string;
   /** Accessible name of the strip; defaults to the dictionary's "page sections". */
   label?: string;
 };
 
-export function TabbedPage({ title, tabs, defaultTab, label }: TabbedPageProps) {
+export function TabbedPage({ title, tabs, defaultTab, fallbackTab, label }: TabbedPageProps) {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   // An empty string rather than `undefined` so `Tabs` always gets a value; the
   // empty-tabs case returns before it is used.
-  const fallback = defaultTab || tabs[0]?.id || "";
+  const defaultId = defaultTab || tabs[0]?.id || "";
+  const fallback = fallbackTab || defaultId;
   const requested = searchParams.get("tab");
   const activeId = requested !== null && tabs.some((tab) => tab.id === requested) ? requested : fallback;
   const active = tabs.find((tab) => tab.id === activeId) ?? tabs[0];
+  // Radix calls onValueChange on pointer-down, on focus (automatic activation)
+  // and on keyboard activation, so one gesture can dispatch the same selection
+  // more than once before the URL re-renders. Remember the URL we already
+  // dispatched and skip repeats; otherwise each extra call pushes another
+  // history entry and a Browser Back would look like it did nothing.
+  const dispatchedSearch = useRef<string | null>(null);
+  const currentSearch = searchParams.toString();
+  useEffect(() => {
+    dispatchedSearch.current = currentSearch;
+  }, [currentSearch]);
 
   const selectTab = (nextId: string) => {
-    const next = new URLSearchParams(searchParams);
-    if (nextId === fallback) {
+    const base = dispatchedSearch.current ?? currentSearch;
+    const next = new URLSearchParams(base);
+    if (nextId === defaultId && defaultId === fallback) {
       next.delete("tab");
     } else {
       next.set("tab", nextId);
     }
+    const target = next.toString();
+    if (target === base) {
+      return;
+    }
+    dispatchedSearch.current = target;
     setSearchParams(next);
   };
 
