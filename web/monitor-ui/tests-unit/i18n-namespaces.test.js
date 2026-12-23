@@ -84,7 +84,10 @@ describe("locale namespaces", () => {
       // every one exists in both languages.
       // The live-page cleanup removes live.window and adds the clear-list and
       // pause/resume hint keys (+3 -1).
-      assert.equal(seen.size, 2485, `${language} flattened key count changed`);
+      // The Overview onboarding checklist adds 20 `overview.onboarding.*`
+      // keys (title/description/progress, collapse/expand, status, error and
+      // three titles/details/actions plus the completed trace action).
+      assert.equal(seen.size, 2505, `${language} flattened key count changed`);
     }
   });
 });

@@ -193,6 +193,7 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	mux.HandleFunc("/api/auth/tokens", monitorAuthRequired(authTokensAPIHandler(opt.AuthStore), monitorVerifier))
 	mux.HandleFunc("/api/auth/tokens/", monitorAuthRequired(authTokenDetailAPIHandler(opt.AuthStore), monitorVerifier))
 	mux.HandleFunc("/api/overview", monitorAuthRequired(overviewAPIHandler(st), monitorVerifier))
+	mux.HandleFunc("/api/onboarding", monitorAuthRequired(onboardingAPIHandler(st, opt.AuthStore), monitorVerifier))
 	// The About page is the one page every signed-in role may open: it reports
 	// which build is running and where the project lives, and nothing about the
 	// deployment. The release lookup behind it is user-initiated and cached; see

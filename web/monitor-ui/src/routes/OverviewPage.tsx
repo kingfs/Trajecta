@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { KpiRow } from "@/features/overview/KpiRow";
+import { OnboardingChecklist } from "@/features/overview/OnboardingChecklist";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import {
@@ -194,6 +195,10 @@ export function OverviewPage() {
         title={t("overview.title")}
         actions={<WindowToggle value={windowValue} onChange={setWindow} label={t("overview.window")} />}
       />
+
+      {/* The three-step onboarding checklist from its own read; it renders in
+          both the empty and populated states and never blocks the dashboard. */}
+      <OnboardingChecklist />
 
       {error ? <EmptyState title={t("overview.loadError")} detail={error} tone="danger" /> : null}
       {loading && !data ? <EmptyState title={t("overview.loading")} detail={t("overview.loadingDetail")} /> : null}
