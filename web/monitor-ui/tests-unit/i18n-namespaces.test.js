@@ -98,7 +98,9 @@ describe("locale namespaces", () => {
       // (+8).
       // B2-6 adds the 10 token policy keys (allowed models, RPM limit and the
       // list's policy column labels); every one exists in both languages.
-      assert.equal(seen.size, 2523, `${language} flattened key count changed`);
+      // Second-batch integration calibrates the combined count against the
+      // merged locale tables (2535 keys in each language).
+      assert.equal(seen.size, 2535, `${language} flattened key count changed`);
     }
   });
 });
