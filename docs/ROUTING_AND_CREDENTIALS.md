@@ -174,18 +174,20 @@ SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` �
 
 ## API Token 模型白名单与 RPM
 
-`api_tokens` 增加两列（Postgres 迁移 `20261223120000_add_api_token_policy` 与同名 SQLite auth 迁移，ent schema/DAO 同步）：
+`api_tokens` 增加两列（Postgres 迁移 `20261223121000_add_api_token_policy` 与同名 SQLite auth 迁移，ent schema/DAO 同步）：
 
 - `allowed_models`：JSON 字符串数组（Postgres `jsonb NULL`、SQLite `json NULL`）。`NULL`/空数组表示不限制。创建时去首尾空白、忽略空项、按大小写不敏感去重并保留首次拼写；匹配同样按大小写不敏感的完整名称，不支持通配符。旧 token 该列为空，行为不变。
 - `rpm_limit`：整数（Postgres `bigint`），默认 `0` 表示不限制；负数在创建时被拒绝。单位为每分钟请求数。
 
 执行语义：
 
-- 模型白名单：从请求体提取模型名（`/v1/chat/completions`、`/v1/responses`、`/v1/messages` 等；无请求体模型时回退到路径模型，如 Gemini），请求被允许当且仅当「客户端请求名」或「该请求在配置里解析出的任一名称」命中白名单：`model_aliases.target_model`、渠道 `channel_models.upstream_model` / protocol wire alias、`responses_server.model_profiles[].upstream_model`。这是**请求名或解析后目标名任一匹配**；反向不成立——白名单里只写别名 `fast` 时，直接请求其目标 `gpt-4o-mini` 仍需 `gpt-4o-mini` 本身命中。不匹配返回协议族 403 `model_not_allowed`：OpenAI/Responses 为 `{"error":{"code":"model_not_allowed","type":"invalid_request_error",...}}`，Anthropic 为 `{"type":"error","error":{"type":"permission_error",...}}`。
-- 覆盖入口：`/v1/chat/completions`、`/v1/responses`（原生直通与本地 runtime 入口）、`/v1/messages`，以及带模型的其他代理路径（含 Gemini path 模型、`/v1/models/{model}`、Ollama `/api/show`）。`/v1/models` 聚合列表用同一规则过滤，只保留 token 可调用的模型名（`RuntimeTargets` 同时列出别名时，别名与可解析到的目标按规则各自出现）。
+- 模型白名单：与路由器共用同一个「有效请求模型」解析（`router.ResolveRequestModel`），不另建 JSON 解析链：先取路径模型（`/v1beta/models/{model}:generateContent|streamGenerateContent`、Vertex express `/v1/models/{model}:...`、Publisher `/v1/publishers/.../models/{model}:...`、Project `/v1/projects/.../locations/.../publishers/.../models/{model}:...`，以及 `:countTokens` 等 `:action`），再取请求体顶层精确键 `model`，`/v1/models` 列表视为 `list_models`，最后才对此前无适配器的入口回退 `llm.ModelFromBody`。请求被允许当且仅当「有效请求模型」或「该请求在配置里解析出的任一名称」命中白名单：`model_aliases.target_model`、alias 目标的 protocol wire alias、渠道 `channel_models.upstream_model` / protocol wire alias、`responses_server.model_profiles[].upstream_model`。这是**请求名或解析后目标名任一匹配**；反向不成立——白名单里只写别名 `fast` 时，直接请求其目标 `gpt-4o-mini` 仍需 `gpt-4o-mini` 本身命中。路径模型与 body `model` 同时存在且不同时，按实际会被路由的路径模型授权（不会因 body 写了别的模型而放行或误拒）。不匹配返回协议族 403 `model_not_allowed`：OpenAI/Responses 为 `{"error":{"code":"model_not_allowed","type":"invalid_request_error",...}}`，Anthropic 为 `{"type":"error","error":{"type":"permission_error",...}}`。
+- 受限 token 的模型调用 fail-closed：请求无法解析出唯一模型时，缺模型返回 403 `model_not_allowed`（不依赖上游默认模型）；请求体顶层 `model` 键重复或出现大小写变体（如 `model` 与 `MODEL` 并存）时返回 400 `invalid_request_body`，不进入路由/录制。唯一例外是非模型调用的 `/v1/models` 聚合列表（含 Gemini 模型列表）：它不要求模型，但仍按同一白名单过滤，只保留 token 可调用的模型名（`RuntimeTargets` 同时列出别名时，别名与可解析到的目标按规则各自出现）。
+- 解析范围是部署级的：候选名称会扫描所有 target 的 `model_aliases`、wire model 与 protocol wire alias。若同一名称在 A 渠道是别名、在 B 渠道又是独立可路由模型，允许 A 的别名会顺带允许 B 的同名模型；需要更严格隔离时应在配置中避免这种同名。
+- 覆盖入口：`/v1/chat/completions`、`/v1/responses`（原生直通与本地 runtime 入口）、`/v1/messages`、`/v1/messages/count_tokens`、embeddings、`/tokenize`、`/detokenize`，以及带模型的其他代理路径（含 Gemini/Vertex path 模型、`/v1/models/{model}`、Ollama `/api/show`）。`/v1/models/{model}` 与 Ollama `/api/show` 在合成模型详情前同样校验白名单（`/api/show` 读取 `model`，兼容旧 `name` 字段）。
 - 本地 Responses runtime：入口请求先按白名单校验；随后 runtime 通过请求 context 把入口 token 身份与入口模型带入每一次内部 Chat Completions/model call。内部调用在入口模型或内部模型任一命中白名单时允许（因此 `model_profiles[].upstream_model` 改写与别名解析都能工作），否则在发往上游前以 403 拒绝；内部调用不额外消耗 RPM，RPM 只统计客户端入口请求。
 - RPM：`internal/limit/rpm.go` 的进程内 60 秒滑动窗口，按 `TokenID` 分桶。窗口内达到 `rpm_limit` 后返回 429 `rate_limited`，`Retry-After` 为最早一条记录离开窗口所需秒数（向上取整，至少 1 秒）；被拒绝的请求不记入窗口。仅本进程有效：重启归零、不跨实例、不持久化。
-- 顺序与记录：鉴权后立即执行 RPM，因此所有已鉴权的代理请求（含 `/v1/models` 与随后会被模型白名单拒绝的请求）都先占用 RPM 窗口；RPM 超限优先返回 429。模型白名单在请求体读取后、选路/并发限流/录制前执行。入口的模型白名单 403 与 RPM 429 都不访问上游、不写 cassette、不产生 trace（与鉴权 401 一致；并发 limit 的 429 仍按原行为记录 trace）。本地 Responses runtime 的内部调用若在入口已通过后仍被兜底拒绝，同样不会发往上游，但入口 trace 已由 entry 录制创建。
+- 顺序与记录：鉴权后立即执行 RPM，因此所有已鉴权的代理请求（含 `/v1/models`、`/api/show` 与随后会被模型白名单拒绝的请求）都先占用 RPM 窗口；RPM 超限优先返回 429。随后处理入口 shortcuts，再读取请求体并执行模型白名单，最后才检查「无上游 target」、选路、并发限流与录制。因此无上游 target 时：小体请求仍是 502 `no_supporting_target`，超大请求体因先读 body 返回 413，受限 token 不匹配或缺失模型返回 403/400；入口的模型白名单 400/403 与 RPM 429 都不访问上游、不写 cassette、不产生 trace（与鉴权 401 一致；并发 limit 的 429 仍按原行为记录 trace）。本地 Responses runtime 的内部调用若在入口已通过后仍被兜底拒绝，同样不会发往上游，但入口 trace 已由 entry 录制创建。
 - 作用范围：白名单与 RPM 只约束代理数据面；MCP 管理面按 token `scope` 鉴权，不因这两个字段改变权限。
 - 明确未做（留待后续与 #121/#14 一起设计）：`tpm_limit`、`monthly_budget_usd`、`project_id`/Workspace 隔离、`logs.token_id` 归因列与按 token 的用量/成本统计；RPM 也不跨进程或跨实例共享。
 

@@ -2114,14 +2114,14 @@ func clientEntrypoint(r *http.Request) string {
 }
 
 func requestModelFromBody(r *http.Request, bodyBytes []byte) string {
-	if len(bodyBytes) > 0 {
-		if parsed, err := llm.ParseRequestForPath(clientEntrypoint(r), "", bodyBytes); err == nil && strings.TrimSpace(parsed.Model) != "" {
-			return strings.TrimSpace(parsed.Model)
-		}
+	// Share the router's effective-model resolution (path-carried Gemini/Vertex
+	// model first, then the body `model`) so route-plan events, the local
+	// Responses entry model and token authorization all name the same model.
+	path := ""
+	if r != nil && r.URL != nil {
+		path = r.URL.Path
 	}
-	// Fallback for entrypoints no adapter covers: the route-plan event must still
-	// name the model the client asked for.
-	return llm.ModelFromBody(bodyBytes)
+	return strings.TrimSpace(router.ResolveRequestModel(path, bodyBytes).Model)
 }
 
 func hasRoutePlanEvent(events []recorder.RecordEvent) bool {
@@ -2901,6 +2901,11 @@ func (h *Handler) serveOllamaShow(w http.ResponseWriter, r *http.Request, start 
 	var payload ollamaShowRequest
 	if err := json.Unmarshal(bodyBytes, &payload); err != nil {
 		writeProxyError(w, r, http.StatusBadRequest, "invalid_request_body", "invalid JSON body")
+		return
+	}
+	if router.ResolveRequestModel(r.URL.Path, bodyBytes).ModelKeysAmbiguous {
+		writeProxyError(w, r, http.StatusBadRequest, "invalid_request_body",
+			"request body defines multiple model keys; send exactly one model")
 		return
 	}
 	model := payload.modelName()

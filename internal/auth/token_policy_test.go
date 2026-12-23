@@ -2,8 +2,12 @@ package auth
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,6 +81,111 @@ func TestVerifyTokenPopulatesTokenIDAndPolicy(t *testing.T) {
 	}
 	if _, ok, err := st.VerifyToken(ctx, created.Token); err != nil || ok {
 		t.Fatalf("VerifyToken(revoked) ok=%v err=%v, want false nil", ok, err)
+	}
+}
+
+// An existing SQLite auth database upgraded by the policy migration keeps its
+// token rows, now with NULL allowed_models and rpm_limit 0. The generated DAO
+// scan must read that row as an unrestricted token instead of failing.
+func TestSQLiteLegacyTokenRowSurvivesPolicyMigration(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "legacy.sqlite3")
+	// The policy migration is the latest embedded one; 10 steps build the auth
+	// schema as it existed before it.
+	if err := MigrateDatabaseUp("sqlite", path, 10); err != nil {
+		t.Fatalf("MigrateDatabaseUp(steps=10) error = %v", err)
+	}
+	db, err := sql.Open("sqlite", sqliteDSN(path))
+	if err != nil {
+		t.Fatalf("sql.Open() error = %v", err)
+	}
+	now := time.Now().UTC()
+	if _, err := db.Exec(`INSERT INTO users (id, username, password_hash, role, enabled, created_at, updated_at) VALUES (1, 'admin', 'hash', 'admin', 1, ?, ?)`, now, now); err != nil {
+		t.Fatalf("insert legacy user: %v", err)
+	}
+	legacyToken := "sk-legacy-policy-token"
+	if _, err := db.Exec(`INSERT INTO api_tokens (name, token_hash, prefix, scope, enabled, created_at, user_tokens) VALUES ('legacy', ?, 'sk-legacy', 'all', 1, ?, 1)`, hashToken(legacyToken), now); err != nil {
+		t.Fatalf("insert legacy token: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
+
+	if err := MigrateDatabaseUp("sqlite", path, 0); err != nil {
+		t.Fatalf("MigrateDatabaseUp(upgrade) error = %v", err)
+	}
+	st, err := OpenDatabase("sqlite", path, 4, 4)
+	if err != nil {
+		t.Fatalf("OpenDatabase() error = %v", err)
+	}
+	defer st.Close()
+
+	principal, ok, err := st.VerifyToken(ctx, legacyToken)
+	if err != nil || !ok {
+		t.Fatalf("VerifyToken(legacy) ok=%v err=%v, want ok", ok, err)
+	}
+	if principal.TokenID <= 0 {
+		t.Fatalf("legacy principal TokenID = %d, want positive", principal.TokenID)
+	}
+	if len(principal.AllowedModels) != 0 || principal.RPMLimit != 0 {
+		t.Fatalf("legacy policy = %+v, want empty AllowedModels and RPMLimit 0", principal)
+	}
+}
+
+// The Postgres schema stores allowed_models as nullable jsonb. An old row
+// upgraded in place has SQL NULL there; scanning it must yield an unrestricted
+// token rather than a json/scan error.
+func TestPostgresLegacyTokenRowScansNullPolicy(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping Postgres integration test in short mode")
+	}
+	dsn := strings.TrimSpace(os.Getenv("TRAJECTA_TEST_POSTGRES_DSN"))
+	if dsn == "" {
+		t.Skip("set TRAJECTA_TEST_POSTGRES_DSN to a disposable Postgres test database DSN")
+	}
+	if err := MigrateDatabaseUp("postgres", dsn, 0); err != nil {
+		t.Fatalf("MigrateDatabaseUp(postgres) error = %v", err)
+	}
+	st, err := OpenDatabase("postgres", dsn, 4, 4)
+	if err != nil {
+		t.Fatalf("OpenDatabase(postgres) error = %v", err)
+	}
+	ctx := context.Background()
+	username := fmt.Sprintf("policy_legacy_%d", time.Now().UnixNano())
+	normalizedUsername := normalizeUsername(username)
+	if _, err := st.CreateUserWithRole(ctx, username, "change-me-123", RoleAdmin); err != nil {
+		_ = st.Close()
+		t.Fatalf("CreateUserWithRole(postgres) error = %v", err)
+	}
+	legacyToken := fmt.Sprintf("sk-legacy-policy-%d", time.Now().UnixNano())
+	var userID int
+	if err := st.db.QueryRowContext(ctx, `SELECT id FROM users WHERE username = $1`, normalizedUsername).Scan(&userID); err != nil {
+		_ = st.Close()
+		t.Fatalf("select user id: %v", err)
+	}
+	if _, err := st.db.ExecContext(ctx, `INSERT INTO api_tokens (name, token_hash, prefix, scope, enabled, created_at, user_tokens, allowed_models, rpm_limit) VALUES ($1, $2, $3, 'all', true, NOW(), $4, NULL, 0)`, "legacy-null", hashToken(legacyToken), "sk-legacy", userID); err != nil {
+		_ = st.Close()
+		t.Fatalf("insert legacy Postgres token: %v", err)
+	}
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = st.db.ExecContext(cleanupCtx, `DELETE FROM api_tokens WHERE token_hash = $1`, hashToken(legacyToken))
+		_ = st.DeleteUser(cleanupCtx, username)
+		_ = st.Close()
+	}()
+
+	principal, ok, err := st.VerifyToken(ctx, legacyToken)
+	if err != nil || !ok {
+		t.Fatalf("VerifyToken(postgres legacy) ok=%v err=%v, want ok", ok, err)
+	}
+	if principal.TokenID <= 0 {
+		t.Fatalf("Postgres legacy principal TokenID = %d, want positive", principal.TokenID)
+	}
+	if len(principal.AllowedModels) != 0 || principal.RPMLimit != 0 {
+		t.Fatalf("Postgres legacy policy = %+v, want empty AllowedModels and RPMLimit 0", principal)
 	}
 }
 

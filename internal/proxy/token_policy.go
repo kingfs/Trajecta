@@ -65,8 +65,17 @@ func (p tokenModelResolver) candidates(requestModel string) []string {
 			alias := strings.TrimSpace(target.ModelAliases[key])
 			if alias != "" {
 				add(alias)
-				if wire := strings.TrimSpace(target.ModelWireNames[normalizeModelKey(alias)]); wire != "" {
+				aliasKey := normalizeModelKey(alias)
+				if wire := strings.TrimSpace(target.ModelWireNames[aliasKey]); wire != "" {
 					add(wire)
+				}
+				// An alias resolves through the canonical model's protocol wire
+				// aliases as well as its plain upstream_model mapping, matching
+				// Target.ResolveModelAliasForProtocol.
+				for _, protocolAliases := range target.ProtocolModelAliases {
+					if wire := strings.TrimSpace(protocolAliases[aliasKey]); wire != "" {
+						add(wire)
+					}
 				}
 			}
 			if wire := strings.TrimSpace(target.ModelWireNames[key]); wire != "" {
@@ -178,9 +187,25 @@ func (h *Handler) enforceTokenModelPolicy(w http.ResponseWriter, r *http.Request
 	if len(resolver.allowSet(principal)) == 0 {
 		return false
 	}
-	model := requestModelForTokenPolicy(r, bodyBytes)
-	if model == "" {
+	// The aggregated model list is the one model surface that is not a model
+	// call; it is filtered by the same allow-list in serveAggregatedModelList.
+	// Everything else must resolve to one model while a restricted token is in
+	// use: a missing model would otherwise fail open on an upstream with a
+	// default model.
+	if r != nil && r.URL != nil && tokenPolicyExemptModelPath(r.URL.Path) {
 		return false
+	}
+	resolution := router.ResolveRequestModel(tokenPolicyRequestPath(r), bodyBytes)
+	if resolution.ModelKeysAmbiguous {
+		writeProxyError(w, r, http.StatusBadRequest, "invalid_request_body",
+			"request body defines multiple model keys; send exactly one model")
+		return true
+	}
+	model := strings.TrimSpace(resolution.Model)
+	if model == "" {
+		writeProxyError(w, r, http.StatusForbidden, "model_not_allowed",
+			"request has no resolvable model for this API token's model allow-list")
+		return true
 	}
 	if resolver.allows(principal, model) {
 		return false
@@ -189,19 +214,22 @@ func (h *Handler) enforceTokenModelPolicy(w http.ResponseWriter, r *http.Request
 	return true
 }
 
-// requestModelForTokenPolicy extracts the client-requested model from the body
-// and falls back to path-carried models (Gemini). Endpoints that carry no model
-// at all, such as /v1/models, are answered by the shortcut handlers instead.
-func requestModelForTokenPolicy(r *http.Request, bodyBytes []byte) string {
-	if model := strings.TrimSpace(requestModelFromBody(r, bodyBytes)); model != "" {
-		return model
-	}
+func tokenPolicyRequestPath(r *http.Request) string {
 	if r != nil && r.URL != nil {
-		if model := strings.TrimSpace(llm.ModelFromPath(r.URL.Path)); model != "" {
-			return model
-		}
+		return r.URL.Path
 	}
 	return ""
+}
+
+// tokenPolicyExemptModelPath reports the only non-model proxy surface: the
+// aggregated model list (/v1/models, including the Gemini list alias). A
+// model-detail path such as /v1/models/{id} or a model action must not match,
+// even though NormalizeEndpoint collapses both to /v1/models.
+func tokenPolicyExemptModelPath(rawPath string) bool {
+	if llm.ModelFromPath(rawPath) != "" {
+		return false
+	}
+	return llm.NormalizeEndpoint(rawPath) == "/v1/models"
 }
 
 func writeTokenModelDenied(w http.ResponseWriter, r *http.Request, model string) {

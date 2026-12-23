@@ -219,9 +219,11 @@ func TestHandlerPreSelectionRateLimitRejectsBeforeForwarding(t *testing.T) {
 }
 
 // TestHandlerWithoutUpstreamTargetsAnswersWithASelectionFailure covers the guard
-// that runs before the request body is read: with no upstream target configured
-// nothing downstream can succeed, so the proxy answers with the selection-failure
-// envelope and records it instead of attempting a selection.
+// that runs after the request body is read and token model policy is applied: with
+// no upstream target configured nothing downstream can succeed, so the proxy answers
+// with the selection-failure envelope and records it instead of attempting a
+// selection. A body over the configured limit is rejected earlier as 413 and a
+// restricted token's disallowed model as 403; see the token policy tests.
 func TestHandlerWithoutUpstreamTargetsAnswersWithASelectionFailure(t *testing.T) {
 	outputDir := t.TempDir()
 	st, err := newTestStore(outputDir)

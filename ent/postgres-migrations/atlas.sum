@@ -1,4 +1,4 @@
-h1:kuEkrIjDXatBNd/84xX8Mxxxuu58c6xxGdjZkTgJCpE=
+h1:wRDXJnfm6IaJUMkIt5LBx0EDWeqHrPPsFMqM7ewt7EI=
 20260622122251_init_postgres_schema.up.sql h1:7lbLKcBmjAOx39ZaBSxhO1vStgVir8vtGkw0J8OFbaU=
 20260622130545_add_runtime_store_tables.up.sql h1:KMW/0oh0mGqxIeNgomZLBMusEM2GyIx4HGj+pI/Ni0w=
 20260622163432_add_channel_api_surface.up.sql h1:NLf8JWve8TTnzlswQtHlbyuRWeTnS/Wrg7STSN2hYFM=
@@ -37,4 +37,4 @@ h1:kuEkrIjDXatBNd/84xX8Mxxxuu58c6xxGdjZkTgJCpE=
 20261213122000_trace_projects_reason_check.up.sql h1:t/hp/wkGg94XREbY5YaKMnxQaTRoT/IfRVoIxBtfI+8=
 20261213123000_app_settings_version.up.sql h1:6oMKr4yeJzkSDgGBfGkT1PvUg0q5koN4vTspICXLU0g=
 20261213124000_channel_models_supports_image.up.sql h1:K/nOkKdXnYIq9KHv5cFJMEt045av730/HuWSp95kFL8=
-20261223120000_add_api_token_policy.up.sql h1:iDiV2qcRykPPD+L3Uo9vsDFMpRCoiSj3oFEASLoTax0=
+20261223121000_add_api_token_policy.up.sql h1:FV7ikKTU4GQLDgMM/BaWn7WbXVtmaH6dlqMexbomvV4=

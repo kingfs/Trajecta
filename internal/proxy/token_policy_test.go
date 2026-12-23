@@ -18,6 +18,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/pkg/protocolconvert"
 )
 
 type policyUpstreamRequest struct {
@@ -534,5 +535,460 @@ func TestTokenPolicyIdentityDisappearsImmediatelyOnRevoke(t *testing.T) {
 	}
 	if got := upstream.count(); got != 1 {
 		t.Fatalf("upstream received %d requests, want only the pre-revoke call", got)
+	}
+}
+
+// The allow-list must authorize the model route selection actually uses. For
+// Gemini/Vertex path-model entrypoints that is the path model, never the body
+// `model`; reading the body first let a client pair an allowed body model with
+// a disallowed path model and reach the upstream with the latter.
+func TestTokenModelWhitelistUsesEffectivePathModel(t *testing.T) {
+	upstream := newPolicyUpstream(t)
+	authStore := newPolicyAuthStore(t)
+	target := config.UpstreamTargetConfig{
+		ID:             "policy-google",
+		Enabled:        boolPtr(true),
+		Priority:       100,
+		ModelDiscovery: router.ModelDiscoveryStaticOnly,
+		StaticModels:   []string{"evil-model"},
+		Upstream: config.UpstreamConfig{
+			BaseURL:        upstream.server.URL + "/v1beta",
+			ApiKey:         "place-holder",
+			ProviderPreset: "google_genai",
+			ProtocolFamily: "google_genai",
+			RoutingProfile: "google_ai_studio",
+		},
+	}
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{target}}
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+
+	allowedBodyToken, _ := newPolicyToken(t, authStore, "body-only-allowed", auth.TokenOptions{
+		AllowedModels: []string{"allowed-model"},
+	})
+	pathAllowToken, _ := newPolicyToken(t, authStore, "path-allowed", auth.TokenOptions{
+		AllowedModels: []string{"evil-model"},
+	})
+	geminiBody := `{"model":"allowed-model","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+
+	blockedPaths := []string{
+		"/v1beta/models/evil-model:generateContent",
+		"/v1beta/models/evil-model:streamGenerateContent",
+		"/v1/models/evil-model:generateContent",
+		"/v1/publishers/google/models/evil-model:generateContent",
+		"/v1/projects/demo/locations/us-central1/publishers/google/models/evil-model:generateContent",
+	}
+	for _, path := range blockedPaths {
+		t.Run("blocked "+path, func(t *testing.T) {
+			status, _, body := doPolicyRequest(t, srv, http.MethodPost, path, allowedBodyToken, geminiBody)
+			if status != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403; body=%s", status, body)
+			}
+			if !strings.Contains(body, "evil-model") {
+				t.Fatalf("body = %s, want the denied path model named in the envelope", body)
+			}
+		})
+	}
+	if got := upstream.count(); got != 0 {
+		t.Fatalf("upstream received %d path-model bypass requests, want 0", got)
+	}
+
+	// A token allowed to use the path model must not be rejected just because
+	// the request body carries a different (allowed or not) body model.
+	status, _, body := doPolicyRequest(t, srv, http.MethodPost, "/v1beta/models/evil-model:generateContent", pathAllowToken, geminiBody)
+	if status != http.StatusOK {
+		t.Fatalf("path-model allowed request status = %d, want 200; body=%s", status, body)
+	}
+	requests := upstream.snapshot()
+	if len(requests) != 1 || requests[0].Path != "/v1beta/models/evil-model:generateContent" {
+		t.Fatalf("upstream requests = %+v, want one request to the path model", requests)
+	}
+
+	// Standard Gemini bodies carry no `model` at all; the path model still
+	// authorizes them.
+	status, _, body = doPolicyRequest(t, srv, http.MethodPost, "/v1beta/models/evil-model:generateContent", pathAllowToken,
+		`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
+	if status != http.StatusOK {
+		t.Fatalf("path-model only request status = %d, want 200; body=%s", status, body)
+	}
+}
+
+// encoding/json and the XIR envelope disagree on duplicate and case-variant
+// model keys. Authorization shares the router's resolver and rejects any body
+// that cannot uniquely name a model in either key order.
+func TestTokenModelWhitelistRejectsAmbiguousModelKeys(t *testing.T) {
+	upstream := newPolicyUpstream(t)
+	authStore := newPolicyAuthStore(t)
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{
+		policyChatTarget("policy-chat", upstream.server.URL, "allowed-model", "evil-model"),
+	}}
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+	token, _ := newPolicyToken(t, authStore, "allowed-only", auth.TokenOptions{
+		AllowedModels: []string{"allowed-model"},
+	})
+
+	for _, tc := range []struct {
+		name string
+		path string
+		body string
+	}{
+		{
+			name: "model-then-uppercase",
+			path: "/v1/chat/completions",
+			body: `{"model":"evil-model","MODEL":"allowed-model","messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name: "uppercase-then-model",
+			path: "/v1/chat/completions",
+			body: `{"MODEL":"allowed-model","model":"evil-model","messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name: "duplicate-model-allowed-last",
+			path: "/v1/chat/completions",
+			body: `{"model":"evil-model","model":"allowed-model","messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name: "duplicate-model-evil-last",
+			path: "/v1/chat/completions",
+			body: `{"model":"allowed-model","model":"evil-model","messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name: "messages-case-variant",
+			path: "/v1/messages",
+			body: `{"model":"evil-model","MODEL":"allowed-model","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, body := doPolicyRequest(t, srv, http.MethodPost, tc.path, token, tc.body)
+			if status != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body=%s", status, body)
+			}
+			if !strings.Contains(body, "multiple model keys") {
+				t.Fatalf("body = %s, want the ambiguity message", body)
+			}
+		})
+	}
+	if got := upstream.count(); got != 0 {
+		t.Fatalf("upstream received %d ambiguous-model requests, want 0", got)
+	}
+}
+
+// A restricted token cannot rely on an upstream default model or a default
+// model profile: without a resolvable model the request fails closed. The
+// aggregated model list is the documented non-model exception.
+func TestTokenModelWhitelistFailsClosedOnMissingModel(t *testing.T) {
+	upstream := newPolicyUpstream(t)
+	authStore := newPolicyAuthStore(t)
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{
+		policyChatTarget("policy-chat", upstream.server.URL, "allowed-model"),
+	}}
+	// Even a configured local Responses default model must not rescue a
+	// restricted token request that carries no model of its own.
+	cfg.ResponsesServer.DefaultModel = "allowed-model"
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+	token, _ := newPolicyToken(t, authStore, "restricted", auth.TokenOptions{
+		AllowedModels: []string{"allowed-model"},
+	})
+
+	for _, tc := range []struct {
+		name string
+		path string
+		body string
+	}{
+		{name: "chat", path: "/v1/chat/completions", body: `{"messages":[{"role":"user","content":"hi"}]}`},
+		{name: "responses", path: "/v1/responses", body: `{"input":"hi"}`},
+		{name: "messages", path: "/v1/messages", body: `{"max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, body := doPolicyRequest(t, srv, http.MethodPost, tc.path, token, tc.body)
+			if status != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403; body=%s", status, body)
+			}
+			if !strings.Contains(body, "no resolvable model") {
+				t.Fatalf("body = %s, want the fail-closed missing-model message", body)
+			}
+		})
+	}
+	if got := upstream.count(); got != 0 {
+		t.Fatalf("upstream received %d missing-model requests, want 0", got)
+	}
+
+	// `/v1/models` does not name a model and remains available, filtered by
+	// the allow-list.
+	status, _, body := doPolicyRequest(t, srv, http.MethodGet, "/v1/models", token, "")
+	if status != http.StatusOK || !strings.Contains(body, `"id":"allowed-model"`) || strings.Contains(body, `"id":"evil-model"`) {
+		t.Fatalf("restricted GET /v1/models status=%d body=%s, want filtered list", status, body)
+	}
+}
+
+func TestTokenModelWhitelistChecksOllamaShow(t *testing.T) {
+	upstream := newPolicyUpstream(t)
+	authStore := newPolicyAuthStore(t)
+	target := policyChatTarget("policy-chat", upstream.server.URL, "allowed-model", "evil-model")
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{target}}
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+	token, _ := newPolicyToken(t, authStore, "restricted", auth.TokenOptions{
+		AllowedModels: []string{"allowed-model"},
+	})
+
+	for _, tc := range []struct {
+		name   string
+		body   string
+		status int
+	}{
+		{name: "model-allowed", body: `{"model":"allowed-model"}`, status: http.StatusOK},
+		{name: "model-denied", body: `{"model":"evil-model"}`, status: http.StatusForbidden},
+		{name: "legacy-name-allowed", body: `{"name":"allowed-model"}`, status: http.StatusOK},
+		{name: "legacy-name-denied", body: `{"name":"evil-model"}`, status: http.StatusForbidden},
+		{name: "ambiguous-model-keys", body: `{"model":"allowed-model","MODEL":"evil-model"}`, status: http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, body := doPolicyRequest(t, srv, http.MethodPost, "/api/show", token, tc.body)
+			if status != tc.status {
+				t.Fatalf("status = %d, want %d; body=%s", status, tc.status, body)
+			}
+			if tc.status == http.StatusForbidden && !strings.Contains(body, `"error":"`) {
+				t.Fatalf("Ollama denial body = %s, want string error envelope", body)
+			}
+			if tc.status == http.StatusBadRequest && !strings.Contains(body, `"error":"request body defines multiple model keys`) {
+				t.Fatalf("Ollama ambiguity body = %s, want string error envelope", body)
+			}
+		})
+	}
+	if got := upstream.count(); got != 0 {
+		t.Fatalf("model show called upstream %d times, want 0", got)
+	}
+}
+
+func TestTokenModelWhitelistNativeResponsesTarget(t *testing.T) {
+	upstream := newPolicyUpstream(t)
+	authStore := newPolicyAuthStore(t)
+	responses, chat := true, false
+	target := policyChatTarget("policy-native-responses", upstream.server.URL, "gpt-4o-mini", "gpt-4o")
+	target.Upstream.APIType = "responses_native"
+	target.Upstream.Capabilities = config.UpstreamCapabilitiesConfig{Responses: &responses, ChatCompletions: &chat}
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{target}}
+	srv, st, _ := newPolicyProxy(t, cfg, authStore)
+	if err := st.SaveAppSettingJSON(context.Background(), "routing.settings", map[string]string{"responses_strategy": "auto"}); err != nil {
+		t.Fatalf("SaveAppSettingJSON() error = %v", err)
+	}
+	token, _ := newPolicyToken(t, authStore, "restricted", auth.TokenOptions{
+		AllowedModels: []string{"gpt-4o-mini"},
+	})
+
+	status, _, body := doPolicyRequest(t, srv, http.MethodPost, "/v1/responses", token, `{"model":"gpt-4o-mini","input":"hi"}`)
+	if status != http.StatusOK {
+		t.Fatalf("allowed native responses status = %d, want 200; body=%s", status, body)
+	}
+	status, _, body = doPolicyRequest(t, srv, http.MethodPost, "/v1/responses", token, `{"model":"gpt-4o","input":"hi"}`)
+	if status != http.StatusForbidden {
+		t.Fatalf("denied native responses status = %d, want 403; body=%s", status, body)
+	}
+	requests := upstream.snapshot()
+	if len(requests) != 1 || requests[0].Path != "/v1/responses" {
+		t.Fatalf("upstream requests = %+v, want one native /v1/responses call", requests)
+	}
+}
+
+func TestTokenModelWhitelistStreamingEntrypoint(t *testing.T) {
+	var (
+		mu    sync.Mutex
+		calls int
+	)
+	streamSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"id\":\"chatcmpl-stream\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o-mini\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"pong\"},\"finish_reason\":null}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"id\":\"chatcmpl-stream\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o-mini\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	t.Cleanup(streamSrv.Close)
+
+	authStore := newPolicyAuthStore(t)
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{
+		policyChatTarget("policy-stream", streamSrv.URL, "gpt-4o-mini", "gpt-4o"),
+	}}
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+	token, _ := newPolicyToken(t, authStore, "restricted", auth.TokenOptions{
+		AllowedModels: []string{"gpt-4o-mini"},
+	})
+
+	status, _, body := doPolicyRequest(t, srv, http.MethodPost, "/v1/chat/completions", token,
+		`{"model":"gpt-4o","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	if status != http.StatusForbidden {
+		t.Fatalf("denied stream status = %d, want 403; body=%s", status, body)
+	}
+	mu.Lock()
+	got := calls
+	mu.Unlock()
+	if got != 0 {
+		t.Fatalf("denied stream reached upstream %d times, want 0", got)
+	}
+	status, _, body = doPolicyRequest(t, srv, http.MethodPost, "/v1/chat/completions", token,
+		`{"model":"gpt-4o-mini","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	if status != http.StatusOK {
+		t.Fatalf("allowed stream status = %d, want 200; body=%s", status, body)
+	}
+	mu.Lock()
+	got = calls
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("allowed stream reached upstream %d times, want 1", got)
+	}
+}
+
+func TestTokenModelWhitelistProtocolConversion(t *testing.T) {
+	upstream := newConvMatrixUpstream(t, protocolconvert.ProtocolMessages)
+	authStore := newPolicyAuthStore(t)
+	target := upstream.convMatrixTarget("conv-only")
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{target}}
+	cfg.Router.Selection.ProtocolConversion = true
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+	allowedToken, _ := newPolicyToken(t, authStore, "allowed", auth.TokenOptions{
+		AllowedModels: []string{convMatrixModel},
+	})
+	deniedToken, _ := newPolicyToken(t, authStore, "denied", auth.TokenOptions{
+		AllowedModels: []string{"another-model"},
+	})
+	body := `{"model":"` + convMatrixModel + `","messages":[{"role":"user","content":"` + convMatrixPing + `"}]}`
+
+	status, _, payload := doPolicyRequest(t, srv, http.MethodPost, "/v1/chat/completions", allowedToken, body)
+	if status != http.StatusOK {
+		t.Fatalf("allowed conversion status = %d, want 200; body=%s", status, payload)
+	}
+	status, _, payload = doPolicyRequest(t, srv, http.MethodPost, "/v1/chat/completions", deniedToken, body)
+	if status != http.StatusForbidden {
+		t.Fatalf("denied conversion status = %d, want 403; body=%s", status, payload)
+	}
+	if got := upstream.calls.Load(); got != 1 {
+		t.Fatalf("conversion upstream calls = %d, want 1", got)
+	}
+	path, converted, _ := upstream.snapshot()
+	if path != "/v1/messages" || !strings.Contains(string(converted), convMatrixPing) {
+		t.Fatalf("converted upstream request = %s %s, want messages conversion", path, converted)
+	}
+}
+
+func TestTokenRPMAnthropicEnvelope(t *testing.T) {
+	upstream := newPolicyUpstream(t)
+	authStore := newPolicyAuthStore(t)
+	messagesEnabled := true
+	target := config.UpstreamTargetConfig{
+		ID:             "policy-messages",
+		Enabled:        &messagesEnabled,
+		Priority:       100,
+		ModelDiscovery: router.ModelDiscoveryStaticOnly,
+		StaticModels:   []string{"claude-sonnet-4-5"},
+		Upstream: config.UpstreamConfig{
+			BaseURL:        upstream.server.URL,
+			ApiKey:         "anth-secret",
+			ProviderPreset: "anthropic",
+			APIType:        "messages",
+		},
+	}
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{target}}
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+	token, _ := newPolicyToken(t, authStore, "rpm-anth", auth.TokenOptions{
+		AllowedModels: []string{"claude-sonnet-4-5"},
+		RPMLimit:      1,
+	})
+	body := `{"model":"claude-sonnet-4-5","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`
+	if status, _, payload := doPolicyRequest(t, srv, http.MethodPost, "/v1/messages", token, body); status != http.StatusOK {
+		t.Fatalf("first messages status = %d, want 200; body=%s", status, payload)
+	}
+	status, header, payload := doPolicyRequest(t, srv, http.MethodPost, "/v1/messages", token, body)
+	if status != http.StatusTooManyRequests {
+		t.Fatalf("second messages status = %d, want 429; body=%s", status, payload)
+	}
+	if header.Get("Retry-After") == "" {
+		t.Fatal("Anthropic 429 is missing Retry-After")
+	}
+	var envelope struct {
+		Type  string `json:"type"`
+		Error struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(payload), &envelope); err != nil {
+		t.Fatalf("Anthropic 429 is not JSON: %v (%s)", err, payload)
+	}
+	if envelope.Type != "error" || envelope.Error.Type != "rate_limit_error" || !strings.Contains(envelope.Error.Message, "rate limit") {
+		t.Fatalf("Anthropic 429 envelope = %+v (%s)", envelope, payload)
+	}
+	if got := upstream.count(); got != 1 {
+		t.Fatalf("upstream received %d messages requests, want 1", got)
+	}
+}
+
+func TestTokenPolicyPrecedesNoUpstreamTargetCheck(t *testing.T) {
+	authStore := newPolicyAuthStore(t)
+	token, _ := newPolicyToken(t, authStore, "restricted", auth.TokenOptions{
+		AllowedModels: []string{"gpt-4o-mini"},
+	})
+	cfg := &config.Config{}
+	cfg.ResponsesServer.MaxRequestBodyBytes = 512
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+
+	// No upstream and a small allowed request still ends at the selection
+	// failure, preserving the historical 502.
+	status, _, body := doPolicyRequest(t, srv, http.MethodPost, "/v1/chat/completions", token,
+		`{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}`)
+	if status != http.StatusBadGateway || !strings.Contains(body, `"code":"no_supporting_target"`) {
+		t.Fatalf("no-upstream allowed request status=%d body=%s, want 502 no_supporting_target", status, body)
+	}
+	// A disallowed model is answered by token policy before the no-upstream
+	// selection failure (403 instead of 502).
+	status, _, body = doPolicyRequest(t, srv, http.MethodPost, "/v1/chat/completions", token,
+		`{"model":"evil-model","messages":[{"role":"user","content":"hi"}]}`)
+	if status != http.StatusForbidden || !strings.Contains(body, `"code":"model_not_allowed"`) {
+		t.Fatalf("no-upstream denied request status=%d body=%s, want 403 model_not_allowed", status, body)
+	}
+	// The body limit is enforced before the token policy and the no-upstream
+	// check, so an oversized body is 413 rather than the old 502.
+	oversized := `{"model":"gpt-4o-mini","messages":[{"role":"user","content":"` + strings.Repeat("x", 2048) + `"}]}`
+	status, _, body = doPolicyRequest(t, srv, http.MethodPost, "/v1/chat/completions", token, oversized)
+	if status != http.StatusRequestEntityTooLarge || !strings.Contains(body, `"code":"request_body_too_large"`) {
+		t.Fatalf("no-upstream oversized request status=%d body=%s, want 413 request_body_too_large", status, body)
+	}
+}
+
+func TestTokenModelWhitelistAliasTargetProtocolWireAlias(t *testing.T) {
+	upstream := newPolicyUpstream(t)
+	authStore := newPolicyAuthStore(t)
+	target := policyChatTarget("policy-chat", upstream.server.URL, "gpt-5", "friendly")
+	target.ModelAliases = map[string]string{"friendly": "gpt-5"}
+	target.ProtocolModelAliases = map[string]map[string]string{
+		"chat_completions": {"gpt-5": "wire-gpt-5"},
+	}
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{target}}
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+	wireToken, _ := newPolicyToken(t, authStore, "wire-only", auth.TokenOptions{
+		AllowedModels: []string{"wire-gpt-5"},
+	})
+
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{name: "alias-request", body: `{"model":"friendly","messages":[{"role":"user","content":"hi"}]}`},
+		{name: "canonical-request", body: `{"model":"gpt-5","messages":[{"role":"user","content":"hi"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, payload := doPolicyRequest(t, srv, http.MethodPost, "/v1/chat/completions", wireToken, tc.body)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", status, payload)
+			}
+		})
+	}
+	requests := upstream.snapshot()
+	if len(requests) != 2 {
+		t.Fatalf("upstream requests = %+v, want 2", requests)
+	}
+	for _, req := range requests {
+		if req.Model != "wire-gpt-5" {
+			t.Fatalf("upstream model = %q, want protocol wire alias %q", req.Model, "wire-gpt-5")
+		}
 	}
 }
