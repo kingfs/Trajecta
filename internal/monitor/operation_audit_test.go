@@ -412,10 +412,11 @@ func TestOperationAuditRecordsAuthTokenAndPasswordWrites(t *testing.T) {
 		if record.Action != "auth.user.password.reset" {
 			continue
 		}
-		if record.Outcome == "success" {
+		switch record.Outcome {
+		case "success":
 			passwordSuccess++
 			passwordAudit = record
-		} else if record.Outcome == "denied" {
+		case "denied":
 			passwordDenied++
 		}
 	}
