@@ -72,7 +72,7 @@ func structuralNonCanonicalWritePath(method, escapedPath, decodedPath string) bo
 	}
 	rawSegments := strings.Split(strings.TrimPrefix(escapedPath, "/"), "/")
 	decodedSegments := make([]string, 0, len(rawSegments))
-	for i, raw := range rawSegments {
+	for _, raw := range rawSegments {
 		if raw == "" {
 			return true
 		}
@@ -80,24 +80,27 @@ func structuralNonCanonicalWritePath(method, escapedPath, decodedPath string) bo
 		if err != nil || decoded == "" || decoded == "." || decoded == ".." || containsControlOrBackslash(decoded) {
 			return true
 		}
-		if strings.Contains(decoded, "/") {
-			if !isChannelModelPathSegment(rawSegments, i) {
-				return true
-			}
-			// The model name is one raw segment that may carry "/" (and other
-			// encoded characters), but no dot/empty components or controls.
-			for _, part := range strings.Split(decoded, "/") {
-				if part == "" || part == "." || part == ".." || containsControlOrBackslash(part) {
-					return true
-				}
-			}
-		}
 		decodedSegments = append(decodedSegments, decoded)
 	}
 	// Defense in depth: the raw-segment decoding must reconstruct the decoded
 	// path the handler will use.
 	if "/"+strings.Join(decodedSegments, "/") != decodedPath {
 		return true
+	}
+	for i, decoded := range decodedSegments {
+		if !strings.Contains(decoded, "/") {
+			continue
+		}
+		if !isChannelModelPathSegment(decodedSegments, i) {
+			return true
+		}
+		// The model name is one raw segment that may carry "/" (and other
+		// encoded characters), but no dot/empty components or controls.
+		for _, part := range strings.Split(decoded, "/") {
+			if part == "" || part == "." || part == ".." || containsControlOrBackslash(part) {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -111,12 +114,12 @@ func containsControlOrBackslash(value string) bool {
 	return false
 }
 
-func isChannelModelPathSegment(rawSegments []string, index int) bool {
-	return len(rawSegments) == 5 &&
-		rawSegments[0] == "api" &&
-		rawSegments[1] == "channels" &&
-		rawSegments[2] != "" &&
-		rawSegments[3] == "models" &&
+func isChannelModelPathSegment(decodedSegments []string, index int) bool {
+	return len(decodedSegments) == 5 &&
+		decodedSegments[0] == "api" &&
+		decodedSegments[1] == "channels" &&
+		decodedSegments[2] != "" &&
+		decodedSegments[3] == "models" &&
 		index == 4
 }
 

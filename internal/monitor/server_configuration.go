@@ -1001,17 +1001,37 @@ func channelModelPathSegment(r *http.Request, channelID string) (string, bool) {
 	if r == nil || r.URL == nil {
 		return "", false
 	}
-	prefix := "/api/channels/" + url.PathEscape(channelID) + "/models/"
 	escapedPath := r.URL.EscapedPath()
-	if !strings.HasPrefix(escapedPath, prefix) {
+	if !strings.HasPrefix(escapedPath, "/") {
 		return "", false
 	}
-	escapedModel := strings.Trim(escapedPath[len(prefix):], "/")
-	if escapedModel == "" || strings.Contains(escapedModel, "/") {
+	// Decode each escaped raw segment exactly once and match the decoded
+	// channel id, so harmless encodings in the id or static words (for example
+	// team%3Aprod, %70rimary or %63hannels) route the same way as their literal
+	// forms. The model stays one raw segment (a literal extra "/" fails the
+	// len==5 check; an encoded "/" inside the model is a legitimate model-name
+	// character and is decoded once here, matching the audit classifier).
+	rawSegments := strings.Split(strings.TrimPrefix(escapedPath, "/"), "/")
+	if len(rawSegments) != 5 {
 		return "", false
 	}
-	model, err := url.PathUnescape(escapedModel)
-	if err != nil || strings.TrimSpace(model) == "" {
+	decodedSegments := make([]string, len(rawSegments))
+	for i, raw := range rawSegments {
+		if raw == "" {
+			return "", false
+		}
+		decoded, err := url.PathUnescape(raw)
+		if err != nil {
+			return "", false
+		}
+		decodedSegments[i] = decoded
+	}
+	if decodedSegments[0] != "api" || decodedSegments[1] != "channels" ||
+		decodedSegments[2] != channelID || decodedSegments[3] != "models" {
+		return "", false
+	}
+	model := decodedSegments[4]
+	if strings.TrimSpace(model) == "" {
 		return "", false
 	}
 	return model, true
@@ -1159,8 +1179,12 @@ func modelAliasDetailAPIHandler(st *store.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return
 		}
-		id, err := url.PathUnescape(strings.Trim(strings.TrimPrefix(pathClean(r.URL.Path), "/api/model-aliases/"), "/"))
-		if err != nil || strings.TrimSpace(id) == "" || strings.Contains(id, "/") {
+		// r.URL.Path is already URL-decoded once by net/http; decode no further
+		// so the target identity matches the audit classifier's single decode
+		// (an alias whose own id contains "%3A" is addressed as mal%253A1 and
+		// resolves to the literal id mal%3A1, never to mal:1).
+		id := strings.Trim(strings.TrimPrefix(pathClean(r.URL.Path), "/api/model-aliases/"), "/")
+		if strings.TrimSpace(id) == "" || strings.Contains(id, "/") {
 			http.NotFound(w, r)
 			return
 		}

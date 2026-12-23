@@ -196,6 +196,9 @@ func TestOperationAuditRejectsNonCanonicalWritePaths(t *testing.T) {
 		{name: "channel update encoded dot collapse", method: http.MethodPatch, path: "/api/channels/primary/x/%2e%2e", body: `{"name":"Bypassed"}`},
 		{name: "channel update encoded slash trailing", method: http.MethodPatch, path: "/api/channels/primary%2F", body: `{"name":"Bypassed"}`},
 		{name: "channel update trailing slash", method: http.MethodPatch, path: "/api/channels/primary/", body: `{"name":"Bypassed"}`},
+		{name: "channel update encoded NUL", method: http.MethodPatch, path: "/api/channels/primary%00x", body: `{"name":"Bypassed"}`},
+		{name: "channel update encoded DEL", method: http.MethodPatch, path: "/api/channels/primary%7Fx", body: `{"name":"Bypassed"}`},
+		{name: "channel update encoded backslash", method: http.MethodPatch, path: "/api/channels/primary%5Cx", body: `{"name":"Bypassed"}`},
 		{name: "channel delete encoded dot collapse", method: http.MethodDelete, path: "/api/channels/secondary/x/%2e%2e"},
 		{name: "channel delete trailing slash", method: http.MethodDelete, path: "/api/channels/primary/"},
 		// Channel probe.
@@ -611,5 +614,265 @@ func TestNonAuditedEncodedWriteRoutesKeepWorking(t *testing.T) {
 	}
 	if rows := listAllOperationAudits(t, st); len(rows) != 0 {
 		t.Fatalf("non-audited encoded routes wrote operation audit rows: %s", dumpOperationAudits(t, st))
+	}
+}
+
+// Harmless encodings in a custom channel id or in static route words must
+// reach the same model sub-route as their literal spelling, and a successful
+// model write must produce exactly one success row with the decoded target and
+// no failure row.
+func TestOperationAuditAllowsEncodedChannelIDOnModelSubroutes(t *testing.T) {
+	st, rtr, svc := configurationFixture(t)
+	if _, err := st.UpsertChannelConfig(store.ChannelConfigRecord{
+		ID: "team:prod", Name: "Team Prod", BaseURL: "https://team-prod-models.invalid/v1",
+		ProviderPreset: "openai", HeadersJSON: "{}", Enabled: true, ModelDiscovery: "list_models",
+	}); err != nil {
+		t.Fatalf("UpsertChannelConfig(team:prod) error = %v", err)
+	}
+	if _, err := st.UpsertChannelModels("team:prod", []store.ChannelModelRecord{
+		{Model: "m1", DisplayName: "M1", Source: "manual", Enabled: true},
+	}); err != nil {
+		t.Fatalf("UpsertChannelModels(team:prod) error = %v", err)
+	}
+	mux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: adminTestPrincipal()}, RouteOptions{Router: rtr, ChannelService: svc})
+
+	// Model detail has no GET handler on literal or encoded paths; neither must
+	// produce an audit row, and the encoded form must not be turned into one.
+	for _, path := range []string{
+		"/api/channels/team:prod/models/m1",
+		"/api/channels/team%3Aprod/models/m1",
+	} {
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, authedRequest(http.MethodGet, path, ""))
+		if rr.Code != http.StatusNotFound {
+			t.Fatalf("GET %s = %d, want 404; body=%s", path, rr.Code, rr.Body.String())
+		}
+	}
+
+	patchCases := []struct {
+		name        string
+		path        string
+		body        string
+		wantTarget  string
+		wantLabel   string
+		wantSummary string
+	}{
+		{
+			name: "encoded custom channel id", path: "/api/channels/team%3Aprod/models/m1",
+			body: `{"enabled":false}`, wantTarget: "team:prod/m1", wantLabel: "m1",
+			wantSummary: `{"display_name":"M1","enabled":false,"model":"m1"}`,
+		},
+		{
+			name: "encoded custom channel id with encoded static words", path: "/api/channels/team%3Aprod/%6dodels/%6d1",
+			body: `{"enabled":true}`, wantTarget: "team:prod/m1", wantLabel: "m1",
+			wantSummary: `{"display_name":"M1","enabled":true,"model":"m1"}`,
+		},
+		{
+			name: "encoded channel id segment", path: "/api/channels/%70rimary/models/one",
+			body: `{"enabled":false}`, wantTarget: "primary/one", wantLabel: "one",
+			wantSummary: `{"enabled":false,"model":"one"}`,
+		},
+		{
+			name: "encoded channels static segment", path: "/api/%63hannels/primary/models/two",
+			body: `{"enabled":false}`, wantTarget: "primary/two", wantLabel: "two",
+			wantSummary: `{"enabled":false,"model":"two"}`,
+		},
+	}
+	for _, tc := range patchCases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			rr := httptest.NewRecorder()
+			mux.ServeHTTP(rr, authedRequest(http.MethodPatch, tc.path, tc.body))
+			if rr.Code != http.StatusOK {
+				t.Fatalf("PATCH %s = %d, want 200; body=%s", tc.path, rr.Code, rr.Body.String())
+			}
+			var rows []store.OperationAuditRecord
+			for _, row := range operationAuditsByAction(t, st, "channel.model.update") {
+				if row.TargetID == tc.wantTarget {
+					rows = append(rows, row)
+				}
+			}
+			if len(rows) == 0 {
+				t.Fatalf("no channel.model.update row for target %q; rows=%s", tc.wantTarget, dumpOperationAudits(t, st))
+			}
+			// operationAuditsByAction preserves newest-first list order.
+			last := rows[0]
+			if last.Outcome != "success" || last.TargetLabel != tc.wantLabel ||
+				last.RoutePattern != "/api/channels/{channel_id}/models/{model}" ||
+				last.ChangeSummaryJSON != tc.wantSummary {
+				t.Fatalf("encoded model update audit = %+v, want success target=%s label=%s summary=%s",
+					last, tc.wantTarget, tc.wantLabel, tc.wantSummary)
+			}
+		})
+	}
+
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodDelete, "/api/channels/team%3Aprod/%6dodels/%6d1", ""))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("DELETE encoded model subroute = %d, want 200; body=%s", rr.Code, rr.Body.String())
+	}
+	deleteAudit := auditRowForTarget(t, st, "channel.model.delete", "team:prod/m1")
+	if deleteAudit.Outcome != "success" || deleteAudit.TargetLabel != "m1" ||
+		deleteAudit.RoutePattern != "/api/channels/{channel_id}/models/{model}" ||
+		deleteAudit.ChangeSummaryJSON != `{"deleted":true}` {
+		t.Fatalf("encoded model delete audit = %+v", deleteAudit)
+	}
+
+	// Four successful updates plus one delete, no failure rows at all.
+	var updates, deletes, failures int
+	for _, row := range listAllOperationAudits(t, st) {
+		if row.Outcome != "success" {
+			failures++
+		}
+		switch row.Action {
+		case "channel.model.update":
+			updates++
+		case "channel.model.delete":
+			deletes++
+		}
+	}
+	if updates != 4 || deletes != 1 || failures != 0 {
+		t.Fatalf("model subroute audit counts updates=%d deletes=%d failures=%d, want 4/1/0; rows=%s",
+			updates, deletes, failures, dumpOperationAudits(t, st))
+	}
+	models, err := st.ListChannelModels("team:prod", false)
+	if err != nil {
+		t.Fatalf("ListChannelModels(team:prod) error = %v", err)
+	}
+	if len(models) != 0 {
+		t.Fatalf("encoded DELETE left models: %+v", models)
+	}
+}
+
+// Double-encoded alias ids decode exactly once: mal%253A1 addresses the literal
+// id mal%3A1, never mal:1. Success rows, delete rows and 404 failure rows must
+// all carry the same single-decoded target id/label identity.
+func TestOperationAuditSingleDecodesDoubleEncodedModelAlias(t *testing.T) {
+	st, rtr, svc := configurationFixture(t)
+	if _, err := st.UpsertModelAlias(store.ModelAliasRecord{
+		ID: "mal:1", Alias: "alias-colon", TargetModel: "one", ChannelID: "primary", Enabled: true,
+	}); err != nil {
+		t.Fatalf("UpsertModelAlias(mal:1) error = %v", err)
+	}
+	if _, err := st.UpsertModelAlias(store.ModelAliasRecord{
+		ID: "mal%3A1", Alias: "alias-percent", TargetModel: "two", ChannelID: "primary", Enabled: true,
+	}); err != nil {
+		t.Fatalf("UpsertModelAlias(mal%%3A1) error = %v", err)
+	}
+	mux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: adminTestPrincipal()}, RouteOptions{Router: rtr, ChannelService: svc})
+
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPatch, "/api/model-aliases/mal%253A1", `{"channel_id":"primary","enabled":false}`))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PATCH double-encoded literal alias = %d, want 200; body=%s", rr.Code, rr.Body.String())
+	}
+	updateAudit := auditRowForTarget(t, st, "model_alias.update", "mal%3A1")
+	if updateAudit.Outcome != "success" || updateAudit.TargetLabel != "alias-percent" ||
+		updateAudit.RoutePattern != "/api/model-aliases/{alias_id}" ||
+		updateAudit.ChangeSummaryJSON != `{"enabled":false}` {
+		t.Fatalf("double-encoded alias update audit = %+v", updateAudit)
+	}
+	colonAlias, err := st.GetModelAlias("mal:1")
+	if err != nil {
+		t.Fatalf("GetModelAlias(mal:1) after double-encoded PATCH error = %v", err)
+	}
+	if !colonAlias.Enabled {
+		t.Fatal("double-encoded PATCH mal%253A1 unexpectedly changed alias mal:1 (double decode)")
+	}
+	percentAlias, err := st.GetModelAlias("mal%3A1")
+	if err != nil {
+		t.Fatalf("GetModelAlias(mal%%3A1) error = %v", err)
+	}
+	if percentAlias.Enabled {
+		t.Fatal("double-encoded PATCH mal%253A1 did not disable literal alias mal%3A1")
+	}
+
+	// A missing double-encoded target must produce a failure row whose target
+	// identity is the single-decoded literal id, matching what the handler
+	// looked up.
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPatch, "/api/model-aliases/mal%253A999", `{"channel_id":"primary","enabled":false}`))
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("PATCH missing double-encoded alias = %d, want 404; body=%s", rr.Code, rr.Body.String())
+	}
+	var failure store.OperationAuditRecord
+	for _, row := range operationAuditsByAction(t, st, "model_alias.update") {
+		if row.Outcome == "failure" {
+			failure = row
+			break
+		}
+	}
+	if failure.ID == "" || failure.TargetID != "mal%3A999" || failure.TargetLabel != "mal%3A999" ||
+		failure.ErrorCode != "not_found" || failure.RoutePattern != "/api/model-aliases/{alias_id}" {
+		t.Fatalf("double-encoded missing alias failure row = %+v, want target mal%%3A999", failure)
+	}
+
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodDelete, "/api/model-aliases/mal%253A1", ""))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("DELETE double-encoded literal alias = %d, want 200; body=%s", rr.Code, rr.Body.String())
+	}
+	deleteAudit := auditRowForTarget(t, st, "model_alias.delete", "mal%3A1")
+	if deleteAudit.Outcome != "success" || deleteAudit.TargetLabel != "mal%3A1" ||
+		deleteAudit.ChangeSummaryJSON != `{"deleted":true}` {
+		t.Fatalf("double-encoded alias delete audit = %+v", deleteAudit)
+	}
+	if _, err := st.GetModelAlias("mal%3A1"); err == nil {
+		t.Fatal("literal alias mal%3A1 still exists after double-encoded DELETE")
+	}
+	if _, err := st.GetModelAlias("mal:1"); err != nil {
+		t.Fatalf("double-encoded DELETE removed alias mal:1: %v", err)
+	}
+}
+
+// Literal empty/dot segments are normalized by the outer http.ServeMux before
+// the audit middleware runs: the un-followed request is a redirect with no
+// state change and no audit row, while following it reaches the canonical path
+// (which is audited normally by the other tests here).
+func TestLiteralDotAndEmptySegmentsRedirectBeforeAudit(t *testing.T) {
+	st, err := newTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.UpsertChannelConfig(store.ChannelConfigRecord{
+		ID: "primary", Name: "Primary", BaseURL: "https://primary.invalid/v1",
+		ProviderPreset: "openai", HeadersJSON: "{}", Enabled: true, ModelDiscovery: "list_models",
+	}); err != nil {
+		t.Fatalf("UpsertChannelConfig(primary) error = %v", err)
+	}
+	mux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: adminTestPrincipal()})
+
+	paths := []string{
+		"/api/channels//primary",
+		"/api/channels/./primary",
+		"/api/channels/primary/../primary",
+	}
+	for _, path := range paths {
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, authedRequest(http.MethodPatch, path, `{"name":"Redirected"}`))
+		if rr.Code != http.StatusTemporaryRedirect {
+			t.Fatalf("PATCH %s = %d, want 307 redirect from outer ServeMux; body=%s", path, rr.Code, rr.Body.String())
+		}
+		if rows := listAllOperationAudits(t, st); len(rows) != 0 {
+			t.Fatalf("PATCH %s wrote audit rows before redirect: %s", path, dumpOperationAudits(t, st))
+		}
+	}
+	if _, err := st.GetChannelConfig("primary"); err != nil {
+		t.Fatalf("GetChannelConfig(primary) after redirects error = %v", err)
+	}
+	saved, err := st.GetChannelConfig("primary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Name != "Primary" {
+		t.Fatalf("literal dot/empty redirect write changed channel name to %q", saved.Name)
+	}
+	channels, err := st.ListChannelConfigs()
+	if err != nil {
+		t.Fatalf("ListChannelConfigs() error = %v", err)
+	}
+	if len(channels) != 1 || channels[0].ID != "primary" || channels[0].Name != "Primary" {
+		t.Fatalf("literal dot/empty redirect changed channels: %+v", channels)
 	}
 }
