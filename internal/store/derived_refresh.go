@@ -40,7 +40,10 @@ const (
 )
 
 func (s *Store) StartDerivedRefresh() {
-	if s == nil || s.shared == nil {
+	// A closed store cannot run a flusher again: Close already stopped the
+	// previous generation and drained, and a new goroutine would only revisit a
+	// closed database.
+	if s == nil || s.shared == nil || s.closed.Load() {
 		return
 	}
 	shared := s.shared

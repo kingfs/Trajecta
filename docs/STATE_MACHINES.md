@@ -107,8 +107,8 @@
 
 - 状态：进程内待刷新集合 + 2 秒 ticker 兜底；写路径只登记，不自行聚合。
 - 不变式：一次写入一定会被后续 drain 看到（信号缓冲 1，且发送发生在插入之后）；读取方可接受亚秒级滞后。
-- 生命周期：`StartDerivedRefresh` 在 `derivedIdle` 或 `derivedStopped` 时创建新一组 stop/done 通道并启动 goroutine，因此同一进程内 Stop→Start 可重启 flusher；`StopDerivedRefresh` 关闭当前 stop 并等待该代 goroutine 退出后返回，且不排空队列（`Close` 才 flush）。`derivedAsync` 在首次 Start 后保持为真，Stop 后读取路径仍不自行 flush；重启后由新 goroutine 消费积压队列（含 Stop 期间缓存的唤醒信号）。
-- 并发：并发 Start 不会重复启动 goroutine；Stop 等待的是它停止的那一代，旧 goroutine 退出关闭的是自己那一代的 done，不影响重启后的新一代。
+- 生命周期：`StartDerivedRefresh` 仅在未关闭的 store 上生效（`Close` 之后为 no-op）：在 `derivedIdle` 或 `derivedStopped` 时创建新一组 stop/done 通道并启动 goroutine，因此同一进程内 Stop→Start 可重启 flusher。`StopDerivedRefresh` 只在把状态从 running 改为 stopped 的那一次关闭当前 stop 并等待该代 goroutine 退出，且不排空队列（`Close` 才 flush）；已处于 stopped 的重复/并发 Stop 立即返回，不等待上一代正在收尾的 flush（flush 之间由 `derivedFlushMu` 串行化）。`derivedAsync` 在首次 Start 后保持为真，Stop 后读取路径仍不自行 flush；重启后由新 goroutine 消费积压队列（含 Stop 期间缓存的唤醒信号）。
+- 并发：并发 Start 不会重复启动 goroutine；触发 running→stopped 的那次 Stop 等待的是它停止的那一代，旧 goroutine 退出关闭的是自己那一代的 done，不影响重启后的新一代。
 - 已知边界：`StopDerivedRefresh` 后若不再 `StartDerivedRefresh`，读取路径因 async 已闩锁而不会自行 flush，积压的派生刷新要等重新 Start 或 `Close`；`serve` 只在启动时 Start 一次、`Close` 时 Stop+flush，当前没有生产调用方依赖重启。
 
 ## 10. 凭据遮蔽事件对账（`ReconcileCredentialMaskEvents`）
