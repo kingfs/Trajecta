@@ -1156,3 +1156,56 @@ func TestTokenPolicyAllowsResponsesInputItemsRead(t *testing.T) {
 		t.Fatalf("POST input_items status = %d, want 403 from token policy; body=%s", status, body)
 	}
 }
+
+// The Responses read exemption follows the configured responses_server.path,
+// just like localResponsesPath: a custom base must reach the local runtime,
+// while the canonical /v1/responses prefix is not a valid exempt surface there.
+func TestTokenPolicyResponsesInputItemsCustomPath(t *testing.T) {
+	upstream := newPolicyUpstream(t)
+	authStore := newPolicyAuthStore(t)
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{
+		policyChatTarget("policy-chat", upstream.server.URL, "allowed-model"),
+	}}
+	cfg.ResponsesServer.Path = "/custom/responses"
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+	restricted, _ := newPolicyToken(t, authStore, "restricted", auth.TokenOptions{
+		AllowedModels: []string{"allowed-model"},
+	})
+	unrestricted, _ := newPolicyToken(t, authStore, "unrestricted", auth.TokenOptions{})
+
+	for _, tc := range []struct {
+		name  string
+		token string
+	}{
+		{name: "restricted", token: restricted},
+		{name: "unrestricted", token: unrestricted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, body := doPolicyRequest(t, srv, http.MethodGet, "/custom/responses/resp_1/input_items", tc.token, "")
+			if status != http.StatusNotFound {
+				t.Fatalf("GET /custom/responses/.../input_items status = %d, want runtime 404; body=%s", status, body)
+			}
+			if strings.Contains(body, "model_not_allowed") || strings.Contains(body, "no resolvable model") {
+				t.Fatalf("custom input_items read was rejected by token model policy: %s", body)
+			}
+		})
+	}
+	// The hard-coded canonical prefix is not the configured Responses surface;
+	// restricted tokens must not get an exemption for it.
+	if status, _, body := doPolicyRequest(t, srv, http.MethodGet, "/v1/responses/resp_1/input_items", restricted, ""); status != http.StatusForbidden {
+		t.Fatalf("canonical /v1/responses under custom path status = %d, want 403 from token policy; body=%s", status, body)
+	}
+	// Only GET input_items is exempt; writes and other subresources stay denied.
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		status, _, body := doPolicyRequest(t, srv, method, "/custom/responses/resp_1/input_items", restricted, `{}`)
+		if status != http.StatusForbidden {
+			t.Fatalf("%s custom input_items status = %d, want 403 from token policy; body=%s", method, status, body)
+		}
+	}
+	if status, _, body := doPolicyRequest(t, srv, http.MethodGet, "/custom/responses/compact", restricted, ""); status != http.StatusForbidden {
+		t.Fatalf("GET custom compact status = %d, want 403 from token policy; body=%s", status, body)
+	}
+	if got := upstream.count(); got != 0 {
+		t.Fatalf("custom-path response reads called upstream %d times, want 0", got)
+	}
+}

@@ -176,8 +176,11 @@ func (h *Handler) enforceTokenRPM(w http.ResponseWriter, r *http.Request) bool {
 
 // enforceTokenModelPolicy checks the request model against the token's
 // allowed_models after the body is available and before route selection or
-// recording. When the request carries no extractable model the existing request
-// validation handles it; a token with an empty allow-list is unrestricted.
+// recording. A restricted token fails closed: a missing model is 403
+// model_not_allowed and duplicate/case-variant model keys are 400
+// invalid_request_body; the non-model exceptions are the aggregated /v1/models
+// list and the GET Responses input_items read. A token with an empty allow-list
+// is unrestricted.
 func (h *Handler) enforceTokenModelPolicy(w http.ResponseWriter, r *http.Request, bodyBytes []byte) bool {
 	principal, ok := auth.PrincipalFromContext(r.Context())
 	if !ok {
@@ -187,12 +190,12 @@ func (h *Handler) enforceTokenModelPolicy(w http.ResponseWriter, r *http.Request
 	if len(resolver.allowSet(principal)) == 0 {
 		return false
 	}
-	// The aggregated model list is the one model surface that is not a model
-	// call; it is filtered by the same allow-list in serveAggregatedModelList.
-	// Everything else must resolve to one model while a restricted token is in
-	// use: a missing model would otherwise fail open on an upstream with a
-	// default model.
-	if tokenPolicyExemptModelPath(r) {
+	// Two surfaces are not model calls: the aggregated model list (filtered by
+	// the same allow-list in serveAggregatedModelList) and the local Responses
+	// read-only input_items subresource. Everything else must resolve to one
+	// model while a restricted token is in use: a missing model would otherwise
+	// fail open on an upstream with a default model.
+	if h.tokenPolicyExemptModelPath(r) {
 		return false
 	}
 	resolution := router.ResolveRequestModel(tokenPolicyRequestPath(r), bodyBytes)
@@ -226,8 +229,10 @@ func tokenPolicyRequestPath(r *http.Request) string {
 // list alias) and the local Responses read-only input_items subresource. A
 // model-detail path such as /v1/models/{id} or a model action must not match,
 // even though NormalizeEndpoint collapses both to /v1/models; Responses creation
-// and compact stay subject to the allow-list.
-func tokenPolicyExemptModelPath(r *http.Request) bool {
+// and compact stay subject to the allow-list. The Responses base path comes
+// from the handler's configured responses_server.path, never a hard-coded
+// prefix, matching localResponsesPath.
+func (h *Handler) tokenPolicyExemptModelPath(r *http.Request) bool {
 	if r == nil || r.URL == nil {
 		return false
 	}
@@ -238,7 +243,11 @@ func tokenPolicyExemptModelPath(r *http.Request) bool {
 	if r.Method != http.MethodGet {
 		return false
 	}
-	rest, ok := strings.CutPrefix(pathClean(path), "/v1/responses/")
+	base := "/v1/responses"
+	if h != nil && strings.TrimSpace(h.responsesPath) != "" {
+		base = strings.TrimRight(strings.TrimSpace(h.responsesPath), "/")
+	}
+	rest, ok := strings.CutPrefix(pathClean(path), base+"/")
 	if !ok {
 		return false
 	}
