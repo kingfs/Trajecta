@@ -3,8 +3,11 @@ import { describe, it } from "node:test";
 
 import {
   MIN_VIEWPORT,
+  buildContextPoints,
   buildTimelineSpans,
+  contextCurveGeometry,
   formatClock,
+  layoutContextCurve,
   layoutTimeline,
   modeRemovesIdle,
   panViewport,
@@ -14,6 +17,7 @@ import {
   traceIDsInSelection,
   zoomViewport,
 } from "../src/lib/timeline.ts";
+import { turnAggregate, windowAggregate } from "../src/lib/sessionSteps.ts";
 
 /*
  * The timeline is the one view where a wrong number is visible as a wrong
@@ -187,5 +191,196 @@ describe("clock formatting", () => {
     const printed = formatClock(value);
     assert.match(printed, /^\d{2}:\d{2}:\d{2}\.\d{3}$/);
     assert.equal(formatClock(Number.NaN), "—");
+  });
+});
+
+function contextStep(traceID, startedAt, context, wait = null) {
+  return {
+    trace_id: traceID,
+    status: 200,
+    model: "gpt-test",
+    started_at: startedAt,
+    ended_at: new Date(Date.parse(startedAt) + 1000).toISOString(),
+    usage: { context },
+    timing: { model_ms: 1000, ttft_ms: 200, tool_wait_ms: wait, wall_ms: 1000 },
+  };
+}
+
+// Three turns with measured prompt sizes; the second turn also carries an
+// unmeasured step, which the table counts as 0 and shows as the previous
+// latest value.
+const contextTurns = [
+  {
+    index: 1,
+    key: "t-1",
+    trigger: { kind: "user", text: "one" },
+    steps: [contextStep("c1", "2026-05-01T09:00:00.000Z", 100, 500), contextStep("c2", "2026-05-01T09:00:02.000Z", 250)],
+  },
+  {
+    index: 2,
+    key: "t-2",
+    trigger: { kind: "tool_result", text: "two" },
+    steps: [
+      contextStep("c3", "2026-05-01T09:01:00.000Z", 400, 500),
+      contextStep("c4", "2026-05-01T09:01:03.000Z", 0),
+      contextStep("c5", "2026-05-01T09:01:05.000Z", 520),
+    ],
+  },
+  {
+    index: 3,
+    key: "t-3",
+    trigger: { kind: "user", text: "three" },
+    steps: [contextStep("c6", "2026-05-01T09:02:00.000Z", 700)],
+  },
+];
+
+describe("context curve", () => {
+  it("derives latest and per-turn cumulative values that agree with the table aggregations", () => {
+    const points = buildContextPoints(contextTurns);
+    assert.deepEqual(
+      points.map((point) => `${point.traceID}:${point.context}/${point.cumulative}`),
+      ["c1:100/100", "c2:250/350", "c3:400/400", "c5:520/920", "c6:700/700"],
+    );
+    // A turn's last measured point is what the table shows under both modes.
+    for (const [index, turn] of contextTurns.entries()) {
+      const aggregate = turnAggregate(turn);
+      const turnPoints = points.filter((point) => point.turnKey === turn.key);
+      const last = turnPoints[turnPoints.length - 1];
+      assert.equal(last.cumulative, aggregate.context, `turn ${index + 1} cumulative`);
+      assert.equal(last.context, aggregate.latestContext, `turn ${index + 1} latest`);
+    }
+    // Summing the measured steps is the table's window total.
+    assert.equal(
+      points.reduce((sum, point) => sum + point.context, 0),
+      windowAggregate(contextTurns).context,
+    );
+  });
+
+  it("places each point on its step's input marker in every mode and follows zoom and pan", () => {
+    const { spans } = buildTimelineSpans(contextTurns);
+    const points = buildContextPoints(contextTurns);
+    for (const timeline of ["sequence", "duration", "actual"]) {
+      const layout = layoutTimeline(spans, { mode: timeline });
+      const { samples, max } = layoutContextCurve(points, layout.spans, { mode: "latest" });
+      assert.equal(samples.length, 5, `${timeline}: one sample per measured step`);
+      for (const sample of samples) {
+        const input = layout.spans.find((span) => span.traceID === sample.traceID && span.lane === "input");
+        assert.ok(input, `${timeline}: input span for ${sample.traceID}`);
+        assert.equal(sample.x.toFixed(6), input.left.toFixed(6), `${timeline}: ${sample.traceID} x`);
+      }
+      assert.equal(max, 700, `${timeline}: latest peak`);
+    }
+
+    const layout = layoutTimeline(spans, { mode: "sequence" });
+    const latest = layoutContextCurve(points, layout.spans, { mode: "latest" });
+    const cumulative = layoutContextCurve(points, layout.spans, { mode: "cumulative" });
+    assert.deepEqual(latest.samples.map((sample) => sample.value), [100, 250, 400, 520, 700]);
+    assert.deepEqual(cumulative.samples.map((sample) => sample.value), [100, 350, 400, 920, 700]);
+    assert.equal(cumulative.max, 920);
+    assert.deepEqual(latest.samples.map((sample) => sample.x), cumulative.samples.map((sample) => sample.x));
+
+    // Zoom and pan change x through the shared viewport; points outside it
+    // stay unclamped so the path can hold its value across the edge.
+    const viewport = { start: 0.5, end: 0.75 };
+    const zoomed = layoutContextCurve(points, layout.spans, { mode: "latest", viewport });
+    for (const sample of zoomed.samples) {
+      const input = layout.spans.find((span) => span.traceID === sample.traceID && span.lane === "input");
+      assert.equal(sample.x.toFixed(6), ((input.domainLeft - viewport.start) / (viewport.end - viewport.start)).toFixed(6));
+    }
+    assert.ok(zoomed.samples.some((sample) => sample.x < 0), "points left of the viewport are kept");
+    assert.ok(zoomed.samples.some((sample) => sample.x > 1), "points right of the viewport are kept");
+  });
+
+  it("skips missing prompt sizes but still counts a measured step whose start cannot be placed", () => {
+    const turns = [
+      {
+        index: 1,
+        key: "t",
+        steps: [
+          { trace_id: "u1", started_at: "not-a-date", usage: { context: 30 } },
+          { trace_id: "u2", started_at: "2026-05-01T09:00:00.000Z", usage: { context: 40 } },
+          { trace_id: "u3", started_at: "2026-05-01T09:00:02.000Z", usage: {} },
+        ],
+      },
+    ];
+    const points = buildContextPoints(turns);
+    assert.deepEqual(
+      points.map((point) => `${point.traceID}:${point.context}/${point.cumulative}`),
+      ["u2:40/70"],
+    );
+    assert.equal(points[0].cumulative, turnAggregate(turns[0]).context);
+    const { spans } = buildTimelineSpans(turns);
+    const { samples } = layoutContextCurve(points, layoutTimeline(spans, { mode: "sequence" }).spans);
+    assert.equal(samples.length, 1);
+    assert.equal(samples[0].traceID, "u2");
+    assert.deepEqual(layoutContextCurve([], []), { samples: [], max: 0 });
+  });
+
+  it("lowers the last drawn point when the turn's last measured step has an unparseable start", () => {
+    const turn = {
+      index: 1,
+      key: "t",
+      steps: [
+        { trace_id: "a", started_at: "2026-05-01T09:00:00.000Z", usage: { context: 100 } },
+        { trace_id: "b", started_at: "bad-date", usage: { context: 300 } },
+      ],
+    };
+    const points = buildContextPoints([turn]);
+    assert.deepEqual(
+      points.map((point) => `${point.traceID}:${point.context}/${point.cumulative}`),
+      ["a:100/100"],
+    );
+    // The table still sees b's context; b has no place on the axis, so the
+    // last drawn point is below the turn's latest and cumulative table values.
+    const aggregate = turnAggregate(turn);
+    assert.equal(aggregate.latestContext, 300);
+    assert.equal(aggregate.context, 400);
+    assert.ok(points[0].context < aggregate.latestContext);
+    assert.ok(points[0].cumulative < aggregate.context);
+  });
+
+  it("leaves a turn with no point when its only measured step has an unparseable start", () => {
+    const turn = {
+      index: 1,
+      key: "t",
+      steps: [{ trace_id: "only", started_at: "not-a-date", usage: { context: 200 } }],
+    };
+    assert.deepEqual(buildContextPoints([turn]), []);
+    const aggregate = turnAggregate(turn);
+    assert.equal(aggregate.latestContext, 200);
+    assert.equal(aggregate.context, 200);
+    const { spans } = buildTimelineSpans([turn]);
+    assert.equal(spans.length, 0);
+    assert.deepEqual(layoutContextCurve(buildContextPoints([turn]), layoutTimeline(spans, { mode: "sequence" }).spans), {
+      samples: [],
+      max: 0,
+    });
+  });
+
+  it("draws a step-after curve with headroom and holds the last value to the right", () => {
+    const samples = [
+      { traceID: "a", turnKey: 1, start: 0, context: 100, cumulative: 100, x: 0.2, value: 100 },
+      { traceID: "b", turnKey: 1, start: 1, context: 300, cumulative: 400, x: 0.6, value: 300 },
+      { traceID: "c", turnKey: 2, start: 2, context: 200, cumulative: 200, x: 0.9, value: 200 },
+    ];
+    const geometry = contextCurveGeometry(samples, 300, { top: 8 });
+    assert.deepEqual(
+      geometry.points.map((point) => [point.xPercent, point.yPercent]),
+      [
+        [20, 69.333],
+        [60, 8],
+        [90, 38.667],
+      ],
+    );
+    // Step-after: hold the previous value to the next step's x, then jump.
+    assert.equal(
+      geometry.line,
+      "M 20 69.333 L 60 69.333 L 60 8 L 90 8 L 90 38.667 L 200 38.667",
+    );
+    assert.equal(
+      geometry.area,
+      "M 20 100 L 20 69.333 L 60 69.333 L 60 8 L 90 8 L 90 38.667 L 200 38.667 L 200 100 Z",
+    );
+    assert.deepEqual(contextCurveGeometry([], 0), { line: "", area: "", points: [] });
   });
 });

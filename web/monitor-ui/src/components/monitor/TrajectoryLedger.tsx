@@ -48,6 +48,8 @@ const ROW =
 const ROW_CLICKABLE =
   "w-full cursor-pointer border-x-0 border-t-0 border-b border-solid border-border-subtle text-left text-inherit hover:bg-accent/40 ledger-row-clickable";
 const ROW_ACTIVE = "bg-brand-soft shadow-[inset_2px_0_0_var(--accent)] ledger-row-active";
+/** Marks a row covered by the timeline selection (the same highlight as the page's active trace). */
+const SELECTED_MARK = "ledger-row-selected";
 const ROW_STEP = "pl-6 max-[720px]:pl-4 ledger-row-step";
 const ROW_INDENTED = "pl-8 max-[720px]:pl-6";
 const KIND = "min-w-12 flex-none text-xs text-faint ledger-kind";
@@ -158,7 +160,10 @@ type TurnRowProps = {
 type RowProps = {
   row: LedgerStepRow | LedgerAnswerRow | LedgerToolRow;
   active: boolean;
+  /** Whether the row's step is inside the timeline selection. */
+  selected: boolean;
   activeRef: RefObject<HTMLButtonElement | null> | null;
+  selectedRef?: RefObject<HTMLButtonElement | null> | null;
   onOpen?: (traceID: string) => void;
 };
 
@@ -174,6 +179,7 @@ export function TrajectoryLedger({
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const activeRef = useRef<HTMLButtonElement | null>(null);
+  const selectedRef = useRef<HTMLButtonElement | null>(null);
 
   const rows = useMemo(() => buildLedgerRows(view?.turns || []) as LedgerRow[], [view]);
   // The timeline's range selection narrows the ledger to the steps it touches,
@@ -193,6 +199,17 @@ export function TrajectoryLedger({
       node.scrollIntoView({ block: "nearest" });
     }
   }, [activeTraceID, view]);
+  // A timeline click or range selects steps; bring the first selected row into
+  // view, even when the ledger sits below the fold. `view` is a trigger, not a
+  // value this effect reads: a row can only appear once its page is merged in.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the selection and window are the trigger; the effect only reads the ref
+  useEffect(() => {
+    if (!focusTraceIDs || focusTraceIDs.size === 0) return;
+    const node = selectedRef.current;
+    if (node && typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [focusTraceIDs, view]);
 
   if (!rows.length) return null;
 
@@ -210,6 +227,7 @@ export function TrajectoryLedger({
 
   const rendered: ReactNode[] = [];
   let lastTurn: string | null = null;
+  let selectedRowAssigned = false;
   for (const row of visibleRows) {
     if (row.kind === "turn") {
       // `turnKey` always falls back to `turn-{index}`, so this is never empty.
@@ -218,15 +236,21 @@ export function TrajectoryLedger({
       rendered.push(<TurnRow key={row.key} row={row} collapsed={collapsed.has(key)} onToggle={() => toggleTurn(key)} />);
       continue;
     }
+    const selected = Boolean(row.step && focusTraceIDs?.has(row.step.trace_id));
     // A collapsed turn keeps its header and hides its facts, which is what
-    // makes a two-hundred-step session scannable.
-    if (lastTurn !== null && collapsed.has(lastTurn)) continue;
+    // makes a two-hundred-step session scannable. A selected step stays
+    // visible so the timeline can always highlight and scroll to its row.
+    if (lastTurn !== null && collapsed.has(lastTurn) && !selected) continue;
+    const firstSelected = selected && row.kind === "step" && !selectedRowAssigned;
+    if (firstSelected) selectedRowAssigned = true;
     rendered.push(
       <Row
         key={row.key}
         row={row}
         active={row.step?.trace_id === activeTraceID}
+        selected={selected}
         activeRef={row.step?.trace_id === activeTraceID ? activeRef : null}
+        selectedRef={firstSelected ? selectedRef : null}
         onOpen={onOpenTrace}
       />,
     );
@@ -300,22 +324,27 @@ function TurnRow({ row, collapsed, onToggle }: TurnRowProps) {
   );
 }
 
-function Row({ row, active, activeRef, onOpen }: RowProps) {
+function Row({ row, active, selected, activeRef, selectedRef, onOpen }: RowProps) {
   const { t } = useI18n();
   const className = cn(
     ROW,
     `ledger-row-${row.kind}`,
     row.kind === "step" && ROW_STEP,
     row.kind !== "step" && ROW_INDENTED,
-    active && ROW_ACTIVE,
+    (active || selected) && ROW_ACTIVE,
+    selected && SELECTED_MARK,
   );
   if (row.kind === "step") {
     const step = row.step || {};
     return (
       <button
         type="button"
-        ref={activeRef}
+        ref={(node) => {
+          if (activeRef) activeRef.current = node;
+          if (selectedRef) selectedRef.current = node;
+        }}
         data-trace-id={step.trace_id}
+        data-ledger-selected={selected ? "true" : undefined}
         className={cn(className, ROW_CLICKABLE)}
         onClick={() => onOpen?.(step.trace_id)}
         title={t("steps.openTrace")}
@@ -351,7 +380,7 @@ function Row({ row, active, activeRef, onOpen }: RowProps) {
   }
   if (row.kind === "answer") {
     return (
-      <div className={className}>
+      <div className={className} data-ledger-selected={selected ? "true" : undefined}>
         <span className={cn(KIND, KIND_ANSWER)}>{t("steps.kindAnswer")}</span>
         <span className={TEXT}>{row.text}</span>
       </div>
@@ -361,7 +390,7 @@ function Row({ row, active, activeRef, onOpen }: RowProps) {
     const call = row.call || {};
     const result = row.result;
     return (
-      <div className={className}>
+      <div className={className} data-ledger-selected={selected ? "true" : undefined}>
         <span className={cn(KIND, KIND_TOOL)}>{t("steps.kindTool")}</span>
         <div className={TOOL_BODY}>
           <div className={TOOL_HEAD}>

@@ -93,7 +93,10 @@ describe("locale namespaces", () => {
       // The routing inspector adds 10 candidate/health/fallback labels (weight,
       // priority, channel/model health, available_at, fallback order, alias
       // chain, selected tier, disabled-channel and single-list notes).
-      assert.equal(seen.size, 2505, `${language} flattened key count changed`);
+      // The 15a timeline overlay adds eight steps.* keys for the context
+      // curve, its peak label, tooltip/aria text and the tools-lane gap note
+      // (+8).
+      assert.equal(seen.size, 2513, `${language} flattened key count changed`);
     }
   });
 });

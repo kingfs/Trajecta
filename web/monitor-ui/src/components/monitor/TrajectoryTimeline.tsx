@@ -2,10 +2,14 @@
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
-import { formatMillis } from "../../lib/sessionSteps";
+import { formatMillis, formatTokens } from "../../lib/sessionSteps";
+import type { TimelineContextMode, TimelineContextPoint, TimelineContextSample } from "../../lib/timeline";
 import {
+  buildContextPoints,
   buildTimelineSpans,
+  contextCurveGeometry,
   formatClock,
+  layoutContextCurve,
   layoutTimeline,
   panViewport,
   projectSelection,
@@ -16,7 +20,8 @@ import {
   zoomViewport,
 } from "../../lib/timeline";
 import { cn } from "../../lib/utils";
-import type { SessionStepsTurn } from "./SessionStepsPanel";
+import { SegmentedControl, SegmentedControlItem } from "../ui/segmented-control";
+import type { SessionStep, SessionStepsTurn } from "./SessionStepsPanel";
 
 /*
  * The new visual system, written as utilities so the timeline keeps its shape
@@ -28,7 +33,7 @@ import type { SessionStepsTurn } from "./SessionStepsPanel";
 const TIMELINE = "sticky top-[var(--sticky-chrome-h,0px)] z-[3] flex flex-col gap-2 border-b border-border-subtle bg-card py-2 timeline";
 const HEAD = "flex flex-wrap items-center justify-between gap-2 timeline-head";
 const HINT = "m-0 text-xs text-faint timeline-hint";
-const ACTIONS = "flex gap-1 timeline-actions";
+const ACTIONS = "flex flex-wrap gap-1 timeline-actions";
 const TOGGLE =
   "cursor-pointer rounded-md border border-border-subtle bg-transparent px-2 py-1 text-xs text-muted-foreground hover:border-border-strong hover:bg-accent/40 timeline-toggle";
 const TOGGLE_ON = "border-brand-border bg-brand-soft text-foreground timeline-toggle-on";
@@ -61,6 +66,20 @@ const SWATCH_INPUT = "bg-agent-user-solid timeline-swatch-input";
 const SWATCH_MODEL = "bg-agent-assistant-solid timeline-swatch-model";
 const SWATCH_TOOLS = "bg-agent-tool-solid timeline-swatch-tools";
 const MODE = "ml-auto tabular-nums timeline-mode";
+const CONTEXT_MODE = "flex items-center gap-1 timeline-context-mode";
+const CONTEXT_BAND = "relative h-20 overflow-hidden rounded-sm border border-border-subtle bg-background/50 timeline-context";
+const CONTEXT_SERIES = "pointer-events-none absolute inset-0 h-full w-full timeline-context-series";
+const CONTEXT_LABEL = "pointer-events-none absolute top-1 left-1.5 z-[1] text-xs leading-none text-faint timeline-context-label";
+const CONTEXT_PEAK =
+  "pointer-events-none absolute top-1 right-1.5 z-[1] text-xs leading-none text-faint tabular-nums timeline-context-peak";
+const CONTEXT_ZERO =
+  "pointer-events-none absolute right-1.5 bottom-1 z-[1] text-xs leading-none text-faint tabular-nums timeline-context-zero";
+const CONTEXT_DOT =
+  "pointer-events-auto absolute z-[1] size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-pill border border-card bg-brand timeline-context-dot";
+const LEGEND_NOTE = "m-0 text-xs leading-relaxed text-faint timeline-note";
+
+/** Headroom (percent of the band height) above the context peak. */
+const CONTEXT_TOP = 8;
 
 /*
  * The 轨迹 timeline: three lanes over the same window the ledger renders.
@@ -102,6 +121,8 @@ type TimelineSpan = {
   ttft?: number | null;
   ttftMs?: number | null;
   failed?: boolean;
+  /** The step this span came from, for the tooltip's context reading. */
+  step?: SessionStep;
 };
 
 /** A laid-out span adds the on-screen and unzoomed-domain geometry. */
@@ -137,7 +158,7 @@ type Viewport = { start: number; end: number };
 type Selection = { start: number; end: number };
 
 /** The drag in progress: a right-drag pan, or a left-drag range. */
-type DragState = { kind: "pan"; x: number } | { kind: "select"; x: number; anchor: number };
+type DragState = { kind: "pan"; x: number } | { kind: "select"; x: number; anchor: number; traceID: string | null };
 
 type HoverPoint = {
   x: number;
@@ -188,6 +209,7 @@ export function TrajectoryTimeline({
   const { t } = useI18n();
   const [actualDuration, setActualDuration] = useState(() => readFlag(DURATION_KEY));
   const [actualTime, setActualTime] = useState(() => readFlag(ACTUAL_TIME_KEY));
+  const [contextMode, setContextMode] = useState<TimelineContextMode>("latest");
   const [viewport, setViewport] = useState<Viewport>({ start: 0, end: 1 });
   const [selection, setSelection] = useState<Selection | null>(null);
   const [drag, setDrag] = useState<Selection | null>(null);
@@ -202,6 +224,24 @@ export function TrajectoryTimeline({
     [turns],
   );
   const layout = useMemo(() => layoutTimeline(spans, { mode, viewport }) as TimelineLayout, [spans, mode, viewport]);
+  // The context curve shares the axis the spans were laid out on: layout
+  // already encodes the duration mode, zoom and pan, so the curve needs no
+  // second geometry model.
+  const contextPoints = useMemo(() => buildContextPoints(turns), [turns]);
+  const contextCurve = useMemo(
+    () =>
+      layoutContextCurve(contextPoints, layout.spans, { mode: contextMode, viewport }) as {
+        samples: TimelineContextSample[];
+        max: number;
+      },
+    [contextPoints, layout.spans, contextMode, viewport],
+  );
+  const contextShape = useMemo(() => contextCurveGeometry(contextCurve.samples, contextCurve.max, { top: CONTEXT_TOP }), [contextCurve]);
+  const contextByTrace = useMemo(
+    () => new Map<string, TimelineContextPoint>(contextPoints.map((point) => [point.traceID, point])),
+    [contextPoints],
+  );
+  const hasContext = contextShape.points.length > 0;
 
   useEffect(() => writeFlag(DURATION_KEY, actualDuration), [actualDuration]);
   useEffect(() => writeFlag(ACTUAL_TIME_KEY, actualTime), [actualTime]);
@@ -267,7 +307,11 @@ export function TrajectoryTimeline({
       }
       if (event.button !== 0) return;
       const fraction = fractionAt(event.clientX);
-      dragRef.current = { kind: "select", x: event.clientX, anchor: domainAt(fraction) };
+      // Pointer capture retargets pointerup to the track, so the span (or
+      // context dot) under the press is remembered here, while the event
+      // still names the original target.
+      const traceID = (event.target as HTMLElement | null)?.dataset?.traceId || null;
+      dragRef.current = { kind: "select", x: event.clientX, anchor: domainAt(fraction), traceID };
       event.currentTarget.setPointerCapture?.(event.pointerId);
     },
     [domainAt, fractionAt],
@@ -321,8 +365,8 @@ export function TrajectoryTimeline({
       if (!active) return;
       event.currentTarget.releasePointerCapture?.(event.pointerId);
       if (active.kind === "pan") return;
-      const moved = Math.abs(event.clientX - active.x) < 4;
-      if (!moved) {
+      const isClick = Math.abs(event.clientX - active.x) < 4;
+      if (!isClick) {
         const dropped = selectionFromDrag(active.anchor, domainAt(fractionAt(event.clientX)));
         setDrag(null);
         setSelection(dropped);
@@ -330,7 +374,7 @@ export function TrajectoryTimeline({
       }
       // A click without a drag selects the step under the cursor, which is the
       // gesture that makes the timeline useful without a precise drag.
-      const traceID = (event.target as HTMLElement | null)?.dataset?.traceId;
+      const traceID = active.traceID;
       setDrag(null);
       if (traceID) {
         const touched = layout.spans.filter((span) => span.traceID === traceID);
@@ -360,12 +404,30 @@ export function TrajectoryTimeline({
       return anchorSpan ? { ...marker, left: anchorSpan.left } : null;
     })
     .filter((marker): marker is TurnMarker => marker !== null);
+  const hoverSample = hover ? contextByTrace.get(hover.span.traceID) : undefined;
 
   return (
     <div className={TIMELINE}>
       <div className={HEAD}>
         <p className={HINT}>{t("steps.timelineHint")}</p>
         <div className={ACTIONS}>
+          {hasContext ? (
+            <div className={CONTEXT_MODE} title={t("steps.timelineContextHint")}>
+              <span className="text-xs text-faint">{t("steps.contextMode")}</span>
+              <SegmentedControl
+                value={contextMode}
+                onValueChange={(value) => setContextMode(value === "cumulative" ? "cumulative" : "latest")}
+                aria-label={t("steps.contextMode")}
+              >
+                <SegmentedControlItem value="latest" active={contextMode === "latest"}>
+                  {t("steps.contextLatest")}
+                </SegmentedControlItem>
+                <SegmentedControlItem value="cumulative" active={contextMode === "cumulative"}>
+                  {t("steps.contextCumulative")}
+                </SegmentedControlItem>
+              </SegmentedControl>
+            </div>
+          ) : null}
           <button
             type="button"
             className={actualDuration ? `${TOGGLE} ${TOGGLE_ON}` : TOGGLE}
@@ -439,6 +501,72 @@ export function TrajectoryTimeline({
               </div>
             </div>
           ))}
+          {hasContext ? (
+            <div className={CONTEXT_BAND} data-context-mode={contextMode} data-context-peak={contextCurve.max}>
+              {laneTurns.map((marker) => (
+                <span key={`context-turn-${marker.key}`} className={TURN} style={{ left: `${marker.left * 100}%` }} aria-hidden="true" />
+              ))}
+              <svg
+                className={CONTEXT_SERIES}
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label={t("steps.timelineContextAria", {
+                  mode: t(contextMode === "cumulative" ? "steps.contextCumulative" : "steps.contextLatest"),
+                  peak: formatTokens(contextCurve.max),
+                })}
+              >
+                <line
+                  x1="0"
+                  y1={CONTEXT_TOP}
+                  x2="100"
+                  y2={CONTEXT_TOP}
+                  className="stroke-border-subtle"
+                  strokeWidth={1}
+                  vectorEffect="non-scaling-stroke"
+                />
+                <line
+                  x1="0"
+                  y1="100"
+                  x2="100"
+                  y2="100"
+                  className="stroke-border-subtle"
+                  strokeWidth={1}
+                  vectorEffect="non-scaling-stroke"
+                />
+                <path d={contextShape.area} className="fill-brand-soft" opacity={0.45} />
+                <path
+                  d={contextShape.line}
+                  className="fill-none stroke-brand"
+                  strokeWidth={1.5}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+              <span className={CONTEXT_LABEL}>{t("steps.timelineContextSeries")}</span>
+              <span className={CONTEXT_PEAK}>{t("steps.timelineContextPeak", { value: formatTokens(contextCurve.max) })}</span>
+              <span className={CONTEXT_ZERO}>0</span>
+              {contextShape.points
+                .filter((point) => point.xPercent >= -2 && point.xPercent <= 102)
+                .map((point) => (
+                  <span
+                    key={`context-${point.traceID}`}
+                    className={CONTEXT_DOT}
+                    style={{ left: `${point.xPercent}%`, top: `${point.yPercent}%` }}
+                    data-trace-id={point.traceID}
+                    data-context-value={point.value}
+                    data-context-latest={point.context}
+                    data-context-cumulative={point.cumulative}
+                    title={t("steps.timelineContextValue", {
+                      mode: t(contextMode === "cumulative" ? "steps.contextCumulative" : "steps.contextLatest"),
+                      value: formatTokens(point.value),
+                    })}
+                    aria-hidden="true"
+                  />
+                ))}
+            </div>
+          ) : null}
           {projected && projected.width > 0 ? (
             <span
               className={SELECTION}
@@ -456,6 +584,14 @@ export function TrajectoryTimeline({
                 {t("steps.timelineTotal", { value: formatMillis(Math.max(0, hover.span.end - hover.span.start)) })}
                 {hover.span.lane === "model" && hover.span.ttftMs ? ` · ${t("steps.columnTTFT")} ${formatMillis(hover.span.ttftMs)}` : ""}
               </span>
+              {hoverSample ? (
+                <span>
+                  {t(contextMode === "cumulative" ? "steps.timelineContextCumulativeValue" : "steps.timelineContextLatestValue", {
+                    value: formatTokens(contextMode === "cumulative" ? hoverSample.cumulative : hoverSample.context),
+                  })}
+                </span>
+              ) : null}
+              {hover.span.lane === "tools" ? <span className="whitespace-normal text-faint">{t("steps.timelineToolsNote")}</span> : null}
             </span>
           ) : null}
         </div>
@@ -475,6 +611,8 @@ export function TrajectoryTimeline({
         </span>
         <span className={MODE}>{t(`steps.timelineMode.${mode}`)}</span>
       </div>
+      {hasContext ? <p className={LEGEND_NOTE}>{t("steps.timelineContextHint")}</p> : null}
+      <p className={LEGEND_NOTE}>{t("steps.timelineToolsNote")}</p>
     </div>
   );
 }
