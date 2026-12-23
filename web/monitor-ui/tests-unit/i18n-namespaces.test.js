@@ -84,7 +84,10 @@ describe("locale namespaces", () => {
       // every one exists in both languages.
       // The live-page cleanup removes live.window and adds the clear-list and
       // pause/resume hint keys (+3 -1).
-      assert.equal(seen.size, 2485, `${language} flattened key count changed`);
+      // The connectivity test's inconclusive `unknown` status adds
+      // channelDetail.testStatusUnknown and the neutral report summary add
+      // channelDetail.testSummaryInconclusive (+2).
+      assert.equal(seen.size, 2487, `${language} flattened key count changed`);
     }
   });
 });

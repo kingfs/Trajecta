@@ -93,11 +93,16 @@ const (
 )
 
 // Report statuses describe the whole probe, not one protocol result.
+//
+// ReportStatusInconclusive is the all-unknown case: every protocol that was
+// actually tried answered StatusUnknown, so no answer is a success and none is
+// a definite failure. It must not be reported as StatusFailed.
 const (
-	ReportStatusOK          = "ok"
-	ReportStatusPartial     = "partial"
-	ReportStatusFailed      = "failed"
-	ReportStatusUnsupported = "unsupported"
+	ReportStatusOK           = "ok"
+	ReportStatusPartial      = "partial"
+	ReportStatusFailed       = "failed"
+	ReportStatusInconclusive = "inconclusive"
+	ReportStatusUnsupported  = "unsupported"
 )
 
 // Target is everything the probe needs to reach one model. The API key lives
@@ -884,13 +889,17 @@ func hintFor(status string) string {
 func overallStatus(results []Result) string {
 	tried := 0
 	succeeded := 0
+	inconclusive := 0
 	for _, result := range results {
 		if result.Status == StatusSkipped || result.Status == StatusUnsupportedProtocol {
 			continue
 		}
 		tried++
-		if result.Status == StatusOK {
+		switch result.Status {
+		case StatusOK:
 			succeeded++
+		case StatusUnknown:
+			inconclusive++
 		}
 	}
 	switch {
@@ -900,6 +909,10 @@ func overallStatus(results []Result) string {
 		return ReportStatusOK
 	case succeeded > 0:
 		return ReportStatusPartial
+	case inconclusive == tried:
+		// No success and no failure result other than the inconclusive unknown:
+		// the probe could not decide.
+		return ReportStatusInconclusive
 	default:
 		return ReportStatusFailed
 	}
