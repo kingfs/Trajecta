@@ -33,7 +33,7 @@ import type { SessionStep, SessionStepsTurn } from "./SessionStepsPanel";
 const TIMELINE = "sticky top-[var(--sticky-chrome-h,0px)] z-[3] flex flex-col gap-2 border-b border-border-subtle bg-card py-2 timeline";
 const HEAD = "flex flex-wrap items-center justify-between gap-2 timeline-head";
 const HINT = "m-0 text-xs text-faint timeline-hint";
-const ACTIONS = "flex gap-1 timeline-actions";
+const ACTIONS = "flex flex-wrap gap-1 timeline-actions";
 const TOGGLE =
   "cursor-pointer rounded-md border border-border-subtle bg-transparent px-2 py-1 text-xs text-muted-foreground hover:border-border-strong hover:bg-accent/40 timeline-toggle";
 const TOGGLE_ON = "border-brand-border bg-brand-soft text-foreground timeline-toggle-on";
@@ -545,7 +545,7 @@ export function TrajectoryTimeline({
                 />
               </svg>
               <span className={CONTEXT_LABEL}>{t("steps.timelineContextSeries")}</span>
-              <span className={CONTEXT_PEAK}>{formatTokens(contextCurve.max)}</span>
+              <span className={CONTEXT_PEAK}>{t("steps.timelineContextPeak", { value: formatTokens(contextCurve.max) })}</span>
               <span className={CONTEXT_ZERO}>0</span>
               {contextShape.points
                 .filter((point) => point.xPercent >= -2 && point.xPercent <= 102)

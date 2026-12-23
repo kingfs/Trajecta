@@ -118,9 +118,16 @@ export function buildTimelineSpans(turns: JSONPayload) {
  * `context` is the step's prompt size (`usage.context`) and `cumulative` is the
  * turn's measured prompt sizes added up to and including this step. The two
  * are the same numbers `StepsStatsTable` shows under its latest and cumulative
- * context mode: for a turn, the last point's `context` is the table's
- * `latestContext` and its `cumulative` is the table's `context` sum; adding the
+ * context mode whenever a turn's last positive-context step has a parseable
+ * `started_at`: that step's point carries the table's `latestContext` as its
+ * `context` and the table's `context` sum as its `cumulative`; adding the
  * turns' cumulative values gives the table's window total.
+ *
+ * A step with a positive context but an unparseable `started_at` still counts
+ * toward the turn's cumulative sum (the table counts it too) but gets no point
+ * of its own. If that step is the turn's last or only measured step, the
+ * turn's last drawn point can therefore be below the table's value, or the
+ * turn can have no point at all.
  */
 export type TimelineContextPoint = {
   traceID: string;
@@ -161,8 +168,13 @@ export type TimelineContextShape = TimelineContextSample & {
  * counts its context - but cannot be placed on the axis, so it only affects
  * the later points' cumulative value.
  *
- * `cumulative` restarts at each turn, so the last measured point of a turn is
- * exactly `turnAggregate(turn).context`.
+ * `cumulative` restarts at each turn. When the turn's last positive-context
+ * step has a parseable start, the last point's `context` is
+ * `turnAggregate(turn).latestContext` and its `cumulative` is
+ * `turnAggregate(turn).context`; if that final measured step's start is
+ * unparseable, its context is only rolled into the points after it (if any),
+ * so the last drawn point may be below the turn's table value, and a turn
+ * whose only measured step has an unparseable start has no point.
  */
 export function buildContextPoints(turns: JSONPayload): TimelineContextPoint[] {
   const points: TimelineContextPoint[] = [];

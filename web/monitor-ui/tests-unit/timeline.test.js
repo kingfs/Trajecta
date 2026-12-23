@@ -316,6 +316,47 @@ describe("context curve", () => {
     assert.deepEqual(layoutContextCurve([], []), { samples: [], max: 0 });
   });
 
+  it("lowers the last drawn point when the turn's last measured step has an unparseable start", () => {
+    const turn = {
+      index: 1,
+      key: "t",
+      steps: [
+        { trace_id: "a", started_at: "2026-05-01T09:00:00.000Z", usage: { context: 100 } },
+        { trace_id: "b", started_at: "bad-date", usage: { context: 300 } },
+      ],
+    };
+    const points = buildContextPoints([turn]);
+    assert.deepEqual(
+      points.map((point) => `${point.traceID}:${point.context}/${point.cumulative}`),
+      ["a:100/100"],
+    );
+    // The table still sees b's context; b has no place on the axis, so the
+    // last drawn point is below the turn's latest and cumulative table values.
+    const aggregate = turnAggregate(turn);
+    assert.equal(aggregate.latestContext, 300);
+    assert.equal(aggregate.context, 400);
+    assert.ok(points[0].context < aggregate.latestContext);
+    assert.ok(points[0].cumulative < aggregate.context);
+  });
+
+  it("leaves a turn with no point when its only measured step has an unparseable start", () => {
+    const turn = {
+      index: 1,
+      key: "t",
+      steps: [{ trace_id: "only", started_at: "not-a-date", usage: { context: 200 } }],
+    };
+    assert.deepEqual(buildContextPoints([turn]), []);
+    const aggregate = turnAggregate(turn);
+    assert.equal(aggregate.latestContext, 200);
+    assert.equal(aggregate.context, 200);
+    const { spans } = buildTimelineSpans([turn]);
+    assert.equal(spans.length, 0);
+    assert.deepEqual(layoutContextCurve(buildContextPoints([turn]), layoutTimeline(spans, { mode: "sequence" }).spans), {
+      samples: [],
+      max: 0,
+    });
+  });
+
   it("draws a step-after curve with headroom and holds the last value to the right", () => {
     const samples = [
       { traceID: "a", turnKey: 1, start: 0, context: 100, cumulative: 100, x: 0.2, value: 100 },

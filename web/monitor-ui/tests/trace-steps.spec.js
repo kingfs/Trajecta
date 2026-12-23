@@ -353,7 +353,7 @@ test("the timeline overlays the context curve and switches latest/cumulative wit
   await expect(band).toBeVisible();
   await expect(band).toHaveAttribute("data-context-mode", "latest");
   await expect(page.locator(".timeline-context-dot")).toHaveCount(4);
-  await expect(page.locator(".timeline-context-peak")).toHaveText("2.6K");
+  await expect(page.locator(".timeline-context-peak")).toHaveText("peak 2.6K");
 
   const values = () =>
     page.locator(".timeline-context-dot").evaluateAll((dots) =>
@@ -378,7 +378,7 @@ test("the timeline overlays the context curve and switches latest/cumulative wit
 
   await page.getByRole("radio", { name: "Cumulative" }).click();
   await expect(band).toHaveAttribute("data-context-mode", "cumulative");
-  await expect(page.locator(".timeline-context-peak")).toHaveText("4K");
+  await expect(page.locator(".timeline-context-peak")).toHaveText("peak 4K");
   expect(await values()).toEqual({
     "trace-1": { value: "1000", latest: "1000", cumulative: "1000" },
     "trace-2": { value: "1500", latest: "1500", cumulative: "1500" },
@@ -388,8 +388,9 @@ test("the timeline overlays the context curve and switches latest/cumulative wit
   await expect(page.locator(".timeline-context-series path").nth(1)).not.toHaveAttribute("d", latestPath);
 
   // The table's turn rows carry the same readings: latest is each turn's last
-  // measured prompt size, cumulative is the turn's steps added up. At each
-  // turn's last dot the curve shows exactly those numbers.
+  // measured prompt size, cumulative is the turn's steps added up. Here every
+  // measured step has a parseable start, so at each turn's last dot the curve
+  // shows exactly those numbers.
   await page.goto("/traces/trace-1?tab=stats");
   await loadStepContent(page);
   const turnContexts = () =>
@@ -427,6 +428,31 @@ test("the context curve shares the timeline's axis through duration mode and zoo
   await page.mouse.move(track.x + track.width * 0.5, track.y + track.height * 0.5);
   await page.mouse.wheel(0, -500);
   expect(await gap("trace-3")).toBeLessThan(1.5);
+});
+
+test("the timeline header wraps on narrow viewports without overflowing the card", async ({ page }) => {
+  await page.route("**/api/traces/trace-1/session-steps*", (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: url.searchParams.get("section") === "numbers" ? numbersPage : curvePage });
+  });
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/traces/trace-1?tab=trajectory");
+    await loadStepContent(page);
+    await expect(page.locator(".timeline-context")).toBeVisible();
+    const measured = await page.evaluate(() => {
+      const head = document.querySelector(".timeline-head");
+      const actions = document.querySelector(".timeline-actions");
+      return {
+        innerWidth: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        headRight: head.getBoundingClientRect().right,
+        actionsRight: actions.getBoundingClientRect().right,
+      };
+    });
+    expect(measured.scrollWidth - measured.innerWidth, `${width}px: page overflows horizontally`).toBeLessThanOrEqual(1);
+    expect(measured.actionsRight, `${width}px: actions stay inside the head`).toBeLessThanOrEqual(measured.headRight + 0.5);
+  }
 });
 
 test("clicking and dragging the timeline highlights and scrolls to the selected ledger rows", async ({ page }) => {
@@ -490,6 +516,37 @@ test("clicking and dragging the timeline highlights and scrolls to the selected 
   await expect.poll(async () => page.evaluate(() => window.__ledgerScrolls)).toContain("trace-3");
 });
 
+test("a collapsed turn still reveals the step selected on the timeline", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__ledgerScrolls = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...args) {
+      window.__ledgerScrolls.push(this.getAttribute("data-trace-id"));
+      return original.apply(this, args);
+    };
+  });
+  await page.route("**/api/traces/trace-1/session-steps*", (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: url.searchParams.get("section") === "numbers" ? numbersPage : curvePage });
+  });
+  await page.goto("/traces/trace-1?tab=trajectory");
+  await loadStepContent(page);
+
+  await page.getByRole("button", { name: "Collapse all" }).click();
+  await expect(page.locator(".ledger-row")).toHaveCount(0);
+  await page.evaluate(() => {
+    window.__ledgerScrolls = [];
+  });
+  // Turn 2 is collapsed, but selecting its step from the timeline must expose
+  // its step/answer/tool rows, highlight them and scroll to the step row.
+  await page.locator('.timeline-lane [data-trace-id="trace-2"].timeline-span-model').click();
+  await expect(page.locator(".ledger-focus")).toContainText("1 steps");
+  await expect(page.locator(".ledger-row-step.ledger-row-selected")).toHaveAttribute("data-trace-id", "trace-2");
+  await expect(page.locator(".ledger-row-answer.ledger-row-selected")).toBeVisible();
+  await expect(page.locator(".ledger-row-tool.ledger-row-selected")).toBeVisible();
+  await expect.poll(async () => page.evaluate(() => window.__ledgerScrolls)).toContain("trace-2");
+});
+
 test("the timeline states the tools-lane gap and shows context readings on hover", async ({ page }) => {
   await page.route("**/api/traces/trace-1/session-steps*", (route) => {
     const url = new URL(route.request().url());
@@ -512,7 +569,7 @@ test("the timeline states the tools-lane gap and shows context readings on hover
   await page.getByRole("radio", { name: "Cumulative" }).click();
   await page.locator(".timeline-lane .timeline-span-tools").last().hover();
   await expect(tooltip).toBeVisible({ timeout: 3000 });
-  await expect(tooltip).toContainText("Cumulative this turn 2.6K");
+  await expect(tooltip).toContainText("Cumulative to this step 2.6K");
 });
 
 test("protocol tab shows the exchange's usage and timing", async ({ page }) => {
