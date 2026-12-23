@@ -87,7 +87,10 @@ describe("locale namespaces", () => {
       // The connectivity test's inconclusive `unknown` status adds
       // channelDetail.testStatusUnknown and the neutral report summary add
       // channelDetail.testSummaryInconclusive (+2).
-      assert.equal(seen.size, 2487, `${language} flattened key count changed`);
+      // The Overview onboarding checklist adds 20 `overview.onboarding.*`
+      // keys (title/description/progress, collapse/expand, status, error and
+      // three titles/details/actions plus the completed trace action).
+      assert.equal(seen.size, 2505, `${language} flattened key count changed`);
     }
   });
 });
