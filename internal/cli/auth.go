@@ -14,6 +14,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/appdbmigrate"
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/spf13/cobra"
 )
 
@@ -529,11 +530,11 @@ func runAuthInitUserWithOptions(opts authUserOptions) int {
 			"role":     opts.role,
 		})
 	}
-	cfg, st, code := openAuthStoreForCommand(opts.configPath)
+	cfg, st, cleanup, code := openAuthStoreForCommand(opts.configPath)
 	if code != 0 {
 		return code
 	}
-	defer st.Close()
+	defer cleanup()
 	if _, err := st.CreateUserWithRole(context.Background(), opts.username, opts.password, opts.role); err != nil {
 		slog.Error("Create user failed", "error", err)
 		return 1
@@ -593,11 +594,11 @@ func runAuthSetEnabledWithOptions(opts authUserOptions, enabled bool) int {
 		result["mutated"] = false
 		return writeDryRunResult(opts.stdout, opts.format, "auth.set-enabled", result)
 	}
-	cfg, st, code := openAuthStoreForCommand(opts.configPath)
+	cfg, st, cleanup, code := openAuthStoreForCommand(opts.configPath)
 	if code != 0 {
 		return code
 	}
-	defer st.Close()
+	defer cleanup()
 	if err := st.SetUserEnabled(context.Background(), opts.username, enabled); err != nil {
 		slog.Error("Set user status failed", "error", err)
 		return 1
@@ -630,11 +631,11 @@ func runAuthSetRoleWithOptions(opts authUserOptions) int {
 			"role":     opts.role,
 		})
 	}
-	cfg, st, code := openAuthStoreForCommand(opts.configPath)
+	cfg, st, cleanup, code := openAuthStoreForCommand(opts.configPath)
 	if code != 0 {
 		return code
 	}
-	defer st.Close()
+	defer cleanup()
 	if err := st.SetUserRole(context.Background(), opts.username, opts.role); err != nil {
 		slog.Error("Set role failed", "error", err)
 		return 1
@@ -665,11 +666,11 @@ func runAuthResetPasswordWithOptions(opts authUserOptions) int {
 			"username": opts.username,
 		})
 	}
-	cfg, st, code := openAuthStoreForCommand(opts.configPath)
+	cfg, st, cleanup, code := openAuthStoreForCommand(opts.configPath)
 	if code != 0 {
 		return code
 	}
-	defer st.Close()
+	defer cleanup()
 	if err := st.ResetPassword(context.Background(), opts.username, opts.password); err != nil {
 		slog.Error("Reset password failed", "error", err)
 		return 1
@@ -698,11 +699,11 @@ func runAuthCreateTokenWithOptions(opts authTokenOptions) int {
 			"ttl":      opts.ttl.String(),
 		})
 	}
-	cfg, st, code := openAuthStoreForCommand(opts.configPath)
+	cfg, st, cleanup, code := openAuthStoreForCommand(opts.configPath)
 	if code != 0 {
 		return code
 	}
-	defer st.Close()
+	defer cleanup()
 	token, err := st.CreateToken(context.Background(), opts.username, opts.name, opts.scope, opts.ttl)
 	if err != nil {
 		slog.Error("Create token failed", "error", err)
@@ -745,16 +746,30 @@ func writeDryRunResult(stdout io.Writer, format string, command string, result m
 	return 0
 }
 
-func openAuthStoreForCommand(configPath string) (*config.Config, *auth.Store, int) {
+func openAuthStoreForCommand(configPath string) (*config.Config, *auth.Store, func(), int) {
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		slog.Error("Failed to load config", "path", configPath, "error", err)
-		return nil, nil, 1
+		return nil, nil, nil, 1
 	}
 	st, err := appdb.OpenAuthStore(cfg)
 	if err != nil {
 		slog.Error("Open auth store failed", "error", err)
-		return nil, nil, 1
+		return nil, nil, nil, 1
 	}
-	return cfg, st, 0
+	// Offline auth writes append their operation-audit rows through the
+	// application database. The auth store uses its own connection, so the audit
+	// row is written after the auth mutation (non-atomic); see docs/ARCHITECTURE.md.
+	auditStore, err := appdb.Open(cfg)
+	if err != nil {
+		_ = st.Close()
+		slog.Error("Open application store for operation audit failed", "error", err)
+		return nil, nil, nil, 1
+	}
+	st.SetAuditSink(authAuditSink(opaudit.NewRecorder(auditStore)))
+	cleanup := func() {
+		_ = st.Close()
+		_ = auditStore.Close()
+	}
+	return cfg, st, cleanup, 0
 }

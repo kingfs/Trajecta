@@ -584,6 +584,39 @@ var sqliteSchemaStatements = []string{
 			PRIMARY KEY (trace_id, resource_id)
 		);`,
 	`CREATE INDEX IF NOT EXISTS traceresource_resource_id_trace_id ON trace_resources(resource_id, trace_id);`,
+	// Append-only management-operation evidence. Separate from system_events
+	// (a notification inbox that upserts by fingerprint) and from the LLM
+	// traffic audit tables. Only safe identifiers and whitelisted summaries are
+	// stored; normal management APIs never update or delete a row.
+	`CREATE TABLE IF NOT EXISTS operation_audit_logs (
+			id TEXT PRIMARY KEY,
+			occurred_at datetime NOT NULL,
+			source TEXT NOT NULL DEFAULT '',
+			actor_user_id INTEGER NOT NULL DEFAULT 0,
+			actor_username TEXT NOT NULL DEFAULT '',
+			actor_role TEXT NOT NULL DEFAULT '',
+			actor_token_id INTEGER NOT NULL DEFAULT 0,
+			actor_token_prefix TEXT NOT NULL DEFAULT '',
+			action TEXT NOT NULL,
+			target_type TEXT NOT NULL DEFAULT '',
+			target_id TEXT NOT NULL DEFAULT '',
+			target_label TEXT NOT NULL DEFAULT '',
+			outcome TEXT NOT NULL,
+			error_code TEXT NOT NULL DEFAULT '',
+			http_method TEXT NOT NULL DEFAULT '',
+			route_pattern TEXT NOT NULL DEFAULT '',
+			request_id TEXT NOT NULL DEFAULT '',
+			client_ip TEXT NOT NULL DEFAULT '',
+			user_agent TEXT NOT NULL DEFAULT '',
+			change_summary_json TEXT NOT NULL DEFAULT '{}',
+			created_at datetime NOT NULL
+		);`,
+	`CREATE INDEX IF NOT EXISTS operationauditlog_occurred_at_id ON operation_audit_logs(occurred_at, id);`,
+	`CREATE INDEX IF NOT EXISTS operationauditlog_actor_username_occurred_at ON operation_audit_logs(actor_username, occurred_at);`,
+	`CREATE INDEX IF NOT EXISTS operationauditlog_action_occurred_at ON operation_audit_logs(action, occurred_at);`,
+	`CREATE INDEX IF NOT EXISTS operationauditlog_target_type_target_id_occurred_at ON operation_audit_logs(target_type, target_id, occurred_at);`,
+	`CREATE INDEX IF NOT EXISTS operationauditlog_outcome_occurred_at ON operation_audit_logs(outcome, occurred_at);`,
+	`CREATE INDEX IF NOT EXISTS operationauditlog_source_occurred_at ON operation_audit_logs(source, occurred_at);`,
 }
 
 // applySQLiteSchemaUpgrades brings an existing SQLite database up to the

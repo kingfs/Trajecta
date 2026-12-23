@@ -459,6 +459,16 @@ Deep link 支持 query 参数 `tab`（`conversation`、`protocol`、`trajectory`
 
 `POST /api/responses/function-executors` 是 Monitor 的写入口：默认 `validate_only=true`，只返回归一化摘要和 warnings；`validate_only=false` 时把非敏感 overlay 持久化到应用库 `app_settings`，并热更新当前进程的 executor registry，后续新请求生效。字段、redaction 与进程约束语义见 [本地 Responses Runtime](./RESPONSES_RUNTIME.md)。
 
+## 管理操作审计（API，一期）
+
+管理操作审计（#120）现在记录管理员/敏感管理写操作：谁在什么时候、从 Monitor 还是 CLI、对哪个目标、做了什么、成功/失败/被拒绝。它是 `operation_audit_logs` 表（append-only，规则与字段见 [架构](./ARCHITECTURE.md) 的存储边界一节），与 LLM 流量审计（请求/响应审计、凭据替换审计、findings）和通知型 `system_events` 相互独立。本期没有新增 Monitor 页面或 CLI 查询命令；查询面只有管理员 API：
+
+`GET /api/operation-audits`（admin-only；未认证 401、非管理员 403）返回最新在前的操作审计行。查询参数：`since`/`until`（RFC3339 时间或 UTC 日期；日期形式的 `until` 含当日日终）、`actor`（`actor_username` 精确匹配或数字 `actor_user_id`）、`action`、`target_type`、`target_id`、`outcome`（`success`/`failure`/`denied`）、`source`（`monitor`/`cli`/`mcp`/`system`）、`q`（只搜索安全标识列）与 `limit`（默认 50、上限 200）、`cursor`（keyset 翻页）。响应为 `items`（含 `id`、`occurred_at`、`source`、`actor_*`、`action`、`target_*`、`outcome`、`error_code`、`http_method`、`route_pattern`、`request_id`、`client_ip`、`user_agent`、`change_summary` 对象与 `created_at`）、`total`、`limit`、`next_cursor`、`has_more`、`refreshed_at`；未知 `outcome`/`source`、非法时间/游标/limit 或 `since > until` 返回 400，GET 以外的请求返回 405。
+
+**一期覆盖的写点（#120a）**：用户（CLI 的创建、改角色、启用、禁用、重置密码、删除测试 seam）与个人 API Token（Monitor 自助创建/撤销/删除、CLI 创建、登录时不把会话 token 记为 Token 创建）；渠道（创建、更新、删除、渠道 probe 写回、渠道初始标记重置）与渠道模型（新增、更新、批量启停、删除）；模型别名（创建、更新、删除）；渠道插件开关与检测插件开关；路由、网络代理、分析队列（含重置回填游标）与速率告警设置。Monitor 的同范围写请求在未授权、越权、校验失败、不存在/冲突或服务端失败时也会留下 `denied`/`failure` 记录（含 `error_code`，不保存响应正文或原始错误文本）；GET 等读请求不产生操作审计。成功配置写与其审计行在同一个 `ConfigurationTransaction` 提交；auth store 与 CLI 的写入在独立连接上，存在写后短写的非原子窗口（详见 [架构](./ARCHITECTURE.md)）。
+
+**安全口径**：绝不记录密码、密码哈希、完整 Token、API key、代理 URL/凭据、请求/响应体、原始 path/query 或任意错误文本；`change_summary` 只保留白名单字段（例如 `enabled`、`role`、`models_added`，代理只记是否已配置的布尔值），Token 只记 id/名称/scope，用户只记名称/角色/启用状态与是否重置密码。表上没有普通管理 API 的修改或删除入口；清理/保留期命令、导出、transfer bundle、Monitor 页面和 CLI/MCP 查询以及 export/import、secret mapping/suppression、project aliases、backfill、reanalyze、`provider-probe/report/apply`、`provider-model-detect`、MCP 写入等剩余写点留待 #120 后续阶段。
+
 ## 排障建议
 
 请求失败时按顺序查看：
@@ -483,6 +493,7 @@ Monitor 是嵌入二进制的 SPA，源码在 `web/monitor-ui`，生产部署不
 
 - 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 - Monitor 没有用户管理界面：用户由 `auth init-user`、`auth reset-password`、`auth create-token` 等 CLI 命令创建和维护，界面只支持修改自己的密码。
+- 管理操作审计一期只提供 admin-only `GET /api/operation-audits` 查询 API，没有 Monitor 页面、CLI 查询、审计导出或清理/保留期命令；#120 二期再补剩余写点与查询面。
 - Monitor API 不接受个人 API token；个人 token 面向 proxy 与 MCP。
 - 渠道、模型和别名始终由 Monitor 写入应用数据库；不存在 YAML 只读模式。
 - 写接口不接受 `output`、`command`、`args`、`env` 等敏感可执行字段，Monitor overlay 不能创建新的可执行 command；字段语义见 [本地 Responses Runtime](./RESPONSES_RUNTIME.md)。

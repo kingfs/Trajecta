@@ -32,6 +32,8 @@ type Tx struct {
 	ExecutionEvent *ExecutionEventClient
 	// ModelCatalog is the client for interacting with the ModelCatalog builders.
 	ModelCatalog *ModelCatalogClient
+	// OperationAuditLog is the client for interacting with the OperationAuditLog builders.
+	OperationAuditLog *OperationAuditLogClient
 	// ParseJob is the client for interacting with the ParseJob builders.
 	ParseJob *ParseJobClient
 	// ParserVersion is the client for interacting with the ParserVersion builders.
@@ -200,6 +202,7 @@ func (tx *Tx) init() {
 	tx.CredentialMaskAudit = NewCredentialMaskAuditClient(tx.config)
 	tx.ExecutionEvent = NewExecutionEventClient(tx.config)
 	tx.ModelCatalog = NewModelCatalogClient(tx.config)
+	tx.OperationAuditLog = NewOperationAuditLogClient(tx.config)
 	tx.ParseJob = NewParseJobClient(tx.config)
 	tx.ParserVersion = NewParserVersionClient(tx.config)
 	tx.RequestAudit = NewRequestAuditClient(tx.config)

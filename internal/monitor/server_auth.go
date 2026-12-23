@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/auth"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 )
 
@@ -493,6 +494,11 @@ func monitorAuthRequired(next http.HandlerFunc, verifier auth.TokenVerifier) htt
 				return
 			}
 		}
+		// The operation-audit middleware sits outside this auth gate, so it
+		// cannot see a request's principal directly. Publish the verified actor
+		// into the shared request state before handlers run: 401/403 attempts
+		// and atomic configuration audits attribute themselves from here.
+		opaudit.SetActor(r.Context(), principal.UserID, principal.Username, principal.Role)
 		next(w, r.WithContext(auth.WithPrincipal(r.Context(), principal)))
 	}
 }

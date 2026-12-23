@@ -8,6 +8,7 @@ import (
 
 	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 )
@@ -34,11 +35,21 @@ func configurationAPIHandler(st *store.Store, rtr *router.Router, svc *channel.S
 			if err := txService.MarkConfigurationInitialized(); err != nil {
 				return err
 			}
+			// Record the operation-audit success row inside the same transaction
+			// as the configuration write: a commit always carries its evidence,
+			// and a rolled-back request is recorded as a failure by the outer
+			// middleware's short write instead.
+			if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+				return err
+			}
 			return reloadRouterWithCommit(rtr, txService, commit)
 		})
 		if err != nil && !errors.Is(err, rejected) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "configuration not applied: " + err.Error()})
 			return
+		}
+		if err == nil {
+			opaudit.MarkHandled(r.Context())
 		}
 		for key, values := range response.header {
 			w.Header()[key] = values

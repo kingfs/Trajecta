@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 )
@@ -92,10 +93,23 @@ func networkProxySettingsAPIHandler(st *store.Store) http.HandlerFunc {
 			// that was submitted, so a bare host:port comes back with its
 			// scheme and the next read needs no re-parsing to be meaningful.
 			settings = compiled.Settings()
-			if err := st.SaveAppSettingJSON(r.Context(), netproxy.SettingKey, settings); err != nil {
+			err = st.ConfigurationTransaction(r.Context(), func(tx *store.Store, commit func() error) error {
+				if err := tx.SaveAppSettingJSON(r.Context(), netproxy.SettingKey, settings); err != nil {
+					return err
+				}
+				// Only presence booleans are recorded, never proxy URLs (which may
+				// embed credentials) or no_proxy host lists.
+				opaudit.SetChangeSummary(r.Context(), networkProxyAuditSummary(settings))
+				if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+					return err
+				}
+				return commit()
+			})
+			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
+			opaudit.MarkHandled(r.Context())
 			if err := netproxy.Configure(settings); err != nil {
 				// Compile already accepted the same value, so this is only
 				// reachable if the compile rule and this path diverge.

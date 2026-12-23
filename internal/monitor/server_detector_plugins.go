@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/detector"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/identify"
@@ -183,6 +184,21 @@ func detectorPluginDetailAPIHandler(st *store.Store, rt *detector.Runtime, mappi
 				return err
 			}
 			updated = cfg
+			opaudit.SetTarget(r.Context(), "plugin", reg.Plugin.ID, reg.Plugin.Name)
+			summary := map[string]any{}
+			if req.Enabled != nil {
+				summary["enabled"] = *req.Enabled
+			}
+			if req.Settings != nil {
+				summary["settings_updated"] = true
+			}
+			if req.Force {
+				summary["force"] = true
+			}
+			opaudit.SetChangeSummary(r.Context(), summary)
+			if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+				return err
+			}
 			return commit()
 		})
 		if err != nil {
@@ -194,6 +210,7 @@ func detectorPluginDetailAPIHandler(st *store.Store, rt *detector.Runtime, mappi
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		opaudit.MarkHandled(r.Context())
 		if rt != nil && snap != nil {
 			rt.Install(snap)
 		}
