@@ -37,8 +37,12 @@ func responseCassetteBody(logInfo *recorder.LogInfo) io.Writer {
 // abortRecordingWrite closes and removes a cassette whose response write
 // failed. The recorder classifies ENOSPC/EDQUOT as the single capacity event
 // and any other cause (or a failed removal) as `recording_write_failed`; the
-// error message and cassette path are redacted at the metadata boundary. The
-// client-facing response is never altered by a local recording failure.
+// error message and cassette path are redacted at the metadata boundary. For
+// the direct response write paths (pass-through, entry and auxiliary rows) the
+// client-facing response is never altered by the abort; the local Responses
+// internal model-call path instead wraps the cause in runtime.RecordingWriteError
+// so its failure stays fail-closed without exposing the redacted detail to the
+// client.
 func abortRecordingWrite(rec *recorder.Recorder, logInfo *recorder.LogInfo, stage string, cause error) error {
 	if rec == nil || logInfo == nil || cause == nil {
 		return cause

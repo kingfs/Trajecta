@@ -305,7 +305,8 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 		respBody, isStream, err = recordResponsesServerChatResponse(a.recorder, logInfo, httpResp, start, a.secretVault)
 	}
 	if err != nil {
-		logInfo.Header.Meta.Error = err.Error()
+		detail := responsesModelCallFailureDetail(err)
+		logInfo.Header.Meta.Error = detail
 		logInfo.Header.Meta.StatusCode = httpResp.StatusCode
 		logInfo.Header.Meta.ContentLength = logInfo.Header.Layout.ResBodyLen
 		logInfo.Header.Layout.IsStream = llm.DetectStreamingResponse(httpResp.Header)
@@ -317,7 +318,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 			EventType: "response.model_call",
 			Phase:     "model_call",
 			Status:    modelCallStatus,
-			Message:   err.Error(),
+			Message:   detail,
 		})
 		a.recordUpstreamExchange(ctx, logInfo, start, time.Now(), httpResp.StatusCode)
 		a.router.Complete(selection, router.Outcome{
@@ -894,7 +895,7 @@ func recordResponsesServerChatResponse(rec *recorder.Recorder, logInfo *recorder
 	recordSecretRestored(logInfo, restorer, startedAt)
 	if writeErr := sniffer.WriteErr; writeErr != nil {
 		abortErr := abortRecordingWrite(rec, logInfo, "write chat completion response body", writeErr)
-		return respBody, isStream, fmt.Errorf("write chat completion response body: %w", abortErr)
+		return respBody, isStream, runtime.RecordingWriteError{Cause: fmt.Errorf("write chat completion response body: %w", abortErr)}
 	}
 	if readErr != nil {
 		return respBody, isStream, fmt.Errorf("read chat completion response body: %w", readErr)
@@ -929,7 +930,7 @@ func recordResponsesServerChatStreamResponse(rec *recorder.Recorder, logInfo *re
 	recordSecretRestored(logInfo, restorer, startedAt)
 	if writeErr := sniffer.WriteErr; writeErr != nil {
 		abortErr := abortRecordingWrite(rec, logInfo, "write chat completion response body", writeErr)
-		return runtime.ChatCompletionResponse{}, isStream, fmt.Errorf("write chat completion response body: %w", abortErr)
+		return runtime.ChatCompletionResponse{}, isStream, runtime.RecordingWriteError{Cause: fmt.Errorf("write chat completion response body: %w", abortErr)}
 	}
 	if readErr != nil {
 		return runtime.ChatCompletionResponse{}, isStream, readErr
@@ -943,7 +944,7 @@ func recordResponsesServerChatStreamResponse(rec *recorder.Recorder, logInfo *re
 func responsesServerChatResponseSniffer(rec *recorder.Recorder, logInfo *recorder.LogInfo, resp *http.Response, startedAt time.Time, vault *secretmask.Vault) (*gateway.UsageSniffer, bool, *secretmask.Restorer, error) {
 	if _, err := responseCassetteWrite(logInfo.File, []byte("\n")); err != nil {
 		abortErr := abortRecordingWrite(rec, logInfo, "write chat completion response separator", err)
-		return nil, false, nil, fmt.Errorf("write chat completion response separator: %w", abortErr)
+		return nil, false, nil, runtime.RecordingWriteError{Cause: fmt.Errorf("write chat completion response separator: %w", abortErr)}
 	}
 	headerBuf := bytes.NewBufferString(fmt.Sprintf("%s %s\r\n", resp.Proto, resp.Status))
 	resp.Header.Write(headerBuf)
@@ -951,7 +952,7 @@ func responsesServerChatResponseSniffer(rec *recorder.Recorder, logInfo *recorde
 	nHead, err := responseCassetteWrite(logInfo.File, headerBuf.Bytes())
 	if err != nil {
 		abortErr := abortRecordingWrite(rec, logInfo, "write chat completion response header", err)
-		return nil, false, nil, fmt.Errorf("write chat completion response header: %w", abortErr)
+		return nil, false, nil, runtime.RecordingWriteError{Cause: fmt.Errorf("write chat completion response header: %w", abortErr)}
 	}
 	logInfo.Header.Layout.ResHeaderLen = int64(nHead)
 
@@ -999,6 +1000,23 @@ func responsesModelCallFailureStatus(err error) string {
 		return "cancelled"
 	}
 	return "failed"
+}
+
+// responsesModelCallFailureDetail is the operator-facing reason for a failed
+// model call. A recording write failure is wrapped in
+// runtime.RecordingWriteError for the client, so unwrap its already-redacted
+// cause here; that keeps the detailed stage/path/errno in Meta.Error, the
+// model-call execution event and the upstream-exchange row while the client
+// sees only the stable generic message.
+func responsesModelCallFailureDetail(err error) string {
+	if err == nil {
+		return ""
+	}
+	var writeErr runtime.RecordingWriteError
+	if errors.As(err, &writeErr) && writeErr.Cause != nil {
+		return writeErr.Cause.Error()
+	}
+	return err.Error()
 }
 
 func cloneURL(in *url.URL) *url.URL {

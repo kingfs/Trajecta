@@ -1466,6 +1466,23 @@ func (e RecordingPreparationError) Error() string {
 
 func (e RecordingPreparationError) Unwrap() error { return e.Cause }
 
+// RecordingWriteError reports that the local runtime could not record the
+// response of one of its internal upstream model calls. Error() is the stable
+// client-visible message and deliberately hides Cause, which carries the
+// redacted filesystem/recording detail for logs, audit rows and the capacity /
+// recording_write_failed system events only. It mirrors
+// RecordingPreparationError so the HTTP layer can map both to the same
+// internal_error contract without exposing internal paths or errno values.
+type RecordingWriteError struct {
+	Cause error
+}
+
+func (e RecordingWriteError) Error() string {
+	return "Failed to record response for this request"
+}
+
+func (e RecordingWriteError) Unwrap() error { return e.Cause }
+
 type UnsupportedHostedToolError struct {
 	Tool   string
 	Reason string

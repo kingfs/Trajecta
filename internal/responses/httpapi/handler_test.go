@@ -1309,3 +1309,41 @@ func TestRecordingPreparationErrorIsStableAndHidesCause(t *testing.T) {
 		t.Fatalf("envelope = %+v", envelope.Error)
 	}
 }
+
+// TestRecordingWriteErrorIsStableAndHidesCause pins the M-1 contract for a
+// model-call response recording write failure: the client gets the same stable
+// 500 internal_error envelope as a preparation failure, while the detailed
+// filesystem cause stays wrapped for logs, audit rows and system events.
+func TestRecordingWriteErrorIsStableAndHidesCause(t *testing.T) {
+	cause := errors.New("write /secret/output/model.http: no space left on device")
+	err := runtime.RecordingWriteError{Cause: cause}
+	if !errors.Is(err, cause) {
+		t.Fatal("RecordingWriteError lost its cause")
+	}
+	status, typ, code := runtimeErrorClass(err)
+	if status != http.StatusInternalServerError || typ != "server_error" || code != "internal_error" {
+		t.Fatalf("runtimeErrorClass() = %d/%q/%q, want 500/server_error/internal_error", status, typ, code)
+	}
+	wrapped := fmt.Errorf("write chat completion response body: %w", err)
+	if got := runtimeErrorMessage(wrapped); got != "Failed to record response for this request" {
+		t.Fatalf("runtimeErrorMessage() = %q", got)
+	}
+	if body := runtimeErrorBody(wrapped); body.Code != "internal_error" || body.Message != "Failed to record response for this request" {
+		t.Fatalf("runtimeErrorBody() = %+v", body)
+	}
+	rec := httptest.NewRecorder()
+	writeRuntimeError(rec, wrapped)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	for _, leaked := range []string{"/secret/output", "model.http", "no space left on device"} {
+		if strings.Contains(rec.Body.String(), leaked) {
+			t.Fatalf("response leaked %q: %s", leaked, rec.Body.String())
+		}
+	}
+	var envelope protocol.ErrorResponse
+	decodeBody(t, rec, &envelope)
+	if envelope.Error.Code != "internal_error" || envelope.Error.Message != "Failed to record response for this request" {
+		t.Fatalf("envelope = %+v", envelope.Error)
+	}
+}
