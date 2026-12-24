@@ -42,6 +42,7 @@ import {
   formatProviderTag,
   formatRateAvg,
   formatTokenCount,
+  healthLabelKey,
 } from "@/lib/monitor";
 import { RealtimeStatus } from "@/lib/realtime";
 import { z } from "../lib/api/zod.ts";
@@ -148,6 +149,12 @@ const CHANNEL_TONE: Record<string, InlineTagTone> = {
   probation: "gold",
   open: "danger",
 };
+
+/** Translate a routing health state; unknown states keep the readable fallback. */
+function channelHealthLabel(value: string | undefined, t: (key: string) => string): string {
+  const key = healthLabelKey(value);
+  return key ? t(key) : formatHealthLabel(value || "unknown");
+}
 
 const EVENT_TONE: Record<EventTone, InlineTagTone> = {
   danger: "danger",
@@ -497,7 +504,7 @@ export function LivePage() {
       {/* `min-w-0` on both children: a grid item defaults to `min-width:auto`,
           so the table inside the stream would otherwise hold the column at its
           content width and push the page past the viewport. */}
-      <div className="grid min-h-0 min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid min-h-0 min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Panel
           flush
           className="min-w-0"
@@ -574,7 +581,7 @@ export function LivePage() {
                       <li key={item.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                         <span className="min-w-0 truncate">{item.name || item.id}</span>
                         <DotTag tone={!item.enabled ? "default" : (CHANNEL_TONE[item.health_state] ?? "default")}>
-                          {item.enabled ? formatHealthLabel(item.health_state || "unknown") : t("common.disabled")}
+                          {item.enabled ? channelHealthLabel(item.health_state, t) : t("common.disabled")}
                         </DotTag>
                       </li>
                     ))}
@@ -596,13 +603,17 @@ export function LivePage() {
               {() => (
                 <div className="grid grid-cols-2 divide-x divide-border-subtle text-sm">
                   <div className="flex min-w-0 flex-col gap-0.5 px-4 py-3">
-                    <span className="truncate font-sans text-label font-medium tracking-[0.06em] text-faint uppercase">fresh</span>
+                    <span className="truncate font-sans text-label font-medium tracking-[0.06em] text-faint uppercase">
+                      {t("system.queueFreshQueued")}
+                    </span>
                     <strong className="font-sans text-xl leading-[1.15] font-semibold tabular-nums text-foreground">
                       {formatCount(queueDepth)}
                     </strong>
                   </div>
                   <div className="flex min-w-0 flex-col gap-0.5 px-4 py-3">
-                    <span className="truncate font-sans text-label font-medium tracking-[0.06em] text-faint uppercase">backfill</span>
+                    <span className="truncate font-sans text-label font-medium tracking-[0.06em] text-faint uppercase">
+                      {t("system.queueBackfillQueued")}
+                    </span>
                     <strong className="font-sans text-xl leading-[1.15] font-semibold tabular-nums text-foreground">
                       {formatCount(backfillDepth)}
                     </strong>

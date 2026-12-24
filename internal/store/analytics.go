@@ -187,8 +187,17 @@ func (s *Store) GetModelDetailAnalytics(model string, since time.Time, todaySinc
 			break
 		}
 	}
+	knownOutsideWindow := false
 	if detail.Model.Model == "" {
-		return ModelDetailAnalyticsRecord{}, sql.ErrNoRows
+		record, known, err := s.modelCatalogRecordOutsideWindow(model)
+		if err != nil {
+			return ModelDetailAnalyticsRecord{}, err
+		}
+		if !known {
+			return ModelDetailAnalyticsRecord{}, sql.ErrNoRows
+		}
+		detail.Model = record
+		knownOutsideWindow = true
 	}
 	trends, err := s.usageTrends("model = ?", []any{model}, since, bucketSize, bucketCount, loc)
 	if err != nil {
@@ -218,7 +227,14 @@ func (s *Store) GetModelDetailAnalytics(model string, since time.Time, todaySinc
 			Summary:   summary,
 		})
 	}
-	logChannels, err := s.modelLogChannels(model, since)
+	logSince := since
+	if knownOutsideWindow {
+		// The model has no rows in this window, so its per-channel rows come
+		// from all-time history with zero window summaries rather than being
+		// dropped along with the missing window rows.
+		logSince = time.Time{}
+	}
+	logChannels, err := s.modelLogChannels(model, logSince)
 	if err != nil {
 		return ModelDetailAnalyticsRecord{}, err
 	}
@@ -244,6 +260,83 @@ func (s *Store) GetModelDetailAnalytics(model string, since time.Time, todaySinc
 		return detail.Channels[i].ChannelID < detail.Channels[j].ChannelID
 	})
 	return detail, nil
+}
+
+// modelCatalogRecordOutsideWindow resolves a model that the selected window's
+// catalogue does not contain but that is still known: either a channel declares
+// it or all-time history recorded it. The returned record carries configuration
+// and history metadata with zero window usage, so the detail view can answer
+// 200 with empty window stats instead of turning an out-of-window model into a
+// 404. Only a name unknown to both sources stays unresolved.
+func (s *Store) modelCatalogRecordOutsideWindow(model string) (ModelCatalogAnalyticsRecord, bool, error) {
+	record := ModelCatalogAnalyticsRecord{Model: model}
+	if !isUsageModelName(model) {
+		return record, false, nil
+	}
+	channelModels, err := s.ListChannelModels("", false)
+	if err != nil {
+		return ModelCatalogAnalyticsRecord{}, false, err
+	}
+	channels, err := s.ListChannelConfigMetadata()
+	if err != nil {
+		return ModelCatalogAnalyticsRecord{}, false, err
+	}
+	providerByChannel := map[string]string{}
+	for _, channel := range channels {
+		providerByChannel[channel.ID] = channel.ProviderPreset
+	}
+	providerSet := map[string]struct{}{}
+	channelSet := map[string]struct{}{}
+	enabledSet := map[string]struct{}{}
+	known := false
+	for _, channelModel := range channelModels {
+		if strings.ToLower(strings.TrimSpace(channelModel.Model)) != model {
+			continue
+		}
+		known = true
+		if record.DisplayName == "" {
+			record.DisplayName = channelModel.DisplayName
+		}
+		channelSet[channelModel.ChannelID] = struct{}{}
+		if channelModel.Enabled {
+			enabledSet[channelModel.ChannelID] = struct{}{}
+		}
+		if provider := providerByChannel[channelModel.ChannelID]; provider != "" {
+			providerSet[provider] = struct{}{}
+		}
+	}
+	historyChannels, err := s.modelLogChannels(model, time.Time{})
+	if err != nil {
+		return ModelCatalogAnalyticsRecord{}, false, err
+	}
+	for _, channelID := range historyChannels {
+		known = true
+		channelSet[channelID] = struct{}{}
+		if provider := providerByChannel[channelID]; provider != "" {
+			providerSet[provider] = struct{}{}
+		}
+	}
+	if !known {
+		// A log row whose selected_upstream_id is empty has no channel to name
+		// above, but it still makes the model known all-time.
+		var marker int
+		err := s.db.QueryRow(`SELECT 1 FROM logs WHERE LOWER(model) = ? AND LOWER(model) <> 'list_models' LIMIT 1`, model).Scan(&marker)
+		switch {
+		case err == nil:
+			known = true
+		case errors.Is(err, sql.ErrNoRows):
+		default:
+			return ModelCatalogAnalyticsRecord{}, false, err
+		}
+	}
+	if !known {
+		return ModelCatalogAnalyticsRecord{}, false, nil
+	}
+	record.ProviderCount = len(providerSet)
+	record.ChannelCount = len(channelSet)
+	record.EnabledChannelCount = len(enabledSet)
+	record.Channels = sortedKeys(channelSet)
+	return record, true, nil
 }
 
 func (s *Store) ListUpstreamAnalytics(limitModels int, limitErrors int, since time.Time, modelFilter string) ([]UpstreamAnalyticsRecord, error) {

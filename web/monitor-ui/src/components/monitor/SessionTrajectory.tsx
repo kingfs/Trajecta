@@ -119,7 +119,7 @@ function SessionStep({ step, index }: SessionStepProps) {
             // biome-ignore lint/suspicious/noArrayIndexKey: two tool calls can repeat the call id or the function name
             key={`${tool.tool_call_id || tool.function_name}-${toolIndex}`}
           >
-            <InlineTag tone="gold">{tool.function_name || t("conversation.toolCall")}</InlineTag>
+            <InlineTag tone="gold">{tool.function_name || t("conversation.kind.tool_call")}</InlineTag>
             <pre className={PRE}>{JSON.stringify(tool.arguments || {}, null, 2)}</pre>
           </div>
         ))}

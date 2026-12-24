@@ -7,11 +7,14 @@ import {
   ONBOARDING_STEP_KEYS,
   onboardingChecklistSteps,
   onboardingCollapsedKey,
+  onboardingCompletedKey,
   onboardingNextStep,
   onboardingProgress,
   onboardingStepLink,
   readOnboardingCollapsed,
+  readOnboardingCompleted,
   writeOnboardingCollapsed,
+  writeOnboardingCompleted,
 } from "../src/lib/onboarding.ts";
 import { realtimeTopicForURL } from "../src/lib/realtime.ts";
 import enLive from "../src/locales/en/live.ts";
@@ -136,6 +139,62 @@ describe("onboarding checklist model", () => {
       }
     }
   });
+
+  it("scopes the one-way completed marker to the signed-in username", () => {
+    assert.match(onboardingCompletedKey("admin"), /^trajecta\.monitor\.onboarding\.completed\.admin$/);
+    assert.notEqual(onboardingCompletedKey("admin"), onboardingCompletedKey("other"));
+    assert.equal(onboardingCompletedKey("Admin"), onboardingCompletedKey("admin"));
+    assert.equal(onboardingCompletedKey(""), onboardingCompletedKey(null));
+    assert.equal(onboardingCompletedKey("a b@c"), "trajecta.monitor.onboarding.completed.a%20b%40c");
+  });
+
+  it("persists the completed marker one way per user and tolerates blocked storage", () => {
+    const storage = new Map();
+    const previousWindow = globalThis.window;
+    globalThis.window = {
+      localStorage: {
+        getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+        setItem: (key, value) => {
+          storage.set(key, String(value));
+        },
+        removeItem: (key) => {
+          storage.delete(key);
+        },
+      },
+    };
+    try {
+      assert.equal(readOnboardingCompleted("admin"), false);
+      writeOnboardingCompleted("admin");
+      assert.equal(readOnboardingCompleted("admin"), true);
+      assert.equal(readOnboardingCompleted("other"), false);
+      assert.equal(storage.get(onboardingCompletedKey("admin")), "true");
+
+      // One-way: writing again keeps the marker, and an incomplete checklist
+      // never clears it.
+      writeOnboardingCompleted("admin");
+      assert.equal(readOnboardingCompleted("admin"), true);
+      assert.equal(storage.get(onboardingCompletedKey("admin")), "true");
+
+      globalThis.window = {
+        localStorage: {
+          getItem() {
+            throw new Error("storage blocked");
+          },
+          setItem() {
+            throw new Error("storage blocked");
+          },
+        },
+      };
+      assert.equal(readOnboardingCompleted("admin"), false);
+      assert.doesNotThrow(() => writeOnboardingCompleted("admin"));
+    } finally {
+      if (previousWindow === undefined) {
+        delete globalThis.window;
+      } else {
+        globalThis.window = previousWindow;
+      }
+    }
+  });
 });
 
 describe("Overview onboarding checklist UI contract", () => {
@@ -171,6 +230,23 @@ describe("Overview onboarding checklist UI contract", () => {
     assert.match(component, /aria-controls=\{bodyId\}/);
     assert.match(component, /readOnboardingCollapsed\(username\)/);
     assert.match(component, /writeOnboardingCollapsed\(username, next\)/);
+  });
+
+  it("hides once completed and records a one-way per-user completed marker", () => {
+    // Completed is derived from either the server's `completed` flag or the
+    // three steps themselves, so a partial fixture still hides when all done.
+    assert.match(component, /const completedNow = Boolean\(data\?\.completed\) \|\| allDone;/);
+    assert.match(component, /readOnboardingCompleted\(username\)/);
+    assert.match(component, /writeOnboardingCompleted\(username\)/);
+    assert.match(component, /if \(completedHidden \|\| completedNow\) \{\s*return null;\s*\}/);
+    // The completed marker is checked before the loading fallback, so a
+    // returning user never sees the panel flash before their own marker wins.
+    const hiddenAt = component.indexOf("if (completedHidden || completedNow)");
+    const loadingAt = component.indexOf("if (!data)");
+    assert.ok(hiddenAt !== -1 && loadingAt !== -1 && hiddenAt < loadingAt, "completion hides before the loading panel");
+    // The completion effect writes the marker; unrelated renders do not clear it.
+    assert.match(component, /writeOnboardingCompleted\(username\);\s*setCompletedHidden\(true\);/);
+    assert.doesNotMatch(component, /removeItem\(|onboardingCompletedKey/);
   });
 
   it("ships every checklist copy key in both languages", () => {

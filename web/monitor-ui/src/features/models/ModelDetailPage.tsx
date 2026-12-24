@@ -155,13 +155,13 @@ export function ModelDetailPage() {
 
   return (
     <div className="flex w-full flex-col gap-4 px-6 pt-2 pb-12 shell shell-detail">
-      <header className="topbar detail-topbar flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border-subtle bg-card px-5 py-4 shadow-[var(--shadow-xs)]">
-        <div className="detail-title-block flex min-w-0 flex-col gap-3.5">
-          <div className="detail-heading-row flex flex-wrap items-end gap-4">
-            <h1 className="m-0 text-xl font-semibold leading-tight tracking-[-0.02em] text-foreground">
+      <header className="topbar detail-topbar flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border-subtle bg-card px-5 py-2 shadow-[var(--shadow-xs)]">
+        <div className="detail-title-block flex min-w-0 flex-col gap-2.5">
+          <div className="detail-heading-row flex flex-wrap items-end gap-3">
+            <h1 className="m-0 text-title font-semibold leading-6 tracking-[-0.02em] text-foreground">
               {modelItem?.display_name || model}
             </h1>
-            <div className="trace-tag-group detail-tag-group flex flex-wrap items-center gap-1.5 pb-2">
+            <div className="trace-tag-group detail-tag-group flex flex-wrap items-center gap-1.5 pb-1">
               <InlineTag tone="accent">
                 {t("models.availableChannels", { count: formatCount(detail.data?.available_channel_count || 0) })}
               </InlineTag>

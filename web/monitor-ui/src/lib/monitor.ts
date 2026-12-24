@@ -1,3 +1,4 @@
+import i18next from "i18next";
 import type { JSONPayload } from "./api";
 import { currentLanguage } from "./i18nOptions.ts";
 
@@ -61,6 +62,33 @@ export function formatHealthLabel(value = "") {
     return "unknown";
   }
   return String(value).replaceAll("_", " ");
+}
+
+const HEALTH_LABEL_KEYS: Record<string, string> = {
+  healthy: "channels.health.healthy",
+  degraded: "channels.health.degraded",
+  probation: "channels.health.probation",
+  open: "channels.health.open",
+  disabled: "channels.health.disabled",
+};
+
+/**
+ * The locale key for a routing health state, or "" when the state has no
+ * translated label. Callers fall back to `formatHealthLabel` for unknown
+ * states, so a new backend enum still renders something readable.
+ */
+export function healthLabelKey(value = ""): string {
+  return HEALTH_LABEL_KEYS[String(value || "").toLowerCase()] ?? "";
+}
+
+const PROBE_STATUS_LABEL_KEYS: Record<string, string> = {
+  success: "channels.health.probeOk",
+  failed: "channels.health.probeFailed",
+};
+
+/** The locale key for a channel probe status; "" leaves other statuses raw. */
+export function probeStatusLabelKey(value = ""): string {
+  return PROBE_STATUS_LABEL_KEYS[String(value || "").toLowerCase()] ?? "";
 }
 
 export function healthTone(value = "") {
@@ -127,30 +155,30 @@ export function summarizeTraceFailure(detail: JSONPayload) {
   const providerError = blocks.find((block: JSONPayload) => block.title === "Provider Error");
   if (providerError) {
     return {
-      title: "Provider Error",
-      summary: `The upstream provider returned an error response for this request.`,
+      title: i18next.t("traceDetail.failureProviderErrorTitle"),
+      summary: i18next.t("traceDetail.failureProviderErrorSummary"),
       detail: providerError.text || providerError.meta || "",
     };
   }
   const refusal = blocks.find((block: JSONPayload) => block.title === "Refusal");
   if (refusal) {
     return {
-      title: "Refusal",
-      summary: `The model refused to continue this request.`,
+      title: i18next.t("traceDetail.failureRefusalTitle"),
+      summary: i18next.t("traceDetail.failureRefusalSummary"),
       detail: refusal.text || refusal.meta || "",
     };
   }
   if (header.error) {
     return {
-      title: "Trace Error",
-      summary: `The proxy recorded an error while handling this request.`,
+      title: i18next.t("traceDetail.failureTraceErrorTitle"),
+      summary: i18next.t("traceDetail.failureTraceErrorSummary"),
       detail: header.error,
     };
   }
   if (statusCode >= 400) {
     return {
-      title: "HTTP Failure",
-      summary: `This request completed with HTTP ${statusCode}.`,
+      title: i18next.t("traceDetail.failureHttpTitle"),
+      summary: i18next.t("traceDetail.failureHttpSummary", { status: statusCode }),
       detail: "",
     };
   }

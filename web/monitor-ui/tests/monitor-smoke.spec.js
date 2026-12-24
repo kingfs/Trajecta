@@ -2086,6 +2086,19 @@ function onboardingPayload() {
   };
 }
 
+function onboardingCompletedPayload() {
+  return {
+    steps: [
+      { key: "channel", done: true },
+      { key: "token", done: true },
+      { key: "trace", done: true, first_trace_id: "trace-routed" },
+    ],
+    completed: true,
+    completed_count: 3,
+    total: 3,
+  };
+}
+
 function providerPresetPayload() {
   return {
     items: ["anthropic", "azure_openai", "google_genai", "openai", "openrouter", "vertex", "vllm"],
@@ -3833,6 +3846,25 @@ test("the overview onboarding checklist links each step and remembers its collap
   expect(await page.evaluate(() => window.localStorage.getItem("trajecta.monitor.onboarding.collapsed.local"))).toBe("false");
 });
 
+test("a completed onboarding checklist hides itself and the one-way marker keeps it hidden", async ({ page }) => {
+  let payload = onboardingCompletedPayload();
+  await page.route("**/api/onboarding", (route) => route.fulfill({ json: payload }));
+
+  await page.goto("/overview");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.locator(".onboarding-checklist")).toHaveCount(0);
+  await expect(page.locator("#overview-onboarding-steps")).toHaveCount(0);
+  expect(await page.evaluate(() => window.localStorage.getItem("trajecta.monitor.onboarding.completed.local"))).toBe("true");
+
+  // Even if the live facts later regress, the completed marker keeps the
+  // checklist out of the Overview.
+  payload = onboardingPayload();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.locator(".onboarding-checklist")).toHaveCount(0);
+  await expect(page.locator("#overview-onboarding-steps")).toHaveCount(0);
+});
+
 // The new dashboard keeps one four-cell KPI strip, but every number the old
 // eight cards showed still has to survive: counts, success rate, latency,
 // TTFT, tokens, streaming and the three RPM/TPM readings.
@@ -4010,10 +4042,14 @@ test("the chart library is a lazy chunk fetched only where a chart is drawn", as
   await expect(page.getByRole("heading", { name: "Events", exact: true })).toBeVisible();
   expect(charts).toEqual([]);
 
-  // The channels page draws two of them, and the placeholder is replaced by the
-  // real thing once the chunk resolves.
-  await page.goto("/providers");
+  // The channels page draws two of them on its usage tab; the default
+  // configuration tab draws none, and the placeholder is replaced by the real
+  // thing once the chunk resolves.
+  await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
+  await expect(page.locator('[data-slot="channel-row"]')).toHaveCount(1);
+  expect(charts).toEqual([]);
+  await page.goto("/channels?tab=usage");
   await expect(page.locator(".recharts-surface").first()).toBeVisible();
   expect(charts.length).toBe(1);
 });
@@ -4176,7 +4212,7 @@ test("the migrated icon buttons keep the icon-button box", async ({ page }) => {
 // radio groups now - one choice out of a few - and these are the parts of that
 // pattern an edit could quietly drop.
 test("the window strips are radio groups with a checked option", async ({ page }) => {
-  await page.goto("/providers");
+  await page.goto("/channels?tab=usage");
   const strip = page.getByRole("radiogroup", { name: "Channel analytics window" });
   await expect(strip).toBeVisible();
   const today = strip.getByRole("radio", { name: "Today", exact: true });
@@ -4531,7 +4567,7 @@ test("every route and every tab renders without reaching the error boundary", as
     ["/traces", ["requests", "sessions"]],
     ["/events", []],
     ["/audit", ["issues", "security", "lineage", "analysis", "xir"]],
-    ["/channels", []],
+    ["/channels", ["config", "usage"]],
     ["/models", ["square", "usage", "aliases"]],
     ["/routing", ["strategy", "limits", "inspector"]],
     ["/connect", ["clients", "tokens"]],
@@ -4670,12 +4706,12 @@ test("the project and suppression filters fold on a phone", async ({ page, isMob
 // pushed the content down; the range control that used to sit in whichever
 // panel happened to own it now sits at the right of the title.
 test("every page has one heading layer and its range control in the header", async ({ page }) => {
-  const WINDOWED = ["/overview", "/events", "/traces", "/channels", "/models?tab=usage"];
+  const WINDOWED = ["/overview", "/events", "/traces", "/channels?tab=usage", "/models?tab=usage"];
   // Data health reports the parse pipeline over every indexed trace, not a
   // window of traffic, so it deliberately has no range control. The model
-  // square is a catalogue with no time dimension either; only its usage tab is
-  // windowed.
-  const PLAIN = ["/models", "/audit?tab=health", "/system", "/connect"];
+  // square and the channel configuration tab are catalogues with no time
+  // dimension either; only their usage tabs are windowed.
+  const PLAIN = ["/models", "/channels", "/audit?tab=health", "/system", "/connect"];
   for (const route of [...WINDOWED, ...PLAIN]) {
     await page.goto(route);
     const header = page.locator(".page-header");

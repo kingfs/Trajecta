@@ -45,8 +45,8 @@ export function PageHeader({ title, actions }: PageHeaderProps) {
   }, [title]);
 
   return (
-    <header className="page-header sticky top-[var(--sticky-top,0px)] z-20 -mx-6 mb-5 flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle bg-background px-6 py-3 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] supports-[backdrop-filter]:backdrop-saturate-[130%]">
-      <h1 className="text-xl font-semibold leading-[1.25] tracking-[-0.02em] text-foreground">{title}</h1>
+    <header className="page-header sticky top-[var(--sticky-top,0px)] z-20 -mx-6 flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle bg-background px-6 py-2 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] supports-[backdrop-filter]:backdrop-saturate-[130%]">
+      <h1 className="text-title font-semibold leading-6 tracking-[-0.02em] text-foreground">{title}</h1>
       {actions ? <div className="page-header-actions flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );

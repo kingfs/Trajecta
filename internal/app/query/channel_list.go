@@ -75,13 +75,14 @@ type channelPluginSettingsLegacy struct {
 }
 
 // LoadChannelListLegacy builds the channel list, including the windowed usage
-// summary/trends and the cosmetic plugin-enabled annotation.
-func LoadChannelListLegacy(ctx context.Context, st *store.Store, window string, loc *time.Location) (ChannelListLegacyResponse, error) {
+// summary/trends when includeUsage is set and the cosmetic plugin-enabled
+// annotation. With includeUsage false it only reads channel configuration,
+// model counts and plugin state, so the configuration page never pays for the
+// usage aggregation passes.
+func LoadChannelListLegacy(ctx context.Context, st *store.Store, window string, includeUsage bool, loc *time.Location) (ChannelListLegacyResponse, error) {
 	if loc == nil {
 		loc = time.UTC
 	}
-	windowLabel, since := analyticsWindowFor(window, loc)
-	bucketSize, bucketCount := analyticsBucketSpecFor(windowLabel)
 	channels, err := st.ListChannelConfigs()
 	if err != nil {
 		return ChannelListLegacyResponse{}, err
@@ -91,36 +92,45 @@ func LoadChannelListLegacy(ctx context.Context, st *store.Store, window string, 
 		return ChannelListLegacyResponse{}, err
 	}
 	counts := channelModelCountsLegacy(models)
-	summaries, summariesErr := st.GetChannelUsageSummaries(since)
-	trends, trendsErr := st.GetChannelUsageTrendsBatch(since, bucketSize, bucketCount, loc)
-	channelSummary := func(channelID string) store.UsageSummaryRecord {
-		if summariesErr == nil {
-			return summaries[channelID]
-		}
-		summary, err := st.GetChannelUsageSummary(channelID, since)
-		if err != nil {
-			return store.UsageSummaryRecord{}
-		}
-		return summary
-	}
-	channelTrends := func(channelID string) []store.UsageTrendRecord {
-		if trendsErr == nil {
-			if series, ok := trends[channelID]; ok {
-				return series
-			}
-		}
-		series, err := st.GetChannelUsageTrends(channelID, since, bucketSize, bucketCount, loc)
-		if err != nil {
-			return nil
-		}
-		return series
-	}
 	items := make([]ChannelListLegacyItem, 0, len(channels))
-	for _, record := range channels {
-		item := channelListLegacyItemFromRecord(st, record, counts[record.ID], enabledChannelModelCountLegacy(record, models, record.ID))
-		item.Summary = modelUsageSummaryLegacy(channelSummary(record.ID))
-		item.Trends = usageTrendLegacyViews(channelTrends(record.ID))
-		items = append(items, item)
+	if includeUsage {
+		windowLabel, since := analyticsWindowFor(window, loc)
+		bucketSize, bucketCount := analyticsBucketSpecFor(windowLabel)
+		summaries, summariesErr := st.GetChannelUsageSummaries(since)
+		trends, trendsErr := st.GetChannelUsageTrendsBatch(since, bucketSize, bucketCount, loc)
+		channelSummary := func(channelID string) store.UsageSummaryRecord {
+			if summariesErr == nil {
+				return summaries[channelID]
+			}
+			summary, err := st.GetChannelUsageSummary(channelID, since)
+			if err != nil {
+				return store.UsageSummaryRecord{}
+			}
+			return summary
+		}
+		channelTrends := func(channelID string) []store.UsageTrendRecord {
+			if trendsErr == nil {
+				if series, ok := trends[channelID]; ok {
+					return series
+				}
+			}
+			series, err := st.GetChannelUsageTrends(channelID, since, bucketSize, bucketCount, loc)
+			if err != nil {
+				return nil
+			}
+			return series
+		}
+		for _, record := range channels {
+			item := channelListLegacyItemFromRecord(st, record, counts[record.ID], enabledChannelModelCountLegacy(record, models, record.ID))
+			item.Summary = modelUsageSummaryLegacy(channelSummary(record.ID))
+			item.Trends = usageTrendLegacyViews(channelTrends(record.ID))
+			items = append(items, item)
+		}
+	} else {
+		for _, record := range channels {
+			item := channelListLegacyItemFromRecord(st, record, counts[record.ID], enabledChannelModelCountLegacy(record, models, record.ID))
+			items = append(items, item)
+		}
 	}
 	annotateChannelListItemsPluginState(ctx, st, items)
 	return ChannelListLegacyResponse{Items: items, RefreshedAt: time.Now().UTC()}, nil

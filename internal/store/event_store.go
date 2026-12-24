@@ -406,13 +406,16 @@ func (s *Store) SystemEventSummary(since time.Time) (SystemEventSummary, error) 
 	}
 	var summary SystemEventSummary
 	var lastSeen any
+	// Severity counters cover every event in the window, like Total and the
+	// source/category breakdowns; only Unread is restricted to the unread
+	// inbox. A read, resolved or ignored event still happened in the window.
 	if err := s.db.QueryRow(`
 		SELECT
 			COUNT(*) AS total,
 			COALESCE(SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END), 0) AS unread,
-			COALESCE(SUM(CASE WHEN severity = 'critical' AND status = 'unread' THEN 1 ELSE 0 END), 0) AS critical,
-			COALESCE(SUM(CASE WHEN severity = 'error' AND status = 'unread' THEN 1 ELSE 0 END), 0) AS error,
-			COALESCE(SUM(CASE WHEN severity = 'warning' AND status = 'unread' THEN 1 ELSE 0 END), 0) AS warning,
+			COALESCE(SUM(CASE WHEN severity = 'critical' THEN 1 ELSE 0 END), 0) AS critical,
+			COALESCE(SUM(CASE WHEN severity = 'error' THEN 1 ELSE 0 END), 0) AS error,
+			COALESCE(SUM(CASE WHEN severity = 'warning' THEN 1 ELSE 0 END), 0) AS warning,
 			MAX(last_seen_at) AS last_seen_at
 		FROM system_events
 		WHERE `+whereSQL, args...).Scan(&summary.Total, &summary.Unread, &summary.Critical, &summary.Error, &summary.Warning, &lastSeen); err != nil {

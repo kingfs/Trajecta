@@ -252,7 +252,7 @@ export function ModelInventoryTable({
         <span>{t("models.context")}</span>
         <span>{t("models.maxOutput")}</span>
         <span>{t("models.protocols")}</span>
-        <span>{t("providers.status")}</span>
+        <span>{t("common.status")}</span>
       </div>
       {items.map((item) => (
         <ModelInventoryRow key={item.model} item={item} windowValue={windowValue} />

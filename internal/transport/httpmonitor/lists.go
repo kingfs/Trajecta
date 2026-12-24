@@ -23,7 +23,7 @@ const (
 type ListReader interface {
 	TraceList(ctx context.Context, values url.Values, page, pageSize int) (query.TraceListLegacyResponse, error)
 	SessionList(ctx context.Context, values url.Values, page, pageSize int) (query.SessionListLegacyResponse, error)
-	ChannelList(ctx context.Context, window string) (query.ChannelListLegacyResponse, error)
+	ChannelList(ctx context.Context, window string, includeUsage bool) (query.ChannelListLegacyResponse, error)
 	ModelList(ctx context.Context, window, q string) (query.ModelListLegacyResponse, error)
 }
 
@@ -62,7 +62,7 @@ func NewSessionListHandler(reads ListReader, legacy http.HandlerFunc) http.Handl
 // the Monitor's legacy handler, which also answers ?legacy=1.
 func NewChannelListHandler(reads ListReader, legacy http.HandlerFunc) http.HandlerFunc {
 	return listRouteHandler(reads, legacy, func(w http.ResponseWriter, r *http.Request, reads ListReader) {
-		payload, err := reads.ChannelList(r.Context(), r.URL.Query().Get("window"))
+		payload, err := reads.ChannelList(r.Context(), r.URL.Query().Get("window"), query.ParseIncludeUsage(r.URL.Query()))
 		if err != nil {
 			writeChannelListError(w, err)
 			return

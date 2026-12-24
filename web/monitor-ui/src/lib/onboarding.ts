@@ -21,6 +21,7 @@ type OnboardingStepInput = {
 };
 
 const COLLAPSED_STORAGE_PREFIX = "trajecta.monitor.onboarding.collapsed";
+const COMPLETED_STORAGE_PREFIX = "trajecta.monitor.onboarding.completed";
 
 /**
  * The per-user key for the manual collapse preference.
@@ -33,6 +34,18 @@ const COLLAPSED_STORAGE_PREFIX = "trajecta.monitor.onboarding.collapsed";
 export function onboardingCollapsedKey(username?: string | null): string {
   const normalized = (username ?? "").trim().toLowerCase();
   return `${COLLAPSED_STORAGE_PREFIX}.${encodeURIComponent(normalized || "local")}`;
+}
+
+/**
+ * The per-user key for the one-way completed marker.
+ *
+ * Once the checklist completes, the marker stays set so a later state
+ * regression (or a browser reload) cannot bring the finished checklist back.
+ * It is per account for the same reason the collapse preference is.
+ */
+export function onboardingCompletedKey(username?: string | null): string {
+  const normalized = (username ?? "").trim().toLowerCase();
+  return `${COMPLETED_STORAGE_PREFIX}.${encodeURIComponent(normalized || "local")}`;
 }
 
 /**
@@ -109,5 +122,30 @@ export function writeOnboardingCollapsed(username: string | null | undefined, co
     window.localStorage.setItem(onboardingCollapsedKey(username), collapsed ? "true" : "false");
   } catch {
     // Private windows and a full quota keep the current mount working.
+  }
+}
+
+/** Read the one-way completed marker; a blocked storage reads as not completed. */
+export function readOnboardingCompleted(username?: string | null): boolean {
+  try {
+    if (typeof window === "undefined") {
+      return false;
+    }
+    return window.localStorage.getItem(onboardingCompletedKey(username)) === "true";
+  } catch {
+    return false;
+  }
+}
+
+/** Persist the one-way completed marker for `username`; it is never cleared. */
+export function writeOnboardingCompleted(username: string | null | undefined): void {
+  try {
+    if (typeof window === "undefined") {
+      return;
+    }
+    window.localStorage.setItem(onboardingCompletedKey(username), "true");
+  } catch {
+    // Blocked storage only loses the persistent marker; the completed read
+    // still hides the checklist for this mount.
   }
 }

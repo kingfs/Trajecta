@@ -19,7 +19,9 @@ import {
   onboardingProgress,
   onboardingStepLink,
   readOnboardingCollapsed,
+  readOnboardingCompleted,
   writeOnboardingCollapsed,
+  writeOnboardingCompleted,
 } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
 
@@ -49,8 +51,10 @@ const STEP_COPY: Record<OnboardingStepKey, { title: string; detail: string; acti
  * here only replaces this panel (the rest of the overview renders regardless).
  * The checklist is shown in both the empty and populated states: an operator
  * who already worked through one step still sees what remains, and the manual
- * collapse preference is per signed-in user. There is no auto-collapse and no
- * anonymous path; the first user is still created by the CLI.
+ * collapse preference is per signed-in user. Once every step is done (or the
+ * server reports `completed`) the panel hides itself and records a one-way
+ * per-user marker, so a later state regression cannot bring it back. There is
+ * no anonymous path; the first user is still created by the CLI.
  */
 export function OnboardingChecklist() {
   const { t } = useI18n();
@@ -59,14 +63,35 @@ export function OnboardingChecklist() {
   const username = user?.username ?? "";
   const { data, error } = useJSON<Onboarding>(apiPaths.onboarding, [], { schema: onboardingSchema });
   const [collapsed, setCollapsed] = useState(() => readOnboardingCollapsed(username));
+  const [completedHidden, setCompletedHidden] = useState(() => readOnboardingCompleted(username));
+  const steps = onboardingChecklistSteps(data?.steps);
+  const { completed, total, allDone } = onboardingProgress(steps);
+  // A server `completed` flag wins even if the step list lags behind it.
+  const completedNow = Boolean(data?.completed) || allDone;
 
   // The account can resolve after the first mount (or change if the page stays
-  // open across a re-login); load that user's own collapse preference.
+  // open across a re-login); load that user's own collapse and completion
+  // markers.
   useEffect(() => {
     setCollapsed(readOnboardingCollapsed(username));
+    setCompletedHidden(readOnboardingCompleted(username));
   }, [username]);
 
+  // Persist the one-way marker and drop the panel as soon as completion is
+  // known, so the header and KPI strip move up without a second render flash.
+  useEffect(() => {
+    if (!completedNow || completedHidden) {
+      return;
+    }
+    writeOnboardingCompleted(username);
+    setCompletedHidden(true);
+  }, [completedNow, completedHidden, username]);
+
   const heading = <h2 className="m-0 text-base font-semibold text-foreground">{t("overview.onboarding.title")}</h2>;
+
+  if (completedHidden || completedNow) {
+    return null;
+  }
 
   if (!data) {
     return (
@@ -90,8 +115,6 @@ export function OnboardingChecklist() {
     );
   }
 
-  const steps = onboardingChecklistSteps(data.steps);
-  const { completed, total, allDone } = onboardingProgress(steps);
   const nextKey = onboardingNextStep(steps);
   const bodyId = "overview-onboarding-steps";
   const toggleCollapsed = () => {

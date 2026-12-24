@@ -74,11 +74,11 @@ func (s *ListReadService) SessionList(ctx context.Context, values url.Values, pa
 }
 
 // ChannelList answers the GET side of /api/channels.
-func (s *ListReadService) ChannelList(ctx context.Context, window string) (ChannelListLegacyResponse, error) {
+func (s *ListReadService) ChannelList(ctx context.Context, window string, includeUsage bool) (ChannelListLegacyResponse, error) {
 	if s == nil || s.store == nil {
 		return ChannelListLegacyResponse{}, ErrStoreNotConfigured
 	}
-	return LoadChannelListLegacy(ctx, s.store, window, s.displayLocation())
+	return LoadChannelListLegacy(ctx, s.store, window, includeUsage, s.displayLocation())
 }
 
 // ModelList answers GET /api/models. window uses the Monitor vocabulary and q

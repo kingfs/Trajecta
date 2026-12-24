@@ -153,11 +153,45 @@ func TestListReadModelsMatchMonitorHandlers(t *testing.T) {
 
 	t.Run("channels", func(t *testing.T) {
 		handlerBody := parityGet(t, mux, "/api/channels?window=all")
-		model, err := query.LoadChannelListLegacy(ctx, st, "all", loc)
+		model, err := query.LoadChannelListLegacy(ctx, st, "all", true, loc)
 		if err != nil {
 			t.Fatalf("LoadChannelListLegacy() error = %v", err)
 		}
 		assertParityJSON(t, handlerBody, model)
+	})
+
+	t.Run("channels without usage", func(t *testing.T) {
+		handlerBody := parityGet(t, mux, "/api/channels?window=all&include_usage=0")
+		model, err := query.LoadChannelListLegacy(ctx, st, "all", false, loc)
+		if err != nil {
+			t.Fatalf("LoadChannelListLegacy(no usage) error = %v", err)
+		}
+		assertParityJSON(t, handlerBody, model)
+
+		var payload struct {
+			Items []struct {
+				Summary struct {
+					RequestCount int `json:"request_count"`
+					TotalTokens  int `json:"total_tokens"`
+				} `json:"summary"`
+				Trends     []any `json:"trends"`
+				ModelCount int   `json:"model_count"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(handlerBody, &payload); err != nil {
+			t.Fatalf("decode channel list without usage: %v", err)
+		}
+		if len(payload.Items) == 0 {
+			t.Fatal("channel list without usage returned no items")
+		}
+		for _, item := range payload.Items {
+			if item.Summary.RequestCount != 0 || item.Summary.TotalTokens != 0 || len(item.Trends) != 0 {
+				t.Fatalf("channel without usage carried usage aggregates: %+v", item)
+			}
+			if item.ModelCount == 0 {
+				t.Fatalf("channel without usage dropped config counts: %+v", item)
+			}
+		}
 	})
 
 	t.Run("models", func(t *testing.T) {
@@ -206,7 +240,7 @@ func TestEmptyListReadModelsMatchMonitorHandlers(t *testing.T) {
 	assertParityJSON(t, traceHandler, traceModel)
 
 	channelHandler := parityGet(t, mux, "/api/channels?window=all")
-	channelModel, err := query.LoadChannelListLegacy(ctx, st, "all", loc)
+	channelModel, err := query.LoadChannelListLegacy(ctx, st, "all", true, loc)
 	if err != nil {
 		t.Fatalf("LoadChannelListLegacy(empty) error = %v", err)
 	}
@@ -233,6 +267,7 @@ func TestTransportListRoutesMatchLegacyFallback(t *testing.T) {
 		{"traces", "/api/traces?window=all&page_size=10"},
 		{"traces filter", "/api/traces?window=all&page_size=10&model=gpt-4o&status=200"},
 		{"channels", "/api/channels?window=all"},
+		{"channels without usage", "/api/channels?window=all&include_usage=0"},
 		{"models", "/api/models?window=all"},
 		{"models query filter", "/api/models?window=all&q=gpt"},
 	}

@@ -1685,8 +1685,8 @@ func TestPostgresSystemEventReadModelRoundTrip(t *testing.T) {
 		t.Fatalf("SystemEventSummary(postgres) error = %v", err)
 	}
 	if summary.Total != baseline.Total+2 || summary.Unread != baseline.Unread+1 ||
-		summary.Error != baseline.Error+1 || summary.Warning != baseline.Warning || summary.Critical != baseline.Critical {
-		t.Fatalf("SystemEventSummary(postgres) = %+v, baseline = %+v; want two new events, one unread error, and no new unread warning or critical", summary, baseline)
+		summary.Error != baseline.Error+1 || summary.Warning != baseline.Warning+1 || summary.Critical != baseline.Critical {
+		t.Fatalf("SystemEventSummary(postgres) = %+v, baseline = %+v; want two new events, one unread error and one resolved warning counted by severity", summary, baseline)
 	}
 	foundSource := false
 	for _, item := range summary.BySource {
@@ -5195,7 +5195,7 @@ func TestSystemEventsListSummaryAndStatusActions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SystemEventSummary() error = %v", err)
 	}
-	if summary.Total != 2 || summary.Unread != 1 || summary.Error != 1 || summary.Warning != 0 {
+	if summary.Total != 2 || summary.Unread != 1 || summary.Error != 1 || summary.Warning != 1 {
 		t.Fatalf("summary = %+v", summary)
 	}
 	if len(summary.BySource) != 2 {
@@ -5208,6 +5208,16 @@ func TestSystemEventsListSummaryAndStatusActions(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("marked count = %d, want 1", count)
+	}
+	// Severity counts cover every event in the window; only Unread follows the
+	// unread inbox. After marking read, both severities remain counted.
+	afterReadSummary, err := st.SystemEventSummary(time.Time{})
+	if err != nil {
+		t.Fatalf("SystemEventSummary(after read) error = %v", err)
+	}
+	if afterReadSummary.Total != 2 || afterReadSummary.Unread != 0 ||
+		afterReadSummary.Error != 1 || afterReadSummary.Warning != 1 {
+		t.Fatalf("summary after read = %+v, want total 2/unread 0/error 1/warning 1", afterReadSummary)
 	}
 	afterRead, err := st.GetSystemEvent(parserEvent.ID)
 	if err != nil {
@@ -5233,6 +5243,14 @@ func TestSystemEventsListSummaryAndStatusActions(t *testing.T) {
 	}
 	if ignored.Status != SystemEventStatusIgnored || ignored.OccurrenceCount != 2 {
 		t.Fatalf("ignored repeated event = %+v", ignored)
+	}
+	afterIgnoreSummary, err := st.SystemEventSummary(time.Time{})
+	if err != nil {
+		t.Fatalf("SystemEventSummary(after ignore) error = %v", err)
+	}
+	if afterIgnoreSummary.Total != 2 || afterIgnoreSummary.Unread != 0 ||
+		afterIgnoreSummary.Error != 0 || afterIgnoreSummary.Critical != 1 || afterIgnoreSummary.Warning != 1 {
+		t.Fatalf("summary after ignore = %+v, want total 2/unread 0/critical 1/error 0/warning 1", afterIgnoreSummary)
 	}
 }
 

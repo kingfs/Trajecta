@@ -44,7 +44,7 @@ test("real monitor server supports probe and manual model mutation", async ({ pa
   await expect(page.getByText("gpt-manual-real")).toBeVisible();
 
   await page.getByRole("button", { name: "Probe" }).click();
-  await expect(page.getByText("success").first()).toBeVisible();
+  await expect(page.getByText("Probe passed").first()).toBeVisible();
   const discoveredCard = page.locator(".provider-model-card").filter({ hasText: "gpt-new-real" });
   await expect(discoveredCard.getByText("probe discovered")).toBeVisible();
   await expect(discoveredCard.getByText("Disabled")).toBeVisible();

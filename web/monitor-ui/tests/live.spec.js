@@ -93,7 +93,11 @@ async function mockLive(page) {
   return state;
 }
 
-const queueCell = (page, lane) => page.getByText(lane, { exact: true }).locator("..").locator("strong");
+// Queue lanes are localized now (queues are rendered from the system locale
+// keys rather than bare fresh/backfill). CSS uppercases them visually; the
+// accessible text remains the locale value.
+const QUEUE_LABEL = { fresh: "Queued (fresh)", backfill: "Queued (history)" };
+const queueCell = (page, lane) => page.getByText(QUEUE_LABEL[lane], { exact: true }).locator("..").locator("strong");
 
 test("traffic pushes update queue depths without waiting for the sampler", async ({ page }) => {
   const state = await mockLive(page);

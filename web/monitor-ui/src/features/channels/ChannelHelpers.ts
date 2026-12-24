@@ -1,3 +1,4 @@
+import i18next from "i18next";
 import type { ChannelModel } from "@/lib/api/schemas";
 import { formatCount } from "@/lib/monitor";
 
@@ -14,30 +15,39 @@ export type Translate = (key: string, values?: Record<string, unknown>) => strin
  * database import even though the bootstrap import itself is gone.
  */
 export function providerSourceLabel(source?: string): string {
-  switch (source) {
-    case "bootstrap":
-      return "bootstrap";
-    case "manual":
-    case "":
-    case undefined:
-      return "web-managed";
-    default:
-      return source;
+  const raw = (source ?? "").trim();
+  if (raw === "bootstrap") {
+    return i18next.t("channels.source.bootstrap");
   }
+  if (raw === "" || raw === "manual" || raw === "web-managed") {
+    return i18next.t("channels.source.webManaged");
+  }
+  return raw;
 }
 
 export function modelSourceLabel(source?: string): string {
-  switch (source) {
-    case "manual":
-      return "manual";
-    case "static":
-      return "static";
-    case "discovered":
-      return "probe discovered";
-    case "trace":
-      return "seen in trace";
+  const raw = (source ?? "").trim();
+  const keys: Record<string, string> = {
+    manual: "channels.source.manual",
+    static: "channels.source.static",
+    discovered: "channels.source.discovered",
+    trace: "channels.source.trace",
+  };
+  if (keys[raw]) {
+    return i18next.t(keys[raw]);
+  }
+  return raw || i18next.t("channels.source.unknown");
+}
+
+/** Secret storage modes are an operator-facing label, not a raw enum. */
+export function secretStorageLabel(mode?: string): string {
+  switch (mode) {
+    case "encrypted-local":
+      return i18next.t("channels.storage.encryptedLocal");
+    case "plaintext-local":
+      return i18next.t("channels.storage.plaintextLocal");
     default:
-      return source || "unknown";
+      return mode || "";
   }
 }
 

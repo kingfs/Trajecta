@@ -71,7 +71,10 @@ function channelListPayload() {
         model_count: 3,
         enabled_model_count: 2,
         summary: usageSummary({ request_count: 12, failed_request: 1, total_tokens: 23000, success_rate: 90 }),
-        trends: [],
+        trends: [
+          { time: "2026-12-24T00:00:00.000Z", request_count: 4, failed_request: 0, missing_usage_request: 0, total_tokens: 7000, model_count: 1, rpm: 0, tpm: 0 },
+          { time: "2026-12-24T01:00:00.000Z", request_count: 8, failed_request: 1, missing_usage_request: 0, total_tokens: 16000, model_count: 1, rpm: 0, tpm: 0 },
+        ],
         last_probe_status: "success",
       }),
     ],
@@ -315,6 +318,10 @@ test.beforeEach(async ({ page }) => {
 test("channels use channel terminology and a two-mode create form", async ({ page, isMobile }) => {
   await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
+  // The default tab is channel configuration: no time window, no analytics.
+  await expect(page.getByRole("tab", { name: "Channel configuration" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Live usage" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Channel analytics window" })).toHaveCount(0);
   await openRail(page, isMobile);
   await expect(page.getByRole("link", { name: "Channels", exact: true }).first()).toBeVisible();
   if (isMobile) {
@@ -528,6 +535,8 @@ test("Chinese console calls the surface 渠道", async ({ page }) => {
   });
   await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "渠道", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "渠道配置" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "实时统计" })).toBeVisible();
   await expect(page.getByRole("button", { name: "新增渠道" })).toBeVisible();
 
   await page.goto("/channels/openai-primary");
@@ -537,7 +546,7 @@ test("Chinese console calls the surface 渠道", async ({ page }) => {
   await expect(page.getByText("启用该模型时会自动识别 Chat Completions 与 Responses 接口。").first()).toBeVisible();
 });
 
-test("channel list filters by URL query and status and clears an empty result", async ({ page }) => {
+test("channel list filters by URL query and clears an empty result", async ({ page }) => {
   await page.goto("/channels");
   const search = page.getByPlaceholder("Search channels, models or presets");
 
@@ -552,13 +561,223 @@ test("channel list filters by URL query and status and clears an empty result", 
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(page).not.toHaveURL(/[?&](q|status)=/);
   await expect(page.locator('[data-slot="channel-row"]')).toHaveCount(1);
+  // The old status dropdown is gone: disabled channels live in their own
+  // collapsible section instead.
+  await expect(page.getByLabel("Status")).toHaveCount(0);
+});
 
-  await page.getByLabel("Status").selectOption("disabled");
-  await expect(page).toHaveURL(/[?&]status=disabled/);
-  await expect(page.getByText("No matching channel")).toBeVisible();
-  await page.getByRole("button", { name: "Clear search" }).click();
-  await expect(page).not.toHaveURL(/[?&](q|status)=/);
+test("config tab fetches channel configuration without usage or analytics", async ({ page }) => {
+  const channelQueries = [];
+  const catalogRequests = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/channels" && request.method() === "GET") channelQueries.push(url.search);
+    if (url.pathname === "/api/provider-presets" || url.pathname === "/api/catalog/providers") catalogRequests.push(url.pathname);
+  });
+  await page.goto("/channels");
   await expect(page.locator('[data-slot="channel-row"]')).toHaveCount(1);
+  await expect.poll(() => channelQueries.some((search) => search.includes("include_usage=0"))).toBe(true);
+  await expect(page.getByRole("radiogroup", { name: "Channel analytics window" })).toHaveCount(0);
+  await expect(page.locator('[data-slot="stat-strip"]')).toHaveCount(0);
+  await expect(page.locator(".recharts-surface")).toHaveCount(0);
+  await expect(page.locator('[data-slot="channel-row"] .detail-meta-pill')).toHaveCount(0);
+  // The preset and provider catalogues load only when the create dialog opens.
+  expect(catalogRequests).toEqual([]);
+  await page.getByRole("button", { name: "New channel" }).click();
+  await expect(page.locator(".provider-create-modal")).toBeVisible();
+  await expect.poll(() => catalogRequests.slice().sort()).toEqual(["/api/catalog/providers", "/api/provider-presets"]);
+});
+
+test("disabled channels live in a collapsed section and re-enable into the active list", async ({ page }) => {
+  let channels = [
+    fullChannel({
+      id: "openai-primary",
+      name: "OpenAI Primary",
+      provider_preset: "openai",
+      source: "manual",
+      enabled: true,
+      mode: "proxy",
+      base_url: "https://api.openai.example/v1",
+      model_count: 3,
+      enabled_model_count: 2,
+      last_probe_status: "success",
+    }),
+    fullChannel({
+      id: "legacy-disabled",
+      name: "Legacy Disabled",
+      provider_preset: "openai",
+      source: "manual",
+      enabled: false,
+      mode: "proxy",
+      base_url: "https://legacy.example/v1",
+      model_count: 2,
+      enabled_model_count: 0,
+    }),
+  ];
+  await page.route(/\/api\/channels(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: { refreshed_at: new Date().toISOString(), items: channels } });
+  });
+  await page.route("**/api/channels/legacy-disabled", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    const body = route.request().postDataJSON();
+    channels = channels.map((channel) => (channel.id === "legacy-disabled" ? { ...channel, ...body } : channel));
+    return route.fulfill({ json: channels.find((channel) => channel.id === "legacy-disabled") });
+  });
+
+  await page.goto("/channels");
+  const activeTable = page.locator('[data-slot="channels-table"]');
+  await expect(activeTable.locator('[data-slot="channel-row"]')).toHaveCount(1);
+  const disabledToggle = page.getByRole("button", { name: /Disabled channels \(1\)/ });
+  await expect(disabledToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByText("Legacy Disabled")).toHaveCount(0);
+  await expect(page.locator('[data-slot="channels-disabled-table"]')).toHaveCount(0);
+
+  await disabledToggle.click();
+  await expect(disabledToggle).toHaveAttribute("aria-expanded", "true");
+  const disabledTable = page.locator('[data-slot="channels-disabled-table"]');
+  await expect(disabledTable.locator('[data-slot="channel-row"]')).toHaveCount(1);
+  await expect(disabledTable.getByText("Legacy Disabled")).toBeVisible();
+
+  const patched = page.waitForRequest(
+    (request) => request.method() === "PATCH" && new URL(request.url()).pathname === "/api/channels/legacy-disabled",
+  );
+  await disabledTable.getByRole("switch", { name: "Legacy Disabled enabled" }).click();
+  expect((await patched).postDataJSON()).toEqual({ enabled: true });
+  await expect(activeTable.locator('[data-slot="channel-row"]')).toHaveCount(2);
+  await expect(activeTable.getByText("Legacy Disabled")).toBeVisible();
+  await expect(page.locator('[data-slot="channels-disabled"]')).toHaveCount(0);
+});
+
+test("searching expands and shows matching disabled channels", async ({ page }) => {
+  const channels = [
+    fullChannel({
+      id: "openai-primary",
+      name: "OpenAI Primary",
+      provider_preset: "openai",
+      source: "manual",
+      enabled: true,
+      mode: "proxy",
+      base_url: "https://api.openai.example/v1",
+      model_count: 3,
+      enabled_model_count: 2,
+    }),
+    fullChannel({
+      id: "legacy-disabled",
+      name: "Legacy Disabled",
+      provider_preset: "openai",
+      source: "manual",
+      enabled: false,
+      mode: "proxy",
+      base_url: "https://legacy.example/v1",
+      model_count: 2,
+      enabled_model_count: 0,
+    }),
+  ];
+  await page.route(/\/api\/channels(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: { refreshed_at: new Date().toISOString(), items: channels } });
+  });
+  await page.goto("/channels");
+  const search = page.getByPlaceholder("Search channels, models or presets");
+  const disabledToggle = page.getByRole("button", { name: /Disabled channels \(1\)/ });
+  await expect(disabledToggle).toHaveAttribute("aria-expanded", "false");
+
+  await search.fill("legacy");
+  await expect(page).toHaveURL(/[?&]q=legacy/);
+  await expect(disabledToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator('[data-slot="channel-row"]')).toHaveCount(1);
+  await expect(page.getByText("Legacy Disabled")).toBeVisible();
+  // The active list is empty, and the empty state points at the disabled match
+  // below instead of claiming there is no match at all.
+  await expect(page.getByText("No matching enabled channel", { exact: true })).toBeVisible();
+  await expect(page.getByText("No matching channel", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(disabledToggle).toHaveAttribute("aria-expanded", "false");
+});
+
+test("plugin-disabled and zero-model channels stay in the active list", async ({ page }) => {
+  const channels = [
+    fullChannel({
+      id: "plugin-off",
+      name: "Plugin Off",
+      provider_preset: "openai",
+      plugin_enabled: false,
+      source: "manual",
+      enabled: true,
+      mode: "proxy",
+      base_url: "https://plugin-off.example/v1",
+      model_count: 2,
+      enabled_model_count: 0,
+      last_probe_status: "success",
+    }),
+  ];
+  await page.route(/\/api\/channels(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: { refreshed_at: new Date().toISOString(), items: channels } });
+  });
+  await page.goto("/channels");
+  const table = page.locator('[data-slot="channels-table"]');
+  await expect(table.locator('[data-slot="channel-row"]')).toHaveCount(1);
+  await expect(table.getByText("Plugin disabled", { exact: true })).toBeVisible();
+  await expect(table.getByRole("link", { name: "Enable plugins" })).toHaveAttribute("href", "/plugins");
+  await expect(table.getByText("No enabled model", { exact: true })).toBeVisible();
+  await expect(page.locator('[data-slot="channels-disabled"]')).toHaveCount(0);
+});
+
+test("usage tab shows live statistics, window toggle and links to channel detail", async ({ page }) => {
+  const channelQueries = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/channels" && request.method() === "GET") channelQueries.push(url.search);
+  });
+  await page.goto("/channels?tab=usage");
+  await expect(page.getByRole("tab", { name: "Live usage" })).toHaveAttribute("aria-selected", "true");
+  const strip = page.locator('[data-slot="stat-strip"]');
+  await expect(strip).toContainText("Channels");
+  await expect(strip).toContainText("12");
+  await expect(strip).toContainText("23K");
+  const card = page.locator('[data-slot="channel-usage-card"]').first();
+  await expect(card).toContainText("OpenAI Primary");
+  await expect(card).toHaveAttribute("href", "/channels/openai-primary");
+  await expect(page.locator(".recharts-surface").first()).toBeVisible();
+
+  const windowToggle = page.getByRole("radiogroup", { name: "Channel analytics window" });
+  await expect(windowToggle).toBeVisible();
+  await windowToggle.getByRole("radio", { name: "Last 7 days", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]window=7d/);
+  await expect.poll(() => channelQueries.some((search) => search.includes("window=7d"))).toBe(true);
+  await expect(card).toHaveAttribute("href", "/channels/openai-primary?window=7d");
+  await card.click();
+  await expect(page).toHaveURL(/\/channels\/openai-primary\?window=7d$/);
+  await expect(page.getByRole("heading", { name: "OpenAI Primary" })).toBeVisible();
+});
+
+test("usage tab skips empty trend charts", async ({ page }) => {
+  const channels = [
+    fullChannel({
+      id: "openai-primary",
+      name: "OpenAI Primary",
+      provider_preset: "openai",
+      source: "manual",
+      enabled: true,
+      mode: "proxy",
+      base_url: "https://api.openai.example/v1",
+      model_count: 3,
+      enabled_model_count: 2,
+      summary: usageSummary({ request_count: 12, failed_request: 1, total_tokens: 23000 }),
+      trends: [],
+    }),
+  ];
+  await page.route(/\/api\/channels(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: { refreshed_at: new Date().toISOString(), items: channels } });
+  });
+  await page.goto("/channels?tab=usage");
+  await expect(page.locator('[data-slot="channel-usage-card"]')).toHaveCount(1);
+  await expect(page.getByText("No trend data")).toBeVisible();
+  await expect(page.locator(".recharts-surface")).toHaveCount(0);
 });
 
 test("channel table header aligns with rows and stays inside the panel", async ({ page, isMobile }) => {

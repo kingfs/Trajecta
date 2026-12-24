@@ -52,6 +52,23 @@ func ParseSessionListFilter(values url.Values, loc *time.Location) store.ListFil
 	return filter
 }
 
+// ParseIncludeUsage reports whether a list read should compute its windowed
+// usage aggregates. Missing or unrecognised values keep the historical
+// include-usage behaviour; only an explicit false-ish value disables it. The
+// Monitor uses this for the channel configuration list, which needs no usage
+// summaries or trends.
+func ParseIncludeUsage(values url.Values) bool {
+	if values == nil {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(values.Get("include_usage"))) {
+	case "0", "false", "off", "no":
+		return false
+	default:
+		return true
+	}
+}
+
 // analyticsWindowFor is the Monitor's parseAnalyticsWindow without the global
 // display-location read, so callers can supply the configured location.
 func analyticsWindowFor(value string, loc *time.Location) (string, time.Time) {

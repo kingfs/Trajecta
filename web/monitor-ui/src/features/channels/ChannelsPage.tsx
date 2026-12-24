@@ -1,14 +1,14 @@
-import { Link2, Plus } from "lucide-react";
-import { type FormEvent, type ReactNode, useMemo, useState } from "react";
+import { ChevronDown, Link2, Plus } from "lucide-react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { PluginDetailDrawer } from "@/components/monitor/PluginDetailDrawer";
 import { InlineTag } from "@/components/patterns/badges";
 import { MultiLineChart } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
-import { PageHeader } from "@/components/patterns/page-header";
 import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Switch } from "@/components/patterns/switch-control";
+import { TabbedPage } from "@/components/patterns/tabbed-page";
 import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -20,10 +20,11 @@ import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL, postJSON } from "@/lib/api";
 import { type Channel, type ChannelProxy, channelListSchema, type UsageSummary, type UsageTrend } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
-import { buildProviderLink, formatCount, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
+import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
 import { localizedName, planDisplayName, planKeyPlaceholder, pluginDrawerFacts, projectPlan } from "@/lib/plugins";
 import { cn } from "@/lib/utils";
+import { TileMetric } from "./ChannelMetric";
 import { ChannelsFilters } from "./ChannelsFilters";
 import { ChannelsTable } from "./ChannelsTable";
 
@@ -187,13 +188,6 @@ type ProviderCatalogItem = {
 /** `GET /api/catalog/providers`. */
 type ProviderCatalogPayload = { items?: ProviderCatalogItem[] };
 
-/** The subset of `useJSON`'s result the create dialog reads. */
-type ProviderCatalogResult = {
-  loading: boolean;
-  data: ProviderCatalogPayload | null;
-  error: string;
-};
-
 /** The projection `projectPlan` returns (lib/plugins is still JavaScript). */
 type ProjectedPlan = {
   endpoints: ProtocolEndpoints;
@@ -257,8 +251,8 @@ type ChannelCreatePayload = {
   model_discovery?: string;
 };
 
-/** The channel-total counters above the list. */
-type ProviderTotals = { enabled: number; requests: number; tokens: number; missing: number };
+/** The channel-total counters on the usage tab. */
+type ProviderTotals = { enabled: number; requests: number; failed: number; tokens: number; missing: number };
 
 /** One trend bucket carrying a per-channel series map, as the chart reads it. */
 type ProviderTrendPoint = { time: string; series: Record<string, UsageTrend> };
@@ -310,52 +304,84 @@ const TEXTAREA =
   "min-h-[112px] w-full resize-y rounded-md border border-border bg-secondary px-3 py-2 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-faint focus:border-brand focus:ring-2 focus:ring-ring";
 const PROBE_CARD = "flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4";
 
+const USAGE_GRID = "channel-usage-grid grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3";
+const USAGE_CARD =
+  "channel-usage-card grid min-w-0 gap-4 overflow-hidden rounded-xl border border-border-subtle bg-card p-5 shadow-[var(--shadow-xs)] transition-[border-color,transform] hover:-translate-y-px hover:border-border-strong";
+const USAGE_CARD_HEAD = "flex min-w-0 flex-wrap items-start justify-between gap-3";
+const USAGE_METRICS = "grid grid-cols-2 gap-2.5 sm:grid-cols-3";
+const USAGE_CARD_FOOTER = "flex min-w-0 flex-wrap items-center justify-between gap-3 text-xs leading-relaxed text-muted-foreground";
+const DISABLED_HEADER =
+  "flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-card px-4 py-3 text-left text-foreground transition-colors hover:bg-accent/40";
+
 export function ProvidersPage() {
+  const { t } = useI18n();
+  return (
+    <TabbedPage
+      title={t("providers.title")}
+      defaultTab="config"
+      tabs={[
+        { id: "config", label: t("providers.tabConfig"), element: <ChannelConfigPanel /> },
+        { id: "usage", label: t("providers.tabUsage"), element: <ChannelUsagePanel />, actions: <ChannelUsageWindowControl /> },
+      ]}
+    />
+  );
+}
+
+function ChannelUsageWindowControl() {
+  const { t } = useI18n();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
+  const setWindow = (nextWindow: string) => {
+    const next = new URLSearchParams(searchParams);
+    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
+    setSearchParams(next);
+  };
+  return <WindowToggle value={windowValue} onChange={setWindow} label={t("providers.analyticsWindow")} />;
+}
+
+/*
+ * The default tab: channel configuration only. The list is read with
+ * include_usage=0 and stays off the traffic realtime topics, so traffic
+ * signals do not refetch it; usage lives on the separate usage tab.
+ */
+function ChannelConfigPanel() {
   const refresh = useRefresh();
   const navigate = useNavigate();
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
-  const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
   const [formOpen, setFormOpen] = useState(false);
+  const [disabledOpen, setDisabledOpen] = useState(false);
+  const previousQuery = useRef("");
   const params = new URLSearchParams();
-  params.set("window", windowValue);
+  params.set("include_usage", "0");
   // The channel list has a schema, so the read is parsed instead of asserted.
-  const providers = useJSON(apiURL(apiPaths.providers, params), [windowValue], { schema: channelListSchema });
-  const presets = useJSON<ProviderPresetPayload>(apiPaths.providerPresets, []);
-  const catalog = useJSON<ProviderCatalogPayload>(apiPaths.providerCatalog, []);
+  const providers = useJSON(apiURL(apiPaths.providers, params), [], { schema: channelListSchema, realtime: false });
   const items = providers.data?.items || [];
   const rawQuery = searchParams.get("q") || "";
   const query = rawQuery.trim().toLowerCase();
-  const statusFilter = searchParams.get("status") || "";
-  const filteredItems = items.filter((item) => {
-    if (statusFilter === "enabled" && !item.enabled) return false;
-    if (statusFilter === "disabled" && item.enabled) return false;
-    if (!query) return true;
-    return [
-      item.id,
-      item.name,
-      item.base_url,
-      item.provider_preset,
-      item.plan_name,
-      item.plan_name_zh,
-      item.api_type,
-      item.protocol_family,
-      item.description,
-      ...(item.models_usage || []).map((model) => model.model),
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase()
-      .includes(query);
-  });
-  const totals = useMemo(() => summarizeProviders(items), [items]);
-  const chartItems = useMemo(() => buildProviderTrendItems(items), [items]);
-  const chartSeries = useMemo(() => items.map((item) => ({ key: item.id, name: item.name || item.id })), [items]);
+  const activeItems = items.filter((item) => item.enabled === true);
+  const disabledItems = items.filter((item) => item.enabled === false);
+  const filteredActive = activeItems.filter((item) => matchesChannelQuery(item, query));
+  const filteredDisabled = disabledItems.filter((item) => matchesChannelQuery(item, query));
+  const visibleCount = filteredActive.length + filteredDisabled.length;
+  const showDisabled = disabledItems.length > 0 && (!query || filteredDisabled.length > 0);
 
-  const setParam = (key: string, value: string) => {
+  // A matching search expands the disabled section so matching disabled
+  // channels cannot silently vanish; clearing the search returns it to the
+  // operator's collapsed default.
+  useEffect(() => {
+    if (query && filteredDisabled.length > 0) {
+      setDisabledOpen(true);
+    } else if (!query && previousQuery.current) {
+      setDisabledOpen(false);
+    }
+    previousQuery.current = query;
+  }, [query, filteredDisabled.length]);
+
+  const setQuery = (value: string) => {
     const next = new URLSearchParams(searchParams);
-    if (value) next.set(key, value);
-    else next.delete(key);
+    if (value) next.set("q", value);
+    else next.delete("q");
     setSearchParams(next, { replace: true });
   };
 
@@ -366,38 +392,46 @@ export function ProvidersPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const setWindow = (nextWindow: string) => {
-    const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "window", nextWindow === "today" ? "" : nextWindow);
-    setSearchParams(next);
-  };
+  let emptyActive: ReactNode;
+  if (items.length === 0) {
+    emptyActive = <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} className="m-5" />;
+  } else if (filteredActive.length === 0 && query) {
+    if (filteredDisabled.length > 0) {
+      emptyActive = (
+        <EmptyState
+          title={t("providers.noMatchActive")}
+          detail={t("providers.noMatchActiveDetail")}
+          action={
+            <Button variant="ghost" size="sm" type="button" onClick={clearFilters}>
+              {t("providers.clearSearch")}
+            </Button>
+          }
+          className="m-5"
+        />
+      );
+    } else {
+      emptyActive = (
+        <EmptyState
+          title={t("providers.noMatch")}
+          detail={rawQuery.trim() ? t("providers.noMatchDetail", { query: rawQuery.trim() }) : undefined}
+          action={
+            <Button variant="ghost" size="sm" type="button" onClick={clearFilters}>
+              {t("providers.clearSearch")}
+            </Button>
+          }
+          className="m-5"
+        />
+      );
+    }
+  } else if (filteredActive.length === 0 && disabledItems.length > 0) {
+    emptyActive = <EmptyState title={t("providers.noEnabledChannels")} detail={t("providers.noEnabledChannelsDetail")} className="m-5" />;
+  }
 
   return (
-    <div className="flex w-full flex-col gap-4 px-6 pb-12 pt-2 shell shell-list">
-      <PageHeader
-        title={t("providers.title")}
-        actions={<WindowToggle value={windowValue} onChange={setWindow} label={t("providers.analyticsWindow")} />}
-      />
-
-      <StatStrip columns={4} className="mb-0" aria-label={t("providers.managed")}>
-        <Stat label={t("providers.title")} value={formatCount(items.length)} />
-        <Stat label={t("providers.enabled")} value={formatCount(totals.enabled)} />
-        <Stat label={t("overview.requests")} value={formatCount(totals.requests)} />
-        <Stat label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
-      </StatStrip>
-
+    <>
       {providers.error ? <EmptyState title={t("providers.loadError")} detail={providers.error} tone="danger" /> : null}
       {providers.loading && !providers.data ? <EmptyState title={t("providers.loading")} detail={t("providers.loadingDetail")} /> : null}
-      {providers.data ? (
-        <ChannelsFilters
-          query={searchParams.get("q") || ""}
-          status={statusFilter}
-          total={items.length}
-          visible={filteredItems.length}
-          onQuery={(value) => setParam("q", value)}
-          onStatus={(value) => setParam("status", value)}
-        />
-      ) : null}
+      {providers.data ? <ChannelsFilters query={rawQuery} total={items.length} visible={visibleCount} onQuery={setQuery} /> : null}
       {providers.data ? (
         <Panel
           className="overflow-hidden"
@@ -412,54 +446,169 @@ export function ProvidersPage() {
           }
           bodyClassName="gap-0 p-0"
         >
-          <ChannelsTable
-            items={filteredItems}
-            windowValue={windowValue}
-            onRefresh={refresh}
-            empty={
-              items.length ? (
-                <EmptyState
-                  title={t("providers.noMatch")}
-                  detail={rawQuery.trim() ? t("providers.noMatchDetail", { query: rawQuery.trim() }) : undefined}
-                  action={
-                    <Button variant="ghost" size="sm" type="button" onClick={clearFilters}>
-                      {t("providers.clearSearch")}
-                    </Button>
-                  }
-                  className="m-5"
-                />
-              ) : undefined
-            }
-          />
+          <ChannelsTable items={filteredActive} onRefresh={refresh} empty={emptyActive} />
         </Panel>
       ) : null}
-      {providers.data && items.length ? (
-        <Panel title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.trend")}</h2>} bodyClassName="gap-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 usage-chart-grid chart-grid-two">
-            <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
-              <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.requestsByProvider")}</div>
-              <MultiLineChart items={chartItems} series={chartSeries} metric="request_count" />
-            </section>
-            <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
-              <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.tokensByProvider")}</div>
-              <MultiLineChart items={chartItems} series={chartSeries} metric="total_tokens" />
-            </section>
-          </div>
-        </Panel>
+      {providers.data && showDisabled ? (
+        <section data-slot="channels-disabled" className="flex min-w-0 flex-col gap-3">
+          <button
+            type="button"
+            aria-expanded={disabledOpen}
+            aria-controls="channels-disabled-body"
+            onClick={() => setDisabledOpen((open) => !open)}
+            className={DISABLED_HEADER}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <ChevronDown
+                className={cn("size-4 text-muted-foreground transition-transform", !disabledOpen && "-rotate-90")}
+                aria-hidden="true"
+              />
+              <strong className="text-sm font-semibold text-foreground">
+                {t("providers.disabledChannels", { count: formatCount(filteredDisabled.length) })}
+              </strong>
+            </span>
+            <span className="text-xs text-faint">{disabledOpen ? t("common.hide") : t("common.show")}</span>
+          </button>
+          {disabledOpen ? (
+            <div id="channels-disabled-body">
+              <Panel className="overflow-hidden" bodyClassName="gap-0 p-0">
+                <ChannelsTable slot="channels-disabled-table" items={filteredDisabled} onRefresh={refresh} />
+              </Panel>
+            </div>
+          ) : null}
+        </section>
       ) : null}
       {formOpen ? (
         <CreateProviderDialog
-          presetData={presets.data}
-          catalog={catalog}
           onClose={() => setFormOpen(false)}
           onCreated={(item) => {
             setFormOpen(false);
             refresh();
-            if (item?.id) navigate(buildProviderLink(item.id, windowValue));
+            if (item?.id) navigate(buildProviderLink(item.id));
           }}
         />
       ) : null}
-    </div>
+    </>
+  );
+}
+
+/*
+ * The usage tab: full GET /api/channels?window=... (summary + trends). The
+ * window toggle is rendered in the page header by the tab's actions slot, so
+ * it only exists while this tab is mounted.
+ */
+function ChannelUsagePanel() {
+  const { t } = useI18n();
+  const [searchParams] = useSearchParams();
+  const windowValue = normalizeAnalyticsWindow(searchParams.get("window") ?? undefined);
+  const params = new URLSearchParams();
+  params.set("window", windowValue);
+  const channels = useJSON(apiURL(apiPaths.providers, params), [windowValue], { schema: channelListSchema });
+  const items = channels.data?.items || [];
+  const sortedItems = useMemo(() => sortUsageChannels(items), [items]);
+  const totals = useMemo(() => summarizeProviders(items), [items]);
+  const chartItems = useMemo(() => buildProviderTrendItems(items), [items]);
+  const chartSeries = useMemo(() => usageChartSeries(items), [items]);
+  const hasTrends = chartItems.length > 0 && chartSeries.length > 0;
+
+  return (
+    <>
+      <StatStrip columns={5} className="mb-0" aria-label={t("providers.usageTotals")}>
+        <Stat label={t("providers.title")} value={formatCount(items.length)} />
+        <Stat label={t("providers.enabled")} value={formatCount(totals.enabled)} />
+        <Stat label={t("overview.requests")} value={formatCount(totals.requests)} />
+        <Stat label={t("common.failed")} value={formatCount(totals.failed)} tone={totals.failed ? "danger" : "default"} />
+        <Stat label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
+      </StatStrip>
+      {channels.error ? <EmptyState title={t("providers.loadError")} detail={channels.error} tone="danger" /> : null}
+      {channels.loading && !channels.data ? <EmptyState title={t("providers.loading")} detail={t("providers.loadingDetail")} /> : null}
+      {channels.data ? (
+        items.length ? (
+          <>
+            <Panel
+              title={<h2 className="m-0 text-base font-semibold text-foreground">{t("channelDetail.providerUsage")}</h2>}
+              bodyClassName="gap-4"
+            >
+              <section className={USAGE_GRID} aria-label={t("channelDetail.providerUsage")}>
+                {sortedItems.map((channel) => (
+                  <ChannelUsageCard key={channel.id} channel={channel} windowValue={windowValue} />
+                ))}
+              </section>
+            </Panel>
+            <Panel title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.trend")}</h2>} bodyClassName="gap-4">
+              {hasTrends ? (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 usage-chart-grid chart-grid-two">
+                  <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
+                    <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.requestsByProvider")}</div>
+                    <MultiLineChart items={chartItems} series={chartSeries} metric="request_count" />
+                  </section>
+                  <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
+                    <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.tokensByProvider")}</div>
+                    <MultiLineChart items={chartItems} series={chartSeries} metric="total_tokens" />
+                  </section>
+                </div>
+              ) : (
+                <EmptyState compact title={t("common.noTrend")} />
+              )}
+            </Panel>
+          </>
+        ) : (
+          <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} />
+        )
+      ) : null}
+    </>
+  );
+}
+
+function ChannelUsageCard({ channel, windowValue }: { channel: Channel; windowValue: string }) {
+  const { t, language } = useI18n();
+  const summary: Partial<UsageSummary> = channel.summary || {};
+  const planLabel = language === "en" ? channel.plan_name : channel.plan_name_zh || channel.plan_name;
+  const failed = Number(summary.failed_request || 0);
+  return (
+    <Link data-slot="channel-usage-card" className={USAGE_CARD} to={buildProviderLink(channel.id, windowValue)}>
+      <div className={USAGE_CARD_HEAD}>
+        <div className="min-w-0">
+          <p className="eyebrow m-0 text-label font-semibold uppercase tracking-[0.08em] text-faint">{t("providers.title")}</p>
+          <h3 className="m-0 text-lg leading-[1.2] font-semibold text-foreground [overflow-wrap:anywhere]">{channel.name || channel.id}</h3>
+        </div>
+        <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
+          <InlineTag tone={channel.enabled ? "green" : "default"}>{channel.enabled ? t("common.enabled") : t("common.disabled")}</InlineTag>
+          {planLabel ? <InlineTag tone="accent">{planLabel}</InlineTag> : null}
+          {channel.provider_preset && channel.plugin_enabled === false ? (
+            <InlineTag tone="danger">{t("providers.pluginDisabled")}</InlineTag>
+          ) : null}
+        </div>
+      </div>
+      <div className={USAGE_METRICS}>
+        <TileMetric label={t("common.requests")} value={formatCount(summary.request_count)} />
+        <TileMetric label={t("common.failed")} value={formatCount(failed)} danger={failed > 0} />
+        <TileMetric
+          label={t("common.tokens")}
+          value={formatCount(summary.total_tokens)}
+          detail={usageCoverageDetail(summary.missing_usage_request, t)}
+        />
+        <TileMetric
+          label={t("overview.rpm")}
+          value={formatCount(summary.current_rpm ?? 0)}
+          detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_rpm ?? 0) })}
+        />
+        <TileMetric
+          label={t("overview.tpm")}
+          value={formatCount(summary.current_tpm ?? 0)}
+          detail={t("overview.rateAvgDetail", { avg: formatRateAvg(summary.avg_tpm ?? 0) })}
+        />
+        <TileMetric
+          label={t("providers.models")}
+          value={`${formatCount(channel.enabled_model_count)} / ${formatCount(channel.model_count)}`}
+          detail={channel.enabled_model_count === 0 ? t("channels.noEnabledModels") : undefined}
+        />
+      </div>
+      <div className={USAGE_CARD_FOOTER}>
+        <span className="min-w-0 truncate">{channel.provider_preset || channel.base_url}</span>
+        <span className="whitespace-nowrap text-faint">{formatDateTime(summary.last_seen)}</span>
+      </div>
+    </Link>
   );
 }
 
@@ -595,14 +744,18 @@ function splitModelList(value: unknown): string[] {
 }
 
 type CreateProviderDialogProps = {
-  presetData: ProviderPresetPayload | null;
-  catalog: ProviderCatalogResult;
   onClose: () => void;
   onCreated: (item: Channel) => void;
 };
 
-function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: CreateProviderDialogProps) {
+function CreateProviderDialog({ onClose, onCreated }: CreateProviderDialogProps) {
   const { t, language } = useI18n();
+  // The dialog is only mounted while the form is open, so the preset catalogue
+  // and the provider catalogue load when the reader opens it rather than with
+  // the channel list.
+  const presets = useJSON<ProviderPresetPayload>(apiPaths.providerPresets, []);
+  const catalog = useJSON<ProviderCatalogPayload>(apiPaths.providerCatalog, []);
+  const presetData = presets.data;
   const [mode, setMode] = useState("official");
   const [form, setForm] = useState<ChannelForm>(() => ({ ...DEFAULT_FORM, interfaces: familyInterfaces("openai_compatible") }));
   const [selectedCatalogID, setSelectedCatalogID] = useState("");
@@ -620,10 +773,7 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
     }
     return map;
   }, [presetData]);
-  const catalogItems = useMemo<ProviderCatalogItem[]>(
-    () => (Array.isArray(catalog.data?.items) ? (catalog.data?.items ?? []) : []),
-    [catalog],
-  );
+  const catalogItems = useMemo<ProviderCatalogItem[]>(() => (Array.isArray(catalog.data?.items) ? catalog.data.items : []), [catalog.data]);
   const filteredCatalog = useMemo(() => {
     const query = catalogQuery.trim().toLowerCase();
     if (!query) return catalogItems;
@@ -920,7 +1070,9 @@ function CreateProviderDialog({ presetData, catalog, onClose, onCreated }: Creat
                         </button>
                       ))}
                       {!filteredCatalog.length ? (
-                        catalogItems.length === 0 ? (
+                        catalog.loading && !catalog.data ? (
+                          <p className={cn(MUTED_COPY, "provider-form-wide trace-subline col-span-full")}>{t("common.loading")}</p>
+                        ) : catalogItems.length === 0 ? (
                           <p className={cn(MUTED_COPY, "provider-form-wide trace-subline col-span-full")}>
                             {t("providers.catalogNoPlugins")}{" "}
                             <Link className="text-brand underline-offset-2 hover:underline" to="/plugins" onClick={onClose}>
@@ -1607,6 +1759,44 @@ function providerProbePreviewPayload(form: ChannelForm): ProviderProbePreviewPay
   };
 }
 
+function matchesChannelQuery(item: Channel, query: string): boolean {
+  if (!query) return true;
+  return [
+    item.id,
+    item.name,
+    item.base_url,
+    item.provider_preset,
+    item.plan_name,
+    item.plan_name_zh,
+    item.api_type,
+    item.protocol_family,
+    item.description,
+    ...(item.models_usage || []).map((model) => model.model),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+    .includes(query);
+}
+
+function sortUsageChannels(items: readonly Channel[]): Channel[] {
+  return items.slice().sort((left, right) => {
+    const leftRequests = Number(left.summary?.request_count || 0);
+    const rightRequests = Number(right.summary?.request_count || 0);
+    if (leftRequests !== rightRequests) return rightRequests - leftRequests;
+    const leftTokens = Number(left.summary?.total_tokens || 0);
+    const rightTokens = Number(right.summary?.total_tokens || 0);
+    if (leftTokens !== rightTokens) return rightTokens - leftTokens;
+    return String(left.name || left.id).localeCompare(String(right.name || right.id));
+  });
+}
+
+function usageChartSeries(items: readonly Channel[]) {
+  return items
+    .filter((item) => (item.trends || []).some((trend) => Number(trend.request_count || 0) > 0 || Number(trend.total_tokens || 0) > 0))
+    .map((item) => ({ key: item.id, name: item.name || item.id }));
+}
+
 function summarizeProviders(items: readonly Channel[]): ProviderTotals {
   return items.reduce<ProviderTotals>(
     (state, item) => {
@@ -1615,11 +1805,12 @@ function summarizeProviders(items: readonly Channel[]): ProviderTotals {
         state.enabled += 1;
       }
       state.requests += Number(summary.request_count || 0);
+      state.failed += Number(summary.failed_request || 0);
       state.missing += Number(summary.missing_usage_request || 0);
       state.tokens += Number(summary.total_tokens || 0);
       return state;
     },
-    { enabled: 0, requests: 0, tokens: 0, missing: 0 },
+    { enabled: 0, requests: 0, failed: 0, tokens: 0, missing: 0 },
   );
 }
 

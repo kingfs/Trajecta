@@ -28,6 +28,7 @@ type fakeListReader struct {
 	lastPage     int
 	lastPageSize int
 	lastWindow   string
+	lastInclude  bool
 	lastQ        string
 }
 
@@ -43,9 +44,10 @@ func (f *fakeListReader) SessionList(_ context.Context, values url.Values, page,
 	return f.sessionResp, f.err
 }
 
-func (f *fakeListReader) ChannelList(_ context.Context, window string) (query.ChannelListLegacyResponse, error) {
+func (f *fakeListReader) ChannelList(_ context.Context, window string, includeUsage bool) (query.ChannelListLegacyResponse, error) {
 	f.channelCalls++
 	f.lastWindow = window
+	f.lastInclude = includeUsage
 	return f.channelResp, f.err
 }
 
@@ -105,6 +107,9 @@ func TestListHandlersClaimOnlyGETWithoutLegacy(t *testing.T) {
 				if reads.channelCalls != 1 || reads.lastWindow != tc.window {
 					t.Fatalf("ChannelList call = %d, window=%q, want 1/%q", reads.channelCalls, reads.lastWindow, tc.window)
 				}
+				if !reads.lastInclude {
+					t.Fatal("ChannelList default includeUsage = false, want true")
+				}
 			case "models":
 				if reads.modelCalls != 1 || reads.lastWindow != tc.window || reads.lastQ != tc.q {
 					t.Fatalf("ModelList call = %d, window=%q q=%q, want 1/%q/%q", reads.modelCalls, reads.lastWindow, reads.lastQ, tc.window, tc.q)
@@ -133,6 +138,37 @@ func TestListHandlersClaimOnlyGETWithoutLegacy(t *testing.T) {
 			afterPost := reads.traceCalls + reads.sessionCalls + reads.channelCalls + reads.modelCalls
 			if afterPost != before {
 				t.Fatalf("POST called the read port (%d -> %d)", before, afterPost)
+			}
+		})
+	}
+}
+
+func TestChannelListHandlerParsesIncludeUsage(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "default", path: "/api/channels?window=7d", want: true},
+		{name: "one", path: "/api/channels?window=7d&include_usage=1", want: true},
+		{name: "zero", path: "/api/channels?window=7d&include_usage=0", want: false},
+		{name: "false", path: "/api/channels?window=7d&include_usage=false", want: false},
+		{name: "off", path: "/api/channels?window=7d&include_usage=off", want: false},
+		{name: "unrecognised keeps default", path: "/api/channels?window=7d&include_usage=maybe", want: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := &fakeListReader{}
+			handler := NewChannelListHandler(reads, func(w http.ResponseWriter, _ *http.Request) {
+				t.Fatal("legacy handler called")
+			})
+			recorder := httptest.NewRecorder()
+			handler(recorder, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("GET %s = %d, body=%s", tc.path, recorder.Code, recorder.Body.String())
+			}
+			if reads.channelCalls != 1 || reads.lastInclude != tc.want {
+				t.Fatalf("ChannelList calls=%d includeUsage=%v, want 1/%v", reads.channelCalls, reads.lastInclude, tc.want)
 			}
 		})
 	}

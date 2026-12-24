@@ -10,21 +10,23 @@ import { CHANNEL_ROW_GRID, ChannelRow } from "./ChannelRow";
 
 /*
  * The channel list as a table: name / vendor / models / status / last probe /
- * actions, with probe, enable and delete as row actions. The row's own metric
- * strip keeps the usage numbers the old cards showed. A probe opens the batch
- * preview dialog so the operator still sees what would be applied before
- * writing anything (the old list probe flow).
+ * actions, with probe, enable and delete as row actions. It is reused for the
+ * active list and, with its own slot, for the collapsed disabled-channel
+ * section. A probe opens the batch preview dialog so the operator still sees
+ * what would be applied before writing anything (the old list probe flow).
  */
 export function ChannelsTable({
   items,
   windowValue,
   onRefresh,
   empty,
+  slot = "channels-table",
 }: {
   items: readonly Channel[];
-  windowValue: string;
+  windowValue?: string;
   onRefresh: () => void;
   empty?: ReactNode;
+  slot?: string;
 }) {
   const { t } = useI18n();
   const confirm = useConfirm();
@@ -59,7 +61,7 @@ export function ChannelsTable({
   }
 
   return (
-    <div data-slot="channels-table" className="grid">
+    <div data-slot={slot} className="grid">
       <div
         className={`hidden ${CHANNEL_ROW_GRID} gap-3 border-b border-border-subtle bg-secondary px-4 py-2 text-label font-medium tracking-[0.04em] text-faint uppercase lg:grid`}
       >

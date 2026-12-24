@@ -16,11 +16,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `POST /api/provider-model-test` 报告级 `status` 新增 `inconclusive`：所有已尝试协议均为 `unknown` 时不再报告 `failed`，不产生建议、不写能力；混合「`unknown` + 确定性失败」仍为 `failed`，`partial` 表示至少一个成功且其余未成功。Monitor 模型卡结果块按中性「未判定」展示，旧后端 `failed` 且无失败芯片的响应同样中性兜底。
 
 ### Changed
+- Monitor 渠道页拆为「渠道配置」（默认 `/channels`）与「实时统计」（`?tab=usage`）两个标签：配置页只展示渠道身份、模型覆盖与探测状态，行内请求、Token、RPM/TPM 指标、汇总与趋势图移入实时统计；`enabled=false` 的渠道收进底部默认折叠的「已停用渠道」区，可展开并直接重新启用，`plugin_enabled=false` 或无可路由模型不算停用。配置列表改用 `GET /api/channels?include_usage=0`（跳过用量摘要/趋势聚合、不订阅 `traffic` 实时主题），`provider-presets` 与 `catalog/providers` 改为打开创建弹窗时才读取。
+- Monitor 页头收紧：重置 `h1–h4` 浏览器默认 margin，`page-header` 改为 `py-2`、18px 标题且不再叠加多余下边距；渠道与模型详情顶栏同步压缩。事件页空状态、实时页空请求流与渠道空趋势图不再被强制撑高。
 - Monitor 登录页重做为与主控制台一致的精简认证页：移除 Cookie 实现说明、使用说明和首次访问的“token 无效”报错，增加明确的登录中状态、失败提示与键盘/移动端可用性；认证检查的瞬时 5xx/网络错误不再被当成退出。
 - 发布记录整理：`CHANGELOG.md` 将 3.7.8 与 3.7.9 的条目归入各自版本并保留其历史 Known Limitations，`[Unreleased]` 仅记录下一版本变更。
 - 文档同步：`MONITOR_GUIDE`、`ROUTING_AND_CREDENTIALS`、`ARCHITECTURE`、`STATE_MACHINES`、`STORAGE_AND_DEPLOYMENT`、`IMPLEMENTATION_STATUS`、`PROXY_USAGE_EXAMPLES`、`RESPONSES_RUNTIME`、`DEVELOPMENT` 与 `AGENTS.md` 补充本批功能、存储/审计边界、未覆盖清单与算子口径。
 
 ### Fixed
+- Monitor 概览「接入引导」在三步完成后自动隐藏并写入每用户一次性完成标记，后续状态回退或刷新不再显示；模型清单表头与会话轨迹兜底不再露出 `providers.status` / `conversation.toolCall` 原始键；实时页队列与渠道健康、渠道探测状态、来源/存储模式及 Trace 失败摘要改用本地化文案。
+- `GET /api/models/{model}?window=` 对配置或历史中存在、但所选窗口无记录的模型返回空统计的 200，不再误报 404；`GET /api/events/summary` 的 `critical`/`error`/`warning` 改为统计窗口内全部事件（`unread` 仍只计未读），与事件页汇总卡文案一致。
 - 同主机不同端口的两个 Monitor 不再互相登出：会话 Cookie 名改为由外部 `Host`（主机名与端口）派生的独立作用域，登录只替换自己的 Cookie，退出只清本作用域及旧共享名；升级后旧全局 Cookie 不再被信任，各端需重新登录一次。已登录请求在滚动到期前会自动续签，浏览器在续签区间内保持会话，到达绝对上限后才失效。
 - 录制残余写路径：透传响应的 separator/header/body、本地 Responses entry 的 header/body、synthetic `count_tokens`/model-info、selection-failure/limit-rejection 辅助直写以及内部 model call 响应写入失败时，都会关闭并清理半成品 cassette、清空录制句柄且不再提交/索引截断记录；`ENOSPC`/`EDQUOT`（及平台等价错误）归类为单一 owner 的 `write_no_space` 容量事件，其他写失败或删除失败写 `recording_write_failed`（事件路径/原因按 `redaction.MetadataText` 脱敏）。客户端已收到或正在接收的响应保持原样，客户端断开与上游读错误继续保留合法前缀 cassette；内部 model call 响应写失败为 fail-closed 例外：使该 model call 失败，并经 `runtime.RecordingWriteError` 向客户端返回稳定 500 `internal_error` 通用文案（不暴露路径或 errno），脱敏明细只留在 `Meta.Error`、审计与系统事件。
 - 派生数据刷新可重启：`StartDerivedRefresh` 在 `StopDerivedRefresh` 之后可以重新拉起后台 flusher；`Close` 之后调用 `StartDerivedRefresh` 为 no-op；`Stop` 只等待本次触发 running→stopped 的那一代，不排空队列，flush 由 `derivedFlushMu` 串行化，`derivedAsync` 跨 Stop 保持。

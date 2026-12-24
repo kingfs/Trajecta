@@ -52,11 +52,19 @@ import {
   formatDuration,
   formatRateAvg,
   normalizeAnalyticsWindow,
+  probeStatusLabelKey,
   setOrDeleteParam,
 } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
 import { cn } from "@/lib/utils";
-import { modelSourceLabel, providerSourceLabel, removingKey, sortProviderModels, usageCoverageDetail } from "./ChannelHelpers";
+import {
+  modelSourceLabel,
+  providerSourceLabel,
+  removingKey,
+  secretStorageLabel,
+  sortProviderModels,
+  usageCoverageDetail,
+} from "./ChannelHelpers";
 import { InterfaceChipRow } from "./ChannelInterfaceChips";
 import { TileMetric as Metric } from "./ChannelMetric";
 import {
@@ -668,13 +676,13 @@ export function ProviderDetailPage() {
   return (
     <Dialog open={editOpen} onOpenChange={setEditOpen}>
       <div className="flex w-full flex-col gap-4 px-6 pb-12 pt-2 shell shell-detail">
-        <header className="topbar detail-topbar flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border-subtle bg-card px-5 py-4 shadow-[var(--shadow-xs)]">
-          <div className="detail-title-block flex min-w-0 flex-col gap-3.5">
-            <div className="detail-heading-row flex flex-wrap items-end gap-4">
-              <h1 className="m-0 text-xl font-semibold leading-tight tracking-[-0.02em] text-foreground">
+        <header className="topbar detail-topbar flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border-subtle bg-card px-5 py-2 shadow-[var(--shadow-xs)]">
+          <div className="detail-title-block flex min-w-0 flex-col gap-2.5">
+            <div className="detail-heading-row flex flex-wrap items-end gap-3">
+              <h1 className="m-0 text-title font-semibold leading-6 tracking-[-0.02em] text-foreground">
                 {provider.name || effectiveProviderID}
               </h1>
-              <div className="trace-tag-group detail-tag-group flex flex-wrap items-center gap-1.5 pb-2">
+              <div className="trace-tag-group detail-tag-group flex flex-wrap items-center gap-1.5 pb-1">
                 <InlineTag tone={provider.enabled ? "green" : "default"}>
                   {provider.enabled ? t("audit.enabled") : t("audit.disabled")}
                 </InlineTag>
@@ -682,11 +690,13 @@ export function ProviderDetailPage() {
                 <InlineTag tone="accent">{provider.provider_preset || "custom"}</InlineTag>
                 {provider.secret_storage_mode ? (
                   <InlineTag tone={provider.secret_storage_mode === "plaintext-local" ? "gold" : "green"}>
-                    {provider.secret_storage_mode}
+                    {secretStorageLabel(provider.secret_storage_mode)}
                   </InlineTag>
                 ) : null}
                 {provider.last_probe_status ? (
-                  <InlineTag tone={provider.last_probe_status === "success" ? "green" : "danger"}>{provider.last_probe_status}</InlineTag>
+                  <InlineTag tone={provider.last_probe_status === "success" ? "green" : "danger"}>
+                    {probeStatusLabel(provider.last_probe_status, t)}
+                  </InlineTag>
                 ) : null}
               </div>
             </div>
@@ -935,8 +945,11 @@ export function ProviderDetailPage() {
               <div className="detail-meta-strip flex flex-wrap items-center gap-2">
                 <DetailMetaPill label={t("channelDetail.configSource")} value={providerSourceLabel(provider.source)} />
                 <DetailMetaPill label={t("providers.protocol")} value={provider.protocol_family || "-"} />
-                <DetailMetaPill label={t("channelDetail.secret")} value={provider.secret_storage_mode || "-"} />
-                <DetailMetaPill label={t("providers.probe")} value={provider.last_probe_status || t("providers.neverProbed")} />
+                <DetailMetaPill label={t("channelDetail.secret")} value={secretStorageLabel(provider.secret_storage_mode) || "-"} />
+                <DetailMetaPill
+                  label={t("providers.probe")}
+                  value={probeStatusLabel(provider.last_probe_status, t) || t("providers.neverProbed")}
+                />
               </div>
               {provider.last_probe_error ? (
                 <p className="trace-subline m-0 text-xs leading-relaxed text-danger-strong">{provider.last_probe_error}</p>
@@ -1133,7 +1146,7 @@ function ProbeRunCard({ item }: ProbeRunCardProps) {
     >
       <div className="provider-probe-card-head flex min-w-0 items-center justify-between gap-2.5">
         <div className="trace-tag-group flex flex-wrap items-center gap-1.5">
-          <InlineTag tone={failed ? "danger" : "green"}>{item.status || "unknown"}</InlineTag>
+          <InlineTag tone={failed ? "danger" : "green"}>{probeStatusLabel(item.status, t) || "unknown"}</InlineTag>
           {item.failure_reason ? <InlineTag tone="accent">{item.failure_reason}</InlineTag> : null}
           {item.status_code ? <InlineTag>{item.status_code}</InlineTag> : null}
         </div>
@@ -1608,6 +1621,12 @@ function ModelDetectResult({ result }: ModelDetectResultProps) {
       ) : null}
     </div>
   );
+}
+
+/** Translate a probe status when it has a label; unknown values stay readable raw. */
+function probeStatusLabel(status: string | undefined, t: Translate): string {
+  const key = probeStatusLabelKey(status);
+  return key ? t(key) : status || "";
 }
 
 function formatProbeActionError(err: ProbeActionError | null | undefined, t: Translate = (key) => key): string {

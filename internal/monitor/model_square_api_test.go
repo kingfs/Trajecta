@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/store"
+	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
 func TestModelSquareListsEnabledModelsWithEveryChannel(t *testing.T) {
@@ -217,4 +220,96 @@ func getModelSquare(t *testing.T, st *store.Store, target string) modelSquareRes
 		t.Fatalf("json.Unmarshal(%s) error = %v", target, err)
 	}
 	return response
+}
+
+// A model that is declared by a channel, or only present in all-time history,
+// can have no rows in the selected window. Its detail is still known (200) with
+// zero window usage; only a model unknown everywhere is a 404.
+func TestModelDetailKnownOutsideSelectedWindow(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	st, err := newTestStore(dir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	if _, err := st.UpsertChannelConfig(store.ChannelConfigRecord{
+		ID: "alpha", Name: "Alpha", BaseURL: "https://alpha.invalid/v1", ProviderPreset: "openai",
+		APIType: "chat_completions", ProtocolFamily: "openai_compatible", HeadersJSON: "{}", Enabled: true,
+	}); err != nil {
+		t.Fatalf("UpsertChannelConfig() error = %v", err)
+	}
+	if err := st.ReplaceChannelModels("alpha", []store.ChannelModelRecord{
+		{Model: "gpt-zero", DisplayName: "GPT Zero", Source: "manual", Enabled: true},
+	}); err != nil {
+		t.Fatalf("ReplaceChannelModels() error = %v", err)
+	}
+
+	// history-only has a trace three days ago and nothing in today's window.
+	historyPath := filepath.Join(dir, "history-only.http")
+	if err := os.WriteFile(historyPath, []byte("test"), 0o644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	historyHeader := recordfile.RecordHeader{
+		Version: "LLM_PROXY_V3",
+		Meta: recordfile.MetaData{
+			RequestID: "history-only", Time: time.Now().UTC().Add(-72 * time.Hour), Model: "history-only",
+			URL: "/v1/responses", Method: "POST", StatusCode: 200, DurationMs: 100,
+			TTFTMs: 10, SelectedUpstreamID: "alpha",
+		},
+		Usage: recordfile.UsageInfo{TotalTokens: 42},
+	}
+	if err := st.UpsertLogWithGrouping(historyPath, historyHeader, store.GroupingInfo{}); err != nil {
+		t.Fatalf("UpsertLogWithGrouping() error = %v", err)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		model   string
+		wantCh  string
+		wantSrc string
+	}{
+		{name: "history-only model", model: "history-only", wantCh: "alpha", wantSrc: "trace"},
+		{name: "declared model without logs", model: "gpt-zero", wantCh: "alpha", wantSrc: "manual"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/models/"+tc.model+"?window=today", nil)
+			rr := httptest.NewRecorder()
+			modelDetailAPIHandler(st).ServeHTTP(rr, req)
+			if rr.Code != http.StatusOK {
+				t.Fatalf("status = %d, body=%s", rr.Code, rr.Body.String())
+			}
+			var detail modelDetailResponse
+			if err := json.Unmarshal(rr.Body.Bytes(), &detail); err != nil {
+				t.Fatalf("json.Unmarshal() error = %v", err)
+			}
+			if detail.Model.Model != tc.model {
+				t.Fatalf("model = %q, want %q", detail.Model.Model, tc.model)
+			}
+			if detail.Model.Summary.RequestCount != 0 || detail.Model.Summary.TotalTokens != 0 || detail.Model.Today.RequestCount != 0 {
+				t.Fatalf("window stats = %+v / today %+v, want zero", detail.Model.Summary, detail.Model.Today)
+			}
+			for _, trend := range detail.Trends {
+				if trend.RequestCount != 0 || trend.TotalTokens != 0 {
+					t.Fatalf("trend = %+v, want zero", trend)
+				}
+			}
+			if detail.Model.ChannelCount != 1 || len(detail.Model.Channels) != 1 || detail.Model.Channels[0] != tc.wantCh {
+				t.Fatalf("model channels = %+v, want [%s]", detail.Model.Channels, tc.wantCh)
+			}
+			if len(detail.Channels) != 1 || detail.Channels[0].ChannelID != tc.wantCh ||
+				detail.Channels[0].Source != tc.wantSrc || detail.Channels[0].Summary.RequestCount != 0 {
+				t.Fatalf("detail channels = %+v, want %s source %s with zero window summary", detail.Channels, tc.wantCh, tc.wantSrc)
+			}
+		})
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/models/never-seen?window=today", nil)
+	rr := httptest.NewRecorder()
+	modelDetailAPIHandler(st).ServeHTTP(rr, req)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("unknown model status = %d, want 404; body=%s", rr.Code, rr.Body.String())
+	}
 }

@@ -239,7 +239,7 @@ export function EventsPage() {
       </Panel>
 
       <div className="event-workspace grid items-start gap-4 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-        <Panel className="event-list-panel overflow-hidden lg:min-h-[32rem]" bodyClassName="gap-0 p-0">
+        <Panel className={cn("event-list-panel overflow-hidden", items.length > 0 && "lg:min-h-[32rem]")} bodyClassName="gap-0 p-0">
           <div className="event-list flex flex-col gap-0">
             {items.length ? (
               items.map((item) => (
@@ -278,7 +278,7 @@ export function EventsPage() {
           </div>
         </Panel>
 
-        <Panel className="event-detail-panel lg:min-h-[32rem]">
+        <Panel className={cn("event-detail-panel", selected && "lg:min-h-[32rem]")}>
           {selected ? (
             <EventDetail event={selected} busyID={busyID} onAction={mutateEventAction} />
           ) : (

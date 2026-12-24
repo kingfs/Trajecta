@@ -102,7 +102,15 @@ describe("locale namespaces", () => {
       // adds four sign-in progress/browser/session/service messages (-2).
       // Second-batch integration calibrates the combined count against the
       // merged locale tables (2533 keys in each language).
-      assert.equal(seen.size, 2533, `${language} flattened key count changed`);
+      // The channels page split adds 8 providers.* keys (tab config/usage,
+      // usage totals, active/disabled empty states and the disabled heading).
+      // Localizing the trace failure summary adds 8 traceDetail.failure*
+      // keys (Provider Error, Refusal, Trace Error, HTTP Failure titles and
+      // summaries); every one exists in both languages.
+      // Channel source and secret-storage labels localize two more values
+      // (encrypted-local / plaintext-local) that used to render as raw enum
+      // strings in the Chinese console.
+      assert.equal(seen.size, 2551, `${language} flattened key count changed`);
     }
   });
 });
