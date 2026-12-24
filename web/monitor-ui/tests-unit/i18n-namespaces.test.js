@@ -98,9 +98,11 @@ describe("locale namespaces", () => {
       // (+8).
       // B2-6 adds the 10 token policy keys (allowed models, RPM limit and the
       // list's policy column labels); every one exists in both languages.
+      // The auth screen removes six explanatory/token-internal strings and
+      // adds four sign-in progress/browser/session/service messages (-2).
       // Second-batch integration calibrates the combined count against the
-      // merged locale tables (2535 keys in each language).
-      assert.equal(seen.size, 2535, `${language} flattened key count changed`);
+      // merged locale tables (2533 keys in each language).
+      assert.equal(seen.size, 2533, `${language} flattened key count changed`);
     }
   });
 });

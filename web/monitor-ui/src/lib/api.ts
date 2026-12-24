@@ -2,7 +2,7 @@
  * Query parameters accepted by `apiURL`: `URLSearchParams` passes through, a
  * plain object covers the string/number/boolean flags the pages build.
  */
-import { apiErrorFromResponse } from "./api/errors.ts";
+import { ApiError, apiErrorFromResponse } from "./api/errors.ts";
 
 export type QueryParams = Record<string, string | number | boolean | null | undefined> | URLSearchParams | null;
 
@@ -209,7 +209,22 @@ export async function loginMonitor(credentials: Record<string, unknown>): Promis
   await postJSON(apiPaths.authLogin, credentials);
   // A successful password check is not proof that the browser accepted the
   // cookie. Do not enter the app (or invent an admin role) until it authenticates.
-  return requestJSON(apiPaths.authMe);
+  try {
+    return await requestJSON(apiPaths.authMe);
+  } catch (error) {
+    // A server accepted the password but the follow-up request arrived without
+    // that session cookie. Keep this distinct from bad credentials so the sign-in
+    // screen can explain the browser-side problem instead of blaming the password.
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      throw new ApiError("browser did not keep the session cookie", {
+        status: error.status,
+        code: "session_not_established",
+        details: error.details,
+        payload: error.payload,
+      });
+    }
+    throw error;
+  }
 }
 
 export function logoutMonitor() {

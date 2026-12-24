@@ -46,7 +46,7 @@ func newManagementMuxWithSecretMappings(
 	if authStorePtr != nil {
 		verifier = authStorePtr
 		var err error
-		monitorJWT, err = newMonitorJWTManager(traceStore, cfg.AuthSessionTTL())
+		monitorJWT, err = newMonitorJWTManager(traceStore, cfg.AuthSessionTTL(), cfg.AuthSessionMaxLifetime())
 		if err != nil {
 			panic(err)
 		}
@@ -111,7 +111,7 @@ func newManagementMuxWithSecretMappings(
 	return mux
 }
 
-func newMonitorJWTManager(traceStore *store.Store, ttl time.Duration) (*auth.JWTManager, error) {
+func newMonitorJWTManager(traceStore *store.Store, ttl, maxLifetime time.Duration) (*auth.JWTManager, error) {
 	if traceStore == nil {
 		return auth.NewEphemeralJWTManager(ttl)
 	}
@@ -120,7 +120,7 @@ func newMonitorJWTManager(traceStore *store.Store, ttl time.Duration) (*auth.JWT
 		return nil, err
 	}
 	sum := sha256.Sum256(append([]byte("trajecta-monitor-jwt:"), key...))
-	return auth.NewJWTManager(auth.JWTOptions{Secret: sum[:], TTL: ttl})
+	return auth.NewJWTManager(auth.JWTOptions{Secret: sum[:], TTL: ttl, MaxLifetime: maxLifetime})
 }
 
 func effectiveMCPPath(cfg *config.Config) string {

@@ -41,7 +41,7 @@ func TestMonitorCookieAuthOriginGate(t *testing.T) {
 			called := false
 			handler := monitorAuthRequired(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(200) }, staticTokenVerifier{})
 			req := httptest.NewRequest(tc.method, "https://monitor.test"+tc.path, nil)
-			req.AddCookie(&http.Cookie{Name: monitorSessionCookie, Value: "good"})
+			req.AddCookie(&http.Cookie{Name: monitorSessionCookieNameForRequest(req), Value: "good"})
 			if tc.origin != "" {
 				req.Header.Set("Origin", tc.origin)
 			}
@@ -119,7 +119,7 @@ func TestMonitorLoginLogoutRejectCrossOrigin(t *testing.T) {
 	}
 }
 
-func TestMonitorLogoutClearsBothCookiePaths(t *testing.T) {
+func TestMonitorLogoutClearsItsOriginAndLegacyCookiePaths(t *testing.T) {
 	req := httptest.NewRequest("POST", "https://monitor.test/api/auth/logout", nil)
 	req.Header.Set("Origin", "https://monitor.test")
 	rr := httptest.NewRecorder()
@@ -128,14 +128,17 @@ func TestMonitorLogoutClearsBothCookiePaths(t *testing.T) {
 		t.Fatalf("logout: %d %v", rr.Code, rr.Header())
 	}
 	cookies := rr.Result().Cookies()
-	if len(cookies) != 2 {
+	if len(cookies) != 3 {
 		t.Fatalf("cookies=%v", cookies)
 	}
-	for i, path := range []string{"/", monitorSessionCookiePath} {
+	for i, path := range []string{monitorSessionCookiePath, monitorSessionCookiePath, "/"} {
 		c := cookies[i]
-		if c.Path != path || c.MaxAge != -1 || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode {
+		if c.Path != path || c.MaxAge != -1 || c.Value != "" || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode {
 			t.Fatalf("clear cookie=%+v", c)
 		}
+	}
+	if cookies[0].Name == monitorSessionCookie || cookies[1].Name != monitorSessionCookie || cookies[2].Name != monitorSessionCookie {
+		t.Fatalf("clear order = [%s, %s, %s], want [origin-scoped, legacy /api, legacy /]", cookies[0].Name, cookies[1].Name, cookies[2].Name)
 	}
 }
 
@@ -145,7 +148,7 @@ func TestMonitorCookieDoesNotTravelToProxyOrMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	monitorURL, _ := url.Parse("https://monitor.test:8081/api/auth/login")
-	jar.SetCookies(monitorURL, []*http.Cookie{{Name: monitorSessionCookie, Value: "good", Path: monitorSessionCookiePath, HttpOnly: true, Secure: true}})
+	jar.SetCookies(monitorURL, []*http.Cookie{{Name: monitorSessionCookieNameForRequest(httptest.NewRequest(http.MethodGet, monitorURL.String(), nil)), Value: "good", Path: monitorSessionCookiePath, HttpOnly: true, Secure: true}})
 	for _, path := range []string{"https://monitor.test:8080/v1/chat/completions", "https://monitor.test:8081/mcp", "https://monitor.test:8081/"} {
 		u, _ := url.Parse(path)
 		if cookies := jar.Cookies(u); len(cookies) != 0 {

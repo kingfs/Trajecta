@@ -92,8 +92,12 @@ type Config struct {
 	} `yaml:"mcp"`
 
 	Auth struct {
-		DatabasePath string        `yaml:"database_path"`
-		SessionTTL   time.Duration `yaml:"session_ttl"`
+		DatabasePath string `yaml:"database_path"`
+		// SessionTTL is the rolling idle lifetime: authenticated activity moves
+		// the idle deadline, while SessionMaxLifetime bounds the whole login
+		// from its original authentication time.
+		SessionTTL         time.Duration `yaml:"session_ttl"`
+		SessionMaxLifetime time.Duration `yaml:"session_max_lifetime"`
 		// CookieSecure defaults to true. Disable only for local development over
 		// plain HTTP; a production Monitor must be served over HTTPS.
 		CookieSecure *bool `yaml:"cookie_secure"`
@@ -994,6 +998,7 @@ func applyEnvOverrides(cfg *Config) {
 	envString(&cfg.MCP.Path, "TRAJECTA_MCP_PATH")
 	envString(&cfg.Auth.DatabasePath, "TRAJECTA_AUTH_DATABASE_PATH")
 	envDuration(&cfg.Auth.SessionTTL, "TRAJECTA_AUTH_SESSION_TTL")
+	envDuration(&cfg.Auth.SessionMaxLifetime, "TRAJECTA_AUTH_SESSION_MAX_LIFETIME")
 	envBoolPtr(&cfg.Auth.CookieSecure, "TRAJECTA_AUTH_COOKIE_SECURE")
 	envString(&cfg.Database.Driver, "TRAJECTA_DATABASE_DRIVER")
 	envString(&cfg.Database.DSN, "TRAJECTA_DATABASE_DSN")
@@ -1242,6 +1247,17 @@ func (c Config) AuthSessionTTL() time.Duration {
 		return c.Auth.SessionTTL
 	}
 	return 24 * time.Hour
+}
+
+// AuthSessionMaxLifetime is the absolute lifetime of one login. It bounds
+// rolling renewals even while a browser keeps making authenticated requests;
+// zero uses seven days, and a value shorter than the idle TTL also caps the
+// first token.
+func (c Config) AuthSessionMaxLifetime() time.Duration {
+	if c.Auth.SessionMaxLifetime > 0 {
+		return c.Auth.SessionMaxLifetime
+	}
+	return 7 * 24 * time.Hour
 }
 
 // AuthCookieSecure reports whether the Monitor session cookie must be sent only

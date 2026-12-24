@@ -1673,7 +1673,7 @@ func TestRegisterRoutesSupportsPasswordLogin(t *testing.T) {
 	}
 	var session *http.Cookie
 	for _, cookie := range rr.Result().Cookies() {
-		if cookie.Path == monitorSessionCookiePath {
+		if cookie.Name == monitorSessionCookieNameForRequest(req) && cookie.Path == monitorSessionCookiePath {
 			session = cookie
 		}
 	}

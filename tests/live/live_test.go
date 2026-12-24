@@ -609,7 +609,7 @@ func monitorToken(t *testing.T) string {
 	}
 	response := &http.Response{Header: res.Header}
 	for _, cookie := range response.Cookies() {
-		if cookie.Name == "trajecta_monitor_session" && cookie.Path == "/api" && cookie.Value != "" {
+		if strings.HasPrefix(cookie.Name, "trajecta_monitor_session_") && cookie.Path == "/api" && cookie.Value != "" {
 			return cookie.Value
 		}
 	}

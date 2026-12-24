@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ## [Unreleased]
 
 ### Added
+- Monitor 登录会话支持滚动续期与绝对上限：`auth.session_ttl`（默认 24 小时）按已认证活动滚动换签，`auth.session_max_lifetime`（默认 168 小时，可用 `TRAJECTA_AUTH_SESSION_MAX_LIFETIME`）限制自登录起的绝对寿命；WebSocket 在续签点主动用关闭码 `4001` 要求客户端重新认证，避免连接无限期保有旧握手身份。
 - Monitor 概览新增三步 onboarding 清单（`GET /api/onboarding`）：按当前用户的真实事实展示渠道、API Token 与首条客户端可见 trace 是否就绪，并链接到对应页面。接口只读，渠道判定使用元数据投影（不解密渠道密钥），不建表、不写 `app_settings`，也不触碰录制或路由路径；折叠状态保存在本地存储。真实服务夹具挂载隔离 auth store，未配置 auth store 的隔离夹具下 token 步保持未完成、其余步骤照常返回。
 - 路由检查器补全（`POST /api/routing/inspect` 与 Monitor 路由页）：候选始终输出 `weight`、`priority`（包括合法 `priority: 0`；旧响应缺字段时解码为 0），`selected_tier` 仅在有选中目标时输出（`strict` 模式下 tier 0 也输出 `0`）；`fallbacks_considered` 与 `candidates` 同源同序，检查器按「已选中 / 备选顺序 / 已过滤」单列表分组，并展示别名链、渠道/模型健康与可用时间。检查器仍是 dry-run，不读写 sticky、不增加 inflight；不覆盖 Gemini 入口、sticky/Header 输入与已禁用渠道。
 - Trace 与会话详情时间线新增上下文 Token 曲线叠加：复用时间线坐标轴，支持 latest 与累计口径并与步骤账本/统计表数字对齐，显示峰值、悬停提示，点击或拖动选区联动账本高亮与滚动；窄屏下表头换行且不溢出。
@@ -15,10 +16,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `POST /api/provider-model-test` 报告级 `status` 新增 `inconclusive`：所有已尝试协议均为 `unknown` 时不再报告 `failed`，不产生建议、不写能力；混合「`unknown` + 确定性失败」仍为 `failed`，`partial` 表示至少一个成功且其余未成功。Monitor 模型卡结果块按中性「未判定」展示，旧后端 `failed` 且无失败芯片的响应同样中性兜底。
 
 ### Changed
+- Monitor 登录页重做为与主控制台一致的精简认证页：移除 Cookie 实现说明、使用说明和首次访问的“token 无效”报错，增加明确的登录中状态、失败提示与键盘/移动端可用性；认证检查的瞬时 5xx/网络错误不再被当成退出。
 - 发布记录整理：`CHANGELOG.md` 将 3.7.8 与 3.7.9 的条目归入各自版本并保留其历史 Known Limitations，`[Unreleased]` 仅记录下一版本变更。
 - 文档同步：`MONITOR_GUIDE`、`ROUTING_AND_CREDENTIALS`、`ARCHITECTURE`、`STATE_MACHINES`、`STORAGE_AND_DEPLOYMENT`、`IMPLEMENTATION_STATUS`、`PROXY_USAGE_EXAMPLES`、`RESPONSES_RUNTIME`、`DEVELOPMENT` 与 `AGENTS.md` 补充本批功能、存储/审计边界、未覆盖清单与算子口径。
 
 ### Fixed
+- 同主机不同端口的两个 Monitor 不再互相登出：会话 Cookie 名改为由外部 `Host`（主机名与端口）派生的独立作用域，登录只替换自己的 Cookie，退出只清本作用域及旧共享名；升级后旧全局 Cookie 不再被信任，各端需重新登录一次。已登录请求在滚动到期前会自动续签，浏览器在续签区间内保持会话，到达绝对上限后才失效。
 - 录制残余写路径：透传响应的 separator/header/body、本地 Responses entry 的 header/body、synthetic `count_tokens`/model-info、selection-failure/limit-rejection 辅助直写以及内部 model call 响应写入失败时，都会关闭并清理半成品 cassette、清空录制句柄且不再提交/索引截断记录；`ENOSPC`/`EDQUOT`（及平台等价错误）归类为单一 owner 的 `write_no_space` 容量事件，其他写失败或删除失败写 `recording_write_failed`（事件路径/原因按 `redaction.MetadataText` 脱敏）。客户端已收到或正在接收的响应保持原样，客户端断开与上游读错误继续保留合法前缀 cassette；内部 model call 响应写失败为 fail-closed 例外：使该 model call 失败，并经 `runtime.RecordingWriteError` 向客户端返回稳定 500 `internal_error` 通用文案（不暴露路径或 errno），脱敏明细只留在 `Meta.Error`、审计与系统事件。
 - 派生数据刷新可重启：`StartDerivedRefresh` 在 `StopDerivedRefresh` 之后可以重新拉起后台 flusher；`Close` 之后调用 `StartDerivedRefresh` 为 no-op；`Stop` 只等待本次触发 running→stopped 的那一代，不排空队列，flush 由 `derivedFlushMu` 串行化，`derivedAsync` 跨 Stop 保持。
 

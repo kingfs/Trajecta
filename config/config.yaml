@@ -36,7 +36,10 @@ mcp:
   path: "/mcp"
 
 auth:
+  # Rolling idle lifetime; authenticated activity renews the session cookie.
   session_ttl: 24h
+  # Absolute limit for one login, including every rolling renewal.
+  session_max_lifetime: 168h
   # The Monitor session cookie is HttpOnly + SameSite=Lax and Secure by default.
   # Set false only for local plain-HTTP development.
   cookie_secure: true

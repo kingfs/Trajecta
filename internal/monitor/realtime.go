@@ -10,6 +10,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -70,6 +71,13 @@ const (
 	realtimePongWait             = 70 * time.Second
 	realtimeWriteWait            = 10 * time.Second
 	realtimeMaxMessageSize       = 4 << 10
+	// A WebSocket handshake authenticates once, but the connection must not
+	// outlive the session lease that admitted it. Close it when the current
+	// token's rolling renewal becomes due; the client performs an ordinary
+	// authenticated HTTP check (which renews the cookie) and reconnects. The
+	// fallback keeps a verifier without lease metadata bounded as well.
+	realtimeReauthFallback = 5 * time.Minute
+	realtimeCloseReauth    = 4001
 )
 
 var realtimeUpgrader = websocket.Upgrader{
@@ -260,6 +268,10 @@ func (h *realtimeHub) sampleLoop() {
 type realtimeClient struct {
 	hub  *realtimeHub
 	conn *websocket.Conn
+	// reauth is armed by the authenticated socket handler. The writer closes
+	// the connection when it fires so a long-lived socket can never become an
+	// indefinite lease on its own.
+	reauth <-chan time.Time
 
 	// mu guards out and closed. Every send to the socket goes through out, so
 	// the single writer goroutine owns the connection - a websocket allows one
@@ -315,6 +327,16 @@ func realtimeSocketAPIHandler(hub *realtimeHub) http.HandlerFunc {
 			return
 		}
 		client := hub.newClient(conn)
+		reauthAfter := realtimeReauthFallback
+		if principal, ok := auth.PrincipalFromContext(r.Context()); ok && !principal.RenewAt.IsZero() {
+			reauthAfter = time.Until(principal.RenewAt)
+			if reauthAfter < 10*time.Millisecond {
+				reauthAfter = 10 * time.Millisecond
+			}
+		}
+		reauthTimer := time.NewTimer(reauthAfter)
+		client.reauth = reauthTimer.C
+		defer reauthTimer.Stop()
 		hub.add(client)
 		defer func() {
 			hub.remove(client)
@@ -367,6 +389,17 @@ func (c *realtimeClient) writeLoop(done <-chan struct{}) {
 	for {
 		select {
 		case <-done:
+			return
+		case <-c.reauth:
+			_ = c.conn.SetWriteDeadline(time.Now().Add(realtimeWriteWait))
+			_ = c.conn.WriteControl(
+				websocket.CloseMessage,
+				websocket.FormatCloseMessage(realtimeCloseReauth, "session reauthentication required"),
+				time.Now().Add(realtimeWriteWait),
+			)
+			// Closing the transport wakes readLoop; the handler then removes the
+			// client from the hub and stops the shared store subscription.
+			_ = c.conn.Close()
 			return
 		case topic, ok := <-c.out:
 			if !ok {

@@ -88,7 +88,7 @@ func TestManagementMuxEndsSessionOnPasswordChange(t *testing.T) {
 			t.Fatalf("login(%q) = %d; body=%s", password, rr.Code, rr.Body.String())
 		}
 		for _, cookie := range rr.Result().Cookies() {
-			if cookie.Name == "trajecta_monitor_session" && cookie.Path == "/api" && cookie.Value != "" {
+			if strings.HasPrefix(cookie.Name, "trajecta_monitor_session_") && cookie.Path == "/api" && cookie.Value != "" {
 				if !cookie.Secure || !cookie.HttpOnly {
 					t.Fatalf("insecure cookie: %+v", cookie)
 				}

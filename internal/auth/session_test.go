@@ -90,6 +90,65 @@ func TestSessionVerifierTracksUserState(t *testing.T) {
 	}
 }
 
+func TestSessionVerifierRenewsOnlyWhileTheAccountRemainsValid(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	st, _ := newSessionTestStore(t)
+	start := time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC)
+	now := start
+	manager, err := NewJWTManager(JWTOptions{
+		Secret:      []byte("0123456789abcdef0123456789abcdef"),
+		TTL:         time.Hour,
+		MaxLifetime: 3 * time.Hour,
+		Now:         func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewJWTManager() error = %v", err)
+	}
+	verifier := &SessionVerifier{jwt: manager, store: st}
+	principal, err := st.AuthenticatePassword(ctx, "admin", "change-me-123")
+	if err != nil {
+		t.Fatalf("AuthenticatePassword() error = %v", err)
+	}
+	issued, err := manager.IssueToken(principal)
+	if err != nil {
+		t.Fatalf("IssueToken() error = %v", err)
+	}
+
+	now = start.Add(4 * time.Minute)
+	_, renewed, ok, err := verifier.VerifySessionToken(ctx, issued.Token)
+	if err != nil || !ok || renewed.Token != "" {
+		t.Fatalf("VerifySessionToken(before interval) = renewed %q ok %v err %v, want no renewal", renewed.Token, ok, err)
+	}
+
+	now = start.Add(5 * time.Minute)
+	verified, renewed, ok, err := verifier.VerifySessionToken(ctx, issued.Token)
+	if err != nil || !ok || renewed.Token == "" {
+		t.Fatalf("VerifySessionToken(due) = renewed %q ok %v err %v, want renewal", renewed.Token, ok, err)
+	}
+	if verified.SessionFingerprint != "" {
+		t.Fatal("SessionFingerprint leaked with a renewed session")
+	}
+	if !verified.SessionStartedAt.Equal(start) || !verified.SessionExpiresAt.Equal(start.Add(3*time.Hour)) {
+		t.Fatalf("renewed session timing = [%v, %v], want [%v, %v]", verified.SessionStartedAt, verified.SessionExpiresAt, start, start.Add(3*time.Hour))
+	}
+	if !verified.TokenExpiresAt.Equal(start.Add(65*time.Minute)) || verified.TokenExpiresAt.After(verified.SessionExpiresAt) {
+		t.Fatalf("renewed token expiry = %v, want %v", verified.TokenExpiresAt, start.Add(65*time.Minute))
+	}
+
+	// A still-cryptographically-valid token cannot obtain a replacement after
+	// the account is disabled. This closes the path where renewal could bypass
+	// the every-request store check.
+	if err := st.SetUserEnabled(ctx, "admin", false); err != nil {
+		t.Fatalf("SetUserEnabled(false) error = %v", err)
+	}
+	now = start.Add(10 * time.Minute)
+	if _, renewed, ok, err := verifier.VerifySessionToken(ctx, renewed.Token); err != nil || ok || renewed.Token != "" {
+		t.Fatalf("VerifySessionToken(disabled at renewal) = renewed %q ok %v err %v, want rejected without renewal", renewed.Token, ok, err)
+	}
+}
+
 func TestSessionVerifierRejectsAfterPasswordReset(t *testing.T) {
 	t.Parallel()
 

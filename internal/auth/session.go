@@ -5,17 +5,19 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"log/slog"
 )
 
 // SessionState is the per-user state a stateless JWT cannot carry.
 //
-// A monitor session is an HMAC-signed JWT, so on its own it lives until `exp`.
-// That made disabling a user, deleting a user or resetting a password
-// ineffective for up to auth.session_ttl (24h by default): the only way to end
-// a session was to wait, or to rotate the installation-wide signing key and log
-// every operator out. SessionVerifier closes that gap by re-reading these three
-// facts once per request and binding the token to the password it was issued
-// against.
+// A monitor session is an HMAC-signed JWT, so on its own each token lives until
+// `exp` (and rolling renewal can keep a session alive until its absolute
+// lifetime). That made disabling a user, deleting a user or resetting a
+// password ineffective until the token or session ran out: the only immediate
+// way to end one was to wait, or to rotate the installation-wide signing key
+// and log every operator out. SessionVerifier closes that gap by re-reading
+// these facts before every request and before any rolling renewal, and by
+// binding the token to the password it was issued against.
 type SessionState struct {
 	Enabled             bool
 	Role                string
@@ -58,27 +60,46 @@ func NewSessionVerifier(jwt *JWTManager, store SessionStateReader) TokenVerifier
 	return &SessionVerifier{jwt: jwt, store: store}
 }
 
-func (v *SessionVerifier) VerifyToken(ctx context.Context, token string) (Principal, bool, error) {
+// VerifySessionToken is VerifyToken plus the rolling-session decision. State
+// checks run before renewal, so a disabled user, a deleted account, a changed
+// password or a database failure can never mint a replacement token. A signed
+// renewal failure is logged and leaves the still-valid current token usable;
+// the next authenticated request retries the renewal.
+func (v *SessionVerifier) VerifySessionToken(ctx context.Context, token string) (Principal, TokenResult, bool, error) {
 	principal, ok, err := v.jwt.VerifyToken(ctx, token)
 	if err != nil || !ok {
-		return Principal{}, false, err
+		return Principal{}, TokenResult{}, false, err
 	}
 	state, found, err := v.store.SessionState(ctx, principal.UserID)
 	if err != nil {
-		return Principal{}, false, err
+		return Principal{}, TokenResult{}, false, err
 	}
 	if !found || !state.Enabled {
-		return Principal{}, false, nil
+		return Principal{}, TokenResult{}, false, nil
 	}
 	if principal.SessionFingerprint == "" || state.PasswordFingerprint == "" {
-		return Principal{}, false, nil
+		return Principal{}, TokenResult{}, false, nil
 	}
 	if subtle.ConstantTimeCompare([]byte(principal.SessionFingerprint), []byte(state.PasswordFingerprint)) != 1 {
-		return Principal{}, false, nil
+		return Principal{}, TokenResult{}, false, nil
 	}
 	// Role comes from the store, not from the token, so a promotion or demotion
 	// takes effect on the next request instead of at the next login.
 	principal.Role = state.Role
+	renewed, renewedOK, renewErr := v.jwt.RenewToken(&principal)
+	if renewErr != nil {
+		slog.Warn("Monitor session renewal failed", "user_id", principal.UserID, "error", renewErr)
+		renewed = TokenResult{}
+		renewedOK = false
+	}
 	principal.SessionFingerprint = ""
-	return principal, true, nil
+	if !renewedOK {
+		renewed = TokenResult{}
+	}
+	return principal, renewed, true, nil
+}
+
+func (v *SessionVerifier) VerifyToken(ctx context.Context, token string) (Principal, bool, error) {
+	principal, _, ok, err := v.VerifySessionToken(ctx, token)
+	return principal, ok, err
 }
