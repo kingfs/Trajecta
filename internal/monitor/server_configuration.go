@@ -441,6 +441,7 @@ type modelItem struct {
 	Channels            []string         `json:"channels"`
 	Summary             usageSummaryView `json:"summary"`
 	Today               usageSummaryView `json:"today"`
+	Trends              []usageTrendView `json:"trends,omitempty"`
 }
 
 type modelDetailResponse struct {
@@ -492,12 +493,15 @@ func modelListAPIHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		windowLabel, since := parseAnalyticsWindow(r.URL.Query().Get("window"))
-		todaySince := startOfDisplayDay(time.Now())
+		now := time.Now().UTC()
+		todaySince := now.Add(-24 * time.Hour)
 		items, err := st.ListModelCatalogAnalytics(since, todaySince)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		bucketSize, bucketCount := analyticsBucketSpec(windowLabel)
+		trends, trendsErr := st.GetModelUsageTrendsBatchAt(analyticsTrendAnchor(windowLabel), since, bucketSize, bucketCount, DisplayLocation())
 		q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 		resp := modelListResponse{RefreshedAt: time.Now().UTC(), Window: windowLabel}
 		for _, item := range items {
@@ -507,7 +511,13 @@ func modelListAPIHandler(st *store.Store) http.HandlerFunc {
 			if q != "" && !strings.Contains(strings.ToLower(item.Model), q) && !strings.Contains(strings.ToLower(item.DisplayName), q) {
 				continue
 			}
-			resp.Items = append(resp.Items, modelItemFromRecord(item))
+			view := modelItemFromRecord(item)
+			if trendsErr == nil {
+				if series, ok := trends[item.Model]; ok {
+					view.Trends = usageTrendViews(series)
+				}
+			}
+			resp.Items = append(resp.Items, view)
 		}
 		writeJSON(w, http.StatusOK, resp)
 	}
@@ -548,7 +558,8 @@ func modelDetailAPIHandler(st *store.Store) http.HandlerFunc {
 		}
 		windowLabel, since := parseAnalyticsWindow(r.URL.Query().Get("window"))
 		bucketSize, bucketCount := analyticsBucketSpec(windowLabel)
-		detail, err := st.GetModelDetailAnalytics(model, since, startOfDisplayDay(time.Now()), bucketSize, bucketCount, DisplayLocation())
+		now := time.Now().UTC()
+		detail, err := st.GetModelDetailAnalyticsAt(model, analyticsTrendAnchor(windowLabel), since, now.Add(-24*time.Hour), bucketSize, bucketCount, DisplayLocation())
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "model not found"})
@@ -871,13 +882,14 @@ func channelListCreateAPIHandlerUncommitted(st *store.Store, rtr *router.Router,
 			if includeUsage {
 				windowLabel, since := parseAnalyticsWindow(r.URL.Query().Get("window"))
 				bucketSize, bucketCount := analyticsBucketSpec(windowLabel)
+				anchor := analyticsTrendAnchor(windowLabel)
 				// The list only needs the summary and the trend series of each
 				// channel, which one grouped pass each can produce for the whole
 				// list. A channel with no rows at all is absent from the trend map,
 				// so it keeps its own query, and a failed grouped pass falls back to
 				// the per-channel path the same way.
 				summaries, summariesErr := st.GetChannelUsageSummaries(since)
-				trends, trendsErr := st.GetChannelUsageTrendsBatch(since, bucketSize, bucketCount, DisplayLocation())
+				trends, trendsErr := st.GetChannelUsageTrendsBatchAt(anchor, since, bucketSize, bucketCount, DisplayLocation())
 				channelSummary = func(channelID string) store.UsageSummaryRecord {
 					if summariesErr == nil {
 						return summaries[channelID]
@@ -894,7 +906,7 @@ func channelListCreateAPIHandlerUncommitted(st *store.Store, rtr *router.Router,
 							return series
 						}
 					}
-					series, err := st.GetChannelUsageTrends(channelID, since, bucketSize, bucketCount, DisplayLocation())
+					series, err := st.GetChannelUsageTrendsAt(channelID, anchor, since, bucketSize, bucketCount, DisplayLocation())
 					if err != nil {
 						return nil
 					}

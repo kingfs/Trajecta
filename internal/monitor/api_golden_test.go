@@ -82,13 +82,13 @@ func TestAPIGolden(t *testing.T) {
 // recorded exchanges in two sessions, one finding and one system event.
 func seedAPIGoldenDataset(t *testing.T, st *store.Store, outputDir string) string {
 	t.Helper()
-	// The endpoints under test read the display day ("today") and a 7-day
-	// window, so a seed anchored to time.Now() moves with the wall clock: with
-	// offsets of -2h/-90m/-30m, a run near the day boundary puts one or two of
-	// the three traces into the previous day's bucket, and the frozen counts no
-	// longer match. Anchoring to the start of the display day keeps every trace
-	// inside today's bucket at any hour, so the counts below are stable.
-	anchor := startOfDisplayDay(time.Now()).Add(time.Second)
+	// The rolling windows end their grids at the current bucket. Anchoring the
+	// seed near the top of the current display-hour keeps every trace in the
+	// last bucket of the 1h, 12h and 24h grids, so the frozen counts do not
+	// depend on the wall-clock hour the test runs at.
+	localNow := time.Now().In(DisplayLocation())
+	hourStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), localNow.Hour(), 0, 0, 0, DisplayLocation())
+	anchor := hourStart.Add(time.Second).UTC()
 
 	channels := []store.ChannelConfigRecord{
 		{ID: "alpha", Name: "Alpha", BaseURL: "https://alpha.invalid/v1", ProviderPreset: "openai", APIType: "chat_completions", ProtocolFamily: "openai_compatible", HeadersJSON: "{}", Enabled: true},

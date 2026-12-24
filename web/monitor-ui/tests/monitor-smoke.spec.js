@@ -456,6 +456,70 @@ test("models marketplace and detail render", async ({ page }) => {
   await expect(page.getByText("Channel usage")).toBeVisible();
 });
 
+test("models usage tab draws trend charts and omits zero-usage models", async ({ page }) => {
+  const base = modelListPayload();
+  const idle = {
+    ...base.items[0],
+    model: "idle-model",
+    display_name: "Idle Model",
+    summary: usageSummary(),
+    today: usageSummary(),
+    trends: [],
+  };
+  await page.route(/\/api\/models(\?.*)?$/, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: { ...base, items: [...base.items, idle] } });
+  });
+  await page.goto("/models?tab=usage");
+  await expect(page.getByRole("tab", { name: "Live usage" })).toHaveAttribute("aria-selected", "true");
+  const trendToggle = page.getByRole("radiogroup", { name: "Trend" });
+  await expect(trendToggle).toBeVisible();
+  await expect(trendToggle.getByRole("radio", { name: "Tokens", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".recharts-surface").first()).toBeVisible();
+  // Only the model with traffic is a series; the idle model and the old usage
+  // cards, search and pager are gone.
+  await expect(page.locator(".recharts-line")).toHaveCount(1);
+  await expect(page.getByText("Idle Model")).toHaveCount(0);
+  const order = await page.evaluate(() => {
+    const chart = document.querySelector('[data-slot="panel"]');
+    const stats = document.querySelector('[data-slot="stat-strip"]');
+    return Boolean(chart && stats && chart.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(order).toBe(true);
+  const stats = page.locator('[data-slot="stat-strip"]');
+  await expect(stats.locator('[data-slot="stat"]').filter({ hasText: "Models" }).locator("strong")).toHaveText("1");
+  await expect(stats).toContainText("23K");
+  await expect(page.getByText("1 missing usage").first()).toBeVisible();
+  await expect(page.locator(".model-market-card")).toHaveCount(0);
+  await expect(page.locator(".model-market-grid")).toHaveCount(0);
+  await expect(page.getByPlaceholder("Search model name")).toHaveCount(0);
+
+  const chartHeadings = page.locator(".usage-chart-panel .breakdown-title");
+  await trendToggle.getByRole("radio", { name: "Requests and failures", exact: true }).click();
+  await expect(page.locator(".usage-chart-panel")).toHaveCount(2);
+  await expect(page.locator(".recharts-line")).toHaveCount(2);
+  await expect(chartHeadings).toHaveText(["Requests", "Failed"]);
+  await trendToggle.getByRole("radio", { name: "Rate", exact: true }).click();
+  await expect(page.locator(".usage-chart-panel")).toHaveCount(2);
+  await expect(chartHeadings).toHaveText(["RPM (req/min)", "TPM (tok/min)"]);
+  await trendToggle.getByRole("radio", { name: "TTFT and latency", exact: true }).click();
+  await expect(page.locator(".usage-chart-panel")).toHaveCount(2);
+  await expect(chartHeadings).toHaveText(["Avg TTFT", "Latency"]);
+});
+
+test("models usage tab shows its empty state when no model has traffic", async ({ page }) => {
+  await page.route(/\/api\/models(\?.*)?$/, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: { ...modelListPayload(), items: [] } });
+  });
+  await page.goto("/models?tab=usage");
+  await expect(page.getByText("No trend data")).toBeVisible();
+  await expect(page.getByText("No models", { exact: true })).toBeVisible();
+  await expect(page.getByText("No model produced traffic in the current window.")).toBeVisible();
+  const stats = page.locator('[data-slot="stat-strip"]');
+  await expect(stats.locator('[data-slot="stat"]').filter({ hasText: "Models" }).locator("strong")).toHaveText("0");
+});
+
 test("channel management renders and supports core actions", async ({ page }) => {
   await page.goto("/providers");
   await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
@@ -1972,6 +2036,7 @@ function modelListPayload() {
       channels: ["openai-primary"],
       summary: usageSummary({ request_count: 12, missing_usage_request: 1, total_tokens: 23000 }),
       today: usageSummary({ request_count: 4, missing_usage_request: 1, total_tokens: 7000 }),
+      trends: trendItems(),
     }],
   };
 }
@@ -3168,8 +3233,10 @@ function trendItems() {
     total_tokens: (index + 1) * 1000,
     missing_usage_request: 0,
     model_count: 1,
-    rpm: 0,
-    tpm: 0,
+    rpm: index + 1,
+    tpm: (index + 1) * 1000,
+    avg_ttft_ms: 120 + index * 10,
+    avg_duration_ms: 800 + index * 100,
   }));
 }
 
@@ -4042,9 +4109,9 @@ test("the chart library is a lazy chunk fetched only where a chart is drawn", as
   await expect(page.getByRole("heading", { name: "Events", exact: true })).toBeVisible();
   expect(charts).toEqual([]);
 
-  // The channels page draws two of them on its usage tab; the default
-  // configuration tab draws none, and the placeholder is replaced by the real
-  // thing once the chunk resolves.
+  // The channels usage tab draws charts; the default configuration tab draws
+  // none, and the placeholder is replaced by the real thing once the chunk
+  // resolves.
   await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "Channels", exact: true })).toBeVisible();
   await expect(page.locator('[data-slot="channel-row"]')).toHaveCount(1);
@@ -4052,6 +4119,9 @@ test("the chart library is a lazy chunk fetched only where a chart is drawn", as
   await page.goto("/channels?tab=usage");
   await expect(page.locator(".recharts-surface").first()).toBeVisible();
   expect(charts.length).toBe(1);
+  // The models usage tab draws from the same chart module.
+  await page.goto("/models?tab=usage");
+  await expect(page.locator(".recharts-surface").first()).toBeVisible();
 });
 
 // Every write handler used to bump a per-page `refreshTick` counter that the

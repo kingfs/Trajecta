@@ -468,6 +468,8 @@ type UsageTrendRecord struct {
 	MissingUsage  int
 	TotalTokens   int
 	ModelCount    int
+	AvgTTFTMs     int
+	AvgDurationMs int64
 	// RPM/TPM are the bucket totals normalized by the bucket span in minutes.
 	RPM float64
 	TPM float64

@@ -360,6 +360,8 @@ export default {
   "providers.noEnabledChannels": "没有启用的渠道",
   "providers.noEnabledChannelsDetail": "所有渠道均已停用；可在下方重新启用。",
   "providers.disabledChannels": "已停用渠道 ({count})",
+  "providers.noUsage": "该时间窗口内没有用量",
+  "providers.noUsageDetail": "所选时间窗口内没有渠道产生流量。",
   "providers.customPreset": "自定义",
   "channels.openChannel": "打开渠道",
   "channels.protocols": "协议",

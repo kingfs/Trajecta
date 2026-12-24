@@ -94,10 +94,11 @@ func LoadChannelListLegacy(ctx context.Context, st *store.Store, window string, 
 	counts := channelModelCountsLegacy(models)
 	items := make([]ChannelListLegacyItem, 0, len(channels))
 	if includeUsage {
-		windowLabel, since := analyticsWindowFor(window, loc)
+		windowLabel, since := analyticsWindowFor(window)
 		bucketSize, bucketCount := analyticsBucketSpecFor(windowLabel)
+		anchor := analyticsTrendAnchorFor(windowLabel)
 		summaries, summariesErr := st.GetChannelUsageSummaries(since)
-		trends, trendsErr := st.GetChannelUsageTrendsBatch(since, bucketSize, bucketCount, loc)
+		trends, trendsErr := st.GetChannelUsageTrendsBatchAt(anchor, since, bucketSize, bucketCount, loc)
 		channelSummary := func(channelID string) store.UsageSummaryRecord {
 			if summariesErr == nil {
 				return summaries[channelID]
@@ -114,7 +115,7 @@ func LoadChannelListLegacy(ctx context.Context, st *store.Store, window string, 
 					return series
 				}
 			}
-			series, err := st.GetChannelUsageTrends(channelID, since, bucketSize, bucketCount, loc)
+			series, err := st.GetChannelUsageTrendsAt(channelID, anchor, since, bucketSize, bucketCount, loc)
 			if err != nil {
 				return nil
 			}

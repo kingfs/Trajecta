@@ -155,6 +155,8 @@ const usageTrend = {
   model_count: 2,
   rpm: 0.5,
   tpm: 950,
+  avg_ttft_ms: 120,
+  avg_duration_ms: 850,
 };
 
 const modelInterfaces = {
@@ -949,6 +951,7 @@ const payloads = {
     channels: ["openai-primary"],
     summary: usageSummary,
     today: usageSummary,
+    trends: [usageTrend],
   },
   modelListSchema: {
     items: [
@@ -961,6 +964,7 @@ const payloads = {
         channels: ["openai-primary"],
         summary: usageSummary,
         today: usageSummary,
+        trends: [usageTrend],
       },
     ],
     refreshed_at: NOW,
@@ -1244,6 +1248,15 @@ describe("api schemas stay permissive where the Go type says so", () => {
     assert.equal(parsed.request_preview, undefined);
     assert.equal(parsed.audit, undefined);
     assert.equal(parsed.upstream_calls, undefined);
+  });
+
+  it("accepts trend rows without the optional latency buckets", () => {
+    const minimalTrend = { ...usageTrend };
+    delete minimalTrend.avg_ttft_ms;
+    delete minimalTrend.avg_duration_ms;
+    const parsed = api.usageTrendSchema.parse(minimalTrend);
+    assert.equal(parsed.avg_ttft_ms, undefined);
+    assert.equal(parsed.avg_duration_ms, undefined);
   });
 
   it("strips unknown keys instead of rejecting them", () => {

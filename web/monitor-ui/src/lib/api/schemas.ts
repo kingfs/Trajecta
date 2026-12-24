@@ -947,6 +947,10 @@ export const usageTrendSchema = z.object({
   model_count: z.number(),
   rpm: z.number(),
   tpm: z.number(),
+  // Optional latency buckets: older payloads and zero-traffic buckets omit
+  // them, and the chart reads a missing value as 0.
+  avg_ttft_ms: z.number().optional(),
+  avg_duration_ms: z.number().optional(),
 });
 export type UsageTrend = z.infer<typeof usageTrendSchema>;
 
@@ -1108,6 +1112,7 @@ export const modelListItemSchema = z.object({
   channels: z.array(z.string()).nullable(),
   summary: usageSummarySchema,
   today: usageSummarySchema,
+  trends: z.array(usageTrendSchema).optional(),
 });
 export type ModelListItem = z.infer<typeof modelListItemSchema>;
 

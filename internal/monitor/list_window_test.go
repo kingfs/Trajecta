@@ -31,7 +31,7 @@ func TestParseListFilterTakesTheWindowOnlyWhenItIsSent(t *testing.T) {
 		window string
 		want   time.Time
 	}{
-		{"today", startOfDisplayDay(now)},
+		{"today", now.Add(-24 * time.Hour)},
 		{"7d", now.Add(-7 * 24 * time.Hour)},
 		{"30d", now.Add(-30 * 24 * time.Hour)},
 	} {

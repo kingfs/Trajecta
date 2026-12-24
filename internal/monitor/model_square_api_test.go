@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -311,5 +312,166 @@ func TestModelDetailKnownOutsideSelectedWindow(t *testing.T) {
 	modelDetailAPIHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("unknown model status = %d, want 404; body=%s", rr.Code, rr.Body.String())
+	}
+}
+
+// Model list items carry the shared-grid trend series with bucket average
+// latency, the `today` sub-summary is the rolling 24 hours, and channel/model
+// "all" lists share one grid across entities.
+func TestModelListTrendsAndRollingToday(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	st, err := newTestStore(dir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	for _, channel := range []store.ChannelConfigRecord{
+		{ID: "alpha", Name: "Alpha", BaseURL: "https://alpha.invalid/v1", ProviderPreset: "openai", APIType: "chat_completions", ProtocolFamily: "openai_compatible", HeadersJSON: "{}", Enabled: true},
+		{ID: "beta", Name: "Beta", BaseURL: "https://beta.invalid/v1", ProviderPreset: "openai", APIType: "chat_completions", ProtocolFamily: "openai_compatible", HeadersJSON: "{}", Enabled: true},
+	} {
+		if _, err := st.UpsertChannelConfig(channel); err != nil {
+			t.Fatalf("UpsertChannelConfig(%s) error = %v", channel.ID, err)
+		}
+	}
+	if err := st.ReplaceChannelModels("alpha", []store.ChannelModelRecord{
+		{Model: "gpt-5", DisplayName: "GPT-5", Source: "manual", Enabled: true},
+	}); err != nil {
+		t.Fatalf("ReplaceChannelModels() error = %v", err)
+	}
+
+	now := time.Now().UTC()
+	hourStart := now.Truncate(time.Hour)
+	writeLog := func(name, model, upstream string, status, tokens int, ttft, duration int64, at time.Time) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("test"), 0o644); err != nil {
+			t.Fatalf("WriteFile(%s) error = %v", name, err)
+		}
+		header := recordfile.RecordHeader{
+			Version: "LLM_PROXY_V3",
+			Meta: recordfile.MetaData{
+				RequestID: name, Time: at, Model: model, URL: "/v1/responses", Method: "POST",
+				StatusCode: status, DurationMs: duration, TTFTMs: ttft, SelectedUpstreamID: upstream,
+			},
+			Usage: recordfile.UsageInfo{TotalTokens: tokens},
+		}
+		if err := st.UpsertLogWithGrouping(path, header, store.GroupingInfo{}); err != nil {
+			t.Fatalf("UpsertLogWithGrouping(%s) error = %v", name, err)
+		}
+	}
+	writeLog("gpt5-a.http", "gpt-5", "alpha", 200, 10, 100, 500, hourStart.Add(time.Second))
+	writeLog("gpt5-b.http", "gpt-5", "alpha", 500, 0, 0, 0, hourStart.Add(2*time.Second))
+	writeLog("gpt5-old.http", "gpt-5", "alpha", 200, 999, 999, 999, now.Add(-30*time.Hour))
+	writeLog("gpt4o.http", "gpt-4o", "beta", 200, 7, 50, 300, hourStart.Add(3*time.Second))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/models?window=today", nil)
+	rr := httptest.NewRecorder()
+	modelListAPIHandler(st).ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("model list status = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	var list modelListResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &list); err != nil {
+		t.Fatalf("json.Unmarshal(list) error = %v", err)
+	}
+	byModel := map[string]modelItem{}
+	for _, item := range list.Items {
+		byModel[item.Model] = item
+	}
+	gpt5, ok := byModel["gpt-5"]
+	if !ok {
+		t.Fatalf("model list missing gpt-5: %+v", list.Items)
+	}
+	if gpt5.Summary.RequestCount != 2 || gpt5.Summary.TotalTokens != 10 ||
+		gpt5.Today.RequestCount != 2 || gpt5.Today.TotalTokens != 10 {
+		t.Fatalf("gpt-5 summaries = %+v / today %+v, want rolling 24h totals 2/10", gpt5.Summary, gpt5.Today)
+	}
+	if len(gpt5.Trends) != 24 {
+		t.Fatalf("gpt-5 trends = %d buckets, want 24", len(gpt5.Trends))
+	}
+	var trendRequests int
+	for _, trend := range gpt5.Trends {
+		trendRequests += trend.RequestCount
+		if trend.RequestCount == 2 {
+			if trend.FailedRequest != 1 || trend.AvgTTFTMs != 100 || trend.AvgDurationMs != 500 {
+				t.Fatalf("gpt-5 bucket = %+v, want failed 1 / avg ttft 100 / avg duration 500", trend)
+			}
+		}
+	}
+	if trendRequests != 2 {
+		t.Fatalf("gpt-5 trend requests = %d, want 2 (older record outside today)", trendRequests)
+	}
+	if item, ok := byModel["gpt-4o"]; !ok || len(item.Trends) != 24 || len(item.Trends) != len(gpt5.Trends) {
+		t.Fatalf("gpt-4o = %+v, want 24-bucket trend series", item)
+	} else {
+		for index := range gpt5.Trends {
+			if !item.Trends[index].Time.Equal(gpt5.Trends[index].Time) {
+				t.Fatalf("model list grids differ at %d: gpt-4o %s / gpt-5 %s", index, item.Trends[index].Time, gpt5.Trends[index].Time)
+			}
+		}
+	}
+
+	// window=all shares one grid across models and, separately, across
+	// configured channels (including a channel with no rows).
+	req = httptest.NewRequest(http.MethodGet, "/api/models?window=all", nil)
+	rr = httptest.NewRecorder()
+	modelListAPIHandler(st).ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("model list(all) status = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	var allList modelListResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &allList); err != nil {
+		t.Fatalf("json.Unmarshal(all list) error = %v", err)
+	}
+	var modelGrid []time.Time
+	for _, item := range allList.Items {
+		starts := make([]time.Time, 0, len(item.Trends))
+		for _, trend := range item.Trends {
+			starts = append(starts, trend.Time)
+		}
+		if modelGrid == nil {
+			modelGrid = starts
+			continue
+		}
+		if !reflect.DeepEqual(starts, modelGrid) {
+			t.Fatalf("model all grids differ: %v vs %v", starts, modelGrid)
+		}
+	}
+	if len(modelGrid) != 30 {
+		t.Fatalf("model all grid = %d buckets, want 30", len(modelGrid))
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/channels?window=all", nil)
+	rr = httptest.NewRecorder()
+	channelListCreateAPIHandler(st, nil, nil).ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("channel list(all) status = %d, body=%s", rr.Code, rr.Body.String())
+	}
+	var channelList channelListResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &channelList); err != nil {
+		t.Fatalf("json.Unmarshal(channel list) error = %v", err)
+	}
+	if len(channelList.Items) != 2 {
+		t.Fatalf("channel list items = %d, want 2", len(channelList.Items))
+	}
+	var channelGrid []time.Time
+	for _, item := range channelList.Items {
+		starts := make([]time.Time, 0, len(item.Trends))
+		for _, trend := range item.Trends {
+			starts = append(starts, trend.Time)
+		}
+		if len(starts) != 30 {
+			t.Fatalf("channel %s trends = %d buckets, want 30", item.ID, len(starts))
+		}
+		if channelGrid == nil {
+			channelGrid = starts
+			continue
+		}
+		if !reflect.DeepEqual(starts, channelGrid) {
+			t.Fatalf("channel all grids differ: %v vs %v", starts, channelGrid)
+		}
 	}
 }

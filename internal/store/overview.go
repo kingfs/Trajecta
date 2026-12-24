@@ -26,6 +26,10 @@ type OverviewSections struct {
 
 type OverviewOptions struct {
 	Since time.Time
+	// Anchor ends the chart grid at its bucket when non-zero. The overview
+	// handler passes now for rolling windows and leaves it zero for "all" so
+	// the timeline keeps anchoring at the latest matching row.
+	Anchor time.Time
 	// Location anchors the calendar buckets. Nil keeps the UTC grid.
 	Location    *time.Location
 	BucketSize  time.Duration
@@ -265,15 +269,18 @@ func (s *Store) overviewSummary(whereSQL string, whereArgs []any) (OverviewSumma
 // the same instant: the dashboard used to run the identical MAX(recorded_at)
 // statement a second time, one extra whole-window scan per render.
 func (s *Store) overviewTimeline(whereSQL string, whereArgs []any, opts OverviewOptions) ([]OverviewTimelineItem, int, int, time.Time, error) {
-	referenceTime := time.Now().UTC()
-	var latestRecordedAt any
-	if err := s.db.QueryRow(`SELECT MAX(recorded_at) FROM logs WHERE `+whereSQL, whereArgs...).Scan(&latestRecordedAt); err != nil {
-		return nil, 0, 0, time.Time{}, err
-	}
-	if latestTime, err := timeParseNullableValue(latestRecordedAt); err != nil {
-		return nil, 0, 0, time.Time{}, err
-	} else if !latestTime.IsZero() {
-		referenceTime = latestTime
+	referenceTime := opts.Anchor.UTC()
+	if opts.Anchor.IsZero() {
+		referenceTime = time.Now().UTC()
+		var latestRecordedAt any
+		if err := s.db.QueryRow(`SELECT MAX(recorded_at) FROM logs WHERE `+whereSQL, whereArgs...).Scan(&latestRecordedAt); err != nil {
+			return nil, 0, 0, time.Time{}, err
+		}
+		if latestTime, err := timeParseNullableValue(latestRecordedAt); err != nil {
+			return nil, 0, 0, time.Time{}, err
+		} else if !latestTime.IsZero() {
+			referenceTime = latestTime
+		}
 	}
 	bucketStart := bucketSlot(referenceTime, opts.BucketSize, opts.Location).Add(-time.Duration(opts.BucketCount-1) * opts.BucketSize)
 	queryArgs := append([]any{bucketStart.Format(timeLayout)}, whereArgs...)

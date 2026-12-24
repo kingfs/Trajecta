@@ -180,7 +180,7 @@ func handleChannelConfig(w http.ResponseWriter, r *http.Request, st *store.Store
 		item.Interfaces = channelInterfaceNames(record, models)
 		windowLabel, since := parseAnalyticsWindow(r.URL.Query().Get("window"))
 		bucketSize, bucketCount := analyticsBucketSpec(windowLabel)
-		enrichChannelItemAnalytics(st, &item, record, since, bucketSize, bucketCount, true)
+		enrichChannelItemAnalytics(st, &item, record, analyticsTrendAnchor(windowLabel), since, bucketSize, bucketCount, true)
 		annotateChannelItemPluginState(r.Context(), st, &item)
 		writeJSON(w, http.StatusOK, item)
 	case http.MethodPatch:
@@ -524,7 +524,7 @@ func enrichModelChannelItemFromRecord(item *modelChannelItem, channelRecord stor
 	item.OutputModalities = decodeStringList(record.OutputModalitiesJSON)
 }
 
-func enrichChannelItemAnalytics(st *store.Store, item *channelItem, channelRecord store.ChannelConfigRecord, since time.Time, bucketSize time.Duration, bucketCount int, includeDetail bool) {
+func enrichChannelItemAnalytics(st *store.Store, item *channelItem, channelRecord store.ChannelConfigRecord, anchor, since time.Time, bucketSize time.Duration, bucketCount int, includeDetail bool) {
 	if st == nil || item == nil {
 		return
 	}
@@ -532,7 +532,7 @@ func enrichChannelItemAnalytics(st *store.Store, item *channelItem, channelRecor
 	if summary, err := st.GetChannelUsageSummary(channelID, since); err == nil {
 		item.Summary = usageSummaryViewFromRecord(summary)
 	}
-	if trends, err := st.GetChannelUsageTrends(channelID, since, bucketSize, bucketCount, DisplayLocation()); err == nil {
+	if trends, err := st.GetChannelUsageTrendsAt(channelID, anchor, since, bucketSize, bucketCount, DisplayLocation()); err == nil {
 		item.Trends = usageTrendViews(trends)
 	}
 	if !includeDetail {

@@ -87,19 +87,19 @@ type overviewParseJob struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-func parseOverviewWindow(value string) (string, time.Time, time.Duration, int) {
+func parseOverviewWindow(value string) (string, time.Time, time.Time, time.Duration, int) {
 	now := time.Now().UTC()
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "today", "", "24h":
-		return "today", startOfDisplayDay(now), time.Hour, 24
+		return "today", now.Add(-24 * time.Hour), now, time.Hour, 24
 	case "7d":
-		return "7d", now.Add(-7 * 24 * time.Hour), 12 * time.Hour, 14
+		return "7d", now.Add(-7 * 24 * time.Hour), now, 12 * time.Hour, 14
 	case "30d":
-		return "30d", now.Add(-30 * 24 * time.Hour), 24 * time.Hour, 30
+		return "30d", now.Add(-30 * 24 * time.Hour), now, 24 * time.Hour, 30
 	case "all":
-		return "all", time.Time{}, 24 * time.Hour, 14
+		return "all", time.Time{}, time.Time{}, 24 * time.Hour, 14
 	default:
-		return "today", startOfDisplayDay(now), time.Hour, 24
+		return "today", now.Add(-24 * time.Hour), now, time.Hour, 24
 	}
 }
 
@@ -148,7 +148,7 @@ func overviewAPIHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		windowLabel, since, bucketSize, bucketCount := parseOverviewWindow(r.URL.Query().Get("window"))
+		windowLabel, since, anchor, bucketSize, bucketCount := parseOverviewWindow(r.URL.Query().Get("window"))
 		sections, err := parseOverviewSections(r.URL.Query().Get("sections"))
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -156,6 +156,7 @@ func overviewAPIHandler(st *store.Store) http.HandlerFunc {
 		}
 		dashboard, err := st.Overview(store.OverviewOptions{
 			Since:       since,
+			Anchor:      anchor,
 			Location:    DisplayLocation(),
 			BucketSize:  bucketSize,
 			BucketCount: bucketCount,

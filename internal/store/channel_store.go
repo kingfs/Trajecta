@@ -880,12 +880,16 @@ func (s *Store) ListChannelProbeRuns(channelID string, limit int) ([]ChannelProb
 	return out, nil
 }
 
-func (s *Store) GetChannelUsageTrends(channelID string, since time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) ([]UsageTrendRecord, error) {
+func (s *Store) GetChannelUsageTrendsAt(channelID string, anchor, since time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) ([]UsageTrendRecord, error) {
 	channelID = strings.TrimSpace(channelID)
 	if channelID == "" {
 		return nil, errors.New("channel id is required")
 	}
-	return s.usageTrends("selected_upstream_id = ?", []any{channelID}, since, bucketSize, bucketCount, loc)
+	return s.usageTrendsAt(anchor, "selected_upstream_id = ?", []any{channelID}, since, bucketSize, bucketCount, loc)
+}
+
+func (s *Store) GetChannelUsageTrends(channelID string, since time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) ([]UsageTrendRecord, error) {
+	return s.GetChannelUsageTrendsAt(channelID, time.Time{}, since, bucketSize, bucketCount, loc)
 }
 
 func (s *Store) GetChannelUsageSummary(channelID string, since time.Time) (UsageSummaryRecord, error) {
@@ -1073,6 +1077,18 @@ func (s *Store) GetChannelUsageSummaries(since time.Time) (map[string]UsageSumma
 // with no rows at all is absent from the result, because the scan cannot know
 // the empty window such a channel would have.
 func (s *Store) GetChannelUsageTrendsBatch(since time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) (map[string][]UsageTrendRecord, error) {
+	return s.channelUsageTrendsBatch(false, time.Time{}, since, bucketSize, bucketCount, loc)
+}
+
+// GetChannelUsageTrendsBatchAt returns one trend series per configured channel
+// (plus any channel present in history) on a shared grid. A non-zero anchor
+// ends every series at the anchor's bucket; a zero anchor uses the latest
+// record across the channels so a list view ("all") still draws one grid.
+func (s *Store) GetChannelUsageTrendsBatchAt(anchor time.Time, since time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) (map[string][]UsageTrendRecord, error) {
+	return s.channelUsageTrendsBatch(true, anchor, since, bucketSize, bucketCount, loc)
+}
+
+func (s *Store) channelUsageTrendsBatch(shared bool, anchor time.Time, since time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) (map[string][]UsageTrendRecord, error) {
 	if bucketSize <= 0 {
 		bucketSize = 24 * time.Hour
 	}
@@ -1114,17 +1130,38 @@ func (s *Store) GetChannelUsageTrendsBatch(since time.Time, bucketSize time.Dura
 	if err != nil {
 		return nil, err
 	}
-	if len(references) == 0 {
+	channelIDs := sortedKeys(references)
+	sharedReference := time.Time{}
+	if shared {
+		if anchor.IsZero() {
+			for _, latest := range references {
+				if latest.After(sharedReference) {
+					sharedReference = latest
+				}
+			}
+			if sharedReference.IsZero() {
+				sharedReference = time.Now().UTC()
+			}
+		} else {
+			sharedReference = anchor.UTC()
+		}
+		configured, err := s.ListChannelConfigMetadata()
+		if err != nil {
+			return nil, err
+		}
+		idSet := make(map[string]struct{}, len(channelIDs)+len(configured))
+		for _, channelID := range channelIDs {
+			idSet[channelID] = struct{}{}
+		}
+		for _, channel := range configured {
+			idSet[channel.ID] = struct{}{}
+		}
+		channelIDs = sortedKeys(idSet)
+	}
+	if len(channelIDs) == 0 {
 		return map[string][]UsageTrendRecord{}, nil
 	}
 
-	type bucket struct {
-		requests int
-		failed   int
-		missing  int
-		tokens   int
-		models   map[string]struct{}
-	}
 	where := "selected_upstream_id <> ''"
 	var args []any
 	if !since.IsZero() {
@@ -1132,17 +1169,21 @@ func (s *Store) GetChannelUsageTrendsBatch(since time.Time, bucketSize time.Dura
 		args = append(args, since.UTC().Format(timeLayout))
 	}
 	var scanStart time.Time
-	slotsByChannel := make(map[string][]time.Time, len(references))
-	bucketsByChannel := make(map[string]map[time.Time]*bucket, len(references))
-	for channelID, referenceTime := range references {
+	slotsByChannel := make(map[string][]time.Time, len(channelIDs))
+	bucketsByChannel := make(map[string]map[time.Time]*usageTrendBucket, len(channelIDs))
+	for _, channelID := range channelIDs {
+		referenceTime := sharedReference
+		if !shared {
+			referenceTime = references[channelID]
+		}
 		// Same grid rule as usageTrends: both sides use bucketSlot.
 		bucketStart := bucketSlot(referenceTime, bucketSize, loc).Add(-time.Duration(bucketCount-1) * bucketSize)
 		slots := make([]time.Time, 0, bucketCount)
-		buckets := make(map[time.Time]*bucket, bucketCount)
+		buckets := make(map[time.Time]*usageTrendBucket, bucketCount)
 		for index := 0; index < bucketCount; index++ {
 			slot := bucketStart.Add(time.Duration(index) * bucketSize)
 			slots = append(slots, slot)
-			buckets[slot] = &bucket{models: map[string]struct{}{}}
+			buckets[slot] = newUsageTrendBucket()
 		}
 		slotsByChannel[channelID] = slots
 		bucketsByChannel[channelID] = buckets
@@ -1154,7 +1195,7 @@ func (s *Store) GetChannelUsageTrendsBatch(since time.Time, bucketSize time.Dura
 	queryArgs := append([]any(nil), args...)
 	queryArgs = append(queryArgs, scanStart.Format(timeLayout))
 	rows, err := s.db.Query(`
-		SELECT selected_upstream_id, recorded_at, status_code, total_tokens, prompt_tokens, completion_tokens, model
+		SELECT selected_upstream_id, recorded_at, status_code, total_tokens, prompt_tokens, completion_tokens, model, ttft_ms, duration_ms
 		FROM logs
 		WHERE `+where+` AND recorded_at >= ?
 		ORDER BY selected_upstream_id, recorded_at ASC
@@ -1173,8 +1214,10 @@ func (s *Store) GetChannelUsageTrendsBatch(since time.Time, bucketSize time.Dura
 			prompt      int
 			completion  int
 			model       string
+			ttftMs      int64
+			durationMs  int64
 		)
-		if err := rows.Scan(&channelID, &recordedAt, &statusCode, &totalTokens, &prompt, &completion, &model); err != nil {
+		if err := rows.Scan(&channelID, &recordedAt, &statusCode, &totalTokens, &prompt, &completion, &model, &ttftMs, &durationMs); err != nil {
 			return nil, err
 		}
 		buckets := bucketsByChannel[channelID]
@@ -1189,17 +1232,7 @@ func (s *Store) GetChannelUsageTrendsBatch(since time.Time, bucketSize time.Dura
 		if item == nil {
 			continue
 		}
-		item.requests++
-		if statusCode < 200 || statusCode >= 300 {
-			item.failed++
-		}
-		if statusCode >= 200 && statusCode < 300 && totalTokens == 0 && prompt == 0 && completion == 0 {
-			item.missing++
-		}
-		item.tokens += totalTokens
-		if model = strings.TrimSpace(model); isUsageModelName(model) {
-			item.models[strings.ToLower(model)] = struct{}{}
-		}
+		item.addRow(statusCode, totalTokens, prompt, completion, ttftMs, durationMs, model)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1209,23 +1242,13 @@ func (s *Store) GetChannelUsageTrendsBatch(since time.Time, bucketSize time.Dura
 	if bucketSize > 0 {
 		bucketMinutes = bucketSize.Minutes()
 	}
-	out := make(map[string][]UsageTrendRecord, len(references))
+	out := make(map[string][]UsageTrendRecord, len(channelIDs))
 	for channelID, slots := range slotsByChannel {
 		buckets := bucketsByChannel[channelID]
 		series := make([]UsageTrendRecord, 0, len(slots))
 		for _, slot := range slots {
 			item := buckets[slot]
-			rpm, tpm := rateAvg(item.requests, item.tokens, bucketMinutes)
-			series = append(series, UsageTrendRecord{
-				Time:          slot,
-				RequestCount:  item.requests,
-				FailedRequest: item.failed,
-				MissingUsage:  item.missing,
-				TotalTokens:   item.tokens,
-				ModelCount:    len(item.models),
-				RPM:           rpm,
-				TPM:           tpm,
-			})
+			series = append(series, item.record(slot, bucketMinutes))
 		}
 		out[channelID] = series
 	}

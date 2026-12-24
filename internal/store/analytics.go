@@ -172,6 +172,13 @@ func (s *Store) ListModelCatalogAnalytics(since time.Time, todaySince time.Time)
 }
 
 func (s *Store) GetModelDetailAnalytics(model string, since time.Time, todaySince time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) (ModelDetailAnalyticsRecord, error) {
+	return s.GetModelDetailAnalyticsAt(model, time.Time{}, since, todaySince, bucketSize, bucketCount, loc)
+}
+
+// GetModelDetailAnalyticsAt is GetModelDetailAnalytics with an explicit chart
+// anchor. A non-zero anchor ends the trend grid at the anchor's bucket; zero
+// keeps the historical latest-record anchoring.
+func (s *Store) GetModelDetailAnalyticsAt(model string, anchor, since time.Time, todaySince time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) (ModelDetailAnalyticsRecord, error) {
 	model = strings.ToLower(strings.TrimSpace(model))
 	if model == "" {
 		return ModelDetailAnalyticsRecord{}, errors.New("model is required")
@@ -199,7 +206,7 @@ func (s *Store) GetModelDetailAnalytics(model string, since time.Time, todaySinc
 		detail.Model = record
 		knownOutsideWindow = true
 	}
-	trends, err := s.usageTrends("model = ?", []any{model}, since, bucketSize, bucketCount, loc)
+	trends, err := s.usageTrendsAt(anchor, "model = ?", []any{model}, since, bucketSize, bucketCount, loc)
 	if err != nil {
 		return ModelDetailAnalyticsRecord{}, err
 	}
@@ -260,6 +267,145 @@ func (s *Store) GetModelDetailAnalytics(model string, since time.Time, todaySinc
 		return detail.Channels[i].ChannelID < detail.Channels[j].ChannelID
 	})
 	return detail, nil
+}
+
+// GetModelUsageTrendsBatchAt returns one trend series per model present in
+// history, all on the same grid. A non-zero anchor ends the grid at the anchor's
+// bucket; zero anchors every model at the latest record across models (the
+// "all" list view's common grid). Models with no rows in the selected window
+// still receive a zero-filled series here; the list handler only attaches them
+// to the models it actually returns.
+func (s *Store) GetModelUsageTrendsBatchAt(anchor time.Time, since time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) (map[string][]UsageTrendRecord, error) {
+	if bucketSize <= 0 {
+		bucketSize = 24 * time.Hour
+	}
+	if bucketCount <= 0 {
+		bucketCount = 7
+	}
+	referenceRows, err := s.db.Query(`
+		SELECT LOWER(model) AS model_key, MAX(recorded_at)
+		FROM logs
+		WHERE model <> '' AND LOWER(model) <> 'list_models'
+		GROUP BY LOWER(model)
+	`)
+	if err != nil {
+		return nil, err
+	}
+	latestByModel := map[string]time.Time{}
+	for referenceRows.Next() {
+		var (
+			model        string
+			latestRecord any
+		)
+		if err := referenceRows.Scan(&model, &latestRecord); err != nil {
+			referenceRows.Close()
+			return nil, err
+		}
+		latestTime, err := timeParseNullableValue(latestRecord)
+		if err != nil {
+			referenceRows.Close()
+			return nil, err
+		}
+		if !latestTime.IsZero() {
+			latestByModel[model] = latestTime.UTC()
+		}
+	}
+	err = referenceRows.Err()
+	referenceRows.Close()
+	if err != nil {
+		return nil, err
+	}
+	if len(latestByModel) == 0 {
+		return map[string][]UsageTrendRecord{}, nil
+	}
+	referenceTime := anchor.UTC()
+	if anchor.IsZero() {
+		for _, latest := range latestByModel {
+			if latest.After(referenceTime) {
+				referenceTime = latest
+			}
+		}
+		if referenceTime.IsZero() {
+			referenceTime = time.Now().UTC()
+		}
+	}
+	bucketStart := bucketSlot(referenceTime, bucketSize, loc).Add(-time.Duration(bucketCount-1) * bucketSize)
+	slots := make([]time.Time, 0, bucketCount)
+	for index := 0; index < bucketCount; index++ {
+		slots = append(slots, bucketStart.Add(time.Duration(index)*bucketSize))
+	}
+	modelIDs := sortedKeys(latestByModel)
+	bucketsByModel := make(map[string]map[time.Time]*usageTrendBucket, len(modelIDs))
+	for _, model := range modelIDs {
+		buckets := make(map[time.Time]*usageTrendBucket, bucketCount)
+		for _, slot := range slots {
+			buckets[slot] = newUsageTrendBucket()
+		}
+		bucketsByModel[model] = buckets
+	}
+
+	where := "model <> '' AND LOWER(model) <> 'list_models'"
+	var args []any
+	if !since.IsZero() {
+		where += " AND recorded_at >= ?"
+		args = append(args, since.UTC().Format(timeLayout))
+	}
+	queryArgs := append(append([]any(nil), args...), bucketStart.Format(timeLayout))
+	rows, err := s.db.Query(`
+		SELECT LOWER(model), recorded_at, status_code, total_tokens, prompt_tokens, completion_tokens, ttft_ms, duration_ms
+		FROM logs
+		WHERE `+where+` AND recorded_at >= ?
+		ORDER BY LOWER(model), recorded_at ASC
+	`, queryArgs...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			model       string
+			recordedAt  string
+			statusCode  int
+			totalTokens int
+			prompt      int
+			completion  int
+			ttftMs      int64
+			durationMs  int64
+		)
+		if err := rows.Scan(&model, &recordedAt, &statusCode, &totalTokens, &prompt, &completion, &ttftMs, &durationMs); err != nil {
+			return nil, err
+		}
+		buckets := bucketsByModel[model]
+		if buckets == nil {
+			continue
+		}
+		recordedTime, err := timeParse(recordedAt)
+		if err != nil {
+			return nil, err
+		}
+		item := buckets[bucketSlot(recordedTime, bucketSize, loc)]
+		if item == nil {
+			continue
+		}
+		item.addRow(statusCode, totalTokens, prompt, completion, ttftMs, durationMs, model)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	bucketMinutes := 0.0
+	if bucketSize > 0 {
+		bucketMinutes = bucketSize.Minutes()
+	}
+	out := make(map[string][]UsageTrendRecord, len(modelIDs))
+	for _, model := range modelIDs {
+		buckets := bucketsByModel[model]
+		series := make([]UsageTrendRecord, 0, len(slots))
+		for _, slot := range slots {
+			series = append(series, buckets[slot].record(slot, bucketMinutes))
+		}
+		out[model] = series
+	}
+	return out, nil
 }
 
 // modelCatalogRecordOutsideWindow resolves a model that the selected window's

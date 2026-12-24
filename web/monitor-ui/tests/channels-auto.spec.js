@@ -72,8 +72,30 @@ function channelListPayload() {
         enabled_model_count: 2,
         summary: usageSummary({ request_count: 12, failed_request: 1, total_tokens: 23000, success_rate: 90 }),
         trends: [
-          { time: "2026-12-24T00:00:00.000Z", request_count: 4, failed_request: 0, missing_usage_request: 0, total_tokens: 7000, model_count: 1, rpm: 0, tpm: 0 },
-          { time: "2026-12-24T01:00:00.000Z", request_count: 8, failed_request: 1, missing_usage_request: 0, total_tokens: 16000, model_count: 1, rpm: 0, tpm: 0 },
+          {
+            time: "2026-12-24T00:00:00.000Z",
+            request_count: 4,
+            failed_request: 0,
+            missing_usage_request: 0,
+            total_tokens: 7000,
+            model_count: 1,
+            rpm: 4,
+            tpm: 7000,
+            avg_ttft_ms: 120,
+            avg_duration_ms: 800,
+          },
+          {
+            time: "2026-12-24T01:00:00.000Z",
+            request_count: 8,
+            failed_request: 1,
+            missing_usage_request: 0,
+            total_tokens: 16000,
+            model_count: 1,
+            rpm: 8,
+            tpm: 16000,
+            avg_ttft_ms: 160,
+            avg_duration_ms: 1200,
+          },
         ],
         last_probe_status: "success",
       }),
@@ -726,7 +748,7 @@ test("plugin-disabled and zero-model channels stay in the active list", async ({
   await expect(page.locator('[data-slot="channels-disabled"]')).toHaveCount(0);
 });
 
-test("usage tab shows live statistics, window toggle and links to channel detail", async ({ page }) => {
+test("usage tab shows trend charts, statistics, window toggle and links to channel detail", async ({ page }) => {
   const channelQueries = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -734,6 +756,20 @@ test("usage tab shows live statistics, window toggle and links to channel detail
   });
   await page.goto("/channels?tab=usage");
   await expect(page.getByRole("tab", { name: "Live usage" })).toHaveAttribute("aria-selected", "true");
+  const trendToggle = page.getByRole("radiogroup", { name: "Trend" });
+  await expect(trendToggle).toBeVisible();
+  await expect(trendToggle.getByRole("radio", { name: "Tokens", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".recharts-surface").first()).toBeVisible();
+  // Charts come first, then the summary strip, then the usage cards.
+  const order = await page.evaluate(() => {
+    const chart = document.querySelector('[data-slot="panel"]');
+    const stats = document.querySelector('[data-slot="stat-strip"]');
+    const card = document.querySelector('[data-slot="channel-usage-card"]');
+    if (!chart || !stats || !card) return false;
+    const follows = (first, second) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return follows(chart, stats) && follows(stats, card);
+  });
+  expect(order).toBe(true);
   const strip = page.locator('[data-slot="stat-strip"]');
   await expect(strip).toContainText("Channels");
   await expect(strip).toContainText("12");
@@ -741,7 +777,24 @@ test("usage tab shows live statistics, window toggle and links to channel detail
   const card = page.locator('[data-slot="channel-usage-card"]').first();
   await expect(card).toContainText("OpenAI Primary");
   await expect(card).toHaveAttribute("href", "/channels/openai-primary");
-  await expect(page.locator(".recharts-surface").first()).toBeVisible();
+
+  // Switching dimension swaps the chart set: one tokens chart, or a pair for
+  // requests/failures, rate and TTFT/latency.
+  const chartHeadings = page.locator(".usage-chart-panel .breakdown-title");
+  await trendToggle.getByRole("radio", { name: "Requests and failures", exact: true }).click();
+  await expect(page.locator(".usage-chart-panel")).toHaveCount(2);
+  await expect(page.locator(".recharts-line")).toHaveCount(2);
+  await expect(chartHeadings).toHaveText(["Requests", "Failed"]);
+  await trendToggle.getByRole("radio", { name: "Rate", exact: true }).click();
+  await expect(page.locator(".usage-chart-panel")).toHaveCount(2);
+  await expect(chartHeadings).toHaveText(["RPM (req/min)", "TPM (tok/min)"]);
+  await trendToggle.getByRole("radio", { name: "TTFT and latency", exact: true }).click();
+  await expect(page.locator(".usage-chart-panel")).toHaveCount(2);
+  await expect(chartHeadings).toHaveText(["Avg TTFT", "Latency"]);
+  await trendToggle.getByRole("radio", { name: "Tokens", exact: true }).click();
+  await expect(page.locator(".usage-chart-panel")).toHaveCount(1);
+  await expect(page.locator(".recharts-line")).toHaveCount(1);
+  await expect(chartHeadings).toHaveText(["Tokens"]);
 
   const windowToggle = page.getByRole("radiogroup", { name: "Channel analytics window" });
   await expect(windowToggle).toBeVisible();
@@ -777,6 +830,120 @@ test("usage tab skips empty trend charts", async ({ page }) => {
   await page.goto("/channels?tab=usage");
   await expect(page.locator('[data-slot="channel-usage-card"]')).toHaveCount(1);
   await expect(page.getByText("No trend data")).toBeVisible();
+  await expect(page.locator(".recharts-surface")).toHaveCount(0);
+});
+
+test("usage tab omits zero-usage channels from charts, totals and cards", async ({ page }) => {
+  const channels = [
+    fullChannel({
+      id: "openai-primary",
+      name: "OpenAI Primary",
+      provider_preset: "openai",
+      source: "manual",
+      enabled: true,
+      mode: "proxy",
+      base_url: "https://api.openai.example/v1",
+      model_count: 3,
+      enabled_model_count: 2,
+      summary: usageSummary({ request_count: 12, failed_request: 1, total_tokens: 23000 }),
+      trends: [
+        {
+          time: "2026-12-24T00:00:00.000Z",
+          request_count: 12,
+          failed_request: 1,
+          missing_usage_request: 0,
+          total_tokens: 23000,
+          model_count: 1,
+          rpm: 12,
+          tpm: 23000,
+          avg_ttft_ms: 120,
+          avg_duration_ms: 900,
+        },
+      ],
+    }),
+    fullChannel({
+      id: "idle-config",
+      name: "Idle Config",
+      provider_preset: "openai",
+      source: "manual",
+      enabled: true,
+      mode: "proxy",
+      base_url: "https://idle.example/v1",
+      model_count: 1,
+      enabled_model_count: 1,
+      summary: usageSummary(),
+      trends: [],
+    }),
+    fullChannel({
+      id: "idle-grid",
+      name: "Idle Grid",
+      provider_preset: "openai",
+      source: "manual",
+      enabled: true,
+      mode: "proxy",
+      base_url: "https://grid.example/v1",
+      model_count: 1,
+      enabled_model_count: 1,
+      summary: usageSummary(),
+      trends: [
+        {
+          time: "2026-12-24T00:00:00.000Z",
+          request_count: 0,
+          failed_request: 0,
+          missing_usage_request: 0,
+          total_tokens: 0,
+          model_count: 0,
+          rpm: 0,
+          tpm: 0,
+          avg_ttft_ms: 0,
+          avg_duration_ms: 0,
+        },
+      ],
+    }),
+  ];
+  await page.route(/\/api\/channels(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: { refreshed_at: new Date().toISOString(), items: channels } });
+  });
+  await page.goto("/channels?tab=usage");
+  await expect(page.locator('[data-slot="channel-usage-card"]')).toHaveCount(1);
+  await expect(page.locator('[data-slot="channel-usage-card"]')).toContainText("OpenAI Primary");
+  await expect(page.getByText("Idle Config")).toHaveCount(0);
+  await expect(page.getByText("Idle Grid")).toHaveCount(0);
+  const strip = page.locator('[data-slot="stat-strip"]');
+  await expect(strip.locator('[data-slot="stat"]').filter({ hasText: "Channels" }).locator("strong")).toHaveText("1");
+  await expect(strip).toContainText("23K");
+  // The default Token chart draws one line: only the busy channel is a series.
+  await expect(page.locator(".recharts-surface").first()).toBeVisible();
+  await expect(page.locator(".recharts-line")).toHaveCount(1);
+});
+
+test("usage tab shows a compact empty state when no channel has usage", async ({ page }) => {
+  const channels = [
+    fullChannel({
+      id: "idle-config",
+      name: "Idle Config",
+      provider_preset: "openai",
+      source: "manual",
+      enabled: true,
+      mode: "proxy",
+      base_url: "https://idle.example/v1",
+      model_count: 1,
+      enabled_model_count: 1,
+      summary: usageSummary(),
+      trends: [],
+    }),
+  ];
+  await page.route(/\/api\/channels(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: { refreshed_at: new Date().toISOString(), items: channels } });
+  });
+  await page.goto("/channels?tab=usage");
+  await expect(page.getByText("No usage in this window")).toBeVisible();
+  await expect(page.getByText("No channel recorded traffic in the selected window.")).toBeVisible();
+  await expect(page.locator('[data-slot="channel-usage-card"]')).toHaveCount(0);
+  await expect(page.locator('[data-slot="stat-strip"]')).toHaveCount(0);
+  await expect(page.getByRole("radiogroup", { name: "Trend" })).toHaveCount(0);
   await expect(page.locator(".recharts-surface")).toHaveCount(0);
 });
 

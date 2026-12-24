@@ -132,15 +132,12 @@ type AboutOptions struct {
 	UpdateCheckEnabled bool
 }
 
-// displayLocation anchors every day-based window ("today") and every calendar
-// bucket boundary in the Monitor.
+// displayLocation anchors every calendar bucket boundary in the Monitor.
 //
-// Those windows used to be computed in UTC, which is only correct for an
-// operator at UTC+0: for the deployment this serves, "today" started at 08:00
-// local and the first eight hours of the operator's day were reported under
-// yesterday. The default is therefore a real timezone rather than UTC, and the
-// config layer falls back to the default rather than to UTC when the setting is
-// unset or unparseable.
+// Windows are rolling spans ("today" is the trailing 24 hours), while the
+// charts that draw them bucket by local calendar boundaries. The default is a
+// real timezone rather than UTC, and the config layer falls back to the default
+// rather than to UTC when the setting is unset or unparseable.
 var displayLocation = time.UTC
 
 // SetDisplayLocation sets the zone used for day-based windows. Passing nil
@@ -351,7 +348,7 @@ func parseAnalyticsWindow(value string) (string, time.Time) {
 	now := time.Now().UTC()
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "today", "", "24h":
-		return "today", startOfDisplayDay(now)
+		return "today", now.Add(-24 * time.Hour)
 	case "7d":
 		return "7d", now.Add(-7 * 24 * time.Hour)
 	case "30d":
@@ -359,14 +356,26 @@ func parseAnalyticsWindow(value string) (string, time.Time) {
 	case "all":
 		return "all", time.Time{}
 	default:
-		return "today", startOfDisplayDay(now)
+		return "today", now.Add(-24 * time.Hour)
 	}
 }
 
 // startOfDisplayDay is midnight of now's calendar day in the display timezone.
+// It is retained for calendar-day test fixtures; rolling windows themselves use
+// the span helpers above.
 func startOfDisplayDay(now time.Time) time.Time {
 	year, month, day := now.In(displayLocation).Date()
 	return time.Date(year, month, day, 0, 0, 0, 0, displayLocation)
+}
+
+// analyticsTrendAnchor returns the bucket-grid anchor for a parsed window
+// label: rolling windows end at now, while "all" leaves the anchor zero so the
+// read model can pick a shared latest record.
+func analyticsTrendAnchor(windowLabel string) time.Time {
+	if windowLabel == "all" {
+		return time.Time{}
+	}
+	return time.Now().UTC()
 }
 
 // suppressionCheckerFrom adapts the vault's suppression list to the audit

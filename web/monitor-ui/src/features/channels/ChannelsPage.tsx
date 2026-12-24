@@ -2,8 +2,8 @@ import { ChevronDown, Link2, Plus } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { PluginDetailDrawer } from "@/components/monitor/PluginDetailDrawer";
+import { hasUsageData, UsageTrendCharts } from "@/components/monitor/UsageTrendCharts";
 import { InlineTag } from "@/components/patterns/badges";
-import { MultiLineChart } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
@@ -18,7 +18,7 @@ import { toast } from "@/components/ui/sonner";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL, postJSON } from "@/lib/api";
-import { type Channel, type ChannelProxy, channelListSchema, type UsageSummary, type UsageTrend } from "@/lib/api/schemas";
+import { type Channel, type ChannelProxy, channelListSchema, type UsageSummary } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
 import { buildProviderLink, formatCount, formatDateTime, formatRateAvg, normalizeAnalyticsWindow, setOrDeleteParam } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
@@ -253,9 +253,6 @@ type ChannelCreatePayload = {
 
 /** The channel-total counters on the usage tab. */
 type ProviderTotals = { enabled: number; requests: number; failed: number; tokens: number; missing: number };
-
-/** One trend bucket carrying a per-channel series map, as the chart reads it. */
-type ProviderTrendPoint = { time: string; series: Record<string, UsageTrend> };
 
 // The create form asks only for what a channel actually needs. Interface
 // capabilities are detected per model now, so the legacy channel-level
@@ -505,55 +502,39 @@ function ChannelUsagePanel() {
   params.set("window", windowValue);
   const channels = useJSON(apiURL(apiPaths.providers, params), [windowValue], { schema: channelListSchema });
   const items = channels.data?.items || [];
-  const sortedItems = useMemo(() => sortUsageChannels(items), [items]);
-  const totals = useMemo(() => summarizeProviders(items), [items]);
-  const chartItems = useMemo(() => buildProviderTrendItems(items), [items]);
-  const chartSeries = useMemo(() => usageChartSeries(items), [items]);
-  const hasTrends = chartItems.length > 0 && chartSeries.length > 0;
+  // Only channels with actual traffic in the window take part in the charts,
+  // totals and cards; configured-but-idle channels stay on the config tab.
+  const activeItems = useMemo(() => sortUsageChannels(items.filter(hasUsageData)), [items]);
+  const totals = useMemo(() => summarizeProviders(activeItems), [activeItems]);
 
   return (
     <>
-      <StatStrip columns={5} className="mb-0" aria-label={t("providers.usageTotals")}>
-        <Stat label={t("providers.title")} value={formatCount(items.length)} />
-        <Stat label={t("providers.enabled")} value={formatCount(totals.enabled)} />
-        <Stat label={t("overview.requests")} value={formatCount(totals.requests)} />
-        <Stat label={t("common.failed")} value={formatCount(totals.failed)} tone={totals.failed ? "danger" : "default"} />
-        <Stat label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
-      </StatStrip>
       {channels.error ? <EmptyState title={t("providers.loadError")} detail={channels.error} tone="danger" /> : null}
       {channels.loading && !channels.data ? <EmptyState title={t("providers.loading")} detail={t("providers.loadingDetail")} /> : null}
       {channels.data ? (
-        items.length ? (
+        activeItems.length ? (
           <>
+            <UsageTrendCharts entities={activeItems} />
+            <StatStrip columns={5} className="mb-0" aria-label={t("providers.usageTotals")}>
+              <Stat label={t("providers.title")} value={formatCount(activeItems.length)} />
+              <Stat label={t("providers.enabled")} value={formatCount(totals.enabled)} />
+              <Stat label={t("overview.requests")} value={formatCount(totals.requests)} />
+              <Stat label={t("common.failed")} value={formatCount(totals.failed)} tone={totals.failed ? "danger" : "default"} />
+              <Stat label={t("overview.tokens")} value={formatCount(totals.tokens)} detail={usageCoverageDetail(totals.missing, t)} />
+            </StatStrip>
             <Panel
               title={<h2 className="m-0 text-base font-semibold text-foreground">{t("channelDetail.providerUsage")}</h2>}
               bodyClassName="gap-4"
             >
               <section className={USAGE_GRID} aria-label={t("channelDetail.providerUsage")}>
-                {sortedItems.map((channel) => (
+                {activeItems.map((channel) => (
                   <ChannelUsageCard key={channel.id} channel={channel} windowValue={windowValue} />
                 ))}
               </section>
             </Panel>
-            <Panel title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.trend")}</h2>} bodyClassName="gap-4">
-              {hasTrends ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 usage-chart-grid chart-grid-two">
-                  <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
-                    <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.requestsByProvider")}</div>
-                    <MultiLineChart items={chartItems} series={chartSeries} metric="request_count" />
-                  </section>
-                  <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-subtle bg-secondary p-4 usage-chart-panel">
-                    <div className={cn(UPPER_LABEL, "breakdown-title")}>{t("providers.tokensByProvider")}</div>
-                    <MultiLineChart items={chartItems} series={chartSeries} metric="total_tokens" />
-                  </section>
-                </div>
-              ) : (
-                <EmptyState compact title={t("common.noTrend")} />
-              )}
-            </Panel>
           </>
         ) : (
-          <EmptyState title={t("providers.none")} detail={t("providers.noneDetail")} />
+          <EmptyState compact title={t("providers.noUsage")} detail={t("providers.noUsageDetail")} />
         )
       ) : null}
     </>
@@ -1313,26 +1294,6 @@ function createChannelPayload(form: ChannelForm, mode: string, selectedCatalogID
   };
 }
 
-function buildProviderTrendItems(items: readonly Channel[]): ProviderTrendPoint[] {
-  const times: string[] = [];
-  const byTime = new Map<string, ProviderTrendPoint>();
-  for (const provider of items) {
-    for (const trend of provider.trends || []) {
-      const key = trend.time;
-      if (!byTime.has(key)) {
-        times.push(key);
-        byTime.set(key, { time: key, series: {} });
-      }
-      const bucket = byTime.get(key);
-      if (bucket) {
-        bucket.series[provider.id] = trend;
-      }
-    }
-  }
-  times.sort();
-  return times.map((time) => byTime.get(time)).filter((point): point is ProviderTrendPoint => point !== undefined);
-}
-
 type MetricProps = {
   label: ReactNode;
   value: ReactNode;
@@ -1789,12 +1750,6 @@ function sortUsageChannels(items: readonly Channel[]): Channel[] {
     if (leftTokens !== rightTokens) return rightTokens - leftTokens;
     return String(left.name || left.id).localeCompare(String(right.name || right.id));
   });
-}
-
-function usageChartSeries(items: readonly Channel[]) {
-  return items
-    .filter((item) => (item.trends || []).some((trend) => Number(trend.request_count || 0) > 0 || Number(trend.total_tokens || 0) > 0))
-    .map((item) => ({ key: item.id, name: item.name || item.id }));
 }
 
 function summarizeProviders(items: readonly Channel[]): ProviderTotals {

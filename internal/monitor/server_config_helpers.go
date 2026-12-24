@@ -66,6 +66,8 @@ type usageTrendView struct {
 	MissingUsage  int       `json:"missing_usage_request"`
 	TotalTokens   int       `json:"total_tokens"`
 	ModelCount    int       `json:"model_count"`
+	AvgTTFTMs     int       `json:"avg_ttft_ms"`
+	AvgDurationMs int64     `json:"avg_duration_ms"`
 	RPM           float64   `json:"rpm"`
 	TPM           float64   `json:"tpm"`
 }
@@ -255,6 +257,8 @@ func usageTrendViews(records []store.UsageTrendRecord) []usageTrendView {
 			MissingUsage:  record.MissingUsage,
 			TotalTokens:   record.TotalTokens,
 			ModelCount:    record.ModelCount,
+			AvgTTFTMs:     record.AvgTTFTMs,
+			AvgDurationMs: record.AvgDurationMs,
 			RPM:           record.RPM,
 			TPM:           record.TPM,
 		})
@@ -428,7 +432,7 @@ func parseUpstreamWindow(value string) (string, time.Time) {
 	now := time.Now().UTC()
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "today", "", "24h":
-		return "today", startOfDisplayDay(now)
+		return "today", now.Add(-24 * time.Hour)
 	case "7d":
 		return "7d", now.Add(-7 * 24 * time.Hour)
 	case "30d":
@@ -436,6 +440,6 @@ func parseUpstreamWindow(value string) (string, time.Time) {
 	case "all":
 		return "all", time.Time{}
 	default:
-		return "today", startOfDisplayDay(now)
+		return "today", now.Add(-24 * time.Hour)
 	}
 }

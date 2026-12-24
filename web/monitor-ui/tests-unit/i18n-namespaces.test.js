@@ -110,7 +110,9 @@ describe("locale namespaces", () => {
       // Channel source and secret-storage labels localize two more values
       // (encrypted-local / plaintext-local) that used to render as raw enum
       // strings in the Chinese console.
-      assert.equal(seen.size, 2551, `${language} flattened key count changed`);
+      // The channels usage tab's zero-traffic empty state adds
+      // providers.noUsage / providers.noUsageDetail (+2).
+      assert.equal(seen.size, 2553, `${language} flattened key count changed`);
     }
   });
 });

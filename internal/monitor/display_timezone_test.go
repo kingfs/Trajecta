@@ -36,38 +36,40 @@ func TestStartOfDisplayDayUsesTheConfiguredTimezone(t *testing.T) {
 	}
 }
 
-// TestDisplayDayWindowsAreLocalMidnight checks the parsing entry points rather
-// than only the helper, because the bug was in which of the two they used.
-func TestDisplayDayWindowsAreLocalMidnight(t *testing.T) {
-	shanghai, err := time.LoadLocation("Asia/Shanghai")
-	if err != nil {
-		t.Skipf("Asia/Shanghai is unavailable: %v", err)
-	}
-	SetDisplayLocation(shanghai)
-	t.Cleanup(func() { SetDisplayLocation(time.UTC) })
-
-	_, since, bucketSize, bucketCount := parseOverviewWindow("today")
-	local := since.In(shanghai)
-	if local.Hour() != 0 || local.Minute() != 0 || local.Second() != 0 {
-		t.Fatalf("parseOverviewWindow(today) since = %s, want local midnight", local)
-	}
+// TestRollingWindowsAnchorAtNow checks the parsing entry points: "today" is
+// the trailing 24 hours and rolling charts end their grid at now, while "all"
+// stays unbounded with a zero anchor.
+func TestRollingWindowsAnchorAtNow(t *testing.T) {
+	now := time.Now().UTC()
+	_, since, anchor, bucketSize, bucketCount := parseOverviewWindow("today")
+	assertNear(t, "parseOverviewWindow(today) since", since, now.Add(-24*time.Hour))
+	assertNear(t, "parseOverviewWindow(today) anchor", anchor, now)
 	if bucketSize != time.Hour || bucketCount != 24 {
 		t.Fatalf("parseOverviewWindow(today) = %s x %d, want 1h x 24", bucketSize, bucketCount)
 	}
 
 	_, upstreamSince := parseUpstreamWindow("today")
-	if got := upstreamSince.In(shanghai); got.Hour() != 0 {
-		t.Fatalf("parseUpstreamWindow(today) since = %s, want local midnight", got)
-	}
-
+	assertNear(t, "parseUpstreamWindow(today) since", upstreamSince, now.Add(-24*time.Hour))
 	_, analyticsSince := parseAnalyticsWindow("today")
-	if got := analyticsSince.In(shanghai); got.Hour() != 0 {
-		t.Fatalf("parseAnalyticsWindow(today) since = %s, want local midnight", got)
-	}
+	assertNear(t, "parseAnalyticsWindow(today) since", analyticsSince, now.Add(-24*time.Hour))
+	_, systemSince := parseSystemEventWindow("24h")
+	assertNear(t, "parseSystemEventWindow(24h) since", systemSince, now.Add(-24*time.Hour))
 
-	// "all" stays the zero time, which every query treats as "no lower bound".
+	// "all" stays the zero time and a zero anchor, which every query treats as
+	// "no lower bound" / common latest record respectively.
+	_, allSince, allAnchor, _, _ := parseOverviewWindow("all")
+	if !allSince.IsZero() || !allAnchor.IsZero() {
+		t.Fatalf("parseOverviewWindow(all) = since %s / anchor %s, want both zero", allSince, allAnchor)
+	}
 	if _, all := parseUpstreamWindow("all"); !all.IsZero() {
 		t.Fatalf("parseUpstreamWindow(all) since = %s, want the zero time", all)
+	}
+}
+
+func assertNear(t *testing.T, label string, got, want time.Time) {
+	t.Helper()
+	if delta := got.Sub(want); delta > time.Minute || delta < -time.Minute {
+		t.Fatalf("%s = %s, want about %s", label, got, want)
 	}
 }
 

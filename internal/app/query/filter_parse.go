@@ -18,7 +18,7 @@ func ParseListFilter(values url.Values, loc *time.Location) store.ListFilter {
 	}
 	var since time.Time
 	if raw := strings.TrimSpace(values.Get("window")); raw != "" {
-		_, since = analyticsWindowFor(raw, loc)
+		_, since = analyticsWindowFor(raw)
 	}
 	return store.ListFilter{
 		Since:             since,
@@ -70,15 +70,13 @@ func ParseIncludeUsage(values url.Values) bool {
 }
 
 // analyticsWindowFor is the Monitor's parseAnalyticsWindow without the global
-// display-location read, so callers can supply the configured location.
-func analyticsWindowFor(value string, loc *time.Location) (string, time.Time) {
-	if loc == nil {
-		loc = time.UTC
-	}
+// display-location read. Rolling windows are anchored to UTC now; the location
+// only enters when the caller buckets the returned span.
+func analyticsWindowFor(value string) (string, time.Time) {
 	now := time.Now().UTC()
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "today", "", "24h":
-		return "today", startOfListDisplayDay(now, loc)
+		return "today", now.Add(-24 * time.Hour)
 	case "7d":
 		return "7d", now.Add(-7 * 24 * time.Hour)
 	case "30d":
@@ -86,16 +84,8 @@ func analyticsWindowFor(value string, loc *time.Location) (string, time.Time) {
 	case "all":
 		return "all", time.Time{}
 	default:
-		return "today", startOfListDisplayDay(now, loc)
+		return "today", now.Add(-24 * time.Hour)
 	}
-}
-
-func startOfListDisplayDay(now time.Time, loc *time.Location) time.Time {
-	if loc == nil {
-		loc = time.UTC
-	}
-	year, month, day := now.In(loc).Date()
-	return time.Date(year, month, day, 0, 0, 0, 0, loc)
 }
 
 // analyticsBucketSpecFor mirrors the Monitor's analyticsBucketSpec.
@@ -112,6 +102,15 @@ func analyticsBucketSpecFor(window string) (time.Duration, int) {
 	default:
 		return time.Hour, 24
 	}
+}
+
+// analyticsTrendAnchorFor mirrors the Monitor's chart anchor rule: rolling
+// windows end at now, and "all" leaves the anchor zero for a shared grid.
+func analyticsTrendAnchorFor(windowLabel string) time.Time {
+	if windowLabel == "all" {
+		return time.Time{}
+	}
+	return time.Now().UTC()
 }
 
 func parseListBool(raw string) bool {

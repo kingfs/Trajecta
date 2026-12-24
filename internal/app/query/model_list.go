@@ -25,6 +25,7 @@ type ModelListLegacyItem struct {
 	Channels            []string                `json:"channels"`
 	Summary             ModelUsageSummaryLegacy `json:"summary"`
 	Today               ModelUsageSummaryLegacy `json:"today"`
+	Trends              []UsageTrendLegacy      `json:"trends,omitempty"`
 }
 
 // LoadModelListLegacy builds the usage-facing model list. window uses the
@@ -33,11 +34,14 @@ func LoadModelListLegacy(ctx context.Context, st *store.Store, window, q string,
 	if loc == nil {
 		loc = time.UTC
 	}
-	label, since := analyticsWindowFor(window, loc)
-	items, err := st.ListModelCatalogAnalytics(since, startOfListDisplayDay(time.Now(), loc))
+	label, since := analyticsWindowFor(window)
+	now := time.Now().UTC()
+	items, err := st.ListModelCatalogAnalytics(since, now.Add(-24*time.Hour))
 	if err != nil {
 		return ModelListLegacyResponse{}, err
 	}
+	bucketSize, bucketCount := analyticsBucketSpecFor(label)
+	trends, trendsErr := st.GetModelUsageTrendsBatchAt(analyticsTrendAnchorFor(label), since, bucketSize, bucketCount, loc)
 	needle := strings.ToLower(strings.TrimSpace(q))
 	response := ModelListLegacyResponse{RefreshedAt: time.Now().UTC(), Window: label}
 	for _, item := range items {
@@ -57,6 +61,11 @@ func LoadModelListLegacy(ctx context.Context, st *store.Store, window, q string,
 			Summary:             modelUsageSummaryLegacy(item.Summary),
 			Today:               modelUsageSummaryLegacy(item.Today),
 		})
+		if trendsErr == nil {
+			if series, ok := trends[item.Model]; ok {
+				response.Items[len(response.Items)-1].Trends = usageTrendLegacyViews(series)
+			}
+		}
 	}
 	return response, nil
 }

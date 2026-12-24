@@ -366,6 +366,8 @@ export default {
   "providers.noEnabledChannels": "No enabled channels",
   "providers.noEnabledChannelsDetail": "Every channel is disabled; re-enable one below to restore routing.",
   "providers.disabledChannels": "Disabled channels ({count})",
+  "providers.noUsage": "No usage in this window",
+  "providers.noUsageDetail": "No channel recorded traffic in the selected window.",
   "providers.customPreset": "custom",
   "channels.openChannel": "Open channel",
   "channels.protocols": "Protocols",

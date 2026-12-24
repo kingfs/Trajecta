@@ -239,7 +239,76 @@ func (s *Store) usageSummariesByModel(since time.Time) (map[string]UsageSummaryR
 	return s.usageSummariesByGroupKey("model", since)
 }
 
+// usageTrendBucket accumulates one trend bucket. The request/failure/token
+// fields are shared by every trend query; TTFT and duration average only over
+// positive samples so an unmeasured request does not drag the average down.
+type usageTrendBucket struct {
+	requests      int
+	failed        int
+	missing       int
+	tokens        int
+	models        map[string]struct{}
+	ttftSum       int64
+	ttftCount     int
+	durationSum   int64
+	durationCount int
+}
+
+func newUsageTrendBucket() *usageTrendBucket {
+	return &usageTrendBucket{models: map[string]struct{}{}}
+}
+
+func (b *usageTrendBucket) addRow(statusCode, totalTokens, promptTokens, completionTokens int, ttftMs, durationMs int64, model string) {
+	b.requests++
+	if statusCode < 200 || statusCode >= 300 {
+		b.failed++
+	}
+	if statusCode >= 200 && statusCode < 300 && totalTokens == 0 && promptTokens == 0 && completionTokens == 0 {
+		b.missing++
+	}
+	b.tokens += totalTokens
+	if ttftMs > 0 {
+		b.ttftSum += ttftMs
+		b.ttftCount++
+	}
+	if durationMs > 0 {
+		b.durationSum += durationMs
+		b.durationCount++
+	}
+	if model = strings.TrimSpace(model); isUsageModelName(model) {
+		b.models[strings.ToLower(model)] = struct{}{}
+	}
+}
+
+func (b *usageTrendBucket) record(slot time.Time, bucketMinutes float64) UsageTrendRecord {
+	rpm, tpm := rateAvg(b.requests, b.tokens, bucketMinutes)
+	record := UsageTrendRecord{
+		Time:          slot,
+		RequestCount:  b.requests,
+		FailedRequest: b.failed,
+		MissingUsage:  b.missing,
+		TotalTokens:   b.tokens,
+		ModelCount:    len(b.models),
+		RPM:           rpm,
+		TPM:           tpm,
+	}
+	if b.ttftCount > 0 {
+		record.AvgTTFTMs = int(math.Round(float64(b.ttftSum) / float64(b.ttftCount)))
+	}
+	if b.durationCount > 0 {
+		record.AvgDurationMs = int64(math.Round(float64(b.durationSum) / float64(b.durationCount)))
+	}
+	return record
+}
+
 func (s *Store) usageTrends(baseWhere string, baseArgs []any, since time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) ([]UsageTrendRecord, error) {
+	return s.usageTrendsAt(time.Time{}, baseWhere, baseArgs, since, bucketSize, bucketCount, loc)
+}
+
+// usageTrendsAt builds one grid for the filtered rows. A non-zero anchor ends
+// the grid at the anchor's bucket; a zero anchor keeps the historical behaviour
+// of anchoring at the latest matching record (or now when there is none).
+func (s *Store) usageTrendsAt(anchor time.Time, baseWhere string, baseArgs []any, since time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) ([]UsageTrendRecord, error) {
 	if bucketSize <= 0 {
 		bucketSize = 24 * time.Hour
 	}
@@ -251,15 +320,18 @@ func (s *Store) usageTrends(baseWhere string, baseArgs []any, since time.Time, b
 		where = "1=1"
 	}
 	args := append([]any(nil), baseArgs...)
-	referenceTime := time.Now().UTC()
-	var latestRecordedAt any
-	if err := s.db.QueryRow(`SELECT MAX(recorded_at) FROM logs WHERE `+where, args...).Scan(&latestRecordedAt); err != nil {
-		return nil, err
-	}
-	if latestTime, err := timeParseNullableValue(latestRecordedAt); err != nil {
-		return nil, err
-	} else if !latestTime.IsZero() {
-		referenceTime = latestTime.UTC()
+	referenceTime := anchor.UTC()
+	if anchor.IsZero() {
+		referenceTime = time.Now().UTC()
+		var latestRecordedAt any
+		if err := s.db.QueryRow(`SELECT MAX(recorded_at) FROM logs WHERE `+where, args...).Scan(&latestRecordedAt); err != nil {
+			return nil, err
+		}
+		if latestTime, err := timeParseNullableValue(latestRecordedAt); err != nil {
+			return nil, err
+		} else if !latestTime.IsZero() {
+			referenceTime = latestTime.UTC()
+		}
 	}
 	if !since.IsZero() {
 		where += " AND recorded_at >= ?"
@@ -272,7 +344,7 @@ func (s *Store) usageTrends(baseWhere string, baseArgs []any, since time.Time, b
 	queryArgs := append([]any(nil), args...)
 	queryArgs = append(queryArgs, bucketStart.Format(timeLayout))
 	rows, err := s.db.Query(`
-		SELECT recorded_at, status_code, total_tokens, prompt_tokens, completion_tokens, model
+		SELECT recorded_at, status_code, total_tokens, prompt_tokens, completion_tokens, model, ttft_ms, duration_ms
 		FROM logs
 		WHERE `+where+` AND recorded_at >= ?
 		ORDER BY recorded_at ASC
@@ -282,17 +354,10 @@ func (s *Store) usageTrends(baseWhere string, baseArgs []any, since time.Time, b
 	}
 	defer rows.Close()
 
-	type bucket struct {
-		requests int
-		failed   int
-		missing  int
-		tokens   int
-		models   map[string]struct{}
-	}
-	buckets := make(map[time.Time]*bucket, bucketCount)
+	buckets := make(map[time.Time]*usageTrendBucket, bucketCount)
 	for index := 0; index < bucketCount; index++ {
 		slot := bucketStart.Add(time.Duration(index) * bucketSize)
-		buckets[slot] = &bucket{models: map[string]struct{}{}}
+		buckets[slot] = newUsageTrendBucket()
 	}
 	for rows.Next() {
 		var (
@@ -302,8 +367,10 @@ func (s *Store) usageTrends(baseWhere string, baseArgs []any, since time.Time, b
 			prompt      int
 			completion  int
 			model       string
+			ttftMs      int64
+			durationMs  int64
 		)
-		if err := rows.Scan(&recordedAt, &statusCode, &totalTokens, &prompt, &completion, &model); err != nil {
+		if err := rows.Scan(&recordedAt, &statusCode, &totalTokens, &prompt, &completion, &model, &ttftMs, &durationMs); err != nil {
 			return nil, err
 		}
 		recordedTime, err := timeParse(recordedAt)
@@ -315,17 +382,7 @@ func (s *Store) usageTrends(baseWhere string, baseArgs []any, since time.Time, b
 		if item == nil {
 			continue
 		}
-		item.requests++
-		if statusCode < 200 || statusCode >= 300 {
-			item.failed++
-		}
-		if statusCode >= 200 && statusCode < 300 && totalTokens == 0 && prompt == 0 && completion == 0 {
-			item.missing++
-		}
-		item.tokens += totalTokens
-		if model = strings.TrimSpace(model); isUsageModelName(model) {
-			item.models[strings.ToLower(model)] = struct{}{}
-		}
+		item.addRow(statusCode, totalTokens, prompt, completion, ttftMs, durationMs, model)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -338,17 +395,7 @@ func (s *Store) usageTrends(baseWhere string, baseArgs []any, since time.Time, b
 	for index := 0; index < bucketCount; index++ {
 		slot := bucketStart.Add(time.Duration(index) * bucketSize)
 		item := buckets[slot]
-		rpm, tpm := rateAvg(item.requests, item.tokens, bucketMinutes)
-		out = append(out, UsageTrendRecord{
-			Time:          slot,
-			RequestCount:  item.requests,
-			FailedRequest: item.failed,
-			MissingUsage:  item.missing,
-			TotalTokens:   item.tokens,
-			ModelCount:    len(item.models),
-			RPM:           rpm,
-			TPM:           tpm,
-		})
+		out = append(out, item.record(slot, bucketMinutes))
 	}
 	return out, nil
 }

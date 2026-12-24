@@ -36,6 +36,8 @@ type UsageTrendLegacy struct {
 	MissingUsage  int       `json:"missing_usage_request"`
 	TotalTokens   int       `json:"total_tokens"`
 	ModelCount    int       `json:"model_count"`
+	AvgTTFTMs     int       `json:"avg_ttft_ms"`
+	AvgDurationMs int64     `json:"avg_duration_ms"`
 	RPM           float64   `json:"rpm"`
 	TPM           float64   `json:"tpm"`
 }
@@ -72,6 +74,8 @@ func usageTrendLegacyViews(records []store.UsageTrendRecord) []UsageTrendLegacy 
 			MissingUsage:  record.MissingUsage,
 			TotalTokens:   record.TotalTokens,
 			ModelCount:    record.ModelCount,
+			AvgTTFTMs:     record.AvgTTFTMs,
+			AvgDurationMs: record.AvgDurationMs,
 			RPM:           record.RPM,
 			TPM:           record.TPM,
 		})
