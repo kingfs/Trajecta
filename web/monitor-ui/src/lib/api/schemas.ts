@@ -346,6 +346,131 @@ export const overviewSchema = z.object({
 });
 export type Overview = z.infer<typeof overviewSchema>;
 
+/* ------------------------------------------------------------ usage quality */
+
+/** The three grouping dimensions of `GET /api/usage/{endpoints,models,providers}`. */
+export const usageDimensionSchema = z.enum(["endpoint", "model", "provider"]);
+export type UsageDimension = z.infer<typeof usageDimensionSchema>;
+
+/** The echoed, trimmed query filters on every usage-quality response. */
+export const usageFiltersSchema = z.object({
+  model: z.string(),
+  provider: z.string(),
+  endpoint: z.string(),
+});
+export type UsageFilters = z.infer<typeof usageFiltersSchema>;
+
+/** `usageQualitySummary`: totals and rates over the filtered window. */
+export const usageQualitySummarySchema = z.object({
+  request_count: z.number(),
+  success_request: z.number(),
+  failed_request: z.number(),
+  success_rate: z.number(),
+  total_tokens: z.number(),
+  avg_ttft_ms: z.number(),
+  avg_duration_ms: z.number(),
+  p95_ttft_ms: z.number(),
+  p95_duration_ms: z.number(),
+  current_rpm: z.number(),
+  current_tpm: z.number(),
+  avg_rpm: z.number(),
+  avg_tpm: z.number(),
+  peak_rpm: z.number(),
+  peak_tpm: z.number(),
+  // `omitempty` on the Go side: absent when no request was sampled.
+  rates_sampled_at: z.string().optional(),
+});
+export type UsageQualitySummary = z.infer<typeof usageQualitySummarySchema>;
+
+/** One grouped row of the dimension table. */
+export const usageQualityItemSchema = z.object({
+  label: z.string(),
+  request_count: z.number(),
+  success_request: z.number(),
+  failed_request: z.number(),
+  success_rate: z.number(),
+  total_tokens: z.number(),
+  avg_ttft_ms: z.number(),
+  avg_duration_ms: z.number(),
+  p95_ttft_ms: z.number(),
+  p95_duration_ms: z.number(),
+  request_share: z.number(),
+  token_share: z.number(),
+});
+export type UsageQualityItem = z.infer<typeof usageQualityItemSchema>;
+
+/** One zero-filled bucket of the usage-quality timeline. */
+export const usageQualityTimelineItemSchema = z.object({
+  time: z.string(),
+  request_count: z.number(),
+  success_request: z.number(),
+  failed_request: z.number(),
+  success_rate: z.number(),
+  total_tokens: z.number(),
+  avg_ttft_ms: z.number(),
+  avg_duration_ms: z.number(),
+});
+export type UsageQualityTimelineItem = z.infer<typeof usageQualityTimelineItemSchema>;
+
+/** Top-5 hotspots: each list carries only its own metric and is sorted by it. */
+export const usageHotspotRequestsSchema = z.object({
+  label: z.string(),
+  request_count: z.number(),
+});
+export type UsageHotspotRequests = z.infer<typeof usageHotspotRequestsSchema>;
+
+export const usageHotspotTokensSchema = z.object({
+  label: z.string(),
+  total_tokens: z.number(),
+});
+export type UsageHotspotTokens = z.infer<typeof usageHotspotTokensSchema>;
+
+export const usageHotspotFailuresSchema = z.object({
+  label: z.string(),
+  failed_request: z.number(),
+});
+export type UsageHotspotFailures = z.infer<typeof usageHotspotFailuresSchema>;
+
+export const usageHotspotLatencySchema = z.object({
+  label: z.string(),
+  p95_duration_ms: z.number(),
+});
+export type UsageHotspotLatency = z.infer<typeof usageHotspotLatencySchema>;
+
+export const usageHotspotsSchema = z.object({
+  requests: z.array(usageHotspotRequestsSchema),
+  tokens: z.array(usageHotspotTokensSchema),
+  failures: z.array(usageHotspotFailuresSchema),
+  latency: z.array(usageHotspotLatencySchema),
+});
+export type UsageHotspots = z.infer<typeof usageHotspotsSchema>;
+
+/**
+ * `GET /api/usage/{endpoints,models,providers}` -> one usage-quality page.
+ *
+ * `since` is `omitempty` and absent for `window=all`; `items` is always an
+ * array (never `null`), and `timeline` is zero-filled across the analytics
+ * bucket grid. `hotspots` lists are always arrays as well.
+ */
+export const usageQualitySchema = z.object({
+  dimension: usageDimensionSchema,
+  window: z.string(),
+  since: z.string().optional(),
+  until: z.string(),
+  refreshed_at: z.string(),
+  filters: usageFiltersSchema,
+  summary: usageQualitySummarySchema,
+  items: z.array(usageQualityItemSchema),
+  page: z.number(),
+  page_size: z.number(),
+  total: z.number(),
+  total_pages: z.number(),
+  has_more: z.boolean(),
+  timeline: z.array(usageQualityTimelineItemSchema),
+  hotspots: usageHotspotsSchema,
+});
+export type UsageQuality = z.infer<typeof usageQualitySchema>;
+
 /* --------------------------------------------------------------- onboarding */
 
 /** One step of `GET /api/onboarding`. */

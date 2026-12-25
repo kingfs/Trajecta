@@ -1,0 +1,144 @@
+{
+  "dimension": "endpoint",
+  "filters": {
+    "endpoint": "",
+    "model": "",
+    "provider": ""
+  },
+  "has_more": false,
+  "hotspots": {
+    "failures": [],
+    "latency": [
+      {
+        "label": "/v1/chat/completions",
+        "p95_duration_ms": "<volatile>"
+      }
+    ],
+    "requests": [
+      {
+        "label": "/v1/chat/completions",
+        "request_count": 3
+      }
+    ],
+    "tokens": [
+      {
+        "label": "/v1/chat/completions",
+        "total_tokens": 15
+      }
+    ]
+  },
+  "items": [
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "label": "/v1/chat/completions",
+      "p95_duration_ms": "<volatile>",
+      "p95_ttft_ms": "<volatile>",
+      "request_count": 3,
+      "request_share": 100,
+      "success_rate": 100,
+      "success_request": 3,
+      "token_share": 100,
+      "total_tokens": 15
+    }
+  ],
+  "page": 1,
+  "page_size": 50,
+  "refreshed_at": "<volatile>",
+  "since": "<volatile>",
+  "summary": {
+    "avg_duration_ms": "<volatile>",
+    "avg_rpm": "<volatile>",
+    "avg_tpm": "<volatile>",
+    "avg_ttft_ms": "<volatile>",
+    "current_rpm": "<volatile>",
+    "current_tpm": "<volatile>",
+    "failed_request": 0,
+    "p95_duration_ms": "<volatile>",
+    "p95_ttft_ms": "<volatile>",
+    "peak_rpm": 3,
+    "peak_tpm": 15,
+    "rates_sampled_at": "<volatile>",
+    "request_count": 3,
+    "success_rate": 100,
+    "success_request": 3,
+    "total_tokens": 15
+  },
+  "timeline": [
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "success_rate": 0,
+      "success_request": 0,
+      "time": "<volatile>",
+      "total_tokens": 0
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "success_rate": 0,
+      "success_request": 0,
+      "time": "<volatile>",
+      "total_tokens": 0
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "success_rate": 0,
+      "success_request": 0,
+      "time": "<volatile>",
+      "total_tokens": 0
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "success_rate": 0,
+      "success_request": 0,
+      "time": "<volatile>",
+      "total_tokens": 0
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "success_rate": 0,
+      "success_request": 0,
+      "time": "<volatile>",
+      "total_tokens": 0
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 0,
+      "success_rate": 0,
+      "success_request": 0,
+      "time": "<volatile>",
+      "total_tokens": 0
+    },
+    {
+      "avg_duration_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "failed_request": 0,
+      "request_count": 3,
+      "success_rate": 100,
+      "success_request": 3,
+      "time": "<volatile>",
+      "total_tokens": 15
+    }
+  ],
+  "total": 1,
+  "total_pages": 1,
+  "until": "<volatile>",
+  "window": "7d"
+}

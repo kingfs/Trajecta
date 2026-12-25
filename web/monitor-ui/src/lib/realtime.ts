@@ -32,6 +32,9 @@ export const REALTIME_TOPIC_PREFIXES = {
     "/api/traces",
     "/api/sessions",
     "/api/overview",
+    // API usage quality reads aggregate the same request index as the
+    // overview; a new recorded request invalidates them with the traffic topic.
+    "/api/usage",
     // The onboarding checklist reads the same three facts traffic and channel
     // writes change (channel configuration, tokens are refreshed by the write
     // that made them, and a newly indexed trace completes the trace step).

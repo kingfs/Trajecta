@@ -23,6 +23,11 @@ test("a collection URL maps to the topic that covers it", () => {
   assert.equal(realtimeTopicForURL("/api/traces?window=7d&page=2"), "traffic");
   assert.equal(realtimeTopicForURL("/api/sessions?window=7d"), "traffic");
   assert.equal(realtimeTopicForURL("/api/overview?window=all"), "traffic");
+  // API usage quality aggregates the same request index and refetches on the
+  // traffic topic, like the overview and the trace/session lists.
+  assert.equal(realtimeTopicForURL(apiPaths.usageEndpoints + "?window=7d&page=1"), "traffic");
+  assert.equal(realtimeTopicForURL(apiPaths.usageModels + "?window=today&sort=tokens"), "traffic");
+  assert.equal(realtimeTopicForURL(apiPaths.usageProviders + "?page=2"), "traffic");
   assert.equal(realtimeTopicForURL(apiPaths.onboarding), "traffic");
   assert.equal(realtimeTopicForURL("/api/findings?window=all"), "traffic");
   assert.equal(realtimeTopicForURL("/api/analysis/jobs"), "traffic");
