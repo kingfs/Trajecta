@@ -94,26 +94,34 @@ func (s *Store) GetUpstreamDetail(upstreamID string, since time.Time, modelFilte
 		return UpstreamDetail{}, err
 	}
 
-	timelineArgs := append([]any{upstreamID}, whereArgs...)
-	var latestRecordedAt any
-	err = s.db.QueryRow(`
-			SELECT MAX(recorded_at)
-			FROM logs
-			WHERE selected_upstream_id = ? AND status_code >= 400`+whereSQL,
-		timelineArgs...,
-	).Scan(&latestRecordedAt)
-	if err != nil {
-		return UpstreamDetail{}, err
-	}
+	// A finite window anchors the failure timeline at the current instant, so
+	// its last bucket is the current bucket (empty when no recent failure
+	// exists) and the grid shares the rolling charts' time axis. The unbounded
+	// ("all") read keeps anchoring at the latest matching failure, or now when
+	// the upstream has never failed.
 	referenceTime := time.Now().UTC()
-	if latestTime, err := timeParseNullableValue(latestRecordedAt); err != nil {
-		return UpstreamDetail{}, err
-	} else if !latestTime.IsZero() {
-		referenceTime = latestTime.UTC()
+	if since.IsZero() {
+		timelineArgs := append([]any{upstreamID}, whereArgs...)
+		var latestRecordedAt any
+		err = s.db.QueryRow(`
+				SELECT MAX(recorded_at)
+				FROM logs
+				WHERE selected_upstream_id = ? AND status_code >= 400`+whereSQL,
+			timelineArgs...,
+		).Scan(&latestRecordedAt)
+		if err != nil {
+			return UpstreamDetail{}, err
+		}
+		if latestTime, err := timeParseNullableValue(latestRecordedAt); err != nil {
+			return UpstreamDetail{}, err
+		} else if !latestTime.IsZero() {
+			referenceTime = latestTime.UTC()
+		}
 	}
 	// The grid and the per-row lookups both go through bucketSlot: a time.Time map
 	// key carries its location, so aligning only one side would never match.
 	bucketStart := bucketSlot(referenceTime, bucketSize, loc).Add(-time.Duration(bucketCount-1) * bucketSize)
+	lastSlot := bucketStart.Add(time.Duration(bucketCount-1) * bucketSize)
 	buckets := make(map[time.Time]int, bucketCount)
 	failureTimelineArgs := append([]any{upstreamID}, whereArgs...)
 	timelineRows, err := s.db.Query(`
@@ -136,10 +144,7 @@ func (s *Store) GetUpstreamDetail(upstreamID string, since time.Time, modelFilte
 			return UpstreamDetail{}, err
 		}
 		slot := bucketSlot(recordedTime, bucketSize, loc)
-		if slot.Before(bucketStart) {
-			continue
-		}
-		if slot.After(referenceTime.Truncate(bucketSize)) {
+		if slot.Before(bucketStart) || slot.After(lastSlot) {
 			continue
 		}
 		if _, ok := buckets[slot]; ok {

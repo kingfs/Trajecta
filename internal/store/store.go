@@ -47,7 +47,8 @@ type Stats struct {
 	FailedRequest  int
 	SuccessRate    float64
 	// Current* counts the trailing 60s over the same filtered rows; Avg*
-	// divides the filtered totals by the filter window span (0 when unwindowed).
+	// divides the filtered totals by the span from the filter start to the
+	// current instant (0 when unwindowed).
 	CurrentRPM     int
 	CurrentTPM     int
 	AvgRPM         float64
@@ -453,7 +454,8 @@ type UsageSummaryRecord struct {
 	AvgDurationMs    int64
 	LastSeen         time.Time
 	// Current* is the trailing-60s rate; Avg* is the window totals divided by
-	// the window span in minutes (0 when unwindowed).
+	// the span from the window start to the current instant in minutes (0 when
+	// unwindowed).
 	CurrentRPM     int
 	CurrentTPM     int
 	AvgRPM         float64

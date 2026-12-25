@@ -258,12 +258,13 @@ func (s *Store) overviewSummary(whereSQL string, whereArgs []any) (OverviewSumma
 // lookup itself is the only query left.
 
 // overviewTimeline returns the bucketed timeline, the peak per-minute RPM and
-// TPM inside the scan, and the instant the scan is anchored at: the latest row
-// the window matched, or wall-clock now when the window is empty. Peak needs
-// minute granularity because the display buckets are hours wide (a 60-minute
-// bucket cannot answer "what was the busiest minute"); minute buckets are
-// accumulated alongside the display buckets from the same rows, so the peak
-// costs no extra scan.
+// TPM inside the scan, and the instant the scan is anchored at: the caller's
+// explicit Anchor when non-zero (the overview handler passes now for rolling
+// windows), otherwise the latest row the window matched, or wall-clock now when
+// the window is empty. Peak needs minute granularity because the display
+// buckets are hours wide (a 60-minute bucket cannot answer "what was the
+// busiest minute"); minute buckets are accumulated alongside the display
+// buckets from the same rows, so the peak costs no extra scan.
 //
 // The anchor is returned rather than re-queried because the average rates need
 // the same instant: the dashboard used to run the identical MAX(recorded_at)
@@ -407,10 +408,12 @@ func (s *Store) overviewTimeline(whereSQL string, whereArgs []any, opts Overview
 
 // attachOverviewRates fills the rate fields of summary from one trailing-60s
 // query plus the window totals it already holds. Average rates divide the
-// window totals by the elapsed span from since to the latest row (or now when
-// the window is empty); an unwindowed ("all") query leaves them at zero
-// because there is no finite span to divide by. referenceTime is the anchor
-// overviewTimeline already read out of the same window.
+// window totals by the elapsed span from since to referenceTime, the anchor
+// overviewTimeline used: for a finite window that is now when the caller passed
+// an explicit Anchor (the overview handler always does for rolling windows),
+// otherwise the latest matching row (or now when the window is empty). An
+// unwindowed ("all") query leaves them at zero because there is no finite span
+// to divide by.
 func (s *Store) attachOverviewRates(summary *OverviewSummary, whereSQL string, whereArgs []any, since, referenceTime time.Time, peakRPM, peakTPM int) error {
 	currentRPM, currentTPM, err := s.currentRatesAll(whereSQL, whereArgs)
 	if err != nil {

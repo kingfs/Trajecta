@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1936,7 +1937,10 @@ func TestPostgresUpstreamAndRoutingAnalyticsRuntimeSQLRoundTrip(t *testing.T) {
 		}
 	}
 
-	base := time.Date(2026, 6, 23, 9, 0, 0, 0, time.UTC)
+	// Seed relative to the current instant: finite-window failure timelines
+	// anchor their last bucket at now, so a fixed historical base would fall
+	// outside the chart grid.
+	base := time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Minute)
 	writeLog("postgres-analytics-ok.http", requestIDs[0], base, model, http.StatusOK, "", "")
 	writeLog("postgres-analytics-rate-limited.http", requestIDs[1], base.Add(10*time.Minute), model, http.StatusTooManyRequests, "rate limit exceeded", "all_targets_open")
 	writeLog("postgres-analytics-other-model.http", requestIDs[2], base.Add(20*time.Minute), "gemini-postgres-analytics-"+suffix, http.StatusBadGateway, "selection failed", "no_supporting_target")
@@ -2854,9 +2858,16 @@ func TestChannelUsageBatchMatchesPerChannelQueries(t *testing.T) {
 			t.Fatalf("GetChannelUsageSummary(%s) error = %v", channelID, err)
 		}
 		got := summaries[channelID]
-		// RatesSampledAt is a wall-clock sampling instant: the aggregates must
-		// match exactly, the instant itself is compared for non-zero only.
+		// RatesSampledAt is a wall-clock sampling instant and Avg* is measured
+		// against the current instant, so two independent calls differ by the
+		// microseconds between them: compare the rates within a tiny tolerance
+		// and everything else exactly.
 		got.RatesSampledAt, want.RatesSampledAt = time.Time{}, time.Time{}
+		if math.Abs(got.AvgRPM-want.AvgRPM) > 1e-6 || math.Abs(got.AvgTPM-want.AvgTPM) > 1e-6 {
+			t.Fatalf("batched summary rates for %s = %v/%v, want ~%v/%v", channelID, got.AvgRPM, got.AvgTPM, want.AvgRPM, want.AvgTPM)
+		}
+		got.AvgRPM, want.AvgRPM = 0, 0
+		got.AvgTPM, want.AvgTPM = 0, 0
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("batched summary for %s = %#v, want %#v", channelID, got, want)
 		}

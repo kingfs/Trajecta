@@ -129,9 +129,12 @@ func (s *Store) usageSummary(baseWhere string, baseArgs []any, since time.Time) 
 		record.RatesSampledAt = sampledAt
 	}
 	if !since.IsZero() {
-		// The span ends at the latest row, not at "now": a data-derived
-		// endpoint keeps the single-key and grouped forms bit-identical.
-		windowMinutes := rateWindowMinutes(since, record.LastSeen)
+		// A finite window's average spans from the window start to the current
+		// instant, the same time axis the trend grids and failure timelines
+		// use. Dividing by the latest row instead made a quiet window look
+		// busier than the chart next to it. An unbounded ("all") query has no
+		// finite span and keeps the zero average.
+		windowMinutes := rateWindowMinutes(since, sampledAt)
 		record.AvgRPM, record.AvgTPM = rateAvg(record.RequestCount, record.TotalTokens, windowMinutes)
 	}
 	return record, nil
@@ -227,8 +230,9 @@ func (s *Store) usageSummariesByGroupKey(groupKey string, since time.Time) (map[
 		record.CurrentRPM = rates.rpm
 		record.CurrentTPM = rates.tpm
 		record.RatesSampledAt = now
-		// Same data-derived span end as the single-key form (see above).
-		windowMinutes := rateWindowMinutes(since, record.LastSeen)
+		// Same finite-window span end as the single-key form: the window start
+		// to the current instant (see usageSummary).
+		windowMinutes := rateWindowMinutes(since, now)
 		record.AvgRPM, record.AvgTPM = rateAvg(record.RequestCount, record.TotalTokens, windowMinutes)
 		summaries[group] = record
 	}
