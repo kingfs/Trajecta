@@ -70,6 +70,7 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 | LLM 分析结果 | `analysis_runs` | 导出；数字自增主键在导入时重新分配 |
 | Responses 运行时状态 | `responses`、`response_items` | 导出 |
 | 审计轨迹 | `request_audits`、`execution_events`、`tool_call_audits` | 导出 |
+| 管理操作审计 | `operation_audit_logs` | 导出；整表导出（不受 `--since/--until` 时间窗影响），导入按 `id` 只追加缺失行，已有审计行不更新、不删除；`change_summary_json` 原样传递，不做密钥解密/重加密 |
 | 运维事件 | `system_events` | 导出；按 `fingerprint` 合并，保留目标的已读/已解决状态 |
 | 原始字节 | `<output_dir>/**/*.http` | 按被导出 `logs` 行引用的路径复制，保留文件 mtime |
 
@@ -91,9 +92,10 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 manifest.json                       # format=trajecta-export/v1、时间窗、各表行数、cassette 统计
 db/channel_configs.jsonl            # 按导出顺序，每行一条记录
 db/channel_models.jsonl
-...                                 # 共 18 张表
+...                                 # 共 19 张表
 db/logs.jsonl
 db/credential_mask_event_states.jsonl
+db/operation_audit_logs.jsonl
 cassettes/<相对路径>.http           # 位于最后，流式复制
 ```
 
@@ -106,7 +108,7 @@ cassettes/<相对路径>.http           # 位于最后，流式复制
 
 导入是**可重复执行的增量合并**，不是恢复快照：
 
-- 行已存在且未变化 → 跳过；变化 → 更新；永远不会删除目标侧已有数据。
+- 行已存在且未变化 → 跳过；变化 → 更新；永远不会删除目标侧已有数据。`operation_audit_logs` 是 append-only 证据表：`id` 已存在时一律跳过，即使内容不同也不更新已有审计行。
 - 同一个 bundle 导入第二次不产生任何写入；较新的 bundle 只应用差异。
 - 整个数据库写入在**一个 `ConfigurationTransaction`** 内完成，失败整体回滚。
 - cassette 文件在事务提交前写入；若事务回滚，本次新建的文件会被删除，避免库里没有索引的孤儿文件。
@@ -131,6 +133,7 @@ cassettes/<相对路径>.http           # 位于最后，流式复制
 | `logs.path` 已存在且 `trace_id` 相同但 mtime/size 变化 | 更新该索引行（保留 `trace_id`），并按新 mtime 覆盖 cassette |
 | `logs.path` 已存在但 `trace_id` 不同 | 跳过该 trace 并把 trace_id 关联的派生/审计行一起跳过，报告里给 warning |
 | `upstream_exchanges.id` / `request_audits.id` 等已存在 | 跳过 |
+| `operation_audit_logs.id` 已存在 | 跳过（append-only：即使内容不同也不更新或删除目标已有审计行；目标证据优先） |
 | `system_events.fingerprint` 已存在 | 合并时间戳；仅当源事件更新时才累加 `occurrence_count`，保留目标已读/已解决状态 |
 | `model_catalog.model` 已存在 | 取更早的首次出现、更晚的最后出现/最后使用 |
 | `responses` / `analysis_runs` 已存在 | 跳过（`analysis_runs` 以 `trace_id+kind+analyzer+analyzer_version+created_at` 判重） |
@@ -145,6 +148,8 @@ cassettes/<相对路径>.http           # 位于最后，流式复制
 ## 密钥处理
 
 `channel_configs.api_key_ciphertext`、`headers_json` 中的密钥成员、`credential_mask_audits.original_value`/`stand_in_value` 都用本机 `{{output_dir}}/trace_index.secret` 加密。导出时用源部署的密钥解密，明文只存在于 bundle 内部；bundle 默认整体加密，所以密码是这批数据的唯一保护。导入时用目标部署的密钥重新加密，目标永远不需要源的密钥文件。
+
+`operation_audit_logs.change_summary_json` 只含白名单安全字段，不是密钥/凭据信封，因此导出、导入都原样传递，不做解密或重加密。
 
 `--allow-plaintext` 可以产出不加密的 bundle，此时渠道凭据是明文，仅应在受控介质上使用。
 

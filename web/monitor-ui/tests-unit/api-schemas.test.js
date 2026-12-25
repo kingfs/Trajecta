@@ -1264,6 +1264,39 @@ const payloads = {
     window: "all",
     refreshed_at: NOW,
   },
+
+  // operation audits
+  operationAuditItemSchema: {
+    id: "audit-1",
+    occurred_at: NOW,
+    source: "monitor",
+    actor_user_id: 1,
+    actor_username: "admin",
+    actor_role: "admin",
+    actor_token_id: 0,
+    actor_token_prefix: "",
+    action: "channel.update",
+    target_type: "channel",
+    target_id: "openai-primary",
+    target_label: "OpenAI Primary",
+    outcome: "success",
+    error_code: "",
+    http_method: "PATCH",
+    route_pattern: "/api/channels/{id}",
+    request_id: "req-audit-1",
+    client_ip: "127.0.0.1",
+    user_agent: "Mozilla/5.0 (Test Browser)",
+    change_summary: { channel_id: "openai-primary", enabled: true },
+    created_at: NOW,
+  },
+  operationAuditListSchema: {
+    // `next_cursor` is omitempty, so a final page omits it entirely.
+    items: [],
+    total: 0,
+    limit: 50,
+    has_more: false,
+    refreshed_at: NOW,
+  },
 };
 
 /* --------------------------------------------------------------- the checks */
@@ -1308,6 +1341,14 @@ describe("api schemas reject a wrong type", () => {
   it("rejects a missing required field", () => {
     const { status_code: _omitted, ...withoutStatus } = traceRowMinimal;
     assert.throws(() => api.traceListItemSchema.parse(withoutStatus));
+  });
+
+  it("rejects a missing required operation-audit field and a non-object change summary", () => {
+    const { action: _omitted, ...withoutAction } = payloads.operationAuditItemSchema;
+    assert.throws(() => api.operationAuditItemSchema.parse(withoutAction));
+    assert.throws(() =>
+      api.operationAuditItemSchema.parse({ ...payloads.operationAuditItemSchema, change_summary: ["not", "a", "map"] }),
+    );
   });
 
   it("rejects a wrong type nested inside a list", () => {
@@ -1398,5 +1439,17 @@ describe("api schemas stay permissive where the Go type says so", () => {
     assert.equal(parsed.steps.length, 3);
     assert.equal(parsed.completed_count, undefined);
     assert.equal(parsed.total, undefined);
+  });
+
+  it("accepts an operation-audit page with a next cursor and strips unknown keys", () => {
+    const parsed = api.operationAuditListSchema.parse({
+      ...payloads.operationAuditListSchema,
+      items: [{ ...payloads.operationAuditItemSchema, a_field_the_backend_added_later: 1 }],
+      next_cursor: "Y3Vyc29y",
+      has_more: true,
+    });
+    assert.equal(parsed.next_cursor, "Y3Vyc29y");
+    assert.equal(parsed.has_more, true);
+    assert.equal("a_field_the_backend_added_later" in parsed.items[0], false);
   });
 });

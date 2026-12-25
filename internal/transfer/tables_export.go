@@ -179,6 +179,10 @@ func exportTable(ctx context.Context, view *store.Store, table string, window ex
 		return runTableExport(ctx, view, table, entry,
 			`SELECT `+credentialMaskEventStateScan+` FROM credential_mask_event_states`, nil, tw, log,
 			scanCredentialMaskEventState, nil)
+	case "operation_audit_logs":
+		return runTableExport(ctx, view, table, entry,
+			`SELECT `+operationAuditLogScan+` FROM operation_audit_logs`, nil, tw, log,
+			scanOperationAuditLog, nil)
 	default:
 		return 0, fmt.Errorf("unknown export table %q", table)
 	}

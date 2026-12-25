@@ -1,12 +1,14 @@
-// Operation audit for the Monitor management surface (#120 phase 1).
+// Operation audit for the Monitor management surface (#120 phase 1 + #120b).
 //
 // The middleware sits outside the Monitor route mux: it assigns a request id,
 // normalizes the concrete path to a registered route pattern, captures the
 // authenticated actor through the state pointer that monitorAuthRequired fills,
 // and records a fallback row for any in-scope mutation that fails (400/401/403/
-// 404/409/5xx) or that no handler audited explicitly. Successful configuration
+// 404/409/5xx) or that no handler audited explicitly. Successful transactional
 // writes are inserted by their handler inside the same ConfigurationTransaction
-// before commit, so a committed change cannot commit without its audit row.
+// before commit, so a committed change cannot commit without its audit row;
+// other writes stamp bounded target/summary state and the middleware fallback
+// records the success row after the response.
 
 package monitor
 
@@ -28,11 +30,13 @@ const (
 )
 
 // monitorOperationRoute maps one write request onto its normalized route
-// pattern, stable action name and target identity. Only phase-1 write points
-// are listed; everything else (exports/imports, secret mappings/suppressions,
-// project aliases, backfills, reanalyze, provider-probe apply,
-// provider-model-detect, MCP writes and reads) is intentionally out of scope
-// and returns an empty action so it is not audited yet.
+// pattern, stable action name and target identity. It covers the Monitor
+// management write points (phase 1 plus #120b): credentials/users, channels and
+// models, aliases, plugins/detectors, settings, secret mapping/suppression
+// maintenance, project aliases, backfill/analysis actions and provider probe
+// writeback. Everything else (export/import bundles, MCP writes and reads,
+// read-only probes and dry-run routes) returns an empty action so it is not
+// audited here.
 //
 // The raw path and query are never stored: only this normalized pattern plus
 // the bounded, URL-decoded target id/label derived from the matched segment.
@@ -101,6 +105,21 @@ func monitorOperationRouteSegments(method string, segments []string, trailingSla
 		case "model-aliases":
 			if method == http.MethodPost {
 				return auditRouteModelAliasesBase, "model_alias.create", "model_alias", "", ""
+			}
+		case "project-aliases":
+			switch method {
+			case http.MethodPost:
+				return "/api/project-aliases", opaudit.ActionProjectAliasSave, "project_alias", "", ""
+			case http.MethodDelete:
+				return "/api/project-aliases", opaudit.ActionProjectAliasDelete, "project_alias", "", ""
+			}
+		case "secret-suppressions":
+			if method == http.MethodPost {
+				return "/api/secret-suppressions", opaudit.ActionSecretSuppressionCreate, "secret_suppression", "", ""
+			}
+		case "provider-model-detect":
+			if method == http.MethodPost {
+				return "/api/provider-model-detect", opaudit.ActionProviderModelDetect, "channel", "", ""
 			}
 		}
 		return "", "", "", "", ""
@@ -184,11 +203,28 @@ func monitorOperationRouteSegments(method string, segments []string, trailingSla
 			if second == "function-executors" && method == http.MethodPost && !trailingSlash {
 				return "/api/responses/function-executors", "settings.function_executors.update", "settings", "function_executors", ""
 			}
+		case "secret-mappings":
+			if second != "" && method == http.MethodDelete && !trailingSlash {
+				return "/api/secret-mappings/{seq}", opaudit.ActionSecretMappingDelete, "secret_mapping", second, ""
+			}
+		case "secret-suppressions":
+			if second != "" && method == http.MethodDelete && !trailingSlash {
+				return "/api/secret-suppressions/{id}", opaudit.ActionSecretSuppressionDelete, "secret_suppression", second, ""
+			}
+		case "resources":
+			if second == "backfill" && method == http.MethodPost && !trailingSlash {
+				return "/api/resources/backfill", opaudit.ActionResourcesBackfill, "backfill", "resources", ""
+			}
+		case "projects":
+			if second == "backfill" && method == http.MethodPost && !trailingSlash {
+				return "/api/projects/backfill", opaudit.ActionProjectsBackfill, "backfill", "projects", ""
+			}
 		}
 		return "", "", "", "", ""
 	}
 
-	// Channels sub-resources and the analysis-queue reset-backfill action.
+	// Traces, sessions, batch analysis, provider probe apply, channels
+	// sub-resources and the analysis-queue reset-backfill action.
 	if len(segments) >= 4 {
 		group := segments[1]
 		if group == "auth" && len(segments) == 4 && segments[2] == "tokens" && method == http.MethodDelete {
@@ -205,6 +241,40 @@ func monitorOperationRouteSegments(method string, segments []string, trailingSla
 		if group == "settings" {
 			if len(segments) == 4 && segments[2] == "analysis-queue" && segments[3] == "reset-backfill" && method == http.MethodPost && !trailingSlash {
 				return "/api/settings/analysis-queue/reset-backfill", "settings.analysis_queue.reset_backfill", "settings", "analysis_queue", ""
+			}
+			return "", "", "", "", ""
+		}
+		if group == "traces" && len(segments) == 4 && method == http.MethodPost && !trailingSlash {
+			traceID := segments[2]
+			if traceID == "" {
+				return "", "", "", "", ""
+			}
+			switch segments[3] {
+			case "reparse":
+				return "/api/traces/{trace_id}/reparse", opaudit.ActionTraceReparse, "trace", traceID, ""
+			case "repair-usage":
+				return "/api/traces/{trace_id}/repair-usage", opaudit.ActionTraceRepairUsage, "trace", traceID, ""
+			case "reanalyze":
+				return "/api/traces/{trace_id}/reanalyze", opaudit.ActionTraceReanalyze, "trace", traceID, ""
+			}
+			return "", "", "", "", ""
+		}
+		if group == "sessions" && len(segments) == 4 && method == http.MethodPost && !trailingSlash {
+			sessionID := segments[2]
+			if sessionID != "" && segments[3] == "reanalyze" {
+				return "/api/sessions/{session_id}/reanalyze", opaudit.ActionSessionReanalyze, "session", sessionID, ""
+			}
+			return "", "", "", "", ""
+		}
+		if group == "analysis" && len(segments) == 4 && method == http.MethodPost && !trailingSlash {
+			if segments[2] == "batch" && segments[3] == "reanalyze" {
+				return "/api/analysis/batch/reanalyze", opaudit.ActionAnalysisBatchReanalyze, "analysis", "batch", ""
+			}
+			return "", "", "", "", ""
+		}
+		if group == "provider-probe" && len(segments) == 4 && method == http.MethodPost && !trailingSlash {
+			if segments[2] == "report" && segments[3] == "apply" {
+				return "/api/provider-probe/report/apply", opaudit.ActionProviderProbeApply, "channel", "", ""
 			}
 			return "", "", "", "", ""
 		}
@@ -266,7 +336,7 @@ func (w *auditStatusWriter) Write(p []byte) (int, error) {
 }
 
 // operationAuditMiddleware wraps the Monitor route mux. It only decorates
-// in-scope write requests; reads and phase-2 write points pass through with no
+// in-scope write requests; reads and non-audited routes pass through with no
 // audit state and no extra headers.
 func operationAuditMiddleware(next http.Handler, recorder *opaudit.Recorder) http.Handler {
 	if next == nil {

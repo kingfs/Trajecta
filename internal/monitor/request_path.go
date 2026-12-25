@@ -15,8 +15,8 @@
 // because both the middleware and the handler decode it exactly once and see
 // the same segment. Harmless encoded identifiers (custom channel/alias IDs,
 // session IDs, model names) and non-audited endpoints (for example
-// /api/sessions/{id}/reanalyze and /api/models/{model}/spec-lookup) keep their
-// existing behavior. The guard applies only to audited phase-1 write routes,
+// /api/models/{model}/spec-lookup) keep their existing behavior. The guard
+// applies only to audited write routes,
 // where structural changes (encoded slash, dot segments, empty segments,
 // trailing slash, control characters/backslash) could bypass or misattribute
 // the audit row; those requests get 404 before routing/auth/audit state and do

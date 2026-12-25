@@ -254,6 +254,39 @@ func (s *Store) ListOperationAudits(ctx context.Context, filter OperationAuditFi
 	}, nil
 }
 
+// CountOperationAuditsBefore reports how many audit rows an explicit cleanup
+// would delete. It exists so the cleanup command can dry-run without deleting.
+func (s *Store) CountOperationAuditsBefore(ctx context.Context, cutoff time.Time) (int, error) {
+	if s == nil || s.db == nil {
+		return 0, errorsNewStoreClosed()
+	}
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM operation_audit_logs WHERE occurred_at < ?`, cutoff.UTC()).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count operation audits: %w", err)
+	}
+	return count, nil
+}
+
+// DeleteOperationAuditsBefore deletes audit rows older than cutoff. It is the
+// single explicit retention path for the append-only table: ordinary
+// management writes only insert rows, and the CLI `db cleanup
+// operation-audits --apply` command is the only production caller. The guard
+// test in operation_audit_append_only_test.go pins both facts.
+func (s *Store) DeleteOperationAuditsBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	if s == nil || s.db == nil {
+		return 0, errorsNewStoreClosed()
+	}
+	result, err := s.db.ExecContext(ctx, `DELETE FROM operation_audit_logs WHERE occurred_at < ?`, cutoff.UTC())
+	if err != nil {
+		return 0, fmt.Errorf("delete operation audits: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("delete operation audits: %w", err)
+	}
+	return affected, nil
+}
+
 func buildOperationAuditFilterClause(filter OperationAuditFilter) ([]string, []any) {
 	var clauses []string
 	var args []any

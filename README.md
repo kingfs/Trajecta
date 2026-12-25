@@ -42,9 +42,10 @@ Trajecta 是一个**本地优先的录制 / 回放代理**。开发时把 SDK �
 | 客户端识别 | 只从请求头与 URL 识别 Claude Code、Codex、Gemini CLI、Cline、Cursor 等客户端 harness（不读 body），给 trace 打标签并支持 `?harness=` 过滤；识别不会改写流量 |
 | 轨迹解析 | 把 cassette 解析成 Observation IR，产出危险工具调用、敏感数据等 findings |
 | 会话轨迹导出 | 把一次 session 的累积历史导出为 ATIF v1.8 JSONL |
-| Agent 接口 | MCP server 暴露 22 个查询 / 重分析工具，让 agent 直接读轨迹而不是抓 HTML |
+| Agent 接口 | MCP server 暴露 23 个查询 / 重分析 / 操作审计工具，让 agent 直接读轨迹而不是抓 HTML |
 | 多上游路由 | 按渠道、权重、p2c 策略与粘性路由选上游，支持模型别名与 per-model 能力覆盖 |
 | 存储分层 | 生产用 Postgres（含 checked-in SQL 迁移），本地用 SQLite，cassette 始终是事实源 |
+| 管理操作审计 | append-only 的 `operation_audit_logs` 记录用户/Token/渠道/设置/运维等敏感管理写操作（含失败/拒绝），支持 Monitor 系统页、CLI 与 MCP 查询；不记录密码/Token/API key/请求体 |
 | 多部署合并 | `trajecta export` / `trajecta import` 把另一套部署的录制、渠道配置与分析结果合并进来；bundle 默认加密，渠道按 `base_url` + API key 识别，可重复导入只应用增量 |
 
 ## 快速开始

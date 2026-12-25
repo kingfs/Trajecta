@@ -30,8 +30,8 @@ func TestToolSchemaSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools() error = %v", err)
 	}
-	if len(listed.Tools) != 22 {
-		t.Fatalf("len(tools) = %d, want 22", len(listed.Tools))
+	if len(listed.Tools) != 23 {
+		t.Fatalf("len(tools) = %d, want 23", len(listed.Tools))
 	}
 
 	tools := make([]toolSnapshot, 0, len(listed.Tools))

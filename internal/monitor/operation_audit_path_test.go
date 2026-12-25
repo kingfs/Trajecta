@@ -555,10 +555,11 @@ func TestOperationAuditAllowsHarmlessEncodedWrites(t *testing.T) {
 	}
 }
 
-// Non-audited endpoints keep their existing encoded-path contract: encoded
-// session ids (with or without a trailing slash) can be reanalyzed, and model
-// spec lookup accepts POST with an escaped model name containing "/" or ":".
-// None of these writes an operation-audit row.
+// Model spec lookup stays non-audited and keeps its encoded-path contract: POST
+// with an escaped model name containing "/" or ":" works and writes no audit
+// row. Session reanalyze is audited from #120b: a harmless encoded session id
+// still works and records the decoded target id, while a trailing slash is a
+// structural anomaly rejected 404 before routing/auth with no job and no row.
 func TestNonAuditedEncodedWriteRoutesKeepWorking(t *testing.T) {
 	st, err := newTestStore(t.TempDir())
 	if err != nil {
@@ -567,15 +568,23 @@ func TestNonAuditedEncodedWriteRoutesKeepWorking(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	mux := muxWithPrincipal(t, st, staticPrincipalVerifier{principal: adminTestPrincipal()})
 
-	for _, path := range []string{
-		"/api/sessions/sess%3A1/reanalyze",
-		"/api/sessions/sess%3A1/reanalyze/",
-	} {
-		rr := httptest.NewRecorder()
-		mux.ServeHTTP(rr, authedRequest(http.MethodPost, path, `{}`))
-		if rr.Code != http.StatusAccepted {
-			t.Fatalf("POST %s = %d, want 202; body=%s", path, rr.Code, rr.Body.String())
-		}
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/sessions/sess%3A1/reanalyze", `{}`))
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("POST encoded session reanalyze = %d, want 202; body=%s", rr.Code, rr.Body.String())
+	}
+	sessionRows := operationAuditsByAction(t, st, "session.reanalyze")
+	if len(sessionRows) != 1 || sessionRows[0].Outcome != "success" ||
+		sessionRows[0].TargetType != "session" || sessionRows[0].TargetID != "sess:1" ||
+		sessionRows[0].RoutePattern != "/api/sessions/{session_id}/reanalyze" ||
+		sessionRows[0].ChangeSummaryJSON != `{"mode":"async","reparse":false,"scan":false}` {
+		t.Fatalf("encoded session reanalyze audit = %+v", sessionRows)
+	}
+
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, authedRequest(http.MethodPost, "/api/sessions/sess%3A1/reanalyze/", `{}`))
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("POST trailing-slash session reanalyze = %d, want 404; body=%s", rr.Code, rr.Body.String())
 	}
 	jobs, err := st.ListAnalysisJobs("", "", "", 20)
 	if err != nil {
@@ -587,8 +596,8 @@ func TestNonAuditedEncodedWriteRoutesKeepWorking(t *testing.T) {
 			sessionJobs++
 		}
 	}
-	if sessionJobs != 2 {
-		t.Fatalf("session_reanalyze jobs for sess:1 = %d, want 2; jobs=%+v", sessionJobs, jobs)
+	if sessionJobs != 1 {
+		t.Fatalf("session_reanalyze jobs for sess:1 = %d, want 1; jobs=%+v", sessionJobs, jobs)
 	}
 
 	for _, tc := range []struct {
@@ -612,8 +621,11 @@ func TestNonAuditedEncodedWriteRoutesKeepWorking(t *testing.T) {
 			t.Fatalf("POST %s query = %q, want %q", tc.path, resp.Query, tc.wantQuery)
 		}
 	}
-	if rows := listAllOperationAudits(t, st); len(rows) != 0 {
-		t.Fatalf("non-audited encoded routes wrote operation audit rows: %s", dumpOperationAudits(t, st))
+	if rows := operationAuditsByAction(t, st, "session.reanalyze"); len(rows) != 1 {
+		t.Fatalf("session.reanalyze rows = %d, want 1; rows=%s", len(rows), dumpOperationAudits(t, st))
+	}
+	if rows := listAllOperationAudits(t, st); len(rows) != 1 {
+		t.Fatalf("unexpected operation audit rows: %s", dumpOperationAudits(t, st))
 	}
 }
 

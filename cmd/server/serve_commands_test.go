@@ -283,8 +283,8 @@ func TestManagementMuxServesStreamableMCP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("session.ListTools() error = %v", err)
 	}
-	if len(tools.Tools) != 22 {
-		t.Fatalf("len(tools.Tools) = %d, want 22", len(tools.Tools))
+	if len(tools.Tools) != 23 {
+		t.Fatalf("len(tools.Tools) = %d, want 23", len(tools.Tools))
 	}
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_traces", Arguments: map[string]any{}})
 	if err != nil {
@@ -365,8 +365,8 @@ func TestManagementMuxServesAuthorizedStreamableMCP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("session.ListTools() error = %v", err)
 	}
-	if len(tools.Tools) != 22 {
-		t.Fatalf("len(tools.Tools) = %d, want 22", len(tools.Tools))
+	if len(tools.Tools) != 23 {
+		t.Fatalf("len(tools.Tools) = %d, want 23", len(tools.Tools))
 	}
 }
 

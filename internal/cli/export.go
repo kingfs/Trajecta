@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	appconfig "github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/transfer"
 )
 
@@ -108,6 +109,10 @@ func runExportWithOptions(opts exportOptions, version string) int {
 		return code
 	}
 	defer closeStore()
+	ctx := context.Background()
+	auditFailure := func(target string) {
+		_ = auditCLIFailure(ctx, st, opaudit.ActionBundleExport, "bundle", exportAuditTarget(opts, target), "", "export_failed", nil)
+	}
 
 	bundlePath, err := resolveExportBundlePath(exportTargetOptions{
 		Out:         opts.out,
@@ -121,12 +126,14 @@ func runExportWithOptions(opts exportOptions, version string) int {
 	})
 	if err != nil {
 		slog.Error("Resolve export target failed", "error", err)
+		auditFailure("")
 		return 1
 	}
 
 	log, err := transfer.NewLogger(opts.stdout, opts.logFile)
 	if err != nil {
 		slog.Error("Open transfer log failed", "error", err)
+		auditFailure(bundlePath)
 		return 1
 	}
 	defer log.Close()
@@ -137,6 +144,7 @@ func runExportWithOptions(opts exportOptions, version string) int {
 	}
 	if opts.allowPlaintext && password != "" {
 		slog.Error("--allow-plaintext cannot be combined with --password", "error", fmt.Errorf("choose one"))
+		auditFailure(bundlePath)
 		return 1
 	}
 
@@ -155,6 +163,7 @@ func runExportWithOptions(opts exportOptions, version string) int {
 	})
 	if err != nil {
 		slog.Error("Export failed", "error", err)
+		auditFailure(bundlePath)
 		return 1
 	}
 
@@ -164,6 +173,18 @@ func runExportWithOptions(opts exportOptions, version string) int {
 	}
 	if result.Password != "" {
 		warnings = append(warnings, "the generated password is shown once and is not stored in the bundle")
+	}
+	// The export wrote its bundle; the audit row records only safe counts and
+	// the bundle path, never the password or its env var value.
+	auditTarget := filepath.Base(result.Bundle)
+	if strings.TrimSpace(result.Bundle) == "" {
+		auditTarget = filepath.Base(bundlePath)
+	}
+	if warn := auditCLISuccess(ctx, st, opaudit.ActionBundleExport, "bundle", auditTarget, "", map[string]any{
+		"tables":    len(result.Tables),
+		"cassettes": result.Cassettes.Count,
+	}); warn != "" {
+		warnings = append(warnings, warn)
 	}
 	if err := WriteResultWithWarnings(opts.stdout, opts.format, "export", result, warnings, func(w io.Writer) error {
 		fmt.Fprintf(w, "bundle: %s\n", result.Bundle)
@@ -192,6 +213,17 @@ func runExportWithOptions(opts exportOptions, version string) int {
 		return 1
 	}
 	return 0
+}
+
+// exportAuditTarget picks the bundle identifier for an audit row when the
+// export failed before a concrete bundle path was resolved.
+func exportAuditTarget(opts exportOptions, bundlePath string) string {
+	for _, candidate := range []string{bundlePath, opts.out, opts.name} {
+		if target := strings.TrimSpace(candidate); target != "" {
+			return filepath.Base(target)
+		}
+	}
+	return ""
 }
 
 // parseWindowTime accepts RFC3339 or a date. A bare date means local midnight

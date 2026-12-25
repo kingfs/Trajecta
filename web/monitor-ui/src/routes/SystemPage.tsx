@@ -8,21 +8,23 @@ import { AnalysisQueuePanel } from "./system/AnalysisQueuePanel";
 import { DatabasePanel } from "./system/DatabasePanel";
 import { HostPanel } from "./system/HostPanel";
 import { NetworkProxyPanel } from "./system/NetworkProxyPanel";
+import { OperationAuditsPanel } from "./system/OperationAuditsPanel";
 import { ServerPanel } from "./system/ServerPanel";
 import { SlowQueryPanel } from "./system/SlowQueryPanel";
 import { ToolsPanel } from "./system/ToolsPanel";
 
 // The system page is admin-only and reads independent snapshots: host and process
 // runtime, PostgreSQL statistics and slow statements, the parse queue, the
-// outbound proxy policy and the server-side tool bindings. It is grouped into
-// five tabs so related reads share a view without losing any of the original
-// panels:
+// outbound proxy policy, the server-side tool bindings and the append-only
+// management operation audit log. It is grouped into six tabs so related reads
+// share a view without losing any of the original panels:
 //
 //   runtime  = host resources + process runtime
 //   network  = outbound proxy policy
 //   database = PostgreSQL statistics + slow statements
 //   queue    = parse/backfill and reanalysis queue policy
 //   tools    = server-side tool bindings
+//   operation-audits = read-only management operation audit log
 //
 // The host and process panels are stacked rather than merged into one summary:
 // they have different failure modes (/proc can be missing, the Go runtime
@@ -96,6 +98,11 @@ export function SystemPage() {
           ),
         },
         { id: "tools", label: t("system.tabTools"), element: withStatus(<ToolsPanel />) },
+        {
+          id: "operation-audits",
+          label: t("system.tabOperationAudits"),
+          element: withStatus(<OperationAuditsPanel />),
+        },
       ]}
     />
   );

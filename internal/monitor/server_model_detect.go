@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/channel"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -79,6 +80,9 @@ type providerModelDetectResponse struct {
 // This endpoint never writes last_probe_at, channel_probe_runs, cassettes or logs.
 func providerModelDetectAPIHandler(st *store.Store, svc *channel.Service, rtr *router.Router) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -104,6 +108,7 @@ func providerModelDetectAPIHandler(st *store.Store, svc *channel.Service, rtr *r
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "channel_id is required"})
 			return
 		}
+		opaudit.SetTarget(r.Context(), "channel", req.ChannelID, "")
 		started := time.Now()
 		if _, err := st.GetChannelConfig(req.ChannelID); err != nil {
 			writeChannelLookupError(w, err, "channel not found")
@@ -136,6 +141,7 @@ func providerModelDetectAPIHandler(st *store.Store, svc *channel.Service, rtr *r
 		}
 		applied, skippedReasons, applyErr := applyProviderModelDetect(r.Context(), st, rtr, service, req, detections)
 		if applyErr != nil {
+			opaudit.ClearChangeSummary(r.Context())
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "model detection not applied: " + applyErr.Error()})
 			return
 		}
@@ -143,6 +149,7 @@ func providerModelDetectAPIHandler(st *store.Store, svc *channel.Service, rtr *r
 			items[i].Applied = applied[i]
 			items[i].SkippedReason = skippedReasons[i]
 		}
+		opaudit.MarkHandled(r.Context())
 
 		writeJSON(w, http.StatusOK, providerModelDetectResponse{
 			ChannelID:  req.ChannelID,
@@ -286,6 +293,24 @@ func applyProviderModelDetect(ctx context.Context, st *store.Store, rtr *router.
 				return err
 			}
 			applied[i] = value
+		}
+		appliedCount := 0
+		for i := range detections {
+			if skipped[i] == "" {
+				appliedCount++
+			}
+		}
+		summary := map[string]any{
+			"overwrite":     req.Overwrite,
+			"applied_count": appliedCount,
+			"skipped_count": len(detections) - appliedCount,
+		}
+		if req.Model != "" {
+			summary["model"] = req.Model
+		}
+		opaudit.SetChangeSummary(ctx, summary)
+		if err := opaudit.RecordSuccessInTx(ctx, opaudit.NewRecorder(st), tx); err != nil {
+			return err
 		}
 		// Publish the routing snapshot before the commit, the same way a channel
 		// write does. Committing first meant a failed reload answered 500 while the

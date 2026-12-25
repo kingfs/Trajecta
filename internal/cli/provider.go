@@ -11,6 +11,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/appdb"
 	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/providerprobe"
 	"github.com/spf13/cobra"
@@ -188,15 +189,35 @@ func runProviderProbeApplyWithOptions(opts providerProbeOptions) int {
 	result, err := svc.ApplyProviderProbeReport(context.Background(), channel.ProviderProbeReportOptions{
 		ChannelID: strings.TrimSpace(opts.id),
 	})
+	auditTarget := strings.TrimSpace(opts.id)
+	if auditTarget == "" {
+		auditTarget = "all"
+	}
 	if err != nil {
+		_ = auditCLIFailure(context.Background(), st, opaudit.ActionProviderProbeApply, "channel", auditTarget, "", "probe_apply_failed", nil)
 		slog.Error("Provider probe apply failed", "error", err)
 		return 2
 	}
+	appliedCount := 0
+	for _, item := range result.Applied {
+		if item.Applied {
+			appliedCount++
+		}
+	}
+	skippedCount := len(result.Applied) - appliedCount
+	auditWarning := auditCLISuccess(context.Background(), st, opaudit.ActionProviderProbeApply, "channel", auditTarget, "", map[string]any{
+		"applied_count": appliedCount,
+		"skipped_count": skippedCount,
+	})
 	command := strings.TrimSpace(opts.command)
 	if command == "" {
 		command = "provider.probe_apply"
 	}
-	if err := WriteResult(stdoutOrDefault(opts.stdout), opts.format, command, result, func(w io.Writer) error {
+	warnings := ResultWarnings(result)
+	if auditWarning != "" {
+		warnings = append(warnings, auditWarning)
+	}
+	if err := WriteResultWithWarnings(stdoutOrDefault(opts.stdout), opts.format, command, result, warnings, func(w io.Writer) error {
 		writeProviderProbeApplyText(w, result)
 		return nil
 	}); err != nil {

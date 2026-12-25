@@ -316,6 +316,60 @@
       "name": "query_failures"
     },
     {
+      "description": "Query the append-only management operation audit log (admin only) with time, actor, action, target, outcome, source and free-text filters and keyset pagination. Records carry safe identifiers and whitelisted change summaries only, never request bodies, secrets or raw error text.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "optional exact action filter, for example trace.reanalyze or channel.update",
+            "type": "string"
+          },
+          "actor": {
+            "description": "optional actor filter: username or numeric user id",
+            "type": "string"
+          },
+          "cursor": {
+            "description": "opaque pagination cursor from a previous response's next_cursor",
+            "type": "string"
+          },
+          "limit": {
+            "description": "maximum items per page, default 50, max 200",
+            "type": "integer"
+          },
+          "outcome": {
+            "description": "optional outcome filter: success, failure, or denied",
+            "type": "string"
+          },
+          "q": {
+            "description": "optional free-text query over safe audit identifier fields",
+            "type": "string"
+          },
+          "since": {
+            "description": "optional lower bound: RFC3339 timestamp or YYYY-MM-DD UTC date; only rows at or after it",
+            "type": "string"
+          },
+          "source": {
+            "description": "optional source filter: monitor, cli, mcp, or system",
+            "type": "string"
+          },
+          "target_id": {
+            "description": "optional exact target identifier filter",
+            "type": "string"
+          },
+          "target_type": {
+            "description": "optional target type filter, for example trace, session, channel, or settings",
+            "type": "string"
+          },
+          "until": {
+            "description": "optional upper bound: RFC3339 timestamp or YYYY-MM-DD UTC date; a date is inclusive through the end of that UTC day",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "query_operation_audits"
+    },
+    {
       "description": "Return routing decision events for one trace, including candidates, selected upstream, outcome, and failure reason.",
       "input_schema": {
         "additionalProperties": false,

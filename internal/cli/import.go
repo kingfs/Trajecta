@@ -6,12 +6,14 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	appconfig "github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/transfer"
 )
 
@@ -93,10 +95,17 @@ func runImportWithOptions(opts importOptions, bundle string) int {
 		return code
 	}
 	defer closeStore()
+	ctx := context.Background()
+	auditFailure := func() {
+		if opts.apply {
+			_ = auditCLIFailure(ctx, st, opaudit.ActionBundleImport, "bundle", filepath.Base(bundle), "", "import_failed", nil)
+		}
+	}
 
 	log, err := transfer.NewLogger(opts.stdout, opts.logFile)
 	if err != nil {
 		slog.Error("Open transfer log failed", "error", err)
+		auditFailure()
 		return 1
 	}
 	defer log.Close()
@@ -117,10 +126,23 @@ func runImportWithOptions(opts importOptions, bundle string) int {
 	})
 	if err != nil {
 		slog.Error("Import failed", "error", err)
+		auditFailure()
 		return 1
 	}
 
-	if err := WriteResultWithWarnings(opts.stdout, opts.format, "import", result, result.Warnings, func(w io.Writer) error {
+	warnings := result.Warnings
+	if opts.apply {
+		// Only an applied import commits changes; a dry run (without --apply)
+		// never records an audit row. The bundle path and safe counts are the
+		// only fields recorded, never the bundle password or channel secrets.
+		if warn := auditCLISuccess(ctx, st, opaudit.ActionBundleImport, "bundle", filepath.Base(bundle), "", map[string]any{
+			"tables":    len(result.Tables),
+			"cassettes": result.Cassettes.Processed,
+		}); warn != "" {
+			warnings = append(warnings, warn)
+		}
+	}
+	if err := WriteResultWithWarnings(opts.stdout, opts.format, "import", result, warnings, func(w io.Writer) error {
 		mode := "applied"
 		if result.DryRun {
 			mode = "dry run (no changes written; re-run with --apply)"

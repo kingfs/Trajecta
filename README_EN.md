@@ -42,9 +42,10 @@ Trajecta is a **local-first record/replay proxy**. Point your SDK or CLI at it d
 | Client detection | Classifies the client harness behind a request (Claude Code, Codex, Gemini CLI, Cline, Cursor, ...) from headers and URL only (never the body), tags the trace and supports `?harness=` filtering; the classification never rewrites traffic |
 | Trajectory parsing | Cassettes are parsed into an Observation IR that yields findings such as dangerous tool calls and sensitive data |
 | Session export | Export a session's cumulative history as ATIF v1.8 JSONL |
-| Agent interface | An MCP server exposes 22 query and reanalysis tools so agents read trajectories instead of scraping HTML |
+| Agent interface | An MCP server exposes 23 query, reanalysis and operation-audit tools so agents read trajectories instead of scraping HTML |
 | Multi-upstream routing | Channel, weight, p2c and sticky routing, with model aliases and per-model capability overrides |
 | Storage tiers | Postgres in production (with checked-in SQL migrations), SQLite locally, cassettes always authoritative |
+| Operation audit | Append-only `operation_audit_logs` records sensitive management writes (users, tokens, channels, settings, operations; including failures/denials), queryable from the Monitor, CLI and MCP, without storing passwords, tokens, API keys or bodies |
 | Multi-deployment merge | `trajecta export` / `trajecta import` merge another deployment's recordings, channel configuration and analysis results; the bundle is encrypted by default, channels are matched by `base_url` + API key, and re-importing only applies the delta |
 
 ## Quick Start

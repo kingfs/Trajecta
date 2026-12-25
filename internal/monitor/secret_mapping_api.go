@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
 
@@ -188,6 +189,9 @@ func secretMappingListAPIHandler(admin SecretMappingAdmin) http.HandlerFunc {
 // detector was not changed.
 func secretMappingDeleteAPIHandler(admin SecretMappingAdmin) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodDelete {
 			http.NotFound(w, r)
 			return
@@ -202,6 +206,7 @@ func secretMappingDeleteAPIHandler(admin SecretMappingAdmin) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid secret mapping sequence"})
 			return
 		}
+		opaudit.SetTarget(r.Context(), "secret_mapping", strconv.FormatUint(seq, 10), "")
 		row, found, err := admin.DeleteMappingBySeq(seq)
 		if err != nil {
 			if errors.Is(err, secretmask.ErrMappingAdminUnavailable) {
@@ -215,6 +220,7 @@ func secretMappingDeleteAPIHandler(admin SecretMappingAdmin) http.HandlerFunc {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "secret mapping not found"})
 			return
 		}
+		opaudit.SetChangeSummary(r.Context(), map[string]any{"deleted": true})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"deleted": true,
 			"seq":     row.Seq,

@@ -14,6 +14,7 @@ import (
 
 	"github.com/kingfs/Trajecta/internal/app/query"
 	"github.com/kingfs/Trajecta/internal/detector"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -149,6 +150,9 @@ func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppres
 // the reparse actions). The four read routes are claimed by the transport first.
 func legacyTraceAPIHandler(st *store.Store, suppressed func(rule string, value []byte) bool, det *detector.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		path := strings.TrimPrefix(pathClean(r.URL.Path), "/api/traces/")
 		path = strings.Trim(path, "/")
 		if path == "" {
@@ -209,7 +213,12 @@ func handleTraceReparse(w http.ResponseWriter, r *http.Request, st *store.Store,
 	if !ok {
 		return
 	}
-	runTraceReanalysis(w, r, st, requestMode(req.Mode, "sync"), func(svc *reanalysis.Service) (store.AnalysisJobRecord, error) {
+	opaudit.SetTarget(r.Context(), "trace", entry.ID, "")
+	mode := requestMode(req.Mode, "sync")
+	runTraceReanalysis(w, r, st, mode, map[string]any{
+		"mode": mode,
+		"scan": req.Scan,
+	}, func(svc *reanalysis.Service) (store.AnalysisJobRecord, error) {
 		return svc.EnqueueTraceReparse(entry.ID, reanalysis.TraceOptions{Scan: req.Scan})
 	}, func(svc *reanalysis.Service) (reanalysis.Result, error) {
 		return svc.ReparseTrace(r.Context(), entry.ID, reanalysis.TraceOptions{Scan: req.Scan})
@@ -232,11 +241,16 @@ func handleTraceRepairUsage(w http.ResponseWriter, r *http.Request, st *store.St
 	if !ok {
 		return
 	}
-	if req.RewriteCassette && requestMode(req.Mode, "sync") == "async" {
+	mode := requestMode(req.Mode, "sync")
+	if req.RewriteCassette && mode == "async" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "rewrite_cassette is only supported in sync mode"})
 		return
 	}
-	runTraceReanalysis(w, r, st, requestMode(req.Mode, "sync"), func(svc *reanalysis.Service) (store.AnalysisJobRecord, error) {
+	opaudit.SetTarget(r.Context(), "trace", entry.ID, "")
+	runTraceReanalysis(w, r, st, mode, map[string]any{
+		"mode":             mode,
+		"rewrite_cassette": req.RewriteCassette,
+	}, func(svc *reanalysis.Service) (store.AnalysisJobRecord, error) {
 		return svc.EnqueueTraceRepairUsage(entry.ID)
 	}, func(svc *reanalysis.Service) (reanalysis.Result, error) {
 		return svc.RepairTraceUsage(r.Context(), entry.ID, reanalysis.RepairUsageOptions{RewriteCassette: req.RewriteCassette})

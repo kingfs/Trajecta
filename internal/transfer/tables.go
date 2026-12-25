@@ -983,6 +983,61 @@ func scanCredentialMaskEventState(rows *sql.Rows) (credentialMaskEventStateRow, 
 	return r, nil
 }
 
+// ---------------------------------------------------------------------------
+// operation_audit_logs
+//
+// Append-only management-operation evidence. The rows are exported verbatim:
+// change_summary_json is already built from the management-operation audit
+// whitelist and holds only safe identifiers, so nothing is decrypted or
+// re-encrypted here. Export always carries the full table (the --since/--until
+// window applies to logs, and therefore to the cassettes they reference, only).
+// ---------------------------------------------------------------------------
+
+type operationAuditLogRow struct {
+	ID                string `json:"id"`
+	OccurredAt        string `json:"occurred_at"`
+	Source            string `json:"source"`
+	ActorUserID       int64  `json:"actor_user_id"`
+	ActorUsername     string `json:"actor_username"`
+	ActorRole         string `json:"actor_role"`
+	ActorTokenID      int64  `json:"actor_token_id"`
+	ActorTokenPrefix  string `json:"actor_token_prefix"`
+	Action            string `json:"action"`
+	TargetType        string `json:"target_type"`
+	TargetID          string `json:"target_id"`
+	TargetLabel       string `json:"target_label"`
+	Outcome           string `json:"outcome"`
+	ErrorCode         string `json:"error_code"`
+	HTTPMethod        string `json:"http_method"`
+	RoutePattern      string `json:"route_pattern"`
+	RequestID         string `json:"request_id"`
+	ClientIP          string `json:"client_ip"`
+	UserAgent         string `json:"user_agent"`
+	ChangeSummaryJSON string `json:"change_summary_json"`
+	CreatedAt         string `json:"created_at"`
+}
+
+const operationAuditLogScan = `id, occurred_at, source, actor_user_id, actor_username, actor_role, actor_token_id, actor_token_prefix, action, target_type, target_id, target_label, outcome, error_code, http_method, route_pattern, request_id, client_ip, user_agent, change_summary_json, created_at`
+
+func scanOperationAuditLog(rows *sql.Rows) (operationAuditLogRow, error) {
+	var r operationAuditLogRow
+	var occurredAt, actorUserID, actorTokenID, createdAt any
+	err := rows.Scan(
+		&r.ID, &occurredAt, &r.Source, &actorUserID, &r.ActorUsername, &r.ActorRole,
+		&actorTokenID, &r.ActorTokenPrefix, &r.Action, &r.TargetType, &r.TargetID,
+		&r.TargetLabel, &r.Outcome, &r.ErrorCode, &r.HTTPMethod, &r.RoutePattern,
+		&r.RequestID, &r.ClientIP, &r.UserAgent, &r.ChangeSummaryJSON, &createdAt,
+	)
+	if err != nil {
+		return r, err
+	}
+	r.OccurredAt = anyTimeString(occurredAt)
+	r.ActorUserID = anyInt64(actorUserID)
+	r.ActorTokenID = anyInt64(actorTokenID)
+	r.CreatedAt = anyTimeString(createdAt)
+	return r, nil
+}
+
 // jsonLine marshals one row and appends the newline delimiter.
 func jsonLine(v any) ([]byte, error) {
 	data, err := json.Marshal(v)

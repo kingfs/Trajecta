@@ -7,6 +7,25 @@ import (
 
 type requestStateKey struct{}
 
+type requestMetaKey struct{}
+
+// WithRequestMeta attaches request metadata to ctx for entry points that do
+// not run through the Monitor middleware (notably MCP). Tool handlers read it
+// to stamp request_id, method, route, client ip and user agent on audit rows.
+func WithRequestMeta(ctx context.Context, meta Meta) context.Context {
+	return context.WithValue(ctx, requestMetaKey{}, meta)
+}
+
+// RequestMetaFromContext returns request metadata attached by an outer
+// transport middleware, if any.
+func RequestMetaFromContext(ctx context.Context) (Meta, bool) {
+	if ctx == nil {
+		return Meta{}, false
+	}
+	meta, ok := ctx.Value(requestMetaKey{}).(Meta)
+	return meta, ok
+}
+
 // RequestState is the mutable per-request audit state shared by the Monitor
 // middleware, the auth middleware, and handlers. It is created by the
 // middleware before the inner mux runs and read after the response returns.
@@ -103,6 +122,27 @@ func (s *RequestState) SetTarget(targetType, targetID, targetLabel string) {
 		s.meta.TargetLabel = targetLabel
 	}
 	s.mu.Unlock()
+}
+
+// ClearChangeSummary drops any pending change summary from the request state.
+// It is used when a transaction rolls back or rejects after a handler staged a
+// success summary, so the middleware fallback failure row cannot carry
+// uncommitted values.
+func (s *RequestState) ClearChangeSummary() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.summary = nil
+	s.mu.Unlock()
+}
+
+// ClearChangeSummary drops the pending change summary on the request state
+// found in ctx, if any.
+func ClearChangeSummary(ctx context.Context) {
+	if state := RequestStateFromContext(ctx); state != nil {
+		state.ClearChangeSummary()
+	}
 }
 
 // SetChangeSummary merges safe summary fields into the request state; the

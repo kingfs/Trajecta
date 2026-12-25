@@ -39,6 +39,43 @@ const (
 	OutcomeDenied  = "denied"
 )
 
+// Stable action names shared by the Monitor, CLI and MCP entry points. One
+// operation keeps one action name no matter which surface executed it, so a
+// query does not have to merge separately named rows for the same change.
+const (
+	ActionSecretMappingDelete       = "secret_mapping.delete"
+	ActionSecretMappingPrune        = "secret_mapping.prune"
+	ActionSecretMappingCompact      = "secret_mapping.compact"
+	ActionSecretSuppressionCreate   = "secret_suppression.create"
+	ActionSecretSuppressionDelete   = "secret_suppression.delete"
+	ActionProjectAliasSave          = "project_alias.save"
+	ActionProjectAliasDelete        = "project_alias.delete"
+	ActionResourcesBackfill         = "resources.backfill"
+	ActionProjectsBackfill          = "projects.backfill"
+	ActionAnalysisBatchReanalyze    = "analysis.batch_reanalyze"
+	ActionTraceReanalyze            = "trace.reanalyze"
+	ActionTraceReparse              = "trace.reparse"
+	ActionTraceRepairUsage          = "trace.repair_usage"
+	ActionTraceScan                 = "trace.scan"
+	ActionSessionReanalyze          = "session.reanalyze"
+	ActionSessionAnalyze            = "session.analyze"
+	ActionAnalysisRefresh           = "analysis.refresh"
+	ActionAnalysisRegroupFindings   = "analysis.regroup_findings"
+	ActionAnalysisBackfillExchanges = "analysis.backfill_exchanges"
+	ActionProviderProbeApply        = "provider.probe_apply"
+	ActionProviderModelDetect       = "provider.model_detect"
+	ActionBundleExport              = "bundle.export"
+	ActionBundleImport              = "bundle.import"
+	ActionDBCleanupRequests         = "db.cleanup.requests"
+	ActionDBCleanupRetention        = "db.cleanup.retention"
+	ActionDBCleanupOperationAudits  = "db.cleanup.operation_audits"
+	ActionDBMigrateUp               = "db.migrate.up"
+	ActionDBMigrateOptimizeIndexes  = "db.migrate.optimize_indexes"
+	ActionSettingsSecretRotate      = "settings.secret.rotate"
+	ActionLayoutApply               = "layout.apply"
+	ActionLayoutSanitizePaths       = "layout.sanitize_paths"
+)
+
 // Entry is one operation-audit record before persistence. Callers fill only
 // these safe fields; the Recorder fills defaults, sanitizes lengths and builds
 // change_summary_json from the safe whitelist.
@@ -176,78 +213,118 @@ func OutcomeForStatus(status int) string {
 // header, dsn, proxy_url, body, ...) are not listed and are dropped even if a
 // caller passes them by mistake.
 var changeSummaryKeyWhitelist = map[string]struct{}{
-	"action_note":            {},
-	"alias":                  {},
-	"allowed_models":         {},
-	"analysis_batch_size":    {},
-	"analysis_interval_ms":   {},
-	"api_type":               {},
-	"backfill_batch_size":    {},
-	"backfill_chunk_size":    {},
-	"backfill_enabled":       {},
-	"backfill_interval_ms":   {},
-	"backfill_low_watermark": {},
-	"backfill_scope":         {},
-	"base_url_changed":       {},
-	"capabilities_updated":   {},
-	"capacity_hint":          {},
-	"channel_id":             {},
-	"changed_fields":         {},
-	"created":                {},
-	"credentials_updated":    {},
-	"deleted":                {},
-	"discovered_count":       {},
-	"display_name":           {},
-	"enabled":                {},
-	"enabled_count":          {},
-	"executor_count":         {},
-	"expires_set":            {},
-	"force":                  {},
-	"headers_updated":        {},
-	"http_proxy_set":         {},
-	"https_proxy_set":        {},
-	"max_result_bytes":       {},
-	"model":                  {},
-	"model_discovery":        {},
-	"models_added":           {},
-	"models_disabled":        {},
-	"models_enabled":         {},
-	"models_removed":         {},
-	"name":                   {},
-	"no_proxy_set":           {},
-	"parse_batch_size":       {},
-	"parse_interval_ms":      {},
-	"parse_max_attempts":     {},
-	"password_reset":         {},
-	"plan":                   {},
-	"plan_engine":            {},
-	"prefix":                 {},
-	"priority":               {},
-	"priority_mode":          {},
-	"probe_status":           {},
-	"protocol_family":        {},
-	"provider_preset":        {},
-	"proxy_configured":       {},
-	"proxy_updated":          {},
-	"redaction_arguments":    {},
-	"redaction_output":       {},
-	"reset_backfill":         {},
-	"responses_strategy":     {},
-	"role":                   {},
-	"route_plan_log_level":   {},
-	"routing_profile":        {},
-	"rpm_limit":              {},
-	"scope":                  {},
-	"selection_policy":       {},
-	"settings_updated":       {},
-	"severity":               {},
-	"status":                 {},
-	"target_model":           {},
-	"timeout":                {},
-	"ttl_set":                {},
-	"weight":                 {},
-	"max_rpm":                {},
-	"max_tpm":                {},
+	"action_note":                {},
+	"alias":                      {},
+	"alias_key":                  {},
+	"allowed_models":             {},
+	"analysis_batch_size":        {},
+	"analysis_interval_ms":       {},
+	"api_type":                   {},
+	"applied":                    {},
+	"applied_count":              {},
+	"async":                      {},
+	"backfill_batch_size":        {},
+	"backfill_chunk_size":        {},
+	"backfill_enabled":           {},
+	"backfill_interval_ms":       {},
+	"backfill_low_watermark":     {},
+	"backfill_scope":             {},
+	"base_url_changed":           {},
+	"before":                     {},
+	"bytes":                      {},
+	"canonical_key":              {},
+	"capabilities_updated":       {},
+	"capacity_hint":              {},
+	"cassette_count":             {},
+	"cassettes":                  {},
+	"channel_id":                 {},
+	"changed_fields":             {},
+	"count":                      {},
+	"created":                    {},
+	"credentials_updated":        {},
+	"deleted_cassettes":          {},
+	"deleted_count":              {},
+	"deleted":                    {},
+	"deleted_logs":               {},
+	"deleted_upstream_exchanges": {},
+	"discovered_count":           {},
+	"display_name":               {},
+	"enabled":                    {},
+	"enabled_count":              {},
+	"executor_count":             {},
+	"expires_set":                {},
+	"failed":                     {},
+	"force":                      {},
+	"freed_bytes":                {},
+	"headers_updated":            {},
+	"http_proxy_set":             {},
+	"https_proxy_set":            {},
+	"inserted":                   {},
+	"item_count":                 {},
+	"limit":                      {},
+	"max_result_bytes":           {},
+	"matched_requests":           {},
+	"migrated":                   {},
+	"mode":                       {},
+	"model":                      {},
+	"model_discovery":            {},
+	"moves":                      {},
+	"models_added":               {},
+	"models_disabled":            {},
+	"models_enabled":             {},
+	"models_removed":             {},
+	"name":                       {},
+	"no_proxy_set":               {},
+	"overwrite":                  {},
+	"parse_batch_size":           {},
+	"parse_interval_ms":          {},
+	"parse_max_attempts":         {},
+	"password_reset":             {},
+	"plan":                       {},
+	"plan_engine":                {},
+	"prefix":                     {},
+	"priority":                   {},
+	"priority_mode":              {},
+	"probe_status":               {},
+	"protocol_family":            {},
+	"provider_preset":            {},
+	"proxy_configured":           {},
+	"proxy_updated":              {},
+	"queued":                     {},
+	"redaction_arguments":        {},
+	"redaction_output":           {},
+	"rebuilt_sessions":           {},
+	"reparse":                    {},
+	"repair_usage":               {},
+	"reset_backfill":             {},
+	"responses_strategy":         {},
+	"rewrite_cassette":           {},
+	"role":                       {},
+	"rotated":                    {},
+	"route_plan_log_level":       {},
+	"routing_profile":            {},
+	"rows":                       {},
+	"rpm_limit":                  {},
+	"rule":                       {},
+	"scan":                       {},
+	"scope":                      {},
+	"selection_policy":           {},
+	"settings_updated":           {},
+	"severity":                   {},
+	"skipped":                    {},
+	"skipped_count":              {},
+	"status":                     {},
+	"tables":                     {},
+	"target_model":               {},
+	"timeout":                    {},
+	"total_log_rows":             {},
+	"traces":                     {},
+	"ttl_set":                    {},
+	"updated":                    {},
+	"weight":                     {},
+	"window":                     {},
+	"max_rpm":                    {},
+	"max_tpm":                    {},
 }
 
 // SanitizeChangeSummary keeps only whitelisted keys with safe scalar/list

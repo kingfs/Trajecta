@@ -321,6 +321,8 @@ func dispatchTable(s *importState, table string, body io.Reader, size int64, tar
 		return s.handleCredentialMaskAudits(body, size)
 	case "credential_mask_event_states":
 		return s.handleCredentialMaskEventStates(body, size)
+	case "operation_audit_logs":
+		return s.handleOperationAuditLogs(body, size)
 	case "semantic_nodes":
 		// Dropped by migration 20261111000000; an older bundle still carries it.
 		// Read it to the end, report it as legacy-skipped and keep going:

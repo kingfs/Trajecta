@@ -357,6 +357,11 @@ test.beforeEach(async ({ page }) => {
     if (path === "/api/system/runtime") {
       return route.fulfill({ json: systemRuntimePayload() });
     }
+    if (path === "/api/operation-audits") {
+      return route.fulfill({
+        json: { items: [], total: 0, limit: 50, has_more: false, refreshed_at: "2026-12-20T10:00:00Z" },
+      });
+    }
     if (path === "/api/settings/network-proxy") {
       if (method === "PATCH") {
         const body = route.request().postDataJSON();
@@ -5100,7 +5105,7 @@ test("every route and every tab renders without reaching the error boundary", as
     ["/models", ["square", "usage", "aliases"]],
     ["/routing", ["strategy", "limits", "inspector"]],
     ["/connect", ["clients", "tokens"]],
-    ["/system", ["runtime", "network", "database", "queue", "tools"]],
+    ["/system", ["runtime", "network", "database", "queue", "tools", "operation-audits"]],
     ["/about", []],
   ];
   for (const [path, tabs] of PAGES) {

@@ -47,9 +47,15 @@ func configurationAPIHandler(st *store.Store, rtr *router.Router, svc *channel.S
 			}
 			return reloadRouterWithCommit(rtr, txService, commit)
 		})
-		if err != nil && !errors.Is(err, rejected) {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "configuration not applied: " + err.Error()})
-			return
+		if err != nil {
+			// A handler may have staged a success summary before the transaction
+			// rolled back or rejected; drop it so the middleware fallback failure
+			// row cannot carry uncommitted values.
+			opaudit.ClearChangeSummary(r.Context())
+			if !errors.Is(err, rejected) {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "configuration not applied: " + err.Error()})
+				return
+			}
 		}
 		if err == nil {
 			opaudit.MarkHandled(r.Context())

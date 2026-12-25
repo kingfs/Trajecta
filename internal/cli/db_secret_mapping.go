@@ -7,11 +7,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/appdb"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 	"github.com/spf13/cobra"
@@ -591,6 +593,13 @@ func runDBSecretMappingDelete(opts dbSecretMappingDeleteOptions) error {
 	default:
 		selector = "contains"
 	}
+	// The audit target is the safe selector: the sequence number when a row is
+	// targeted by sequence, otherwise the selector name. Real values, stand-ins
+	// and fingerprints are never written to the audit table.
+	auditTargetID := selector
+	if selector == "seq" {
+		auditTargetID = strconv.FormatUint(opts.seq, 10)
+	}
 
 	if ctx.fileExists {
 		if opts.apply {
@@ -599,6 +608,7 @@ func runDBSecretMappingDelete(opts dbSecretMappingDeleteOptions) error {
 			case "real":
 				entry, found, err := ctx.mapping.DeleteMappingByReal(real)
 				if err != nil {
+					recordMaintenanceAuditFailure(ctx.store, opaudit.ActionSecretMappingDelete, "secret_mapping", auditTargetID, "", "secret_mapping_delete_failed", nil)
 					return dbSecretMappingOperationalError("SECRET_MAPPING_DELETE_FAILED", err)
 				}
 				if found {
@@ -607,6 +617,7 @@ func runDBSecretMappingDelete(opts dbSecretMappingDeleteOptions) error {
 			case "seq":
 				entry, found, err := ctx.mapping.DeleteMappingBySeq(opts.seq)
 				if err != nil {
+					recordMaintenanceAuditFailure(ctx.store, opaudit.ActionSecretMappingDelete, "secret_mapping", auditTargetID, "", "secret_mapping_delete_failed", nil)
 					return dbSecretMappingOperationalError("SECRET_MAPPING_DELETE_FAILED", err)
 				}
 				if found {
@@ -617,6 +628,7 @@ func runDBSecretMappingDelete(opts dbSecretMappingDeleteOptions) error {
 					return strings.Contains(mapping.Real, contains) || strings.Contains(mapping.Fake, contains)
 				})
 				if err != nil {
+					recordMaintenanceAuditFailure(ctx.store, opaudit.ActionSecretMappingDelete, "secret_mapping", auditTargetID, "", "secret_mapping_delete_failed", nil)
 					return dbSecretMappingOperationalError("SECRET_MAPPING_DELETE_FAILED", err)
 				}
 				removed = matched
@@ -641,6 +653,13 @@ func runDBSecretMappingDelete(opts dbSecretMappingDeleteOptions) error {
 	deleted := 0
 	if opts.apply {
 		deleted = matched
+	}
+	if opts.apply && deleted > 0 {
+		summary := map[string]any{"deleted": true}
+		if selector == "contains" {
+			summary = map[string]any{"count": deleted}
+		}
+		recordMaintenanceAuditSuccess(ctx.store, opaudit.ActionSecretMappingDelete, "secret_mapping", auditTargetID, "", summary)
 	}
 	result := map[string]any{
 		"path":         ctx.path,
@@ -726,6 +745,9 @@ func runDBSecretMappingPrune(opts dbSecretMappingPruneOptions) error {
 	filter := store.CredentialMaskAuditFilter{Rule: rule, Since: since, Until: until}
 	originals, auditRows, undecryptable, err := collectDBSecretMappingOriginals(ctx.store, filter)
 	if err != nil {
+		if opts.apply {
+			recordMaintenanceAuditFailure(ctx.store, opaudit.ActionSecretMappingPrune, "secret_mapping", rule, "", "secret_mapping_audit_query_failed", nil)
+		}
 		return dbSecretMappingOperationalError("SECRET_MAPPING_AUDIT_QUERY_FAILED", err)
 	}
 	originalSet := make(map[string]struct{}, len(originals))
@@ -751,6 +773,7 @@ func runDBSecretMappingPrune(opts dbSecretMappingPruneOptions) error {
 				return wanted
 			})
 			if err != nil {
+				recordMaintenanceAuditFailure(ctx.store, opaudit.ActionSecretMappingPrune, "secret_mapping", rule, "", "secret_mapping_prune_failed", nil)
 				return dbSecretMappingOperationalError("SECRET_MAPPING_PRUNE_FAILED", err)
 			}
 			deleted = len(removed)
@@ -778,9 +801,17 @@ func runDBSecretMappingPrune(opts dbSecretMappingPruneOptions) error {
 	if opts.apply && opts.purgeAudits {
 		purged, err := ctx.store.DeleteCredentialMaskAudits(filter)
 		if err != nil {
+			recordMaintenanceAuditFailure(ctx.store, opaudit.ActionSecretMappingPrune, "secret_mapping", rule, "", "secret_mapping_audit_purge_failed", nil)
 			return dbSecretMappingOperationalError("SECRET_MAPPING_AUDIT_PURGE_FAILED", err)
 		}
 		purgedAudits = purged
+	}
+	if opts.apply && (deleted > 0 || purgedAudits > 0) {
+		summary := map[string]any{"rule": rule, "count": deleted}
+		if opts.purgeAudits {
+			summary["rows"] = purgedAudits
+		}
+		recordMaintenanceAuditSuccess(ctx.store, opaudit.ActionSecretMappingPrune, "secret_mapping", rule, "", summary)
 	}
 
 	result := map[string]any{
@@ -968,6 +999,7 @@ func runDBSecretMappingCompact(opts dbSecretMappingCompactOptions) error {
 	}
 	compactResult, err := store.CompactSecretMappingFile(path)
 	if err != nil {
+		recordMaintenanceAuditNewStore(cfg, opaudit.ActionSecretMappingCompact, "secret_mapping", "compact", filepath.Base(path), "secret_mapping_compact_failed", nil)
 		if store.IsSecretMappingStoreLocked(err) {
 			return ExitError{
 				code:     ExitCodeAPI,
@@ -978,6 +1010,10 @@ func runDBSecretMappingCompact(opts dbSecretMappingCompactOptions) error {
 		}
 		return dbSecretMappingOperationalError("SECRET_MAPPING_COMPACT_FAILED", err)
 	}
+	recordMaintenanceAuditNewStore(cfg, opaudit.ActionSecretMappingCompact, "secret_mapping", "compact", filepath.Base(path), "", map[string]any{
+		"count":       compactResult.Entries,
+		"freed_bytes": compactResult.FileSizeBefore - compactResult.FileSizeAfter,
+	})
 	warnings = append(warnings, dbSecretMappingBackupWarning)
 	result["mutated"] = true
 	result["file_size_before"] = compactResult.FileSizeBefore

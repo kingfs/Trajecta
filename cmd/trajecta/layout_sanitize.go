@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kingfs/Trajecta/internal/legacymigrate"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 )
 
 func newLayoutSanitizeCommand(runtime *cliRuntime, root *string) *cobra.Command {
@@ -64,6 +65,15 @@ It scans both the cassette vault (for files the index has not seen yet) and the 
 			if err != nil {
 				return err
 			}
+			if !report.DryRun {
+				errorCode := ""
+				if report.Failed() {
+					errorCode = "layout_sanitize_paths_failed"
+				}
+				if warning := recordLayoutAudit(cfg, opaudit.ActionLayoutSanitizePaths, "cassettes", layoutAuditLabel(dir, "cassettes"), layoutSanitizeAuditSummary(report), errorCode); warning != "" {
+					warnings = append(warnings, warning)
+				}
+			}
 			if report.DatabasePathsOutsidePrefix > 0 {
 				warnings = append(warnings, fmt.Sprintf("%d index paths containing ':' are outside the database prefix %q and were left unchanged", report.DatabasePathsOutsidePrefix, report.DBPrefix))
 			}
@@ -85,6 +95,23 @@ It scans both the cassette vault (for files the index has not seen yet) and the 
 	cmd.Flags().IntVar(&limit, "limit", 0, "apply at most this many moves (0 = all)")
 	cmd.Flags().IntVar(&sample, "sample", 10, "how many moved entries to print")
 	return cmd
+}
+
+// layoutSanitizeAuditSummary reports the applied colon-path repair counters in
+// whitelisted keys; raw paths and failure messages are never recorded.
+func layoutSanitizeAuditSummary(report *legacymigrate.CassettePathRepairReport) map[string]any {
+	if report == nil {
+		return nil
+	}
+	summary := map[string]any{"moves": report.MovesPlanned}
+	if apply := report.Apply; apply != nil {
+		summary["applied_count"] = apply.Moved
+		summary["skipped_count"] = apply.AlreadyApplied + apply.MissingSource + apply.TargetExists
+		summary["failed"] = apply.FailedMoves
+		summary["bytes"] = apply.MovedBytes
+		summary["rows"] = apply.DatabaseRows
+	}
+	return summary
 }
 
 func printCassettePathRepair(w io.Writer, report *legacymigrate.CassettePathRepairReport, sample int) {

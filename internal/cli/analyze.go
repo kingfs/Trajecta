@@ -15,6 +15,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/appdb"
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/detector"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	"github.com/kingfs/Trajecta/internal/sessionanalysis"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -86,6 +87,12 @@ type analyzeBatchOptions struct {
 	enqueue         bool
 	format          string
 	stdout          io.Writer
+	// auditAction/auditTargetType/auditTargetID let `analyze refresh` reuse the
+	// batch pipeline while recording its own action. Empty values mean the
+	// `analyze batch` defaults.
+	auditAction     string
+	auditTargetType string
+	auditTargetID   string
 }
 
 type analyzeSessionOptions struct {
@@ -411,8 +418,10 @@ func runAnalyzeReparse(opts analyzeReparseOptions) int {
 	reanalysisResult, err := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine}).ReparseTrace(context.Background(), opts.traceID, reanalysis.TraceOptions{})
 	if err != nil {
 		slog.Error("Failed to reparse trace", "trace_id", opts.traceID, "error", err)
+		recordMaintenanceAuditFailure(traceStore, opaudit.ActionTraceReparse, "trace", opts.traceID, "", "reparse_failed", map[string]any{"mode": "sync", "scan": false})
 		return 1
 	}
+	recordMaintenanceAuditSuccess(traceStore, opaudit.ActionTraceReparse, "trace", opts.traceID, "", map[string]any{"mode": "sync", "scan": false})
 	output := map[string]any{
 		"trace_id":       opts.traceID,
 		"parser":         reanalysisResult.Observation.Parser,
@@ -434,6 +443,27 @@ func runAnalyzeReparse(opts analyzeReparseOptions) int {
 	return 0
 }
 
+// analyzeReanalyzeAuditSummary is the whitelisted flag summary of the trace
+// branch of `analyze reanalyze`.
+func analyzeReanalyzeAuditSummary(opts analyzeReanalyzeOptions) map[string]any {
+	return map[string]any{
+		"mode":         "sync",
+		"reparse":      opts.reparse,
+		"scan":         opts.scan,
+		"repair_usage": opts.repairUsage,
+	}
+}
+
+// analyzeSessionReanalyzeAuditSummary is the session branch shape: the session
+// branch ignores --repair-usage, so it must not claim repair work ran.
+func analyzeSessionReanalyzeAuditSummary(opts analyzeReanalyzeOptions) map[string]any {
+	return map[string]any{
+		"mode":    "sync",
+		"reparse": opts.reparse,
+		"scan":    opts.scan,
+	}
+}
+
 func runAnalyzeRepairUsage(opts analyzeRepairUsageOptions) int {
 	cfg, err := config.Load(opts.configPath)
 	if err != nil {
@@ -452,8 +482,10 @@ func runAnalyzeRepairUsage(opts analyzeRepairUsageOptions) int {
 	})
 	if err != nil {
 		slog.Error("Failed to repair usage", "trace_id", opts.traceID, "error", err)
+		recordMaintenanceAuditFailure(traceStore, opaudit.ActionTraceRepairUsage, "trace", opts.traceID, "", "repair_usage_failed", map[string]any{"mode": "sync", "rewrite_cassette": opts.rewriteCassette})
 		return 1
 	}
+	recordMaintenanceAuditSuccess(traceStore, opaudit.ActionTraceRepairUsage, "trace", opts.traceID, "", map[string]any{"mode": "sync", "rewrite_cassette": opts.rewriteCassette})
 	output := map[string]any{
 		"trace_id":          opts.traceID,
 		"changed":           result.Usage.Changed,
@@ -493,7 +525,16 @@ func runAnalyzeBackfillExchanges(opts analyzeBackfillExchangesOptions) int {
 	})
 	if err != nil {
 		slog.Error("Failed to backfill exchange metadata", "error", err)
+		if !opts.dryRun {
+			recordMaintenanceAuditFailure(traceStore, opaudit.ActionAnalysisBackfillExchanges, "analysis", "backfill_exchanges", "", "backfill_exchanges_failed", nil)
+		}
 		return 1
+	}
+	if !result.DryRun {
+		recordMaintenanceAuditSuccess(traceStore, opaudit.ActionAnalysisBackfillExchanges, "analysis", "backfill_exchanges", "", map[string]any{
+			"count":   result.Scanned,
+			"updated": result.UpdatedModel + result.UpdatedEntry,
+		})
 	}
 	if err := WriteResult(stdoutOrDefault(opts.stdout), opts.format, "analyze backfill-exchanges", result, func(w io.Writer) error {
 		_, err := fmt.Fprintf(w, "backfilled exchange metadata: scanned=%d updated_model=%d updated_entry=%d legacy_or_unknown=%d missing_cassette=%d conflicts=%d dry_run=%t\n",
@@ -522,9 +563,11 @@ func runAnalyzeReanalyze(opts analyzeReanalyzeOptions) int {
 	svc := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine})
 	if opts.traceID != "" {
 		var result reanalysis.Result
+		summary := analyzeReanalyzeAuditSummary(opts)
 		if opts.repairUsage {
 			if result, err = svc.RepairTraceUsage(context.Background(), opts.traceID, reanalysis.RepairUsageOptions{}); err != nil {
 				slog.Error("Failed to repair usage", "trace_id", opts.traceID, "error", err)
+				recordMaintenanceAuditFailure(traceStore, opaudit.ActionTraceReanalyze, "trace", opts.traceID, "", "reanalyze_failed", summary)
 				return 1
 			}
 		}
@@ -538,8 +581,10 @@ func runAnalyzeReanalyze(opts analyzeReanalyzeOptions) int {
 		}
 		if err != nil {
 			slog.Error("Failed to reanalyze trace", "trace_id", opts.traceID, "error", err)
+			recordMaintenanceAuditFailure(traceStore, opaudit.ActionTraceReanalyze, "trace", opts.traceID, "", "reanalyze_failed", summary)
 			return 1
 		}
+		recordMaintenanceAuditSuccess(traceStore, opaudit.ActionTraceReanalyze, "trace", opts.traceID, "", summary)
 		output := map[string]any{
 			"trace_id": opts.traceID,
 			"job_id":   result.Job.ID,
@@ -564,8 +609,10 @@ func runAnalyzeReanalyze(opts analyzeReanalyzeOptions) int {
 	result, err := svc.ReanalyzeSession(context.Background(), opts.sessionID, reanalysis.SessionOptions{Reparse: opts.reparse, Scan: opts.scan})
 	if err != nil {
 		slog.Error("Failed to reanalyze session", "session_id", opts.sessionID, "error", err)
+		recordMaintenanceAuditFailure(traceStore, opaudit.ActionSessionReanalyze, "session", opts.sessionID, "", "session_reanalyze_failed", analyzeSessionReanalyzeAuditSummary(opts))
 		return 1
 	}
+	recordMaintenanceAuditSuccess(traceStore, opaudit.ActionSessionReanalyze, "session", opts.sessionID, "", analyzeSessionReanalyzeAuditSummary(opts))
 	output := map[string]any{
 		"session_id":      opts.sessionID,
 		"job_id":          result.Job.ID,
@@ -597,13 +644,50 @@ func runAnalyzeBatch(opts analyzeBatchOptions) int {
 	}
 	defer traceStore.Close()
 
+	action := opts.auditAction
+	if action == "" {
+		action = opaudit.ActionAnalysisBatchReanalyze
+	}
+	targetType := opts.auditTargetType
+	if targetType == "" {
+		targetType = "analysis"
+	}
+	targetID := opts.auditTargetID
+	if targetID == "" {
+		targetID = "batch"
+	}
+	mode := "sync"
+	if opts.enqueue {
+		mode = "async"
+	}
+	failureCode := "batch_reanalyze_failed"
+	if action == opaudit.ActionAnalysisRefresh {
+		failureCode = "refresh_failed"
+	}
+	summary := map[string]any{
+		"mode":             mode,
+		"repair_usage":     opts.repairUsage,
+		"reparse":          opts.reparse,
+		"scan":             opts.scan,
+		"rewrite_cassette": opts.rewriteCassette,
+		"limit":            opts.limit,
+	}
 	traceIDs, err := resolveAnalyzeBatchTraceIDs(traceStore, opts)
 	if err != nil {
 		slog.Error("Failed to resolve batch traces", "error", err)
+		recordMaintenanceAuditFailure(traceStore, action, targetType, targetID, "", failureCode, summary)
 		return 1
 	}
+	summary["count"] = len(traceIDs)
 	svc := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine})
 	results, completed, enqueued, failed := runAnalyzeBatchTraces(context.Background(), svc, traceIDs, opts, normalizeAnalyzeWorkers(opts.workers, cfg.DatabaseMaxOpenConns()))
+	summary["queued"] = enqueued
+	summary["failed"] = failed
+	if failed > 0 {
+		recordMaintenanceAuditFailure(traceStore, action, targetType, targetID, "", "partial_failure", summary)
+	} else {
+		recordMaintenanceAuditSuccess(traceStore, action, targetType, targetID, "", summary)
+	}
 	output := map[string]any{
 		"trace_count":  len(traceIDs),
 		"completed":    completed,
@@ -724,6 +808,9 @@ func normalizeAnalyzeWorkers(requested int, maxOpenConns int) int {
 
 func runAnalyzeRefresh(opts analyzeBatchOptions) int {
 	if strings.TrimSpace(opts.sessionID) == "" {
+		opts.auditAction = opaudit.ActionAnalysisRefresh
+		opts.auditTargetType = "analysis"
+		opts.auditTargetID = "refresh"
 		return runAnalyzeBatch(opts)
 	}
 	cfg, err := config.Load(opts.configPath)
@@ -737,13 +824,33 @@ func runAnalyzeRefresh(opts analyzeBatchOptions) int {
 		return 1
 	}
 	defer traceStore.Close()
+	auditSessionID := strings.TrimSpace(opts.sessionID)
+	mode := "sync"
+	if opts.enqueue {
+		mode = "async"
+	}
+	summary := map[string]any{
+		"mode":    mode,
+		"reparse": true,
+		"scan":    true,
+	}
+	if !opts.enqueue {
+		// The sync branch can repair usage before the session reanalysis; the
+		// async branch only enqueues EnqueueSessionReanalyze and must not claim
+		// repair/rewrite steps it does not run.
+		summary["repair_usage"] = opts.repairUsage
+		summary["rewrite_cassette"] = opts.repairUsage && opts.rewriteCassette
+	}
 	svc := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine})
 	if opts.enqueue {
 		job, err := svc.EnqueueSessionReanalyze(opts.sessionID, reanalysis.SessionOptions{Reparse: true, Scan: true})
 		if err != nil {
 			slog.Error("Failed to enqueue session refresh", "session_id", opts.sessionID, "error", err)
+			recordMaintenanceAuditFailure(traceStore, opaudit.ActionAnalysisRefresh, "session", auditSessionID, "", "refresh_failed", summary)
 			return 1
 		}
+		summary["queued"] = 1
+		recordMaintenanceAuditSuccess(traceStore, opaudit.ActionAnalysisRefresh, "session", auditSessionID, "", summary)
 		output := map[string]any{
 			"session_id": opts.sessionID,
 			"job_id":     job.ID,
@@ -763,11 +870,13 @@ func runAnalyzeRefresh(opts analyzeBatchOptions) int {
 		traceIDs, err := resolveAnalyzeBatchTraceIDs(traceStore, opts)
 		if err != nil {
 			slog.Error("Failed to resolve session traces for usage repair", "session_id", opts.sessionID, "error", err)
+			recordMaintenanceAuditFailure(traceStore, opaudit.ActionAnalysisRefresh, "session", auditSessionID, "", "refresh_failed", summary)
 			return 1
 		}
 		for _, traceID := range traceIDs {
 			if _, err := svc.RepairTraceUsage(context.Background(), traceID, reanalysis.RepairUsageOptions{RewriteCassette: opts.rewriteCassette}); err != nil {
 				slog.Error("Failed to repair usage before session refresh", "trace_id", traceID, "error", err)
+				recordMaintenanceAuditFailure(traceStore, opaudit.ActionAnalysisRefresh, "session", auditSessionID, "", "refresh_failed", summary)
 				return 1
 			}
 		}
@@ -775,8 +884,11 @@ func runAnalyzeRefresh(opts analyzeBatchOptions) int {
 	result, err := svc.ReanalyzeSession(context.Background(), opts.sessionID, reanalysis.SessionOptions{Reparse: true, Scan: true})
 	if err != nil {
 		slog.Error("Failed to refresh session", "session_id", opts.sessionID, "error", err)
+		recordMaintenanceAuditFailure(traceStore, opaudit.ActionAnalysisRefresh, "session", auditSessionID, "", "refresh_failed", summary)
 		return 1
 	}
+	summary["count"] = result.Session.TraceCount
+	recordMaintenanceAuditSuccess(traceStore, opaudit.ActionAnalysisRefresh, "session", auditSessionID, "", summary)
 	output := map[string]any{
 		"session_id":      opts.sessionID,
 		"job_id":          result.Job.ID,
@@ -808,14 +920,21 @@ func runAnalyzeSession(opts analyzeSessionOptions) int {
 	}
 	defer traceStore.Close()
 
+	auditSessionID := strings.TrimSpace(opts.sessionID)
+	auditSummary := map[string]any{"mode": "sync", "reparse": false, "scan": false}
+	auditFailure := func() {
+		recordMaintenanceAuditFailure(traceStore, opaudit.ActionSessionAnalyze, "session", auditSessionID, "", "session_analyze_failed", auditSummary)
+	}
 	summary, err := traceStore.GetSession(opts.sessionID)
 	if err != nil {
 		slog.Error("Failed to load session", "session_id", opts.sessionID, "error", err)
+		auditFailure()
 		return 1
 	}
 	traces, err := traceStore.ListTracesBySession(opts.sessionID)
 	if err != nil {
 		slog.Error("Failed to load session traces", "session_id", opts.sessionID, "error", err)
+		auditFailure()
 		return 1
 	}
 	findingsByTrace := map[string][]observe.Finding{}
@@ -823,6 +942,7 @@ func runAnalyzeSession(opts analyzeSessionOptions) int {
 		findings, err := traceStore.ListFindings(trace.ID, store.FindingFilter{})
 		if err != nil {
 			slog.Error("Failed to load trace findings", "trace_id", trace.ID, "error", err)
+			auditFailure()
 			return 1
 		}
 		findingsByTrace[trace.ID] = findings
@@ -831,6 +951,7 @@ func runAnalyzeSession(opts analyzeSessionOptions) int {
 	outputJSON, err := sessionanalysis.Marshal(output)
 	if err != nil {
 		slog.Error("Failed to marshal session analysis", "session_id", opts.sessionID, "error", err)
+		auditFailure()
 		return 1
 	}
 	runID, err := traceStore.SaveAnalysisRun(store.AnalysisRunRecord{
@@ -844,8 +965,12 @@ func runAnalyzeSession(opts analyzeSessionOptions) int {
 	})
 	if err != nil {
 		slog.Error("Failed to save analysis run", "session_id", opts.sessionID, "error", err)
+		auditFailure()
 		return 1
 	}
+	auditSummary["count"] = len(output.TraceRefs)
+	auditSummary["item_count"] = len(output.FindingRefs)
+	recordMaintenanceAuditSuccess(traceStore, opaudit.ActionSessionAnalyze, "session", auditSessionID, "", auditSummary)
 	result := map[string]any{
 		"id":               runID,
 		"session_id":       opts.sessionID,
@@ -1031,8 +1156,10 @@ func runAnalyzeScan(opts analyzeScanOptions) int {
 	result, err := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine}).RescanTrace(context.Background(), opts.traceID)
 	if err != nil {
 		slog.Error("Failed to scan trace", "trace_id", opts.traceID, "error", err)
+		recordMaintenanceAuditFailure(traceStore, opaudit.ActionTraceScan, "trace", opts.traceID, "", "scan_failed", map[string]any{"scan": true})
 		return 1
 	}
+	recordMaintenanceAuditSuccess(traceStore, opaudit.ActionTraceScan, "trace", opts.traceID, "", map[string]any{"scan": true})
 	output := map[string]any{
 		"trace_id": opts.traceID,
 		"findings": result.FindingCount,
@@ -1145,6 +1272,9 @@ func runAnalyzeRegroupFindings(opts analyzeRegroupOptions) int {
 	selection, err := regroupSelection(traceStore, opts)
 	if err != nil {
 		slog.Error("Failed to select traces", "error", err)
+		if opts.apply {
+			recordMaintenanceAuditFailure(traceStore, opaudit.ActionAnalysisRegroupFindings, "analysis", "regroup_findings", "", "regroup_findings_failed", map[string]any{"mode": "apply"})
+		}
 		return 1
 	}
 	result := analyzeRegroupResult{
@@ -1163,6 +1293,14 @@ func runAnalyzeRegroupFindings(opts analyzeRegroupOptions) int {
 		slog.Warn("Failed to count remaining findings", "error", err)
 	} else {
 		result.Remaining = remaining
+	}
+	if opts.apply {
+		recordMaintenanceAuditSuccess(traceStore, opaudit.ActionAnalysisRegroupFindings, "analysis", "regroup_findings", "", map[string]any{
+			"mode":    "apply",
+			"count":   result.Processed,
+			"failed":  result.Failed,
+			"skipped": result.Skipped,
+		})
 	}
 	return writeRegroupResult(opts, result)
 }
