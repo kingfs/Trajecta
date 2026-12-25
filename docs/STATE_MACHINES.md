@@ -175,7 +175,7 @@
 
 - 状态：本地 secret 文件、`*.bak.<ts>`、所有密文列。
 - 事件：rotate 命令、崩溃、运行中的 serve。
-- 实现：keyring + `tlsec:v2:<key-id>` 信封。轮换先把新旧 key 原子写入 `trace_index.keys.json`，再重加密渠道、TLS 与凭据遮蔽审计行，最后更新兼容用的 `trace_index.secret`；旧 key 保留，任意一步崩溃或运行中 rotate 都可读。触发方式仍然只有运维手动执行 `trajecta db secret rotate`，没有自动轮换。
+- 实现：keyring + `tlsec:v2:<key-id>` 信封。轮换先把新旧 key 原子写入 `trace_index.keys.json`，再备份并更新兼容用的 `trace_index.secret`，然后重加密 `channel_configs` 的 API key/敏感 header 与 `credential_mask_audits`，并在同一事务清空 `trace_findings.match_hash`；TLS 证书/私钥是文件，不参与轮换。旧 key 保留，任意一步崩溃或运行中 rotate 都可读。触发方式仍然只有运维手动执行 `trajecta db secret rotate`，没有自动轮换。
 - 已知边界：keyring 会保留退役 key，需要运维在确认无旧密文后手动清理；Monitor JWT 由活动 key 派生，轮换会使现有登录失效（安全预期）。
 
 ## 18. 登录限流（`monitor/server_auth.go`）
