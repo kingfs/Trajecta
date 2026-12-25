@@ -5,7 +5,8 @@
 // merge into Postgres, cassette magic rewrite and structural validation,
 // SQLite archiving), the cassette vault reorganisation and reconciliation, and
 // every server-management command group the server binary used to carry: analyze,
-// audit, auth, config, db, doctor, migrate, models, provider, schema and tools.
+// audit, auth, config, db, doctor, migrate, models, provider, schema, stats and
+// tools.
 //
 // Commands that write are dry runs unless --apply is passed.
 package main
@@ -63,7 +64,7 @@ func newRootCommand() *cobra.Command {
 
 It runs every operation that does not need the proxy process. That is the
 management command groups the server binary used to carry - analyze, audit,
-auth, config, db, doctor, migrate, models, provider, schema and tools - plus the
+auth, config, db, doctor, migrate, models, provider, schema, stats and tools - plus the
 deployment work specific to this CLI: reading a .env file, migrating a
 pre-rename llm-tracelab deployment onto the current layout, reorganising the
 recorded .http cassette vault, and reconciling it with the trace index.
