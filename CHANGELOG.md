@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Added
 - 新增只读统计命令 `trajecta stats body-sizes`：从现有 `logs` 表按窗口（默认 `30d`；`today`/`24h` 均为滚动 24 小时）与交换类型/端点/模型/流式过滤，输出请求体、响应体及可选请求/响应头长度的精确分位（`p50`/`p90`/`p95`/`p99`/`p99.9`/`max`，最近秩，0 长度计入有效样本）与 `>1/8/16/32/64 MiB` 的严格超限计数/占比，并支持分组与文本/JSON 输出。该报告只覆盖已索引的数据面录制 exchange：不含 Monitor 管理面请求大小采样与未索引 `.http` 备份 cassette 核对，不新增表/列/迁移、不采样，也不修改数据面或管理面限额。
+- `/v1/models` 与 `/v1/models/{id}` 的 registry 元数据条目补充扁平能力字段 `context_window`、`max_output_tokens`、`input_modalities`、`output_modalities`，与既有的 `context_length`、`max_output`、`architecture` 和 `top_provider` 同源；只读取这些字段名的 OpenAI 兼容发现客户端可直接取得上下文、输出上限和模态声明，未知模型仍只返回最小对象。测试覆盖别名命中、扁平字段的 JSON 名称以及未知模型的字段省略。
 
 ## [3.7.12] - 2026-12-25
 

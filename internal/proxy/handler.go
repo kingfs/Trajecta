@@ -70,22 +70,26 @@ type aggregatedModelListEntry struct {
 	// Created is required by the OpenAI model schema; every entry reports the same fixed value
 	// because the catalog is a projection of the routing configuration (see
 	// aggregatedModelCreatedAt).
-	Created       int64                        `json:"created"`
-	CanonicalSlug string                       `json:"canonical_slug,omitempty"`
-	Name          string                       `json:"name,omitempty"`
-	Object        string                       `json:"object,omitempty"`
-	OwnedBy       string                       `json:"owned_by,omitempty"`
-	Provider      string                       `json:"provider,omitempty"`
-	Description   string                       `json:"description,omitempty"`
-	Summary       string                       `json:"summary,omitempty"`
-	Family        string                       `json:"family,omitempty"`
-	Series        string                       `json:"series,omitempty"`
-	Tags          []string                     `json:"tags,omitempty"`
-	ContextLength int                          `json:"context_length,omitempty"`
-	MaxModelLen   int                          `json:"max_model_len,omitempty"`
-	MaxOutput     int                          `json:"max_output,omitempty"`
-	Architecture  *aggregatedModelArchitecture `json:"architecture,omitempty"`
-	TopProvider   *aggregatedModelTopProvider  `json:"top_provider,omitempty"`
+	Created          int64                        `json:"created"`
+	CanonicalSlug    string                       `json:"canonical_slug,omitempty"`
+	Name             string                       `json:"name,omitempty"`
+	Object           string                       `json:"object,omitempty"`
+	OwnedBy          string                       `json:"owned_by,omitempty"`
+	Provider         string                       `json:"provider,omitempty"`
+	Description      string                       `json:"description,omitempty"`
+	Summary          string                       `json:"summary,omitempty"`
+	Family           string                       `json:"family,omitempty"`
+	Series           string                       `json:"series,omitempty"`
+	Tags             []string                     `json:"tags,omitempty"`
+	ContextLength    int                          `json:"context_length,omitempty"`
+	ContextWindow    int                          `json:"context_window,omitempty"`
+	MaxModelLen      int                          `json:"max_model_len,omitempty"`
+	MaxOutput        int                          `json:"max_output,omitempty"`
+	MaxOutputTokens  int                          `json:"max_output_tokens,omitempty"`
+	InputModalities  []string                     `json:"input_modalities,omitempty"`
+	OutputModalities []string                     `json:"output_modalities,omitempty"`
+	Architecture     *aggregatedModelArchitecture `json:"architecture,omitempty"`
+	TopProvider      *aggregatedModelTopProvider  `json:"top_provider,omitempty"`
 }
 
 type aggregatedModelArchitecture struct {

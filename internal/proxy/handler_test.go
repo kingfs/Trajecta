@@ -135,7 +135,8 @@ func TestHandlerWithNoUpstreamsServesOpenAIModelDetail(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("json.Unmarshal() error = %v; body=%s", err, rec.Body.String())
 	}
-	if payload.ID != "qwen3.6-35b-a3b" || payload.ContextLength != 262144 || payload.MaxOutput != 65536 {
+	if payload.ID != "qwen3.6-35b-a3b" || payload.ContextLength != 262144 || payload.ContextWindow != 262144 ||
+		payload.MaxOutput != 65536 || payload.MaxOutputTokens != 65536 {
 		t.Fatalf("payload = %+v, want enriched qwen3.6-35b-a3b metadata", payload)
 	}
 
