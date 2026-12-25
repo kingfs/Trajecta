@@ -6,9 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [3.7.12] - 2026-12-25
+
+### Changed
+- 文档同步：`IMPLEMENTATION_STATUS`、`MONITOR_GUIDE`、`AGENTS.md`、`SECURITY.md`、`ARCHITECTURE`、`STORAGE_AND_DEPLOYMENT`、`SECRET_MASKING` 与 `DEVELOPMENT` 对齐当前实现——补充渠道配置/实时统计分页（`include_usage=0`、停用渠道折叠区）、模型/渠道共享趋势图与 `/api/models` 的 `trends`/`avg_ttft_ms`/`avg_duration_ms`、24h 滚动窗口与流量页今日本地自然日例外、onboarding 完成隐藏与一次性标记、`GET /api/models/{model}` 已知模型空窗口 200、`GET /api/events/summary` 严重度口径、Monitor 会话滚动续期/绝对上限与每 Host:端口 Cookie 作用域；修正上游没有窗口平均、失败时间线锚点、遮蔽映射/抑制名单接口需 admin 等表述，新增「信任边界与威胁模型」以及备份/恢复、磁盘满应急与密钥轮换演练顺序，并更正密钥轮换范围中不存在的 TLS 私钥重加密表述。
+- 发布记录整理：`CHANGELOG.md` 按 tag 历史把 `[Unreleased]` 中混放的条目拆入 `[3.7.12] - 2026-12-25`、`[3.7.11] - 2026-12-24` 与 `[3.7.10] - 2026-12-23`，`[Unreleased]` 恢复为空；补齐 `[Unreleased]`、`[3.7.12]`、`[3.7.11]`、`[3.7.10]` 的 compare 链接，保留 3.7.9 及更早历史与 Known Limitations。
+
+### Removed
+- 清理 Monitor UI 中未被引用的模块与相关未使用依赖：移除 `SessionList.tsx`、`copy-button.tsx`、`avatar.tsx`、`form.tsx`、`metric-tile.tsx`、`scroll-area.tsx`、`states.tsx`、`useDebouncedValue.ts` 与 `ModelSquarePanel.tsx`，以及仅被这些模块使用的 `@radix-ui/react-avatar`、`@radix-ui/react-scroll-area`、`react-hook-form` 与对应锁文件条目。
+
+### Fixed
+- 流量页「请求 / 会话 / 项目」三个标签页选择「今日」时从显示时区当天 0 点到当前时刻；其他报告页继续使用最近 24 小时滚动窗口，实时页通过 `/api/traces?window=24h` 保持最近 24 小时。
+- 窗口平均速率与失败时间线锚点口径统一：有限窗口（今日/24h/近 7 天/近 30 天）的 RPM/TPM 平均改为「窗口总量 ÷（窗口起点 → 当前时刻 UTC）」，概览、渠道/模型用量摘要与 Stats 一致，修复空闲窗口下各页面仍以最后一条记录为终点导致的分母不一致；上游详情失败时间线与路由失败时间线在有限窗口以当前时刻为锚点（含尾部空桶），`全部` 以最新记录为锚点（没有记录时以当前时刻）；`全部` 平均仍为 0。上游列表/详情仍只展示当前速率与平均 TTFT，不提供窗口平均。
+
+## [3.7.11] - 2026-12-24
+
 ### Added
 - Monitor 用量趋势数据：`/api/models` 的模型项新增 `trends`（与渠道列表同一形状、共享时间网格），渠道与模型趋势桶新增 `avg_ttft_ms` / `avg_duration_ms`（只对有效 TTFT/耗时样本求均值）；模型列表、模型详情、渠道列表与渠道详情的趋势查询都支持按当前时间锚定，滚动窗口的桶不再各自以最后一条记录为锚点。
 - Monitor 登录会话支持滚动续期与绝对上限：`auth.session_ttl`（默认 24 小时）按已认证活动滚动换签，`auth.session_max_lifetime`（默认 168 小时，可用 `TRAJECTA_AUTH_SESSION_MAX_LIFETIME`）限制自登录起的绝对寿命；WebSocket 在续签点主动用关闭码 `4001` 要求客户端重新认证，避免连接无限期保有旧握手身份。
+
+### Changed
+- Monitor 时间窗口统一为滚动跨度：`today`（含空值与 `24h` 别名）改为最近 24 小时，不再从显示时区当天 0 点起算；7 天/30 天同理为滚动窗口，`all` 保持无下界。概览、流量/会话、事件、渠道、模型、上游、项目与资源的 `window=today` 语义一致；趋势图以当前时间的桶收尾，`today` 为 24 个 1 小时桶（覆盖当前小时），修复概览中“昨天 16 点有数据但时间轴显示 0”的错位。
+- Monitor 模型与渠道的实时统计页结构调整：模型实时统计移除「模型用量」卡片网格、搜索与分页，改为顶部按模型的多维趋势图（请求与失败 / Token / 速率 / TTFT 与延迟）、下方汇总读数条；渠道实时统计改为顶部按渠道的共享趋势图、汇总读数条与每渠道用量卡。两个页面都只展示所选窗口内有流量的模型/渠道，零流量对象不进入趋势、汇总或卡片。
+- Monitor 渠道页拆为「渠道配置」（默认 `/channels`）与「实时统计」（`?tab=usage`）两个标签：配置页只展示渠道身份、模型覆盖与探测状态，行内请求、Token、RPM/TPM 指标、汇总与趋势图移入实时统计；`enabled=false` 的渠道收进底部默认折叠的「已停用渠道」区，可展开并直接重新启用，`plugin_enabled=false` 或无可路由模型不算停用。配置列表改用 `GET /api/channels?include_usage=0`（跳过用量摘要/趋势聚合、不订阅 `traffic` 实时主题），`provider-presets` 与 `catalog/providers` 改为打开创建弹窗时才读取。
+- Monitor 页头收紧：重置 `h1–h4` 浏览器默认 margin，`page-header` 改为 `py-2`、18px 标题且不再叠加多余下边距；渠道与模型详情顶栏同步压缩。事件页空状态、实时页空请求流与渠道空趋势图不再被强制撑高。
+- Monitor 登录页重做为与主控制台一致的精简认证页：移除 Cookie 实现说明、使用说明和首次访问的“token 无效”报错，增加明确的登录中状态、失败提示与键盘/移动端可用性；认证检查的瞬时 5xx/网络错误不再被当成退出。
+
+### Fixed
+- Monitor 概览「接入引导」在三步完成后自动隐藏并写入每用户一次性完成标记，后续状态回退或刷新不再显示；模型清单表头与会话轨迹兜底不再露出 `providers.status` / `conversation.toolCall` 原始键；实时页队列与渠道健康、渠道探测状态、来源/存储模式及 Trace 失败摘要改用本地化文案。
+- `GET /api/models/{model}?window=` 对配置或历史中存在、但所选窗口无记录的模型返回空统计的 200，不再误报 404；`GET /api/events/summary` 的 `critical`/`error`/`warning` 改为统计窗口内全部事件（`unread` 仍只计未读），与事件页汇总卡文案一致。
+- 同主机不同端口的两个 Monitor 不再互相登出：会话 Cookie 名改为由外部 `Host`（主机名与端口）派生的独立作用域，登录只替换自己的 Cookie，退出只清本作用域及旧共享名；升级后旧全局 Cookie 不再被信任，各端需重新登录一次。已登录请求在滚动到期前会自动续签，浏览器在续签区间内保持会话，到达绝对上限后才失效。
+
+## [3.7.10] - 2026-12-23
+
+### Added
 - Monitor 概览新增三步 onboarding 清单（`GET /api/onboarding`）：按当前用户的真实事实展示渠道、API Token 与首条客户端可见 trace 是否就绪，并链接到对应页面。接口只读，渠道判定使用元数据投影（不解密渠道密钥），不建表、不写 `app_settings`，也不触碰录制或路由路径；折叠状态保存在本地存储。真实服务夹具挂载隔离 auth store，未配置 auth store 的隔离夹具下 token 步保持未完成、其余步骤照常返回。
 - 路由检查器补全（`POST /api/routing/inspect` 与 Monitor 路由页）：候选始终输出 `weight`、`priority`（包括合法 `priority: 0`；旧响应缺字段时解码为 0），`selected_tier` 仅在有选中目标时输出（`strict` 模式下 tier 0 也输出 `0`）；`fallbacks_considered` 与 `candidates` 同源同序，检查器按「已选中 / 备选顺序 / 已过滤」单列表分组，并展示别名链、渠道/模型健康与可用时间。检查器仍是 dry-run，不读写 sticky、不增加 inflight；不覆盖 Gemini 入口、sticky/Header 输入与已禁用渠道。
 - Trace 与会话详情时间线新增上下文 Token 曲线叠加：复用时间线坐标轴，支持 latest 与累计口径并与步骤账本/统计表数字对齐，显示峰值、悬停提示，点击或拖动选区联动账本高亮与滚动；窄屏下表头换行且不溢出。
@@ -17,19 +48,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `POST /api/provider-model-test` 报告级 `status` 新增 `inconclusive`：所有已尝试协议均为 `unknown` 时不再报告 `failed`，不产生建议、不写能力；混合「`unknown` + 确定性失败」仍为 `failed`，`partial` 表示至少一个成功且其余未成功。Monitor 模型卡结果块按中性「未判定」展示，旧后端 `failed` 且无失败芯片的响应同样中性兜底。
 
 ### Changed
-- Monitor 时间窗口除流量页三个标签页外统一为滚动跨度：`today`（含空值与 `24h` 别名）改为最近 24 小时，不再从显示时区当天 0 点起算；7 天/30 天同理为滚动窗口，`all` 保持无下界。概览、事件、渠道、模型、上游与资源等 `window=today` 语义一致；趋势图以当前时间的桶收尾，`today` 为 24 个 1 小时桶（覆盖当前小时），修复概览中“昨天 16 点有数据但时间轴显示 0”的错位。流量页的请求、会话与项目三个标签页例外：其 `today` 从显示时区当天 0 点起算到当前时刻，滚动 24 小时由 `window=24h` 提供（实时页请求流使用它）。
-- Monitor 模型与渠道的实时统计页结构调整：模型实时统计移除「模型用量」卡片网格、搜索与分页，改为顶部按模型的多维趋势图（请求与失败 / Token / 速率 / TTFT 与延迟）、下方汇总读数条；渠道实时统计改为顶部按渠道的共享趋势图、汇总读数条与每渠道用量卡。两个页面都只展示所选窗口内有流量的模型/渠道，零流量对象不进入趋势、汇总或卡片。
-- Monitor 渠道页拆为「渠道配置」（默认 `/channels`）与「实时统计」（`?tab=usage`）两个标签：配置页只展示渠道身份、模型覆盖与探测状态，行内请求、Token、RPM/TPM 指标、汇总与趋势图移入实时统计；`enabled=false` 的渠道收进底部默认折叠的「已停用渠道」区，可展开并直接重新启用，`plugin_enabled=false` 或无可路由模型不算停用。配置列表改用 `GET /api/channels?include_usage=0`（跳过用量摘要/趋势聚合、不订阅 `traffic` 实时主题），`provider-presets` 与 `catalog/providers` 改为打开创建弹窗时才读取。
-- Monitor 页头收紧：重置 `h1–h4` 浏览器默认 margin，`page-header` 改为 `py-2`、18px 标题且不再叠加多余下边距；渠道与模型详情顶栏同步压缩。事件页空状态、实时页空请求流与渠道空趋势图不再被强制撑高。
-- Monitor 登录页重做为与主控制台一致的精简认证页：移除 Cookie 实现说明、使用说明和首次访问的“token 无效”报错，增加明确的登录中状态、失败提示与键盘/移动端可用性；认证检查的瞬时 5xx/网络错误不再被当成退出。
 - 发布记录整理：`CHANGELOG.md` 将 3.7.8 与 3.7.9 的条目归入各自版本并保留其历史 Known Limitations，`[Unreleased]` 仅记录下一版本变更。
 - 文档同步：`MONITOR_GUIDE`、`ROUTING_AND_CREDENTIALS`、`ARCHITECTURE`、`STATE_MACHINES`、`STORAGE_AND_DEPLOYMENT`、`IMPLEMENTATION_STATUS`、`PROXY_USAGE_EXAMPLES`、`RESPONSES_RUNTIME`、`DEVELOPMENT` 与 `AGENTS.md` 补充本批功能、存储/审计边界、未覆盖清单与算子口径。
 
 ### Fixed
-- 流量页「请求 / 会话 / 项目」三个标签页选择「今日」时改回从显示时区当天 0 点到当前时刻；其他报告页继续使用最近 24 小时滚动窗口，实时页通过 `/api/traces?window=24h` 保持最近 24 小时。
-- Monitor 概览「接入引导」在三步完成后自动隐藏并写入每用户一次性完成标记，后续状态回退或刷新不再显示；模型清单表头与会话轨迹兜底不再露出 `providers.status` / `conversation.toolCall` 原始键；实时页队列与渠道健康、渠道探测状态、来源/存储模式及 Trace 失败摘要改用本地化文案。
-- `GET /api/models/{model}?window=` 对配置或历史中存在、但所选窗口无记录的模型返回空统计的 200，不再误报 404；`GET /api/events/summary` 的 `critical`/`error`/`warning` 改为统计窗口内全部事件（`unread` 仍只计未读），与事件页汇总卡文案一致。
-- 同主机不同端口的两个 Monitor 不再互相登出：会话 Cookie 名改为由外部 `Host`（主机名与端口）派生的独立作用域，登录只替换自己的 Cookie，退出只清本作用域及旧共享名；升级后旧全局 Cookie 不再被信任，各端需重新登录一次。已登录请求在滚动到期前会自动续签，浏览器在续签区间内保持会话，到达绝对上限后才失效。
 - 录制残余写路径：透传响应的 separator/header/body、本地 Responses entry 的 header/body、synthetic `count_tokens`/model-info、selection-failure/limit-rejection 辅助直写以及内部 model call 响应写入失败时，都会关闭并清理半成品 cassette、清空录制句柄且不再提交/索引截断记录；`ENOSPC`/`EDQUOT`（及平台等价错误）归类为单一 owner 的 `write_no_space` 容量事件，其他写失败或删除失败写 `recording_write_failed`（事件路径/原因按 `redaction.MetadataText` 脱敏）。客户端已收到或正在接收的响应保持原样，客户端断开与上游读错误继续保留合法前缀 cassette；内部 model call 响应写失败为 fail-closed 例外：使该 model call 失败，并经 `runtime.RecordingWriteError` 向客户端返回稳定 500 `internal_error` 通用文案（不暴露路径或 errno），脱敏明细只留在 `Meta.Error`、审计与系统事件。
 - 派生数据刷新可重启：`StartDerivedRefresh` 在 `StopDerivedRefresh` 之后可以重新拉起后台 flusher；`Close` 之后调用 `StartDerivedRefresh` 为 no-op；`Stop` 只等待本次触发 running→stopped 的那一代，不排空队列，flush 由 `derivedFlushMu` 串行化，`derivedAsync` 跨 Stop 保持。
 
@@ -1210,7 +1232,10 @@ READMEs were rewritten as project landing pages.
 
 - The project was named llm-tracelab.
 
-[Unreleased]: https://github.com/kingfs/Trajecta/compare/v3.7.9...HEAD
+[Unreleased]: https://github.com/kingfs/Trajecta/compare/v3.7.12...HEAD
+[3.7.12]: https://github.com/kingfs/Trajecta/compare/v3.7.11...v3.7.12
+[3.7.11]: https://github.com/kingfs/Trajecta/compare/v3.7.10...v3.7.11
+[3.7.10]: https://github.com/kingfs/Trajecta/compare/v3.7.9...v3.7.10
 [3.7.9]: https://github.com/kingfs/Trajecta/compare/v3.7.8...v3.7.9
 [3.7.8]: https://github.com/kingfs/Trajecta/compare/v3.7.7...v3.7.8
 [3.7.7]: https://github.com/kingfs/Trajecta/compare/v3.7.6...v3.7.7
