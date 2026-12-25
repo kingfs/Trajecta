@@ -14,7 +14,7 @@ import (
 func TestCLIHelpSnapshots(t *testing.T) {
 	// The retired `cassettes` group no longer exists; `analyze` covers the
 	// cassette re-derivation surface it used to own.
-	commands := []string{"analyze", "config", "doctor", "models", "provider", "schema", "tools"}
+	commands := []string{"analyze", "config", "doctor", "models", "provider", "schema", "stats", "tools"}
 	for _, command := range commands {
 		command := command
 		t.Run(command, func(t *testing.T) {

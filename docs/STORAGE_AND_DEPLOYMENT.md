@@ -116,6 +116,7 @@ Raw cassette (.http, LLM_PROXY_V3)
 | `auth migrate up` / `down` / `status` | 认证表 | 见下一节 |
 | `migrate`（顶层） | cassette 重写与索引重建 | 默认 `--rewrite-v2 --rebuild-index`，支持 `--dry-run`；打开应用库时同样受 `auto_migrate` 影响，不会运行 auth migrator |
 | `analyze ...` | 派生数据重算 | 见“派生数据与重算” |
+| `stats body-sizes` | 只读请求体大小分布 | 读取现有 `logs` 长度列与维度列，统计窗口内精确分位与 `>1/8/16/32/64 MiB` 超限计数/占比；只读、不新增表/列/迁移、不采样、不修改任何限额；只覆盖已索引数据面 exchange，不含 Monitor 管理面请求大小与未索引 `.http` 备份 |
 
 `auto_migrate` 语义（配置项 `database.auto_migrate`，环境变量 `TRAJECTA_DATABASE_AUTO_MIGRATE`；未设置时默认 `true`）：
 

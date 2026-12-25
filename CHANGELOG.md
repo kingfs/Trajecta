@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+- 新增只读统计命令 `trajecta stats body-sizes`：从现有 `logs` 表按窗口（默认 `30d`；`today`/`24h` 均为滚动 24 小时）与交换类型/端点/模型/流式过滤，输出请求体、响应体及可选请求/响应头长度的精确分位（`p50`/`p90`/`p95`/`p99`/`p99.9`/`max`，最近秩，0 长度计入有效样本）与 `>1/8/16/32/64 MiB` 的严格超限计数/占比，并支持分组与文本/JSON 输出。该报告只覆盖已索引的数据面录制 exchange：不含 Monitor 管理面请求大小采样与未索引 `.http` 备份 cassette 核对，不新增表/列/迁移、不采样，也不修改数据面或管理面限额。
+
 ## [3.7.12] - 2026-12-25
 
 ### Changed

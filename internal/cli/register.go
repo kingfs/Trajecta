@@ -32,5 +32,6 @@ func Register(root *cobra.Command, rt *Runtime, opts Options) {
 		newSchemaCommand(rt, root),
 		newExportCommand(rt),
 		newImportCommand(rt),
+		newStatsCommand(rt),
 	)
 }

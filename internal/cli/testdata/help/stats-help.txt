@@ -1,0 +1,17 @@
+Read-only statistics reports over indexed logs
+
+Usage:
+  trajecta stats [flags]
+  trajecta stats [command]
+
+Available Commands:
+  body-sizes  Report request/response body and header size distributions from indexed logs
+
+Flags:
+  -h, --help   help for stats
+
+Global Flags:
+  -c, --config string   path to the configuration file (default "config.yaml")
+      --format string   output format: text or json (default "text")
+
+Use "trajecta stats [command] --help" for more information about a command.
