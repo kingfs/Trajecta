@@ -59,7 +59,7 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `internal/modelprobe`：按模型、按协议的最小请求连通性测试（chat/responses/messages/generateContent），把结果分类成 `ok`/`auth_failed`/`model_not_found`/`endpoint_not_supported`/`unknown` 等并给出可执行建议；404 只有响应体是 provider 结构化错误 envelope 时才判定为 `model_not_found` 或 `endpoint_not_supported`，纯文本/HTML/空 body/未知 404 保持 `unknown`。只读，不写 store、不写 cassette、不经过 router。Monitor 的 `POST /api/provider-model-test` 与模型卡按钮使用它。
 - `internal/modelinfo`：模型清单（Inventory）与模型详情页的静态模型元数据，来自编译进二进制的 [Argus](https://github.com/kingfs/Argus) 注册表（供应商、系列、中英文描述、上下文/最大输出、能力位、标签、官网/模型卡链接）；`Lookup` 先按 ID/别名精确匹配，再依次尝试去掉路由前缀、点分厂商命名空间、日期/修订后缀与数字间连字符改写，未命中就返回空而不做模糊猜测。查询是内存 map 读取，不访问网络；`GET /api/model-square` 与 `GET /api/models/{model}` 的 `facts` 字段使用它；模型清单条目另有 `protocols`（可用渠道 interfaces 的并集）用于协议 badge。
 - `internal/migrate`：把旧 V2 cassette 转换为 V3，并可选重建索引行。
-- `internal/auth`：认证 user/token 与 JWT；`VerifyToken` 把 token 行的 `ID`（`Principal.TokenID`）、`allowed_models`、`rpm_limit` 填入 principal，`ScopedVerifier` 保留，Monitor JWT 为 0。
+- `internal/auth`：认证 user/token 与 JWT；`VerifyToken` 把 token 行的 `ID`（`Principal.TokenID`）、`allowed_models`、`rpm_limit` 填入 principal，`ScopedVerifier` 保留，Monitor JWT 为 0。Monitor 登录会话的 JWT 滚动续签/绝对上限与每请求启用/密码指纹回查在 `jwt.go`/`session.go`，`internal/monitor/server_auth.go` 负责按外部 `Host` 作用域派生的 Cookie 与 WebSocket `4001` 重连。
 - `internal/config`：YAML/env 配置装载；`upstream` / `upstreams` 不是 YAML 键，加载时会被明确拒绝。
 - `internal/limit`：请求限流（并发/队列 limiter 与按 token 的进程内 60 秒 RPM 滑动窗口 `rpm.go`）；`internal/redaction`：URL 与敏感参数脱敏；`internal/chaos`：配置驱动的故障注入（`action` 取 `delay`/`error`，大小写不敏感；`rate` 必须在 0.0~1.0，`status_code` 必须是 0 或 100~999，否则 `Load` 报错而不让规则静默失效或让 `WriteHeader` panic；`delay` 按请求 context 可取消且每个客户端请求至多等待一次，重试不重复；透传与本地 Responses 入口都执行规则，本地入口按请求体模型匹配、透传按 alias 解析后的 wire model 匹配（规则 `*` 或未配置别名时一致），`error` 以统一协议错误 envelope 返回且不调用上游）。
 - `pkg/recordfile`：V2/V3 cassette 解析与写入。
@@ -183,6 +183,52 @@ Monitor 的会话轨迹导出在 `{{output_dir}}/trajectory-cache/` 维护一个
 并发正确性还依赖几组没有集中声明的状态机：路由健康/熔断与 probation 名额（`Target.tryStart` 在同一次加锁内重验并占用名额）、sticky 绑定、限流器、解析/分析任务队列（claim 用 `UPDATE ... RETURNING`，完成/失败要求 `status='running'` 且 claim token 匹配，worker 运行中周期 reclaim）、历史回填游标、流式还原链、配置发布、渠道探测、TLS 与登录限流。完整的状态、事件、不变式与残余风险见 [隐式状态机清单](./STATE_MACHINES.md)；其中并发/崩溃交错部分另有 TLA+ 模型与 TLC 反例（`formal/`，从仓库根执行 `./formal/run.sh`）。修改这些状态转换时应先改模型与清单，再改代码。
 
 渠道配置只来自应用数据库：YAML 的 `upstream` / `upstreams` 已移除，`config.Load` 遇到这两个键会报错并提示在 Monitor 配置。`GET /api/settings/channels` 返回 `channel.Service.HasConfiguration()`：`channels.initialized` 标记为真，或 DB 中已存在任意渠道行，都报告 `{"initialized": true}`；`DELETE /api/settings/channels` 只清除标记，不再触发任何重新导入。不存在 YAML 只读模式，Monitor 的渠道/模型/别名写操作始终走 `ConfigurationTransaction`。
+
+## 信任边界与威胁模型
+
+Trajecta 是 local-first 单操作员系统，不是多租户 relay。安全目标是保护**访问面**，而不是改写事实源：cassette 必须保留原始 HTTP 交换（含凭据与用户内容），因此“落盘明文”是设计约束而非漏洞；真正的风险是谁能读到它、它如何被传输，以及哪些输入可以写入或覆盖它。
+
+### 资产
+
+| 资产 | 位置 | 说明 |
+|---|---|---|
+| cassette（原始请求/响应） | `trace.output_dir` | 事实源；trace 目录 `0700`、cassette `0600`，启动时对组/其他用户可读的输出根目录告警；备份与共享盘是最大泄露面 |
+| 本地密钥环 | `{{output_dir}}/trace_index.keys.json`（权威，含退役 key）与 `trace_index.secret`（活动兼容 key） | 渠道凭据、遮蔽映射与凭据遮蔽审计行的本地加密密钥；`0600`，轮换时旧 key 保留 |
+| 渠道凭据与敏感 header | 应用数据库（`channel_configs`） | `tlsec:v2:<key-id>:` 信封、AES-GCM 加密；API key 不回显，只返回脱敏 hint |
+| TLS 证书/私钥对 | `monitor.tls_*` / `server.tls_*` 指向的文件 | 进程内终止 TLS；配置的 pair 缺失时生成的自签名占位私钥为 `0600`，已有 pair 由运维保管 |
+| 遮蔽映射与抑制名单 | `{{output_dir}}/secret_mask_mappings.db` | bbolt 单进程独占（排他锁），`0600`；保存 `real -> fake` 映射与抑制名单，按本地密钥环加密（无本地密钥时为明文） |
+| 管理操作审计 | `operation_audit_logs` | append-only 应用层约定；只存安全标识与白名单摘要，不存密码、完整 token、凭据或 body |
+| pprof | Monitor `/debug/pprof/*`（`debug.pprof_enabled`） | 仅 admin；堆转储可能含请求体与凭据 |
+
+### 边界
+
+| 边界 | 认证 | 授权与约束 |
+|---|---|---|
+| 代理端口 | 个人 `Bearer` token（`proxy` 或 `all` scope） | 仅转发；`/healthz` 无认证 |
+| Monitor UI/API | 登录会话 JWT（`HttpOnly` Cookie，`Path=/api`、`SameSite=Lax`、默认 `Secure`） | 不接受个人 token；admin/viewer 角色门禁；登录限流；cookie 鉴权的非安全方法与 WebSocket 握手做同源校验 |
+| MCP | 个人 `Bearer` token（`mcp` 或 `all` scope） | 只读排障工具与 reanalyze 触发；按 token scope 授权，不区分 admin/viewer |
+| 磁盘/备份 | 文件系统权限 | cassette 目录、密钥环与映射文件同等敏感；副本与备份是主要泄露面 |
+| 导入 bundle | 可选密码信封（scrypt + AES-256-GCM） | tar 条目路径经 `fs.ValidPath` 校验且必须为 `.http`，非普通条目（符号链接/硬链接/FIFO/目录）被忽略，写入经 `os.Root` 约束在输出目录内 |
+
+### 主要威胁与缓解
+
+- **磁盘/备份泄露**：cassette 明文且不截断/不加密；以目录 `0700`、文件 `0600` 保存，并对组/其他用户可读的输出根目录打启动告警；备份、共享盘与快照按凭据级别保护。
+- **XSS 窃取会话**：Monitor 响应带 `Content-Security-Policy: default-src 'self'; script-src 'self'; ...`（不允许内联脚本，内联样式保留给图表），以及 `X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` 与 `Permissions-Policy`；JWT 不返回给 JavaScript，不写 `localStorage`、URL 或浏览器历史。代理响应只加公共安全头，不加 CSP，也不改写 provider 返回内容。
+- **CSRF**：`SameSite=Lax` 之外，登录、退出、cookie 鉴权的非安全方法请求与 cookie WebSocket 握手都要求同源 `Origin`（与 `Host` 含端口一致；`Sec-Fetch-Site` 存在时须为 `same-origin`），缺失或不匹配返回 403。
+- **会话跨端口/固定**：Cookie 名按外部 `Host`（主机名+端口，默认端口归一化）作用域派生，同主机不同端口不会互相登出或续期；浏览器仍会向同主机所有端口发送该 Cookie，因此端口隔离不是安全边界，不同信任域须使用不同主机名或网络隔离；升级后旧全局 cookie 不再被信任并会被清理。
+- **令牌进入日志/历史**：登录响应仅 `{"ok":true}`；个人 token 只在创建时显示一次，库中只存哈希；JWT 不出现在 URL 或 `localStorage`。
+- **明文网络与暴露面**：非回环地址无 TLS 监听启动告警；Compose 默认只把端口绑定到 `127.0.0.1`；Monitor Cookie 默认 `Secure`（`auth.cookie_secure: false` 只用于本机 HTTP 开发）；反向代理必须保留外部 `Host`。
+- **恶意 bundle**：路径与条目类型校验见上表；导入内容（渠道凭据与 cassette）仍按凭据级别保存与处理。
+- **鉴权 fail-open**：未配置 verifier 一律 503/401，不进入匿名模式；测试匿名必须显式传 `AllowAnonymousForTest`；认证存储故障返回 503 `auth_unavailable` 而不清会话。登录限流按（客户端 IP, 用户名）在 15 分钟内 10 次失败后返回 429；Monitor 的 JSON 写/管理接口请求体上限 1 MiB、登录 64 KiB，超限返回 413。
+- **管理面越权**：系统诊断、渠道/插件/模型配置、网络代理/速率告警、pprof 与 `GET /api/operation-audits` 等仅 admin，viewer 访问返回 403；同范围写请求的拒绝/失败尝试由管理操作审计记录。
+- **敏感值外泄到日志/审计**：管理操作审计只存白名单摘要与安全标识；错误路径/事件中的路径与原因按脱敏处理，不写请求体、凭据或完整 token。
+
+### 非目标
+
+- 公共多租户、计费、配额转售或跨租户隔离。
+- 对抗拥有文件系统/root 权限、可读取进程内存或可替换二进制/配置的攻击者。
+- 替代操作员的备份、网络隔离、主机加固与密钥管理纪律；也不把同主机端口隔离、`Path=/api` 或 CSP 当作跨信任域的隔离边界。
+- 单会话 JWT 撤销：退出只清 Cookie；需要撤销该用户全部现有会话时使用 `auth reset-password`，或禁用用户（见 [Monitor 使用指南](./MONITOR_GUIDE.md)）。
 
 ## 事实源边界
 
