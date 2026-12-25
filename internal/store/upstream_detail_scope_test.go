@@ -137,9 +137,11 @@ func TestGetUpstreamDetailQueriesAreIDScoped(t *testing.T) {
 	}
 	statements := rec.snapshot()
 	// aggregate(1) + coverage(2) + errors(1) + failures(1) + rates(1) +
-	// traces(1) + failure reasons(1) + latest failure instant(1) + timeline(1).
-	if len(statements) != 10 {
-		t.Fatalf("GetUpstreamDetail issued %d statements, want 10:\n%s", len(statements), strings.Join(statements, "\n"))
+	// traces(1) + failure reasons(1) + timeline(1) = 9 for a finite window.
+	// The latest-failure anchor query is only issued for an unbounded ("all")
+	// read; a finite window anchors the timeline at the current instant.
+	if len(statements) != 9 {
+		t.Fatalf("GetUpstreamDetail issued %d statements, want 9:\n%s", len(statements), strings.Join(statements, "\n"))
 	}
 	for _, statement := range statements {
 		if !strings.Contains(statement, "selected_upstream_id = ?") {

@@ -356,11 +356,6 @@ func (s *Service) ApplyProviderProbeReportSnapshot(snapshot ProviderProbeSnapsho
 	return result, nil
 }
 
-func (s *Service) ProviderProbeTargets(channelID string) ([]providerprobe.ProbeTarget, error) {
-	targets, _, err := s.providerProbeTargets(channelID)
-	return targets, err
-}
-
 // providerProbeTargets returns the probe targets and the channel updated_at
 // snapshot each one was built from, from a single channel read.
 func (s *Service) providerProbeTargets(channelID string) ([]providerprobe.ProbeTarget, map[string]time.Time, error) {

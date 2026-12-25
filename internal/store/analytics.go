@@ -693,15 +693,22 @@ func (s *Store) GetRoutingFailureAnalytics(since time.Time, modelFilter string, 
 		return RoutingFailureAnalytics{}, err
 	}
 
+	// A finite window anchors the failure timeline at the current instant, so
+	// its last bucket is the current bucket (empty when there is no recent
+	// failure) and the grid shares the rolling charts' time axis. The unbounded
+	// ("all") read keeps anchoring at the latest matching failure, or now when
+	// there has never been one.
 	referenceTime := time.Now().UTC()
-	var latestRecordedAt any
-	if err := s.db.QueryRow(`SELECT MAX(recorded_at) FROM logs WHERE `+baseWhere, whereArgs...).Scan(&latestRecordedAt); err != nil {
-		return RoutingFailureAnalytics{}, err
-	}
-	if latestTime, err := timeParseNullableValue(latestRecordedAt); err != nil {
-		return RoutingFailureAnalytics{}, err
-	} else if !latestTime.IsZero() {
-		referenceTime = latestTime
+	if since.IsZero() {
+		var latestRecordedAt any
+		if err := s.db.QueryRow(`SELECT MAX(recorded_at) FROM logs WHERE `+baseWhere, whereArgs...).Scan(&latestRecordedAt); err != nil {
+			return RoutingFailureAnalytics{}, err
+		}
+		if latestTime, err := timeParseNullableValue(latestRecordedAt); err != nil {
+			return RoutingFailureAnalytics{}, err
+		} else if !latestTime.IsZero() {
+			referenceTime = latestTime.UTC()
+		}
 	}
 	bucketStart := bucketSlot(referenceTime, bucketSize, loc).Add(-time.Duration(bucketCount-1) * bucketSize)
 	timelineArgs := append([]any{bucketStart.Format(timeLayout)}, whereArgs...)

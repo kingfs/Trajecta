@@ -17,6 +17,13 @@ import (
 // seedRateLog writes one entry row with the given timestamp and token count.
 func seedRateLog(t *testing.T, st *Store, dir string, name string, at time.Time, tokens int, model string) {
 	t.Helper()
+	seedRateLogFor(t, st, dir, name, at, tokens, model, "")
+}
+
+// seedRateLogFor is seedRateLog with the selected upstream id set, so the
+// channel/grouped usage summaries can attribute the row to a channel.
+func seedRateLogFor(t *testing.T, st *Store, dir string, name string, at time.Time, tokens int, model string, upstreamID string) {
+	t.Helper()
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, []byte("# rate\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) error = %v", path, err)
@@ -29,6 +36,7 @@ func seedRateLog(t *testing.T, st *Store, dir string, name string, at time.Time,
 	header.Meta.StatusCode = http.StatusOK
 	header.Meta.Model = model
 	header.Meta.ExchangeKind = "entry"
+	header.Meta.SelectedUpstreamID = upstreamID
 	header.Meta.DurationMs = 100
 	header.Usage.TotalTokens = tokens
 	if err := st.UpsertLogWithGrouping(path, header, GroupingInfo{}); err != nil {
@@ -79,8 +87,9 @@ func TestOverviewRates(t *testing.T) {
 	if summary.AvgRPM <= 0 || summary.AvgTPM <= 0 {
 		t.Fatalf("avg rates = %v/%v, want positive for a 10-minute window", summary.AvgRPM, summary.AvgTPM)
 	}
-	// Average divides by the span from Since to the latest row (~10m, not the
-	// 5-minute gap to the newest row).
+	// This direct store call leaves Anchor zero, so the average divides by the
+	// span from Since to the latest row (~10m, not the 5-minute gap to the
+	// newest row); the overview HTTP handler passes Anchor=now instead.
 	if math.Abs(summary.AvgRPM-0.4) > 0.05 {
 		t.Fatalf("avg rpm = %v, want ~0.4 (4 requests over ~10 minutes)", summary.AvgRPM)
 	}
@@ -138,10 +147,11 @@ func TestOverviewRates(t *testing.T) {
 	}
 }
 
-// Stats average uses the latest row as the span end (same as Overview/Usage),
-// not wall-clock: a window whose traffic ended hours ago still reports the
-// rate the traffic actually sustained.
-func TestStatsAvgUsesLatestRow(t *testing.T) {
+// Stats finite-window average divides the window totals by the span from the
+// filter start to the current instant, matching Overview's anchor=now and the
+// usage summaries, not by the span to the latest row. An unbounded ("all")
+// query has no finite span and keeps the zero average.
+func TestStatsAvgUsesNow(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newSQLiteTestStore(dir)
 	if err != nil {
@@ -150,18 +160,103 @@ func TestStatsAvgUsesLatestRow(t *testing.T) {
 	defer st.Close()
 
 	now := time.Now().UTC()
-	// One row 30 minutes ago, inside a 60-minute window but far from now.
+	// One row 30 minutes ago with 60 tokens, inside a 60-minute window.
 	seedRateLog(t, st, dir, "stats-old.http", now.Add(-30*time.Minute), 60, "gpt-stats")
-	stats, err := st.Stats(ListFilter{Since: now.Add(-60 * time.Minute)})
+	stats, err := st.Stats(ListFilter{Since: time.Now().UTC().Add(-60 * time.Minute)})
 	if err != nil {
 		t.Fatalf("Stats() error = %v", err)
 	}
 	if stats.CurrentRPM != 0 {
 		t.Fatalf("current rpm = %d, want 0 (outside trailing 60s)", stats.CurrentRPM)
 	}
-	// Span is since (-60m) to latest row (-30m) = 30 minutes: 1/30 and 60/30.
-	if math.Abs(stats.AvgRPM-1.0/30.0) > 0.01 || math.Abs(stats.AvgTPM-2.0) > 0.1 {
-		t.Fatalf("stats avg = %v/%v, want ~0.033/2 (data-derived span)", stats.AvgRPM, stats.AvgTPM)
+	// Span is since (now-60m) to now = 60 minutes: 1/60 RPM and 60/60 TPM. The
+	// old latest-row anchor used only the 30-minute gap to the row, twice as
+	// high.
+	if math.Abs(stats.AvgRPM-1.0/60.0) > 0.002 || math.Abs(stats.AvgTPM-1.0) > 0.05 {
+		t.Fatalf("stats avg = %v/%v, want ~1/60 and 1 (window start to now)", stats.AvgRPM, stats.AvgTPM)
+	}
+
+	all, err := st.Stats(ListFilter{})
+	if err != nil {
+		t.Fatalf("Stats(all) error = %v", err)
+	}
+	if all.AvgRPM != 0 || all.AvgTPM != 0 {
+		t.Fatalf("unwindowed stats avg = %v/%v, want 0/0", all.AvgRPM, all.AvgTPM)
+	}
+}
+
+// Finite-window usage summaries (channel single/grouped and model grouped) all
+// divide by the span from the window start to the current instant, not to the
+// latest row, so a 60-minute window holding one request 30 minutes ago reports
+// 1/60 RPM instead of 1/30. An unbounded ("all") read keeps zero averages.
+func TestUsageSummaryAvgUsesNow(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newSQLiteTestStore(dir)
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	defer st.Close()
+
+	now := time.Now().UTC()
+	seedRateLogFor(t, st, dir, "avg-now.http", now.Add(-30*time.Minute), 60, "gpt-avg", "channel-avg")
+	since := time.Now().UTC().Add(-60 * time.Minute)
+
+	assertAvg := func(label string, record UsageSummaryRecord) {
+		t.Helper()
+		if record.RequestCount != 1 || record.TotalTokens != 60 {
+			t.Fatalf("%s totals = requests:%d tokens:%d, want 1/60", label, record.RequestCount, record.TotalTokens)
+		}
+		if math.Abs(record.AvgRPM-1.0/60.0) > 0.002 || math.Abs(record.AvgTPM-1.0) > 0.05 {
+			t.Fatalf("%s avg = %v/%v, want ~1/60 and 1 (window start to now)", label, record.AvgRPM, record.AvgTPM)
+		}
+	}
+
+	single, err := st.GetChannelUsageSummary("channel-avg", since)
+	if err != nil {
+		t.Fatalf("GetChannelUsageSummary() error = %v", err)
+	}
+	assertAvg("channel single", single)
+
+	grouped, err := st.GetChannelUsageSummaries(since)
+	if err != nil {
+		t.Fatalf("GetChannelUsageSummaries() error = %v", err)
+	}
+	assertAvg("channel grouped", grouped["channel-avg"])
+
+	models, err := st.usageSummariesByModel(since)
+	if err != nil {
+		t.Fatalf("usageSummariesByModel() error = %v", err)
+	}
+	assertAvg("model grouped", models["gpt-avg"])
+
+	catalog, err := st.ListModelCatalogAnalytics(since, since)
+	if err != nil {
+		t.Fatalf("ListModelCatalogAnalytics() error = %v", err)
+	}
+	var found bool
+	for _, item := range catalog {
+		if item.Model == "gpt-avg" {
+			found = true
+			assertAvg("model catalog", item.Summary)
+		}
+	}
+	if !found {
+		t.Fatalf("ListModelCatalogAnalytics() missing gpt-avg: %+v", catalog)
+	}
+
+	allChannel, err := st.GetChannelUsageSummary("channel-avg", time.Time{})
+	if err != nil {
+		t.Fatalf("GetChannelUsageSummary(all) error = %v", err)
+	}
+	if allChannel.AvgRPM != 0 || allChannel.AvgTPM != 0 {
+		t.Fatalf("unwindowed channel avg = %v/%v, want 0/0", allChannel.AvgRPM, allChannel.AvgTPM)
+	}
+	allModels, err := st.usageSummariesByModel(time.Time{})
+	if err != nil {
+		t.Fatalf("usageSummariesByModel(all) error = %v", err)
+	}
+	if got := allModels["gpt-avg"]; got.AvgRPM != 0 || got.AvgTPM != 0 {
+		t.Fatalf("unwindowed model avg = %v/%v, want 0/0", got.AvgRPM, got.AvgTPM)
 	}
 }
 
@@ -289,9 +384,9 @@ func TestModelCatalogRatesTreatModelCasingAsOneModel(t *testing.T) {
 	}
 }
 
-// An empty window must stay the zero summary: no rates, no sample instant, and no
-// division by a span the aggregate never saw (the average span end now comes from
-// the aggregate's own MAX(recorded_at)).
+// An empty window must stay the zero summary: no rates and no sample instant,
+// even though the finite window still has a non-zero span to the current
+// instant.
 func TestStatsAvgEmptyWindow(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newSQLiteTestStore(dir)
