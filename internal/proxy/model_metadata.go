@@ -48,9 +48,15 @@ func newAggregatedModelListEntry(model string) aggregatedModelListEntry {
 	entry.Series = spec.Series()
 	entry.Tags = spec.Tags()
 	entry.ContextLength = contextLength
+	entry.ContextWindow = contextLength
 	entry.MaxModelLen = contextLength
 	entry.MaxOutput = maxOutput
+	entry.MaxOutputTokens = maxOutput
 	entry.Architecture = modelArchitecture(spec.Features())
+	if entry.Architecture != nil {
+		entry.InputModalities = entry.Architecture.InputModalities
+		entry.OutputModalities = entry.Architecture.OutputModalities
+	}
 	entry.TopProvider = &aggregatedModelTopProvider{
 		ContextLength:       positiveIntPtr(contextLength),
 		MaxCompletionTokens: positiveIntPtr(maxOutput),

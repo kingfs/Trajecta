@@ -29,6 +29,12 @@ func TestNewAggregatedModelListEntryEnrichesAliasFromSpecs(t *testing.T) {
 	if entry.MaxOutput != 65536 {
 		t.Fatalf("MaxOutput = %d, want 65536", entry.MaxOutput)
 	}
+	if entry.ContextWindow != 262144 {
+		t.Fatalf("ContextWindow = %d, want 262144", entry.ContextWindow)
+	}
+	if entry.MaxOutputTokens != 65536 {
+		t.Fatalf("MaxOutputTokens = %d, want 65536", entry.MaxOutputTokens)
+	}
 	if entry.TopProvider == nil || entry.TopProvider.ContextLength == nil || *entry.TopProvider.ContextLength != 262144 {
 		t.Fatalf("TopProvider.ContextLength = %#v, want 262144", entry.TopProvider)
 	}
@@ -37,6 +43,12 @@ func TestNewAggregatedModelListEntryEnrichesAliasFromSpecs(t *testing.T) {
 	}
 	if entry.Architecture == nil || entry.Architecture.Modality != "text+image+video->text" {
 		t.Fatalf("Architecture = %#v, want text+image+video->text", entry.Architecture)
+	}
+	if got := entry.InputModalities; len(got) != 3 || got[0] != "text" || got[1] != "image" || got[2] != "video" {
+		t.Fatalf("InputModalities = %v, want [text image video]", got)
+	}
+	if got := entry.OutputModalities; len(got) != 1 || got[0] != "text" {
+		t.Fatalf("OutputModalities = %v, want [text]", got)
 	}
 }
 
@@ -52,8 +64,48 @@ func TestNewAggregatedModelListEntryKeepsUnknownModelMinimal(t *testing.T) {
 	if entry.OwnedBy != "trajecta" {
 		t.Fatalf("OwnedBy = %q, want trajecta", entry.OwnedBy)
 	}
-	if entry.ContextLength != 0 || entry.CanonicalSlug != "" || entry.TopProvider != nil {
+	if entry.ContextLength != 0 || entry.ContextWindow != 0 || entry.MaxOutputTokens != 0 ||
+		len(entry.InputModalities) != 0 || len(entry.OutputModalities) != 0 ||
+		entry.CanonicalSlug != "" || entry.TopProvider != nil {
 		t.Fatalf("unknown model was unexpectedly enriched: %#v", entry)
+	}
+}
+
+// TestAggregatedModelEntryExposesFlatCapabilityFields pins the flat field
+// names discovery clients read directly (context_window, max_output_tokens,
+// input_modalities, output_modalities) alongside the OpenRouter-style fields.
+func TestAggregatedModelEntryExposesFlatCapabilityFields(t *testing.T) {
+	raw, err := json.Marshal(newAggregatedModelListEntry("qwen3.6-35b-a3b"))
+	if err != nil {
+		t.Fatalf("marshal enriched entry: %v", err)
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal enriched entry: %v; body=%s", err, raw)
+	}
+	for field, want := range map[string]int{"context_window": 262144, "max_output_tokens": 65536} {
+		var got int
+		if err := json.Unmarshal(payload[field], &got); err != nil || got != want {
+			t.Errorf("%s = %s (err %v), want %d; body=%s", field, payload[field], err, want, raw)
+		}
+	}
+	var inputs []string
+	if err := json.Unmarshal(payload["input_modalities"], &inputs); err != nil || len(inputs) == 0 || inputs[0] != "text" {
+		t.Errorf("input_modalities = %s (err %v), want the registry's input modalities; body=%s", payload["input_modalities"], err, raw)
+	}
+
+	raw, err = json.Marshal(newAggregatedModelListEntry("local-only-model"))
+	if err != nil {
+		t.Fatalf("marshal unknown entry: %v", err)
+	}
+	payload = nil
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal unknown entry: %v; body=%s", err, raw)
+	}
+	for _, field := range []string{"context_window", "max_output_tokens", "input_modalities", "output_modalities"} {
+		if _, ok := payload[field]; ok {
+			t.Errorf("unknown model carries %s; body=%s", field, raw)
+		}
 	}
 }
 

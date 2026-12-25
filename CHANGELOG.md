@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Changed
 - `operation_audit_logs` 的 append-only 守卫更新：store 为显式清理开放 `CountOperationAuditsBefore`/`DeleteOperationAuditsBefore`，并限定 `DeleteOperationAuditsBefore` 只允许由 `internal/cli/db_cleanup.go` 的 `db cleanup operation-audits --apply` 调用；普通管理 API 仍无更新/删除入口，`serve` 不调度清理、配置本身不删除数据。
+- `/v1/models` 与 `/v1/models/{id}` 的 registry 元数据条目补充扁平能力字段 `context_window`、`max_output_tokens`、`input_modalities`、`output_modalities`，与既有的 `context_length`、`max_output`、`architecture` 和 `top_provider` 同源；只读取这些字段名的 OpenAI 兼容发现客户端可直接取得上下文、输出上限和模态声明，未知模型仍只返回最小对象。测试覆盖别名命中、扁平字段的 JSON 名称以及未知模型的字段省略。
 
 ## [3.7.12] - 2026-12-25
 

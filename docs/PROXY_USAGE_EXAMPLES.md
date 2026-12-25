@@ -52,6 +52,8 @@ export TRAJECTA_TOKEN=sk-xxx
 
 `/v1/models` 与 `/v1/models/{id}` 返回的是 OpenAI 模型对象，字段集会带上 `id`、`object: "model"`、`created` 与 `owned_by`：`created` 由 OpenAI 的模型 schema 要求（类型化客户端会校验它），而代理并不跟踪每个模型的发布时间，因此所有条目统一取固定值 `1735689600`（2025-01-01T00:00:00Z，`aggregatedModelCreatedAt`），让同一份配置的响应保持稳定。
 
+模型名在编译进二进制的 `go-llm-specs` registry（主 ID 或别名）中命中时，条目还会带上模型元数据：容量以 `context_length`、`max_model_len`、`max_output` 以及扁平的 `context_window`、`max_output_tokens` 输出，`top_provider` 另提供 `context_length` 与 `max_completion_tokens`；模态以 `architecture.modality`、`architecture.input_modalities`、`architecture.output_modalities` 以及扁平的 `input_modalities`、`output_modalities` 输出，扁平列表与 `architecture` 下的列表同源。未知模型的条目只保留 `id`、`object`、`created`、`owned_by`，不猜测上下文、输出上限或模态。这些字段是发现工具的候选元数据，不参与路由或准入。
+
 入口归一化、各协议族的 endpoint 覆盖与 provider 能力要求的完整矩阵见 [协议族与上游 Provider](./PROTOCOLS_AND_PROVIDERS.md) 与 [协议参考](./protocol-reference/implemented-protocols.md)。
 
 原生 Messages 上游优先；非流式请求在没有可选原生候选时可兜底转换。严格透传可设置 `router.selection.protocol_conversion: false`，见 [协议转换](./PROTOCOL_CONVERSION.md)。
