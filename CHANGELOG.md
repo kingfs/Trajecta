@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - 发布记录整理：`CHANGELOG.md` 按 tag 历史把 `[Unreleased]` 中混放的条目拆入 `[3.7.12] - 2026-12-25`、`[3.7.11] - 2026-12-24` 与 `[3.7.10] - 2026-12-23`，`[Unreleased]` 恢复为空；补齐 `[Unreleased]`、`[3.7.12]`、`[3.7.11]`、`[3.7.10]` 的 compare 链接，保留 3.7.9 及更早历史与 Known Limitations。
 
 ### Removed
-- 清理 Monitor UI 中未被引用的模块与相关未使用依赖：移除 `SessionList.tsx`、`copy-button.tsx`、`avatar.tsx`、`form.tsx`、`metric-tile.tsx`、`scroll-area.tsx`、`states.tsx`、`useDebouncedValue.ts` 与 `ModelSquarePanel.tsx`，以及仅被这些模块使用的 `@radix-ui/react-avatar`、`@radix-ui/react-scroll-area`、`react-hook-form` 与对应锁文件条目。
+- 清理未引用的死代码与未使用依赖：移除 Monitor UI 的 `SessionList.tsx`、`copy-button.tsx`、`avatar.tsx`、`form.tsx`、`metric-tile.tsx`、`scroll-area.tsx`、`states.tsx`、`useDebouncedValue.ts` 与 `ModelSquarePanel.tsx`，以及仅被这些模块使用的 `@radix-ui/react-avatar`、`@radix-ui/react-scroll-area`、`react-hook-form` 与对应锁文件条目；同时移除无引用的 Go 辅助函数 `channel.Service.ProviderProbeTargets` 与 `opaudit.RecordFailure`。
 
 ### Fixed
 - 流量页「请求 / 会话 / 项目」三个标签页选择「今日」时从显示时区当天 0 点到当前时刻；其他报告页继续使用最近 24 小时滚动窗口，实时页通过 `/api/traces?window=24h` 保持最近 24 小时。
