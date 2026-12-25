@@ -1,0 +1,1 @@
+import{r as e}from"./markdown-Da8pqLDg.js";import{I as t}from"./index-DhRIOuXN.js";var n=e();function r({className:e,...r}){return(0,n.jsx)(`div`,{"aria-hidden":`true`,className:t(`animate-pulse rounded-md bg-muted`,e),...r})}export{r as t};

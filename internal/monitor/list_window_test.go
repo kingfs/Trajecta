@@ -31,7 +31,8 @@ func TestParseListFilterTakesTheWindowOnlyWhenItIsSent(t *testing.T) {
 		window string
 		want   time.Time
 	}{
-		{"today", now.Add(-24 * time.Hour)},
+		{"today", startOfDisplayDay(now)},
+		{"24h", now.Add(-24 * time.Hour)},
 		{"7d", now.Add(-7 * 24 * time.Hour)},
 		{"30d", now.Add(-30 * 24 * time.Hour)},
 	} {
@@ -42,5 +43,35 @@ func TestParseListFilterTakesTheWindowOnlyWhenItIsSent(t *testing.T) {
 		if delta := filter.Since.Sub(tc.want); delta > time.Minute || delta < -time.Minute {
 			t.Errorf("parseListFilter(window=%s).Since = %v, want about %v", tc.window, filter.Since, tc.want)
 		}
+	}
+}
+
+// The traffic list's 今天 is the operator's local calendar day, while 24h
+// stays the trailing span the Live page asks for through the same route.
+func TestTrafficListWindowTodayStartsAtLocalMidnight(t *testing.T) {
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Skipf("Asia/Shanghai is unavailable: %v", err)
+	}
+	SetDisplayLocation(shanghai)
+	t.Cleanup(func() { SetDisplayLocation(time.UTC) })
+
+	now := time.Now().UTC()
+	filter := parseListFilter(httptest.NewRequest("GET", "/api/traces?window=today", nil))
+	if want := startOfDisplayDay(now); !filter.Since.Equal(want) {
+		t.Fatalf("parseListFilter(window=today).Since = %s, want %s", filter.Since, want)
+	}
+	if local := filter.Since.In(shanghai); local.Hour() != 0 || local.Minute() != 0 || local.Second() != 0 {
+		t.Fatalf("parseListFilter(window=today).Since = %s, want local midnight", local)
+	}
+
+	rolling := parseListFilter(httptest.NewRequest("GET", "/api/traces?window=24h", nil))
+	if delta := rolling.Since.Sub(now.Add(-24 * time.Hour)); delta > time.Minute || delta < -time.Minute {
+		t.Fatalf("parseListFilter(window=24h).Since = %s, want about %s", rolling.Since, now.Add(-24*time.Hour))
+	}
+
+	label, projectSince := parseListWindow("today")
+	if label != "today" || !projectSince.Equal(startOfDisplayDay(now)) {
+		t.Fatalf("parseListWindow(today) = %q / %s, want today / local midnight", label, projectSince)
 	}
 }

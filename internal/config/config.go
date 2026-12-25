@@ -64,12 +64,13 @@ type Config struct {
 		// serving both listeners over HTTPS.
 		TLSCert string `yaml:"tls_cert"`
 		TLSKey  string `yaml:"tls_key"`
-		// Timezone names the IANA zone the Monitor's day-based windows
-		// ("today") and bucket boundaries are computed in. Recorded timestamps
-		// stay UTC; this only moves the window edges and the bucket edges, so a
-		// "today" window matches the operator's calendar day. An empty value
-		// means Asia/Shanghai (see Config.MonitorLocation), which is the
-		// deployment's operating zone rather than the container's UTC.
+		// Timezone names the IANA zone the Monitor's calendar-day windows
+		// (the traffic page's "today") and bucket boundaries are computed in.
+		// Recorded timestamps stay UTC; this only moves the window edges and
+		// the bucket edges, so a "today" window matches the operator's
+		// calendar day. An empty value means Asia/Shanghai (see
+		// Config.MonitorLocation), which is the deployment's operating zone
+		// rather than the container's UTC.
 		Timezone string `yaml:"timezone"`
 	} `yaml:"monitor"`
 
@@ -1600,8 +1601,9 @@ func (c Config) TraceSyncInterval() time.Duration {
 }
 
 // DefaultMonitorTimezone is the zone the deployment operates in. The database
-// stores UTC, but "today" on the Monitor has to match the operator's calendar
-// day rather than the container's, which is UTC.
+// stores UTC, but the traffic page's "today" and the Monitor's bucket boundaries
+// have to match the operator's calendar day rather than the container's, which
+// is UTC.
 const DefaultMonitorTimezone = "Asia/Shanghai"
 
 // UpdateCheckEnabled reports whether the About page may look up the newest

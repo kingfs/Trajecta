@@ -234,7 +234,9 @@ export function LivePage() {
     enabled: !paused,
     realtime: !paused,
   });
-  const stream = useJSON<TraceList>(apiURL(apiPaths.traces, { page: "1", page_size: String(STREAM_SIZE), window: "today" }), [], {
+  // The traffic list's "today" starts at local midnight (its three report tabs
+  // ask for that); the live wire is explicitly the trailing 24 hours.
+  const stream = useJSON<TraceList>(apiURL(apiPaths.traces, { page: "1", page_size: String(STREAM_SIZE), window: "24h" }), [], {
     schema: traceListSchema,
     enabled: !paused,
     realtime: !paused,

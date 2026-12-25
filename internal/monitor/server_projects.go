@@ -98,7 +98,7 @@ func projectsAPIHandler(st *store.Store) http.HandlerFunc {
 			window = "all"
 		default:
 			var label string
-			label, since = parseAnalyticsWindow(window)
+			label, since = parseListWindow(window)
 			window = label
 		}
 		page, err := st.ListProjects(store.ProjectFilter{
@@ -179,7 +179,7 @@ func projectBackfillAPIHandler(st *store.Store) http.HandlerFunc {
 			window = "all"
 		default:
 			var label string
-			label, since = parseAnalyticsWindow(window)
+			label, since = parseListWindow(window)
 			window = label
 		}
 		queued, err := st.EnqueueProjectBackfill(since, req.Limit)
@@ -237,7 +237,7 @@ func projectDetectionAPIHandler(st *store.Store) http.HandlerFunc {
 			window = "all"
 		default:
 			var label string
-			label, since = parseAnalyticsWindow(window)
+			label, since = parseListWindow(window)
 			window = label
 		}
 		report, err := st.ProjectDetectionReport(store.ProjectDetectionFilter{Since: since})

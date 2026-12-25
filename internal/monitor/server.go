@@ -360,9 +360,33 @@ func parseAnalyticsWindow(value string) (string, time.Time) {
 	}
 }
 
+// parseListWindow is the window parser for the traffic list endpoints
+// (/api/traces, /api/sessions, /api/projects and /api/projects/detection).
+// Their 今天 starts at local midnight in the display timezone rather than
+// trailing 24 hours; 24h remains available for callers that want the rolling
+// span (the Live page reuses /api/traces and asks for 24h explicitly). The
+// other reports keep parseAnalyticsWindow's rolling "today".
+func parseListWindow(value string) (string, time.Time) {
+	now := time.Now().UTC()
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "today", "":
+		return "today", startOfDisplayDay(now)
+	case "24h":
+		return "today", now.Add(-24 * time.Hour)
+	case "7d":
+		return "7d", now.Add(-7 * 24 * time.Hour)
+	case "30d":
+		return "30d", now.Add(-30 * 24 * time.Hour)
+	case "all":
+		return "all", time.Time{}
+	default:
+		return "today", startOfDisplayDay(now)
+	}
+}
+
 // startOfDisplayDay is midnight of now's calendar day in the display timezone.
-// It is retained for calendar-day test fixtures; rolling windows themselves use
-// the span helpers above.
+// The traffic list endpoints anchor their 今天 window here; the trailing-window
+// reports anchor their spans at now instead.
 func startOfDisplayDay(now time.Time) time.Time {
 	year, month, day := now.In(displayLocation).Date()
 	return time.Date(year, month, day, 0, 0, 0, 0, displayLocation)
@@ -426,7 +450,7 @@ func parseListFilter(r *http.Request) store.ListFilter {
 	// reinterpret every existing caller's request as "today".
 	var since time.Time
 	if raw := strings.TrimSpace(query.Get("window")); raw != "" {
-		_, since = parseAnalyticsWindow(raw)
+		_, since = parseListWindow(raw)
 	}
 	return store.ListFilter{
 		Since:             since,

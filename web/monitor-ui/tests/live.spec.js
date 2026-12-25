@@ -170,15 +170,18 @@ test("clear list hides already shown rows while new requests keep arriving", asy
   await expect(page.getByRole("cell", { name: /model-after/ })).toBeVisible({ timeout: 3000 });
 });
 
-test("live page always reads today and strips a legacy window parameter", async ({ page }) => {
+test("live page always reads the trailing 24 hours and strips a legacy window parameter", async ({ page }) => {
   const state = await mockLive(page);
   await page.goto("/live?window=7d");
   await expect(page.getByRole("cell", { name: /model-one/ })).toBeVisible();
   await expect(page).toHaveURL(/\/live$/);
   await expect(page.getByRole("radiogroup", { name: /window/i })).toHaveCount(0);
-  const windowed = state.urls.filter(
-    (url) => url.startsWith("/api/overview") || url.startsWith("/api/traces?") || url.startsWith("/api/upstreams"),
-  );
+  const stream = state.urls.filter((url) => url.startsWith("/api/traces?"));
+  expect(stream.length).toBeGreaterThan(0);
+  for (const url of stream) {
+    expect(new URL("https://example.test" + url).searchParams.get("window")).toBe("24h");
+  }
+  const windowed = state.urls.filter((url) => url.startsWith("/api/overview") || url.startsWith("/api/upstreams"));
   expect(windowed.length).toBeGreaterThan(0);
   for (const url of windowed) {
     expect(new URL("https://example.test" + url).searchParams.get("window")).toBe("today");

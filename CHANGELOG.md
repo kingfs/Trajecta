@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `POST /api/provider-model-test` 报告级 `status` 新增 `inconclusive`：所有已尝试协议均为 `unknown` 时不再报告 `failed`，不产生建议、不写能力；混合「`unknown` + 确定性失败」仍为 `failed`，`partial` 表示至少一个成功且其余未成功。Monitor 模型卡结果块按中性「未判定」展示，旧后端 `failed` 且无失败芯片的响应同样中性兜底。
 
 ### Changed
-- Monitor 时间窗口统一为滚动跨度：`today`（含空值与 `24h` 别名）改为最近 24 小时，不再从显示时区当天 0 点起算；7 天/30 天同理为滚动窗口，`all` 保持无下界。概览、流量/会话、事件、渠道、模型、上游、项目与资源的 `window=today` 语义一致；趋势图以当前时间的桶收尾，`today` 为 24 个 1 小时桶（覆盖当前小时），修复概览中“昨天 16 点有数据但时间轴显示 0”的错位。
+- Monitor 时间窗口除流量页三个标签页外统一为滚动跨度：`today`（含空值与 `24h` 别名）改为最近 24 小时，不再从显示时区当天 0 点起算；7 天/30 天同理为滚动窗口，`all` 保持无下界。概览、事件、渠道、模型、上游与资源等 `window=today` 语义一致；趋势图以当前时间的桶收尾，`today` 为 24 个 1 小时桶（覆盖当前小时），修复概览中“昨天 16 点有数据但时间轴显示 0”的错位。流量页的请求、会话与项目三个标签页例外：其 `today` 从显示时区当天 0 点起算到当前时刻，滚动 24 小时由 `window=24h` 提供（实时页请求流使用它）。
 - Monitor 模型与渠道的实时统计页结构调整：模型实时统计移除「模型用量」卡片网格、搜索与分页，改为顶部按模型的多维趋势图（请求与失败 / Token / 速率 / TTFT 与延迟）、下方汇总读数条；渠道实时统计改为顶部按渠道的共享趋势图、汇总读数条与每渠道用量卡。两个页面都只展示所选窗口内有流量的模型/渠道，零流量对象不进入趋势、汇总或卡片。
 - Monitor 渠道页拆为「渠道配置」（默认 `/channels`）与「实时统计」（`?tab=usage`）两个标签：配置页只展示渠道身份、模型覆盖与探测状态，行内请求、Token、RPM/TPM 指标、汇总与趋势图移入实时统计；`enabled=false` 的渠道收进底部默认折叠的「已停用渠道」区，可展开并直接重新启用，`plugin_enabled=false` 或无可路由模型不算停用。配置列表改用 `GET /api/channels?include_usage=0`（跳过用量摘要/趋势聚合、不订阅 `traffic` 实时主题），`provider-presets` 与 `catalog/providers` 改为打开创建弹窗时才读取。
 - Monitor 页头收紧：重置 `h1–h4` 浏览器默认 margin，`page-header` 改为 `py-2`、18px 标题且不再叠加多余下边距；渠道与模型详情顶栏同步压缩。事件页空状态、实时页空请求流与渠道空趋势图不再被强制撑高。
@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - 文档同步：`MONITOR_GUIDE`、`ROUTING_AND_CREDENTIALS`、`ARCHITECTURE`、`STATE_MACHINES`、`STORAGE_AND_DEPLOYMENT`、`IMPLEMENTATION_STATUS`、`PROXY_USAGE_EXAMPLES`、`RESPONSES_RUNTIME`、`DEVELOPMENT` 与 `AGENTS.md` 补充本批功能、存储/审计边界、未覆盖清单与算子口径。
 
 ### Fixed
+- 流量页「请求 / 会话 / 项目」三个标签页选择「今日」时改回从显示时区当天 0 点到当前时刻；其他报告页继续使用最近 24 小时滚动窗口，实时页通过 `/api/traces?window=24h` 保持最近 24 小时。
 - Monitor 概览「接入引导」在三步完成后自动隐藏并写入每用户一次性完成标记，后续状态回退或刷新不再显示；模型清单表头与会话轨迹兜底不再露出 `providers.status` / `conversation.toolCall` 原始键；实时页队列与渠道健康、渠道探测状态、来源/存储模式及 Trace 失败摘要改用本地化文案。
 - `GET /api/models/{model}?window=` 对配置或历史中存在、但所选窗口无记录的模型返回空统计的 200，不再误报 404；`GET /api/events/summary` 的 `critical`/`error`/`warning` 改为统计窗口内全部事件（`unread` 仍只计未读），与事件页汇总卡文案一致。
 - 同主机不同端口的两个 Monitor 不再互相登出：会话 Cookie 名改为由外部 `Host`（主机名与端口）派生的独立作用域，登录只替换自己的 Cookie，退出只清本作用域及旧共享名；升级后旧全局 Cookie 不再被信任，各端需重新登录一次。已登录请求在滚动到期前会自动续签，浏览器在续签区间内保持会话，到达绝对上限后才失效。
