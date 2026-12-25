@@ -1,6 +1,6 @@
 # 存储与部署
 
-本文说明 Trajecta 当前的存储层次与生产部署事实：raw `.http` cassette 是事实源，应用数据库是派生索引；生产使用 Postgres + 版本化迁移；SQLite 不再被隐式选择，必须显式配置，只用于本地/dev/test 与旧库导入。运维 SQL、备份与恢复细节交给 [Postgres 运维](./POSTGRES_OPERATIONS.md)，本文不重复。
+本文说明 Trajecta 当前的存储层次与生产部署事实：raw `.http` cassette 是事实源，应用数据库是派生索引；生产使用 Postgres + 版本化迁移；SQLite 不再被隐式选择，必须显式配置，只用于本地/dev/test 与旧库导入。Postgres 的运维 SQL 与备份选项见 [Postgres 运维](./POSTGRES_OPERATIONS.md)；本文只说明 Trajecta 各资产之间的备份与恢复顺序，不重复 SQL 细节。
 
 ## 入站 TLS 与宿主机端口
 
@@ -271,6 +271,29 @@ trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 - `{{output_dir}}/secret_mask_mappings.db` 是遮蔽映射的 bbolt 文件，保存真值与假值、按真值去重，默认开启（`secret_masking.mapping_store`）。它和 cassette、审计表一样按凭据级别对待：用 `trace_index.secret` 加密（无本地密钥时为明文），`0600`，不能跨机器共享，同一目录只能被一个进程打开（bbolt 排他锁）。备份时与 SQLite DB、`.http` 目录一起备份，但要在进程停止时复制或用文件系统快照——运行中直接 `cp` 一个 bbolt 文件可能拿到不一致的页。删除它不影响已有 cassette 与审计行，只影响重启后能否复用旧假值。停 serve 后可用 `trajecta db secret-mapping stats|list|delete|prune|compact` 查看与清理它（默认 dry-run，`--apply` 才落盘；`prune --rule <规则名>` 从 `credential_mask_audits` 找真值再删映射，`compact` 用于回收 bbolt 不归还的空间），细节见 [敏感凭据与个人数据遮蔽](./SECRET_MASKING.md)。
 - 显式选择的 SQLite DB 默认位于输出目录内，备份时应把 SQLite DB、`secret_mask_mappings.db` 与 `.http` 目录一起备份；Postgres 备份与归档策略见 [Postgres 运维](./POSTGRES_OPERATIONS.md)。
 - `db migrate status --check-db` 对 SQLite 是只读的：不会创建缺失文件、不会修复 drift、不会重写用户数据。手工修复前先备份 SQLite DB 与 `.http` 目录。
+
+## 备份、恢复与应急顺序
+
+按恢复优先级备份，复制 bbolt 映射文件或 SQLite 文件时必须先停 `serve`，运行中的 `cp` 可能拿到不一致的页；Postgres 用 `pg_dump`/PITR/快照，cassette 目录用文件系统快照或停机后复制：
+
+1. 应用数据库（Postgres 或显式选择的 SQLite）与本地密钥环（`trace_index.keys.json` 权威含退役 key、`trace_index.secret` 活动兼容 key，权限 `0600`）；数据库无法由 cassette 重建的用户/Token、渠道与模型配置、Responses 状态、`credential_mask_audits`、`operation_audit_logs` 都在这里。
+2. `trace.output_dir` 的 cassette 目录（目录 `0700`、文件 `0600`）与 `secret_mask_mappings.db`（`0600`）；记录当时的 `db migrate status --check-db` 与 build/commit。
+
+恢复顺序：先恢复数据库与密钥环，执行 `db migrate status --check-db`（Postgres `schema_migrations` dirty 或 SQLite 半应用时，先备份并按 [Postgres 运维](./POSTGRES_OPERATIONS.md) 的检查/恢复清单与只读检查结果人工处理，不强行修复或自动 force），再恢复 cassette 目录与 `secret_mask_mappings.db`（停机状态），最后启动 `serve`。`serve` 启动时会跑 `Store.Sync()` 重新索引缺失的 cassette 并入队 parse job；若日志出现 `Cassette files are incomplete and were skipped`，说明有些文件在录制收尾前被强杀、无法补全。随后抽查 Monitor 的 trace 详情、遮蔽映射与渠道探测；派生索引需要时可用 `trajecta analyze backfill-exchanges` 与 `trajecta db summary rebuild sessions` 补齐。
+
+磁盘满应急：
+
+1. 容量不足时录制 fail-closed：写满（`write_no_space`）或读不到余量会停止该次录制并清空半成品，超过 `trace.response_body_limit_bytes` 则在 finalize 删除并写 `response_body_too_large`；**不会自动删除任何已有 cassette**。
+2. 停止 `serve`，分别检查 `trace.output_dir` 所在卷与数据库卷的剩余空间；不要在运行中直接删文件或改索引。
+3. 只在确认并备份后显式释放空间：`trajecta db cleanup retention --apply`（按 `logs.recorded_at` 级联删除并只删目录内 `.http`）或 `trajecta db cleanup requests --apply`（定向清理）；也可以把输出目录迁到更大的卷。不要用 `migrate --rebuild-index` 去“修复路径”——它会重建 `trace_id`，让派生分析失联。
+4. 重启 `serve` 后确认容量事件出现恢复或不再新增 `write_no_space`，并观察启动同步是否报告不完整 cassette。
+
+密钥轮换与演练：命令与完整语义见 [开发指南](./DEVELOPMENT.md) 的本地密钥管理一节与 [隐式状态机](./STATE_MACHINES.md) 的本地密钥轮换；执行顺序是 `db secret status` → `db secret export --out <backup>`（`0600`）→ 备份数据库与 `secret_mask_mappings.db` → `db secret rotate --yes`。轮换先把新旧 key 写入 keyring 再重加密 `channel_configs` 的 API key/敏感 header 与 `credential_mask_audits`，并清空 `trace_findings.match_hash`；旧 key 保留，因此中途崩溃或旧密文仍可读，旧 `secret_mask_mappings.db` 值仍可解密（索引 HMAC 用活动 key，查不到时逐行解码）；Monitor JWT 由活动 key 派生，重启后现有 Monitor 登录会失效（需重新登录，属预期）。演练清单：
+
+- [ ] 在隔离环境恢复过“数据库 + 密钥环 + cassette + 映射文件”，并打开一条历史 trace。
+- [ ] 明确 `trace_index.keys.json` 丢失后已存渠道凭据不可恢复，需要重新录入；备份包含退役 key。
+- [ ] 在预发环境执行过一次 `db secret rotate --yes`，确认渠道探测/代理请求正常、`credential_mask_audits` 仍可读、Monitor 重新登录后可用；迁移映射或旧密文清理前不删除退役 key。
+- [ ] 演练过磁盘满处理：知道先停 `serve`、只通过显式 `--apply` 清理、并核对 `capacity`/`write_no_space` 事件。
 
 ## 故障处理
 
