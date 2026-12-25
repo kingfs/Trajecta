@@ -207,6 +207,11 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	routes.HandleFunc("/api/auth/tokens", monitorAuthRequired(authTokensAPIHandler(opt.AuthStore), monitorVerifier))
 	routes.HandleFunc("/api/auth/tokens/", monitorAuthRequired(authTokenDetailAPIHandler(opt.AuthStore), monitorVerifier))
 	routes.HandleFunc("/api/overview", monitorAuthRequired(overviewAPIHandler(st), monitorVerifier))
+	// Data-plane API usage quality statistics (#121): read-only aggregation over
+	// the existing logs index; every signed-in role may read, like /api/overview.
+	routes.HandleFunc("/api/usage/endpoints", monitorAuthRequired(usageAPIHandler(st, store.UsageDimensionEndpoint), monitorVerifier))
+	routes.HandleFunc("/api/usage/models", monitorAuthRequired(usageAPIHandler(st, store.UsageDimensionModel), monitorVerifier))
+	routes.HandleFunc("/api/usage/providers", monitorAuthRequired(usageAPIHandler(st, store.UsageDimensionProvider), monitorVerifier))
 	routes.HandleFunc("/api/onboarding", monitorAuthRequired(onboardingAPIHandler(st, opt.AuthStore), monitorVerifier))
 	// The About page is the one page every signed-in role may open: it reports
 	// which build is running and where the project lives, and nothing about the

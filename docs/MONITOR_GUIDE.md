@@ -79,6 +79,19 @@ trace 列表、trace 详情、会话详情与上游详情上的指标统一渲�
 
 所有统计组共用同一条读数条（`components/patterns/stat-strip.tsx` 的 `StatStrip`）：4/5/6 个数值等分一排、1px 分隔线、12px 外圆角，每个单元格不再有自己的边框和阴影；独立于 Card 的组（概览、事件、流量、渠道、模型）带外框，Card 内的组（路由、质量→分析、系统、详情页、用量）只保留分隔线，由所在 Card 提供外框，避免卡片套卡片。单元格内边距 12px/16px（Card 内 10px/16px），数值 1.5rem，弱化文字 11px、详情 12px，整条高度约 58–89px；渠道与模型的汇总从原 Card 提到页头下方，和概览/事件同处一个位置。
 
+##### API 使用质量（Endpoint quality）
+
+概览页在现有 KPI、趋势与复查队列之外新增「API 使用质量 / 端点质量」面板，不新增导航页。面板只读展示**数据面**（客户端可见的代理请求）按端点、模型与提供方三个维度的用量与质量，用于定位失败、慢响应与 Token 集中的端点；它从不拦截、改写、路由或限制流量，不写库、不触发保留期或删除，也不是任何清理动作的门禁（观察式只读统计）。
+
+- **只读 API 与权限**：`GET /api/usage/endpoints`、`GET /api/usage/models`、`GET /api/usage/providers` 均要求 Monitor 登录会话，**任意已登录角色可读**（与 `/api/overview`、`/api/traces` 相同）；已认证的非 GET 请求返回 405 `{"error":"method not allowed"}`，未配置应用数据库存储时返回 500 `{"error":"store not configured"}`。没有新增表、迁移或缓存，聚合直接读现有 `logs` 索引；`/api/overview`、`/api/traces` 与 CLI 契约均未改动。
+- **维度、过滤与排序**：`dimension` 由路径决定：`endpoint` 按原始 `logs.endpoint` 分组（允许空标签，空标签组也计入并与汇总求和一致），`provider` 按原始 `logs.provider` 分组，`model` 按 `LOWER(logs.model)` 分组（`GPT-5` 与 `gpt-5` 是同一模型）。可选过滤 `model`（大小写不敏感子串）、`provider`（大小写不敏感整值）、`endpoint`（大小写不敏感子串），语义与 `GET /api/traces` 的过滤一致；响应 `filters` 回显去掉首尾空白后的过滤值。`sort` 取 `requests`（默认，按 `request_count` 降序）、`tokens`（`total_tokens` 降序）、`failures`（`failed_request` 降序）或 `latency`（`p95_duration_ms` 降序、再按 `avg_duration_ms` 降序），未识别值回退 `requests`，并列均按标签升序。
+- **窗口与时间网格**：`window` 默认 `today`，取值 `today`（空值与 `24h` 为别名）| `7d` | `30d` | `all`，未知值回退 `today`；全部为滚动窗口（`today` 是最近 24 小时，不是自然日 0 点），与概览/分析视图同一套 `parseAnalyticsWindow`。`since` 仅对有限窗口返回；`until` 是趋势与速率锚点，有限窗口为当前 UTC 时刻，`all` 为最新匹配记录的 `recorded_at`（没有记录时为当前时刻）。`timeline` 复用分析视图的桶网格（`analyticsBucketSpec`），桶边界按显示时区：`today` 为 24 个 1 小时桶并以当前小时收尾，`7d` 为 7 个 24 小时桶，`30d` 为 30 个 24 小时桶，`all` 为 30 个 24 小时桶并以最新匹配记录为锚点；空桶补零，空时间窗同样返回完整桶序列。
+- **指标口径**：只统计 **client-visible 行**（`COALESCE(exchange_kind, '') IN ('', 'entry', 'proxy')`，与概览、`/api/traces` 一致）；本地 Responses runtime 的内部 `exchange_kind=model` 子调用不计入，因此一次客户端调用只在入口端点（如 `/v1/responses`）计一次。成功为 `status_code BETWEEN 200 AND 299 AND error_text = ''`（2xx 但带 `error_text` 的流中断等记为失败），失败为 `request_count - success_request`，成功率为 `100 * success_request / request_count`（无请求时为 0）。Token 为全部匹配行的 `SUM(total_tokens)`（失败请求的 Token 也计入，与概览/用量汇总一致）。`avg_ttft_ms` 与 `avg_duration_ms` 分别只对正样本（`ttft_ms > 0` / `duration_ms > 0`）四舍五入取均值；`p95_ttft_ms` / `p95_duration_ms` 用最近秩法（对正样本取 `offset = ceil(count * 0.95) - 1`，与概览 `overviewPercentile` 相同）；趋势桶内的平均 TTFT/耗时同样只取正样本。速率沿用概览实现：`current_rpm`/`current_tpm` 是最近 60 秒滚动速率（对同一过滤条件统计全部匹配行），`avg_rpm`/`avg_tpm` 为窗口总量除以（窗口起点 → 当前 UTC 时刻）的分钟数（`all` 为 0），`peak_rpm`/`peak_tpm` 是趋势扫描范围内最忙一分钟而非整个范围的精确峰值；没有请求时省略 `rates_sampled_at`。
+- **分页、占比与热点**：`page` 从 1 开始（小于 1 按 1），`page_size` 默认 50、钳制在 [1, 200]（`limit` 仅在未给 `page_size` 时作为别名）。`total` 是过滤窗口内的分组总数，`total_pages = ceil(total / page_size)`（`total = 0` 时为 0），`has_more = page * page_size < total`；`items` 为空时返回 `[]` 而不是 `null`。每个分项带 `request_share` / `token_share`（占窗口 summary 总量的百分比，分母为 0 时为 0）。`hotspots` 始终返回 `requests` / `tokens` / `failures` / `latency` 四个数组：每项跨**全部匹配分组**（不只是当前页）按对应指标降序（再按标签升序）取前 5，并排除指标为 0 的分组，供面板顶部的热点 chip 使用。
+- **与 `/api/traces` 统计的区别**：`/api/traces` 的遗留 `stats` 只用 2xx 状态码判定成功（忽略 `error_text`）、Token 只累加 2xx，且平均 TTFT 是对 2xx 行的 `ttft_ms` 求均值（含 0）；端点使用质量统一采用概览口径（成功要求 2xx 且 `error_text` 为空，Token 汇总全部匹配行，平均值与 p95 只取正样本）。因此同一窗口下两者在「2xx 但 `error_text` 非空」「失败请求仍消耗 Token」「存在零 TTFT/零耗时行」时会有意不同，属于已知的遗留口径差异。没有过滤条件时，端点使用质量 `summary` 的请求/成功/失败/Token 与 `/api/overview`（traffic）同源一致。
+- **界面行为**：面板提供维度切换（端点 / 模型 / 提供方）、排序切换（请求 / Token / 失败 / 延迟）、`total_pages > 1` 时的分页、热点 chip、分项列表（请求数、成功率、平均与 p95 TTFT、平均与 p95 耗时、Token 与占比）、基于 `timeline` 的紧凑趋势图，以及加载、空列表与错误状态；窄屏下不产生横向溢出。点击分项或热点 chip 会以该维度值作为过滤条件下钻（设置 `endpoint` / `model` / `provider` 过滤并展示该切片的趋势），并提供清除过滤的入口；面板同时给出跳到对应过滤后流量列表的链接。面板订阅 `traffic` 实时主题（`/api/usage` 前缀），录制或解析后自动刷新。
+- **明确不在范围内（延后）**：**管理面访问统计**（Monitor HTTP、MCP 与 CLI 各路由的调用计数、成功率或延迟）未实现，留待后续设计；按 Token 归因（`logs.token_id`）、请求体大小分布（#106）与成本统计（#14）同样不在端点使用质量中。本面板只覆盖数据面 `/v1/*` 的客户端可见调用，不代表管理接口的访问审计。
+
 #### 实时 `/live`
 
 实时页固定展示**最近 24 小时**：最近 100 条已录制请求、最近 24 小时窗口统计、渠道健康与在途请求数、fresh/backfill 解析队列深度。时间窗口选择只在概览、流量、渠道、模型、上游、事件等报告/配置页保留，`/live` 没有窗口控件；旧链接携带的 `?window=` 会被移除并按最近 24 小时读取（请求流经 `/api/traces` 显式传 `window=24h`，不跟随流量报表页的今日自然日口径）。事件分布仍是全局事件收件箱摘要（`window=all`，与侧边栏角标同源），不是流量时间窗口。请求列表和队列通过 WebSocket 的 `traffic` 主题更新；渠道状态与队列还在页面可见时每 5 秒采样一次，因此长请求尚未完成录制、或任务刚被领取时也能更新读数。离开实时页后停止采样。
@@ -323,7 +336,7 @@ Trajecta 自身的事件收件箱：
 
 Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET /api/events/ws`），页面告诉服务端自己正在显示哪些主题，服务端在某主题的数据变化时推一条只带主题名的消息，浏览器据此只重新获取自己注册在这个主题下的请求：
 
-- `traffic`：有请求被索引、解析或重分析——trace / 会话列表、概览聚合、发现项、凭据替换对（`GET /api/secret-masks` 与 trace 索引在同一收尾步骤写入）、分析队列、路由与上游视图都归它；
+- `traffic`：有请求被索引、解析或重分析——trace / 会话列表、概览聚合、端点使用质量聚合（`/api/usage/*`）、发现项、凭据替换对（`GET /api/secret-masks` 与 trace 索引在同一收尾步骤写入）、分析队列、路由与上游视图都归它；
 - `events`：运行时事件收据变化（侧边栏未读角标与事件页）；
 - `system`：主机、进程与数据库采样到期，这是唯一真正周期性的读数，由服务端定时器产生，且只在有标签页停在系统页时采样，多个标签页共用一份。
 
@@ -519,6 +532,7 @@ Monitor 是嵌入二进制的 SPA，源码在 `web/monitor-ui`，生产部署不
 - 写接口不接受 `output`、`command`、`args`、`env` 等敏感可执行字段，Monitor overlay 不能创建新的可执行 command；字段语义见 [本地 Responses Runtime](./RESPONSES_RUNTIME.md)。
 - `external_command` 只有轻量进程约束（工作目录、绝对 command、允许目录、拒绝 root），不等同于容器或 namespace 沙箱。
 - Monitor 不轮询上游、也不做后台外联：版本检查只在读者按下按钮时发生；匿名装机上报已整体移除（见「关于 `/about`」）。Monitor 没有管理员界面之外的版本管理能力，也不下载或安装更新。
+- 管理面访问统计（Monitor HTTP / MCP / CLI 各路由的调用计数、成功率、延迟）未实现：概览「API 使用质量」与 `GET /api/usage/*` 只统计数据面的客户端可见调用（#121）；按 Token 归因、请求体大小分布与成本统计同样留待后续。
 
 ## 相关文档
 

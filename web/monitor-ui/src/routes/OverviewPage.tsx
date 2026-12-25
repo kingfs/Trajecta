@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { KpiRow } from "@/features/overview/KpiRow";
 import { OnboardingChecklist } from "@/features/overview/OnboardingChecklist";
+import { UsageQualityPanel } from "@/features/overview/UsageQualityPanel";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL } from "@/lib/api";
 import {
@@ -387,6 +388,11 @@ export function OverviewPage() {
           </Panel>
         </div>
       </div>
+
+      {/* Request quality by endpoint / model / provider. It sits below the
+          activity and review panels so its summary, hotspots, trend and row
+          list get the full content width on every screen size. */}
+      <UsageQualityPanel windowValue={windowValue} />
     </div>
   );
 }

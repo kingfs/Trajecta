@@ -3,6 +3,46 @@ import { expect, test } from "@playwright/test";
 const sessionCookie = "trajecta_monitor_session=test-browser-session";
 const user = { username: "operator", role: "viewer", scope: "all" };
 
+// The Overview mounts the API usage quality panel once the session is valid;
+// auth tests only assert the signed-in shell, so an empty but valid payload is
+// enough to keep that panel from surfacing a schema error.
+function usagePayload(path) {
+  const dimension = path.endsWith("/models") ? "model" : path.endsWith("/providers") ? "provider" : "endpoint";
+  return {
+    dimension,
+    window: "today",
+    since: "2026-12-24T12:00:00Z",
+    until: "2026-12-25T12:00:00Z",
+    refreshed_at: "2026-12-25T12:00:00Z",
+    filters: { model: "", provider: "", endpoint: "" },
+    summary: {
+      request_count: 0,
+      success_request: 0,
+      failed_request: 0,
+      success_rate: 0,
+      total_tokens: 0,
+      avg_ttft_ms: 0,
+      avg_duration_ms: 0,
+      p95_ttft_ms: 0,
+      p95_duration_ms: 0,
+      current_rpm: 0,
+      current_tpm: 0,
+      avg_rpm: 0,
+      avg_tpm: 0,
+      peak_rpm: 0,
+      peak_tpm: 0,
+    },
+    items: [],
+    page: 1,
+    page_size: 20,
+    total: 0,
+    total_pages: 0,
+    has_more: false,
+    timeline: [],
+    hotspots: { requests: [], tokens: [], failures: [], latency: [] },
+  };
+}
+
 // Exercise browser-managed HttpOnly cookies, not a localStorage token or a mock
 // that authorizes every request. These routes model the Monitor auth contract.
 let realtimeSockets = [];
@@ -49,6 +89,9 @@ async function mockAuth(page, { acceptLoginCookie = true, logoutStatus = 200, ab
         headers: logoutStatus === 200 ? { "Set-Cookie": "trajecta_monitor_session=; Path=/api; HttpOnly; SameSite=Lax; Max-Age=0" } : {},
         json: logoutStatus === 200 ? { ok: true } : { error: "Logout temporarily unavailable" },
       });
+    }
+    if (path === "/api/usage/endpoints" || path === "/api/usage/models" || path === "/api/usage/providers") {
+      return route.fulfill({ status: authenticated ? 200 : 401, json: authenticated ? usagePayload(path) : { error: "unauthorized" } });
     }
     return route.fulfill({ status: authenticated ? 200 : 401, json: authenticated ? {} : { error: "unauthorized" } });
   });

@@ -57,6 +57,7 @@ func TestAPIGolden(t *testing.T) {
 		{name: "channels", path: "/api/channels", options: baseOptions},
 		{name: "findings", path: "/api/findings?limit=10", options: randomIDOptions},
 		{name: "overview", path: "/api/overview?window=7d&sections=traffic", options: randomIDOptions},
+		{name: "usage-endpoints", path: "/api/usage/endpoints?window=7d", options: baseOptions},
 		{name: "settings-routing", path: "/api/settings/routing", options: baseOptions},
 		{name: "events", path: "/api/events?limit=10", options: randomIDOptions},
 		{name: "operation-audits", path: "/api/operation-audits", options: baseOptions},

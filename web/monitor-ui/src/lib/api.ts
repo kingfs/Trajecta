@@ -36,6 +36,11 @@ export const apiPaths = {
   authPassword: "/api/auth/password",
   authTokens: "/api/auth/tokens",
   overview: "/api/overview",
+  // API usage quality statistics (#121): read-only aggregation of the request
+  // index by endpoint, model or provider over the selected window.
+  usageEndpoints: "/api/usage/endpoints",
+  usageModels: "/api/usage/models",
+  usageProviders: "/api/usage/providers",
   onboarding: "/api/onboarding",
   // The build identity and the About page's two switches. Readable by every
   // signed-in role, unlike the /api/system/* reads below.

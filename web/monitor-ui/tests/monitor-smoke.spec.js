@@ -114,6 +114,9 @@ test.beforeEach(async ({ page }) => {
     if (path === "/api/model-square") {
       return route.fulfill({ json: modelSquarePayload() });
     }
+    if (path === "/api/usage/endpoints" || path === "/api/usage/models" || path === "/api/usage/providers") {
+      return route.fulfill({ json: usageQualityPayload(url) });
+    }
     if (path === "/api/auth/tokens" && method === "GET") {
       return route.fulfill({ json: tokenListPayload() });
     }
@@ -2164,6 +2167,158 @@ function onboardingCompletedPayload() {
   };
 }
 
+// API usage quality (#121). One builder answers every panel query from the
+// request URL, so the browser suite drives dimension, sort, drill-down, page
+// and window through the same parameters the UI writes. Shares and the summary
+// are recomputed from the (possibly filtered) rows so a drill-down really is a
+// slice of the same numbers.
+const USAGE_NOW = "2026-12-25T14:28:25Z";
+
+const USAGE_BASE_ITEMS = {
+  endpoint: [
+    { label: "/v1/chat/completions", request_count: 10, success_request: 9, failed_request: 1, total_tokens: 1600, avg_ttft_ms: 200, avg_duration_ms: 900, p95_ttft_ms: 400, p95_duration_ms: 1500 },
+    { label: "/v1/messages", request_count: 2, success_request: 2, failed_request: 0, total_tokens: 300, avg_ttft_ms: 100, avg_duration_ms: 1200, p95_ttft_ms: 200, p95_duration_ms: 2400 },
+    { label: "/v1/responses", request_count: 1, success_request: 1, failed_request: 0, total_tokens: 100, avg_ttft_ms: 80, avg_duration_ms: 500, p95_ttft_ms: 80, p95_duration_ms: 500 },
+  ],
+  model: [
+    { label: "gpt-5", request_count: 8, success_request: 7, failed_request: 1, total_tokens: 1600, avg_ttft_ms: 190, avg_duration_ms: 850, p95_ttft_ms: 370, p95_duration_ms: 1400 },
+    { label: "claude-sonnet-4-5", request_count: 4, success_request: 4, failed_request: 0, total_tokens: 300, avg_ttft_ms: 160, avg_duration_ms: 1100, p95_ttft_ms: 300, p95_duration_ms: 2200 },
+    { label: "gpt-4o-mini", request_count: 1, success_request: 1, failed_request: 0, total_tokens: 100, avg_ttft_ms: 90, avg_duration_ms: 400, p95_ttft_ms: 90, p95_duration_ms: 400 },
+  ],
+  provider: [
+    { label: "openai", request_count: 11, success_request: 10, failed_request: 1, total_tokens: 1700, avg_ttft_ms: 190, avg_duration_ms: 850, p95_ttft_ms: 370, p95_duration_ms: 1400 },
+    { label: "anthropic", request_count: 2, success_request: 2, failed_request: 0, total_tokens: 300, avg_ttft_ms: 100, avg_duration_ms: 1200, p95_ttft_ms: 200, p95_duration_ms: 2400 },
+  ],
+};
+
+const USAGE_TIMELINE = [
+  { time: "2026-12-25T09:00:00Z", request_count: 2, success_request: 2, failed_request: 0, total_tokens: 200, avg_ttft_ms: 150, avg_duration_ms: 800 },
+  { time: "2026-12-25T10:00:00Z", request_count: 4, success_request: 3, failed_request: 1, total_tokens: 600, avg_ttft_ms: 180, avg_duration_ms: 950 },
+  { time: "2026-12-25T11:00:00Z", request_count: 3, success_request: 3, failed_request: 0, total_tokens: 500, avg_ttft_ms: 170, avg_duration_ms: 900 },
+  { time: "2026-12-25T12:00:00Z", request_count: 1, success_request: 1, failed_request: 0, total_tokens: 200, avg_ttft_ms: 160, avg_duration_ms: 700 },
+  { time: "2026-12-25T13:00:00Z", request_count: 2, success_request: 2, failed_request: 0, total_tokens: 300, avg_ttft_ms: 140, avg_duration_ms: 800 },
+  { time: "2026-12-25T14:00:00Z", request_count: 1, success_request: 1, failed_request: 0, total_tokens: 200, avg_ttft_ms: 120, avg_duration_ms: 600 },
+];
+
+function usageRoundPercent(part, whole) {
+  return whole > 0 ? Math.round((part / whole) * 10000) / 100 : 0;
+}
+
+function usageQualityPayload(url, options = {}) {
+  const dimension = url.pathname.endsWith("/models") ? "model" : url.pathname.endsWith("/providers") ? "provider" : "endpoint";
+  const filters = {
+    endpoint: (url.searchParams.get("endpoint") || "").trim(),
+    model: (url.searchParams.get("model") || "").trim(),
+    provider: (url.searchParams.get("provider") || "").trim(),
+  };
+  const requestedSort = url.searchParams.get("sort");
+  const sort = ["requests", "tokens", "failures", "latency"].includes(requestedSort) ? requestedSort : "requests";
+  const page = Math.max(1, Number(url.searchParams.get("page") || "1") || 1);
+  const pageSize = Math.max(1, Number(url.searchParams.get("page_size") || "20") || 20);
+  const windowName = url.searchParams.get("window") || "today";
+  const allItems = (options.allItems || USAGE_BASE_ITEMS[dimension]).map((entry) => ({ ...entry }));
+  const needle = filters[dimension];
+  const matched = needle
+    ? allItems.filter((entry) =>
+        dimension === "provider"
+          ? entry.label.toLowerCase() === needle.toLowerCase()
+          : entry.label.toLowerCase().includes(needle.toLowerCase()),
+      )
+    : allItems;
+  const totalRequest = matched.reduce((sum, entry) => sum + entry.request_count, 0);
+  const successRequest = matched.reduce((sum, entry) => sum + entry.success_request, 0);
+  const totalTokens = matched.reduce((sum, entry) => sum + entry.total_tokens, 0);
+  const weighted = (key) =>
+    totalRequest > 0
+      ? Math.round(matched.reduce((sum, entry) => sum + entry[key] * entry.request_count, 0) / totalRequest)
+      : 0;
+  const summary = {
+    request_count: totalRequest,
+    success_request: successRequest,
+    failed_request: totalRequest - successRequest,
+    success_rate: usageRoundPercent(successRequest, totalRequest),
+    total_tokens: totalTokens,
+    avg_ttft_ms: weighted("avg_ttft_ms"),
+    avg_duration_ms: weighted("avg_duration_ms"),
+    p95_ttft_ms: matched.reduce((max, entry) => Math.max(max, entry.p95_ttft_ms), 0),
+    p95_duration_ms: matched.reduce((max, entry) => Math.max(max, entry.p95_duration_ms), 0),
+    current_rpm: totalRequest > 0 ? 2 : 0,
+    current_tpm: totalRequest > 0 ? 300 : 0,
+    avg_rpm: totalRequest > 0 ? 1.5 : 0,
+    avg_tpm: totalRequest > 0 ? 200 : 0,
+    peak_rpm: totalRequest > 0 ? 5 : 0,
+    peak_tpm: totalRequest > 0 ? 900 : 0,
+  };
+  if (totalRequest > 0) {
+    summary.rates_sampled_at = USAGE_NOW;
+  }
+  const withShares = matched.map((entry) => ({
+    ...entry,
+    success_rate: usageRoundPercent(entry.success_request, entry.request_count),
+    request_share: usageRoundPercent(entry.request_count, totalRequest),
+    token_share: usageRoundPercent(entry.total_tokens, totalTokens),
+  }));
+  const sorted = withShares.slice().sort((left, right) => {
+    let difference;
+    if (sort === "tokens") difference = right.total_tokens - left.total_tokens;
+    else if (sort === "failures") difference = right.failed_request - left.failed_request;
+    else if (sort === "latency") {
+      difference = right.p95_duration_ms - left.p95_duration_ms || right.avg_duration_ms - left.avg_duration_ms;
+    } else difference = right.request_count - left.request_count;
+    return difference !== 0 ? difference : left.label.localeCompare(right.label);
+  });
+  const top = (key, metric) =>
+    matched
+      .map((entry) => ({ label: entry.label, [metric]: entry[key] }))
+      .filter((entry) => entry[metric] > 0)
+      .sort((left, right) => right[metric] - left[metric] || left.label.localeCompare(right.label))
+      .slice(0, 5);
+  const total = sorted.length;
+  const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+  const timeline =
+    total === 0
+      ? USAGE_TIMELINE.map((bucket) => ({
+          ...bucket,
+          request_count: 0,
+          success_request: 0,
+          failed_request: 0,
+          success_rate: 0,
+          total_tokens: 0,
+          avg_ttft_ms: 0,
+          avg_duration_ms: 0,
+        }))
+      : USAGE_TIMELINE.map((bucket) => ({
+          ...bucket,
+          success_rate: usageRoundPercent(bucket.success_request, bucket.request_count),
+        }));
+  const payload = {
+    dimension,
+    window: windowName,
+    until: USAGE_NOW,
+    refreshed_at: USAGE_NOW,
+    filters,
+    summary,
+    items: sorted.slice((page - 1) * pageSize, page * pageSize),
+    page,
+    page_size: pageSize,
+    total,
+    total_pages: totalPages,
+    has_more: page * pageSize < total,
+    timeline,
+    hotspots: {
+      requests: top("request_count", "request_count"),
+      tokens: top("total_tokens", "total_tokens"),
+      failures: top("failed_request", "failed_request"),
+      latency: top("p95_duration_ms", "p95_duration_ms"),
+    },
+    ...options.overrides,
+  };
+  if (windowName !== "all") {
+    payload.since = "2026-12-24T14:28:25Z";
+  }
+  return payload;
+}
+
 function providerPresetPayload() {
   return {
     items: ["anthropic", "azure_openai", "google_genai", "openai", "openrouter", "vertex", "vllm"],
@@ -4027,6 +4182,310 @@ test("the overview KPI strip keeps every old reading in four cells", async ({ pa
   await expect(page.getByRole("heading", { name: "Needs review" })).toBeVisible();
   const breakdown = page.locator("section").filter({ has: page.getByRole("heading", { name: "Top breakdowns" }) });
   await expect(breakdown.getByRole("radio")).toHaveCount(6);
+});
+
+// The API usage quality panel (#121) is the Overview's endpoint/model/provider
+// quality read. It starts on endpoints sorted by requests, shows the summary
+// strip, the four labelled hotspot lists, the per-group rows and a switchable
+// trend chart, all from one /api/usage/endpoints read.
+test("the overview endpoint quality panel shows summary, hotspots, rows and trend", async ({ page }) => {
+  await page.goto("/overview");
+  const panel = page.locator(".usage-quality-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Endpoint quality", exact: true })).toBeVisible();
+
+  const dimensions = panel.getByRole("radiogroup", { name: "Dimension" });
+  await expect(dimensions.getByRole("radio", { name: "Endpoint", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(dimensions.getByRole("radio", { name: "Model", exact: true })).toBeVisible();
+  await expect(dimensions.getByRole("radio", { name: "Provider", exact: true })).toBeVisible();
+  const sorts = panel.getByRole("radiogroup", { name: "Sort by" });
+  await expect(sorts.getByRole("radio", { name: "Requests", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(sorts.getByRole("radio", { name: "Tokens", exact: true })).toBeVisible();
+  await expect(sorts.getByRole("radio", { name: "Failures", exact: true })).toBeVisible();
+  await expect(sorts.getByRole("radio", { name: "Latency", exact: true })).toBeVisible();
+
+  const summary = panel.locator('[data-slot="stat-strip"]');
+  await expect(summary.locator('[data-slot="stat"]')).toHaveCount(5);
+  await expect(summary).toContainText("13");
+  await expect(summary).toContainText("12 succeeded · 1 failed");
+  await expect(summary).toContainText("92.3%");
+  await expect(summary).toContainText("2K");
+
+  // Hotspots are clearly labelled per metric and show the top entry's value.
+  const hotspotGroup = (name) =>
+    panel.locator(".usage-quality-hotspots > div").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  await expect(hotspotGroup("Top 5 by requests").locator(".usage-quality-chip")).toHaveCount(3);
+  await expect(hotspotGroup("Top 5 by tokens").locator(".usage-quality-chip")).toHaveCount(3);
+  await expect(hotspotGroup("Top 5 by failures").locator(".usage-quality-chip")).toHaveCount(1);
+  await expect(hotspotGroup("Top 5 by p95 latency").locator(".usage-quality-chip")).toHaveCount(3);
+  await expect(hotspotGroup("Top 5 by requests").locator(".usage-quality-chip").first()).toContainText("/v1/chat/completions");
+  await expect(hotspotGroup("Top 5 by requests").locator(".usage-quality-chip").first()).toContainText("10");
+  await expect(hotspotGroup("Top 5 by p95 latency").locator(".usage-quality-chip").first()).toContainText("/v1/messages");
+  await expect(hotspotGroup("Top 5 by p95 latency").locator(".usage-quality-chip").first()).toContainText("2.4s");
+
+  // Rows carry requests/share, success rate/failures, avg/p95 duration and
+  // TTFT, and tokens/share, with the filtered traffic link beside each row.
+  const rows = panel.locator(".usage-quality-row");
+  await expect(rows).toHaveCount(3);
+  const first = rows.nth(0);
+  await expect(first).toContainText("/v1/chat/completions");
+  await expect(first).toContainText("share 76.9%");
+  await expect(first).toContainText("90.0%");
+  await expect(first).toContainText("1 failed");
+  await expect(first).toContainText("0.9s");
+  await expect(first).toContainText("p95 1.5s");
+  await expect(first).toContainText("0.2s");
+  await expect(first).toContainText("p95 0.4s");
+  await expect(first).toContainText("1.6K");
+  await expect(first).toContainText("share 80.0%");
+  const traffic = first.getByRole("link", { name: "View /v1/chat/completions in traffic" });
+  await expect(traffic).toBeVisible();
+  await expect(traffic).toHaveAttribute("href", "/traces?q=%2Fv1%2Fchat%2Fcompletions");
+
+  // The compact trend chart switches between requests/failures, TTFT/latency
+  // and success rate without a second read.
+  const trend = panel.locator(".usage-quality-trend");
+  const trendSwitch = trend.getByRole("radiogroup", { name: "Quality trend metric" });
+  await expect(trend.locator(".recharts-line")).toHaveCount(2);
+  await trendSwitch.getByRole("radio", { name: "TTFT and latency", exact: true }).click();
+  await expect(trend.locator(".recharts-line")).toHaveCount(2);
+  await trendSwitch.getByRole("radio", { name: "Success rate", exact: true }).click();
+  await expect(trend.locator(".recharts-line")).toHaveCount(1);
+});
+
+test("endpoint quality re-queries on dimension, sort and page changes", async ({ page }) => {
+  const reads = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname.startsWith("/api/usage/")) {
+      reads.push(url);
+    }
+  });
+
+  await page.goto("/overview");
+  const panel = page.locator(".usage-quality-panel");
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(3);
+  await expect
+    .poll(() => reads.findLast((url) => url.pathname === "/api/usage/endpoints")?.searchParams.get("page_size"))
+    .toBe("20");
+  const initial = reads.findLast((url) => url.pathname === "/api/usage/endpoints");
+  expect(initial.searchParams.get("window")).toBe("today");
+  expect(initial.searchParams.get("page")).toBe("1");
+  expect(initial.searchParams.get("sort")).toBe("requests");
+  expect(initial.searchParams.has("endpoint")).toBe(false);
+
+  const dimensions = panel.getByRole("radiogroup", { name: "Dimension" });
+  const sorts = panel.getByRole("radiogroup", { name: "Sort by" });
+
+  // Model dimension: the same window, the model's own shares and rows.
+  await dimensions.getByRole("radio", { name: "Model", exact: true }).click();
+  await expect
+    .poll(() => reads.some((url) => url.pathname === "/api/usage/models" && url.searchParams.get("sort") === "requests"))
+    .toBe(true);
+  const modelRow = panel.locator(".usage-quality-row").first();
+  await expect(modelRow).toContainText("gpt-5");
+  await expect(modelRow).toContainText("61.5%");
+  await expect(modelRow).toContainText("87.5%");
+  await expect(modelRow).toContainText("share 80.0%");
+
+  // Sorting reorders the rows (latency puts claude-sonnet-4-5 first; failures
+  // puts the only failing row, gpt-5, first) and sends the sort parameter.
+  await sorts.getByRole("radio", { name: "Latency", exact: true }).click();
+  await expect
+    .poll(() => reads.some((url) => url.pathname === "/api/usage/models" && url.searchParams.get("sort") === "latency"))
+    .toBe(true);
+  await expect(panel.locator(".usage-quality-row").first()).toContainText("claude-sonnet-4-5");
+  await sorts.getByRole("radio", { name: "Failures", exact: true }).click();
+  await expect
+    .poll(() => reads.some((url) => url.pathname === "/api/usage/models" && url.searchParams.get("sort") === "failures"))
+    .toBe(true);
+  await expect(panel.locator(".usage-quality-row").first()).toContainText("gpt-5");
+  await expect(panel.locator(".usage-quality-row").nth(1)).toContainText("claude-sonnet-4-5");
+
+  // Providers: 22 matching groups make two pages; the pager appears only then
+  // and moving to page 2 requests and renders the remainder.
+  const manyProviders = Array.from({ length: 22 }, (_, index) => ({
+    label: `provider-${String(index + 1).padStart(2, "0")}`,
+    request_count: 22 - index,
+    success_request: 22 - index,
+    failed_request: 0,
+    total_tokens: 100 * (22 - index),
+    avg_ttft_ms: 100,
+    avg_duration_ms: 500,
+    p95_ttft_ms: 200,
+    p95_duration_ms: 1000,
+  }));
+  await page.route(/\/api\/usage\/providers(\?|$)/, (route) =>
+    route.fulfill({ json: usageQualityPayload(new URL(route.request().url()), { allItems: manyProviders }) }),
+  );
+  await dimensions.getByRole("radio", { name: "Provider", exact: true }).click();
+  await expect
+    .poll(() => reads.some((url) => url.pathname === "/api/usage/providers" && url.searchParams.get("page") === "1"))
+    .toBe(true);
+  await expect(panel.getByText("22 groups", { exact: true })).toBeVisible();
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(20);
+  await expect(panel.locator(".usage-quality-row").first()).toContainText("provider-01");
+  const next = panel.getByRole("button", { name: "Next", exact: true });
+  await expect(next).toBeVisible();
+  await next.click();
+  await expect
+    .poll(() => reads.some((url) => url.pathname === "/api/usage/providers" && url.searchParams.get("page") === "2"))
+    .toBe(true);
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(2);
+  await expect(panel.locator(".usage-quality-row").first()).toContainText("provider-21");
+  await expect(panel.locator(".usage-quality-row").nth(1)).toContainText("provider-22");
+  await expect(panel.getByLabel("Page number")).toHaveValue("2");
+});
+
+// Clicking a row or a hotspot chip drills into that slice: the same filter
+// parameter the API takes narrows the summary, rows and timeline, the active
+// chip shows what is applied, and the filtered traffic link keeps the window.
+test("drilling into an endpoint filters the slice and clearing restores it", async ({ page }) => {
+  const reads = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname.startsWith("/api/usage/")) {
+      reads.push(url);
+    }
+  });
+
+  await page.goto("/overview");
+  const panel = page.locator(".usage-quality-panel");
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(3);
+  const rows = panel.locator(".usage-quality-row");
+  const firstRow = rows.first();
+  await expect(firstRow.getByRole("button")).toHaveAttribute("aria-pressed", "false");
+
+  // Drill from a row on the 7-day window: the link to traffic keeps window=7d.
+  await page.getByRole("radiogroup", { name: "Overview window" }).getByRole("radio", { name: "Last 7 days", exact: true }).click();
+  await expect
+    .poll(() =>
+      reads.some((url) => url.pathname === "/api/usage/endpoints" && url.searchParams.get("window") === "7d"),
+    )
+    .toBe(true);
+  await expect(firstRow.getByRole("link", { name: "View /v1/chat/completions in traffic" })).toHaveAttribute(
+    "href",
+    "/traces?q=%2Fv1%2Fchat%2Fcompletions&window=7d",
+  );
+
+  await firstRow.getByRole("button").click();
+  await expect
+    .poll(() => reads.some((url) => url.pathname === "/api/usage/endpoints" && url.searchParams.get("endpoint") === "/v1/chat/completions"))
+    .toBe(true);
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(1);
+  await expect(panel.locator(".usage-quality-row").first().getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  const applied = panel.locator('[data-slot="usage-quality-filters"]');
+  await expect(applied.getByRole("button", { name: /Endpoint: \/v1\/chat\/completions/ })).toBeVisible();
+  await expect(applied.getByRole("link", { name: "View filtered traffic" })).toHaveAttribute(
+    "href",
+    "/traces?q=%2Fv1%2Fchat%2Fcompletions&window=7d",
+  );
+  const summary = panel.locator('[data-slot="stat-strip"]');
+  await expect(summary).toContainText("10");
+  await expect(summary).toContainText("90.0%");
+  await expect(summary).toContainText("1.6K");
+
+  // Clicking the active row again toggles the filter off.
+  await panel.locator(".usage-quality-row").first().getByRole("button").click();
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(3);
+  await expect(panel.locator('[data-slot="usage-quality-filters"]')).toHaveCount(0);
+
+  // A hotspot chip drills too, and the applied chip's remove button clears it.
+  const latencyGroup = panel
+    .locator(".usage-quality-hotspots > div")
+    .filter({ has: page.getByRole("heading", { name: "Top 5 by p95 latency", exact: true }) });
+  await latencyGroup.locator(".usage-quality-chip").first().click();
+  await expect
+    .poll(() => reads.some((url) => url.pathname === "/api/usage/endpoints" && url.searchParams.get("endpoint") === "/v1/messages"))
+    .toBe(true);
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(1);
+  await expect(panel.locator(".usage-quality-row").first()).toContainText("/v1/messages");
+  const appliedMessage = panel.locator('[data-slot="usage-quality-filters"]');
+  await expect(appliedMessage.getByRole("button", { name: /Endpoint: \/v1\/messages/ })).toBeVisible();
+  await expect(summary).toContainText("2");
+  await expect(summary).toContainText("100.0%");
+  await appliedMessage.getByRole("button", { name: /Endpoint: \/v1\/messages/ }).click();
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(3);
+  await expect(panel.locator('[data-slot="usage-quality-filters"]')).toHaveCount(0);
+});
+
+// Empty, filtered-empty and error states: a failed read says so with the
+// server's message and recovers on Retry; a slice with no rows still shows the
+// active filter and its clear action.
+test("endpoint quality reports empty and error states and recovers", async ({ page }) => {
+  const usageEndpoint = /\/api\/usage\/endpoints/;
+  await page.route(usageEndpoint, (route) =>
+    route.fulfill({ json: usageQualityPayload(new URL(route.request().url()), { allItems: [] }) }),
+  );
+  await page.goto("/overview");
+  const panel = page.locator(".usage-quality-panel");
+  const empty = panel.locator(".usage-quality-empty");
+  await expect(empty).toContainText("No usage yet");
+  await expect(empty).toContainText("No client-visible requests were recorded in this window.");
+  await expect(panel.locator('[data-slot="stat-strip"]')).toHaveCount(0);
+  await page.unroute(usageEndpoint);
+
+  let failing = true;
+  await page.route(usageEndpoint, (route) => {
+    const url = new URL(route.request().url());
+    if (failing) {
+      return route.fulfill({ status: 500, json: { error: "usage index unavailable" } });
+    }
+    if (url.searchParams.get("endpoint")) {
+      return route.fulfill({ json: usageQualityPayload(url, { allItems: [] }) });
+    }
+    return route.fulfill({ json: usageQualityPayload(url) });
+  });
+  await page.reload();
+  const alert = panel.getByRole("alert");
+  await expect(alert).toContainText("Unable to load endpoint quality");
+  await expect(alert).toContainText("usage index unavailable");
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(0);
+
+  failing = false;
+  await alert.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(3);
+
+  // Filter to a slice the mock answers with no rows: the chip stays visible and
+  // Clear filters restores the list.
+  await panel.locator(".usage-quality-row").first().getByRole("button").click();
+  await expect(panel.locator('[data-slot="usage-quality-filters"]').getByRole("button", { name: /Endpoint: \/v1\/chat\/completions/ })).toBeVisible();
+  await expect(panel.locator(".usage-quality-empty")).toContainText("No matching usage");
+  await expect(panel.locator(".usage-quality-empty")).toContainText("Clear the drill-down filter or widen the window to see other traffic.");
+  await panel.locator('[data-slot="usage-quality-filters"]').getByRole("button", { name: "Clear filters", exact: true }).click();
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(3);
+  await expect(panel.locator('[data-slot="usage-quality-filters"]')).toHaveCount(0);
+});
+
+// The panel has to fit a phone (no horizontal overflow from the summary strip,
+// hotspot chips or row metric grids) and to refetch when the traffic topic
+// pushes, which is what mapping /api/usage under the traffic topic buys.
+test("endpoint quality fits a phone and refetches on a traffic push", async ({ page, isMobile }) => {
+  const reads = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname === "/api/usage/endpoints") {
+      reads.push(url);
+    }
+  });
+
+  await page.goto("/overview");
+  const panel = page.locator(".usage-quality-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".usage-quality-row")).toHaveCount(3);
+  await expect(panel.locator(".usage-quality-trend .recharts-line")).toHaveCount(2);
+
+  const viewport = page.viewportSize();
+  const box = await panel.boundingBox();
+  expect(box.x, "the panel starts inside the viewport").toBeGreaterThanOrEqual(-1);
+  expect(box.x + box.width, "the panel ends inside the viewport").toBeLessThanOrEqual(viewport.width + 1);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow, `the overview overflows at ${isMobile ? "mobile" : "desktop"} width`).toBeLessThanOrEqual(1);
+
+  await expect.poll(() => realtimeSubscribed).toBe(true);
+  const before = reads.length;
+  await pushRealtimeTopic("traffic");
+  await expect.poll(() => reads.length, { timeout: 3000 }).toBeGreaterThan(before);
 });
 
 // The overview half reads the windowed traffic aggregates, the health half reads
