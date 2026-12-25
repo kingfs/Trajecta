@@ -12,6 +12,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/appdb"
 	"github.com/kingfs/Trajecta/internal/cassettefiles"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/retention"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/spf13/cobra"
@@ -51,6 +52,7 @@ func newDBCleanupCommand(runtime *Runtime) *cobra.Command {
 	}
 	cmd.AddCommand(newDBCleanupRequestsCommand(runtime))
 	cmd.AddCommand(newDBCleanupRetentionCommand(runtime))
+	cmd.AddCommand(newDBCleanupOperationAuditsCommand(runtime))
 	return cmd
 }
 
@@ -218,6 +220,9 @@ func runDBCleanupRequestsWithOptions(opts dbCleanupRequestsOptions, filter store
 		result = store.RequestCleanupApplyResult{Plan: plan}
 	}
 	if err != nil {
+		if opts.apply {
+			_ = auditCLIFailure(context.Background(), st, opaudit.ActionDBCleanupRequests, "cleanup", "requests", "", "cleanup_failed", nil)
+		}
 		slog.Error("Request cleanup failed", "error", err)
 		return 1, false
 	}
@@ -233,6 +238,20 @@ func runDBCleanupRequestsWithOptions(opts dbCleanupRequestsOptions, filter store
 		warnings = append(warnings, "curated rows still point at the selected traces (system_events, plus legacy dataset_examples/scores where those retired tables exist); rerun with --purge-references to remove them")
 	}
 	ok := len(cassettes.failures) == 0
+	if opts.apply {
+		// Only an applied run that actually reached the result records a row;
+		// the summary uses the applied report counts, never plan-only fields.
+		summary := dbCleanupRequestsAuditSummary(report)
+		if ok {
+			if warn := auditCLISuccess(context.Background(), st, opaudit.ActionDBCleanupRequests, "cleanup", "requests", "", summary); warn != "" {
+				warnings = append(warnings, warn)
+			}
+		} else {
+			if warn := auditCLIFailure(context.Background(), st, opaudit.ActionDBCleanupRequests, "cleanup", "requests", "", "cassette_remove_failed", summary); warn != "" {
+				warnings = append(warnings, warn)
+			}
+		}
+	}
 	if err := WriteResultWithState(stdoutOrDefault(opts.stdout), opts.format, "db.cleanup.requests", ok, report, warnings, func(w io.Writer) error {
 		writeDBCleanupRequestsText(w, report)
 		return nil
@@ -244,6 +263,21 @@ func runDBCleanupRequestsWithOptions(opts dbCleanupRequestsOptions, filter store
 		return 1, true
 	}
 	return 0, true
+}
+
+// dbCleanupRequestsAuditSummary projects only safe integer counts from an
+// applied cleanup report. It is never called for a dry run.
+func dbCleanupRequestsAuditSummary(report map[string]any) map[string]any {
+	return map[string]any{
+		"matched_requests":           report["matched_requests"],
+		"total_log_rows":             report["total_log_rows"],
+		"cassette_count":             report["cassette_count"],
+		"deleted_logs":               report["deleted_logs"],
+		"deleted_cassettes":          report["deleted_cassettes"],
+		"deleted_upstream_exchanges": report["deleted_upstream_exchanges"],
+		"rebuilt_sessions":           report["rebuilt_sessions"],
+		"freed_bytes":                report["freed_cassette_bytes"],
+	}
 }
 
 // buildDBCleanupRequestsReport assembles the JSON/text payload shared by the dry
@@ -608,6 +642,9 @@ func runDBCleanupRetentionWithOptions(opts dbCleanupRetentionOptions) (int, bool
 		DryRun: !opts.apply,
 	})
 	if err != nil {
+		if opts.apply {
+			_ = auditCLIFailure(context.Background(), st, opaudit.ActionDBCleanupRetention, "cleanup", "retention", "", "retention_failed", nil)
+		}
 		slog.Error("Retention sweep failed", "error", err)
 		return 1, false, nil
 	}
@@ -619,6 +656,18 @@ func runDBCleanupRetentionWithOptions(opts dbCleanupRetentionOptions) (int, bool
 		warnings = append(warnings, fmt.Sprintf("%d cassette path(s) were skipped because they are outside the trace output dir or not .http files", len(report.SkippedCassettes)))
 	}
 	ok := len(report.FailedRemovals) == 0
+	if opts.apply {
+		summary := dbCleanupRetentionAuditSummary(report)
+		if ok {
+			if warn := auditCLISuccess(context.Background(), st, opaudit.ActionDBCleanupRetention, "cleanup", "retention", "", summary); warn != "" {
+				warnings = append(warnings, warn)
+			}
+		} else {
+			if warn := auditCLIFailure(context.Background(), st, opaudit.ActionDBCleanupRetention, "cleanup", "retention", "", "cassette_remove_failed", summary); warn != "" {
+				warnings = append(warnings, warn)
+			}
+		}
+	}
 	if err := WriteResultWithState(stdoutOrDefault(opts.stdout), opts.format, "db.cleanup.retention", ok, report, warnings, func(w io.Writer) error {
 		writeDBCleanupRetentionText(w, report)
 		return nil
@@ -630,6 +679,19 @@ func runDBCleanupRetentionWithOptions(opts dbCleanupRetentionOptions) (int, bool
 		return 1, true, nil
 	}
 	return 0, true, nil
+}
+
+// dbCleanupRetentionAuditSummary projects safe retention counts onto the
+// whitelisted change-summary keys. It is never called for a dry run.
+func dbCleanupRetentionAuditSummary(report retention.Report) map[string]any {
+	return map[string]any{
+		"traces":            report.Traces,
+		"cassettes":         report.Cassettes,
+		"bytes":             report.Bytes,
+		"deleted_logs":      report.DeletedLogs,
+		"deleted_cassettes": report.DeletedCassettes,
+		"freed_bytes":       report.FreedCassetteBytes,
+	}
 }
 
 func writeDBCleanupRetentionText(w io.Writer, report retention.Report) {
@@ -669,4 +731,183 @@ func retentionCutoff(opts dbCleanupRetentionOptions, configuredDays int) (time.T
 		return time.Time{}, UsageError("retention requires --days, --before, or trace.retention_days", "days")
 	}
 	return time.Now().UTC().AddDate(0, 0, -days), nil
+}
+
+// dbCleanupOperationAuditsOptions holds the resolved flags of
+// `db cleanup operation-audits`.
+type dbCleanupOperationAuditsOptions struct {
+	configPath string
+	format     string
+	stdout     io.Writer
+	before     string
+	days       int
+	apply      bool
+	dryRun     bool
+}
+
+// dbCleanupOperationAuditsReport is the machine-readable outcome of one
+// operation-audit cleanup run. Count is the matched row count on a dry run and
+// the deleted row count on an applied run.
+type dbCleanupOperationAuditsReport struct {
+	Cutoff       time.Time `json:"cutoff"`
+	DryRun       bool      `json:"dry_run"`
+	Applied      bool      `json:"applied"`
+	Count        int64     `json:"count"`
+	DeletedCount int64     `json:"deleted_count,omitempty"`
+}
+
+func newDBCleanupOperationAuditsCommand(runtime *Runtime) *cobra.Command {
+	opts := dbCleanupOperationAuditsOptions{}
+	cmd := &cobra.Command{
+		Use:     "operation-audits",
+		Aliases: []string{"operation-audit", "op-audits"},
+		Short:   "Manually delete operation-audit rows older than a cutoff (dry run unless --apply)",
+		Long: `Manually prune the append-only operation_audit_logs table.
+
+The cutoff is --before (RFC3339 or YYYY-MM-DD UTC; a bare date means 00:00:00
+UTC on that date) or --days N (now minus N days). --before takes precedence
+when both are given. Only rows whose occurred_at is strictly before the cutoff
+are deleted.
+
+The command is a dry run unless --apply is passed and reports the matched counts
+either way. It is the only explicit retention path for the operation audit log:
+serve never schedules it and configuration alone deletes nothing. Stop serve
+before applying.
+
+After an applied delete, a db.cleanup.operation_audits row is appended to the
+audit log itself (after the delete). A cutoff in the past leaves that row in
+place for the next cleanup, while a future cutoff can remove it on a later run;
+the operator chooses the cutoff. That audit write is best-effort: a failure is
+reported as a warning while the deleted cleanup result and exit code stand.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.configPath = runtime.ConfigPath()
+			opts.format = runtime.OutputFormat()
+			opts.stdout = cmd.OutOrStdout()
+			code, wrote, err := runDBCleanupOperationAuditsWithOptions(opts)
+			if err != nil {
+				return err
+			}
+			if code == 0 {
+				return nil
+			}
+			if wrote {
+				runtime.MarkResultWritten()
+			}
+			return ExitErrorFromCode(code)
+		},
+	}
+	cmd.Flags().StringVar(&opts.before, "before", "", "Delete audit rows with occurred_at before this time (RFC3339 or YYYY-MM-DD UTC midnight)")
+	cmd.Flags().IntVar(&opts.days, "days", 0, "Delete audit rows older than this many days (ignored when --before is set)")
+	cmd.Flags().BoolVar(&opts.apply, "apply", false, "Actually delete; without it the command is a dry run")
+	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "Explicitly report what would be deleted (the default)")
+	return cmd
+}
+
+func validateDBCleanupOperationAuditsOptions(opts dbCleanupOperationAuditsOptions) error {
+	if opts.apply && opts.dryRun {
+		return UsageError("--apply and --dry-run are mutually exclusive", "dry-run")
+	}
+	if opts.days < 0 {
+		return UsageError("--days must not be negative", "days")
+	}
+	if strings.TrimSpace(opts.before) == "" && opts.days == 0 {
+		return UsageError("db cleanup operation-audits requires --before or --days greater than 0", "before")
+	}
+	return nil
+}
+
+// operationAuditCleanupCutoff resolves --before (which wins) or --days against
+// now. A bare date means 00:00:00 UTC on that date, matching the UTC calendar
+// day convention of `audit operation-audits`.
+func operationAuditCleanupCutoff(opts dbCleanupOperationAuditsOptions, now time.Time) (time.Time, error) {
+	if err := validateDBCleanupOperationAuditsOptions(opts); err != nil {
+		return time.Time{}, err
+	}
+	if raw := strings.TrimSpace(opts.before); raw != "" {
+		return parseDBCleanupOperationAuditBefore(raw)
+	}
+	return now.UTC().AddDate(0, 0, -opts.days), nil
+}
+
+func parseDBCleanupOperationAuditBefore(raw string) (time.Time, error) {
+	if parsed, err := parseCleanupTime(raw, "before"); err == nil {
+		return parsed, nil
+	}
+	if parsed, err := time.ParseInLocation("2006-01-02", raw, time.UTC); err == nil {
+		return parsed.UTC(), nil
+	}
+	return time.Time{}, UsageError(fmt.Sprintf("--before %q is not an RFC3339 timestamp or YYYY-MM-DD date", raw), "before")
+}
+
+// runDBCleanupOperationAuditsWithOptions runs the explicit operation-audit
+// cleanup and reports its exit code, whether it already wrote a result
+// envelope, and any validation error that the command layer must surface as a
+// usage error.
+func runDBCleanupOperationAuditsWithOptions(opts dbCleanupOperationAuditsOptions) (int, bool, error) {
+	cutoff, err := operationAuditCleanupCutoff(opts, time.Now())
+	if err != nil {
+		return 0, false, err
+	}
+	cfg, err := config.Load(opts.configPath)
+	if err != nil {
+		slog.Error("Failed to load config", "path", opts.configPath, "error", err)
+		return 1, false, nil
+	}
+	st, err := appdb.Open(cfg)
+	if err != nil {
+		slog.Error("Open trace store failed", "error", err)
+		return 1, false, nil
+	}
+	defer func() { _ = st.Close() }()
+
+	cutoff = cutoff.UTC()
+	cutoffText := cutoff.Format(time.RFC3339Nano)
+	report := dbCleanupOperationAuditsReport{Cutoff: cutoff, DryRun: !opts.apply, Applied: opts.apply}
+	var warnings []string
+	if !opts.apply {
+		count, err := st.CountOperationAuditsBefore(context.Background(), cutoff)
+		if err != nil {
+			slog.Error("Count operation audits before cleanup failed", "error", err)
+			return 1, false, nil
+		}
+		report.Count = int64(count)
+	} else {
+		deleted, err := st.DeleteOperationAuditsBefore(context.Background(), cutoff)
+		if err != nil {
+			// Best-effort failure evidence only; the delete did not happen.
+			_ = auditCLIFailure(context.Background(), st, opaudit.ActionDBCleanupOperationAudits, "operation_audit", cutoffText, "", "cleanup_failed", map[string]any{
+				"before": cutoffText,
+			})
+			slog.Error("Delete operation audits failed", "error", err)
+			return 1, false, nil
+		}
+		report.Count = deleted
+		report.DeletedCount = deleted
+		if warn := auditCLISuccess(context.Background(), st, opaudit.ActionDBCleanupOperationAudits, "operation_audit", cutoffText, "", map[string]any{
+			"before":        cutoffText,
+			"deleted_count": deleted,
+		}); warn != "" {
+			warnings = append(warnings, warn)
+		}
+	}
+	if err := WriteResultWithState(stdoutOrDefault(opts.stdout), opts.format, "db.cleanup.operation_audits", true, report, warnings, func(w io.Writer) error {
+		writeDBCleanupOperationAuditsText(w, report)
+		return nil
+	}); err != nil {
+		slog.Error("Write db cleanup operation audits result failed", "error", err)
+		return 1, false, nil
+	}
+	return 0, true, nil
+}
+
+func writeDBCleanupOperationAuditsText(w io.Writer, report dbCleanupOperationAuditsReport) {
+	fmt.Fprintf(w, "cutoff: %s\n", report.Cutoff.UTC().Format(time.RFC3339Nano))
+	fmt.Fprintf(w, "dry run: %t\n", report.DryRun)
+	fmt.Fprintf(w, "count: %d\n", report.Count)
+	if report.Applied {
+		fmt.Fprintf(w, "deleted operation audit rows: %d\n", report.DeletedCount)
+		return
+	}
+	fmt.Fprintln(w, "no changes applied; rerun with --apply to delete operation audit rows")
 }

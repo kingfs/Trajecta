@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/resources"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -95,6 +96,9 @@ type resourceBackfillResponse struct {
 // the queue; the response reports how many traces were selected.
 func resourceBackfillAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -124,6 +128,7 @@ func resourceBackfillAPIHandler(st *store.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "queue resource backfill: " + err.Error()})
 			return
 		}
+		opaudit.SetChangeSummary(r.Context(), map[string]any{"queued": queued, "window": window})
 		writeJSON(w, http.StatusOK, resourceBackfillResponse{Queued: queued, Window: window})
 	}
 }

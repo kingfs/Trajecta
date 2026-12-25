@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/store"
 )
@@ -158,6 +159,9 @@ type projectBackfillResponse struct {
 // too: the alternative is one marker row per trace forever.
 func projectBackfillAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -187,6 +191,7 @@ func projectBackfillAPIHandler(st *store.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "queue project backfill: " + err.Error()})
 			return
 		}
+		opaudit.SetChangeSummary(r.Context(), map[string]any{"queued": queued, "window": window})
 		writeJSON(w, http.StatusOK, projectBackfillResponse{Queued: queued, Window: window})
 	}
 }
@@ -309,6 +314,9 @@ func projectAliasViewOf(item store.ProjectAlias) projectAliasView {
 // deleting the alias restores the separate projects.
 func projectAliasesAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		switch r.Method {
 		case http.MethodGet:
 			items, err := st.ListProjectAliases()
@@ -327,9 +335,12 @@ func projectAliasesAPIHandler(st *store.Store) http.HandlerFunc {
 				writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid request body"})
 				return
 			}
+			aliasKey := strings.TrimSpace(req.AliasKey)
+			canonicalKey := strings.TrimSpace(req.CanonicalKey)
+			opaudit.SetTarget(r.Context(), "project_alias", aliasKey, canonicalKey)
 			err := st.SaveProjectAlias(store.ProjectAlias{
-				AliasKey:      req.AliasKey,
-				CanonicalKey:  req.CanonicalKey,
+				AliasKey:      aliasKey,
+				CanonicalKey:  canonicalKey,
 				CanonicalRoot: req.CanonicalRoot,
 				Note:          req.Note,
 			})
@@ -344,6 +355,10 @@ func projectAliasesAPIHandler(st *store.Store) http.HandlerFunc {
 				}
 				return
 			}
+			opaudit.SetChangeSummary(r.Context(), map[string]any{
+				"alias_key":     aliasKey,
+				"canonical_key": canonicalKey,
+			})
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		case http.MethodDelete:
 			aliasKey := strings.TrimSpace(r.URL.Query().Get("alias_key"))
@@ -351,10 +366,12 @@ func projectAliasesAPIHandler(st *store.Store) http.HandlerFunc {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "alias_key is required"})
 				return
 			}
+			opaudit.SetTarget(r.Context(), "project_alias", aliasKey, "")
 			if err := st.DeleteProjectAlias(aliasKey); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "delete project alias: " + err.Error()})
 				return
 			}
+			opaudit.SetChangeSummary(r.Context(), map[string]any{"deleted": true})
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		default:
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})

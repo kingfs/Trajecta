@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/appdb"
 	"github.com/kingfs/Trajecta/internal/appdbmigrate"
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -322,8 +324,10 @@ func runAppDBMigrateWithOptions(opts appDBMigrateOptions) int {
 	case "up":
 		if err := appdb.MigrateUp(cfg, opts.steps); err != nil {
 			slog.Error("Application database migration failed", "error", err)
+			recordMaintenanceAuditNewStore(cfg, opaudit.ActionDBMigrateUp, "database", "migrations", appdb.NormalizeDriver(cfg.DatabaseDriver()), "migrate_failed", nil)
 			return 1
 		}
+		recordMaintenanceAuditNewStore(cfg, opaudit.ActionDBMigrateUp, "database", "migrations", appdb.NormalizeDriver(cfg.DatabaseDriver()), "", map[string]any{"migrated": true})
 		result["mutated"] = true
 		if err := WriteResult(stdoutOrDefault(opts.stdout), opts.format, "db.migrate.up", result, func(w io.Writer) error {
 			fmt.Fprintf(w, "application database schema migration applied\n")
@@ -338,7 +342,11 @@ func runAppDBMigrateWithOptions(opts appDBMigrateOptions) int {
 		optimization, err := appdb.OptimizeIndexes(cfg)
 		if err != nil {
 			slog.Error("Application database index optimization failed", "error", err)
+			recordMaintenanceAuditNewStore(cfg, opaudit.ActionDBMigrateOptimizeIndexes, "database", "indexes", appdb.NormalizeDriver(cfg.DatabaseDriver()), "optimize_indexes_failed", nil)
 			return 1
+		}
+		if optimization.Applied {
+			recordMaintenanceAuditNewStore(cfg, opaudit.ActionDBMigrateOptimizeIndexes, "database", "indexes", appdb.NormalizeDriver(cfg.DatabaseDriver()), "", map[string]any{"applied": true})
 		}
 		result["mutated"] = optimization.Applied
 		result["index_optimization_applied"] = optimization.Applied
@@ -726,8 +734,10 @@ func runDBSecretRotateWithOptions(opts dbSecretOptions) int {
 	result, err := st.RotateLocalSecretKey()
 	if err != nil {
 		slog.Error("Rotate local secret key failed", "error", err)
+		recordMaintenanceAuditFailure(st, opaudit.ActionSettingsSecretRotate, "settings", "secret", "", "secret_rotate_failed", nil)
 		return 1
 	}
+	recordMaintenanceAuditSuccess(st, opaudit.ActionSettingsSecretRotate, "settings", "secret", "", map[string]any{"rotated": true})
 	if err := WriteResult(stdoutOrDefault(opts.stdout), opts.format, "db.secret.rotate", result, func(w io.Writer) error {
 		fmt.Fprintf(w, "rotated local secret key\n")
 		fmt.Fprintf(w, "key_path: %s\n", result.KeyPath)
@@ -758,4 +768,82 @@ func openTraceStoreForCommand(configPath string) (*store.Store, func(), int) {
 		return nil, func() {}, 1
 	}
 	return st, func() { _ = st.Close() }, 0
+}
+
+// openMaintenanceAuditStore opens the application database for a maintenance
+// command's operation-audit row without applying migrations. The maintenance
+// commands that audit through it (db migrate, secret-mapping compact) either
+// run before the versioned schema exists or must not migrate the database as a
+// side effect. It also refuses to create a brand-new SQLite file, so appending
+// an audit row can never leave an empty database beside the cassettes.
+func openMaintenanceAuditStore(cfg *config.Config) (*store.Store, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("configuration is not loaded")
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.DatabaseDriver()), "sqlite") {
+		dbPath := config.SQLitePathFromDSN(cfg.DatabaseDSN())
+		if strings.TrimSpace(dbPath) == "" {
+			dbPath = config.ResolveDefaultSQLitePath(cfg.TraceOutputDir())
+		}
+		if dbPath != ":memory:" {
+			if _, err := os.Stat(dbPath); err != nil {
+				return nil, fmt.Errorf("sqlite application database is not available: %w", err)
+			}
+		}
+	}
+	return store.NewWithDatabaseOptions(
+		cfg.TraceOutputDir(),
+		cfg.DatabaseDriver(),
+		cfg.DatabaseDSN(),
+		cfg.DatabaseMaxOpenConns(),
+		cfg.DatabaseMaxIdleConns(),
+		store.DatabaseOptions{
+			AutoMigrate:           false,
+			UseSessionSummaryRead: cfg.DatabaseUseSessionSummaryRead(),
+		},
+	)
+}
+
+// recordMaintenanceAuditSuccess appends one CLI success audit row best-effort.
+// The maintenance mutation has already committed on its own connection, so a
+// failed audit write is only a warning; it never changes the command result or
+// exit code.
+func recordMaintenanceAuditSuccess(st *store.Store, action, targetType, targetID, targetLabel string, summary map[string]any) {
+	if st == nil {
+		slog.Warn("Operation audit row was not written: application database is unavailable", "action", action)
+		return
+	}
+	if err := opaudit.RecordCLISuccess(context.Background(), st, action, targetType, targetID, targetLabel, summary); err != nil {
+		slog.Warn("Operation audit row could not be written", "action", action, "error", err)
+	}
+}
+
+// recordMaintenanceAuditFailure appends one CLI failure audit row best-effort.
+// errorCode must be a closed, safe code; raw error text is never persisted.
+func recordMaintenanceAuditFailure(st *store.Store, action, targetType, targetID, targetLabel, errorCode string, summary map[string]any) {
+	if st == nil {
+		slog.Warn("Operation audit row was not written: application database is unavailable", "action", action)
+		return
+	}
+	if err := opaudit.RecordCLIFailure(context.Background(), st, action, targetType, targetID, targetLabel, errorCode, summary); err != nil {
+		slog.Warn("Operation audit row could not be written", "action", action, "error", err)
+	}
+}
+
+// recordMaintenanceAuditNewStore opens the application database with migrations
+// disabled, records one audit row and closes it. An empty errorCode records a
+// success; a non-empty closed code records a failure. Any failure to open or
+// write is logged as a warning and leaves the command's result untouched.
+func recordMaintenanceAuditNewStore(cfg *config.Config, action, targetType, targetID, targetLabel, errorCode string, summary map[string]any) {
+	st, err := openMaintenanceAuditStore(cfg)
+	if err != nil {
+		slog.Warn("Operation audit row was not written", "action", action, "error", err)
+		return
+	}
+	defer func() { _ = st.Close() }()
+	if errorCode == "" {
+		recordMaintenanceAuditSuccess(st, action, targetType, targetID, targetLabel, summary)
+		return
+	}
+	recordMaintenanceAuditFailure(st, action, targetType, targetID, targetLabel, errorCode, summary)
 }

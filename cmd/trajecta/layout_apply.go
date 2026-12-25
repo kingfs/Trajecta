@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kingfs/Trajecta/internal/legacymigrate"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 )
 
 func newLayoutApplyCommand(runtime *cliRuntime, root *string) *cobra.Command {
@@ -95,6 +96,15 @@ server running in a container stores /app/data/traces/...).`,
 			if err != nil {
 				return err
 			}
+			if !report.DryRun {
+				errorCode := ""
+				if report.Failed() {
+					errorCode = "layout_apply_failed"
+				}
+				if warning := recordLayoutAudit(cfg, opaudit.ActionLayoutApply, "cassettes", layoutAuditLabel(planPath, "plan"), layoutApplyAuditSummary(report), errorCode); warning != "" {
+					warnings = append(warnings, warning)
+				}
+			}
 			if strings.TrimSpace(outPath) != "" {
 				if err := writeLayoutApplyReport(outPath, report); err != nil {
 					return err
@@ -124,6 +134,23 @@ server running in a container stores /app/data/traces/...).`,
 	cmd.Flags().StringVar(&outPath, "out", "", "write the full apply report to a .json or .csv file")
 	cmd.Flags().IntVar(&sample, "sample", 10, "how many applied moves to print")
 	return cmd
+}
+
+// layoutApplyAuditSummary keeps the applied move counters whitelisted for the
+// operation-audit summary; full paths, plan contents and failure messages are
+// never recorded.
+func layoutApplyAuditSummary(report *legacymigrate.LayoutApplyReport) map[string]any {
+	if report == nil {
+		return nil
+	}
+	return map[string]any{
+		"moves":         report.Planned,
+		"applied_count": report.Moved,
+		"skipped_count": report.AlreadyApplied + report.MissingSource + report.TargetExists,
+		"failed":        report.FailedMoves,
+		"bytes":         report.MovedBytes,
+		"rows":          report.DatabaseRows,
+	}
 }
 
 // readLayoutPlan accepts the JSON report written by `layout plan --out`, a bare

@@ -5,8 +5,9 @@ Usage:
   trajecta audit [command]
 
 Available Commands:
-  query       Query a stored Responses audit trace
-  tool-calls  Query stored tool-call audit records
+  operation-audits Query stored management operation audit rows
+  query            Query a stored Responses audit trace
+  tool-calls       Query stored tool-call audit records
 
 Flags:
   -h, --help   help for audit

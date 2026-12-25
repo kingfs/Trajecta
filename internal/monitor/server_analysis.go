@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -126,6 +127,12 @@ func handleSessionReanalyze(w http.ResponseWriter, r *http.Request, st *store.St
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		opaudit.SetTarget(r.Context(), "session", sessionID, "")
+		opaudit.SetChangeSummary(r.Context(), map[string]any{
+			"mode":    mode,
+			"reparse": req.Reparse,
+			"scan":    req.Scan,
+		})
 		writeJSON(w, http.StatusAccepted, reanalysisResponse{Job: analysisJobViewFromStore(job)})
 		return
 	}
@@ -138,6 +145,12 @@ func handleSessionReanalyze(w http.ResponseWriter, r *http.Request, st *store.St
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	opaudit.SetTarget(r.Context(), "session", sessionID, "")
+	opaudit.SetChangeSummary(r.Context(), map[string]any{
+		"mode":    mode,
+		"reparse": req.Reparse,
+		"scan":    req.Scan,
+	})
 	writeJSON(w, http.StatusOK, reanalysisResponse{Job: analysisJobViewFromStore(result.Job), Result: result})
 }
 
@@ -186,6 +199,9 @@ func analysisJobListAPIHandler(st *store.Store) http.HandlerFunc {
 
 func analysisBatchReanalyzeAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
@@ -214,6 +230,12 @@ func analysisBatchReanalyzeAPIHandler(st *store.Store) http.HandlerFunc {
 			Scan:        req.Scan,
 		}
 		mode := requestMode(req.Mode, "async")
+		summary := map[string]any{
+			"mode":         mode,
+			"reparse":      req.Reparse,
+			"scan":         req.Scan,
+			"repair_usage": req.RepairUsage,
+		}
 		svc := reanalysis.New(st, reanalysis.Options{ParserEngine: currentObservationParserEngine()})
 		switch mode {
 		case "async":
@@ -222,6 +244,7 @@ func analysisBatchReanalyzeAPIHandler(st *store.Store) http.HandlerFunc {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
+			opaudit.SetChangeSummary(r.Context(), summary)
 			writeJSON(w, http.StatusAccepted, reanalysisResponse{Job: analysisJobViewFromStore(job)})
 		case "sync":
 			result, err := svc.ReanalyzeBatch(r.Context(), opts)
@@ -229,6 +252,7 @@ func analysisBatchReanalyzeAPIHandler(st *store.Store) http.HandlerFunc {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
+			opaudit.SetChangeSummary(r.Context(), summary)
 			writeJSON(w, http.StatusOK, reanalysisResponse{Job: analysisJobViewFromStore(result.Job), Result: result})
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "mode must be sync or async"})
@@ -289,7 +313,16 @@ func handleTraceReanalyze(w http.ResponseWriter, r *http.Request, st *store.Stor
 	if !ok {
 		return
 	}
-	runTraceReanalysis(w, r, st, requestMode(req.Mode, "sync"), func(svc *reanalysis.Service) (store.AnalysisJobRecord, error) {
+	opaudit.SetTarget(r.Context(), "trace", entry.ID, "")
+	mode := requestMode(req.Mode, "sync")
+	// This route always runs ReanalyzeTrace (reparse + scan); the decoded
+	// reparse/rewrite_cassette flags are not applied, so the success summary
+	// records effective behavior instead of the raw request booleans.
+	runTraceReanalysis(w, r, st, mode, map[string]any{
+		"mode":    mode,
+		"reparse": true,
+		"scan":    true,
+	}, func(svc *reanalysis.Service) (store.AnalysisJobRecord, error) {
 		return svc.EnqueueTraceReanalyze(entry.ID)
 	}, func(svc *reanalysis.Service) (reanalysis.Result, error) {
 		return svc.ReanalyzeTrace(r.Context(), entry.ID)
@@ -301,6 +334,7 @@ func runTraceReanalysis(
 	r *http.Request,
 	st *store.Store,
 	mode string,
+	summary map[string]any,
 	enqueue func(*reanalysis.Service) (store.AnalysisJobRecord, error),
 	runSync func(*reanalysis.Service) (reanalysis.Result, error),
 ) {
@@ -312,6 +346,7 @@ func runTraceReanalysis(
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		opaudit.SetChangeSummary(r.Context(), summary)
 		writeJSON(w, http.StatusAccepted, reanalysisResponse{Job: analysisJobViewFromStore(job)})
 	case "sync":
 		result, err := runSync(svc)
@@ -319,6 +354,7 @@ func runTraceReanalysis(
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		opaudit.SetChangeSummary(r.Context(), summary)
 		writeJSON(w, http.StatusOK, reanalysisResponse{Job: analysisJobViewFromStore(result.Job), Result: result})
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "mode must be sync or async"})

@@ -763,3 +763,39 @@ func (s *importState) handleProjectAliases(body io.Reader, size int64) error {
 			src.AliasKey, src.CanonicalKey, src.CanonicalRoot, src.Note, src.CreatedAt, src.UpdatedAt)
 	})
 }
+
+// ---------------------------------------------------------------------------
+// operation_audit_logs — append-only merge by id.
+//
+// A row whose id already exists in the target is never updated, deleted or
+// otherwise rewritten: the target's existing audit evidence wins even when the
+// bundle carries different contents for that id. A repeated import therefore
+// inserts nothing and only reports skipped rows.
+// ---------------------------------------------------------------------------
+
+func (s *importState) handleOperationAuditLogs(body io.Reader, size int64) error {
+	rep := s.report("operation_audit_logs")
+	return s.processJSONL("operation_audit_logs", size, body, func(line []byte) error {
+		rep.Processed++
+		src, err := decodeRow[operationAuditLogRow](line)
+		if err != nil {
+			return err
+		}
+		exists, err := s.queryRowExists(`SELECT COUNT(*) FROM operation_audit_logs WHERE id = ?`, src.ID)
+		if err != nil {
+			return err
+		}
+		if exists {
+			rep.SkippedUnchanged++
+			return nil
+		}
+		rep.Inserted++
+		return s.exec(`
+			INSERT INTO operation_audit_logs (id, occurred_at, source, actor_user_id, actor_username, actor_role, actor_token_id, actor_token_prefix, action, target_type, target_id, target_label, outcome, error_code, http_method, route_pattern, request_id, client_ip, user_agent, change_summary_json, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			src.ID, src.OccurredAt, src.Source, src.ActorUserID, src.ActorUsername, src.ActorRole,
+			src.ActorTokenID, src.ActorTokenPrefix, src.Action, src.TargetType, src.TargetID,
+			src.TargetLabel, src.Outcome, src.ErrorCode, src.HTTPMethod, src.RoutePattern,
+			src.RequestID, src.ClientIP, src.UserAgent, orElseJSON(src.ChangeSummaryJSON, "{}"), src.CreatedAt)
+	})
+}

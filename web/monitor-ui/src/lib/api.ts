@@ -50,6 +50,10 @@ export const apiPaths = {
   systemHost: "/api/system/host",
   systemDatabase: "/api/system/db",
   systemSlowQueries: "/api/system/slow-queries",
+  // Admin-only read of the append-only management-operation audit log behind
+  // the System page's Operation Audit tab. Query params are built by
+  // lib/operationAudits; nothing on the page writes or deletes a row.
+  operationAudits: "/api/operation-audits",
   events: "/api/events",
   eventsSummary: "/api/events/summary",
   eventsSocket: "/api/events/ws",

@@ -104,6 +104,9 @@ func sessionListAPIHandler(st *store.Store) http.HandlerFunc {
 
 func sessionDetailAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		if st == nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
 			return

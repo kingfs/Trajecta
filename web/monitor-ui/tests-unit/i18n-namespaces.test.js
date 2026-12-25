@@ -114,7 +114,10 @@ describe("locale namespaces", () => {
       // providers.noUsage / providers.noUsageDetail (+2).
       // The API usage quality panel adds 38 overview.usage* keys (dimension,
       // sort, summary, hotspots, trend, states, drill-down and traffic links).
-      assert.equal(seen.size, 2591, `${language} flattened key count changed`);
+      // The Operation Audit tab (#120b) adds 52 system.audit* /
+      // system.tabOperationAudits keys for its filters, table, paging and
+      // empty/error states; every one exists in both languages.
+      assert.equal(seen.size, 2643, `${language} flattened key count changed`);
     }
   });
 });

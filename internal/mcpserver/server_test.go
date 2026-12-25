@@ -258,8 +258,8 @@ func TestServerListsAndQueriesReadOnlyTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools() error = %v", err)
 	}
-	if len(tools.Tools) != 22 {
-		t.Fatalf("len(tools.Tools) = %d, want 22", len(tools.Tools))
+	if len(tools.Tools) != 23 {
+		t.Fatalf("len(tools.Tools) = %d, want 23", len(tools.Tools))
 	}
 
 	traceList, err := session.CallTool(mcpTestAdminContext(), &mcp.CallToolParams{

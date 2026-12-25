@@ -801,6 +801,9 @@ var providerProbeRequestTimeout = 30 * time.Second
 
 func providerProbeReportApplyAPIHandler(st *store.Store, rtr *router.Router, channelService *channel.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
@@ -816,13 +819,19 @@ func providerProbeReportApplyAPIHandler(st *store.Store, rtr *router.Router, cha
 				return
 			}
 		}
+		channelID := strings.TrimSpace(req.ChannelID)
+		auditTargetID := channelID
+		if auditTargetID == "" {
+			auditTargetID = "all"
+		}
+		opaudit.SetTarget(r.Context(), "channel", auditTargetID, "")
 		svc := effectiveChannelService(st, channelService)
 		// Phase 1: route probes run outside the configuration transaction. The
 		// snapshot keeps each channel's updated_at for the fence in phase 2.
 		probeCtx, cancel := context.WithTimeout(r.Context(), providerProbeRequestTimeout)
 		defer cancel()
 		snapshot, err := svc.ProviderProbeReportSnapshot(probeCtx, channel.ProviderProbeReportOptions{
-			ChannelID: strings.TrimSpace(req.ChannelID),
+			ChannelID: channelID,
 		})
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -842,15 +851,30 @@ func providerProbeReportApplyAPIHandler(st *store.Store, rtr *router.Router, cha
 			if err := txSvc.MarkConfigurationInitialized(); err != nil {
 				return err
 			}
+			appliedCount := 0
+			for _, item := range result.Applied {
+				if item.Applied {
+					appliedCount++
+				}
+			}
+			opaudit.SetChangeSummary(r.Context(), map[string]any{
+				"applied_count": appliedCount,
+				"skipped_count": len(result.Applied) - appliedCount,
+			})
+			if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
+				return err
+			}
 			if !appliedProviderProbeSuggestions(result.Applied) {
 				return commit()
 			}
 			return reloadRouterWithCommit(rtr, txSvc, commit)
 		})
 		if err != nil {
+			opaudit.ClearChangeSummary(r.Context())
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "configuration not applied: " + err.Error()})
 			return
 		}
+		opaudit.MarkHandled(r.Context())
 		writeJSON(w, http.StatusOK, result)
 	}
 }

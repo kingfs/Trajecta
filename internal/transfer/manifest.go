@@ -72,6 +72,7 @@ var tableExportOrder = []string{
 	"upstream_exchanges",
 	"credential_mask_audits",
 	"credential_mask_event_states",
+	"operation_audit_logs",
 }
 
 // legacyEvalImportTables are the retired evaluation tables. Export no longer

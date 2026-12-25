@@ -277,3 +277,21 @@ func TestEntryFromMetaAndRecordSuccessInTx(t *testing.T) {
 		t.Fatal("MarkHandled() did not mark the request")
 	}
 }
+
+func TestRequestStateClearChangeSummary(t *testing.T) {
+	state := NewRequestState(Meta{Source: SourceMonitor, Action: "channel.update"})
+	state.SetChangeSummary(map[string]any{"enabled": true, "name": "Alpha"})
+	state.ClearChangeSummary()
+	meta, summary, handled := state.Snapshot()
+	if meta.Action != "channel.update" || meta.Source != SourceMonitor {
+		t.Fatalf("meta after clear = %+v", meta)
+	}
+	if len(summary) != 0 || handled {
+		t.Fatalf("summary after clear = %+v handled=%v, want empty/false", summary, handled)
+	}
+	// A later handler can still stage its own summary after a rollback.
+	state.SetChangeSummary(map[string]any{"deleted": true})
+	if _, summary, _ = state.Snapshot(); summary["deleted"] != true {
+		t.Fatalf("summary after re-stage = %+v, want deleted=true", summary)
+	}
+}

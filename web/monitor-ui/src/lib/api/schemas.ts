@@ -1422,3 +1422,46 @@ export const projectDetectionSchema = z.object({
   refreshed_at: z.string(),
 });
 export type ProjectDetection = z.infer<typeof projectDetectionSchema>;
+
+/* ---------------------------------------------------------- operation audits */
+
+/** `operationAuditItem`: one row of the append-only management-operation audit log. */
+export const operationAuditItemSchema = z.object({
+  id: z.string(),
+  occurred_at: z.string(),
+  source: z.string(),
+  actor_user_id: z.number(),
+  actor_username: z.string(),
+  actor_role: z.string(),
+  actor_token_id: z.number(),
+  actor_token_prefix: z.string(),
+  action: z.string(),
+  target_type: z.string(),
+  target_id: z.string(),
+  target_label: z.string(),
+  outcome: z.string(),
+  error_code: z.string(),
+  http_method: z.string(),
+  route_pattern: z.string(),
+  request_id: z.string(),
+  client_ip: z.string(),
+  user_agent: z.string(),
+  change_summary: z.record(z.string(), z.unknown()),
+  created_at: z.string(),
+});
+export type OperationAuditItem = z.infer<typeof operationAuditItemSchema>;
+
+/**
+ * `GET /api/operation-audits` -> `operationAuditListResponse`. `items` is built
+ * with `make`, so an empty page arrives as `[]`, not `null`; `next_cursor` is
+ * `omitempty` and only present when `has_more` is true.
+ */
+export const operationAuditListSchema = z.object({
+  items: z.array(operationAuditItemSchema),
+  total: z.number(),
+  limit: z.number(),
+  next_cursor: z.string().optional(),
+  has_more: z.boolean(),
+  refreshed_at: z.string(),
+});
+export type OperationAuditList = z.infer<typeof operationAuditListSchema>;

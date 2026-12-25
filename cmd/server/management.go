@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/auth"
@@ -56,7 +58,11 @@ func newManagementMuxWithSecretMappings(
 		monitorVerifier = auth.NewSessionVerifier(monitorJWT, authStorePtr)
 	}
 	if cfg.MCP.Enabled {
-		server := mcpserver.New(traceStore, mcpserver.Options{Router: rtr, ParserEngine: cfg.Analysis.ParserEngine})
+		server := mcpserver.New(traceStore, mcpserver.Options{
+			Router:       rtr,
+			ParserEngine: cfg.Analysis.ParserEngine,
+			TokenPrefix:  mcpTokenPrefixLookup(authStorePtr),
+		})
 		mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 			return server
 		}, &mcp.StreamableHTTPOptions{
@@ -66,7 +72,14 @@ func newManagementMuxWithSecretMappings(
 			// endpoint for older clients.
 			Stateless: true,
 		})
-		mux.Handle(config.EffectiveMCPPath(cfg), auth.Middleware(mcpHandler, "trajecta-mcp", auth.ScopedVerifier(verifier, auth.ScopeMCP)))
+		mcpPath := config.EffectiveMCPPath(cfg)
+		// The request metadata middleware wraps the auth gate so both the
+		// principal and the request id/method/route/IP/user agent reach the
+		// stateless MCP session context the tool handlers receive.
+		mux.Handle(mcpPath, mcpserver.RequestMetaMiddleware(
+			auth.Middleware(mcpHandler, "trajecta-mcp", auth.ScopedVerifier(verifier, auth.ScopeMCP)),
+			mcpPath,
+		))
 	}
 	functionExecutorConfig := cfg.ResponsesFunctionExecutorsConfig()
 	if functionExecutorManager != nil {
@@ -109,6 +122,32 @@ func newManagementMuxWithSecretMappings(
 		},
 	})
 	return mux
+}
+
+// mcpTokenPrefixLookup resolves the visible display prefix of the API token an
+// MCP request authenticated with. Only the non-secret prefix is returned, for
+// operation-audit actor attribution; a lookup failure leaves it blank and never
+// fails the operation.
+func mcpTokenPrefixLookup(authStore *auth.Store) func(context.Context, string, int) string {
+	if authStore == nil {
+		return nil
+	}
+	return func(ctx context.Context, username string, tokenID int) string {
+		username = strings.TrimSpace(username)
+		if tokenID <= 0 || username == "" {
+			return ""
+		}
+		tokens, err := authStore.ListTokens(ctx, username)
+		if err != nil {
+			return ""
+		}
+		for _, token := range tokens {
+			if token.ID == tokenID {
+				return token.Prefix
+			}
+		}
+		return ""
+	}
 }
 
 func newMonitorJWTManager(traceStore *store.Store, ttl, maxLifetime time.Duration) (*auth.JWTManager, error) {

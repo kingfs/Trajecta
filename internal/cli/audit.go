@@ -269,6 +269,7 @@ func newAuditCommand(runtime *Runtime) *cobra.Command {
 	}
 	cmd.AddCommand(newAuditQueryCommand(runtime))
 	cmd.AddCommand(newAuditToolCallsCommand(runtime))
+	cmd.AddCommand(newAuditOperationAuditsCommand(runtime))
 	return cmd
 }
 

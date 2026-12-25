@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/monitor"
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -33,6 +34,14 @@ type Options struct {
 	Router *router.Router
 	// ParserEngine mirrors analysis.parser_engine for the MCP reanalysis tools.
 	ParserEngine string
+	// TokenPrefix resolves an API token id to its display prefix for MCP
+	// operation-audit rows. Optional: a nil lookup leaves actor_token_prefix
+	// blank. It must never return a raw token or hash.
+	TokenPrefix func(ctx context.Context, username string, tokenID int) string
+	// auditRecorder overrides the audit recorder in tests (to exercise a
+	// failed audit write without breaking normal operation). Production code
+	// leaves it nil and the tools record through a recorder over the store.
+	auditRecorder *opaudit.Recorder
 }
 
 type listTracesInput struct {
@@ -368,16 +377,28 @@ type systemEventSummaryOutput struct {
 }
 
 type serverAPI struct {
-	handler      http.Handler
-	store        *store.Store
-	parserEngine string
+	handler       http.Handler
+	store         *store.Store
+	parserEngine  string
+	tokenPrefix   func(ctx context.Context, username string, tokenID int) string
+	auditRecorder *opaudit.Recorder
 }
 
 func New(traceStore *store.Store, opts Options) *mcp.Server {
 	mux := http.NewServeMux()
 	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{Router: opts.Router, ParserEngine: opts.ParserEngine})
 
-	api := &serverAPI{handler: mux, store: traceStore, parserEngine: opts.ParserEngine}
+	auditRecorder := opts.auditRecorder
+	if auditRecorder == nil && traceStore != nil {
+		auditRecorder = opaudit.NewRecorder(traceStore)
+	}
+	api := &serverAPI{
+		handler:       mux,
+		store:         traceStore,
+		parserEngine:  opts.ParserEngine,
+		tokenPrefix:   opts.TokenPrefix,
+		auditRecorder: auditRecorder,
+	}
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "trajecta",
 		Version: "1.0.0",
@@ -473,6 +494,11 @@ func New(traceStore *store.Store, opts Options) *mcp.Server {
 			"Each item carries the original value, the stand-in the upstream received, the rule that decided it and the trace id; " +
 			"storage_mode reports whether the values are encrypted at rest.",
 	}, api.listCredentialMasks)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "query_operation_audits",
+		Description: "Query the append-only management operation audit log (admin only) with time, actor, action, target, outcome, source and free-text filters " +
+			"and keyset pagination. Records carry safe identifiers and whitelisted change summaries only, never request bodies, secrets or raw error text.",
+	}, api.queryOperationAudits)
 
 	return server
 }
@@ -1012,34 +1038,53 @@ func (a *serverAPI) queryUnreadSystemEvents(ctx context.Context, req *mcp.CallTo
 }
 
 func (a *serverAPI) reanalyzeTrace(ctx context.Context, req *mcp.CallToolRequest, in *reanalyzeTraceInput) (*mcp.CallToolResult, map[string]any, error) {
-	traceID := strings.TrimSpace(in.TraceID)
-	if traceID == "" {
-		return nil, nil, errors.New("trace_id is required")
+	if in == nil {
+		in = &reanalyzeTraceInput{}
 	}
-	if err := a.requireStoreSync(); err != nil {
+	traceID := strings.TrimSpace(in.TraceID)
+	reparse, scan := defaultReanalysisSteps(in.Reparse, in.Scan)
+	summary := map[string]any{
+		"mode":         reanalysisMode(in.Async),
+		"reparse":      reparse,
+		"scan":         scan,
+		"repair_usage": in.RepairUsage,
+	}
+	if in.Async && in.RepairUsage {
+		// The async repair-usage branch enqueues only EnqueueTraceRepairUsage;
+		// do not record reparse/scan steps that were never enqueued.
+		summary["reparse"] = false
+		summary["scan"] = false
+	}
+	fail := func(code string, err error) (*mcp.CallToolResult, map[string]any, error) {
+		a.recordMCPAudit(ctx, opaudit.ActionTraceReanalyze, "trace", traceID, "", opaudit.OutcomeFailure, code, summary)
 		return nil, nil, err
 	}
-	reparse, scan := defaultReanalysisSteps(in.Reparse, in.Scan)
+	if traceID == "" {
+		return fail("validation_failed", errors.New("trace_id is required"))
+	}
+	if err := a.requireStoreSync(); err != nil {
+		return fail("unavailable", err)
+	}
 	svc := reanalysis.New(a.store, reanalysis.Options{ParserEngine: a.parserEngine})
 	if in.Async {
+		var job store.AnalysisJobRecord
+		var err error
 		if in.RepairUsage {
-			job, err := svc.EnqueueTraceRepairUsage(traceID)
-			if err != nil {
-				return nil, nil, err
-			}
-			return nil, analysisJobMap(job), nil
+			job, err = svc.EnqueueTraceRepairUsage(traceID)
+		} else {
+			job, err = enqueueTraceSteps(svc, traceID, reparse, scan)
 		}
-		job, err := enqueueTraceSteps(svc, traceID, reparse, scan)
 		if err != nil {
-			return nil, nil, err
+			return fail(reanalysisFailureCode(err), err)
 		}
+		a.recordMCPAudit(ctx, opaudit.ActionTraceReanalyze, "trace", traceID, "", opaudit.OutcomeSuccess, "", summary)
 		return nil, analysisJobMap(job), nil
 	}
 	var result reanalysis.Result
 	var err error
 	if in.RepairUsage {
-		if result, err = svc.RepairTraceUsage(ctx, traceID, reanalysis.RepairUsageOptions{}); err != nil {
-			return nil, nil, err
+		if _, err = svc.RepairTraceUsage(ctx, traceID, reanalysis.RepairUsageOptions{}); err != nil {
+			return fail(reanalysisFailureCode(err), err)
 		}
 	}
 	switch {
@@ -1050,37 +1095,50 @@ func (a *serverAPI) reanalyzeTrace(ctx context.Context, req *mcp.CallToolRequest
 	case scan:
 		result, err = svc.RescanTrace(ctx, traceID)
 	default:
-		if result.Job.ID == 0 {
-			return nil, nil, errors.New("at least one reanalysis step is required")
-		}
+		return fail("validation_failed", errors.New("at least one reanalysis step is required"))
 	}
 	if err != nil {
-		return nil, nil, err
+		return fail(reanalysisFailureCode(err), err)
 	}
+	a.recordMCPAudit(ctx, opaudit.ActionTraceReanalyze, "trace", traceID, "", opaudit.OutcomeSuccess, "", summary)
 	return nil, reanalysisResultMap(result), nil
 }
 
 func (a *serverAPI) reanalyzeSession(ctx context.Context, req *mcp.CallToolRequest, in *reanalyzeSessionInput) (*mcp.CallToolResult, map[string]any, error) {
-	sessionID := strings.TrimSpace(in.SessionID)
-	if sessionID == "" {
-		return nil, nil, errors.New("session_id is required")
+	if in == nil {
+		in = &reanalyzeSessionInput{}
 	}
-	if err := a.requireStoreSync(); err != nil {
+	sessionID := strings.TrimSpace(in.SessionID)
+	reparse, scan := defaultReanalysisSteps(in.Reparse, in.Scan)
+	summary := map[string]any{
+		"mode":    reanalysisMode(in.Async),
+		"reparse": reparse,
+		"scan":    scan,
+	}
+	fail := func(code string, err error) (*mcp.CallToolResult, map[string]any, error) {
+		a.recordMCPAudit(ctx, opaudit.ActionSessionReanalyze, "session", sessionID, "", opaudit.OutcomeFailure, code, summary)
 		return nil, nil, err
 	}
-	reparse, scan := defaultReanalysisSteps(in.Reparse, in.Scan)
+	if sessionID == "" {
+		return fail("validation_failed", errors.New("session_id is required"))
+	}
+	if err := a.requireStoreSync(); err != nil {
+		return fail("unavailable", err)
+	}
 	svc := reanalysis.New(a.store, reanalysis.Options{ParserEngine: a.parserEngine})
 	if in.Async {
 		job, err := svc.EnqueueSessionReanalyze(sessionID, reanalysis.SessionOptions{Reparse: reparse, Scan: scan})
 		if err != nil {
-			return nil, nil, err
+			return fail(reanalysisFailureCode(err), err)
 		}
+		a.recordMCPAudit(ctx, opaudit.ActionSessionReanalyze, "session", sessionID, "", opaudit.OutcomeSuccess, "", summary)
 		return nil, analysisJobMap(job), nil
 	}
 	result, err := svc.ReanalyzeSession(ctx, sessionID, reanalysis.SessionOptions{Reparse: reparse, Scan: scan})
 	if err != nil {
-		return nil, nil, err
+		return fail(reanalysisFailureCode(err), err)
 	}
+	a.recordMCPAudit(ctx, opaudit.ActionSessionReanalyze, "session", sessionID, "", opaudit.OutcomeSuccess, "", summary)
 	return nil, reanalysisResultMap(result), nil
 }
 

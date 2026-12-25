@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
@@ -93,6 +94,9 @@ func secretSuppressionMatches(row secretmask.Suppression, query string) bool {
 // collection path.
 func secretSuppressionAPIHandler(admin SecretSuppressionAdmin) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		switch r.Method {
 		case http.MethodGet:
 			secretSuppressionListAPIHandler(admin, w, r)
@@ -188,11 +192,16 @@ func secretSuppressionCreateAPIHandler(admin SecretSuppressionAdmin, w http.Resp
 		}
 		return
 	}
+	opaudit.SetTarget(r.Context(), "secret_suppression", strconv.FormatUint(row.ID, 10), row.Rule)
+	opaudit.SetChangeSummary(r.Context(), map[string]any{"rule": row.Rule, "created": true})
 	writeJSON(w, http.StatusOK, secretSuppressionViewOf(row))
 }
 
 func secretSuppressionDeleteAPIHandler(admin SecretSuppressionAdmin) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rejectStructuralNonCanonicalWritePath(w, r) {
+			return
+		}
 		if r.Method != http.MethodDelete {
 			http.NotFound(w, r)
 			return
@@ -207,6 +216,7 @@ func secretSuppressionDeleteAPIHandler(admin SecretSuppressionAdmin) http.Handle
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid secret suppression id"})
 			return
 		}
+		opaudit.SetTarget(r.Context(), "secret_suppression", strconv.FormatUint(id, 10), "")
 		removed, found, err := admin.DeleteSuppression(id)
 		if err != nil {
 			if errors.Is(err, secretmask.ErrMappingAdminUnavailable) {
@@ -220,6 +230,8 @@ func secretSuppressionDeleteAPIHandler(admin SecretSuppressionAdmin) http.Handle
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "secret suppression not found"})
 			return
 		}
+		opaudit.SetTarget(r.Context(), "secret_suppression", strconv.FormatUint(removed.ID, 10), removed.Rule)
+		opaudit.SetChangeSummary(r.Context(), map[string]any{"deleted": true})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"deleted": true,
 			"id":      removed.ID,

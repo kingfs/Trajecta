@@ -63,7 +63,7 @@ token 管理与 Monitor 登录的完整说明见 [Monitor 使用指南](./MONITO
 
 ## 工具概览
 
-`internal/mcpserver/server.go` 当前通过 `mcp.AddTool` 注册 **22** 个工具，本文档是这份工具面的权威清单。按用途分组如下。
+`internal/mcpserver/server.go` 当前通过 `mcp.AddTool` 注册 **23** 个工具，本文档是这份工具面的权威清单。按用途分组如下。
 
 ### Trace、Session 与 Upstream
 
@@ -94,6 +94,12 @@ token 管理与 Monitor 登录的完整说明见 [Monitor 使用指南](./MONITO
 
 系统事件只覆盖 Trajecta 自身的异常来源，例如 parser failure、analyzer failure、router selection failure、upstream transport error；它不是普通请求失败列表（后者用 `query_failures` 与 `summarize_failure_clusters`）。
 
+### 管理操作审计
+
+- `query_operation_audits`：查询 append-only 的管理操作审计日志（仅 admin）。过滤参数：`since`/`until`（RFC3339 或 `YYYY-MM-DD` UTC；日期形式的 `until` 含当日 UTC 日终）、`actor`（用户名或数字 user id）、`action`、`target_type`、`target_id`、`outcome`（`success`/`failure`/`denied`）、`source`（`monitor`/`cli`/`mcp`/`system`）、`q`、`limit`（默认 50、上限 200）、`cursor`。输出与 `GET /api/operation-audits` 同形（`items`/`total`/`limit`/`next_cursor`/`has_more`/`refreshed_at`，`change_summary` 为对象）；非法过滤返回工具错误（等价 400），非 admin 返回 `admin role required`。查询只读、不写审计行；工具复用 Monitor 的 admin 路由与校验。
+
+MCP 写工具 `reanalyze_trace`/`reanalyze_session` 每次调用会在 `operation_audit_logs` 追加一条 `source=mcp` 记录（action 与 Monitor 一致：`trace.reanalyze`/`session.reanalyze`；target 为 trace/session id；摘要含 `mode`、`reparse`、`scan` 与适用的 `repair_usage`；异步 `reanalyze_trace` 只入队 repair-usage 时 `reparse`/`scan` 记 `false`，反映实际入队步骤；失败尝试记封闭 error_code：`validation_failed`/`not_found`/`reanalyze_failed`/`canceled`/`timeout`/`unavailable`）。actor 取已验证 API-token 主体（user id、用户名、角色、`actor_token_id` 与展示 prefix）；`RequestMetaMiddleware` 为 stateless HTTP 请求生成 `request_id`（同时写入 `X-Request-Id`）并记录方法、配置的 MCP 路由模板、客户端 IP 与 user agent。审计写入非事务/best-effort：失败只记 warning，不改变工具结果；不记录请求体、原始错误文本、token 或 hash。
+
 ### Responses 审计
 
 - `responses_audit_trace`：按 `response_id` 或 `request_audit_id` 返回 Responses request audit、execution events 与 upstream exchange 摘要。
@@ -103,8 +109,8 @@ audit 表与查询语义（`internal/responses/audit.QueryService`）见 [本地
 
 ### 重分析
 
-- `reanalyze_trace`：对单条 trace 运行或入队受控重分析；`reparse`、`scan` 默认 true，`repair_usage` 可先修 indexed usage，`async` 决定是否立即执行。
-- `reanalyze_session`：对 session 内 traces 运行重分析；`async` 的 Go 字段是布尔零值 `false`，所以不传时同步执行并返回重分析结果，只有显式传 `async: true` 才入队并返回 job。
+- `reanalyze_trace`：对单条 trace 运行或入队受控重分析；`reparse`、`scan` 默认 true，`repair_usage` 可先修 indexed usage，`async` 决定是否立即执行；调用记一条 `source=mcp` 的 `trace.reanalyze` 操作审计行。
+- `reanalyze_session`：对 session 内 traces 运行重分析；`async` 的 Go 字段是布尔零值 `false`，所以不传时同步执行并返回重分析结果，只有显式传 `async: true` 才入队并返回 job；调用记一条 `source=mcp` 的 `session.reanalyze` 操作审计行。
 - `list_analysis_jobs`：列出重分析 job；支持 `status`、`target_type`（`trace`、`session`、`batch`）、`target_id`、`limit`（默认 50）。
 - `get_analysis_job`：按 `job_id` 取单个重分析 job。
 
@@ -127,6 +133,7 @@ audit 表与查询语义（`internal/responses/audit.QueryService`）见 [本地
 | `summarize_system_events` | `status` 默认 `unread`，并返回最新 5 条事件。 |
 | `query_unread_system_events` | `limit` 默认 20、上限 200；`min_severity` 默认 `warning`。 |
 | `reanalyze_session` | `reparse`、`scan` 默认 true；`async` 默认 false（同步执行）。 |
+| `query_operation_audits` | `limit` 默认 50、上限 200；`since`/`until` 支持 RFC3339 或 UTC 日期（日期 `until` 含当日）；其余过滤字段可选；仅 admin。 |
 
 ## Codex 本地配置示例
 
@@ -171,6 +178,7 @@ CODEX_HOME="$PWD/.codex" codex mcp add trajecta-remote \
 - MCP handler 在进程内复用 Monitor HTTP API 的 handler 语义：`mcpserver.New` 自己新建 `http.NewServeMux()`，并用 `monitor.RegisterRoutes(..., monitor.RouteOptions{Router: opts.Router, ParserEngine: opts.ParserEngine})` 注册一套只带 Router 的路由，工具查询经进程内 `httptest.NewRequest` + `NewRecorder` 打到这套路由。它不是 management mux，注册时也没有 auth/channel service，但不为 MCP 建立第二套查询语义。
 - 只读工具不改变 replay 行为或 raw cassette。
 - 重分析工具必须生成可审计的 `analysis_jobs`。
+- MCP 写工具（`reanalyze_trace`/`reanalyze_session`）在 `operation_audit_logs` 追加 `source=mcp` 行（直接写入，不经过 Monitor HTTP 审计中间件）；`query_operation_audits` 复用 Monitor 的 admin-only `GET /api/operation-audits` 路由与校验，非 admin 被拒绝。写工具调用记 actor（API-token user id/用户名/角色/token id 与展示 prefix）、`request_id`、方法、配置的 MCP 路由模板、客户端 IP 与 user agent；审计写失败只记 warning，不改变工具结果。
 - 默认不通过 MCP 暴露 raw secret；`responses_audit_tool_calls` 的 payload 默认不返回。唯一的例外是 `list_credential_masks`：遮蔽功能的整个目的就是让审计能对照真值与假值，因此该工具显式返回两者，落盘形态由 `storage_mode` 说明。它读的是遮蔽审计表，不是配置里的渠道凭据。
 - MCP 不是 Trajecta 的存储事实源：列表与聚合来自 application DB，trace 详情来自 raw cassette。
 - 修改 MCP 工具面必须同步更新本文档与测试。
@@ -178,7 +186,7 @@ CODEX_HOME="$PWD/.codex" codex mcp add trajecta-remote \
 ## 非目标与未实现
 
 - 不替代 Monitor、replay 或应用数据库事实源，也不提供托管控制平面。
-- 对外 MCP server 不调用上游 provider，也没有广泛写入型运维操作；唯一的写入是受控重分析。
+- 对外 MCP server 不调用上游 provider，也没有广泛写入型运维操作；唯一的写入是受控重分析（调用会留下管理操作审计行）。
 - Responses runtime 内部 hosted `mcp` executor 只执行 `tools/call`；`tools/list` discovery 缓存、resources/prompts、OAuth token 管理、approval 与 long-running calls 均未实现。
 - `file_search`、`code_interpreter`、`computer_use_preview` 没有执行器：强制调用时返回稳定拒绝与 rejected audit，不伪造 citation、chunk、code output 或 computer-use 副作用。
 
