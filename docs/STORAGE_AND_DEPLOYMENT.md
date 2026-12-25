@@ -116,6 +116,7 @@ Raw cassette (.http, LLM_PROXY_V3)
 | `auth migrate up` / `down` / `status` | 认证表 | 见下一节 |
 | `migrate`（顶层） | cassette 重写与索引重建 | 默认 `--rewrite-v2 --rebuild-index`，支持 `--dry-run`；打开应用库时同样受 `auto_migrate` 影响，不会运行 auth migrator |
 | `analyze ...` | 派生数据重算 | 见“派生数据与重算” |
+| `stats body-sizes` | 只读请求体大小分布 | 读取现有 `logs` 长度列与维度列，统计窗口内精确分位与 `>1/8/16/32/64 MiB` 超限计数/占比；只读、不新增表/列/迁移、不采样、不修改任何限额；只覆盖已索引数据面 exchange，不含 Monitor 管理面请求大小与未索引 `.http` 备份 |
 
 `auto_migrate` 语义（配置项 `database.auto_migrate`，环境变量 `TRAJECTA_DATABASE_AUTO_MIGRATE`；未设置时默认 `true`）：
 
@@ -224,7 +225,7 @@ analysis_job -> detectors -> trace_findings（可选 LLM analysis）
 - 运行时由 `serve` 内的两个 in-process worker 消费 `parse_jobs` 与 `analysis_jobs`（间隔 5s，批量分别为 10 与 5），没有外部队列。
 - 后台索引对账由 `trace.sync_interval`（`TRAJECTA_TRACE_SYNC_INTERVAL`，默认 `30m`）控制：`serve` 启动时先跑一次 `Store.Sync()`（这是丢失 finalize 的 cassette 的恢复路径），之后每 `sync_interval` 再跑一次；`0` 回退到默认值（`internal/store/log_store.go`、`cmd/server/serve.go`）。大库也可以手动跑 `trajecta cassettes reconcile [--since RFC3339]`（`trajecta upgrade cassettes reconcile` 同义）：默认 dry-run，只统计 `scanned` / `added` / `missing` / `orphan`；`--apply` 才通过同一条恢复路径索引新 cassette，`--since` 同时限制统计与写入范围。孤儿索引行只报告，不删除索引行或 cassette（删除仍只能走 `trajecta db cleanup ... --apply`）。
 - 保留期清理只能手动触发：`trajecta db cleanup retention [--days N | --before RFC3339] [--dry-run | --apply]`（默认 dry-run，`--days` 缺省取 `trace.retention_days`，执行前先停 `serve`）。它按 `logs.recorded_at` 早于 cutoff 分批复用 request-cleanup 的级联删除（派生表、`upstream_exchanges`、analysis jobs、session summary 重建），提交后再只删除 `output_dir` 内扩展名为 `.http` 的 cassette；路径在目录之外或不是 `.http` 时跳过并告警。`serve` 不调度任何 retention 任务，配置本身不会删除数据；cassette、`logs` 及其派生行只能由运维显式 `--apply` 删除。
-- Monitor 的按窗口聚合（channel/model/upstream 的 summary 与 timeline）都在 `internal/store` 内用 `recorded_at` 现算，不落表；`recorded_at` 按 UTC 存储，分析窗口以当前时刻为终点向前滚动，桶边界按 `monitor.timezone`（`TRAJECTA_MONITOR_TIMEZONE`，默认 `Asia/Shanghai`）对齐到运维的自然日而不是容器的 UTC 日。流量页请求/会话/项目三个标签页的 `today` 例外：起点是 `internal/monitor/server.go` 的 `startOfDisplayDay`（显示时区当天 0 点），`24h` 仍是滚动 24 小时；桶网格由 `internal/store/analytics.go` 的 `bucketSlot` 对齐。两者都返回 UTC 时刻，`time.Time` map key 的 location 因此一致。时区名缺失或无法解析时回退到 `Asia/Shanghai`，不回退到 UTC。
+- Monitor 的按窗口聚合（channel/model/upstream 的 summary 与 timeline）都在 `internal/store` 内用 `recorded_at` 现算，不落表；`recorded_at` 按 UTC 存储，分析窗口以当前时刻为终点向前滚动，桶边界按 `monitor.timezone`（`TRAJECTA_MONITOR_TIMEZONE`，默认 `Asia/Shanghai`）对齐到运维的自然日而不是容器的 UTC 日。流量页请求/会话/项目三个标签页的 `today` 例外：起点是 `internal/monitor/server.go` 的 `startOfDisplayDay`（显示时区当天 0 点），`24h` 仍是滚动 24 小时；桶网格由 `internal/store/analytics.go` 的 `bucketSlot` 对齐。两者表示同一绝对瞬间，但并非都返回 UTC location：`startOfDisplayDay` 保留显示时区 location，`bucketSlot` 返回 UTC location，因此不能把两者当作同一个 `time.Time` map key；查询比较按 UTC 瞬间进行。时区名缺失或无法解析时回退到 `Asia/Shanghai`，不回退到 UTC。
 - enqueue parse job 失败不会让请求失败（只记 warn）；cassette 写入失败会向上返回错误，是可观测的。
 
 | 类别 | 内容 | 说明 |

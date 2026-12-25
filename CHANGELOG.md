@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ## [Unreleased]
 
 ### Added
+- 新增只读统计命令 `trajecta stats body-sizes`：从现有 `logs` 表按窗口（默认 `30d`；`today`/`24h` 均为滚动 24 小时）与交换类型/端点/模型/流式过滤，输出请求体、响应体及可选请求/响应头长度的精确分位（`p50`/`p90`/`p95`/`p99`/`p99.9`/`max`，最近秩，0 长度计入有效样本）与 `>1/8/16/32/64 MiB` 的严格超限计数/占比，并支持分组与文本/JSON 输出。该报告只覆盖已索引的数据面录制 exchange：不含 Monitor 管理面请求大小采样与未索引 `.http` 备份 cassette 核对，不新增表/列/迁移、不采样，也不修改数据面或管理面限额。
 - Monitor 概览新增「API 使用质量 / 端点质量」面板与只读接口 `GET /api/usage/endpoints`、`GET /api/usage/models`、`GET /api/usage/providers`（任意已登录角色可读；已认证的非 GET 返回 405，未配置存储返回 500）：按端点（原始 `logs.endpoint`，允许空标签）、模型（`LOWER(logs.model)`）或提供方（原始 `logs.provider`）聚合数据面调用，支持滚动 `window`（`today`/`24h` 为最近 24 小时、`7d`、`30d`、`all`）、`model`/`provider`/`endpoint` 过滤、`sort=requests|tokens|failures|latency`、`page`/`page_size` 分页、跨全部匹配分组的前 5 热点（`hotspots`）、按分析视图时间网格的 `timeline` 与窗口汇总（请求/成功/失败、成功率、Token、平均与最近秩 p95 TTFT/耗时、当前/平均/峰值 RPM/TPM）。只统计 client-visible 行（本地 Responses 内部 `exchange_kind=model` 子调用不重复计入）；成功为 2xx 且 `error_text` 为空，Token 汇总全部匹配行，平均值与 p95 只对正样本计算。聚合只读现有 `logs` 索引，不新增表/迁移/缓存、不改热路径、不拦截流量、不触发删除；与 `/api/traces` 遗留 `stats`（仅 2xx 计入成功与 Token、平均 TTFT 含 0）的口径差异已写入文档。管理面访问统计（Monitor HTTP / MCP / CLI 各路由调用计数）明确延后，不在本版范围内。
 
 ## [3.7.12] - 2026-12-25

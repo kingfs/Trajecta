@@ -73,6 +73,8 @@ Postgres 的 auth 表由 application migration set 拥有：`auth migrate up` �
 
 存储与部署细节见 [./STORAGE_AND_DEPLOYMENT.md](./STORAGE_AND_DEPLOYMENT.md)、[./POSTGRES_OPERATIONS.md](./POSTGRES_OPERATIONS.md)。
 
+只读请求体大小分布报告：`trajecta stats body-sizes` 读取现有 `logs` 的 `req_body_len`/`res_body_len`/`req_header_len`/`res_header_len` 与 `exchange_kind`/`endpoint`/`model`/`is_stream`/`recorded_at`，按 `--window`（默认 `30d`；`today`/`24h` 均为滚动 24 小时，不是流量页按本地零点起算的「今日」）、`--since`/`--until`（覆盖为 `custom`，仅日期按 UTC，含两端；年份须为 2 年或之后）和 `--exchange-kind`/`--endpoint`/`--model`/`--stream` 过滤，输出精确分位 `p50`/`p90`/`p95`/`p99`/`p99.9`/`max`（最近秩，0 长度也是有效样本）与 `>1/8/16/32/64 MiB` 的严格超限计数/占比（恰好等于限额可接受，与 `MaxBytesReader` 一致）；`--column` 默认 `req_body,res_body`（`all` 加请求/响应头），`--group-by` 默认单组（`all` 为 `exchange_kind,endpoint,model,is_stream`），`--format text|json`，空结果退出 0 且 `groups: []`。它只读、不新增表/列/迁移、不采样、不改变任何限额，只覆盖已索引的数据面录制 exchange：不含 Monitor 管理面请求大小（管理面请求未写入 `logs`，需另行轻量观测才能校准其默认上限）与未索引的 `.http` 备份 cassette；大体积合法请求（多模态、base64、长上下文）意味着不能只凭该分布收紧数据面限额。
+
 ## 本地 Responses runtime
 
 本地 Responses execution mode 已实现且始终可用，没有配置开关：`responses_server.enabled` 字段与 `TRAJECTA_RESPONSES_ENABLED` 环境变量已被删除，`ResponsesServerConfig` 中不存在 `enabled` 字段；本地 runtime 采用惰性构建，`tools.web_search`、function executor、model profile 等可选配置出错不会阻塞服务启动，而是在首个真正需要它的本地 Responses 请求上触发构建。构建失败在 `prefer_local_server` 下若存在可选中 native Responses 目标则本请求回退 native 直通，否则返回 502 `local_responses_unavailable`。

@@ -6,9 +6,10 @@
 // lets a command report the cause it only logged. Both binaries share it.
 //
 // The command groups are the operations that never need the proxy process:
-// analyze, audit, auth, config, db, doctor, migrate, models, provider, schema
-// and tools. The trajecta binary registers all of them through Register; the
-// server binary imports this package for the contract only and registers none.
+// analyze, audit, auth, config, db, doctor, migrate, models, provider, schema,
+// stats and tools. The trajecta binary registers all of them through Register;
+// the server binary imports this package for the contract only and registers
+// none.
 package cli
 
 import (
