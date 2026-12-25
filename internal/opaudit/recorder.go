@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -174,19 +173,4 @@ func RecordSuccessInTx(ctx context.Context, recorder *Recorder, writer Writer) e
 		return fmt.Errorf("operation audit: %w", err)
 	}
 	return nil
-}
-
-// RecordFailure records a best-effort failure/denied row after the response has
-// been written. It is used by the middleware when the handler did not record an
-// explicit audit row. Errors are logged without request content.
-func RecordFailure(ctx context.Context, recorder *Recorder, meta Meta, summary map[string]any, status int) {
-	if recorder == nil || strings.TrimSpace(meta.Action) == "" {
-		return
-	}
-	entry := EntryFromMeta(meta, summary)
-	entry.Outcome = OutcomeForStatus(status)
-	entry.ErrorCode = ErrorCodeForStatus(status)
-	if err := recorder.Record(ctx, entry); err != nil {
-		slog.Warn("record operation audit failure failed", "action", meta.Action, "status", status)
-	}
 }
