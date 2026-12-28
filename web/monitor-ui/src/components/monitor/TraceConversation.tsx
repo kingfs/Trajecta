@@ -428,14 +428,18 @@ function ConversationCall({ call, open, onToggle, renderMarkdown, highlight = ""
   const raw = rawRecord(call.raw);
   return (
     <div
-      className={cn(SUB_CARD, failed ? "border-danger" : "border-brand-border", "conversation-call")}
+      className={cn(
+        SUB_CARD,
+        failed ? "border-danger border-l-2 border-l-danger" : "border-border border-l-2 border-l-agent-tool-solid",
+        "conversation-call",
+      )}
       data-conversation-call=""
       data-kind={call.kind}
       data-failed={failed ? "true" : "false"}
     >
       <span className={`${ANCHOR_UTIL} conversation-anchor`} id={call.id} aria-hidden="true" />
       <div className={`${META_ROW} conversation-call-head`}>
-        <InlineTag title={undefined} tone={kindTone(call.kind)}>
+        <InlineTag title={undefined} tone={kindTone(call.kind)} className="text-muted-foreground">
           {kindLabel(call.kind, t)}
         </InlineTag>
         {toolNameOf(call) ? (
@@ -1386,7 +1390,7 @@ export function TraceConversation({
           // The ordinal each card shows is the step's place in the whole
           // conversation, not in the filtered view: a search must not renumber the
           // trace a reader is looking at.
-          <div className="flex flex-col gap-2 conversation-list" ref={listRef}>
+          <div className="flex flex-col gap-2 pt-4 conversation-list" ref={listRef}>
             {failuresOnly
               ? visible.map(renderStep)
               : segments.map((segment) =>

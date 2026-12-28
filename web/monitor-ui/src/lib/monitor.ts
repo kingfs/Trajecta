@@ -282,9 +282,9 @@ export function buildProviderLink(providerID: JSONPayload, windowValue = "today"
 }
 
 export function buildRoutingLink(upstreamWindow = "today", upstreamModel = "") {
-  // Route diagnostics live on the traffic page; the routing strategy, limits
-  // and inspector are on their own /routing page. Keep this helper pointing at
-  // the observed traffic for the same window/model.
+  // Routing strategy, limits and the dry-run inspector live on their own
+  // /routing page, so the "routing" button in the overview's review list lands
+  // there, carrying the same window/model filters.
   const params = new URLSearchParams();
   if (upstreamWindow && upstreamWindow !== "today") {
     params.set("window", upstreamWindow);
@@ -293,7 +293,7 @@ export function buildRoutingLink(upstreamWindow = "today", upstreamModel = "") {
     params.set("model", upstreamModel);
   }
   const query = params.toString();
-  return query ? `/traces?${query}` : "/traces";
+  return query ? `/routing?${query}` : "/routing";
 }
 
 // The traffic list takes the same window as every other page, with the same

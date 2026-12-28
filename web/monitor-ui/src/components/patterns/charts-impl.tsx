@@ -35,18 +35,51 @@ const COLORS = Array.from({ length: 8 }, (_, index) => `var(--chart-${index + 1}
 
 /**
  * A stroke has to be a string recharts can put in an attribute, so the palette
- * is read by index. The fallback is what `noUncheckedIndexedAccess` asks for on
+ * is read by slot. The fallback is what `noUncheckedIndexedAccess` asks for on
  * a lookup that cannot actually miss.
  */
-function seriesColor(index: number): string {
-  return COLORS[index % COLORS.length] ?? "var(--chart-1)";
+function paletteColor(index: number): string {
+  const slot = ((Math.trunc(index) % COLORS.length) + COLORS.length) % COLORS.length;
+  return COLORS[slot] ?? "var(--chart-1)";
 }
 
-/** One line: the key to read out of a bucket, and the name to show for it. */
+const STATUS_COLORS: Record<"danger" | "warning" | "success", string> = {
+  danger: "var(--chart-danger)",
+  warning: "var(--chart-warning)",
+  success: "var(--chart-success)",
+};
+
+/*
+ * A failure count is a status, not a category. The pages that plot "requests +
+ * failures" pass no colour, and failures are red everywhere else in the
+ * console, so the series key names the status when the caller does not.
+ */
+const FAILURE_SERIES_KEYS = new Set(["errors", "failures", "failed", "failed_request"]);
+
+/** One line: the key to read out of a bucket, the name to show, and an optional hue. */
 export type ChartSeries = {
   key: string;
   name?: string;
+  /**
+   * "danger" / "warning" / "success" ask for the semantic `--chart-*` token; a
+   * number asks for `--chart-N` (1-8, wrapping). Omitted means the next palette
+   * slot, or danger for a failure series.
+   */
+  color?: "danger" | "warning" | "success" | number;
 };
+
+function seriesColor(series: ChartSeries, index: number): string {
+  if (typeof series.color === "string") {
+    return STATUS_COLORS[series.color];
+  }
+  if (typeof series.color === "number") {
+    return paletteColor(series.color - 1);
+  }
+  if (FAILURE_SERIES_KEYS.has(series.key)) {
+    return STATUS_COLORS.danger;
+  }
+  return paletteColor(index);
+}
 
 /**
  * One bucket of a trend, in either of the two shapes the pages already build:
@@ -82,6 +115,13 @@ export type MultiLineChartProps = {
   valueFormatter?: ChartValueFormatter;
   labelFormatter?: ChartLabelFormatter;
   yTickFormatter?: ChartValueFormatter;
+  /**
+   * How the x-axis spaces its buckets. `category` gives every bucket the same
+   * width; `proportional` puts each bucket at its timestamp, which is what an
+   * uneven sampler needs. Defaults to `category` so existing callers are
+   * unchanged.
+   */
+  timeAxis?: "category" | "proportional";
 };
 
 export function MultiLineChart({
@@ -92,31 +132,41 @@ export function MultiLineChart({
   valueFormatter = formatCount,
   labelFormatter = formatTimelineBucketLabel,
   yTickFormatter = valueFormatter,
+  timeAxis = "category",
 }: MultiLineChartProps) {
   const { t } = useI18n();
-  const data = buildChartData(items, series, metric, labelFormatter);
+  const data = buildChartData(items, series, metric, labelFormatter, timeAxis);
   if (!data.length || !series.length) {
     return <div className="chart-empty grid min-h-[120px] place-items-center text-sm/[inherit] text-faint">{t("common.noTrend")}</div>;
   }
+  const proportional = timeAxis === "proportional";
+  const valueAxis = countAxis(collectSeriesValues(data, series));
   return (
     <div className={LINE_CHART_CARD} style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 10, right: 18, bottom: 0, left: 0 }}>
           <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
           <XAxis
-            dataKey="label"
-            tick={{ fill: "var(--text-tertiary)", fontSize: 11 }}
+            dataKey={proportional ? "ts" : "label"}
+            type={proportional ? "number" : "category"}
+            scale={proportional ? "time" : undefined}
+            domain={proportional ? ["dataMin", "dataMax"] : undefined}
+            tickFormatter={proportional ? formatClockLabel : undefined}
+            tick={{ fill: "var(--text-tertiary)", fontSize: 12 }}
             tickLine={false}
             axisLine={{ stroke: "var(--border)" }}
           />
           <YAxis
-            tick={{ fill: "var(--text-tertiary)", fontSize: 11 }}
+            tick={{ fill: "var(--text-tertiary)", fontSize: 12 }}
             tickLine={false}
             axisLine={false}
             tickFormatter={yTickFormatter}
             width={48}
+            domain={valueAxis?.domain}
+            ticks={valueAxis?.ticks}
+            allowDecimals={valueAxis ? false : undefined}
           />
-          <Tooltip content={<ChartTooltip format={valueFormatter} />} />
+          <Tooltip content={<ChartTooltip format={valueFormatter} />} labelFormatter={proportional ? formatClockLabel : undefined} />
           <Legend wrapperStyle={{ color: "var(--text-secondary)", fontSize: 12, paddingTop: 8 }} />
           {series.map((item, index) => (
             <Line
@@ -124,11 +174,11 @@ export function MultiLineChart({
               type="monotone"
               dataKey={item.key}
               name={item.name || item.key}
-              stroke={seriesColor(index)}
+              stroke={seriesColor(item, index)}
               strokeWidth={2}
               dot={false}
               activeDot={{ r: 4 }}
-              connectNulls
+              connectNulls={false}
             />
           ))}
         </LineChart>
@@ -161,11 +211,11 @@ export type SingleUsageChartsProps = {
  */
 export function SingleUsageCharts({ items = [], height = 240 }: SingleUsageChartsProps) {
   const { t } = useI18n();
-  const requestSeries = [
-    { key: "requests", name: "requests" },
-    { key: "errors", name: "errors" },
+  const requestSeries: readonly ChartSeries[] = [
+    { key: "requests", name: t("common.requests") },
+    { key: "errors", name: t("common.failed"), color: "danger" },
   ];
-  const tokenSeries = [{ key: "value", name: "tokens" }];
+  const tokenSeries: readonly ChartSeries[] = [{ key: "value", name: t("common.tokens") }];
   return (
     <div className="usage-chart-grid grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3">
       <section className="usage-chart-panel min-w-0 rounded-lg border border-border-subtle bg-card p-4">
@@ -303,33 +353,142 @@ function DonutTooltip({ active, payload, formatValue, detail }: DonutTooltipProp
 type ChartRow = {
   time: unknown;
   label: string;
+  ts?: number;
   [key: string]: unknown;
 };
+
+// Null and undefined are gaps, not zeroes: a missing sample has to break the
+// line rather than dip to the bottom of the plot.
+function toNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function parseTimestamp(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value !== "string" || !value) {
+    return undefined;
+  }
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function formatClockLabel(value: unknown): string {
+  const timestamp = parseTimestamp(value);
+  if (timestamp === undefined) {
+    return "";
+  }
+  const date = new Date(timestamp);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+const INTEGER_STEPS = (() => {
+  const steps: number[] = [];
+  for (let magnitude = 1; steps.length < 40; magnitude *= 10) {
+    for (const factor of [1, 2, 2.5, 5]) {
+      const step = factor * magnitude;
+      if (Number.isInteger(step)) {
+        steps.push(step);
+      }
+    }
+  }
+  return steps;
+})();
+
+/**
+ * The scale for a count axis: whole-number ticks, no duplicate labels after
+ * rounding, and a top tick above the peak so the busiest bucket never touches
+ * the frame. Fractional series (percentages, latencies) keep recharts' own
+ * scale.
+ */
+function countAxis(values: readonly number[]): { domain: [number, number]; ticks: number[] } | null {
+  if (!values.length || !values.every((value) => Number.isInteger(value))) {
+    return null;
+  }
+  let peak = 0;
+  for (const value of values) {
+    if (value > peak) {
+      peak = value;
+    }
+  }
+  // One unit of headroom for small counts, a tenth for large ones.
+  const target = Math.max(peak + 1, Math.ceil(peak * 1.1));
+  const step = INTEGER_STEPS.find((candidate) => Math.ceil(target / candidate) <= 5) ?? target;
+  const max = Math.ceil(target / step) * step;
+  const ticks: number[] = [];
+  for (let tick = 0; tick <= max; tick += step) {
+    ticks.push(tick);
+  }
+  return { domain: [0, max], ticks };
+}
+
+function collectSeriesValues(rows: readonly ChartRow[], series: readonly ChartSeries[]): number[] {
+  const values: number[] = [];
+  for (const s of series) {
+    for (const row of rows) {
+      const value = row[s.key];
+      if (typeof value === "number" && Number.isFinite(value)) {
+        values.push(value);
+      }
+    }
+  }
+  if (!values.length) {
+    // Flat rows put every metric on `value`; a series whose key did not match
+    // should not hide the column that is actually plotted.
+    for (const row of rows) {
+      if (typeof row.value === "number" && Number.isFinite(row.value)) {
+        values.push(row.value);
+      }
+    }
+  }
+  return values;
+}
 
 /**
  * Flattens a bucket into the row recharts plots: the axis label plus one
  * numeric column per series. Both shapes a caller can pass are handled here, and
  * both read the same `metric` - `request_count` on a flat row, `value` inside a
  * series map - which is what lets one timeline feed a requests chart, a tokens
- * chart and a latency chart without being reshaped per chart.
+ * chart and a latency chart without being reshaped per chart. A proportional
+ * axis also needs each row's timestamp, so an unparseable bucket is dropped
+ * rather than placed at zero.
  */
 function buildChartData(
   items: readonly ChartPoint[],
   series: readonly ChartSeries[],
   metric: string,
   labelFormatter: ChartLabelFormatter = formatTimelineBucketLabel,
+  timeAxis: "category" | "proportional" = "category",
 ): ChartRow[] {
-  return items.map((item) => {
+  const rows: ChartRow[] = [];
+  for (const item of items) {
+    let ts: number | undefined;
+    if (timeAxis === "proportional") {
+      ts = parseTimestamp(item.time);
+      if (ts === undefined) {
+        continue;
+      }
+    }
     const row: ChartRow = { time: item.time, label: labelFormatter(item.time) };
+    if (ts !== undefined) {
+      row.ts = ts;
+    }
     if (item.series && typeof item.series === "object") {
       for (const s of series) {
-        row[s.key] = Number(item.series[s.key]?.[metric] || 0);
+        row[s.key] = toNullableNumber(item.series[s.key]?.[metric]);
       }
     } else {
-      row.value = Number(item[metric] || item.value || 0);
+      row.value = toNullableNumber(item[metric] ?? item.value);
     }
-    return row;
-  });
+    rows.push(row);
+  }
+  return rows;
 }
 
 type ChartTooltipProps = {

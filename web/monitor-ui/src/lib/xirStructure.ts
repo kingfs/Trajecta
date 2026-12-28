@@ -14,26 +14,30 @@ export const XIR_COL_W = XIR_CARD_W + 96;
 export const XIR_ROW_H = XIR_CARD_H + 18;
 export const XIR_PAD = 28;
 
-// Plugin identity colours. The seven builtin families each own one hue of the
-// console's status vocabulary; an unknown future plugin cycles the same list.
-// Colour is never the only carrier: every badge also has the plugin name.
+// Plugin identity colours. Identity is a category, not a status, so it reads
+// the categorical chart palette rather than the status hues: a plugin drawn in
+// the warning amber says "something is wrong" and one drawn in the accent says
+// "this is selected", neither of which is what a plugin is. The accent
+// (`--chart-1`) is left out for the same reason - it is the selection colour on
+// this map. An unknown future plugin cycles the same seven hues, and colour is
+// never the only carrier: every badge also has the plugin name.
 const PLUGIN_COLORS = {
-  secretmask: "var(--accent)",
-  "access.indicators": "var(--info)",
-  "behavior.dangerous_shell": "var(--danger)",
-  "credential.regex": "var(--warning)",
-  "pii.observation": "var(--violet)",
-  "safety.provider_refusal": "var(--success)",
-  "tool.error": "var(--viz-blue)",
+  secretmask: "var(--chart-2)",
+  "access.indicators": "var(--chart-3)",
+  "behavior.dangerous_shell": "var(--chart-5)",
+  "credential.regex": "var(--chart-4)",
+  "pii.observation": "var(--chart-6)",
+  "safety.provider_refusal": "var(--chart-7)",
+  "tool.error": "var(--chart-8)",
 };
 const FALLBACK_COLORS = [
-  "var(--accent)",
-  "var(--info)",
-  "var(--violet)",
-  "var(--warning)",
-  "var(--success)",
-  "var(--danger)",
-  "var(--viz-blue)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--chart-6)",
+  "var(--chart-7)",
+  "var(--chart-8)",
 ];
 
 export function pluginColor(pluginID: JSONPayload, ordinal = 0) {

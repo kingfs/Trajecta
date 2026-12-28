@@ -1,10 +1,16 @@
-import { InlineTag, type InlineTagTone } from "@/components/patterns/badges";
+import { InlineTag } from "@/components/patterns/badges";
 import { useI18n } from "@/lib/i18n";
 
 /*
  * The per-protocol chip row shared by the channel overview (union over enabled
  * models) and each model card (that model's interfaces). The unknown chip keeps
  * an undetected model from looking like a model with no interfaces at all.
+ *
+ * Interfaces are attributes, not health states: every chip is neutral, because
+ * the green and amber hues belong to "enabled" and "plugin disabled" only. The
+ * caller keeps passing a tone (the chip shape is unchanged), but it no longer
+ * decides the colour, so a richer interface list cannot turn a row into a
+ * status board.
  */
 export type InterfaceChip = {
   key: string;
@@ -29,7 +35,9 @@ export function InterfaceChipRow({ chips, label = "" }: InterfaceChipRowProps) {
         return (
           // biome-ignore lint/a11y/useSemanticElements: one chip is a span the legacy sheet styles; an <li> would change the box.
           <span key={chip.key} role="listitem">
-            <InlineTag tone={chip.tone as InlineTagTone}>{t(chip.labelKey)}</InlineTag>
+            <InlineTag tone="default" className="border-border-subtle bg-secondary text-muted-foreground">
+              {t(chip.labelKey)}
+            </InlineTag>
           </span>
         );
       })}

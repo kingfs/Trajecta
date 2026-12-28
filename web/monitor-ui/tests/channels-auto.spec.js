@@ -744,7 +744,7 @@ test("plugin-disabled and zero-model channels stay in the active list", async ({
   await expect(table.locator('[data-slot="channel-row"]')).toHaveCount(1);
   await expect(table.getByText("Plugin disabled", { exact: true })).toBeVisible();
   await expect(table.getByRole("link", { name: "Enable plugins" })).toHaveAttribute("href", "/plugins");
-  await expect(table.getByText("No enabled model", { exact: true })).toBeVisible();
+  await expect(table.getByText("0 / 2", { exact: true })).toBeVisible();
   await expect(page.locator('[data-slot="channels-disabled"]')).toHaveCount(0);
 });
 
@@ -966,12 +966,16 @@ test("channel table header aligns with rows and stays inside the panel", async (
         scrollWidth: element.scrollWidth,
         header: rect(header),
         headerCells: [...header.children].map(rect),
-        rowCells: [...row.children].slice(0, 4).map(rect),
+        rowCells: [...row.children].map(rect),
       };
     });
     expect(metrics.scrollWidth, `table fits at ${width}px`).toBeLessThanOrEqual(Math.ceil(metrics.width) + 1);
     expect(metrics.header.width, `header fits at ${width}px`).toBeLessThanOrEqual(Math.ceil(metrics.width) + 1);
-    for (let index = 0; index < 4; index += 1) {
+    // Three columns: name, models, actions. The enabled state sits on the name
+    // line beside the switch and the probe result on the model line, so there
+    // is no status column to align.
+    expect(metrics.headerCells).toHaveLength(3);
+    for (let index = 0; index < metrics.headerCells.length; index += 1) {
       expect(metrics.headerCells[index].x, `column ${index} starts at ${width}px`).toBeCloseTo(metrics.rowCells[index].x, 0);
       expect(metrics.headerCells[index].width, `column ${index} width at ${width}px`).toBeCloseTo(
         metrics.rowCells[index].width,

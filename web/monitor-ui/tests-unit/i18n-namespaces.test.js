@@ -117,7 +117,22 @@ describe("locale namespaces", () => {
       // The Operation Audit tab (#120b) adds 52 system.audit* /
       // system.tabOperationAudits keys for its filters, table, paging and
       // empty/error states; every one exists in both languages.
-      assert.equal(seen.size, 2643, `${language} flattened key count changed`);
+      // The overview KPI row reads one line of context per cell: four
+      // overview.kpi* keys (success rate, failed count, latency and rate
+      // details). The admin route guard and the not-found page add five
+      // common.* keys (admin-required title/detail, not-found title/detail,
+      // back-to-overview); every one exists in both languages.
+      // The overview onboarding compact row adds two keys
+      // (overview.onboarding.nextStep and overview.onboarding.progressShort);
+      // every one exists in both languages.
+      // The system queue panel adds five keys (system.queueIdle,
+      // system.queueSaveChanges, system.queueLaneSplit,
+      // system.queueFailedExhausted and system.queueCumulative); every one
+      // exists in both languages.
+      // The channels usage tab adds three providers.* count keys
+      // (modelsEnabled, totalCount and totalCountFiltered); every one exists
+      // in both languages.
+      assert.equal(seen.size, 2664, `${language} flattened key count changed`);
     }
   });
 });

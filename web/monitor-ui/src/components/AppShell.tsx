@@ -12,9 +12,13 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { rememberList } from "@/lib/origin";
 import { cn } from "@/lib/utils";
 
 const SIDEBAR_COLLAPSED_KEY = "trajecta.monitor.sidebar.collapsed";
+// A route that is a record rather than a list. A model name may contain a
+// slash, so every `/models/...` path with a second segment is a detail.
+const DETAIL_PATH = /^\/(?:traces|sessions|channels|upstreams)\/[^/]+|^\/models\/.+/;
 
 // Below this width there is no rail: the destinations move into a drawer and
 // the content column gets the whole viewport. It is the width at which the
@@ -50,6 +54,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
     window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "true" : "false");
   }, [collapsed, isPhone]);
+
+  // The list a detail page returns to. A detail route is not a list, so it does
+  // not overwrite the record: a reader who walks trace -> upstream call -> trace
+  // still goes back to the filtered list they started from.
+  useEffect(() => {
+    if (!DETAIL_PATH.test(location.pathname)) {
+      rememberList(`${location.pathname}${location.search}`);
+    }
+  }, [location]);
 
   // The shortcut is global on purpose: a reader can be anywhere in the console
   // and does not have to find the rail control first. Typing Cmd/Ctrl+K into a
@@ -214,9 +227,14 @@ function PhoneBar({ onOpenDrawer, onOpenPalette }: { onOpenDrawer: () => void; o
   const { user, logout } = useAuth();
   return (
     <div className="sticky top-0 z-30 flex h-11 items-center gap-2 border-b border-border-subtle bg-background/90 px-3 backdrop-blur-md">
-      <Button variant="default" size="icon" onClick={onOpenDrawer} aria-label={t("nav.primary")}>
-        <Menu className="size-4" aria-hidden="true" />
-      </Button>
+      {/* The destinations live in the drawer, which is not in the document until
+          it opens, so the bar carries the landmark: without it a phone page has
+          no navigation region at all for a screen reader to find. */}
+      <nav aria-label={t("nav.primary")}>
+        <Button variant="default" size="icon" onClick={onOpenDrawer} aria-label={t("nav.primary")}>
+          <Menu className="size-4" aria-hidden="true" />
+        </Button>
+      </nav>
       <span
         className="nav-brand-mark grid size-6 flex-none place-items-center rounded-[8px] bg-[linear-gradient(150deg,color-mix(in_srgb,var(--accent-solid)_78%,white),var(--accent-solid))] text-label font-semibold text-primary-foreground"
         aria-hidden="true"

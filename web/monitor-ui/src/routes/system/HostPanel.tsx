@@ -4,7 +4,6 @@ import { EmptyState } from "@/components/patterns/empty-state";
 import { useJSON } from "@/hooks/useJSON";
 import { apiPaths } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { formatTime } from "@/lib/monitor";
 import {
   formatBytes,
   formatCount,
@@ -123,8 +122,8 @@ export function HostPanel() {
   const trendItems = history.map((point) => ({
     time: point.at,
     series: {
-      cpu: { value: Number(point.cpu_percent || 0) },
-      memory: { value: Number(point.memory_percent || 0) },
+      cpu: { value: point.cpu_percent },
+      memory: { value: point.memory_percent },
     },
   }));
   const trendSeries = [
@@ -135,8 +134,8 @@ export function HostPanel() {
   const networkItems = history.map((point) => ({
     time: point.at,
     series: {
-      rx: { value: Number(point.rx_bytes_per_sec || 0) },
-      tx: { value: Number(point.tx_bytes_per_sec || 0) },
+      rx: { value: point.rx_bytes_per_sec },
+      tx: { value: point.tx_bytes_per_sec },
     },
   }));
   const networkSeries = [
@@ -196,9 +195,9 @@ export function HostPanel() {
               series={trendSeries}
               metric="value"
               height={240}
+              timeAxis="proportional"
               valueFormatter={formatPercentPoints}
               yTickFormatter={(value) => `${Math.round(Number(value) || 0)}%`}
-              labelFormatter={formatTime}
             />
           ) : (
             <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.trendWaiting")}</p>
@@ -313,9 +312,9 @@ export function HostPanel() {
               series={networkSeries}
               metric="value"
               height={200}
+              timeAxis="proportional"
               valueFormatter={formatRate}
               yTickFormatter={(value) => formatBytes(Number(value) || 0)}
-              labelFormatter={formatTime}
             />
           ) : (
             <p className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.trendWaiting")}</p>

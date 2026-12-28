@@ -151,6 +151,9 @@
   --color-border: var(--border);
   --color-border-subtle: var(--border-subtle);
   --color-border-strong: var(--border-strong);
+  /* The edge of a form control, held to 3:1 on every surface (see tokens.css).
+     Layout lines keep the three hairline names above. */
+  --color-control-border: var(--control-border);
 
   /* --- Brand and status ----------------------------------------------- */
   /* Each hue has four jobs and therefore four names: the tone used for text and
@@ -213,6 +216,11 @@
   --color-chart-6: var(--chart-6);
   --color-chart-7: var(--chart-7);
   --color-chart-8: var(--chart-8);
+  /* Status-semantic series: a chart line that means "failed" is red, not the
+     next free palette slot. */
+  --color-chart-danger: var(--chart-danger);
+  --color-chart-warning: var(--chart-warning);
+  --color-chart-success: var(--chart-success);
 
   --color-success: var(--success);
   --color-success-strong: var(--success-strong);

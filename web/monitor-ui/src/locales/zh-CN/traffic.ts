@@ -1,5 +1,6 @@
 /* The traffic page: requests, sessions and projects lists. */
 export default {
+  "traffic.moreFilters": "更多筛选",
   "sessions.noProject": "未归属项目",
   "sessions.title": "会话",
   "sessions.search": "搜索会话 ID、模型、渠道",

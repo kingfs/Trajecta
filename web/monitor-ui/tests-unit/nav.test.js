@@ -5,15 +5,16 @@ import { NAV_GROUPS, navGroups } from "../src/lib/nav.ts";
 
 /*
  * The rail is the only place every destination is declared, so its grouping is
- * pinned here: the information-architecture merge keeps five groups and adds
- * the standalone routing destination without turning sessions or projects into
- * extra rail entries or dropping an old destination.
+ * pinned here: 监控 now carries 概览, 实时 and 流量 in one group (the former
+ * 总览 and 流量 groups had a group label that repeated its only entry), and the
+ * standalone routing destination stays in 配置, without turning sessions or
+ * projects into extra rail entries or dropping an old destination.
  */
 describe("navigation groups", () => {
-  it("groups destinations into the five sections", () => {
+  it("groups destinations into the four sections", () => {
     assert.deepEqual(
       NAV_GROUPS.map((group) => group.id),
-      ["overview", "traces", "quality", "configure", "system"],
+      ["observe", "quality", "configure", "system"],
     );
   });
 

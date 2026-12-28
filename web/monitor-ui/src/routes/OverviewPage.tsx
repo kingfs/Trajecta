@@ -64,11 +64,13 @@ type BreakdownOption = {
 };
 
 /*
- * The three trend views the workspace chart can draw. The fourth old chart
- * (TTFT and latency) stays its own panel below, so every series the old
- * four-up chart grid rendered is still one click away.
+ * The four trend views the workspace chart can draw. TTFT and latency used to
+ * be a second panel under the first, which spent the first screen on the frame
+ * of a chart rather than on the traffic; the fourth view is a fourth segment
+ * instead, so every series the old four-up chart grid rendered is one click
+ * away without a second frame.
  */
-type ChartDimension = "requests" | "tokens" | "rate";
+type ChartDimension = "requests" | "tokens" | "rate" | "latency";
 
 /*
  * The panel surface every section of this page shares.
@@ -155,6 +157,7 @@ export function OverviewPage() {
     { id: "requests", label: t("overview.requestsFailures") },
     { id: "tokens", label: t("overview.tokens") },
     { id: "rate", label: t("overview.rate") },
+    { id: "latency", label: t("overview.ttftLatency") },
   ];
 
   const breakdownOptions: BreakdownOption[] = [
@@ -189,6 +192,35 @@ export function OverviewPage() {
   if (!activeBreakdown) {
     return null;
   }
+
+  /*
+   * The three secondary review queues. A queue with nothing in it used to take
+   * an empty state of its own, so a quiet hour spent a third of the column on
+   * "nothing here"; an empty queue is a line of text under the ones that have
+   * something, and only the queues with rows get a panel of their own.
+   */
+  const reviewQueues = [
+    {
+      key: "slow",
+      title: t("overview.slowTraces"),
+      count: attention?.slow_traces?.length ?? 0,
+      node: attention?.slow_traces?.length ? <RequestList items={attention.slow_traces} fromView="overview" /> : null,
+    },
+    {
+      key: "findings",
+      title: t("overview.highRiskFindings"),
+      count: attention?.high_risk_findings?.length ?? 0,
+      node: attention?.high_risk_findings?.length ? <FindingQueue items={attention.high_risk_findings} /> : null,
+    },
+    {
+      key: "routing",
+      title: t("overview.routingFailures"),
+      count: attention?.routing_failures?.length ?? 0,
+      node: attention?.routing_failures?.length ? <RoutingFailureQueue items={attention.routing_failures} /> : null,
+    },
+  ];
+  const activeQueues = reviewQueues.filter((queue) => queue.count > 0);
+  const emptyQueues = reviewQueues.filter((queue) => queue.count === 0);
 
   return (
     <div className="flex w-full flex-col gap-4 px-6 pb-12 pt-2 shell shell-list">
@@ -268,7 +300,7 @@ export function OverviewPage() {
                   metric="value"
                   height={240}
                 />
-              ) : (
+              ) : chartDimension === "rate" ? (
                 <MultiLineChart
                   items={timeline.map((item) => ({
                     time: item.time,
@@ -284,31 +316,23 @@ export function OverviewPage() {
                   metric="value"
                   height={240}
                 />
+              ) : (
+                <MultiLineChart
+                  items={timeline.map((item) => ({
+                    time: item.time,
+                    series: {
+                      ttft: { value: Number(item.avg_ttft_ms || 0) / 1000 },
+                      latency: { value: Number(item.avg_duration_ms || 0) / 1000 },
+                    },
+                  }))}
+                  series={[
+                    { key: "ttft", name: `${t("common.avgTtft")} s` },
+                    { key: "latency", name: `${t("overview.latency")} s` },
+                  ]}
+                  metric="value"
+                  height={240}
+                />
               )}
-            </div>
-          </Panel>
-
-          <Panel
-            title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.ttftLatency")}</h2>}
-            actions={<span className={cn("system-note", MUTED)}>{t("overview.trend")}</span>}
-            bodyClassName="gap-0 p-0"
-          >
-            <div className="min-w-0 p-5">
-              <MultiLineChart
-                items={timeline.map((item) => ({
-                  time: item.time,
-                  series: {
-                    ttft: { value: Number(item.avg_ttft_ms || 0) / 1000 },
-                    latency: { value: Number(item.avg_duration_ms || 0) / 1000 },
-                  },
-                }))}
-                series={[
-                  { key: "ttft", name: `${t("common.avgTtft")} s` },
-                  { key: "latency", name: `${t("overview.latency")} s` },
-                ]}
-                metric="value"
-                height={200}
-              />
             </div>
           </Panel>
 
@@ -340,32 +364,34 @@ export function OverviewPage() {
         <div className="flex min-w-0 flex-col gap-4">
           <Panel
             title={<h2 className="m-0 text-base font-semibold text-foreground">{t("overview.needsReview")}</h2>}
-            actions={
-              <>
-                <Button asChild variant="ghost" className="icon-text-button">
-                  <Link to="/audit">
-                    <span>{t("overview.audit")}</span>
-                    <Badge className="nav-item-badge">{formatCount(findingCount)}</Badge>
-                  </Link>
-                </Button>
-                <Button asChild variant="ghost" className="icon-text-button">
-                  <Link to="/events">
-                    <span>{t("overview.systemEvents")}</span>
-                    <Badge
-                      variant={unreadEvents > 0 ? "danger" : "default"}
-                      className={`nav-item-badge${unreadEvents > 0 ? " nav-item-badge-alert" : ""}`}
-                    >
-                      {formatCount(unreadEvents)}
-                    </Badge>
-                  </Link>
-                </Button>
-                <Button asChild variant="ghost">
-                  <Link to={buildRoutingLink(normalizeUpstreamWindow(windowValue))}>{t("overview.routing")}</Link>
-                </Button>
-              </>
-            }
             bodyClassName="gap-0 p-0"
           >
+            {/* The three destinations used to sit in the panel head, where they
+                pushed the first queue below the fold on a 900px screen. They
+                are a row inside the panel now, so the most recent failure is
+                the first thing under the title. */}
+            <div className="flex flex-wrap items-center gap-1 border-b border-border-subtle px-3 py-2">
+              <Button asChild variant="ghost" className="icon-text-button min-h-8">
+                <Link to="/audit">
+                  <span>{t("overview.audit")}</span>
+                  <Badge className="nav-item-badge">{formatCount(findingCount)}</Badge>
+                </Link>
+              </Button>
+              <Button asChild variant="ghost" className="icon-text-button min-h-8">
+                <Link to="/events">
+                  <span>{t("overview.systemEvents")}</span>
+                  <Badge
+                    variant={unreadEvents > 0 ? "danger" : "default"}
+                    className={`nav-item-badge${unreadEvents > 0 ? " nav-item-badge-alert" : ""}`}
+                  >
+                    {formatCount(unreadEvents)}
+                  </Badge>
+                </Link>
+              </Button>
+              <Button asChild variant="ghost" className="min-h-8">
+                <Link to={buildRoutingLink(normalizeUpstreamWindow(windowValue))}>{t("overview.routing")}</Link>
+              </Button>
+            </div>
             {/* Four queues in one column: the review rail is one destination
                 for a human, so the four lists stack rather than competing with
                 the trends for a second half-width grid. */}
@@ -375,15 +401,14 @@ export function OverviewPage() {
                   <RequestList items={attention.recent_failures} fromView="overview" focusFailures />
                 ) : null}
               </AttentionPanel>
-              <AttentionPanel title={t("overview.slowTraces")} emptyTitle={t("overview.noSlowTraces")}>
-                {attention?.slow_traces?.length ? <RequestList items={attention.slow_traces} fromView="overview" /> : null}
-              </AttentionPanel>
-              <AttentionPanel title={t("overview.highRiskFindings")} emptyTitle={t("overview.noHighRiskFindings")}>
-                {attention?.high_risk_findings?.length ? <FindingQueue items={attention.high_risk_findings} /> : null}
-              </AttentionPanel>
-              <AttentionPanel title={t("overview.routingFailures")} emptyTitle={t("overview.noRoutingFailures")}>
-                {attention?.routing_failures?.length ? <RoutingFailureQueue items={attention.routing_failures} /> : null}
-              </AttentionPanel>
+              {activeQueues.map((queue) => (
+                <AttentionPanel key={queue.key} title={queue.title} emptyTitle={queue.title}>
+                  {queue.node}
+                </AttentionPanel>
+              ))}
+              {emptyQueues.length ? (
+                <p className="m-0 text-xs text-faint">{emptyQueues.map((queue) => `${queue.title} 0`).join(" · ")}</p>
+              ) : null}
             </div>
           </Panel>
         </div>
@@ -462,21 +487,25 @@ function buildOverviewBreakdownLink(kind: string, value: unknown, windowValue: s
   if (!label) {
     return "";
   }
+  // Every drill-down keeps the window the reader is looking at. Without it a
+  // 7-day overview opens a list scoped to today, and the number that was
+  // clicked no longer matches the rows under it.
+  const windowParam = windowValue && windowValue !== "today" ? `&window=${encodeURIComponent(windowValue)}` : "";
   switch (kind) {
     case "models":
       // The overview is a traffic reading, so its model link opens the model's
       // usage tab rather than the catalogue overview.
       return buildModelLink(label, windowValue, "usage");
     case "providers":
-      return `/traces?provider=${encodeURIComponent(label)}`;
+      return `/traces?provider=${encodeURIComponent(label)}${windowParam}`;
     case "endpoints":
-      return `/traces?q=${encodeURIComponent(label)}`;
+      return `/traces?q=${encodeURIComponent(label)}${windowParam}`;
     case "upstreams":
-      return `/traces?provider=${encodeURIComponent(label)}${windowValue && windowValue !== "today" ? `&window=${encodeURIComponent(windowValue)}` : ""}`;
+      return `/traces?provider=${encodeURIComponent(label)}${windowParam}`;
     case "routing_failures":
-      return `/events?category=routing_failure${windowValue && windowValue !== "today" ? `&window=${encodeURIComponent(windowValue)}` : ""}`;
+      return `/events?category=routing_failure${windowParam}`;
     case "finding_categories":
-      return `/audit?category=${encodeURIComponent(label)}`;
+      return `/audit?category=${encodeURIComponent(label)}${windowParam}`;
     default:
       return "";
   }

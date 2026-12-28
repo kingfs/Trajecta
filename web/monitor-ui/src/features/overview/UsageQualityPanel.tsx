@@ -371,7 +371,10 @@ function UsageItemRow({
       </dl>
     </>
   );
-  const bodyClass = "min-w-0 flex-1 rounded-md text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring";
+  // This project loads no Tailwind preflight, so a <button> keeps its native grey background
+  // and 2px outset border. Reset both explicitly (also harmless on the non-drillable <div>).
+  const bodyClass =
+    "min-w-0 flex-1 rounded-md border-0 bg-transparent text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring";
   return (
     <li
       data-label={item.label}
@@ -381,7 +384,7 @@ function UsageItemRow({
         {drillable ? (
           <button
             type="button"
-            className={cn(bodyClass, "cursor-pointer")}
+            className={cn(bodyClass, "cursor-pointer hover:bg-accent/40")}
             aria-pressed={active}
             title={t("overview.usageFilterBy", { label: text })}
             onClick={() => onDrill(dimension, rawLabel)}

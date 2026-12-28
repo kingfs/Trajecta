@@ -4047,18 +4047,28 @@ test("the overview onboarding checklist links each step and remembers its collap
   await expect(page.getByRole("heading", { name: "Get started" })).toBeVisible();
   const panel = page.locator(".onboarding-checklist");
   await expect(panel).toBeVisible();
+  // Two of three steps are done, so the checklist opens as a one-line banner:
+  // the next step and its action are on the first screen, and the three steps
+  // are one click away rather than the first thing on the page.
+  await expect(panel.locator("[data-onboarding-step]")).toHaveCount(0);
+  await expect(panel.getByText("2/3")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Manage tokens" })).toHaveAttribute("href", "/connect?tab=tokens");
+  const toggle = panel.getByRole("button", { name: "Expand" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#overview-onboarding-steps")).toBeHidden();
+
+  await toggle.click();
   await expect(panel.locator("[data-onboarding-step]")).toHaveCount(3);
   await expect(panel.getByText("2 of 3 done")).toBeVisible();
   await expect(panel.locator('[data-onboarding-step="channel"]')).toHaveAttribute("data-done", "true");
   await expect(panel.locator('[data-onboarding-step="token"]')).toHaveAttribute("data-done", "false");
   await expect(panel.locator('[data-onboarding-step="trace"]')).toHaveAttribute("data-done", "true");
   await expect(panel.getByRole("link", { name: "Go to channels" })).toHaveAttribute("href", "/channels");
-  await expect(panel.getByRole("link", { name: "Manage tokens" })).toHaveAttribute("href", "/connect?tab=tokens");
   await expect(panel.getByRole("link", { name: "View first trace" })).toHaveAttribute("href", "/traces/trace-routed");
 
-  const toggle = panel.getByRole("button", { name: "Collapse" });
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await toggle.click();
+  const collapse = panel.getByRole("button", { name: "Collapse" });
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await collapse.click();
   await expect(panel.getByRole("button", { name: "Expand" })).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator("#overview-onboarding-steps")).toBeHidden();
   expect(await page.evaluate(() => window.localStorage.getItem("trajecta.monitor.onboarding.collapsed.local"))).toBe("true");
@@ -4092,10 +4102,10 @@ test("a completed onboarding checklist hides itself and the one-way marker keeps
   await expect(page.locator("#overview-onboarding-steps")).toHaveCount(0);
 });
 
-// The new dashboard keeps one four-cell KPI strip, but every number the old
-// eight cards showed still has to survive: counts, success rate, latency,
-// TTFT, tokens, streaming and the three RPM/TPM readings.
-test("the overview KPI strip keeps every old reading in four cells", async ({ page }) => {
+// The overview KPI strip is four cells with one line of context each: a main
+// value that matches its label, and the readings that used to stack under a
+// value are read in context elsewhere (Traffic, the trend charts).
+test("the overview KPI strip reads one line per cell", async ({ page }) => {
   const failure = {
     id: "trace-failure",
     recorded_at: "2026-12-20T10:00:00Z",
@@ -4162,28 +4172,27 @@ test("the overview KPI strip keeps every old reading in four cells", async ({ pa
 
   const strip = page.locator('[data-slot="stat-strip"]').first();
   await expect(strip.locator('[data-slot="stat"]')).toHaveCount(4);
-  await expect(strip).toContainText("Requests · Success");
+  await expect(strip).toContainText("Requests");
   await expect(strip).toContainText("9.9K");
-  await expect(strip).toContainText("96.2% · 9.5K successful");
-  await expect(strip).toContainText("42 active sessions");
+  await expect(strip).toContainText("Success rate 96.2% · 9.5K successful · 376 failed");
   await expect(strip).toContainText("Failed");
   await expect(strip).toContainText("376");
   await expect(strip).toContainText("2 recent failures");
   await expect(strip).toContainText("Latency");
   await expect(strip).toContainText("15s");
-  await expect(strip).toContainText("p95 30s");
-  await expect(strip).toContainText("Avg TTFT 0.5s · p95 2s");
+  await expect(strip).toContainText("p95 30s · TTFT 0.5s");
   await expect(strip).toContainText("Tokens");
   await expect(strip).toContainText("824M");
-  await expect(strip).toContainText("7 streaming traces");
-  await expect(strip).toContainText("RPM (req/min) 3 · window avg 2.5 · peak 9");
-  await expect(strip).toContainText("TPM (tok/min) 2.5K · window avg 100 · peak 9K");
+  await expect(strip).toContainText("RPM 2.5 · TPM 100 · TPM peak 9K");
+  // One detail line per cell, and no more.
+  await expect(strip.locator(".stat-detail")).toHaveCount(4);
 
-  // The three trend views are switchable, the TTFT chart and the review rail
-  // stay visible, and all six breakdown dimensions remain selectable.
+  // The four trend views are switchable - TTFT and latency is a fourth segment
+  // rather than a second panel - the review rail stays visible, and all six
+  // breakdown dimensions remain selectable.
   const activity = page.locator("section").filter({ has: page.getByRole("heading", { name: "Workspace activity" }) });
-  await expect(activity.getByRole("radio")).toHaveCount(3);
-  await expect(page.getByRole("heading", { name: "TTFT and latency" })).toBeVisible();
+  await expect(activity.getByRole("radio")).toHaveCount(4);
+  await expect(activity.getByRole("radio", { name: "TTFT and latency" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Needs review" })).toBeVisible();
   const breakdown = page.locator("section").filter({ has: page.getByRole("heading", { name: "Top breakdowns" }) });
   await expect(breakdown.getByRole("radio")).toHaveCount(6);
@@ -5018,7 +5027,8 @@ test("reduced motion turns the dialog animation off", async ({ page }) => {
 // The text controls were styled by one element rule in the legacy sheet, which
 // fifty-five sites relied on without saying so. They are the input primitive
 // now, and this pins the box the rule produced: 32px tall, the sunken surface
-// rather than the card surface, and the plain border at rest.
+// rather than the card surface, and the control border at rest - a hairline is
+// not a control boundary, so the border is its own token (3:1 on every surface).
 test("the migrated inputs keep the form-control box", async ({ page }) => {
   await page.goto("/traces");
   const input = page.getByRole("searchbox").first();
@@ -5039,7 +5049,7 @@ test("the migrated inputs keep the form-control box", async ({ page }) => {
   const tokens = await page.evaluate(() => {
     const probe = document.createElement("div");
     probe.style.backgroundColor = "var(--surface-2)";
-    probe.style.borderTopColor = "var(--border)";
+    probe.style.borderTopColor = "var(--control-border)";
     document.body.append(probe);
     const style = getComputedStyle(probe);
     const colours = { surface: style.backgroundColor, border: style.borderTopColor };
@@ -5049,9 +5059,14 @@ test("the migrated inputs keep the form-control box", async ({ page }) => {
   expect(box.height).toBe("32px");
   expect(box.background).toBe(tokens.surface);
   expect(box.border).toBe(tokens.border);
-  // `.filter-input-wide` was a 260px floor and `.filter-input` a 180px one.
-  expect(box.minWidth).toBe("260px");
-  await expect(page.getByPlaceholder("Channel").first()).toHaveCSS("min-width", "180px");
+  // The search field takes the row's spare width but never drops below 220px;
+  // the channel and model fields are fixed tracks beside it.
+  expect(box.minWidth).toBe("220px");
+  const channelWidth = await page
+    .getByPlaceholder("Channel")
+    .first()
+    .evaluate((element) => element.getBoundingClientRect().width);
+  expect(channelWidth).toBeGreaterThanOrEqual(72);
 });
 
 // A native select can carry an empty-string option and show its label; Radix

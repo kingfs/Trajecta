@@ -225,7 +225,7 @@ export function PrimaryNav({
                     <span
                       className={cn(
                         "nav-item-badge ml-auto min-w-[18px] rounded-pill bg-accent px-[5px] text-center text-label font-semibold leading-4 text-muted-foreground",
-                        iconOnly && "absolute top-0.5 right-0.5 m-0 px-[3px] text-[9px] leading-[13px]",
+                        iconOnly && "absolute top-0 right-0 m-0 min-w-[16px] px-1 text-label leading-4",
                       )}
                     >
                       {formatBadgeCount(eventSummary?.unread)}
@@ -428,7 +428,7 @@ const FALLBACK_GLYPH: { Icon: LucideIcon; key: string } = { Icon: LoaderCircle, 
 // the glyph differs too, so the three states are not one icon in three hues for
 // a reader who cannot tell them apart.
 const REALTIME_TONES: Record<string, string> = {
-  [RealtimeStatus.CONNECTED]: "text-success",
+  [RealtimeStatus.CONNECTED]: "text-live",
   [RealtimeStatus.CONNECTING]: "text-faint",
   [RealtimeStatus.RETRYING]: "text-warning",
 };

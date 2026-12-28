@@ -181,6 +181,26 @@ for (const [name, tokens] of Object.entries(themes)) {
     assert.ok(contrastRatio(scrim, resolve(tokens, "bg-canvas")) > 1.05, `${name}: --scrim does not darken the page`);
   });
 
+  test(`${name}: a control border is visible on every surface a control sits on`, () => {
+    // WCAG 1.4.11: the line that identifies a field is not decoration. The
+    // layout hairlines are 1.2-1.7:1 against a card, which is why a form
+    // control takes its own token rather than --border.
+    for (const surface of ["surface-1", "surface-2", "surface-3"]) {
+      const ratio = contrastRatio(resolve(tokens, "control-border"), resolve(tokens, surface));
+      assert.ok(ratio >= 3, `${name}: --control-border on --${surface} is ${ratio.toFixed(2)}:1, needs 3:1`);
+    }
+  });
+
+  test(`${name}: status-semantic chart series resolve to the status hue`, () => {
+    for (const [series, hue] of [
+      ["chart-danger", "danger"],
+      ["chart-warning", "warning"],
+      ["chart-success", "success"],
+    ]) {
+      assert.equal(resolve(tokens, series), resolve(tokens, hue), `--${series} is not --${hue}`);
+    }
+  });
+
   test(`${name}: every surface is a visible step from the one it sits on`, () => {
     // Direction is not asserted, because it differs by theme on purpose: a
     // light theme sunken its controls into a white card, a dark theme lifts

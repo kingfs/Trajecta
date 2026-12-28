@@ -66,7 +66,7 @@ test("the queue panel shows both lanes and saves numbers", async ({ page }) => {
 
   const batch = page.getByLabel("Batch size").first();
   await batch.fill("40");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
 
   expect(patches).toHaveLength(1);
   expect(patches[0]).toMatchObject({

@@ -228,8 +228,26 @@ describe("Overview onboarding checklist UI contract", () => {
     assert.match(component, /t\("overview\.onboarding\.progress", \{ completed, total \}\)/);
     assert.match(component, /aria-expanded=\{!collapsed\}/);
     assert.match(component, /aria-controls=\{bodyId\}/);
-    assert.match(component, /readOnboardingCollapsed\(username\)/);
+    assert.match(component, /readCollapsedPreference\(username\)/);
     assert.match(component, /writeOnboardingCollapsed\(username, next\)/);
+  });
+
+  it("collapses to a single row once a step is done and keeps a first-run card", () => {
+    // Unset preference: a started checklist auto-collapses, a first-run one stays open.
+    assert.match(component, /const collapsed = collapsedPreference === null \? completed > 0 : collapsedPreference;/);
+    // The compact row is one 56px line with the shared card surface.
+    assert.match(
+      component,
+      /className="onboarding-checklist flex min-h-14 items-center justify-between gap-3 rounded-lg border border-border-subtle bg-card px-4"/,
+    );
+    // Long copy truncates on one line and keeps the full text in `title`.
+    assert.match(component, /className="min-w-0 truncate text-sm text-muted-foreground" title=\{nextLabel\}/);
+    assert.match(component, /t\("overview\.onboarding\.nextStep", \{ title: t\(STEP_COPY\[nextStep\.key\]\.title\) \}\)/);
+    // The next step's existing jump button and the expand control stay in the row.
+    assert.match(component, /renderStepAction\(nextStep, true\)/);
+    assert.match(component, /t\("overview\.onboarding\.expand"\)/);
+    // A manual collapse still enters the compact row and persists per user.
+    assert.match(component, /const next = !collapsed;\s*setCollapsedPreference\(next\);\s*writeOnboardingCollapsed\(username, next\);/);
   });
 
   it("hides once completed and records a one-way per-user completed marker", () => {
@@ -263,5 +281,9 @@ describe("Overview onboarding checklist UI contract", () => {
     }
     assert.equal(enLive["overview.onboarding.title"], "Get started");
     assert.equal(zhLive["overview.onboarding.title"], "接入引导");
+    assert.equal(enLive["overview.onboarding.nextStep"], "Next: {title}");
+    assert.equal(zhLive["overview.onboarding.nextStep"], "下一步：{title}");
+    assert.equal(enLive["overview.onboarding.progressShort"], "{completed}/{total}");
+    assert.equal(zhLive["overview.onboarding.progressShort"], "{completed}/{total}");
   });
 });

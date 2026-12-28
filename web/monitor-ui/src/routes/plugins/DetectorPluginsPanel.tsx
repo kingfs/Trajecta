@@ -36,15 +36,15 @@ const CAP_TITLE = "text-sm font-semibold break-words text-foreground";
 const CAP_COUNT = "detector-capability-count text-xs text-muted-foreground";
 const PLUGIN_GRID = "provider-grid grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3";
 const PLUGIN_CARD =
-  "plugin-card group mb-0 grid cursor-pointer content-start gap-2.5 rounded-xl border border-border-subtle bg-card p-5 text-foreground shadow-[var(--shadow-xs)] transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-brand hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
+  "plugin-card group mb-0 grid min-w-0 cursor-pointer content-start gap-2.5 rounded-xl border border-border-subtle bg-card p-5 text-foreground shadow-[var(--shadow-xs)] transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-brand hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
 const CARD_HEAD = "plugin-card-head flex items-start justify-between gap-2.5";
 const CARD_NAME = "plugin-card-name flex min-w-0 flex-wrap items-center gap-2";
 const CARD_TITLE = "m-0 text-base font-semibold break-words text-foreground";
-const CARD_DESC = "plugin-card-desc m-0 line-clamp-2 text-xs leading-relaxed text-muted-foreground";
+const CARD_DESC = "plugin-card-desc m-0 line-clamp-2 min-w-0 wrap-anywhere text-xs leading-relaxed text-muted-foreground";
 const CARD_FOOT = "plugin-card-foot mt-0.5 flex flex-wrap items-center justify-between gap-2.5";
 const TAG_ROW_PLUGIN = "detector-plugin-tags flex min-w-0 flex-wrap items-center gap-1.5";
 const CARD_MORE =
-  "plugin-card-more inline-flex items-center gap-0.5 text-label whitespace-nowrap text-muted-foreground group-hover:text-brand";
+  "plugin-card-more inline-flex min-h-7 items-center gap-0.5 text-label whitespace-nowrap text-muted-foreground group-hover:text-brand";
 
 // DetectorPluginsPanel presents the detection-algorithm catalog: name,
 // description, kind/contract/lane tags and the enable switch. Clicking a card
@@ -158,7 +158,9 @@ export function DetectorPluginsPanel() {
                 onChange={(next: boolean) => onToggle(item, next)}
               />
             </div>
-            <p className={CARD_DESC}>{localizedDescription(item, language)}</p>
+            <p className={CARD_DESC} title={localizedDescription(item, language)}>
+              {localizedDescription(item, language)}
+            </p>
             <div className={CARD_FOOT}>
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the row only keeps a tag click from opening the drawer. */}
               {/* biome-ignore lint/a11y/useKeyWithClickEvents: the tags are read-only and have no keyboard action. */}

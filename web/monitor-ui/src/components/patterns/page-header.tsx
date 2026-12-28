@@ -30,9 +30,17 @@ import { useEffect } from "react";
 export type PageHeaderProps = {
   title: string;
   actions?: React.ReactNode;
+  /**
+   * Identity that belongs to the title rather than to the page's controls: the
+   * status, id and time of the record a detail page is about. It sits in the
+   * sticky header, so "which record is this" survives a scroll into a long
+   * conversation; without it the header carries a model name and nothing that
+   * says which of the hundred traces with that model it is.
+   */
+  meta?: React.ReactNode;
 };
 
-export function PageHeader({ title, actions }: PageHeaderProps) {
+export function PageHeader({ title, actions, meta }: PageHeaderProps) {
   useEffect(() => {
     if (!title) {
       return;
@@ -46,7 +54,10 @@ export function PageHeader({ title, actions }: PageHeaderProps) {
 
   return (
     <header className="page-header sticky top-[var(--sticky-top,0px)] z-20 -mx-6 flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle bg-background px-6 py-2 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] supports-[backdrop-filter]:backdrop-saturate-[130%]">
-      <h1 className="text-title font-semibold leading-6 tracking-[-0.02em] text-foreground">{title}</h1>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 className="text-title font-semibold leading-6 tracking-[-0.02em] text-foreground">{title}</h1>
+        {meta}
+      </div>
       {actions ? <div className="page-header-actions flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );

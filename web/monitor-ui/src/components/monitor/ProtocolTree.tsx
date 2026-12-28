@@ -82,12 +82,12 @@ const NODE = "json-node grid gap-0.5";
 const NODE_CHILDREN = "json-node-children ml-2 grid gap-0.5 border-l border-border-subtle pl-3";
 const NODE_ROW = "json-node-row flex min-w-0 items-center gap-0.5 pt-2";
 const NODE_TOGGLE = cn(
-  "json-node-toggle grid size-[18px] flex-none cursor-pointer place-items-center rounded-sm border-0 bg-transparent p-0 text-faint",
+  "json-node-toggle grid size-6 flex-none cursor-pointer place-items-center rounded-sm border-0 bg-transparent p-0 text-faint",
   "hover:bg-accent hover:text-foreground",
 );
-const NODE_TOGGLE_LEAF = "json-node-toggle json-node-toggle-leaf size-[18px] flex-none cursor-default";
+const NODE_TOGGLE_LEAF = "json-node-toggle json-node-toggle-leaf size-6 flex-none cursor-default";
 const NODE_MAIN = cn(
-  "json-node-main flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-1.5 py-[3px] text-left",
+  "json-node-main flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-1.5 py-1 text-left",
   "font-mono text-sm text-foreground hover:bg-secondary",
 );
 const NODE_KEY = cn("json-node-key", "flex-none", "text-muted-foreground", "mono", "font-mono");
@@ -212,7 +212,7 @@ function JSONNode({ name, value, path, depth, nodesByPath, rowPreviews, onSelect
             aria-label={t(open ? "traceDetail.collapseNode" : "traceDetail.expandNode", { name })}
             onClick={() => setOpen((current) => !current)}
           >
-            {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+            {open ? <ChevronDown className="size-3.5" aria-hidden="true" /> : <ChevronRight className="size-3.5" aria-hidden="true" />}
           </button>
         ) : (
           <span className={NODE_TOGGLE_LEAF} aria-hidden="true" />

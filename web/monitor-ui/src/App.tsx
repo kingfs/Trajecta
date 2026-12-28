@@ -4,8 +4,10 @@ import { AppShell } from "@/components/AppShell";
 import { AuthGate } from "@/components/AuthGate";
 import { MonitorErrorBoundary } from "@/components/MonitorErrorBoundary";
 import { RealtimeProvider } from "@/components/RealtimeProvider";
+import { RequireAdmin } from "@/components/RequireAdmin";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { NotFoundPage } from "@/routes/NotFoundPage";
 
 // Every page is a route, not a dependency of the shell: loading them on demand
 // keeps the entry chunk to the frame, the auth screen and the router. Charts,
@@ -62,10 +64,24 @@ export default function App() {
               <Route path="/models" element={<ModelsPage />} />
               <Route path="/models/:model" element={<ModelDetailPage />} />
               <Route path="/routing" element={<RoutingPage />} />
-              <Route path="/plugins" element={<PluginsPage />} />
+              <Route
+                path="/plugins"
+                element={
+                  <RequireAdmin>
+                    <PluginsPage />
+                  </RequireAdmin>
+                }
+              />
               <Route path="/connect" element={<AccessPage />} />
 
-              <Route path="/system" element={<SystemPage />} />
+              <Route
+                path="/system"
+                element={
+                  <RequireAdmin>
+                    <SystemPage />
+                  </RequireAdmin>
+                }
+              />
               <Route path="/about" element={<AboutPage />} />
               <Route path="/upstreams/:upstreamID" element={<UpstreamDetailPage />} />
 
@@ -81,7 +97,7 @@ export default function App() {
                 somewhere sensible. */}
               <Route path="/providers" element={<LegacyRedirect to="/channels" />} />
               <Route path="/providers/:providerID" element={<LegacyRedirect to="/channels/:providerID" />} />
-              <Route path="*" element={<Navigate to="/overview" replace />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </Suspense>
         </MonitorErrorBoundary>

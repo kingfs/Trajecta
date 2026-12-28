@@ -32,8 +32,12 @@ export function ChannelsFilters({
         aria-label={t("providers.searchPlaceholder")}
         className="w-full sm:w-72"
       />
-      <span className="ml-auto text-xs text-muted-foreground">
-        {filtered ? `${formatCount(visible)} / ${formatCount(total)}` : `${formatCount(total)}`}
+      {/* The count belongs beside the search it describes: pushed to the far
+          edge it was a bare number with nothing that said what it counted. */}
+      <span className="text-xs text-muted-foreground">
+        {filtered
+          ? t("providers.totalCountFiltered", { visible: formatCount(visible), total: formatCount(total) })
+          : t("providers.totalCount", { count: formatCount(total) })}
       </span>
     </div>
   );

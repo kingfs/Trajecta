@@ -182,11 +182,16 @@ type XirPinch = { dist: number; k: number };
  * chrome, the edges and the legend swatches all read, so it is set here rather
  * than in a stylesheet rule that is about to be deleted.
  */
+/*
+ * Type floor: 12px is the smallest size tokens.css allows (`--text-label`).
+ * Node types, points and legend rows therefore all use `text-label`; card
+ * names step up to `text-sm` and the root name to `text-md`.
+ */
 const SECTION_CLASS = {
-  exchange: "xir-sec-exchange [--sec-color:var(--accent)]",
-  request: "xir-sec-request [--sec-color:var(--accent)]",
+  exchange: "xir-sec-exchange [--sec-color:var(--text-secondary)]",
+  request: "xir-sec-request [--sec-color:var(--agent-user)]",
   response: "xir-sec-response [--sec-color:var(--info)]",
-  stream: "xir-sec-stream [--sec-color:var(--warning)]",
+  stream: "xir-sec-stream [--sec-color:var(--live)]",
 } as const;
 
 const CANVAS =
@@ -204,8 +209,17 @@ const CARD =
 const CARD_GRADIENT = "bg-linear-to-b from-secondary to-card";
 const CARD_SEALED =
   "border-dashed border-border bg-[repeating-linear-gradient(135deg,transparent_0_5px,color-mix(in_srgb,var(--text-tertiary)_7%,transparent)_5px_6px)]";
-const CARD_ROOT = "border-brand-border from-brand-soft/55 to-card shadow-[0_0_0_1px_var(--accent-border),var(--shadow-sm)]";
-const CARD_SELECTED = "z-[4] border-brand-border shadow-[0_0_0_2px_var(--accent-border),var(--shadow-md)]";
+/*
+ * A section is a category, so its hue may not be the accent (which means
+ * "selected") or a warning (which means "something is wrong"): the stream
+ * section used to be amber, and a page of amber nodes read as a page of
+ * warnings. The root is neutral, the request is the user role's blue, the
+ * response is informational and the stream is the live teal, which is what
+ * streaming already means everywhere else in the console. The root card is
+ * neutral for the same reason - a violet root looked selected.
+ */
+const CARD_ROOT = "border-border-strong from-secondary to-card shadow-[var(--shadow-sm)]";
+const CARD_SELECTED = "z-[4] border-brand bg-brand-soft/40 shadow-[0_0_0_2px_var(--accent-border),var(--shadow-md)]";
 const CARD_FOCUS =
   "z-[4] border-[color-mix(in_srgb,var(--ring-color)_55%,transparent)] shadow-[0_0_0_2px_color-mix(in_srgb,var(--ring-color)_45%,transparent),0_0_20px_color-mix(in_srgb,var(--ring-color)_24%,transparent)]";
 const CARD_DIMMED = "opacity-30 saturate-[0.45]";
@@ -214,44 +228,44 @@ const CARD_ICON = "xir-card-icon grid size-[26px] flex-none place-items-center r
 const CARD_ICON_TINT = "bg-[color-mix(in_srgb,var(--sec-color)_13%,transparent)] text-[var(--sec-color)]";
 const CARD_ICON_SEALED = "bg-[color-mix(in_srgb,var(--text-tertiary)_12%,transparent)] text-faint";
 const CARD_TITLES = "xir-card-titles flex min-w-0 flex-col gap-px";
-const CARD_NAME = "xir-card-name truncate text-[12.5px] leading-[1.25] font-semibold";
-const CARD_TYPE = "xir-card-type truncate font-mono text-[9.5px] leading-[1.3] text-faint";
+const CARD_NAME = "xir-card-name truncate text-sm leading-[1.25] font-semibold";
+const CARD_TYPE = "xir-card-type truncate font-mono text-label leading-[1.3] text-faint";
 const CARD_LOCK = "xir-card-lock ml-auto flex-none text-faint";
 const CARD_FOOT = "xir-card-foot flex min-w-0 items-center justify-between gap-2";
 const CARD_POINT =
-  "xir-point max-w-[178px] truncate rounded-pill border border-[color-mix(in_srgb,var(--sec-color)_36%,transparent)] bg-[color-mix(in_srgb,var(--sec-color)_8%,transparent)] px-[7px] py-px font-mono text-[9.5px] leading-[1.4] text-[var(--sec-color)]";
-const CARD_NOPOINT = "xir-nopoint text-[9.5px] whitespace-nowrap text-faint";
+  "xir-point max-w-[178px] truncate rounded-pill border border-[color-mix(in_srgb,var(--sec-color)_36%,transparent)] bg-[color-mix(in_srgb,var(--sec-color)_8%,transparent)] px-[7px] py-px font-mono text-label leading-[1.4] text-[var(--sec-color)]";
+const CARD_NOPOINT = "xir-nopoint text-label whitespace-nowrap text-faint";
 const CARD_DOTS = "xir-dots inline-flex flex-none items-center gap-[3px]";
 const CARD_DOT = "size-[7px] rounded-full shadow-[0_0_0_2px_color-mix(in_srgb,var(--surface-1)_90%,transparent)]";
-const CARD_DOT_MORE = "text-[9px] not-italic text-faint";
+const CARD_DOT_MORE = "text-label not-italic text-faint";
 const COLLAPSE =
-  "xir-collapse absolute top-1/2 right-[-11px] z-[2] grid size-[22px] -translate-y-1/2 place-items-center rounded-full border border-border bg-accent text-muted-foreground transition-[border-color,color,transform] hover:scale-110 hover:border-[var(--sec-color)] hover:text-[var(--sec-color)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
-const COLLAPSE_COUNT = "xir-collapse-count font-mono text-[9.5px] leading-none";
+  "xir-collapse absolute top-1/2 right-[-14px] z-[2] grid size-7 -translate-y-1/2 place-items-center rounded-full border border-border bg-accent text-muted-foreground transition-[border-color,color,transform] hover:scale-110 hover:border-[var(--sec-color)] hover:text-[var(--sec-color)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
+const COLLAPSE_COUNT = "xir-collapse-count font-mono text-label leading-none";
 const COLLAPSE_MINUS = "xir-collapse-minus text-xs leading-none";
 const TOOLBAR =
   "xir-toolbar absolute top-3 left-3 z-[6] flex items-center gap-1 rounded-lg border border-border-subtle bg-card/85 p-1.5 shadow-sm backdrop-blur-[10px] backdrop-saturate-[1.2] max-[720px]:max-w-[calc(100%_-_24px)] max-[720px]:flex-wrap";
 const TOOLBAR_SEP = "xir-toolbar-sep mx-0.5 h-4 w-px bg-border-subtle";
-const ZOOM = "xir-zoom min-w-[38px] text-center font-mono text-[10.5px] text-muted-foreground";
+const ZOOM = "xir-zoom min-w-[38px] text-center font-mono text-label text-muted-foreground";
 const FILTER_NOTE =
   "xir-filter-note absolute top-[58px] left-3 z-[6] rounded-md border border-warning-border bg-warning-soft px-2.5 py-1.5 text-label text-warning";
 const BRAND =
   "xir-brand pointer-events-none absolute top-3.5 right-4 z-[5] flex items-center gap-1.5 text-label font-medium tracking-[0.08em] text-faint uppercase";
 const HINT = "xir-hint absolute bottom-3 left-3 z-[5] flex flex-wrap items-center gap-2";
 const REP_CHIP =
-  "xir-rep-chip cursor-help rounded-pill border border-border-subtle bg-card/80 px-2.5 py-[3px] text-[10.5px] text-muted-foreground backdrop-blur-[8px]";
+  "xir-rep-chip cursor-help rounded-pill border border-border-subtle bg-card/80 px-2.5 py-[3px] text-label text-muted-foreground backdrop-blur-[8px]";
 const STATIC_NOTE = "xir-static-note text-label text-faint max-[720px]:hidden";
 const LEGEND_POP = "xir-legend-pop w-72";
 const LEGEND_TITLE = "mt-0 mb-2 text-xs font-semibold text-foreground";
-const LEGEND_GRID = "xir-legend-grid mb-2.5 grid grid-cols-[14px_1fr] items-center gap-x-2 gap-y-1.5 text-[11.5px] text-muted-foreground";
+const LEGEND_GRID = "xir-legend-grid mb-2.5 grid grid-cols-[14px_1fr] items-center gap-x-2 gap-y-1.5 text-label text-muted-foreground";
 const LEGEND_SWATCH = "xir-legend-swatch size-3 rounded-[4px] bg-[var(--sec-color)]";
 const LEGEND_LIST = "xir-legend-list m-0 flex list-none flex-col gap-[7px] p-0";
-const LEGEND_ITEM = "flex items-center gap-2 text-[11.5px] leading-[1.4] text-muted-foreground";
+const LEGEND_ITEM = "flex items-center gap-2 text-label leading-[1.4] text-muted-foreground";
 const LEGEND_ICON = "shrink-0 text-faint";
 const LEGEND_DOT =
   "xir-legend-dot size-2 shrink-0 rounded-full bg-brand shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_18%,transparent)]";
 const LEGEND_FLOW = "xir-legend-flow w-[18px] shrink-0 border-t-2 border-dashed border-info";
 const LEGEND_BRANCH =
-  "xir-legend-branch grid size-4 shrink-0 place-items-center rounded-full border border-border font-mono text-[8.5px] text-muted-foreground";
+  "xir-legend-branch grid size-5 shrink-0 place-items-center rounded-full border border-border font-mono text-label text-muted-foreground";
 
 // One icon per structural position; the fallback follows the node kind.
 function nodeIcon(node: XirStructureNode): LucideIcon {
@@ -675,9 +689,7 @@ export function XirStructureMap({ index, pluginIndex, focusPlugin = null, select
                   <Icon size={14} strokeWidth={1.8} />
                 </span>
                 <span className={CARD_TITLES}>
-                  <span
-                    className={cn(CARD_NAME, sealed ? "text-muted-foreground" : "text-foreground", node.kind === "root" && "text-[13.5px]")}
-                  >
+                  <span className={cn(CARD_NAME, sealed ? "text-muted-foreground" : "text-foreground", node.kind === "root" && "text-md")}>
                     {localizedName(node, language)}
                   </span>
                   <span className={CARD_TYPE} title={node.type}>

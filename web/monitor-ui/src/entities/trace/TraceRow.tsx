@@ -1,5 +1,5 @@
 import { Download, Eye, Layers, Route } from "lucide-react";
-import type { CSSProperties, Ref } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { InlineTag, LatencyMetric, MiniToken } from "@/components/patterns/badges";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import {
   formatRate,
   formatRawCacheRate,
   formatRawDuration,
+  formatRawNumber,
   formatRawRate,
   generationTokensPerSecond,
   normalizeListWindow,
@@ -48,19 +49,33 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  * attention column. Below it a row reads as a small stack: time and session on
  * top, then the request, the chips and the actions.
  */
-const TRACE_DESKTOP_COLUMNS =
-  "@min-[860px]:grid-cols-[minmax(0,0.8fr)_minmax(0,1.5fr)_minmax(0,0.65fr)_minmax(0,2.25fr)_minmax(0,1.85fr)_minmax(0,1.15fr)_auto]";
+/*
+ * The desktop tracks are fixed at the reference widths so the header grid and
+ * every row grid resolve to the same column starts; a content-sized `auto`
+ * track used to make them disagree. The narrow desktop tier keeps the old
+ * proportions, the 1440px target tier applies the reviewed widths, and the
+ * widest tier lets speed and route grow again so four latency chips fit on one
+ * line on large monitors.
+ */
+const TRACE_DESKTOP_COLUMNS = [
+  "@min-[860px]:grid-cols-[minmax(56px,0.96fr)_minmax(120px,1.6fr)_minmax(48px,0.64fr)_minmax(140px,2fr)_236px_minmax(72px,1.15fr)_var(--trace-actions-w,80px)]",
+  "@min-[1040px]:grid-cols-[96px_160px_64px_200px_236px_minmax(0,1fr)_var(--trace-actions-w,80px)]",
+  "@min-[1520px]:grid-cols-[96px_160px_64px_minmax(200px,2.25fr)_236px_minmax(120px,1.15fr)_var(--trace-actions-w,80px)]",
+].join(" ");
 
 export const TRACE_TABLE_COLUMNS = TRACE_DESKTOP_COLUMNS;
 
 export const TRACE_ROW_GRID = cn(
   "trace-row-grid grid min-w-0 grid-cols-2 items-start gap-x-3 gap-y-2",
   "[grid-template-areas:'time_session'_'main_main'_'metrics_metrics'_'tokens_tokens'_'route_actions']",
-  "@min-[860px]:items-center @min-[860px]:gap-2.5 @min-[860px]:[grid-template-areas:none]",
+  "@min-[860px]:items-center @min-[860px]:gap-x-2.5 @min-[860px]:gap-y-2.5 @min-[860px]:[grid-template-areas:none]",
   TRACE_DESKTOP_COLUMNS,
 );
 
-const ROW = "trace-row block min-w-0 border-t-0 border-b border-border-subtle px-4 py-3 last:border-b-0 hover:bg-accent/40";
+// `tabular-nums` is inherited, so every count, timestamp, id and rate in the
+// row lines up even where a child component does not set it itself. The
+// tighter vertical padding keeps the two-line row under the 96px target.
+const ROW = "trace-row block min-w-0 border-t-0 border-b border-border-subtle px-4 py-2 last:border-b-0 hover:bg-accent/40 tabular-nums";
 const ROW_FAILED = "trace-row-failed bg-danger-soft/30";
 /*
  * A grouped child is indented behind its parent and marked with a rail, the
@@ -72,18 +87,24 @@ const TIME = "trace-time min-w-0 [grid-area:time] @min-[860px]:[grid-area:auto]"
 const MAIN = "trace-main min-w-0 [grid-area:main] @min-[860px]:[grid-area:auto]";
 const SESSION = "trace-session min-w-0 [grid-area:session] @min-[860px]:[grid-area:auto]";
 const LATENCY_STACK =
-  "latency-metric-stack flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1.5 [grid-area:metrics] @min-[860px]:[grid-area:auto]";
-const TOKEN_STACK = "trace-token-stack min-w-0 [grid-area:tokens] @min-[860px]:[grid-area:auto]";
-const TOKEN_ROW = "token-inline-row flex min-w-0 flex-wrap items-center gap-1.5";
+  "latency-metric-stack flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 [grid-area:metrics] @min-[860px]:[grid-area:auto] [&_.latency-metric]:min-h-6 [&_.latency-metric]:gap-1 [&_.latency-metric]:px-1.5";
+// Two fixed rows: input/output/total above, cached/cache-rate below. The
+// compact chip metrics let three tokens fit inside 232px at any token value, so
+// the cell can never reflow into a third line.
+const TOKEN_STACK =
+  "trace-token-stack flex min-w-[232px] flex-col gap-y-1 [grid-area:tokens] @min-[860px]:[grid-area:auto] [&_.mini-token]:min-h-6 [&_.mini-token]:gap-1 [&_.mini-token]:px-1.5 [&_.mini-token_strong]:text-xs";
+const TOKEN_ROW = "token-inline-row flex min-w-0 flex-nowrap items-center gap-1";
 const ROUTE = "trace-route min-w-0 [grid-area:route] @min-[860px]:[grid-area:auto]";
 const ACTIONS =
-  "action-group trace-row-actions flex flex-wrap items-center justify-end gap-2 [grid-area:actions] @min-[860px]:[grid-area:auto]";
+  "action-group trace-row-actions flex min-w-0 flex-wrap items-center justify-center gap-2 [grid-area:actions] @min-[860px]:[grid-area:auto]";
 const TITLE_ROW = "trace-title-row flex min-w-0 flex-wrap items-center gap-2";
 const MODEL_NAME = "trace-model-name block max-w-full min-w-0 truncate text-sm font-semibold text-foreground";
 const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
 const SUBLINE = "trace-subline inline-block text-xs leading-relaxed tabular-nums text-muted-foreground";
+// The preview is its own full-width line under the grid; `line-clamp-1` is what
+// bounds it now instead of a 160-character slice that ended mid-row.
 const PREVIEW =
-  "trace-preview m-0 mt-2 line-clamp-2 max-w-full overflow-hidden text-xs leading-relaxed text-faint [overflow-wrap:anywhere] @min-[860px]:line-clamp-1";
+  "trace-preview m-0 mt-1 line-clamp-1 w-full min-w-0 overflow-hidden text-xs leading-relaxed text-faint [overflow-wrap:anywhere]";
 const CHILD_RAIL = "trace-child-rail h-3.5 w-3.5 shrink-0 rounded-bl-[5px] border-b-2 border-l-2 border-warning-border";
 const ROUTE_CHIP =
   "trace-route-upstream inline-flex max-w-full min-w-0 items-center truncate rounded-md border border-success-border bg-success-soft px-1.5 text-caption font-medium text-success-strong hover:underline";
@@ -124,7 +145,7 @@ export function TraceRow({
   // raw one, and both must come from the same number.
   const prefillRate = prefillTokensPerSecond(item.prompt_tokens, item.ttft_ms, item.duration_ms, item.is_stream);
   const generationRate = generationTokensPerSecond(item.completion_tokens, item.duration_ms, item.ttft_ms, item.is_stream);
-  const preview = previewText(item);
+  const preview = previewText(item, PREVIEW_TITLE_LIMIT);
 
   return (
     <article
@@ -195,20 +216,37 @@ export function TraceRow({
         </div>
 
         <div className={LATENCY_STACK}>
-          <LatencyMetric
-            label={t("metric.totalDuration")}
-            value={formatDuration(item.duration_ms)}
-            raw={formatRawDuration(item.duration_ms)}
-            icon="duration"
-          />
-          <LatencyMetric label={t("metric.ttft")} value={formatDuration(item.ttft_ms)} raw={formatRawDuration(item.ttft_ms)} icon="ttft" />
-          <LatencyMetric label={t("metric.prefillSpeed")} value={formatRate(prefillRate)} raw={formatRawRate(prefillRate)} icon="pp" />
-          <LatencyMetric
-            label={t("metric.generationSpeed")}
-            value={formatRate(generationRate)}
-            raw={formatRawRate(generationRate)}
-            icon="tg"
-          />
+          {/* Both durations intentionally use the compact `formatDuration`
+              (no `precise` suffix): the exact milliseconds stay in the chip
+              tooltip, and mixing the two forms made neighboring rows read as
+              inconsistent precision. */}
+          <MetricChip label={t("metric.totalDuration")} raw={formatRawDuration(item.duration_ms)}>
+            <LatencyMetric
+              label={t("metric.totalDuration")}
+              value={formatDuration(item.duration_ms)}
+              raw={formatRawDuration(item.duration_ms)}
+              icon="duration"
+            />
+          </MetricChip>
+          <MetricChip label={t("metric.ttft")} raw={formatRawDuration(item.ttft_ms)}>
+            <LatencyMetric
+              label={t("metric.ttft")}
+              value={formatDuration(item.ttft_ms)}
+              raw={formatRawDuration(item.ttft_ms)}
+              icon="ttft"
+            />
+          </MetricChip>
+          <MetricChip label={t("metric.prefillSpeed")} raw={formatRawRate(prefillRate)}>
+            <LatencyMetric label={t("metric.prefillSpeed")} value={formatRate(prefillRate)} raw={formatRawRate(prefillRate)} icon="pp" />
+          </MetricChip>
+          <MetricChip label={t("metric.generationSpeed")} raw={formatRawRate(generationRate)}>
+            <LatencyMetric
+              label={t("metric.generationSpeed")}
+              value={formatRate(generationRate)}
+              raw={formatRawRate(generationRate)}
+              icon="tg"
+            />
+          </MetricChip>
         </div>
 
         <TokenMetrics item={item} />
@@ -219,7 +257,7 @@ export function TraceRow({
       </div>
 
       {preview ? (
-        <p className={PREVIEW} title={previewText(item, PREVIEW_TITLE_LIMIT)}>
+        <p className={PREVIEW} title={preview}>
           {preview}
         </p>
       ) : null}
@@ -297,18 +335,22 @@ export function FailureGroupRow({
         </div>
 
         <div className={LATENCY_STACK}>
-          <LatencyMetric
-            label={t("metric.combinedDuration")}
-            value={formatDuration(group.totalDuration)}
-            raw={formatRawDuration(group.totalDuration)}
-            icon="duration"
-          />
-          <LatencyMetric
-            label={t("metric.averageDuration")}
-            value={formatDuration(group.avgDuration)}
-            raw={formatRawDuration(group.avgDuration)}
-            icon="avg"
-          />
+          <MetricChip label={t("metric.combinedDuration")} raw={formatRawDuration(group.totalDuration)}>
+            <LatencyMetric
+              label={t("metric.combinedDuration")}
+              value={formatDuration(group.totalDuration)}
+              raw={formatRawDuration(group.totalDuration)}
+              icon="duration"
+            />
+          </MetricChip>
+          <MetricChip label={t("metric.averageDuration")} raw={formatRawDuration(group.avgDuration)}>
+            <LatencyMetric
+              label={t("metric.averageDuration")}
+              value={formatDuration(group.avgDuration)}
+              raw={formatRawDuration(group.avgDuration)}
+              icon="avg"
+            />
+          </MetricChip>
         </div>
 
         <TokenMetrics item={group} />
@@ -565,22 +607,45 @@ function observationTone(status = "") {
 
 function TokenMetrics({ item }: { item: TokenCounts }) {
   const { t } = useI18n();
+  const rawCount = (value: number | undefined) => (typeof value === "number" ? formatRawNumber(value) : "");
+  const cacheRate = formatCacheRate(item.cached_tokens, item.total_tokens);
+  const cacheRateRaw = formatRawCacheRate(item.cached_tokens, item.total_tokens);
   return (
     <div className={TOKEN_STACK}>
       <div className={TOKEN_ROW}>
-        <MiniToken metric={t("metric.inputTokens")} value={item.prompt_tokens ?? ""} tone="accent" icon="input" />
-        <MiniToken metric={t("metric.outputTokens")} value={item.completion_tokens ?? ""} tone="green" icon="output" />
-        <MiniToken metric={t("metric.totalTokens")} value={item.total_tokens ?? ""} tone="default" icon="total" />
-        <MiniToken metric={t("metric.cachedTokens")} value={item.cached_tokens ?? ""} tone="gold" icon="cached" />
-        <MiniToken
-          metric={t("metric.cacheRate")}
-          value={formatCacheRate(item.cached_tokens, item.total_tokens)}
-          raw={formatRawCacheRate(item.cached_tokens, item.total_tokens)}
-          tone="gold"
-          icon="percent"
-        />
+        <MetricChip label={t("metric.inputTokens")} raw={rawCount(item.prompt_tokens)}>
+          <MiniToken metric={t("metric.inputTokens")} value={item.prompt_tokens ?? ""} tone="accent" icon="input" />
+        </MetricChip>
+        <MetricChip label={t("metric.outputTokens")} raw={rawCount(item.completion_tokens)}>
+          <MiniToken metric={t("metric.outputTokens")} value={item.completion_tokens ?? ""} tone="green" icon="output" />
+        </MetricChip>
+        <MetricChip label={t("metric.totalTokens")} raw={rawCount(item.total_tokens)}>
+          <MiniToken metric={t("metric.totalTokens")} value={item.total_tokens ?? ""} tone="default" icon="total" />
+        </MetricChip>
+      </div>
+      <div className={TOKEN_ROW}>
+        <MetricChip label={t("metric.cachedTokens")} raw={rawCount(item.cached_tokens)}>
+          <MiniToken metric={t("metric.cachedTokens")} value={item.cached_tokens ?? ""} tone="gold" icon="cached" />
+        </MetricChip>
+        <MetricChip label={t("metric.cacheRate")} raw={cacheRateRaw}>
+          <MiniToken metric={t("metric.cacheRate")} value={cacheRate} raw={cacheRateRaw} tone="gold" icon="percent" />
+        </MetricChip>
       </div>
     </div>
+  );
+}
+
+/*
+ * A metric chip is icon plus number; the glyph alone is not a readable label.
+ * `role="img"` with an aria-label built from the same `label · raw` string as
+ * the chip's tooltip gives every chip one accessible name while keeping the
+ * icon and the hover tooltip intact.
+ */
+function MetricChip({ label, raw = "", children }: { label: string; raw?: string; children: ReactNode }) {
+  return (
+    <span role="img" aria-label={raw ? `${label} · ${raw}` : label} className="inline-flex min-w-0 shrink-0">
+      {children}
+    </span>
   );
 }
 

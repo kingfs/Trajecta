@@ -1,5 +1,6 @@
 /* The traffic page: requests, sessions and projects lists. */
 export default {
+  "traffic.moreFilters": "More filters",
   "sessions.noProject": "No project",
   "sessions.title": "Sessions",
   "sessions.search": "Search session id, model, channel",

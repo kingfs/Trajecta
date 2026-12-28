@@ -168,8 +168,10 @@ test("structureStats reports coverage of point nodes", () => {
 });
 
 test("pluginColor is stable for known ids and cycles for unknown ones", () => {
-  assert.equal(pluginColor("secretmask"), "var(--accent)");
-  assert.equal(pluginColor("tool.error"), "var(--viz-blue)");
+  // Identity is a category, so it reads the categorical chart palette; the
+  // accent (--chart-1) is the map's selection colour and stays out of it.
+  assert.equal(pluginColor("secretmask"), "var(--chart-2)");
+  assert.equal(pluginColor("tool.error"), "var(--chart-8)");
   assert.ok(pluginColor("future.plugin", 0));
   assert.equal(pluginColor("future.plugin", 7), pluginColor("future.plugin", 0));
 });

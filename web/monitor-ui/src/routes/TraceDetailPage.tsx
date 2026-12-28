@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { Check, Copy, X } from "lucide-react";
 import { forwardRef, lazy, type ReactNode, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { DetailMetaPill, InlineTag } from "@/components/patterns/badges";
@@ -48,6 +49,7 @@ import {
   type TraceListItem,
   traceDetailSchema,
 } from "../lib/api/schemas";
+import { copyText } from "../lib/clipboard";
 import { describeConversationNode, formatEvidenceTarget } from "../lib/conversation";
 import { groupFindings } from "../lib/findingGroups";
 import { locateFindingInConversation } from "../lib/findingLocate";
@@ -78,6 +80,7 @@ import {
   summarizeTraceFailure,
 } from "../lib/monitor";
 import { useWriteMutation } from "../lib/mutations";
+import { recallList } from "../lib/origin";
 import { locateResourceConversation } from "../lib/resourceLocate";
 import {
   formatRatioPercent,
@@ -489,17 +492,41 @@ export function TraceDetailPage() {
   const conversationHighlight = maskHighlight || findingHighlight || resourceHighlight;
   const fromSessionID = searchParams.get("from_session") || "";
   const fromView = searchParams.get("view");
-  // The request list and the session list are two tabs of /traces now, so a
-  // trace opened from either one comes back to the right tab.
+  // The list this trace was opened from, with its filters, its page and its time
+  // window. `view` names the section the reader came from and the shell
+  // remembers that section's last list URL, so going back lands on the list they
+  // left rather than on a fresh one - a hardcoded "/traces" dropped all three,
+  // and a trace opened from the review queue or from a channel landed on a
+  // traffic list that had nothing to do with where they were.
+  const ORIGIN_SECTIONS: Record<string, string> = {
+    live: "live",
+    overview: "overview",
+    events: "events",
+    quality: "audit",
+    providers: "channels",
+  };
+  const originSection = (fromView && ORIGIN_SECTIONS[fromView]) || "traces";
   const backLink = fromSessionID
     ? `/sessions/${encodeURIComponent(fromSessionID)}`
-    : fromView === "sessions"
-      ? "/traces?tab=sessions"
-      : fromView === "live"
-        ? "/live"
-        : "/traces";
+    : recallList(originSection) || (fromView === "sessions" ? "/traces?tab=sessions" : fromView === "live" ? "/live" : "/traces");
   const backLabel = fromSessionID ? t("traceDetail.backToSession") : t("traceDetail.backToList");
-  const toolCount = declaredTools.length;
+  // The fold's count is the number the panel lists: the declared tools plus any
+  // tool that was called without a recorded declaration. Counting declarations
+  // alone made the fold read "0 tools" directly under a conversation that
+  // showed a tool call and its result.
+  const toolCount = useMemo(() => {
+    const names = new Set<string>();
+    declaredTools.forEach((tool, index) => {
+      names.add((tool.name || `#${index + 1}`).trim().toLowerCase());
+    });
+    for (const call of traceToolCalls) {
+      const name = call.function?.name;
+      if (name) {
+        names.add(String(name).trim().toLowerCase());
+      }
+    }
+    return names.size;
+  }, [declaredTools, traceToolCalls]);
   const routingDecision = buildRoutingDecision(detail.data?.events || []);
   const routePlan = buildRoutePlan(detail.data?.events || []);
   const activeRouting: ActiveRouting = routePlan || routingDecision;
@@ -773,9 +800,38 @@ export function TraceDetailPage() {
     />
   );
 
+  // The shell publishes the combined height of the sticky header and tab strip
+  // as --sticky-chrome-h. Applying it as scroll padding keeps the first message
+  // header (and any step brought into view) below that chrome instead of under
+  // it; the saved value is restored on unmount so other pages are unaffected.
+  useEffect(() => {
+    const targets = [document.documentElement, document.getElementById("main-content")];
+    const saved = targets.map((element) => element?.style.getPropertyValue("scroll-padding-top") ?? "");
+    targets.forEach((element, index) => {
+      if (element && !saved[index]) {
+        element.style.setProperty("scroll-padding-top", "var(--sticky-chrome-h, 5.5rem)");
+      }
+    });
+    return () => {
+      targets.forEach((element, index) => {
+        if (element && !saved[index]) {
+          element.style.removeProperty("scroll-padding-top");
+        }
+      });
+    };
+  }, []);
+
   return (
     <div className="shell shell-detail flex w-full flex-col gap-4 px-6 pt-2 pb-12">
-      <PageHeader title={header?.model || t("traceDetail.traceFallback")} actions={actions} />
+      <PageHeader
+        title={header?.model || t("traceDetail.traceFallback")}
+        actions={actions}
+        meta={
+          header ? (
+            <TraceIdentity traceID={traceID} statusCode={header.status_code ?? 0} time={header.time} durationMs={header.duration_ms ?? 0} />
+          ) : undefined
+        }
+      />
 
       {detail.error ? (
         <ErrorState
@@ -864,10 +920,12 @@ export function TraceDetailPage() {
               arrives at the bottom of a long conversation, and a tab row that
               scrolled away would send them back to the top to change panels.
               AppShell measures every `data-sticky-chrome` row and hands it the
-              offset to pin at.
+              offset to pin at. It stays inside the content column: the old
+              negative margin bled into the page padding and pushed the tabs
+              root 24px past its own box at 1440px.
             */}
             <div
-              className="sticky top-[var(--sticky-offset,0px)] z-[15] -mx-6 border-b border-border-subtle bg-background px-6 pt-1 pb-2 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] trace-tabs [&_[role=tablist]]:mb-0 max-md:[&_[role=tablist]]:grid max-md:[&_[role=tablist]]:grid-cols-4 max-md:[&_[role=tablist]]:overflow-visible max-md:[&_[role=tab]]:min-w-0 max-md:[&_[role=tab]]:justify-center max-md:[&_[role=tab]]:px-1 [&_[role=tab]]:min-h-11"
+              className="sticky top-[var(--sticky-offset,0px)] z-[15] min-w-0 border-b border-border-subtle bg-background pt-1 pb-2 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-[14px] trace-tabs [&_[role=tablist]]:mb-0 max-md:[&_[role=tablist]]:grid max-md:[&_[role=tablist]]:grid-cols-4 max-md:[&_[role=tablist]]:overflow-visible max-md:[&_[role=tab]]:min-w-0 max-md:[&_[role=tab]]:justify-center max-md:[&_[role=tab]]:px-1 [&_[role=tab]]:min-h-11"
               data-sticky-chrome
             >
               <TabStrip
@@ -1466,6 +1524,67 @@ function RelatedUpstreamCallsPanel({
 }
 
 /*
+ * The identity that travels with the page title: was this exchange a success or
+ * a failure, which trace is it, when did it happen and how long did it take.
+ *
+ * The summary below the header carries the same facts in full, but it scrolls
+ * away, and a reader who lands on the last turn of a long conversation is then
+ * looking at a model name with nothing that says which of the hundred traces of
+ * that model it is. Status is an icon and a word as well as a colour, so it does
+ * not depend on telling green from red.
+ */
+function TraceIdentity({
+  traceID,
+  statusCode,
+  time,
+  durationMs,
+}: {
+  traceID: string;
+  statusCode: number;
+  time?: string;
+  durationMs: number;
+}) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const succeeded = statusCode >= 200 && statusCode < 300;
+  const failed = statusCode >= 400;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground" data-slot="trace-identity">
+      {statusCode ? (
+        <InlineTag tone={succeeded ? "green" : failed ? "danger" : "default"} className="gap-1">
+          {succeeded ? <Check className="size-3" aria-hidden="true" /> : null}
+          {failed ? <X className="size-3" aria-hidden="true" /> : null}
+          <span className="tabular-nums">{statusCode}</span>
+          {succeeded || failed ? <span>{succeeded ? t("common.success") : t("common.failed")}</span> : null}
+        </InlineTag>
+      ) : null}
+      <button
+        type="button"
+        className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent px-1 font-mono text-xs text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        title={traceID}
+        aria-label={`${t("common.copy")} ${traceID}`}
+        onClick={() => {
+          void copyText(traceID).then((done) => {
+            if (!done) {
+              return;
+            }
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+          });
+        }}
+      >
+        <span>{traceID.slice(0, 8)}</span>
+        {copied ? <Check className="size-3 text-success" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
+      </button>
+      {time ? <span className="tabular-nums">{formatDateTime(time)}</span> : null}
+      <span className="tabular-nums">
+        {t("common.duration")} {formatDuration(durationMs)}
+      </span>
+    </div>
+  );
+}
+
+/*
  * ToolsPanel is the 工具调用 tab: one row per tool this request involved, and the
  * two things a reader can do with a row - read its definition, or read every
  * call it received.
@@ -1708,12 +1827,12 @@ function ToolsPanel({
                 const output = call.id ? toolOutputs.get(call.id) : null;
                 return (
                   <article
-                    className="mt-3 rounded-xl border border-border bg-secondary p-3.5 tool-call-box"
+                    className="mt-3 rounded-xl border border-border border-l-2 border-l-agent-tool-solid bg-secondary p-3.5 tool-call-box"
                     // biome-ignore lint/suspicious/noArrayIndexKey: two calls can repeat the call id or the function name
                     key={`${call.id || call.function?.name}-${index}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2.5 tool-call-head">
-                      <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint tool-call-title">
+                      <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-foreground tool-call-title">
                         {call.function?.name || t("traceDetail.toolLabel")}
                       </div>
                       {call.id ? (
@@ -3167,9 +3286,12 @@ function ToolCallView({
 }) {
   const callID = call.id || "";
   return (
-    <div id={callID ? toolCallAnchor(callID) : undefined} className="mt-3 rounded-xl border border-border bg-secondary p-3.5 tool-call-box">
+    <div
+      id={callID ? toolCallAnchor(callID) : undefined}
+      className="mt-3 rounded-xl border border-border border-l-2 border-l-agent-tool-solid bg-secondary p-3.5 tool-call-box"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2.5 tool-call-head">
-        <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint tool-call-title">
+        <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-foreground tool-call-title">
           {call.function?.name || t("traceDetail.toolLabel")}
         </div>
         {match?.name ? <InlineTag tone="accent">{t("traceDetail.declared")}</InlineTag> : null}
@@ -3201,8 +3323,8 @@ function anchorToken(value = "") {
 
 function BlockView({ block, CodeBlock }: { block: ContentBlock; CodeBlock: CodeBlockComponent }) {
   return (
-    <div className="mt-3 rounded-xl border border-border bg-secondary p-3.5 tool-call-box">
-      <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-faint tool-call-title">
+    <div className="mt-3 rounded-xl border border-border border-l-2 border-l-agent-tool-solid bg-secondary p-3.5 tool-call-box">
+      <div className="mb-2.5 text-label font-semibold uppercase tracking-[0.08em] text-muted-foreground tool-call-title">
         {block.title || block.kind}
       </div>
       <CodeBlock value={block.text || block.meta || ""} />

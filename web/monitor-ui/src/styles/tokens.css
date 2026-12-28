@@ -164,6 +164,14 @@
   --border-subtle: #22222a;
   --border: #2d2d36;
   --border-strong: #3d3d49;
+  /* The edge of a form control. The three steps above are layout hairlines,
+     and a hairline is not a control boundary: WCAG 1.4.11 asks 3:1 for the
+     line that says "this is a field you can type in", and --border is 1.37:1
+     against a card while the field's own fill is 1.07:1 against it. A control
+     border is therefore its own token, a step brighter than --border-strong,
+     and `tests-unit/tokens.test.js` holds it to 3:1 on every surface a
+     control sits on. */
+  --control-border: #6a6a73;
 
   --text-primary: #f4f4f6;
   --text-secondary: #a6a6b0;
@@ -204,12 +212,18 @@
   --agent-reasoning-border: #5b21b6;
   --agent-reasoning-strong: #ddd6fe;
   --on-agent-reasoning: #ffffff;
-  --agent-tool: #fcd34d;
-  --agent-tool-solid: #f59e0b;
-  --agent-tool-soft: #33270a;
-  --agent-tool-border: #92400e;
-  --agent-tool-strong: #fde68a;
-  --on-agent-tool: #451a03;
+  /* The tool role is slate rather than the amber it started as. Amber is the
+     warning ramp, and a conversation with a dozen tool calls in it is not a
+     page with a dozen warnings on it: the role has to be an author, like the
+     other four, and the status hues have to keep meaning only what they say.
+     The wrench glyph and the "tool" label carry the meaning; the hue stays
+     quiet. */
+  --agent-tool: #b8c0cc;
+  --agent-tool-solid: #64748b;
+  --agent-tool-soft: #1c2129;
+  --agent-tool-border: #3a4452;
+  --agent-tool-strong: #d5dbe4;
+  --on-agent-tool: #ffffff;
   --agent-assistant: #a5b4fc;
   --agent-assistant-solid: var(--accent-solid);
   --agent-assistant-soft: #201e37;
@@ -285,6 +299,13 @@
   --chart-6: #c084fc;
   --chart-7: #4ade80;
   --chart-8: #94a3b8;
+  /* A series that means a status rather than a category. Failures are red
+     everywhere else in the console, so a chart that plots them in a category
+     hue says two things at once. A series asks for one of these by name
+     instead of taking the next palette slot. */
+  --chart-danger: var(--danger);
+  --chart-warning: var(--warning);
+  --chart-success: var(--success);
 
   --chart-grid: color-mix(in srgb, var(--border-subtle) 72%, transparent);
   --shadow-xs: 0 1px 2px oklch(0 0 0 / 0.4);
@@ -318,6 +339,7 @@
   --border-subtle: #e0e0e5;
   --border: #d0d0d7;
   --border-strong: #b4b4be;
+  --control-border: #85858e;
 
   --text-primary: #18181b;
   --text-secondary: #52525b;
@@ -353,11 +375,11 @@
   --agent-reasoning-border: #ddd6fe;
   --agent-reasoning-strong: #5b21b6;
   --on-agent-reasoning: #ffffff;
-  --agent-tool: #92400e;
-  --agent-tool-solid: #d97706;
-  --agent-tool-soft: #fffbeb;
-  --agent-tool-border: #fde68a;
-  --agent-tool-strong: #78350f;
+  --agent-tool: #475569;
+  --agent-tool-solid: #64748b;
+  --agent-tool-soft: #f1f5f9;
+  --agent-tool-border: #cbd5e1;
+  --agent-tool-strong: #334155;
   --on-agent-tool: #ffffff;
   --agent-assistant: #4338ca;
   --agent-assistant-solid: var(--accent-solid);
@@ -386,8 +408,14 @@
   --chart-6: #9333ea;
   --chart-7: #16a34a;
   --chart-8: #64748b;
+  --chart-danger: var(--danger);
+  --chart-warning: var(--warning);
+  --chart-success: var(--success);
 
-  --chart-grid: color-mix(in srgb, var(--border-subtle) 78%, transparent);
+  /* The light grid is a solid hairline rather than a translucent one: a
+     78% tint of the lightest border step on a white card is about 1.2:1,
+     which reads as no grid at all. */
+  --chart-grid: var(--border);
   --shadow-xs: 0 1px 2px oklch(0.25 0.02 270 / 0.05);
   --shadow-sm: 0 1px 2px oklch(0.25 0.02 270 / 0.06), 0 1px 3px oklch(0.25 0.02 270 / 0.04);
   --shadow-md: 0 6px 20px oklch(0.25 0.02 270 / 0.08);

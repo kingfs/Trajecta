@@ -104,7 +104,7 @@ test("an unsupported database and a detached queue have their own states", async
   const summary = page.locator('[data-slot="status-summary"]');
   await expect(summary).toContainText("Process: Running");
   await expect(summary).toContainText("Database: Not applicable");
-  await expect(summary).toContainText("Queue: Saved only (no worker here)");
+  await expect(summary).toContainText("Queue: Saved only (no queue worker here)");
 });
 
 test("the queue tab shows project-detection health and starts a backfill", async ({ page }) => {

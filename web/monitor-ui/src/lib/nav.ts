@@ -10,30 +10,26 @@ import type { JSONPayload } from "./api";
  * working, while 实时 is the place to watch traffic as it lands.
  *
  * The grouping is by what the operator is doing, not by which table the data
- * comes from: 总览 answers "what is happening now", 流量 "what already happened",
- * 质量 "is it safe and parsed", 配置 "what is it pointed at", 系统 "is the machine
- * healthy". Destinations that share a page live behind its tab strip, and 路由
- * is a standalone entry with its own 策略/限流/检查器 tabs. Requests, Sessions and
- * Projects stay tabs of 流量; they are not extra rail entries. There are no
- * separate entries for /sessions or /projects.
+ * comes from. There are four groups: 监控 (the observe group) combines what was
+ * formerly two groups, 概览 and 流量: 总览 answers "what is happening now", 实时
+ * watches traffic as it lands, and 流量 answers "what already happened". The
+ * other three are 质量 "is it safe and parsed", 配置 "what is it pointed at", 系统
+ * "is the machine healthy". Destinations that share a page live behind its tab
+ * strip, and 路由 is a standalone entry with its own 策略/限流/检查器 tabs.
+ * Requests, Sessions and Projects stay tabs of 流量; they are not extra rail
+ * entries. There are no separate entries for /sessions or /projects.
  * The last item is 关于: it is drawn in the 系统 group because that is where a
  * reader looks for "which build is this", but unlike 系统 itself it carries
  * nothing an admin has to guard.
  */
 export const NAV_GROUPS = [
   {
-    id: "overview",
-    labelKey: "nav.group.overview",
+    id: "observe",
+    labelKey: "nav.group.observe",
     items: [
       { to: "/overview", labelKey: "nav.overview", icon: "grid" },
       // 实时 keeps its URL; it is the "watch it land" face of the overview.
       { to: "/live", labelKey: "live.title", icon: "radio" },
-    ],
-  },
-  {
-    id: "traces",
-    labelKey: "nav.group.traces",
-    items: [
       { to: "/traces", labelKey: "nav.traffic", icon: "activity" },
       // Requests, Sessions and Projects are tabs of the traffic page; their old
       // addresses redirect, and /requests still lights up this entry.
@@ -102,18 +98,19 @@ export function navGroups(user: JSONPayload) {
 
 /*
  * The pre-relocation addresses of entries that now live elsewhere: /requests,
- * /sessions, /analysis and /tokens are old addresses of merged tabs, and
- * /providers is the old address of the channel page. They redirect, but a
- * redirect still has to light up the entry it lands on while it is in flight.
- *
- * /routing is deliberately not in this list any more: it is a destination of
- * its own, so it lights up the routing entry rather than the channel entry.
+ * /sessions, /analysis and /tokens are old addresses of merged tabs, /providers
+ * is the old address of the channel page, and /upstreams is the old address of
+ * the routing page (including its /upstreams/:id detail routes). They redirect,
+ * but a redirect still has to light up the entry it lands on while it is in
+ * flight, so /upstreams lights up the routing entry rather than the channel
+ * entry.
  */
 const LEGACY_ACTIVE_PATHS = {
   "/traces": ["/requests", "/sessions"],
   "/audit": ["/analysis"],
   "/connect": ["/tokens"],
   "/channels": ["/providers"],
+  "/routing": ["/upstreams"],
 };
 
 function pathMatches(path: JSONPayload, prefix: JSONPayload) {

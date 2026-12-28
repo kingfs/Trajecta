@@ -66,8 +66,7 @@ export function ChannelsTable({
         className={`hidden ${CHANNEL_ROW_GRID} gap-3 border-b border-border-subtle bg-secondary px-4 py-2 text-label font-medium tracking-[0.04em] text-faint uppercase lg:grid`}
       >
         <span>{t("providers.name")}</span>
-        <span>{t("providers.models")}</span>
-        <span>{t("common.status")}</span>
+        <span className="text-right">{t("providers.models")}</span>
         <span className="text-right">{t("common.actions")}</span>
       </div>
       {items.map((channel) => {

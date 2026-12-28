@@ -39,7 +39,7 @@ function AuthFrame({ children }: { children: ReactNode }) {
           </div>
           <div className="mt-4 flex items-center gap-2.5">
             <span className="font-mono text-[17px] font-semibold tracking-[-0.02em] text-foreground">Trajecta</span>
-            <span className="rounded-full border border-border bg-secondary px-2 py-0.5 font-mono text-[9px] font-medium tracking-[0.16em] text-muted-foreground uppercase">
+            <span className="rounded-full border border-border bg-secondary px-2 py-0.5 font-mono text-label font-medium tracking-[0.16em] whitespace-nowrap text-muted-foreground uppercase">
               Monitor
             </span>
           </div>

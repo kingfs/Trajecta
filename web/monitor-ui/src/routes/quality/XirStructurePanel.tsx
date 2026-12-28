@@ -106,7 +106,7 @@ export function XirStructurePanel() {
           label={t("xir.statCoverage")}
           value={`${stats.hookedNodeCount}/${stats.pointNodeCount}`}
           detail={t("xir.statCoverageDetail")}
-          tone="warning"
+          tone="default"
         />
       </StatStrip>
 
@@ -223,7 +223,7 @@ export function XirStructurePanel() {
                         <span className="xir-plugin-meta flex flex-wrap items-center gap-1">
                           {item.contract ? <InlineTag tone="default">{t(`plugins.contract.${item.contract}`)}</InlineTag> : null}
                           {orderedDetectorLanes(item.lanes).map((lane) => (
-                            <InlineTag key={lane} tone={lane === "hot" ? "gold" : "default"}>
+                            <InlineTag key={lane} tone={lane === "hot" ? "live" : "default"}>
                               {t(`plugins.lane.${lane}`)}
                             </InlineTag>
                           ))}

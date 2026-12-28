@@ -34,7 +34,7 @@ import { useVirtualRows, VIRTUAL_ROW_THRESHOLD } from "./useVirtualRows";
 const LIST =
   "trace-table request-list @container grid grid-cols-1 min-w-0 gap-0 overflow-hidden rounded-xl border border-border-subtle bg-card";
 const HEAD =
-  "trace-table-head hidden items-center gap-2.5 border-b border-border-subtle bg-secondary px-4 py-2.5 text-label font-semibold tracking-[0.08em] uppercase text-faint @min-[860px]:grid";
+  "trace-table-head hidden items-center gap-x-2.5 gap-y-2.5 border-b border-border-subtle bg-secondary px-4 py-2.5 text-label font-semibold tracking-[0.08em] uppercase text-faint @min-[860px]:grid";
 
 export type RequestsTableProps = {
   items: readonly TraceRowItem[];
@@ -115,11 +115,19 @@ export function RequestsTable({
   });
 
   return (
-    <div className={LIST} data-slot="requests-table">
+    // The action column needs a fixed width, set as a CSS variable on the
+    // table, so the header and every row share the same grid tracks. With an
+    // `auto` track the header measured its text while rows measured their
+    // buttons, which shifted every upstream cell by 24-36px.
+    <div className={cn(LIST, fromSessionID ? "[--trace-actions-w:120px]" : "[--trace-actions-w:80px]")} data-slot="requests-table">
       <div ref={scrollRef} className={virtual ? "request-list-scroll min-w-0 max-h-[70vh] overflow-auto" : "min-w-0"}>
         <div data-slot="requests-table-head" className={cn(HEAD, TRACE_TABLE_COLUMNS, virtual && "sticky top-0 z-10")} aria-hidden="true">
           {TRACE_COLUMNS.map((column) => (
-            <span key={column}>{t(TRACE_COLUMN_LABEL_KEYS[column])}</span>
+            // The action buttons are centered in their track, so their label is
+            // centered too; every other label starts at the track edge.
+            <span key={column} className={column === "actions" ? "text-center" : undefined}>
+              {t(TRACE_COLUMN_LABEL_KEYS[column])}
+            </span>
           ))}
         </div>
         {virtual ? (
