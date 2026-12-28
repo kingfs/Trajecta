@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kingfs/Trajecta/pkg/contentguard"
 	"github.com/kingfs/Trajecta/pkg/observe"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
@@ -55,6 +56,14 @@ func DefaultDetectors() []Detector {
 		PIIDetector{},
 		ProviderSafetyDetector{},
 		ToolErrorDetector{},
+		NewContentGuardDetector("", contentguard.FamilyHiddenText, contentguard.Options{}),
+		NewContentGuardDetector("", contentguard.FamilyTerminalANSI, contentguard.Options{}),
+		NewContentGuardDetector("", contentguard.FamilyPromptDelimiters, contentguard.Options{}),
+		NewContentGuardDetector("", contentguard.FamilyCanary, contentguard.Options{}),
+		NewContentGuardDetector("", contentguard.FamilyDangerousLinks, contentguard.Options{}),
+		NewContentGuardDetector("", contentguard.FamilyNetworkEndpoints, contentguard.Options{}),
+		NewContentGuardDetector("", contentguard.FamilyPIICandidates, contentguard.Options{}),
+		NewContentGuardDetector("", contentguard.FamilyBase64Payloads, contentguard.Options{}),
 	}
 }
 
@@ -102,7 +111,100 @@ func (r *Runner) Analyze(ctx context.Context, obs observe.TraceObservation) ([]o
 		}
 		return severityRank(findings[i].Severity) > severityRank(findings[j].Severity)
 	})
+	// A finding's excerpt is built from the node text around its own match. If
+	// that window reaches a neighbouring credential, canary, personal value or
+	// encoded blob, the excerpt would repeat a sensitive value even though its
+	// own span was redacted. Scrub every sensitive match from every excerpt
+	// after all detectors have run, so adjacent values never leak through
+	// another detector's context.
+	redactFindingExcerpts(findings)
 	return findings, nil
+}
+
+// sensitiveFindingCategory reports whether a finding's matched bytes are a
+// secret or personal value that must not be repeated in another finding's
+// excerpt. Content-shape findings (hidden characters, role delimiters, links,
+// network endpoints) keep their matched bytes visible as evidence.
+func sensitiveFindingCategory(category string) bool {
+	switch category {
+	case "credential_leak", "pii_leak", "canary_leak", "pii_candidate",
+		"encoded_payload", "credential_candidate":
+		return true
+	}
+	return false
+}
+
+// sensitiveRedactionChunk is the shortest contiguous fragment of a sensitive
+// value that is treated as identifying. Four bytes catch a value truncated by
+// an excerpt window edge while keeping the scan cheap; the set is built only
+// from sensitive findings in the same trace, so ordinary prose is not affected.
+const sensitiveRedactionChunk = 4
+
+// redactFindingExcerpts removes sensitive matched fragments from every
+// finding excerpt. It replaces any fragment of at least
+// sensitiveRedactionChunk bytes that occurs inside a sensitive matched value,
+// including values cut by the excerpt window, and leaves existing [redacted]
+// placeholders alone so a placeholder cannot be rewritten by chance.
+func redactFindingExcerpts(findings []observe.Finding) {
+	chunks := make(map[string]struct{})
+	for _, f := range findings {
+		if len(f.Matched) < sensitiveRedactionChunk || !sensitiveFindingCategory(f.Category) {
+			continue
+		}
+		value := string(f.Matched)
+		for i := 0; i+sensitiveRedactionChunk <= len(value); i++ {
+			chunks[value[i:i+sensitiveRedactionChunk]] = struct{}{}
+		}
+	}
+	if len(chunks) == 0 {
+		return
+	}
+	for i := range findings {
+		excerpt := findings[i].EvidenceExcerpt
+		if len(excerpt) < sensitiveRedactionChunk {
+			continue
+		}
+		// Protect placeholders produced by the per-finding redactor.
+		parts := strings.Split(excerpt, "[redacted]")
+		for j := range parts {
+			parts[j] = redactSensitiveChunks(parts[j], chunks)
+		}
+		findings[i].EvidenceExcerpt = strings.Join(parts, "[redacted]")
+	}
+}
+
+func redactSensitiveChunks(text string, chunks map[string]struct{}) string {
+	if len(text) < sensitiveRedactionChunk {
+		return text
+	}
+	marked := make([]bool, len(text))
+	any := false
+	for pos := 0; pos+sensitiveRedactionChunk <= len(text); pos++ {
+		if _, ok := chunks[text[pos:pos+sensitiveRedactionChunk]]; !ok {
+			continue
+		}
+		any = true
+		for k := pos; k < pos+sensitiveRedactionChunk; k++ {
+			marked[k] = true
+		}
+	}
+	if !any {
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(text) + 16)
+	for pos := 0; pos < len(text); {
+		if marked[pos] {
+			for pos < len(text) && marked[pos] {
+				pos++
+			}
+			b.WriteString("[redacted]")
+			continue
+		}
+		b.WriteByte(text[pos])
+		pos++
+	}
+	return b.String()
 }
 
 type exchangeScope struct {
@@ -134,7 +236,7 @@ func detectorAllowedForScope(detector Detector, scope exchangeScope) bool {
 	case CredentialDetector{}.Name(), PIIDetector{}.Name():
 		return true
 	default:
-		return false
+		return isContentGuardDetectorName(detector.Name())
 	}
 }
 

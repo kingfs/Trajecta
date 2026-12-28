@@ -144,6 +144,15 @@ func detectorPluginDetailAPIHandler(st *store.Store, rt *detector.Runtime, mappi
 			if err != nil {
 				return err
 			}
+			// Validate the targeted plugin's settings even when the plugin is
+			// currently disabled: ValidateConfig only compiles enabled plugins,
+			// so a disabled plugin's invalid settings would otherwise be saved
+			// and fail later when it is enabled.
+			if req.Settings != nil {
+				if err := detector.ValidatePluginSettings(id, req.Settings); err != nil {
+					return &pluginPatchRejection{status: http.StatusBadRequest, body: map[string]string{"error": "invalid plugin settings: " + err.Error()}}
+				}
+			}
 			if req.Enabled != nil && !*req.Enabled && reg.Plugin.HasLane(detector.LaneHot) && !req.Force {
 				if count := mappingCount(r.Context(), mappings); count > 0 {
 					return &pluginPatchRejection{status: http.StatusConflict, body: map[string]any{

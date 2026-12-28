@@ -93,6 +93,11 @@ tasks:
     cmds:
       - go generate ./pkg/secretmask/...
 
+  generate:contentguard:
+    desc: Regenerate the report-only content-safety DFAs (pkg/contentguard/*_ragel.go); requires the ragel-go binary
+    cmds:
+      - go generate ./pkg/contentguard/...
+
   migrate:ent:sqlite:
     desc: Generate a SQLite ent migration, pass NAME=change_name
     cmds:
@@ -212,7 +217,7 @@ tasks:
   bench:core:
     desc: Run benchmarks for core proxy, record/replay, router, store, secretmask, LLM, xir, session, and gateway packages
     cmds:
-      - go test -bench=. -benchmem ./internal/proxy ./internal/router ./internal/store ./internal/gateway ./pkg/llm ./pkg/recordfile ./pkg/replay ./pkg/secretmask ./pkg/session ./pkg/xir
+      - go test -bench=. -benchmem ./internal/proxy ./internal/router ./internal/store ./internal/gateway ./pkg/contentguard ./pkg/llm ./pkg/recordfile ./pkg/replay ./pkg/secretmask ./pkg/session ./pkg/xir
 
   bench:xir:
     desc: Run the realistic agent-traffic benchmarks (conversion, parse, audit, masking, 256 KiB e2e)

@@ -16,6 +16,7 @@ func TestCandidateChecksKnown(t *testing.T) {
 		candidateCNMobilePrefix: true,
 		candidateURLShape:       true,
 		candidateLocalPathShape: true,
+		candidateLuhn:           true,
 	}
 	for id := RuleUnknown + 1; id < ruleIDCount; id++ {
 		r := ruleTable[id]

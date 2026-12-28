@@ -44,6 +44,7 @@ var nativeTriggerRuleNames = map[string]bool{
 var shapeTriggerNames = map[string]string{
 	"pii.chinese_id": "digit_run_18",
 	"pii.cn_mobile":  "digit_run_11",
+	"pii.bank_card":  "digit_run_13_19",
 	"zhipu.api_key":  "hex32_dot",
 }
 

@@ -42,6 +42,8 @@ func runCandidateCheck(name string, tok []byte) bool {
 		return true
 	case candidateCNMobilePrefix:
 		return validCNMobilePrefix(tok)
+	case candidateLuhn:
+		return validBankCardCandidate(tok)
 	case candidateURLShape:
 		return validURLShape(tok)
 	case candidateLocalPathShape:

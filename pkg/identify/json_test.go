@@ -19,8 +19,8 @@ func TestCapabilityJSONWireNames(t *testing.T) {
 	if err := json.Unmarshal(raw, &caps); err != nil {
 		t.Fatal(err)
 	}
-	if len(caps) != 3 {
-		t.Fatalf("capabilities = %d, want 3", len(caps))
+	if len(caps) != 4 {
+		t.Fatalf("capabilities = %d, want 4", len(caps))
 	}
 	for _, c := range caps {
 		for _, key := range []string{"id", "name", "name_zh", "description", "description_zh", "report_only", "kinds", "rules"} {

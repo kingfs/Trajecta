@@ -43,6 +43,8 @@ func TestCatalogBuiltins(t *testing.T) {
 	want := []string{
 		PluginSecretmask, PluginIndicators, PluginDangerousShell,
 		PluginCredentialRe, PluginPIIObservation, PluginProviderSafety, PluginToolError,
+		PluginContentHidden, PluginTerminalANSI, PluginPromptDelimiter, PluginPromptCanary,
+		PluginDangerousLinks, PluginNetworkEndpoints, PluginPIICandidates, PluginBase64Payloads,
 	}
 	for _, id := range want {
 		if _, ok := Lookup(id); !ok {

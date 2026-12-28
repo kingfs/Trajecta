@@ -120,7 +120,7 @@ func (c *collector) append(id RuleID, r *Rule, start, end int, validatorPassed b
 // The identity number and the mobile number have disjoint lengths, so the order
 // cannot change a decision; the eighteen-digit validator runs first because it
 // is the conclusive one.
-var digitClasses = []RuleID{RuleChineseID, RuleCNMobile}
+var digitClasses = []RuleID{RuleChineseID, RuleCNMobile, RuleBankCard}
 
 // bounded reports whether neither side of [start,end) is an ASCII alphanumeric
 // byte, so a run inside a longer identifier is not a candidate.

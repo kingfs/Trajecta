@@ -20,11 +20,14 @@ import "bytes"
 const (
 	pemBeginMarker = "-----BEGIN "
 	pemEndMarker   = "-----END "
-	// pemKeyMarker is the tail every private-key label shares. It is what makes
-	// the header rule private-key-specific: -----BEGIN CERTIFICATE----- and
-	// -----BEGIN PUBLIC KEY----- do not contain it.
+	// pemKeyLabelSuffix is the tail every PEM private-key label shares. It is
+	// what makes the header rule private-key-specific: -----BEGIN CERTIFICATE-----
+	// and -----BEGIN PUBLIC KEY----- do not contain it.
 	pemKeyLabelSuffix = "PRIVATE KEY"
-	pemKeyMarker      = " PRIVATE KEY" + pemArmorTail
+	// pemPGPLabelSuffix is OpenPGP's ASCII-armor private-key label. RFC 7468
+	// PEM labels end at "PRIVATE KEY"; OpenPGP appends "BLOCK", so accepting
+	// both keeps the same header-rule + native-footer-extender design.
+	pemPGPLabelSuffix = "PRIVATE KEY BLOCK"
 	pemArmorTail      = "-----"
 
 	// maxPEMBlockBytes bounds one block. A 16384-bit RSA key is about 12 KB of
@@ -64,7 +67,8 @@ func pemBlockAt(src []byte, start, end int) (int, bool) {
 	// header the DFA accepted it always ends in " PRIVATE KEY", which is checked
 	// again here so this function is safe to call on its own.
 	label := header[len(pemBeginMarker) : len(header)-len(pemArmorTail)]
-	if !bytes.HasSuffix(label, []byte(pemKeyLabelSuffix)) {
+	if !bytes.HasSuffix(label, []byte(pemKeyLabelSuffix)) &&
+		!bytes.HasSuffix(label, []byte(pemPGPLabelSuffix)) {
 		return 0, false
 	}
 

@@ -3,6 +3,7 @@ package identify
 import (
 	"sort"
 
+	"github.com/kingfs/Trajecta/pkg/contentguard"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
 
@@ -23,7 +24,8 @@ type RuleInfo struct {
 
 // Rules returns every detection rule in stable name order. It is the full
 // capability catalog: the credential/PII shapes of the union DFA, the native
-// assignment/DSN shapes, and the access indicators of the second machine.
+// assignment/DSN shapes, the access indicators of the second machine and the
+// report-only content-safety families of pkg/contentguard.
 func Rules() []RuleInfo {
 	engineRules := secretmask.Rules()
 	out := make([]RuleInfo, 0, len(engineRules))
@@ -43,27 +45,39 @@ func Rules() []RuleInfo {
 			MaxLen:     r.MaxLen,
 		})
 	}
+	for _, r := range contentguard.Rules() {
+		if r.Name == "" {
+			continue
+		}
+		out = append(out, RuleInfo{
+			Name:       r.Name,
+			Kind:       r.Kind,
+			ReportOnly: true,
+		})
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
 // RuleByName returns the metadata of one rule by its stable name.
 func RuleByName(name string) (RuleInfo, bool) {
-	r, ok := secretmask.RuleByName(name)
-	if !ok || r.Name == "" {
-		return RuleInfo{}, false
+	if r, ok := secretmask.RuleByName(name); ok && r.Name != "" {
+		return RuleInfo{
+			Name:       r.Name,
+			Kind:       r.Kind.String(),
+			Vendor:     r.Vendor,
+			Grade:      grade(r.Grade),
+			Strength:   strength(r.Strength),
+			PII:        r.Kind.PII(),
+			ReportOnly: r.ReportOnly,
+			MinLen:     r.MinLen,
+			MaxLen:     r.MaxLen,
+		}, true
 	}
-	return RuleInfo{
-		Name:       r.Name,
-		Kind:       r.Kind.String(),
-		Vendor:     r.Vendor,
-		Grade:      grade(r.Grade),
-		Strength:   strength(r.Strength),
-		PII:        r.Kind.PII(),
-		ReportOnly: r.ReportOnly,
-		MinLen:     r.MinLen,
-		MaxLen:     r.MaxLen,
-	}, true
+	if r, ok := contentguard.RuleByName(name); ok && r.Name != "" {
+		return RuleInfo{Name: r.Name, Kind: r.Kind, ReportOnly: true}, true
+	}
+	return RuleInfo{}, false
 }
 
 func grade(g secretmask.Grade) string {
@@ -113,13 +127,15 @@ type Capability struct {
 }
 
 // Capabilities returns the detection capability manifest in a stable order:
-// credentials, personal data, access indicators.
+// credentials, personal data, access indicators and content/output safety.
 func Capabilities() []Capability {
-	var cred, pii, access []RuleInfo
+	var cred, pii, access, content []RuleInfo
 	for _, r := range Rules() {
 		switch {
 		case r.Kind == secretmask.KindURL.String() || r.Kind == secretmask.KindLocalPath.String():
 			access = append(access, r)
+		case contentguard.FamilyForRuleName(r.Name):
+			content = append(content, r)
 		case r.PII:
 			pii = append(pii, r)
 		default:
@@ -139,6 +155,10 @@ func Capabilities() []Capability {
 			"URLs and local filesystem paths, detected by the separate report-only indicator machine; never rewritten.",
 			"URL 与本地文件系统路径，由独立的仅报告指示符机器检测；从不改写。",
 			true, access),
+		buildCapability("content_safety", "Content & output safety", "内容与输出安全",
+			"Hidden/control characters, ANSI escapes, forged model delimiters, canaries, dangerous links, internal/metadata endpoints, email/public-IP candidates and encoded payloads. All report-only; detected by the separate content-safety DFA family.",
+			"隐形/控制字符、ANSI 转义、伪造模型分隔符、金丝雀、危险链接、内网/元数据端点、邮箱/公网 IP 候选与编码载荷。全部仅报告；由独立的内容安全 DFA 族检测。",
+			true, content),
 	}
 }
 

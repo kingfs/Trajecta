@@ -49,7 +49,7 @@ export default {
     "This capability is a compiled Ragel DFA, always running and not disableable; the plugin layer only displays its detection items. The masking action is still governed by secret_masking.enabled.",
   "plugins.detectionCapabilities": "Detection capabilities",
   "plugins.detectionCapabilitiesHint":
-    "The detection shapes built into this build, derived from the same rule table as the scanner (pkg/identify). Credentials and personal data share one union DFA scanned in a single pass; access indicators are a separate report-only machine.",
+    "The detection shapes built into this build, derived from the same rule table as the scanner (pkg/identify). Credentials and personal data share one union DFA scanned in a single pass; access indicators and the content/output-safety families are separate report-only machines.",
   "plugins.contract.scanner": "Scanner",
   "plugins.contract.observation": "Observation",
   "plugins.lane.hot": "Hot path",
@@ -61,6 +61,14 @@ export default {
   "plugins.kind.pii": "Personal data",
   "plugins.kind.safety": "Safety",
   "plugins.kind.tool": "Tools",
+  "plugins.kind.content_hidden": "Hidden content",
+  "plugins.kind.terminal_escape": "Terminal escapes",
+  "plugins.kind.prompt_injection": "Prompt injection",
+  "plugins.kind.canary": "Canary",
+  "plugins.kind.dangerous_link": "Dangerous links",
+  "plugins.kind.network_endpoint": "Network endpoints",
+  "plugins.kind.pii_candidate": "PII candidates",
+  "plugins.kind.encoded_payload": "Encoded payloads",
   "plugins.detectionSettings": "Plugin settings",
   "plugins.detectionPiiToggle": "Mask personal data (PII)",
   "plugins.detectionPiiHint":

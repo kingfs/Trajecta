@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/kingfs/Trajecta/pkg/contentguard"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 )
 
@@ -49,22 +50,26 @@ func TestSinglePointIsViewOfCombined(t *testing.T) {
 func TestScanAllEqualsUnionOfMachines(t *testing.T) {
 	src := corpus()
 	all := ScanAll(src)
-	// Every combined match and every indicator match appears in ScanAll.
-	for _, m := range append(Scan(src), ScanIndicators(src)...) {
+	// Every combined, indicator and content-safety match appears in ScanAll.
+	for _, m := range append(append(Scan(src), ScanIndicators(src)...), ScanContent(src)...) {
 		if !containsMatch(all, m) {
 			t.Errorf("ScanAll missing match %+v", m)
 		}
 	}
-	if len(all) != len(Scan(src))+len(ScanIndicators(src)) {
+	if len(all) != len(Scan(src))+len(ScanIndicators(src))+len(ScanContent(src)) {
 		t.Errorf("ScanAll count mismatch")
 	}
 }
 
 func TestCatalogMatchesEngine(t *testing.T) {
 	rules := Rules()
-	engine := secretmask.Rules()
 	var engineNames []string
-	for _, r := range engine {
+	for _, r := range secretmask.Rules() {
+		if r.Name != "" {
+			engineNames = append(engineNames, r.Name)
+		}
+	}
+	for _, r := range contentguard.Rules() {
 		if r.Name != "" {
 			engineNames = append(engineNames, r.Name)
 		}
@@ -109,13 +114,12 @@ func TestCapabilitiesCoverEveryRuleExactlyOnce(t *testing.T) {
 			t.Errorf("rule %q covered %d times, want 1", r.Name, seen[r.Name])
 		}
 	}
-	// The access-indicator capability is report-only; the others are not.
+	// The access-indicator and content-safety capabilities are report-only; the
+	// credential and PII capabilities are not.
 	for _, c := range caps {
-		if c.ID == "access_indicator" && !c.ReportOnly {
-			t.Error("access_indicator capability should be report-only")
-		}
-		if c.ID != "access_indicator" && c.ReportOnly {
-			t.Errorf("capability %q should not be report-only", c.ID)
+		wantReportOnly := c.ID == "access_indicator" || c.ID == "content_safety"
+		if c.ReportOnly != wantReportOnly {
+			t.Errorf("capability %q report_only = %v, want %v", c.ID, c.ReportOnly, wantReportOnly)
 		}
 	}
 }

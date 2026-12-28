@@ -100,6 +100,10 @@ func locateInText(text string, finding observe.Finding) (int, int, bool) {
 			return loc[0], loc[1], true
 		}
 		return locateLiteral(text, "| sh", "| bash")
+	case "hidden_content", "terminal_escape", "prompt_injection", "canary_leak",
+		"dangerous_link", "network_endpoint", "pii_candidate", "encoded_payload",
+		"credential_candidate":
+		return locateContentGuard(text, finding)
 	}
 	return 0, 0, false
 }

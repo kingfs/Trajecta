@@ -252,7 +252,7 @@ func TestStrengthCoverage(t *testing.T) {
 	// The native assignment/DSN rules (assignment.go, dsn.go) are Strong: the
 	// variable name or the connection-string scheme is the evidence, exactly as
 	// a vendor watermark is for a lexical rule.
-	const wantStrong, wantAnchored, wantGeneric = 39, 24, 18
+	const wantStrong, wantAnchored, wantGeneric = 40, 24, 19
 	if counts[StrengthStrong] != wantStrong || counts[StrengthAnchored] != wantAnchored || counts[StrengthGeneric] != wantGeneric {
 		t.Errorf("strength distribution: strong=%d anchored=%d generic=%d, want %d/%d/%d",
 			counts[StrengthStrong], counts[StrengthAnchored], counts[StrengthGeneric],

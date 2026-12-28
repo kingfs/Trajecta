@@ -243,6 +243,7 @@ Data flow, concurrency guarantees and source-of-truth boundaries are documented 
 | Add an upstream provider, see the protocol matrix | [Protocols and providers](./docs/PROTOCOLS_AND_PROVIDERS.md), [protocol reference](./docs/protocol-reference/README.md) |
 | Manage channels, models, credentials and limits | [Routing, channels and credentials](./docs/ROUTING_AND_CREDENTIALS.md) |
 | Keep real API keys, SSH private keys, national IDs and phone numbers away from the provider | [Secret masking](./docs/SECRET_MASKING.md) (Chinese) |
+| Audit alerts for hidden characters, ANSI escapes, forged model delimiters, canaries, dangerous links, internal/metadata endpoints and encoded payloads | [Content safety DFAs](./docs/CONTENT_SECURITY_DFA.md) (Chinese) |
 | Use Codex or the local Responses runtime | [Local Responses runtime](./docs/RESPONSES_RUNTIME.md) |
 | Use the monitor | [Monitor guide](./docs/MONITOR_GUIDE.md) |
 | Let an agent query trajectories over MCP | [MCP guide](./docs/MCP_GUIDE.md) |

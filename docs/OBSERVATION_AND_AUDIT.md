@@ -315,7 +315,7 @@ CLI 入口（`internal/cli/analyze.go`）：`analyze reparse`、`analyze scan`�
 ## 非目标与未实现
 
 - 不做 provider 协议互转；唯一例外是 `/v1/responses` 本地运行时的内部编排。
-- PII 检测目前只覆盖中国居民身份证号与手机号：邮箱、内网 URL/IP 与 15 位旧身份证号不在检测范围内。15 位旧号没有校验位，仅凭形状无法与普通数字区分；手机号则必须有上下文才会进入可改写档。
+- 可改写 PII 检测覆盖中国居民身份证号、手机号与有上下文的银行卡候选；15 位旧身份证号不在可改写范围内（没有校验位，仅凭形状无法与普通数字区分）。邮箱、公网 IPv4、内网/元数据 IPv4 与更广的 PII 候选由 `pkg/contentguard` 以仅报告插件输出（`pii.candidates` 默认关、`network.endpoints` 默认开），不会自动改写；IPv6、姓名/地址等非模式 PII 仍需上游/模型或专门 NER。
 - 没有性能检测器；TTFT、tokens/s、cache hit、错误率等指标不产生 finding。
 - 没有 LLM 语义总结层，`session_summary` 之外的模型化分析未实现。
 - 敏感信息只有 observe 模式，`redact_at_rest` 与 `inline_redact` 未实现。

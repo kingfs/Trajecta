@@ -34,12 +34,13 @@ func CNMobile(src []byte) []Match {
 	return filterRule(Scan(src), RuleCNMobile)
 }
 
-// PII returns every personal-data match in src (national IDs and mobile
-// numbers) — the shapes Kind.PII separates from credentials. One pass over src.
+// PII returns every personal-data match in src (national IDs, mobile numbers
+// and bank-card candidates) — the shapes Kind.PII separates from credentials.
+// One pass over src.
 func PII(src []byte) []Match {
 	var out []Match
 	for _, m := range Scan(src) {
-		if m.Kind == secretmask.KindNationalID.String() || m.Kind == secretmask.KindMobile.String() {
+		if isSecretmaskPIIKind(m.Kind) {
 			out = append(out, m)
 		}
 	}
@@ -52,7 +53,7 @@ func PII(src []byte) []Match {
 func Credentials(src []byte) []Match {
 	var out []Match
 	for _, m := range Scan(src) {
-		if m.Kind != secretmask.KindNationalID.String() && m.Kind != secretmask.KindMobile.String() {
+		if !isSecretmaskPIIKind(m.Kind) {
 			out = append(out, m)
 		}
 	}
@@ -83,6 +84,12 @@ func ScanKind(src []byte, kind string) []Match {
 		}
 	}
 	return out
+}
+
+func isSecretmaskPIIKind(kind string) bool {
+	return kind == secretmask.KindNationalID.String() ||
+		kind == secretmask.KindMobile.String() ||
+		kind == secretmask.KindBankCard.String()
 }
 
 func filterRule(matches []Match, rule string) []Match {

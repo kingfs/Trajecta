@@ -194,6 +194,55 @@ func TestDetectorPluginRejectsInvalidSettings(t *testing.T) {
 	}
 }
 
+// A disabled plugin's settings are still factory-validated on PATCH. Before
+// this guard, ValidateConfig skipped disabled plugins, so invalid settings were
+// persisted and only failed later when the operator enabled the plugin.
+func TestDetectorPluginRejectsInvalidSettingsWhenDisabled(t *testing.T) {
+	st := newPluginTestStore(t)
+	detail := detectorPluginDetailAPIHandler(st, nil, nil)
+	if cfg, err := detector.LoadConfig(context.Background(), st); err != nil {
+		t.Fatal(err)
+	} else if cfg.IsEnabled(detector.PluginPIICandidates) {
+		t.Fatal("pii.candidates should default disabled for this regression test")
+	}
+
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPatch,
+		"/api/detector-plugins/"+detector.PluginPIICandidates,
+		strings.NewReader(`{"settings":{"base64_min_length":4}}`))
+	detail.ServeHTTP(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), "invalid plugin settings") {
+		t.Fatalf("body = %s", rr.Body.String())
+	}
+	cfg, err := detector.LoadConfig(context.Background(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := cfg.SettingsFor(detector.PluginPIICandidates); len(raw) != 0 {
+		t.Fatalf("invalid disabled-plugin settings were persisted: %s", raw)
+	}
+
+	// A valid settings payload for the disabled plugin is accepted and stored.
+	rr = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPatch,
+		"/api/detector-plugins/"+detector.PluginPIICandidates,
+		strings.NewReader(`{"settings":{"disabled_rules":["pii.ipv4"]}}`))
+	detail.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("valid settings status = %d body=%s", rr.Code, rr.Body.String())
+	}
+	cfg, err = detector.LoadConfig(context.Background(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := cfg.SettingsFor(detector.PluginPIICandidates); !strings.Contains(string(raw), "pii.ipv4") {
+		t.Fatalf("valid disabled-plugin settings not stored: %s", raw)
+	}
+}
+
 func TestDetectorSandboxReportsFindingAndStandIn(t *testing.T) {
 	handler := detectorSandboxAPIHandler(nil)
 	rr := httptest.NewRecorder()

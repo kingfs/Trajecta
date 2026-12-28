@@ -42,6 +42,10 @@ const (
 	// already assigned never move.
 	KindLocalPath
 	KindURL
+	// KindBankCard is a payment-card candidate. It has no fixed prefix: the
+	// lexical shape is a digit run and the Luhn check narrows it, while the
+	// surrounding card vocabulary decides whether it is rewritten.
+	KindBankCard
 )
 
 // kindNames renders a Kind for logs, audit records and test failures.
@@ -65,6 +69,7 @@ var kindNames = [...]string{
 	KindMobile:              "mobile",
 	KindLocalPath:           "local_path",
 	KindURL:                 "url",
+	KindBankCard:            "bank_card",
 }
 
 // String names the kind.
@@ -79,7 +84,7 @@ func (k Kind) String() string {
 // masking path treats the two the same: both leave the machine only as a
 // stand-in. The distinction is for the audit side, where a credential finding
 // and a personal-data finding are read differently.
-func (k Kind) PII() bool { return k == KindNationalID || k == KindMobile }
+func (k Kind) PII() bool { return k == KindNationalID || k == KindMobile || k == KindBankCard }
 
 // Grade records how strong the format evidence is, following the grading used
 // by the format reference: A means an official document states the shape, D
@@ -350,6 +355,15 @@ const (
 	// env rules for the same reason as every rule above.
 	RuleDSNPassword
 
+	// Slack tokens. Not one of the original 81 maskable rules; appended so
+	// the numeric ids already assigned never move.
+	RuleSlackToken
+
+	// Payment-card candidates. They use the coarse digit_run and a native
+	// Luhn CandidateCheck, exactly like the mobile-number class; appended for
+	// the same reason as every rule above.
+	RuleBankCard
+
 	ruleIDCount
 )
 
@@ -542,6 +556,23 @@ var ruleTable = [ruleIDCount]Rule{
 	// context; it is Strong for that reason. The rule never matches the whole
 	// DSN: user, host, port and database stay readable.
 	RuleDSNPassword: {Name: "dsn.password", Kind: KindGenericKey, Strength: StrengthStrong, MinLen: 3},
+
+	// Slack tokens are a long, vendor-specific anchor with a free-form body.
+	// The prefix family is decisive enough (xoxb-/xoxp-/xapp- do not occur in
+	// ordinary text) that a match at or above the length floor is masked
+	// without context. The body is b62d so a hyphenated token is matched whole.
+	RuleSlackToken: {Name: "slack.token", Vendor: "Slack", Kind: KindAPIKey, Grade: GradeC, Strength: StrengthStrong, MinLen: 30, Keywords: []string{"slack", "xoxb", "xoxp", "xapp"}, Prefixes: []string{"xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "xoxe-", "xapp-"}, PrefixSkip: 0},
+
+	// Payment cards are 13-19 digit runs (ISO/IEC 7812). Luhn alone is not
+	// proof: roughly one in ten arbitrary digit runs of the right length passes
+	// it, so Luhn is a CandidateCheck rather than a Validator and the rule
+	// stays Generic. The IIN first digit (3-6) narrows the candidate set, and
+	// the surrounding card vocabulary lifts a match to the maskable band;
+	// without context the candidate is reported but left untouched, exactly
+	// like the mobile-number class. The stand-in keeps the first digit and
+	// recomputes a valid Luhn check digit so a downstream shape check accepts
+	// the value the provider receives.
+	RuleBankCard: {Name: "pii.bank_card", Kind: KindBankCard, Grade: GradeA, Strength: StrengthGeneric, MinLen: 13, MaxLen: 19, CandidateCheck: candidateLuhn, WordBounded: true, ContextWindow: 32, Keywords: []string{"银行卡", "卡号", "信用卡", "借记卡", "储蓄卡", "credit card", "debit card", "card number", "card no", "unionpay", "银联", "visa", "mastercard", "amex"}},
 }
 
 // RuleFor returns the metadata for id. It reports false for RuleUnknown and

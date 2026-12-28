@@ -213,6 +213,23 @@ func ValidateConfig(cfg Config) error {
 	return err
 }
 
+// ValidatePluginSettings compiles one plugin with settings without requiring
+// the plugin to be currently enabled. ValidateConfig only compiles enabled
+// plugins, so a PATCH to a disabled plugin's settings would otherwise skip
+// validation and persist a payload that only fails when the operator later
+// enables the plugin. It builds a one-plugin configuration through the same
+// buildSnapshot path (including special-case settings validation such as
+// secretmask's hot_scan), so the check cannot drift from the real build.
+func ValidatePluginSettings(id string, settings Settings) error {
+	if _, ok := Lookup(id); !ok {
+		return fmt.Errorf("detector: unknown plugin %q", id)
+	}
+	return ValidateConfig(Config{
+		Enabled:  []string{id},
+		Settings: map[string]json.RawMessage{id: settings},
+	})
+}
+
 // Snapshot returns the currently published snapshot.
 func (r *Runtime) Snapshot() *Snapshot {
 	if r == nil {

@@ -110,6 +110,10 @@ var positiveSamples = []struct {
 
 	{RulePEMPrivateKeyBlock, "-----BEGIN OPENSSH PRIVATE KEY-----\n" + rep("A", 70) + "\n" + rep("B", 70) + "\n-----END OPENSSH PRIVATE KEY-----"},
 
+	// Slack and payment-card rules appended after the original families.
+	{RuleSlackToken, "xox" + "b-" + "123456789012-" + "123456789012-" + "AbCdEfGhIjKlMnOpQrStUvWx"},
+	{RuleBankCard, "4111" + "1111" + "1111" + "1111"},
+
 	// Access indicators. They are ReportOnly and matched by the second machine
 	// in indicator.rl; the samples double as the documented shapes, and
 	// TestPositiveSamplesDetectAsIndicators checks the machine against them.
@@ -146,7 +150,10 @@ var noiseSamples = []string{
 	"AKIA" + rep("A", 15),                                                        // one character short
 	"AGE-SECRET-KEY-1QQQSYQCYQHRQWZQFPG9SCRGWPUGPZYSNZS23V9CCRYDPK8QARC0SWRYDWG", // one data character changed
 	"eyJhbGciOiJIUzI1NiJ9.aaaa.bbbb.cccc.dddd",                                   // five segments, no "enc"
-	"Bearer short", // token below the length floor
+	"Bearer short",                             // token below the length floor
+	"xox" + "b-short",                          // Slack token below the length floor
+	"4111" + "1111" + "1111" + "1112",          // Luhn failure
+	"9111" + "1111" + "1111" + "1111",          // Luhn-valid but not a card IIN first digit
 	"01000000d08c9ddf0115d1118c7a00c04fc297eb", // the PowerShell header alone
 }
 

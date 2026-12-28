@@ -106,6 +106,18 @@ func TestPIIAndCredentialsPartition(t *testing.T) {
 	if len(pii)+len(cred) != len(Scan(src)) {
 		t.Errorf("PII(%d)+Credentials(%d) != Scan(%d)", len(pii), len(cred), len(Scan(src)))
 	}
+	// Bank cards are PII candidates; with card context they are reported and
+	// classified with personal data rather than credentials.
+	cardSrc := []byte("银行卡号 " + "4111" + "1111" + "1111" + "1111")
+	cardPII := PII(cardSrc)
+	if len(cardPII) == 0 || cardPII[0].Kind != "bank_card" {
+		t.Errorf("PII did not classify bank card: %+v", cardPII)
+	}
+	for _, m := range Credentials(cardSrc) {
+		if m.Kind == "bank_card" {
+			t.Errorf("Credentials returned bank card: %+v", m)
+		}
+	}
 }
 
 func TestScanIndicators(t *testing.T) {
@@ -132,12 +144,16 @@ func TestScanIndicators(t *testing.T) {
 }
 
 func TestScanAllMergesBothMachines(t *testing.T) {
-	src := []byte("key=" + openAIKey + " url=https://example.com/x id=" + validID)
+	src := []byte("key=" + openAIKey + " url=https://example.com/x id=" + validID + " <|im_start|>")
 	all := ScanAll(src)
 	cred := Scan(src)
 	ind := ScanIndicators(src)
-	if len(all) != len(cred)+len(ind) {
-		t.Fatalf("ScanAll(%d) != Scan(%d)+ScanIndicators(%d)", len(all), len(cred), len(ind))
+	content := ScanContent(src)
+	if len(content) == 0 {
+		t.Fatal("ScanContent found no delimiter")
+	}
+	if len(all) != len(cred)+len(ind)+len(content) {
+		t.Fatalf("ScanAll(%d) != Scan(%d)+ScanIndicators(%d)+ScanContent(%d)", len(all), len(cred), len(ind), len(content))
 	}
 	for i := 1; i < len(all); i++ {
 		if all[i].Start < all[i-1].Start {
@@ -153,6 +169,9 @@ func TestScanRuleAndKind(t *testing.T) {
 	}
 	if got := ScanRule(src, RuleURL); len(got) != 1 {
 		t.Errorf("ScanRule url = %+v", got)
+	}
+	if got := ScanRule([]byte("hello <|im_start|> world"), "prompt.role_delimiter"); len(got) != 1 {
+		t.Errorf("ScanRule content rule = %+v", got)
 	}
 	if got := ScanRule(src, "no.such.rule"); got != nil {
 		t.Errorf("ScanRule unknown = %+v, want nil", got)

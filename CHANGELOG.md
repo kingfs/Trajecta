@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Fixed
+- 修复检测插件 `PATCH /api/detector-plugins/{id}` 对**已禁用**插件跳过 `settings` 校验的问题：`ValidateConfig` 只编译启用插件，导致无效设置可先落库、启用时才 400。新增 `detector.ValidatePluginSettings`，在 PATCH 事务内用同一 `buildSnapshot` 路径校验目标插件（包括 `secretmask` 的 `hot_scan` 特判），无效设置直接 400 且不落库；补充 detector/monitor 回归测试。
+- 修复 finding 摘录可能带出相邻敏感值的问题：检测器各自生成上下文摘录，若同一节点内另一个凭据/Canary/个人数据/编码块落在摘录窗口内，会在未被自己遮蔽的情况下写入 `trace_findings`（也会出现在按规则分组后的代表摘录中）。`analyzer.Runner.Analyze` 现在在所有检测器结束后，以敏感类别 finding 的匹配值分片（≥4 字节，含被窗口截断的前后缀）清洗每个 finding 的 `evidence_excerpt`，保留 `[redacted]` 占位符与非敏感证据文本（分隔符、隐形字符转义等）；补充相邻敏感值回归测试。证据边界：`trace_observations`/XIR 原始节点文本仍保留 cassette 原文，仅 findings 摘录做二次清洗。
+
+### Added
+- 内容安全 DFA 检测能力（`pkg/contentguard`）：新增五台 report-only Ragel 机（`hidden`/`markers`/`links`/`candidates`/`base64`）及原生校验/分类层，覆盖隐形字符、BiDi 控制符、Unicode Tags、异常控制符与 ASCII 走私，ANSI CSI/OSC 转义，伪造模型角色分隔符，部署期 Canary 精确匹配，`javascript:`/`vbscript:`/`data:text/html`/`data:image/svg+xml` 与外部 Markdown 图片，内网/回环/链路本地/CGNAT/云元数据 IPv4 分类，邮箱与公网 IPv4 候选，以及带香农熵门控、限量解码与深度 1 复扫的 Base64 载荷与无前缀高熵候选。生成命令 `task generate:contentguard`，生成物已提交；规则目录、检测点与 OWASP LLM/Agentic 2026 映射见 `docs/CONTENT_SECURITY_DFA.md`。
+- 检测插件扩展：新增八个仅报告的内容安全 observation 插件 `content.hidden_text`、`terminal.ansi_escapes`、`prompt.role_delimiters`、`prompt.canary`、`output.dangerous_links`、`network.endpoints`、`pii.candidates`（默认关）、`encoding.base64_payloads`；由 `internal/analyzer/points.go` 按节点映射到 XIR 挂点并执行插件声明的 `Points` 过滤，结果落 `trace_findings` 并出现在 Monitor 发现项/审计面板。插件共享设置：`disabled_rules`、`canary_tokens`、`base64_min_length`、`base64_min_entropy`、`base64_max_decoded_bytes`、`base64_report_candidates`；`prompt.canary` 的令牌不写入发现项/摘录；Canary 排除系统提示与工具声明，其余按语义选择点。
+- 凭据/PII 规则扩展：`pkg/secretmask` 新增 Slack token（`slack.token`，`xoxb-`/`xoxp-`/`xoxa-`/`xoxr-`/`xoxs-`/`xoxe-`/`xapp-`）与支付卡候选（`pii.bank_card`，13–19 位、首数字 3–6、Luhn `CandidateCheck` + 32 字节卡组织上下文；保形假值保留首位并重算合法 Luhn 校验位；裸 Luhn 通过串仅上报）；新增 `pkg/secretmask/entropy.go` 的 `ShannonEntropy`/`EntropyCheck`/`AtLeastEntropy` 候选钩子（仅降低误报，不使值自动可改写）。
+- 公共能力目录：`pkg/identify` 新增 `ScanContent`，`ScanAll`/`ScanRule`/`ScanKind` 覆盖内容安全规则；`Capabilities` 新增 `content_safety` 族（四族：credential/pii/access_indicator/content_safety），供 Monitor 检测能力清单展示。
+- SSE 跨帧验证：`internal/xirobserve` 新增 `TestStreamedDetectionReassemblesAcrossSSEFrames`，证明被 SSE 事件拆开的 Slack token、零宽字符与 CSI 序列在组装后的文本上被检测；内容安全与凭据检测均在响应重组后执行，不逐原始帧扫描。
+
 ## [3.7.13] - 2026-12-28
 
 ### Added

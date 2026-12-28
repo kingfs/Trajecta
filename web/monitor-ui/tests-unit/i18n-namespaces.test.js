@@ -117,7 +117,10 @@ describe("locale namespaces", () => {
       // The Operation Audit tab (#120b) adds 52 system.audit* /
       // system.tabOperationAudits keys for its filters, table, paging and
       // empty/error states; every one exists in both languages.
-      assert.equal(seen.size, 2643, `${language} flattened key count changed`);
+      // The content-safety detection plugins add 8 plugins.kind.* labels
+      // (hidden content, terminal escape, prompt injection, canary, dangerous
+      // link, network endpoint, PII candidate, encoded payload).
+      assert.equal(seen.size, 2651, `${language} flattened key count changed`);
     }
   });
 });

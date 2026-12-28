@@ -667,6 +667,11 @@ func (v *Vault) render(r *Rule, real []byte, attempt int) string {
 			return string(fake)
 		}
 	}
+	if r.Kind == KindBankCard {
+		if fake := renderBankCard(real, ks); fake != nil {
+			return string(fake)
+		}
+	}
 	// An armored private-key block keeps its header and footer verbatim and is
 	// rewritten only between them. The two labels have to agree for the armor to
 	// stay well formed, the body's line breaks have to keep their positions, and
@@ -719,11 +724,19 @@ func isAlnumByte(c byte) bool {
 // dash, so the only occurrences of that marker are the header and the footer,
 // and LastIndex finds the footer.
 func armoredBodySpan(real []byte) (int, int, bool) {
-	i := bytes.Index(real, []byte(pemKeyMarker))
-	if i < 0 {
+	begin := bytes.Index(real, []byte(pemBeginMarker))
+	if begin < 0 {
 		return 0, 0, false
 	}
-	start := i + len(pemKeyMarker)
+	// The body starts right after the header line's closing "-----". Locating
+	// the first armor tail after the BEGIN marker works for every label,
+	// including OpenPGP's "PRIVATE KEY BLOCK" label where the older
+	// "PRIVATE KEY-----" marker would stop inside the label.
+	rel := bytes.Index(real[begin+len(pemBeginMarker):], []byte(pemArmorTail))
+	if rel < 0 {
+		return 0, 0, false
+	}
+	start := begin + len(pemBeginMarker) + rel + len(pemArmorTail)
 	end := bytes.LastIndex(real, []byte(pemEndMarker))
 	if end < start {
 		return 0, 0, false

@@ -29,7 +29,7 @@ lalnum = [a-z0-9];
 
 # --- structural --------------------------------------------------------
 jwt = 'eyJ' b64u+ '.' 'eyJ' b64u+ '.' b64u+;
-pem = '-----BEGIN ' [A-Z ]* 'PRIVATE KEY-----';
+pem = '-----BEGIN ' [A-Z ]* 'PRIVATE KEY' ([A-Z ]* 'BLOCK')? '-----';
 # JWE is the five-segment compact serialization. It is listed before jwt
 # because on the rare input that is both, the longer match has to win.
 jwe = 'eyJ' b64u+ '.' b64u* '.' b64u* '.' b64u* '.' b64u*;
@@ -142,6 +142,11 @@ aws_akid       = ('AKIA' | 'ASIA') [0-9A-Z]{16};
 pypi_token     = 'pypi-AgEIcHlwaS5vcmc' b64u+;
 age_key        = 'AGE-SECRET-KEY-1' [0-9A-Z]+;
 powershell_ss  = '01000000d08c9ddf0115d1118c7a00c04fc297eb' hexl+;
+# Slack tokens. The xox[bpares]- family is the classic bot/user/legacy/config
+# token shape; xapp- is the app-level token and xoxe.xox[bp]- the configuration
+# access token. The hyphen after the prefix is part of the literal anchor, and
+# b62d covers the segmented/hyphenated bodies. Minimum length is native.
+slack_token = ('xox' [bpares] '-' | 'xoxe.xox' [bp] '-' | 'xapp-') b62d+;
 # Generic pools. Every concrete rule above outranks these on longest match;
 # sk_dash and sk_under are declared last on purpose.
 #
@@ -233,6 +238,7 @@ main := |*
     dify         => { sink.emit(RuleDifyAPIKey, ts, te) };
     portkey      => { sink.emit(RulePortkeyAPIKey, ts, te) };
 
+    slack_token   => { sink.emit(RuleSlackToken, ts, te) };
     github_fine   => { sink.emit(RuleGitHubFineGrainedPAT, ts, te) };
     github_classic => { sink.emit(RuleGitHubPAT, ts, te) };
     aws_akid      => { sink.emit(RuleAWSAccessKeyID, ts, te) };
