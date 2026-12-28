@@ -10,6 +10,7 @@
 - 要知道每段流量来自哪个客户端 harness（Claude Code、Codex、Cline 等）：读 [客户端 Harness 识别](./HARNESS_DETECTION.md)。
 - 要让 Codex 或客户端走本地 Responses：读 [本地 Responses Runtime](./RESPONSES_RUNTIME.md)。
 - 要看 Monitor 界面：读 [Monitor 使用指南](./MONITOR_GUIDE.md)。
+- 要改 Monitor 界面：先读 [Monitor UI 设计系统](./UI_DESIGN_SYSTEM.md)（主题、配色、交互逻辑、组件格式与验收方式），再读 [Monitor 使用指南](./MONITOR_GUIDE.md)。
 - 要用 MCP：读 [MCP 使用指南](./MCP_GUIDE.md)。
 - 要参与开发：读 [开发与测试](./DEVELOPMENT.md) 与 [架构与代码地图](./ARCHITECTURE.md)。
 - 要部署与运维：读 [存储与部署](./STORAGE_AND_DEPLOYMENT.md) 与 [PostgreSQL 运维手册](./POSTGRES_OPERATIONS.md)。
@@ -55,6 +56,7 @@
 | 文档 | 回答的问题 |
 | --- | --- |
 | [开发与测试](./DEVELOPMENT.md) | 用什么命令、验证到什么程度、集成测试怎么做、CI 跑什么 |
+| [Monitor UI 设计系统](./UI_DESIGN_SYSTEM.md) | 主题、配色、排版与数值、尺寸、交互逻辑、组件格式与验收方式 |
 
 ## 协议参考
 

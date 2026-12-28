@@ -169,6 +169,7 @@ All files under `docs/` are written in Chinese and describe current code facts o
 - `docs/PROXY_USAGE_EXAMPLES.md`: 把 SDK 与 CLI 接到代理上的示例
 - `docs/POSTGRES_OPERATIONS.md`: Postgres 长期运行的基线采集、索引、调优与排障
 - `docs/DEVELOPMENT.md`: 测试、lint、构建、基准、分配门禁与依赖的稳定命令入口
+- `docs/UI_DESIGN_SYSTEM.md`: Monitor 前端的主题、配色、排版与数值、尺寸、交互逻辑、组件格式与验收方式；改 `web/monitor-ui` 时的设计事实源
 - `docs/IMPORT_EXPORT.md`: `trajecta export` / `trajecta import` 的 bundle 内容、渠道按 `base_url`+API key 合并的规则、冲突与跳过语义、密钥重加密与执行顺序
 - `docs/LEGACY_MIGRATION.md`: 从 `llm-tracelab` 迁移的操作路径（`.env` 前缀、SQLite → Postgres 合并、cassette magic 重写与结构校验、旧库归档），也是 `trajecta upgrade` 的用户文档
 - `docs/protocol-reference/README.md`: 协议参考入口、已实现协议矩阵、协议差异与带日期的上游 schema 快照
