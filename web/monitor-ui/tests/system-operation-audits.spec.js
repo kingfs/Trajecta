@@ -256,6 +256,32 @@ test("filters become the endpoint query and reset returns to the default page", 
   await expect(page.locator('[data-slot="data-table"] tbody tr')).toHaveCount(2);
 });
 
+test("out-of-range page sizes are clamped before the request", async ({ page, isMobile }) => {
+  await page.goto("/system?tab=operation-audits");
+  await expect(page.getByRole("heading", { name: "Operation Audit", exact: true })).toBeVisible();
+  await expect.poll(() => auditRequests.length).toBe(1);
+
+  await revealFilters(page, isMobile);
+  const limit = page.getByLabel("Page size");
+
+  // 500 -> 200: the browser's native max must not block the submit before
+  // applyFilters can clamp the value and the request is issued.
+  await limit.fill("500");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect.poll(() => auditRequests.length).toBe(2);
+  expect(auditRequests[1]).toEqual({ limit: "200" });
+  await expect(limit).toHaveValue("200");
+  expect(new URL(page.url()).searchParams.get("limit")).toBe("200");
+
+  // 0 -> 1: same for the lower bound.
+  await limit.fill("0");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect.poll(() => auditRequests.length).toBe(3);
+  expect(auditRequests[2]).toEqual({ limit: "1" });
+  await expect(limit).toHaveValue("1");
+  expect(new URL(page.url()).searchParams.get("limit")).toBe("1");
+});
+
 test("an empty filtered result offers a reset and a rejected query is an error", async ({ page }) => {
   await page.goto("/system?tab=operation-audits&q=no-match");
   await expect(page.getByText("No operation audits match these filters")).toBeVisible();

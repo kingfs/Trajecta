@@ -540,7 +540,10 @@ export function OperationAuditsPanel() {
         </>
       }
     >
-      <form onSubmit={applyFilters}>
+      {/* The page-size input carries min/max attributes, but applyFilters owns
+          the clamp so out-of-range drafts become 200/1 instead of being
+          blocked by native constraint validation before the request. */}
+      <form onSubmit={applyFilters} noValidate>
         <FilterBar
           activeCount={activeFilterCount}
           collapsible
