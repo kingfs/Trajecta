@@ -227,7 +227,7 @@ Responses audit 属于部分实现，职责边界如下：
 - 跨部署的持续/双向同步与 `users` / `api_tokens` 合并：`trajecta import` 是「冻结一段数据后合并」的单向增量，鉴权与 `secret_mask_mappings.db` 按部署独立。
 - 更完整的批量 provider onboarding 与自动修复策略。
 - 更深层的 analytics 查询，以及独立 auth namespace 之外的额外迁移能力。
-- 管理面访问统计（Monitor HTTP、MCP 与 CLI 各路由的调用计数/成功率/延迟）未实现，留待后续设计；概览的「API 使用质量」面板与 `GET /api/usage/*` 只覆盖数据面客户端可见调用。按 Token 归因（`logs.token_id`）、请求体大小分布与成本统计同样未实现。
+- 管理面访问统计（Monitor HTTP、MCP 与 CLI 各路由的调用计数/成功率/延迟）未实现，留待后续设计；概览的「API 使用质量」面板与 `GET /api/usage/*` 只覆盖数据面客户端可见调用。按 Token 归因（`logs.token_id`）与成本统计同样未实现；请求体大小分布不在 `GET /api/usage/*` 中，由只读报表 `trajecta stats body-sizes` 单独提供（见上文与 `docs/STORAGE_AND_DEPLOYMENT.md`）。
 
 ## Trajecta 2.0 能力包与接入点
 

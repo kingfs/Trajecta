@@ -533,7 +533,7 @@ Monitor 是嵌入二进制的 SPA，源码在 `web/monitor-ui`，生产部署不
 - 写接口不接受 `output`、`command`、`args`、`env` 等敏感可执行字段，Monitor overlay 不能创建新的可执行 command；字段语义见 [本地 Responses Runtime](./RESPONSES_RUNTIME.md)。
 - `external_command` 只有轻量进程约束（工作目录、绝对 command、允许目录、拒绝 root），不等同于容器或 namespace 沙箱。
 - Monitor 不轮询上游、也不做后台外联：版本检查只在读者按下按钮时发生；匿名装机上报已整体移除（见「关于 `/about`」）。Monitor 没有管理员界面之外的版本管理能力，也不下载或安装更新。
-- 管理面访问统计（Monitor HTTP / MCP / CLI 各路由的调用计数、成功率、延迟）未实现：概览「API 使用质量」与 `GET /api/usage/*` 只统计数据面的客户端可见调用（#121）；按 Token 归因、请求体大小分布与成本统计同样留待后续。
+- 管理面访问统计（Monitor HTTP / MCP / CLI 各路由的调用计数、成功率、延迟）未实现：概览「API 使用质量」与 `GET /api/usage/*` 只统计数据面的客户端可见调用（#121）；按 Token 归因与成本统计同样未实现。请求体大小分布不在端点使用质量中，由只读命令 `trajecta stats body-sizes` 单独提供（见上文与 [存储与部署](./STORAGE_AND_DEPLOYMENT.md)）。
 
 ## 相关文档
 
