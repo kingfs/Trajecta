@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [3.7.13] - 2026-12-28
+
 ### Added
 - 新增只读统计命令 `trajecta stats body-sizes`：从现有 `logs` 表按窗口（默认 `30d`；`today`/`24h` 均为滚动 24 小时）与交换类型/端点/模型/流式过滤，输出请求体、响应体及可选请求/响应头长度的精确分位（`p50`/`p90`/`p95`/`p99`/`p99.9`/`max`，最近秩，0 长度计入有效样本）与 `>1/8/16/32/64 MiB` 的严格超限计数/占比，并支持分组与文本/JSON 输出。该报告只覆盖已索引的数据面录制 exchange：不含 Monitor 管理面请求大小采样与未索引 `.http` 备份 cassette 核对，不新增表/列/迁移、不采样，也不修改数据面或管理面限额。
 - Monitor 概览新增「API 使用质量 / 端点质量」面板与只读接口 `GET /api/usage/endpoints`、`GET /api/usage/models`、`GET /api/usage/providers`（任意已登录角色可读；已认证的非 GET 返回 405，未配置存储返回 500）：按端点（原始 `logs.endpoint`，允许空标签）、模型（`LOWER(logs.model)`）或提供方（原始 `logs.provider`）聚合数据面调用，支持滚动 `window`（`today`/`24h` 为最近 24 小时、`7d`、`30d`、`all`）、`model`/`provider`/`endpoint` 过滤、`sort=requests|tokens|failures|latency`、`page`/`page_size` 分页、跨全部匹配分组的前 5 热点（`hotspots`）、按分析视图时间网格的 `timeline` 与窗口汇总（请求/成功/失败、成功率、Token、平均与最近秩 p95 TTFT/耗时、当前/平均/峰值 RPM/TPM）。只统计 client-visible 行（本地 Responses 内部 `exchange_kind=model` 子调用不重复计入）；成功为 2xx 且 `error_text` 为空，Token 汇总全部匹配行，平均值与 p95 只对正样本计算。聚合只读现有 `logs` 索引，不新增表/迁移/缓存、不改热路径、不拦截流量、不触发删除；与 `/api/traces` 遗留 `stats`（仅 2xx 计入成功与 Token、平均 TTFT 含 0）的口径差异已写入文档。管理面访问统计（Monitor HTTP / MCP / CLI 各路由调用计数）明确延后，不在本版范围内。
@@ -21,6 +23,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ### Changed
 - `operation_audit_logs` 的 append-only 守卫更新：store 为显式清理开放 `CountOperationAuditsBefore`/`DeleteOperationAuditsBefore`，并限定 `DeleteOperationAuditsBefore` 只允许由 `internal/cli/db_cleanup.go` 的 `db cleanup operation-audits --apply` 调用；普通管理 API 仍无更新/删除入口，`serve` 不调度清理、配置本身不删除数据。
 - `/v1/models` 与 `/v1/models/{id}` 的 registry 元数据条目补充扁平能力字段 `context_window`、`max_output_tokens`、`input_modalities`、`output_modalities`，与既有的 `context_length`、`max_output`、`architecture` 和 `top_provider` 同源；只读取这些字段名的 OpenAI 兼容发现客户端可直接取得上下文、输出上限和模态声明，未知模型仍只返回最小对象。测试覆盖别名命中、扁平字段的 JSON 名称以及未知模型的字段省略。
+
+### Fixed
+- Monitor 系统页「操作审计」标签的“每页条数”输入在提交越界值（如 500、0）时被浏览器原生 `min`/`max` 表单校验拦截，代码中的 1–200 钳制没有执行；表单改为 `noValidate`，由 `applyFilters` 统一钳制并同步输入框与 URL（500→200、0→1），补充桌面与移动端 Playwright 用例。
+- 文档同步：修正 `IMPLEMENTATION_STATUS.md` 与 `MONITOR_GUIDE.md` 仍称“请求体大小分布未实现/留待后续”的过期表述，明确该能力由只读命令 `trajecta stats body-sizes` 提供，且不在 `GET /api/usage/*` 端点使用质量聚合内。
 
 ## [3.7.12] - 2026-12-25
 
@@ -1248,7 +1254,8 @@ READMEs were rewritten as project landing pages.
 
 - The project was named llm-tracelab.
 
-[Unreleased]: https://github.com/kingfs/Trajecta/compare/v3.7.12...HEAD
+[Unreleased]: https://github.com/kingfs/Trajecta/compare/v3.7.13...HEAD
+[3.7.13]: https://github.com/kingfs/Trajecta/compare/v3.7.12...v3.7.13
 [3.7.12]: https://github.com/kingfs/Trajecta/compare/v3.7.11...v3.7.12
 [3.7.11]: https://github.com/kingfs/Trajecta/compare/v3.7.10...v3.7.11
 [3.7.10]: https://github.com/kingfs/Trajecta/compare/v3.7.9...v3.7.10
