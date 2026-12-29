@@ -101,20 +101,25 @@ export function MultiSelect({
           data-slot="multi-select-trigger"
           className={cn(
             // The same box as the Input and SelectTrigger primitives: 32px tall,
-            // sunken surface, border and focus ring.
-            "inline-flex h-8 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus-visible:border-[color:var(--accent-solid)] focus-visible:shadow-[0_0_0_3px_var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-50",
+            // sunken surface, border and focus ring. The content wrapper takes
+            // the remaining width so the chevron is pinned to the right edge
+            // instead of floating right after a short label (the trigger keeps
+            // a 180px floor for filter-bar alignment).
+            "inline-flex h-8 min-w-0 max-w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus-visible:border-[color:var(--accent-solid)] focus-visible:shadow-[0_0_0_3px_var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-50",
             className,
           )}
         >
-          <span className="shrink-0 text-muted-foreground">{label}</span>
-          {summaryText === null ? null : (
-            <>
-              {" "}
-              <span className={cn("font-medium text-foreground", summary.kind === "single" ? "min-w-0 truncate" : "shrink-0")}>
-                {summaryText}
-              </span>
-            </>
-          )}
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="shrink-0 text-muted-foreground">{label}</span>
+            {summaryText === null ? null : (
+              <>
+                {" "}
+                <span className={cn("font-medium text-foreground", summary.kind === "single" ? "min-w-0 truncate" : "shrink-0")}>
+                  {summaryText}
+                </span>
+              </>
+            )}
+          </span>
           <ChevronDown className={cn("size-3.5 shrink-0 text-faint transition-transform", open && "rotate-180")} aria-hidden="true" />
         </button>
       </PopoverTrigger>

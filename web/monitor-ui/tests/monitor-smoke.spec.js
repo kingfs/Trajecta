@@ -4151,6 +4151,63 @@ test("the traffic pager is a nav without a fieldset and pages through results", 
   await expect(pager.getByLabel("Page number")).toHaveValue("1");
 });
 
+// The trigger has a 180px floor, so a short label alone left the chevron
+// floating right after the label with a large empty gap to the right. The
+// content wrapper must fill the remaining width and hold the icon at the
+// right padding edge, like the other select primitives.
+test("filter select triggers pin the chevron to the right padding edge", async ({ page }) => {
+  await page.goto("/traces");
+  const trigger = page.locator('[data-slot="multi-select-trigger"]').first();
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toContainText("Channel");
+  const layout = await trigger.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const content = element.querySelector("span");
+    const label = content?.querySelector("span");
+    const icon = element.querySelector("svg")?.getBoundingClientRect();
+    const contentBox = content?.getBoundingClientRect();
+    const labelBox = label?.getBoundingClientRect();
+    return {
+      width: box.width,
+      rightPadding: box.right - icon.right,
+      contentRight: contentBox ? contentBox.right : 0,
+      iconLeft: icon.left,
+      labelToChevron: icon.left - labelBox.right,
+    };
+  });
+  expect(layout.width).toBeGreaterThanOrEqual(180);
+  // border 1 + px-3 12 = 13px to the button's right edge.
+  expect(layout.rightPadding).toBeGreaterThanOrEqual(10);
+  expect(layout.rightPadding).toBeLessThanOrEqual(16);
+  // The label stays on the left while the chevron moves to the far edge.
+  expect(layout.labelToChevron).toBeGreaterThan(60);
+  expect(layout.contentRight).toBeLessThanOrEqual(layout.iconLeft + 1);
+});
+
+// A long deep-linked value must not push the chevron out of the trigger or
+// overflow the control; the label/summary truncate inside the 180px floor.
+test("filter select triggers truncate long selected values before the chevron", async ({ page }) => {
+  const longValue = "channel-with-a-very-long-identifier-0123456789abcdef";
+  await page.goto(`/traces?window=all&channel=${longValue}`);
+  const trigger = page.locator('[data-slot="multi-select-trigger"]').first();
+  await expect(trigger).toContainText("Channel");
+  const layout = await trigger.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const icon = element.querySelector("svg")?.getBoundingClientRect();
+    return {
+      width: box.width,
+      rightPadding: box.right - icon.right,
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    };
+  });
+  expect(layout.width).toBeGreaterThanOrEqual(180);
+  expect(layout.width).toBeLessThanOrEqual(261);
+  expect(layout.rightPadding).toBeGreaterThanOrEqual(10);
+  expect(layout.rightPadding).toBeLessThanOrEqual(16);
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth + 1);
+});
+
 // The list is paged at 50 rows, but a page can carry more (an export or a
 // future keyset view). Above the threshold the table windows the rows so the
 // DOM stays bounded while the same row component renders them; scrolling

@@ -49,7 +49,7 @@ const PAGE_SIZE = 50;
  * ancestor would turn its sticky header into a scroll container of its own.
  */
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
-const FILTER_SELECT = "min-w-[180px]";
+const FILTER_SELECT = "min-w-[180px] max-w-[260px]";
 
 export function RequestsPanel() {
   const { t } = useI18n();

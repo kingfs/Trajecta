@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ## [Unreleased]
 
 ### Fixed
+- 优化筛选下拉触发器布局：`MultiSelect` 在固定 180px 最小宽度下此前缺少占满剩余宽度的内容容器，箭头紧跟标签（如 `渠道 v`）并在右侧留下大段空白；现在内容区 `flex-1` 截断、箭头固定在右内边距（与 `SelectTrigger` 一致），流量页筛选下拉宽度约束在 180–260px，长选中值在内容区截断而不会挤出箭头或撑坏筛选行；补充箭头位置与长值截断的 Playwright 回归。
 - Compose 与 live 测试栈的 healthcheck 改用 `trajecta status` 探测 `/healthz`，不再用 `nc -z` 只建立 TCP 连接后立即断开；后者被 Go TLS 监听器记为 `http: TLS handshake error ... EOF`，每个探测周期刷一条错误日志。新探针会完成 TLS 握手并校验 HTTP 200 与 `{"status":"ok"}`，镜像无需新增 `curl` 或支持跳过证书校验的 `wget`。
 - 流量页「渠道」筛选改为真正按路由渠道过滤：原控件名为「渠道」但实际发送 `provider`，后端精确匹配的是 `logs.provider`（协议提供方，如 `openai_compatible`），输入渠道名永远查不到；渠道列表也从未进入下拉。现在新增 `channel` 多值筛选，匹配 `logs.channel_id`（旧行兼容 `selected_upstream_id` 精确值与 `<channel>:` 前缀），渠道选项按当前时间窗口内的实际流量生成并显示渠道配置名；原协议提供方筛选改名为「提供方」保留为独立多选。
 - 流量页筛选从自由文本/原生控件改为 API 驱动的多选下拉：模型、提供方、Harness、解析状态均支持多值 OR 查询，Harness 不再使用硬编码 `KNOWN_HARNESS_IDS` 的 datalist 自由输入，解析状态不再使用原生单选 `<select>`；`model` 的 HTTP 语义改为大小写不敏感精确多选（不再子串匹配，自由文本检索由 `q` 承担）。会话 tab 同步获得相同的五个多选筛选与逐值移除 chip。

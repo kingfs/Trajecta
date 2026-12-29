@@ -44,7 +44,7 @@ const PAGE_SIZE = 50;
  */
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
-const FILTER_SELECT = "min-w-[180px]";
+const FILTER_SELECT = "min-w-[180px] max-w-[260px]";
 
 export function SessionsPanel() {
   const { t } = useI18n();

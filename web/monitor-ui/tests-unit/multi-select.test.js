@@ -149,6 +149,12 @@ describe("MultiSelect markup contract", () => {
     );
   });
 
+  it("fills the trigger so the chevron sits at the right padding edge", () => {
+    assert.match(source, /items-center justify-between gap-2 rounded-md border border-border bg-secondary px-3/);
+    assert.match(source, /<span className="flex min-w-0 flex-1 items-center gap-1\.5">/);
+    assert.match(source, /<ChevronDown className=\{cn\("size-3\.5 shrink-0/);
+  });
+
   it("shows the selected fallbacks and the clear button", () => {
     assert.match(source, /mergeSelectedOptions\(options, selected\)/);
     assert.match(source, /onClick=\{emitClear\}/);
