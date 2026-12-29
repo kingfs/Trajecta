@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - 流量页筛选从自由文本/原生控件改为 API 驱动的多选下拉：模型、提供方、Harness、解析状态均支持多值 OR 查询，Harness 不再使用硬编码 `KNOWN_HARNESS_IDS` 的 datalist 自由输入，解析状态不再使用原生单选 `<select>`；`model` 的 HTTP 语义改为大小写不敏感精确多选（不再子串匹配，自由文本检索由 `q` 承担）。会话 tab 同步获得相同的五个多选筛选与逐值移除 chip。
 - 修复分页器外框：`DataPagination` 使用 `<fieldset>`，而项目刻意未引入 Tailwind preflight，浏览器默认的 `2px groove` 边框与内边距形成丑陋外框；现改为无边框 `<nav>` 导航条，提供首/上一页、页码输入与总数、下一页/末页，其他使用该组件的列表页一并受益。
 - 修复筛选选项在切换时间窗口时短暂沿用旧窗口数据的问题：`/api/traces/filter-options` 返回的 `window` 与当前选择不一致时按加载中处理，不展示旧选项。
+- 修复多选筛选快速连续勾选时第一个选择被覆盖的问题：URL 由 React Router 异步应用，第二次勾选若基于旧 `selected` prop 计算会丢失第一次选择；面板现在维护即时选择状态并跳过自身触发的 URL 回显，`MultiSelect` 以最新选择引用计算下一次切换，补充单元与 Playwright 回归（真实浏览器验证中的竞态）。
 - 修复检测插件 `PATCH /api/detector-plugins/{id}` 对**已禁用**插件跳过 `settings` 校验的问题：`ValidateConfig` 只编译启用插件，导致无效设置可先落库、启用时才 400。新增 `detector.ValidatePluginSettings`，在 PATCH 事务内用同一 `buildSnapshot` 路径校验目标插件（包括 `secretmask` 的 `hot_scan` 特判），无效设置直接 400 且不落库；补充 detector/monitor 回归测试。
 - 修复 finding 摘录可能带出相邻敏感值的问题：检测器各自生成上下文摘录，若同一节点内另一个凭据/Canary/个人数据/编码块落在摘录窗口内，会在未被自己遮蔽的情况下写入 `trace_findings`（也会出现在按规则分组后的代表摘录中）。`analyzer.Runner.Analyze` 现在在所有检测器结束后，以敏感类别 finding 的匹配值分片（≥4 字节，含被窗口截断的前后缀）清洗每个 finding 的 `evidence_excerpt`，保留 `[redacted]` 占位符与非敏感证据文本（分隔符、隐形字符转义等）；补充相邻敏感值回归测试。证据边界：`trace_observations`/XIR 原始节点文本仍保留 cassette 原文，仅 findings 摘录做二次清洗。
 
