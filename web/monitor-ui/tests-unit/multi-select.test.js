@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import {
   filterOptions,
   mergeSelectedOptions,
+  sameSelection,
   selectionSummary,
   toggleOption,
 } from "../src/components/patterns/multi-select-model.ts";
@@ -50,6 +51,13 @@ describe("MultiSelect model", () => {
     const removed = toggleOption(added, "openai");
     assert.deepEqual(removed, ["anthropic"]);
     assert.deepEqual(added, ["openai", "anthropic"]);
+  });
+
+  it("compares selections by content for the optimistic-toggle ref sync", () => {
+    assert.equal(sameSelection(["a", "b"], ["a", "b"]), true);
+    assert.equal(sameSelection(["a", "b"], ["b", "a"]), false);
+    assert.equal(sameSelection([], []), true);
+    assert.equal(sameSelection(["a"], ["a", "b"]), false);
   });
 
   it("filters by label or value, case-insensitively and trimmed", () => {
@@ -115,7 +123,9 @@ describe("MultiSelect markup contract", () => {
   });
 
   it("keeps the popover open on option toggle and wires checkboxes by label", () => {
-    assert.match(source, /onCheckedChange=\{\(\) => onChange\(toggleOption\(selected, option\.value\)\)\}/);
+    assert.match(source, /onCheckedChange=\{\(\) => emitToggle\(option\.value\)\}/);
+    assert.match(source, /const emitToggle = \(value: string\) => \{\s*const next = toggleOption\(selectedRef\.current, value\);/);
+    assert.match(source, /selectedRef\.current = next;/);
     assert.match(source, /aria-label=\{option\.label \|\| option\.value\}/);
     assert.doesNotMatch(source, /PopoverClose/);
   });
@@ -141,7 +151,8 @@ describe("MultiSelect markup contract", () => {
 
   it("shows the selected fallbacks and the clear button", () => {
     assert.match(source, /mergeSelectedOptions\(options, selected\)/);
-    assert.match(source, /onClick=\{\(\) => onChange\(\[\]\)\}/);
+    assert.match(source, /onClick=\{emitClear\}/);
+    assert.match(source, /const emitClear = \(\) => \{\s*selectedRef\.current = \[\];\s*onChange\(\[\]\);/);
     assert.match(source, /disabled=\{disabled \|\| summary\.count === 0\}/);
   });
 

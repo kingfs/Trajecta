@@ -4006,6 +4006,26 @@ test("multi-value filters use repeated parameters and removable chips", async ({
   await expect.poll(() => listParams.some((params) => params.getAll("channel").join(",") === "azure-fallback")).toBe(true);
 });
 
+// Two toggles in the same task must build on each other instead of both
+// starting from the pre-click selection. The URL update is asynchronous, so
+// computing the second toggle from the stale prop would drop the first value.
+test("two rapid toggles in one multi-select keep both values", async ({ page }) => {
+  await page.goto("/traces");
+  await page.getByRole("button", { name: "Channel" }).click();
+  const content = page.locator('[data-slot="multi-select-content"]');
+  await expect(content.getByRole("checkbox", { name: "OpenAI Primary" })).toBeVisible();
+  await content.evaluate((root) => {
+    const boxes = [...root.querySelectorAll('[role="checkbox"]')];
+    for (const label of ["OpenAI Primary", "Azure Fallback"]) {
+      const box = boxes.find((el) => el.getAttribute("aria-label") === label);
+      box?.click();
+    }
+  });
+  await expect(page).toHaveURL(/channel=openai-primary/);
+  await expect(page).toHaveURL(/channel=azure-fallback/);
+  await expect(page.getByRole("button", { name: "Channel 2 selected" })).toBeVisible();
+});
+
 // Harness and parse status are multi-selects too; their option labels come
 // from the payload (harness) and the locale table (observation status).
 test("harness and parse status filters are multi-selects", async ({ page }) => {

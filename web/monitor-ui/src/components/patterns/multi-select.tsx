@@ -1,5 +1,5 @@
 import { ChevronDown, LoaderCircle, Search } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -7,7 +7,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useI18n } from "@/lib/i18n";
 import { formatCount } from "@/lib/monitor";
 import { cn } from "@/lib/utils";
-import { filterOptions, type MultiSelectProps, mergeSelectedOptions, selectionSummary, toggleOption } from "./multi-select-model";
+import {
+  filterOptions,
+  type MultiSelectProps,
+  mergeSelectedOptions,
+  sameSelection,
+  selectionSummary,
+  toggleOption,
+} from "./multi-select-model";
 
 export type { MultiSelectOption, MultiSelectProps } from "./multi-select-model";
 
@@ -41,10 +48,30 @@ export function MultiSelect({
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // The caller usually derives `selected` from the URL, and the router applies
+  // that update asynchronously. Keeping the latest selection in a ref lets two
+  // fast toggles build on each other instead of both starting from the same
+  // stale prop.
+  const selectedRef = useRef<readonly string[]>(selected);
+  useEffect(() => {
+    if (!sameSelection(selectedRef.current, selected)) {
+      selectedRef.current = selected;
+    }
+  }, [selected]);
 
   const mergedOptions = useMemo(() => mergeSelectedOptions(options, selected), [options, selected]);
   const visibleOptions = useMemo(() => filterOptions(mergedOptions, query), [mergedOptions, query]);
   const summary = useMemo(() => selectionSummary(selected, options), [selected, options]);
+
+  const emitToggle = (value: string) => {
+    const next = toggleOption(selectedRef.current, value);
+    selectedRef.current = next;
+    onChange(next);
+  };
+  const emitClear = () => {
+    selectedRef.current = [];
+    onChange([]);
+  };
 
   const triggerId = id ?? `${generatedId}-trigger`;
   const searchId = `${generatedId}-search`;
@@ -162,7 +189,7 @@ export function MultiSelect({
                       id={checkboxId}
                       checked={checked}
                       disabled={disabled}
-                      onCheckedChange={() => onChange(toggleOption(selected, option.value))}
+                      onCheckedChange={() => emitToggle(option.value)}
                       aria-label={option.label || option.value}
                     />
                     <span className="min-w-0 flex-1 truncate">{option.label || option.value}</span>
@@ -176,7 +203,7 @@ export function MultiSelect({
           ) : null}
 
           <div className="flex items-center justify-end border-t border-border-subtle pt-2">
-            <Button variant="subtle" size="sm" disabled={disabled || summary.count === 0} onClick={() => onChange([])}>
+            <Button variant="subtle" size="sm" disabled={disabled || summary.count === 0} onClick={emitClear}>
               {t("common.clearSelection")}
             </Button>
           </div>

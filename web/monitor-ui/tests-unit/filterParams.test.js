@@ -4,10 +4,12 @@ import { describe, it } from "node:test";
 import {
   TRAFFIC_FILTER_KEYS,
   appendTrafficFilters,
+  emptyTrafficFilters,
   multiParamKey,
   normalizeFilterValues,
   readMultiParam,
   readTrafficFilters,
+  sameFilterSelections,
   withoutMultiValue,
   withoutParams,
   withMultiParam,
@@ -149,5 +151,29 @@ describe("normalizeFilterValues / multiParamKey", () => {
   it("builds a stable identity for a value list", () => {
     assert.equal(multiParamKey(["a", "b"]), '["a","b"]');
     assert.notEqual(multiParamKey(["a", "b"]), multiParamKey(["b", "a"]));
+  });
+});
+
+describe("selection state helpers", () => {
+  it("builds an all-empty selection with one list per facet", () => {
+    const empty = emptyTrafficFilters();
+    assert.deepEqual(Object.keys(empty), [...TRAFFIC_FILTER_KEYS]);
+    for (const key of TRAFFIC_FILTER_KEYS) {
+      assert.deepEqual(empty[key], []);
+    }
+  });
+
+  it("compares selections by content, not array identity", () => {
+    const first = readTrafficFilters(params("channel=a&channel=b&model=gpt-5&q=ignored&window=7d"));
+    const second = readTrafficFilters(params("model=gpt-5&channel=a&channel=b"));
+    assert.equal(sameFilterSelections(first, second), true);
+    assert.equal(sameFilterSelections(first, emptyTrafficFilters()), false);
+    assert.equal(sameFilterSelections(emptyTrafficFilters(), emptyTrafficFilters()), true);
+  });
+
+  it("treats a different order as a different selection", () => {
+    const first = readTrafficFilters(params("channel=a&channel=b"));
+    const second = readTrafficFilters(params("channel=b&channel=a"));
+    assert.equal(sameFilterSelections(first, second), false);
   });
 });

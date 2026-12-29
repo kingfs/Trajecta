@@ -73,6 +73,11 @@ export function toggleOption(selected: readonly string[], value: string): string
   return [...selected, value];
 }
 
+/** Content equality for two selection lists, independent of array identity. */
+export function sameSelection(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
 /** Case-insensitive substring match against either the label or the value. */
 export function filterOptions(options: readonly MultiSelectOption[], query: string): MultiSelectOption[] {
   const needle = query.trim().toLowerCase();

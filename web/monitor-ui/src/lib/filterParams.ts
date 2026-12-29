@@ -62,6 +62,24 @@ export function readTrafficFilters(params: URLSearchParams): Record<TrafficFilte
   return out;
 }
 
+/** Fresh all-empty selection, one list per multi-value filter. */
+export function emptyTrafficFilters(): Record<TrafficFilterKey, string[]> {
+  const out = {} as Record<TrafficFilterKey, string[]>;
+  for (const key of TRAFFIC_FILTER_KEYS) {
+    out[key] = [];
+  }
+  return out;
+}
+
+/** Content equality for two facet selections, independent of array identity. */
+export function sameFilterSelections(left: Record<TrafficFilterKey, string[]>, right: Record<TrafficFilterKey, string[]>): boolean {
+  return TRAFFIC_FILTER_KEYS.every((key) => {
+    const a = left[key];
+    const b = right[key];
+    return a.length === b.length && a.every((value, index) => value === b[index]);
+  });
+}
+
 function resetPageIfChanged(next: URLSearchParams, changed: boolean, resetPage: boolean) {
   if (changed && resetPage) {
     next.delete("page");

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
@@ -19,9 +19,12 @@ import { apiPaths, apiURL } from "@/lib/api";
 import { type TraceList, traceListSchema } from "@/lib/api/schemas";
 import {
   appendTrafficFilters,
+  emptyTrafficFilters,
   multiParamKey,
   readTrafficFilters,
+  sameFilterSelections,
   TRAFFIC_FILTER_KEYS,
+  type TrafficFilterKey,
   withMultiParam,
   withoutMultiValue,
   withoutParams,
@@ -55,7 +58,13 @@ export function RequestsPanel() {
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
   const query = searchParams.get("q") || "";
   const windowValue = normalizeListWindow(searchParams.get("window") ?? undefined);
-  const selected = readTrafficFilters(searchParams);
+  // The URL remains the source of truth for links and history, but the facets
+  // keep a local selection so two quick toggles build on each other before the
+  // router applies the first navigation. Pending URL keys are echoed back by
+  // the router and skipped instead of rolling the selection back.
+  const [selected, setSelected] = useState(() => readTrafficFilters(searchParams));
+  const pendingUrls = useRef(new Set<string>());
+  const searchKey = searchParams.toString();
   const [queryDraft, setQueryDraft] = useState(query);
   const { loading: optionsLoading, data: filterOptions, error: optionsError } = useTrafficFilterOptions(windowValue);
   const optionViews = buildAllSelectOptions(filterOptions, t);
@@ -89,6 +98,15 @@ export function RequestsPanel() {
     setQueryDraft(query);
   }, [query]);
 
+  useEffect(() => {
+    if (pendingUrls.current.has(searchKey)) {
+      pendingUrls.current.clear();
+      return;
+    }
+    const fromUrl = readTrafficFilters(searchParams);
+    setSelected((current) => (sameFilterSelections(current, fromUrl) ? current : fromUrl));
+  }, [searchKey, searchParams]);
+
   const items = data?.items ?? [];
   const stats = data?.stats;
 
@@ -114,35 +132,54 @@ export function RequestsPanel() {
     }
   }
 
-  const setMultiFilter = (key: string, values: readonly string[]) => {
-    setSearchParams(withMultiParam(searchParams, key, values));
+  const scheduleUrlUpdate = (build: (current: URLSearchParams) => URLSearchParams) => {
+    setSearchParams((current) => {
+      const next = build(current);
+      pendingUrls.current.add(next.toString());
+      return next;
+    });
+  };
+  const setMultiFilter = (key: TrafficFilterKey, values: readonly string[]) => {
+    setSelected((current) => ({ ...current, [key]: [...values] }));
+    // Functional update: React Router applies it to the latest query string,
+    // so a rapid follow-up toggle cannot overwrite another in-flight change.
+    scheduleUrlUpdate((current) => withMultiParam(current, key, values));
   };
   const goToPage = (nextPage: number) => {
-    const next = new URLSearchParams(searchParams);
-    next.set("page", String(nextPage));
-    setSearchParams(next);
+    scheduleUrlUpdate((current) => {
+      const next = new URLSearchParams(current);
+      next.set("page", String(nextPage));
+      return next;
+    });
   };
   const removeFilter = (key: string, value: string) => {
     if (key === "q") {
-      setSearchParams(withoutParams(searchParams, ["q"]));
+      setQueryDraft("");
+      scheduleUrlUpdate((current) => withoutParams(current, ["q"]));
       return;
     }
-    setSearchParams(withoutMultiValue(searchParams, key, value));
+    const filterKey = key as TrafficFilterKey;
+    setSelected((current) => ({ ...current, [filterKey]: current[filterKey].filter((entry) => entry !== value) }));
+    scheduleUrlUpdate((current) => withoutMultiValue(current, filterKey, value));
   };
   const clearFilters = () => {
     setQueryDraft("");
-    setSearchParams(withoutParams(searchParams, ["q", ...TRAFFIC_FILTER_KEYS]));
+    setSelected(emptyTrafficFilters());
+    scheduleUrlUpdate((current) => withoutParams(current, ["q", ...TRAFFIC_FILTER_KEYS]));
   };
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const next = new URLSearchParams(searchParams);
-    setOrDeleteParam(next, "q", queryDraft);
-    next.set("page", "1");
-    setSearchParams(next);
+    scheduleUrlUpdate((current) => {
+      const next = new URLSearchParams(current);
+      setOrDeleteParam(next, "q", queryDraft);
+      next.set("page", "1");
+      return next;
+    });
   };
   const resetFilters = () => {
     setQueryDraft("");
-    setSearchParams(withoutParams(searchParams, ["q", ...TRAFFIC_FILTER_KEYS]));
+    setSelected(emptyTrafficFilters());
+    scheduleUrlUpdate((current) => withoutParams(current, ["q", ...TRAFFIC_FILTER_KEYS]));
   };
 
   const selectProps = {
