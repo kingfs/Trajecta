@@ -2,7 +2,8 @@ package cli
 
 import "github.com/spf13/cobra"
 
-// Register adds every server-management command group to root.
+// Register adds every server-management command group and the local status
+// health probe to root.
 //
 // The caller owns the root command and its persistent --config/--format flags;
 // rt must be bound to those flags so the groups resolve the same values. The
@@ -33,5 +34,6 @@ func Register(root *cobra.Command, rt *Runtime, opts Options) {
 		newExportCommand(rt),
 		newImportCommand(rt),
 		newStatsCommand(rt),
+		newStatusCommand(rt),
 	)
 }

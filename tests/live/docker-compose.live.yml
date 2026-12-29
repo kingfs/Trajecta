@@ -41,10 +41,11 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
-      test: ["CMD", "/app/bin/server", "version"]
+      test: ["CMD", "/app/bin/trajecta", "status"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 60s
 
   postgres-live:
     image: postgres:17-alpine

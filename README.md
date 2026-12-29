@@ -216,7 +216,7 @@ func TestChat(t *testing.T) {
 | 目录 | 职责 |
 | --- | --- |
 | `cmd/server` | 运行时二进制入口：`serve`（以及 `version`、`completion`） |
-| `cmd/trajecta`、`internal/cli` | 运维 CLI 与两个二进制共享的命令契约：upgrade、layout、db、auth、provider、models、audit、analyze、export、import、doctor… |
+| `cmd/trajecta`、`internal/cli` | 运维 CLI 与两个二进制共享的命令契约：upgrade、layout、db、auth、provider、models、audit、analyze、export、import、doctor、status… |
 | `internal/transfer` | 跨部署导入导出的 bundle 格式、逐表读写与合并语义 |
 | `internal/proxy` | 反向代理、协议入口归一化、流式响应拦截 |
 | `internal/recorder` | cassette 录制与落盘 |

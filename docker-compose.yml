@@ -91,10 +91,12 @@ services:
     # queue (30 s); give it room before Docker sends SIGKILL.
     stop_grace_period: 70s
     healthcheck:
-      # The Monitor listener is TLS-only, and BusyBox wget cannot skip
-      # certificate verification, so this is a TCP liveness probe on the
-      # listener rather than an HTTP GET.
-      test: ["CMD-SHELL", "nc -z -w 3 127.0.0.1 8081 || exit 1"]
+      # Probe /healthz with the CLI over the configured scheme (HTTPS by
+      # default). A raw TCP connect only made the TLS listener log a handshake
+      # EOF every interval; this completes a real HTTP exchange, checks the
+      # health payload, and uses the mounted config plus TRAJECTA_* env
+      # overrides (the image sets TRAJECTA_CONFIG=/app/config/config.yaml).
+      test: ["CMD", "/app/bin/trajecta", "status"]
       interval: 15s
       timeout: 5s
       retries: 10

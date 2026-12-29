@@ -217,7 +217,7 @@ The official provider catalog is gated by channel plugins (all disabled by defau
 | --- | --- |
 | `cmd/server` | Runtime binary entry point: `serve` (plus `version` and `completion`) |
 | `internal/transfer` | Cross-deployment export/import bundle format, per-table readers/writers and merge semantics |
-| `cmd/trajecta`, `internal/cli` | Operations CLI and the command contract both binaries share: upgrade, layout, db, auth, provider, models, audit, analyze, doctor… |
+| `cmd/trajecta`, `internal/cli` | Operations CLI and the command contract both binaries share: upgrade, layout, db, auth, provider, models, audit, analyze, doctor, status… |
 | `internal/proxy` | Reverse proxy, protocol entry normalization, streaming interception |
 | `internal/recorder` | Cassette recording and persistence |
 | `pkg/recordfile` | Record format parsing and writing (writes V3, reads V2 and the legacy magic) |

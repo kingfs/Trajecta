@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ## [Unreleased]
 
 ### Fixed
+- Compose 与 live 测试栈的 healthcheck 改用 `trajecta status` 探测 `/healthz`，不再用 `nc -z` 只建立 TCP 连接后立即断开；后者被 Go TLS 监听器记为 `http: TLS handshake error ... EOF`，每个探测周期刷一条错误日志。新探针会完成 TLS 握手并校验 HTTP 200 与 `{"status":"ok"}`，镜像无需新增 `curl` 或支持跳过证书校验的 `wget`。
 - 流量页「渠道」筛选改为真正按路由渠道过滤：原控件名为「渠道」但实际发送 `provider`，后端精确匹配的是 `logs.provider`（协议提供方，如 `openai_compatible`），输入渠道名永远查不到；渠道列表也从未进入下拉。现在新增 `channel` 多值筛选，匹配 `logs.channel_id`（旧行兼容 `selected_upstream_id` 精确值与 `<channel>:` 前缀），渠道选项按当前时间窗口内的实际流量生成并显示渠道配置名；原协议提供方筛选改名为「提供方」保留为独立多选。
 - 流量页筛选从自由文本/原生控件改为 API 驱动的多选下拉：模型、提供方、Harness、解析状态均支持多值 OR 查询，Harness 不再使用硬编码 `KNOWN_HARNESS_IDS` 的 datalist 自由输入，解析状态不再使用原生单选 `<select>`；`model` 的 HTTP 语义改为大小写不敏感精确多选（不再子串匹配，自由文本检索由 `q` 承担）。会话 tab 同步获得相同的五个多选筛选与逐值移除 chip。
 - 修复分页器外框：`DataPagination` 使用 `<fieldset>`，而项目刻意未引入 Tailwind preflight，浏览器默认的 `2px groove` 边框与内边距形成丑陋外框；现改为无边框 `<nav>` 导航条，提供首/上一页、页码输入与总数、下一页/末页，其他使用该组件的列表页一并受益。
@@ -21,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - 文档同步更新 `docs/MONITOR_GUIDE.md`（流量筛选、会话筛选、筛选选项接口与分页器）与 `docs/HARNESS_DETECTION.md`（harness 多选与选项来源）。
 
 ### Added
+- 新增 `trajecta status` 本地健康探测命令：默认向配置的 Monitor 监听器（`--target proxy` 可改为 LLM 代理）的 `/healthz` 发真实 HTTP/HTTPS 请求，按配置与 `TRAJECTA_*` 覆盖解析端口、TLS 与 scheme，仅在 HTTP 200 且响应为 `{"status":"ok"}` 时退出 0；支持 `--timeout`（默认 `3s`）与 `--format json`。它是 Compose healthcheck 的探测方式，只连回环地址、不校验证书（默认证书对是自签占位）、不发认证信息、不读数据库。
 - 新增 `GET /api/traces/filter-options?window=today|7d|30d|all`（任意已登录角色可读，GET only）：返回当前时间窗口内 client-visible 流量实际出现过的渠道、模型、提供方、Harness 与解析状态及计数，数组非 null；渠道 label 解析配置名（缺失回退 ID），Harness label 取窗口内最近非空显示名（缺失回退 canonical id），解析状态按固定顺序仅返回计数 > 0 的项。该读属于 `traffic` 实时主题，切换窗口或录制新请求时刷新。
 - 新增可复用多选下拉组件 `components/patterns/multi-select.tsx`（Radix Popover + 搜索 + checkbox 多选，支持已选回退显示、加载/空/错误态、键盘 Esc 与焦点归还）及纯逻辑/单元测试；新增前端筛选参数工具 `lib/filterParams.ts` 与筛选选项展示工具 `features/traffic/filterOptions.ts`，并补充 unit 与 Playwright 覆盖（窗口联动、重复参数、逐值 chip、Harness/解析状态多选、选项失败降级、会话 tab、分页器、realtime 刷新）。
 - 内容安全 DFA 检测能力（`pkg/contentguard`）：新增五台 report-only Ragel 机（`hidden`/`markers`/`links`/`candidates`/`base64`）及原生校验/分类层，覆盖隐形字符、BiDi 控制符、Unicode Tags、异常控制符与 ASCII 走私，ANSI CSI/OSC 转义，伪造模型角色分隔符，部署期 Canary 精确匹配，`javascript:`/`vbscript:`/`data:text/html`/`data:image/svg+xml` 与外部 Markdown 图片，内网/回环/链路本地/CGNAT/云元数据 IPv4 分类，邮箱与公网 IPv4 候选，以及带香农熵门控、限量解码与深度 1 复扫的 Base64 载荷与无前缀高熵候选。生成命令 `task generate:contentguard`，生成物已提交；规则目录、检测点与 OWASP LLM/Agentic 2026 映射见 `docs/CONTENT_SECURITY_DFA.md`。
