@@ -62,6 +62,10 @@ export const apiPaths = {
   eventResolve: (eventID: string | number | boolean | undefined) => `/api/events/${encodePathPart(eventID)}/resolve`,
   eventIgnore: (eventID: string | number | boolean | undefined) => `/api/events/${encodePathPart(eventID)}/ignore`,
   traces: "/api/traces",
+  // Distinct filterable values that appeared in the selected traffic window.
+  // A live collection read, not a snapshot: see REALTIME_LIVE_SUBPATHS in
+  // lib/realtime.ts.
+  traceFilterOptions: "/api/traces/filter-options",
   findings: "/api/findings",
   // The credential-masking audit table. It is the only read that returns the
   // masked value next to the stand-in that replaced it; the event feed

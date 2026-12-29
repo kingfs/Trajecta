@@ -84,7 +84,7 @@ Trajecta 记录的是 HTTP 交换本身，一个 `POST /v1/messages` 既可能�
 1. **cassette meta**（`pkg/recordfile.MetaData`）：`client_harness`、`client_harness_name`、`client_harness_version`、`client_harness_kind`、`client_harness_confidence`、`client_harness_tags`。raw `.http` 因此可以单独回答「这是谁发的」，replay 不受影响。
 2. **cassette prelude 事件**：一条 `# event: {"type":"harness.detected", ...}`，attributes 含 `harness`、`name`、`version`、`kind`、`confidence`、`tags`、`evidence`。这是持久、可读、可回放的记录。
 3. **application DB 的 `logs` 行**：上述六个字段的索引列（`client_harness`、`client_harness_name`、`client_harness_version`、`client_harness_kind`、`client_harness_confidence`、`client_harness_tags_json`），由 Postgres migration `20261105120000_add_log_client_harness` 与 SQLite 启动 schema 建立。列不加索引：唯一的谓词是列表过滤，`recorded_at` 已有索引负责收窄窗口，`logs` 是最热的写入表，多一个索引是纯写放大。
-4. **API 与 UI**：`GET /api/traces` 的每一行返回这六个字段并支持 `?harness=<id>`（大小写不敏感精确匹配）；trace 详情的 `header.meta` 带同一组字段；`list_traces` MCP 工具暴露同样的过滤参数。Monitor 在请求列表显示可点击的 harness 标签（点击即按该 harness 过滤），详情页显示能力/SDK 标签。
+4. **API 与 UI**：`GET /api/traces` 的每一行返回这六个字段并支持 `?harness=<id>`（大小写不敏感精确匹配，可重复传参或逗号分隔实现多值 OR）；trace 详情的 `header.meta` 带同一组字段；`list_traces` MCP 工具暴露同样的过滤参数。Monitor 在请求列表显示可点击的 harness 标签（点击即按该 harness 过滤），详情页显示能力/SDK 标签；流量页的 Harness 筛选是 API 驱动的多选下拉，选项来自 `GET /api/traces/filter-options?window=...` 当前窗口内实际出现过的 harness（带计数），不再使用硬编码的 datalist 自由输入。
 
 ## 边界与已知误判
 

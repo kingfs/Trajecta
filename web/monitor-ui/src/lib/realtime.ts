@@ -77,8 +77,19 @@ export const REALTIME_TOPIC_PREFIXES = {
  */
 const REALTIME_SNAPSHOT_ROOTS = ["/api/traces", "/api/sessions", "/api/models", "/api/channels", "/api/upstreams"];
 
+/**
+ * Collection sub-resources that are live aggregates rather than one record.
+ * They live below a snapshot root, so the snapshot rule would otherwise
+ * classify the traffic filter options as immutable and never refresh them when
+ * a new request is recorded.
+ */
+const REALTIME_LIVE_SUBPATHS = ["/api/traces/filter-options"];
+
 function isSnapshotURL(url: JSONPayload) {
   const path = url.split("?")[0].replace(/\/+$/, "");
+  if (REALTIME_LIVE_SUBPATHS.includes(path)) {
+    return false;
+  }
   return REALTIME_SNAPSHOT_ROOTS.some((root) => path.startsWith(`${root}/`));
 }
 

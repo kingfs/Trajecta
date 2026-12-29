@@ -193,7 +193,12 @@ func (s *Store) insertSessionSummaryFromLogsSQL(whereSQL string) string {
 // The harness classification is per request as well - one session can mix clients - so it
 // joins that group.
 func sessionSummaryFilterSupported(filter ListFilter) bool {
-	return strings.TrimSpace(filter.Harness) == "" &&
+	return len(filter.Channels) == 0 &&
+		len(filter.Models) == 0 &&
+		len(filter.Providers) == 0 &&
+		len(filter.Harnesses) == 0 &&
+		len(filter.ObservationStatuses) == 0 &&
+		strings.TrimSpace(filter.Harness) == "" &&
 		strings.TrimSpace(filter.Model) == "" &&
 		strings.TrimSpace(filter.Query) == "" &&
 		strings.TrimSpace(filter.Endpoint) == "" &&

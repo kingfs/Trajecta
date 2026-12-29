@@ -531,6 +531,29 @@ export const traceListSchema = z.object({
 });
 export type TraceList = z.infer<typeof traceListSchema>;
 
+/** One selectable value of a traffic filter facet. */
+export const filterOptionSchema = z.object({
+  value: z.string(),
+  label: z.string(),
+  count: z.number().optional(),
+});
+export type FilterOption = z.infer<typeof filterOptionSchema>;
+
+/**
+ * `GET /api/traces/filter-options?window=...` -> the values that appeared in
+ * the selected window. Every array is a real Go slice initialized before
+ * encoding (so it is never null), and `count` is optional.
+ */
+export const traceFilterOptionsSchema = z.object({
+  window: z.string(),
+  channels: z.array(filterOptionSchema),
+  models: z.array(filterOptionSchema),
+  providers: z.array(filterOptionSchema),
+  harnesses: z.array(filterOptionSchema),
+  observations: z.array(filterOptionSchema),
+});
+export type TraceFilterOptions = z.infer<typeof traceFilterOptionsSchema>;
+
 /** `recordfile.MetaData`: the cassette prelude's request facts. */
 export const recordMetaSchema = z.object({
   request_id: z.string().optional(),

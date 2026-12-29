@@ -580,34 +580,20 @@ func buildTraceLogPredicates(filter ListFilter) []predicate.TraceLog {
 	if harness := strings.TrimSpace(filter.Harness); harness != "" {
 		predicates = append(predicates, tracelog.ClientHarnessEqualFold(harness))
 	}
-	switch strings.ToLower(strings.TrimSpace(filter.ObservationStatus)) {
-	case "parsed", "failed", "queued", "running", "unsupported":
-		status := strings.ToLower(strings.TrimSpace(filter.ObservationStatus))
-		predicates = append(predicates, predicate.TraceLog(func(s *entsql.Selector) {
-			obs := entsql.Table("trace_observations")
-			job := entsql.Table("parse_jobs")
-			obsStatus := entsql.Select(obs.C("trace_id")).
-				From(obs).
-				Where(entsql.And(
-					entsql.ColumnsEQ(obs.C("trace_id"), s.C(tracelog.FieldTraceID)),
-					entsql.EQ(obs.C("status"), status),
-				))
-			jobStatus := entsql.Select(job.C("trace_id")).
-				From(job).
-				Where(entsql.And(
-					entsql.ColumnsEQ(job.C("trace_id"), s.C(tracelog.FieldTraceID)),
-					entsql.EQ(job.C("status"), status),
-				))
-			s.Where(entsql.Or(entsql.Exists(obsStatus), entsql.Exists(jobStatus)))
-		}))
-	case "unparsed":
-		predicates = append(predicates, predicate.TraceLog(func(s *entsql.Selector) {
-			obs := entsql.Table("trace_observations")
-			sub := entsql.Select(obs.C("trace_id")).
-				From(obs).
-				Where(entsql.ColumnsEQ(obs.C("trace_id"), s.C(tracelog.FieldTraceID)))
-			s.Where(entsql.NotExists(sub))
-		}))
+	if values := normalizedFilterValues(filter.Channels); len(values) > 0 {
+		predicates = append(predicates, channelFilterPredicate(values))
+	}
+	if values := normalizedFilterValues(filter.Models); len(values) > 0 {
+		predicates = append(predicates, lowerEqualsAnyPredicate(tracelog.FieldModel, values))
+	}
+	if values := normalizedFilterValues(filter.Providers); len(values) > 0 {
+		predicates = append(predicates, lowerEqualsAnyPredicate(tracelog.FieldProvider, values))
+	}
+	if values := normalizedFilterValues(filter.Harnesses); len(values) > 0 {
+		predicates = append(predicates, lowerEqualsAnyPredicate(tracelog.FieldClientHarness, values))
+	}
+	if statuses := normalizedObservationFilterStatuses(filter); len(statuses) > 0 {
+		predicates = append(predicates, observationStatusPredicate(statuses))
 	}
 	if filter.MissingUsage {
 		predicates = append(predicates, tracelog.TotalTokensEQ(0), tracelog.StatusCodeGTE(200), tracelog.StatusCodeLT(300))
@@ -716,16 +702,30 @@ func buildLogFilterClause(filter ListFilter, alias string) (string, []any) {
 		clauses = append(clauses, `LOWER(`+column("client_harness")+`) = LOWER(?)`)
 		args = append(args, harness)
 	}
-	switch strings.ToLower(strings.TrimSpace(filter.ObservationStatus)) {
-	case "parsed", "failed", "queued", "running", "unsupported":
-		clauses = append(clauses, `(
-			EXISTS (SELECT 1 FROM trace_observations o WHERE o.trace_id = `+outerTraceColumn+` AND o.status = ?) OR
-			EXISTS (SELECT 1 FROM parse_jobs p WHERE p.trace_id = `+outerTraceColumn+` AND p.status = ?)
-		)`)
-		status := strings.ToLower(strings.TrimSpace(filter.ObservationStatus))
-		args = append(args, status, status)
-	case "unparsed":
-		clauses = append(clauses, `NOT EXISTS (SELECT 1 FROM trace_observations o WHERE o.trace_id = `+outerTraceColumn+`)`)
+	if values := normalizedFilterValues(filter.Channels); len(values) > 0 {
+		clause, channelArgs := channelFilterClause(column, values)
+		clauses = append(clauses, clause)
+		args = append(args, channelArgs...)
+	}
+	if values := normalizedFilterValues(filter.Models); len(values) > 0 {
+		clause, modelArgs := lowerEqualsAnyClause(column("model"), values)
+		clauses = append(clauses, clause)
+		args = append(args, modelArgs...)
+	}
+	if values := normalizedFilterValues(filter.Providers); len(values) > 0 {
+		clause, providerArgs := lowerEqualsAnyClause(column("provider"), values)
+		clauses = append(clauses, clause)
+		args = append(args, providerArgs...)
+	}
+	if values := normalizedFilterValues(filter.Harnesses); len(values) > 0 {
+		clause, harnessArgs := lowerEqualsAnyClause(column("client_harness"), values)
+		clauses = append(clauses, clause)
+		args = append(args, harnessArgs...)
+	}
+	if statuses := normalizedObservationFilterStatuses(filter); len(statuses) > 0 {
+		clause, statusArgs := observationFilterClause(statuses, outerTraceColumn)
+		clauses = append(clauses, clause)
+		args = append(args, statusArgs...)
 	}
 	if filter.MissingUsage {
 		clauses = append(clauses, `(`+column("total_tokens")+` = 0 AND `+column("status_code")+` >= 200 AND `+column("status_code")+` < 300)`)

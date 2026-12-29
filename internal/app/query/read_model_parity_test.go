@@ -77,6 +77,18 @@ func TestListReadModelsMatchMonitorHandlers(t *testing.T) {
 		assertParityJSON(t, handlerBody, model)
 	})
 
+	t.Run("sessions multi-value filter", func(t *testing.T) {
+		const rawQuery = "window=all&page=1&page_size=10&model=gpt-4o,claude-3-5-sonnet&channel=alpha,beta&provider=openai,anthropic"
+		handlerBody := parityGet(t, mux, "/api/sessions?"+rawQuery)
+		values, _ := url.ParseQuery(rawQuery)
+		filter := query.ParseSessionListFilter(values, loc)
+		model, err := query.LoadSessionListLegacy(ctx, st, 1, 10, filter)
+		if err != nil {
+			t.Fatalf("LoadSessionListLegacy(multi) error = %v", err)
+		}
+		assertParityJSON(t, handlerBody, model)
+	})
+
 	t.Run("traces", func(t *testing.T) {
 		const rawQuery = "window=all&page_size=10"
 		handlerBody := parityGet(t, mux, "/api/traces?"+rawQuery)
@@ -115,6 +127,18 @@ func TestListReadModelsMatchMonitorHandlers(t *testing.T) {
 		if !sawChildCount || !sawPreview || !sawAudit {
 			t.Fatalf("trace parity fixture coverage missing (child=%v preview=%v audit=%v): %s", sawChildCount, sawPreview, sawAudit, handlerBody)
 		}
+	})
+
+	t.Run("traces multi-value filter", func(t *testing.T) {
+		const rawQuery = "window=all&page_size=10&model=gpt-4o,claude-3-5-sonnet&channel=alpha,beta&provider=openai,anthropic"
+		handlerBody := parityGet(t, mux, "/api/traces?"+rawQuery)
+		values, _ := url.ParseQuery(rawQuery)
+		filter := query.ParseListFilter(values, loc)
+		model, err := query.LoadTraceListLegacy(ctx, st, 1, 10, filter, "")
+		if err != nil {
+			t.Fatalf("LoadTraceListLegacy(multi) error = %v", err)
+		}
+		assertParityJSON(t, handlerBody, model)
 	})
 
 	t.Run("traces keyset pages", func(t *testing.T) {
@@ -266,6 +290,8 @@ func TestTransportListRoutesMatchLegacyFallback(t *testing.T) {
 		{"sessions project filter", "/api/sessions?window=all&page=1&page_size=10&project=%2Frepo%2Falpha"},
 		{"traces", "/api/traces?window=all&page_size=10"},
 		{"traces filter", "/api/traces?window=all&page_size=10&model=gpt-4o&status=200"},
+		{"traces multi filter", "/api/traces?window=all&page_size=10&model=gpt-4o,claude-3-5-sonnet&channel=alpha,beta&provider=openai,anthropic"},
+		{"sessions multi filter", "/api/sessions?window=all&page=1&page_size=10&model=gpt-4o,claude-3-5-sonnet&channel=alpha,beta&provider=openai,anthropic"},
 		{"channels", "/api/channels?window=all"},
 		{"channels without usage", "/api/channels?window=all&include_usage=0"},
 		{"models", "/api/models?window=all"},

@@ -242,6 +242,9 @@ test.beforeEach(async ({ page }) => {
     if (path === "/api/model-aliases" && method === "GET") {
       return route.fulfill({ json: { items: modelAliasPayload() } });
     }
+    if (path === "/api/traces/filter-options") {
+      return route.fulfill({ json: traceFilterOptionsPayload(url.searchParams.get("window") || "all") });
+    }
     if (path === "/api/traces") {
       return route.fulfill({ json: traceListPayload() });
     }
@@ -3047,6 +3050,36 @@ function traceListPayload() {
   };
 }
 
+// The distinct values the filter-options endpoint reports for the traffic
+// window. The panels use these to populate the channel/model/provider/harness/
+// observation multi-selects; a test that needs a different set overrides the
+// route for `/api/traces/filter-options`.
+function traceFilterOptionsPayload(window = "all") {
+  return {
+    window,
+    channels: [
+      { value: "openai-primary", label: "OpenAI Primary", count: 12 },
+      { value: "azure-fallback", label: "Azure Fallback", count: 2 },
+    ],
+    models: [
+      { value: "gpt-5", label: "gpt-5", count: 10 },
+      { value: "claude-sonnet-4-5", label: "claude-sonnet-4-5", count: 2 },
+    ],
+    providers: [
+      { value: "openai", label: "openai", count: 10 },
+      { value: "anthropic", label: "anthropic", count: 2 },
+    ],
+    harnesses: [
+      { value: "codex-cli", label: "Codex CLI", count: 5 },
+      { value: "claude-code", label: "Claude Code", count: 3 },
+    ],
+    observations: [
+      { value: "parsed", label: "parsed", count: 8 },
+      { value: "failed", label: "failed", count: 2 },
+    ],
+  };
+}
+
 function sessionListPayload() {
   return {
     page: 1,
@@ -3872,7 +3905,9 @@ test("traffic filters surface as removable chips and keep the window", async ({ 
   const chips = bar.locator(".filter-chip");
   await expect(chips).toHaveCount(2);
   await expect(chips.nth(0)).toContainText("Search: gpt-5");
-  await expect(chips.nth(1)).toContainText("Channel: openai");
+  // The provider dimension keeps the `provider` parameter; its label is
+  // "Provider" now that channels have their own filter.
+  await expect(chips.nth(1)).toContainText("Provider: openai");
 
   await chips.nth(1).click();
   await expect(page).not.toHaveURL(/provider=/);
@@ -3884,6 +3919,216 @@ test("traffic filters surface as removable chips and keep the window", async ({ 
   await expect(bar).toHaveCount(0);
   await expect(page).toHaveURL(/window=7d/);
   await expect(page).not.toHaveURL(/q=/);
+});
+
+// The filter selects are API-driven: their options are the distinct values the
+// server saw in the selected window, not a static list. Switching the range
+// re-reads that payload and the options change with it.
+test("traffic filter options follow the selected window", async ({ page }) => {
+  const optionReads = [];
+  await page.route("**/api/traces/filter-options*", (route) => {
+    const windowValue = new URL(route.request().url()).searchParams.get("window");
+    optionReads.push(windowValue);
+    const payload = traceFilterOptionsPayload(windowValue);
+    if (windowValue === "7d") {
+      return route.fulfill({
+        json: {
+          ...payload,
+          channels: [{ value: "azure-fallback", label: "Azure Fallback", count: 4 }],
+          models: [{ value: "claude-sonnet-4-5", label: "claude-sonnet-4-5", count: 4 }],
+        },
+      });
+    }
+    return route.fulfill({ json: payload });
+  });
+
+  await page.goto("/traces");
+  await expect.poll(() => optionReads).toContain("today");
+  await page.getByRole("button", { name: "Channel" }).click();
+  const content = page.locator('[data-slot="multi-select-content"]');
+  await expect(content).toBeVisible();
+  await expect(content.getByRole("checkbox", { name: "OpenAI Primary" })).toBeVisible();
+  await expect(content.getByRole("checkbox", { name: "Azure Fallback" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(content).toHaveCount(0);
+
+  await page.getByRole("radiogroup").getByRole("radio", { name: "Last 7 days", exact: true }).click();
+  await expect.poll(() => optionReads).toContain("7d");
+  await page.getByRole("button", { name: "Channel" }).click();
+  await expect(content.getByRole("checkbox", { name: "Azure Fallback" })).toBeVisible();
+  await expect(content.getByRole("checkbox", { name: "OpenAI Primary" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+});
+
+// Multi-select writes repeated parameters (`?channel=a&channel=b`, OR on the
+// server), resets the page, and every selected value gets its own removable
+// chip whose text is the API option's label, not the raw channel id.
+test("multi-value filters use repeated parameters and removable chips", async ({ page }) => {
+  const listParams = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname === "/api/traces") {
+      listParams.push(url.searchParams);
+    }
+  });
+
+  await page.goto("/traces?page=4");
+  await page.getByRole("button", { name: "Channel" }).click();
+  const content = page.locator('[data-slot="multi-select-content"]');
+  await content.getByRole("checkbox", { name: "OpenAI Primary" }).click();
+  await content.getByRole("checkbox", { name: "Azure Fallback" }).click();
+  // Picking several values keeps the popover open.
+  await expect(content).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await expect(page).toHaveURL(/channel=openai-primary/);
+  await expect(page).toHaveURL(/channel=azure-fallback/);
+  await expect(page).not.toHaveURL(/page=4/);
+  await expect
+    .poll(() =>
+      listParams.some(
+        (params) =>
+          params.getAll("channel").join(",") === "openai-primary,azure-fallback" && params.get("page") === "1",
+      ),
+    )
+    .toBe(true);
+  await expect(page.getByRole("button", { name: "Channel 2 selected" })).toBeVisible();
+
+  const chips = page.locator('[data-slot="requests-filters"] .filter-chip');
+  await expect(chips).toHaveCount(2);
+  await expect(chips.nth(0)).toContainText("Channel: OpenAI Primary");
+  await expect(chips.nth(1)).toContainText("Channel: Azure Fallback");
+
+  await chips.nth(0).click();
+  await expect(page).not.toHaveURL(/channel=openai-primary/);
+  await expect(page).toHaveURL(/channel=azure-fallback/);
+  await expect(chips).toHaveCount(1);
+  await expect.poll(() => listParams.some((params) => params.getAll("channel").join(",") === "azure-fallback")).toBe(true);
+});
+
+// Harness and parse status are multi-selects too; their option labels come
+// from the payload (harness) and the locale table (observation status).
+test("harness and parse status filters are multi-selects", async ({ page }) => {
+  const listParams = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname === "/api/traces") {
+      listParams.push(url.searchParams);
+    }
+  });
+
+  await page.goto("/traces");
+  await page.getByRole("button", { name: "Harness" }).click();
+  const content = page.locator('[data-slot="multi-select-content"]');
+  await content.getByRole("checkbox", { name: "Codex CLI" }).click();
+  await content.getByRole("checkbox", { name: "Claude Code" }).click();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Observation status" }).click();
+  await content.getByRole("checkbox", { name: "parse failed" }).click();
+  await page.keyboard.press("Escape");
+
+  await expect(page).toHaveURL(/harness=codex-cli/);
+  await expect(page).toHaveURL(/harness=claude-code/);
+  await expect(page).toHaveURL(/observation=failed/);
+  await expect
+    .poll(() =>
+      listParams.some(
+        (params) =>
+          params.getAll("harness").join(",") === "codex-cli,claude-code" &&
+          params.getAll("observation").join(",") === "failed",
+      ),
+    )
+    .toBe(true);
+  const chips = page.locator('[data-slot="requests-filters"] .filter-chip');
+  await expect(chips.nth(0)).toContainText("Harness: Codex CLI");
+  await expect(chips.nth(1)).toContainText("Harness: Claude Code");
+  await expect(chips.nth(2)).toContainText("Observation status: parse failed");
+});
+
+// A failed filter-options read is local to the selects: the list still loads
+// and each dropdown says why it is empty.
+test("a failing filter-options read does not block the traffic list", async ({ page }) => {
+  await page.route("**/api/traces/filter-options*", (route) =>
+    route.fulfill({ status: 500, json: { error: "filters unavailable" } }),
+  );
+  await page.goto("/traces");
+  await expect(page.locator(".trace-row").first()).toBeVisible();
+  await page.getByRole("button", { name: "Channel" }).click();
+  const content = page.locator('[data-slot="multi-select-content"]');
+  await expect(content.getByRole("alert")).toContainText("Unable to load options");
+  await expect(content.getByRole("alert")).toContainText("filters unavailable");
+});
+
+// The sessions tab shares the same filters: same multi-selects, repeated
+// parameters on `/api/sessions`, and the project chip still separate.
+test("the sessions tab uses the same multi-select filters", async ({ page }) => {
+  const sessionParams = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname === "/api/sessions") {
+      sessionParams.push(url.searchParams);
+    }
+  });
+  await page.goto("/traces?tab=sessions&project=%2Fwork%2Fdemo");
+  await expect(page.getByRole("heading", { name: "Recent sessions" })).toBeVisible();
+  await expect(page.locator(".filter-chip-row")).toContainText("/work/demo");
+
+  await page.getByRole("button", { name: "Model" }).click();
+  const content = page.locator('[data-slot="multi-select-content"]');
+  await content.getByRole("checkbox", { name: "gpt-5" }).click();
+  await page.keyboard.press("Escape");
+
+  await expect(page).toHaveURL(/tab=sessions/);
+  await expect(page).toHaveURL(/model=gpt-5/);
+  await expect(page).toHaveURL(/project=%2Fwork%2Fdemo/);
+  await expect
+    .poll(() =>
+      sessionParams.some(
+        (params) =>
+          params.get("model") === "gpt-5" && params.get("project") === "/work/demo" && params.get("window") === "today",
+      ),
+    )
+    .toBe(true);
+  const chips = page.locator('[data-slot="requests-filters"] .filter-chip');
+  await expect(chips).toHaveCount(1);
+  await expect(chips.first()).toContainText("Model: gpt-5");
+});
+
+// The pager is a navigation landmark, not a bordered fieldset, and its
+// previous/next/first/last buttons drive the URL page parameter.
+test("the traffic pager is a nav without a fieldset and pages through results", async ({ page }) => {
+  const base = traceListPayload();
+  const pages = [];
+  await page.route(/\/api\/traces(\?|$)/, (route) => {
+    const pageNumber = Number(new URL(route.request().url()).searchParams.get("page") || "1");
+    pages.push(pageNumber);
+    return route.fulfill({ json: { ...base, page: pageNumber, total: 120, total_pages: 3 } });
+  });
+  await page.goto("/traces");
+  const pager = page.locator('[data-slot="data-pagination"]');
+  await expect(pager).toBeVisible();
+  await expect(pager).toHaveJSProperty("tagName", "NAV");
+  await expect(pager.locator("fieldset")).toHaveCount(0);
+  await expect(pager).toHaveCSS("border-top-width", "0px");
+  await expect(pager.getByRole("button", { name: "Previous" })).toBeDisabled();
+  await expect(pager.getByRole("button", { name: "Next" })).toBeEnabled();
+
+  await pager.getByRole("button", { name: "Next" }).click();
+  await expect.poll(() => pages).toContain(2);
+  await expect(page).toHaveURL(/page=2/);
+  await expect(pager.getByLabel("Page number")).toHaveValue("2");
+
+  await pager.getByRole("button", { name: "Last page" }).click();
+  await expect.poll(() => pages).toContain(3);
+  await expect(page).toHaveURL(/page=3/);
+  await expect(pager.getByLabel("Page number")).toHaveValue("3");
+  await expect(pager.getByRole("button", { name: "Next" })).toBeDisabled();
+
+  await pager.getByRole("button", { name: "First page" }).click();
+  await expect.poll(() => pages).toContain(1);
+  await expect(page).toHaveURL(/page=1/);
+  await expect(pager.getByLabel("Page number")).toHaveValue("1");
 });
 
 // The list is paged at 50 rows, but a page can carry more (an export or a
@@ -3992,17 +4237,24 @@ test("a realtime topic message refetches the reads that belong to it", async ({ 
 
   const tracesRequests = [];
   let listTraces = 0;
+  let optionReads = 0;
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/api/traces") {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/traces") {
       listTraces += 1;
       tracesRequests.push(listTraces);
+    }
+    if (path === "/api/traces/filter-options") {
+      optionReads += 1;
     }
   });
 
   await page.goto("/traces");
   await expect(page.getByRole("heading", { name: "Traffic" })).toBeVisible();
   await expect.poll(() => listTraces).toBeGreaterThan(0);
+  await expect.poll(() => optionReads).toBeGreaterThan(0);
   const afterLoad = listTraces;
+  const optionsAfterLoad = optionReads;
 
   // A topic the page does not read must not wake it up.
   for (const socket of sockets) {
@@ -4010,12 +4262,15 @@ test("a realtime topic message refetches the reads that belong to it", async ({ 
   }
   await page.waitForTimeout(400);
   expect(listTraces, "an unrelated topic refetched the trace list").toBe(afterLoad);
+  expect(optionReads, "an unrelated topic refetched the filter options").toBe(optionsAfterLoad);
 
-  // The topic it does read must.
+  // The topic it does read must: both the list and the filter-options read
+  // (a sub-resource of the trace collection, not a snapshot) refresh.
   for (const socket of sockets) {
     socket.send(JSON.stringify({ topic: "traffic" }));
   }
   await expect.poll(() => listTraces, { timeout: 5_000 }).toBeGreaterThan(afterLoad);
+  await expect.poll(() => optionReads, { timeout: 5_000 }).toBeGreaterThan(optionsAfterLoad);
 });
 
 // The rail and the Overview page show the same unread count. The page used to
@@ -5051,7 +5306,13 @@ test("the migrated inputs keep the form-control box", async ({ page }) => {
   expect(box.border).toBe(tokens.border);
   // `.filter-input-wide` was a 260px floor and `.filter-input` a 180px one.
   expect(box.minWidth).toBe("260px");
-  await expect(page.getByPlaceholder("Channel").first()).toHaveCSS("min-width", "180px");
+  // The category filters are multi-select triggers now; they keep the 180px
+  // floor and the same 32px box, and show the field name instead of a
+  // placeholder.
+  const select = page.locator('[data-slot="multi-select-trigger"]').first();
+  await expect(select).toContainText("Channel");
+  await expect(select).toHaveCSS("min-width", "180px");
+  await expect(select).toHaveCSS("height", "32px");
 });
 
 // A native select can carry an empty-string option and show its label; Radix

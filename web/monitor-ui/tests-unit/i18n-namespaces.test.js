@@ -120,7 +120,9 @@ describe("locale namespaces", () => {
       // The content-safety detection plugins add 8 plugins.kind.* labels
       // (hidden content, terminal escape, prompt injection, canary, dangerous
       // link, network endpoint, PII candidate, encoded payload).
-      assert.equal(seen.size, 2651, `${language} flattened key count changed`);
+      // The trace filter rework adds 10 keys: 8 common.* option/search/clear
+      // labels, requests.channel and requests.parseUnsupported.
+      assert.equal(seen.size, 2661, `${language} flattened key count changed`);
     }
   });
 });

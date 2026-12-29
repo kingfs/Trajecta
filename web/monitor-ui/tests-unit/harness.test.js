@@ -183,6 +183,17 @@ describe("harnessFilterSearch / harnessFilterHref", () => {
     assert.equal(params.get("page"), "1");
   });
 
+  it("keeps repeated multi-value filters while picking a harness", () => {
+    const params = searchOf(
+      harnessFilterHref("/traces", "?channel=openai-primary&channel=azure-fallback&model=gpt-5&observation=failed&page=4", "claude-code"),
+    );
+    assert.deepEqual(params.getAll("channel"), ["openai-primary", "azure-fallback"]);
+    assert.deepEqual(params.getAll("observation"), ["failed"]);
+    assert.equal(params.get("model"), "gpt-5");
+    assert.deepEqual(params.getAll("harness"), ["claude-code"]);
+    assert.equal(params.get("page"), "1");
+  });
+
   it("drops the parameter when asked to clear it and tolerates a leading question mark", () => {
     const params = searchOf(harnessFilterHref("/traces", "harness=claude-code&page=2", ""));
     assert.equal(params.get("harness"), null);

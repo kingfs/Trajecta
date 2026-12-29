@@ -10,8 +10,9 @@ import (
 )
 
 // ParseListFilter turns a trace/session list query string into a store filter.
-// It mirrors the Monitor's historical parseListFilter mapping so the read model
-// and the handler can answer the same request with the same rows.
+// The Monitor's legacy parseListFilter delegates here so the read model and the
+// handler answer the same request with the same rows. Each facet accepts both
+// repeated parameters and comma-separated values, combined with OR.
 func ParseListFilter(values url.Values, loc *time.Location) store.ListFilter {
 	if values == nil {
 		return store.ListFilter{}
@@ -21,23 +22,64 @@ func ParseListFilter(values url.Values, loc *time.Location) store.ListFilter {
 		_, since = trafficListWindowFor(raw, loc)
 	}
 	return store.ListFilter{
-		Since:             since,
-		Query:             strings.TrimSpace(values.Get("q")),
-		Provider:          strings.TrimSpace(values.Get("provider")),
-		Model:             strings.TrimSpace(values.Get("model")),
-		Endpoint:          strings.TrimSpace(values.Get("endpoint")),
-		SelectedUpstream:  strings.TrimSpace(values.Get("upstream")),
-		Harness:           strings.TrimSpace(values.Get("harness")),
-		Status:            strings.TrimSpace(values.Get("status")),
-		ObservationStatus: strings.TrimSpace(firstNonEmptyListValue(values.Get("observation"), values.Get("observation_status"))),
-		MissingUsage:      parseListBool(values.Get("missing_usage")),
-		MinDurationMs:     int64(parseListInt(values.Get("min_duration_ms"))),
-		MaxDurationMs:     int64(parseListInt(values.Get("max_duration_ms"))),
-		MinTTFTMs:         int64(parseListInt(values.Get("min_ttft_ms"))),
-		MaxTTFTMs:         int64(parseListInt(values.Get("max_ttft_ms"))),
-		MinTokens:         parseListInt(values.Get("min_tokens")),
-		MaxTokens:         parseListInt(values.Get("max_tokens")),
+		Since:               since,
+		Query:               strings.TrimSpace(values.Get("q")),
+		Endpoint:            strings.TrimSpace(values.Get("endpoint")),
+		SelectedUpstream:    strings.TrimSpace(values.Get("upstream")),
+		Status:              strings.TrimSpace(values.Get("status")),
+		Channels:            parseListMultiValues(values, "channel", "channels"),
+		Models:              parseListMultiValues(values, "model", "models"),
+		Providers:           parseListMultiValues(values, "provider", "providers"),
+		Harnesses:           parseListMultiValues(values, "harness", "harnesses"),
+		ObservationStatuses: parseListObservationStatuses(values),
+		MissingUsage:        parseListBool(values.Get("missing_usage")),
+		MinDurationMs:       int64(parseListInt(values.Get("min_duration_ms"))),
+		MaxDurationMs:       int64(parseListInt(values.Get("max_duration_ms"))),
+		MinTTFTMs:           int64(parseListInt(values.Get("min_ttft_ms"))),
+		MaxTTFTMs:           int64(parseListInt(values.Get("max_ttft_ms"))),
+		MinTokens:           parseListInt(values.Get("min_tokens")),
+		MaxTokens:           parseListInt(values.Get("max_tokens")),
 	}
+}
+
+// parseListMultiValues reads one filter facet from its query aliases. Every
+// alias supports both repeated query parameters and comma-separated values;
+// entries are trimmed, emptied values are dropped and duplicates are removed
+// case-insensitively. The first spelling is preserved.
+func parseListMultiValues(values url.Values, keys ...string) []string {
+	var out []string
+	seen := make(map[string]struct{})
+	for _, key := range keys {
+		for _, raw := range values[key] {
+			for _, part := range strings.Split(raw, ",") {
+				value := strings.TrimSpace(part)
+				if value == "" {
+					continue
+				}
+				dedupeKey := strings.ToLower(value)
+				if _, ok := seen[dedupeKey]; ok {
+					continue
+				}
+				seen[dedupeKey] = struct{}{}
+				out = append(out, value)
+			}
+		}
+	}
+	return out
+}
+
+// parseListObservationStatuses narrows observation values to the closed
+// vocabulary the store understands, normalizing them to lower case.
+func parseListObservationStatuses(values url.Values) []string {
+	var out []string
+	for _, value := range parseListMultiValues(values, "observation", "observations", "observation_status") {
+		status := strings.ToLower(value)
+		switch status {
+		case "unparsed", "parsed", "failed", "queued", "running", "unsupported":
+			out = append(out, status)
+		}
+	}
+	return out
 }
 
 // ParseSessionListFilter extends ParseListFilter with the session-only
@@ -164,13 +206,4 @@ func parseListInt(raw string) int {
 		return 0
 	}
 	return value
-}
-
-func firstNonEmptyListValue(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
 }

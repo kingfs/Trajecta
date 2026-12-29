@@ -257,6 +257,10 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	// read models; each pre-transport handler stays reachable via ?legacy=1.
 	listReads := query.NewListReadService(query.ListReadOptions{Store: st, Location: DisplayLocation})
 	routes.HandleFunc("/api/traces", monitorAuthRequired(httpmonitor.NewTraceListHandler(listReads, listAPIHandler(st)), monitorVerifier))
+	// The window-scoped filter menu of the traffic lists. Registered before the
+	// /api/traces/ subtree so the exact path is served by its own handler rather
+	// than parsed as a trace id.
+	routes.HandleFunc("/api/traces/filter-options", monitorAuthRequired(traceFilterOptionsAPIHandler(listReads), monitorVerifier))
 	routes.HandleFunc("/api/traces/", monitorAuthRequired(traceAPIHandlerWithSuppression(st, opt.Router, suppressionCheckerFrom(opt.SecretSuppressions), opt.Detectors), monitorVerifier))
 	routes.HandleFunc("/api/resources", monitorAuthRequired(resourcesAPIHandler(st), monitorVerifier))
 	routes.HandleFunc("/api/resources/backfill", monitorAdminRequired(resourceBackfillAPIHandler(st), monitorVerifier))
@@ -448,33 +452,10 @@ func parseListFilter(r *http.Request) store.ListFilter {
 	if r == nil {
 		return store.ListFilter{}
 	}
-	query := r.URL.Query()
-	// The window is opt-in rather than defaulted: `GET /api/traces` without the
-	// parameter means "every recorded request" and always has, and the console
-	// sends the parameter explicitly. Defaulting it here would silently
-	// reinterpret every existing caller's request as "today".
-	var since time.Time
-	if raw := strings.TrimSpace(query.Get("window")); raw != "" {
-		_, since = parseListWindow(raw)
-	}
-	return store.ListFilter{
-		Since:             since,
-		Query:             strings.TrimSpace(query.Get("q")),
-		Provider:          strings.TrimSpace(query.Get("provider")),
-		Model:             strings.TrimSpace(query.Get("model")),
-		Endpoint:          strings.TrimSpace(query.Get("endpoint")),
-		SelectedUpstream:  strings.TrimSpace(query.Get("upstream")),
-		Harness:           strings.TrimSpace(query.Get("harness")),
-		Status:            strings.TrimSpace(query.Get("status")),
-		ObservationStatus: strings.TrimSpace(firstNonEmptyLocal(query.Get("observation"), query.Get("observation_status"))),
-		MissingUsage:      parseBool(query.Get("missing_usage")),
-		MinDurationMs:     int64(parseInt(query.Get("min_duration_ms"), 0)),
-		MaxDurationMs:     int64(parseInt(query.Get("max_duration_ms"), 0)),
-		MinTTFTMs:         int64(parseInt(query.Get("min_ttft_ms"), 0)),
-		MaxTTFTMs:         int64(parseInt(query.Get("max_ttft_ms"), 0)),
-		MinTokens:         parseInt(query.Get("min_tokens"), 0),
-		MaxTokens:         parseInt(query.Get("max_tokens"), 0),
-	}
+	// Delegate to the read model's parser so the transport path and the legacy
+	// handler answer the same query string with the same filter, including the
+	// display timezone used for the day-based windows.
+	return query.ParseListFilter(r.URL.Query(), DisplayLocation())
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload interface{}) {

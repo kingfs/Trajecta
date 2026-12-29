@@ -4,16 +4,28 @@ import { DataPagination as Pager } from "@/components/patterns/data-pagination";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { ErrorState } from "@/components/patterns/error-state";
 import { FilterField } from "@/components/patterns/filter-bar";
+import { MultiSelect } from "@/components/patterns/multi-select";
 import { Panel } from "@/components/patterns/panel";
 import { Stat, StatStrip } from "@/components/patterns/stat-strip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { RequestsFilters } from "@/features/traffic/RequestsFilters";
+import { buildAllSelectOptions, filterOptionsByDimension, selectedValueLabel } from "@/features/traffic/filterOptions";
+import { type ActiveFilter, RequestsFilters } from "@/features/traffic/RequestsFilters";
 import { SessionsTable } from "@/features/traffic/SessionsTable";
+import { useTrafficFilterOptions } from "@/features/traffic/useTrafficFilterOptions";
 import { useJSON } from "@/hooks/useJSON";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL } from "@/lib/api";
 import { type SessionList as SessionListData, sessionListSchema } from "@/lib/api/schemas";
+import {
+  appendTrafficFilters,
+  multiParamKey,
+  readTrafficFilters,
+  TRAFFIC_FILTER_KEYS,
+  withMultiParam,
+  withoutMultiValue,
+  withoutParams,
+} from "@/lib/filterParams";
 import { useI18n } from "@/lib/i18n";
 import { formatRawNumber, formatTokenCount, normalizeListWindow, setOrDeleteParam, summarizeSessionItems } from "@/lib/monitor";
 
@@ -22,17 +34,14 @@ const PAGE_SIZE = 50;
 /*
  * Sessions as the new table: the summary strip still covers the current page
  * (and says so), the project chip is still set by the project list and
- * survives a tab switch, and the text filters keep applying through the same
- * URL parameters (`q`/`provider`/`model`).
+ * survives a tab switch, and the filters apply through the same URL parameters
+ * (`q`/`channel`/`model`/`provider`/`harness`/`observation`) as the requests
+ * tab. The five category filters are the same API-driven multi-selects; the
+ * project filter keeps its own chip because it is set from the projects list.
  */
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const FILTER_BAR = "filter-bar mb-0 flex flex-wrap items-end gap-3";
-
-type FilterState = {
-  query: string;
-  provider: string;
-  model: string;
-};
+const FILTER_SELECT = "min-w-[180px]";
 
 export function SessionsPanel() {
   const { t } = useI18n();
@@ -40,14 +49,17 @@ export function SessionsPanel() {
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
   const query = searchParams.get("q") || "";
-  const provider = searchParams.get("provider") || "";
-  const model = searchParams.get("model") || "";
   // The project filter is set by the project list (and survives a tab switch
   // like every other query parameter); it is not one of the text filters, so it
   // has its own chip and its own clear action.
   const project = searchParams.get("project") || "";
   const windowValue = normalizeListWindow(searchParams.get("window") ?? undefined);
-  const [filters, setFilters] = useState<FilterState>({ query, provider, model });
+  const selected = readTrafficFilters(searchParams);
+  const [queryDraft, setQueryDraft] = useState(query);
+  const { loading: optionsLoading, data: filterOptions, error: optionsError } = useTrafficFilterOptions(windowValue);
+  const optionViews = buildAllSelectOptions(filterOptions, t);
+  const optionData = filterOptionsByDimension(filterOptions);
+
   const requestParams = new URLSearchParams({
     page: String(page),
     page_size: String(PAGE_SIZE),
@@ -55,67 +67,84 @@ export function SessionsPanel() {
   if (query) {
     requestParams.set("q", query);
   }
-  if (provider) {
-    requestParams.set("provider", provider);
-  }
-  if (model) {
-    requestParams.set("model", model);
-  }
+  appendTrafficFilters(requestParams, searchParams);
   if (project) {
     requestParams.set("project", project);
   }
   requestParams.set("window", windowValue);
   const { loading, data, error } = useJSON<SessionListData>(
     apiURL(apiPaths.sessions, requestParams),
-    [page, query, provider, model, project, windowValue],
+    [
+      page,
+      query,
+      multiParamKey(selected.channel),
+      multiParamKey(selected.model),
+      multiParamKey(selected.provider),
+      multiParamKey(selected.harness),
+      multiParamKey(selected.observation),
+      project,
+      windowValue,
+    ],
     { schema: sessionListSchema },
   );
 
   useEffect(() => {
-    setFilters({ query, provider, model });
-  }, [query, provider, model]);
+    setQueryDraft(query);
+  }, [query]);
 
   const items = data?.items ?? [];
   const sessionStats = summarizeSessionItems(items);
-  const activeFilters = [
-    { key: "q", label: t("common.search"), value: query },
-    { key: "provider", label: t("sessions.provider"), value: provider },
-    { key: "model", label: t("common.model"), value: model },
-  ].filter((filter) => filter.value !== "");
+
+  const filterLabels = {
+    channel: t("requests.channel"),
+    model: t("common.model"),
+    provider: t("sessions.provider"),
+    harness: t("requests.harness"),
+    observation: t("requests.observationStatus"),
+  };
+  const activeFilters: ActiveFilter[] = [];
+  if (query) {
+    activeFilters.push({ key: "q", label: t("common.search"), value: query });
+  }
+  for (const key of TRAFFIC_FILTER_KEYS) {
+    for (const value of selected[key]) {
+      activeFilters.push({
+        key,
+        label: filterLabels[key],
+        value,
+        display: selectedValueLabel(key, value, optionData[key], t),
+      });
+    }
+  }
+
+  const setMultiFilter = (key: string, values: readonly string[]) => {
+    setSearchParams(withMultiParam(searchParams, key, values));
+  };
   const goToPage = (nextPage: number) => {
     const next = new URLSearchParams(searchParams);
     next.set("page", String(nextPage));
     setSearchParams(next);
   };
-  const removeFilter = (key: string) => {
-    const next = new URLSearchParams(searchParams);
-    next.delete(key);
-    next.delete("page");
-    setSearchParams(next);
+  const removeFilter = (key: string, value: string) => {
+    if (key === "q") {
+      setSearchParams(withoutParams(searchParams, ["q"]));
+      return;
+    }
+    setSearchParams(withoutMultiValue(searchParams, key, value));
   };
   const clearFilters = () => {
-    const next = new URLSearchParams(searchParams);
-    for (const key of ["q", "provider", "model"]) {
-      next.delete(key);
-    }
-    next.delete("page");
-    setSearchParams(next);
+    setQueryDraft("");
+    setSearchParams(withoutParams(searchParams, ["q", ...TRAFFIC_FILTER_KEYS]));
   };
   const clearAllFilters = () => {
-    const next = new URLSearchParams(searchParams);
-    for (const key of ["q", "provider", "model", "project"]) {
-      next.delete(key);
-    }
-    next.delete("page");
-    setSearchParams(next);
+    setQueryDraft("");
+    setSearchParams(withoutParams(searchParams, ["q", ...TRAFFIC_FILTER_KEYS, "project"]));
   };
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = new URLSearchParams(searchParams);
+    setOrDeleteParam(next, "q", queryDraft);
     next.set("page", "1");
-    setOrDeleteParam(next, "q", filters.query);
-    setOrDeleteParam(next, "provider", filters.provider);
-    setOrDeleteParam(next, "model", filters.model);
     setSearchParams(next);
   };
   const clearProject = () => {
@@ -125,10 +154,16 @@ export function SessionsPanel() {
     setSearchParams(next);
   };
   const resetFilters = () => {
-    setFilters({ query: "", provider: "", model: "" });
-    clearFilters();
+    setQueryDraft("");
+    setSearchParams(withoutParams(searchParams, ["q", ...TRAFFIC_FILTER_KEYS]));
   };
   const hasActiveFilters = activeFilters.length > 0 || Boolean(project);
+
+  const selectProps = {
+    loading: optionsLoading,
+    error: optionsError || undefined,
+    className: FILTER_SELECT,
+  };
 
   return (
     <>
@@ -186,35 +221,46 @@ export function SessionsPanel() {
                 className="min-w-[260px]"
                 type="search"
                 placeholder={t("sessions.search")}
-                value={filters.query}
-                onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+                value={queryDraft}
+                onChange={(event) => setQueryDraft(event.target.value)}
               />
             )}
           </FilterField>
-          <FilterField label={t("sessions.provider")}>
-            {({ id }) => (
-              <Input
-                id={id}
-                className="min-w-[180px]"
-                type="text"
-                placeholder={t("sessions.provider")}
-                value={filters.provider}
-                onChange={(event) => setFilters((current) => ({ ...current, provider: event.target.value }))}
-              />
-            )}
-          </FilterField>
-          <FilterField label={t("sessions.model")}>
-            {({ id }) => (
-              <Input
-                id={id}
-                className="min-w-[180px]"
-                type="text"
-                placeholder={t("sessions.model")}
-                value={filters.model}
-                onChange={(event) => setFilters((current) => ({ ...current, model: event.target.value }))}
-              />
-            )}
-          </FilterField>
+          <MultiSelect
+            label={t("requests.channel")}
+            options={optionViews.channel}
+            selected={selected.channel}
+            onChange={(values) => setMultiFilter("channel", values)}
+            {...selectProps}
+          />
+          <MultiSelect
+            label={t("common.model")}
+            options={optionViews.model}
+            selected={selected.model}
+            onChange={(values) => setMultiFilter("model", values)}
+            {...selectProps}
+          />
+          <MultiSelect
+            label={t("sessions.provider")}
+            options={optionViews.provider}
+            selected={selected.provider}
+            onChange={(values) => setMultiFilter("provider", values)}
+            {...selectProps}
+          />
+          <MultiSelect
+            label={t("requests.harness")}
+            options={optionViews.harness}
+            selected={selected.harness}
+            onChange={(values) => setMultiFilter("harness", values)}
+            {...selectProps}
+          />
+          <MultiSelect
+            label={t("requests.observationStatus")}
+            options={optionViews.observation}
+            selected={selected.observation}
+            onChange={(values) => setMultiFilter("observation", values)}
+            {...selectProps}
+          />
           <Button variant="ghost" type="submit">
             {t("common.apply")}
           </Button>

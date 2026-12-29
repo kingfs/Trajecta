@@ -804,6 +804,18 @@ const payloads = {
     total_pages: 1,
     refreshed_at: NOW,
   },
+  filterOptionSchema: { value: "openai-primary", label: "OpenAI primary", count: 12 },
+  traceFilterOptionsSchema: {
+    window: "7d",
+    channels: [{ value: "openai-primary", label: "OpenAI primary", count: 12 }],
+    models: [{ value: "gpt-5", label: "gpt-5", count: 9 }],
+    providers: [{ value: "openai", label: "openai", count: 10 }],
+    harnesses: [{ value: "codex-cli", label: "Codex CLI", count: 4 }],
+    observations: [
+      { value: "parsed", label: "parsed", count: 8 },
+      { value: "unparsed", label: "unparsed" },
+    ],
+  },
   recordMetaSchema: recordMeta,
   recordLayoutSchema: recordLayout,
   recordUsageSchema: recordUsage,
@@ -1341,6 +1353,17 @@ describe("api schemas reject a wrong type", () => {
   it("rejects a missing required field", () => {
     const { status_code: _omitted, ...withoutStatus } = traceRowMinimal;
     assert.throws(() => api.traceListItemSchema.parse(withoutStatus));
+  });
+
+  it("rejects a filter-options list that is null or a wrong count type", () => {
+    assert.throws(() => api.traceFilterOptionsSchema.parse({ ...payloads.traceFilterOptionsSchema, channels: null }));
+    assert.throws(() =>
+      api.traceFilterOptionsSchema.parse({
+        ...payloads.traceFilterOptionsSchema,
+        models: [{ value: "gpt-5", label: "gpt-5", count: "9" }],
+      }),
+    );
+    assert.throws(() => api.filterOptionSchema.parse({ value: "gpt-5" }));
   });
 
   it("rejects a missing required operation-audit field and a non-object change summary", () => {

@@ -389,13 +389,32 @@ type ListFilter struct {
 	Harness           string
 	Status            string
 	ObservationStatus string
-	MissingUsage      bool
-	MinDurationMs     int64
-	MaxDurationMs     int64
-	MinTTFTMs         int64
-	MaxTTFTMs         int64
-	MinTokens         int
-	MaxTokens         int
+	// Channels filters by channel id with a case-insensitive exact match. It
+	// also matches rows recorded before channel_id was indexed through the
+	// legacy selected_upstream_id value or its "<channel>:" prefix. Multiple
+	// values are OR-ed.
+	Channels []string
+	// Models filters by exact model name, case-insensitively. Multiple values
+	// are OR-ed. Unlike the single Model field above, this is not a substring
+	// match.
+	Models []string
+	// Providers filters by the protocol provider (logs.provider) with a
+	// case-insensitive exact match. Multiple values are OR-ed.
+	Providers []string
+	// Harnesses filters by the canonical client-harness id with a
+	// case-insensitive exact match. Multiple values are OR-ed.
+	Harnesses []string
+	// ObservationStatuses filters by parse/observation status. Multiple values
+	// are OR-ed, using the same predicate each status has on the single
+	// ObservationStatus field.
+	ObservationStatuses []string
+	MissingUsage        bool
+	MinDurationMs       int64
+	MaxDurationMs       int64
+	MinTTFTMs           int64
+	MaxTTFTMs           int64
+	MinTokens           int
+	MaxTokens           int
 	// Since bounds the list to records written at or after it, which is what the
 	// Monitor's 今天/近 7 天/近 30 天 control sends. The zero value means "no
 	// bound", so a caller that sends no window - including every existing API

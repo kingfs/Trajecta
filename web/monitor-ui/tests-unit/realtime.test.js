@@ -21,6 +21,9 @@ import {
 
 test("a collection URL maps to the topic that covers it", () => {
   assert.equal(realtimeTopicForURL("/api/traces?window=7d&page=2"), "traffic");
+  // A live collection sub-resource: it is not one trace's snapshot, so a new
+  // recording must refresh the filter-options payload like the list itself.
+  assert.equal(realtimeTopicForURL(`${apiPaths.traceFilterOptions}?window=7d`), "traffic");
   assert.equal(realtimeTopicForURL("/api/sessions?window=7d"), "traffic");
   assert.equal(realtimeTopicForURL("/api/overview?window=all"), "traffic");
   // API usage quality aggregates the same request index and refetches on the
