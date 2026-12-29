@@ -3,9 +3,9 @@
 // A facet option is counted over the same rows the traffic list reads: the
 // client-visible logs rows (exchange_kind empty/entry/proxy) inside the requested
 // recorded_at window. The observation facet follows the list's observation
-// predicate exactly: named statuses union trace_observations and parse_jobs and
-// count each trace id once, while unparsed counts logs rows with no
-// trace_observations row.
+// predicate exactly: named statuses come from the union of trace_observations
+// and parse_jobs deduplicated by (trace id, status), while unparsed counts logs
+// rows with no trace_observations row.
 
 package store
 
@@ -119,7 +119,7 @@ func (s *Store) TraceFilterFacetCounts(since time.Time) (TraceFilterFacetCounts,
 	sortTraceFilterFacetValues(harnesses)
 	counts.Harnesses = harnesses
 
-	observations, err := s.traceFacetObservationCounts(whereSQL, whereArgs)
+	observations, err := s.traceFacetObservationCounts(since, whereSQL, whereArgs)
 	if err != nil {
 		return TraceFilterFacetCounts{}, err
 	}
@@ -258,38 +258,152 @@ func (s *Store) attachTraceFacetHarnessLabels(values []TraceFilterFacetValue, wh
 	return nil
 }
 
+// traceFacetMaterializedCTE returns the CTE modifier for the active driver.
+// Postgres gets an explicit MATERIALIZED so each filtered set is computed once
+// and reused by every join; SQLite keeps the plain AS form, which stays valid
+// on SQLite builds that predate the MATERIALIZED hint.
+func (s *Store) traceFacetMaterializedCTE() string {
+	if s != nil && s.driver == "postgres" {
+		return "AS MATERIALIZED"
+	}
+	return "AS"
+}
+
 // traceFacetObservationCounts counts the observation statuses of the same
-// visible window rows the observation list filter matches. Named statuses come
-// from the union of trace_observations and parse_jobs deduplicated by
-// (trace_id, status); unparsed counts logs rows without a trace_observations
-// row.
-func (s *Store) traceFacetObservationCounts(whereSQL string, whereArgs []any) ([]TraceFilterFacetValue, error) {
+// visible window rows the observation list filter matches, plus unparsed, in a
+// single query. Named statuses are the union of trace_observations and
+// parse_jobs deduplicated by (trace_id, status); unparsed counts window logs
+// rows without a trace_observations row.
+//
+// The query relies on two invariants:
+//   - both tables have a (status, updated_at) index, and every observation and
+//     parse job is written or updated at or after the request it describes
+//     (updated_at >= recorded_at). For a finite window, a trace recorded in the
+//     window therefore has updated_at >= since, so filtering each table by
+//     `status IN (counted) AND updated_at >= since` before joining to the
+//     window set uses the index and cannot miss a window row.
+//   - real statuses are confined to traceFilterObservationCountedStatuses, and
+//     trace_id is unique in logs, trace_observations and parse_jobs. Hence
+//     "no trace_observations row" is exactly count(win) - count(obs_win).
+//
+// The unbounded window has no timestamp bound to trim the tables, so both are
+// joined to the window set and a parse_jobs row whose (trace_id, status) pair
+// already exists in trace_observations is removed with a hash anti-join. That
+// avoids the large UNION distinct sort, while keeping exact union semantics:
+// the same pair in both tables counts once and differing statuses both count.
+func (s *Store) traceFacetObservationCounts(since time.Time, whereSQL string, whereArgs []any) ([]TraceFilterFacetValue, error) {
 	statusPlaceholders := placeholders(len(traceFilterObservationCountedStatuses))
 	statusArgs := stringArgs(traceFilterObservationCountedStatuses)
-	statusQueryArgs := make([]any, 0, 2*(len(whereArgs)+len(statusArgs)))
-	statusQueryArgs = append(statusQueryArgs, whereArgs...)
-	statusQueryArgs = append(statusQueryArgs, statusArgs...)
-	statusQueryArgs = append(statusQueryArgs, whereArgs...)
-	statusQueryArgs = append(statusQueryArgs, statusArgs...)
+	cte := s.traceFacetMaterializedCTE()
 
-	rows, err := s.db.Query(`
-		SELECT facet.status, COUNT(*) AS facet_count
-		FROM (
-			SELECT o.trace_id AS trace_id, o.status AS status
-			FROM trace_observations o
-			JOIN logs l ON l.trace_id = o.trace_id
-			WHERE `+whereSQL+` AND o.status IN (`+statusPlaceholders+`)
-			UNION
-			SELECT p.trace_id AS trace_id, p.status AS status
-			FROM parse_jobs p
-			JOIN logs l ON l.trace_id = p.trace_id
-			WHERE `+whereSQL+` AND p.status IN (`+statusPlaceholders+`)
-		) facet
-		GROUP BY facet.status
-	`, statusQueryArgs...)
+	var (
+		query string
+		args  []any
+	)
+	if since.IsZero() {
+		query = `
+			WITH
+			win ` + cte + ` (
+				SELECT l.trace_id
+				FROM logs l
+				WHERE ` + whereSQL + `
+			),
+			obs_win ` + cte + ` (
+				SELECT o.trace_id, o.status
+				FROM trace_observations o
+				JOIN win w ON w.trace_id = o.trace_id
+				WHERE o.status IN (` + statusPlaceholders + `)
+			),
+			parse_extra AS (
+				SELECT p.trace_id, p.status
+				FROM parse_jobs p
+				JOIN win w ON w.trace_id = p.trace_id
+				LEFT JOIN obs_win o ON o.trace_id = p.trace_id AND o.status = p.status
+				WHERE p.status IN (` + statusPlaceholders + `) AND o.trace_id IS NULL
+			),
+			named AS (
+				SELECT status, COUNT(*) AS facet_count
+				FROM obs_win
+				GROUP BY status
+				UNION ALL
+				SELECT status, COUNT(*) AS facet_count
+				FROM parse_extra
+				GROUP BY status
+			),
+			totals AS (
+				SELECT
+					(SELECT COUNT(*) FROM win) AS win_count,
+					(SELECT COUNT(*) FROM obs_win) AS obs_win_count
+			)
+			SELECT named.status, SUM(named.facet_count) AS facet_count
+			FROM named
+			GROUP BY named.status
+			UNION ALL
+			SELECT 'unparsed', win_count - obs_win_count
+			FROM totals
+		`
+		args = make([]any, 0, len(whereArgs)+2*len(statusArgs))
+		args = append(args, whereArgs...)
+		args = append(args, statusArgs...)
+		args = append(args, statusArgs...)
+	} else {
+		sinceArg := since.UTC().Format(timeLayout)
+		query = `
+			WITH
+			win ` + cte + ` (
+				SELECT l.trace_id
+				FROM logs l
+				WHERE ` + whereSQL + `
+			),
+			recent_obs ` + cte + ` (
+				SELECT o.trace_id, o.status
+				FROM trace_observations o
+				WHERE o.status IN (` + statusPlaceholders + `) AND o.updated_at >= ?
+			),
+			recent_parse ` + cte + ` (
+				SELECT p.trace_id, p.status
+				FROM parse_jobs p
+				WHERE p.status IN (` + statusPlaceholders + `) AND p.updated_at >= ?
+			),
+			obs_win ` + cte + ` (
+				SELECT o.trace_id, o.status
+				FROM recent_obs o
+				JOIN win w ON w.trace_id = o.trace_id
+			),
+			parse_win ` + cte + ` (
+				SELECT p.trace_id, p.status
+				FROM recent_parse p
+				JOIN win w ON w.trace_id = p.trace_id
+			),
+			totals AS (
+				SELECT
+					(SELECT COUNT(*) FROM win) AS win_count,
+					(SELECT COUNT(*) FROM obs_win) AS obs_win_count
+			)
+			SELECT pairs.status, COUNT(*) AS facet_count
+			FROM (
+				SELECT trace_id, status FROM obs_win
+				UNION
+				SELECT trace_id, status FROM parse_win
+			) pairs
+			GROUP BY pairs.status
+			UNION ALL
+			SELECT 'unparsed', win_count - obs_win_count
+			FROM totals
+		`
+		args = make([]any, 0, len(whereArgs)+2*len(statusArgs)+2)
+		args = append(args, whereArgs...)
+		args = append(args, statusArgs...)
+		args = append(args, sinceArg)
+		args = append(args, statusArgs...)
+		args = append(args, sinceArg)
+	}
+
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	statusCounts := map[string]int{}
 	for rows.Next() {
 		var (
@@ -297,34 +411,17 @@ func (s *Store) traceFacetObservationCounts(whereSQL string, whereArgs []any) ([
 			count  int
 		)
 		if err := rows.Scan(&status, &count); err != nil {
-			rows.Close()
 			return nil, err
 		}
 		statusCounts[status] = count
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
-	var unparsedCount int
-	if err := s.db.QueryRow(`
-		SELECT COUNT(*)
-		FROM logs l
-		WHERE `+whereSQL+` AND NOT EXISTS (
-			SELECT 1 FROM trace_observations o WHERE o.trace_id = l.trace_id
-		)
-	`, whereArgs...).Scan(&unparsedCount); err != nil {
 		return nil, err
 	}
 
 	values := make([]TraceFilterFacetValue, 0, len(traceFilterObservationOrder))
 	for _, status := range traceFilterObservationOrder {
 		count := statusCounts[status]
-		if status == "unparsed" {
-			count = unparsedCount
-		}
 		if count <= 0 {
 			continue
 		}

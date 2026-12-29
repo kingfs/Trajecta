@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ## [Unreleased]
 
 ### Fixed
+- 修复流量页「项目」标签加载时预取全量项目的问题：管理员进入页面就会请求 `GET /api/projects?window=all&page=1&page_size=200`（本意只是填充「合并」对话框的目标下拉），页面显示的是「今天」却扫描了全部历史。现在目标列表只在打开合并对话框时请求，加载期间禁用下拉并显示加载提示，页面默认只读取当前窗口；合并端点与响应结构不变。
 - 优化筛选下拉触发器布局：`MultiSelect` 在固定 180px 最小宽度下此前缺少占满剩余宽度的内容容器，箭头紧跟标签（如 `渠道 v`）并在右侧留下大段空白；现在内容区 `flex-1` 截断、箭头固定在右内边距（与 `SelectTrigger` 一致），流量页筛选下拉宽度约束在 180–260px，长选中值在内容区截断而不会挤出箭头或撑坏筛选行；补充箭头位置与长值截断的 Playwright 回归。
 - Compose 与 live 测试栈的 healthcheck 改用 `trajecta status` 探测 `/healthz`，不再用 `nc -z` 只建立 TCP 连接后立即断开；后者被 Go TLS 监听器记为 `http: TLS handshake error ... EOF`，每个探测周期刷一条错误日志。新探针会完成 TLS 握手并校验 HTTP 200 与 `{"status":"ok"}`，镜像无需新增 `curl` 或支持跳过证书校验的 `wget`。
 - 流量页「渠道」筛选改为真正按路由渠道过滤：原控件名为「渠道」但实际发送 `provider`，后端精确匹配的是 `logs.provider`（协议提供方，如 `openai_compatible`），输入渠道名永远查不到；渠道列表也从未进入下拉。现在新增 `channel` 多值筛选，匹配 `logs.channel_id`（旧行兼容 `selected_upstream_id` 精确值与 `<channel>:` 前缀），渠道选项按当前时间窗口内的实际流量生成并显示渠道配置名；原协议提供方筛选改名为「提供方」保留为独立多选。
@@ -18,11 +19,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - 修复 finding 摘录可能带出相邻敏感值的问题：检测器各自生成上下文摘录，若同一节点内另一个凭据/Canary/个人数据/编码块落在摘录窗口内，会在未被自己遮蔽的情况下写入 `trace_findings`（也会出现在按规则分组后的代表摘录中）。`analyzer.Runner.Analyze` 现在在所有检测器结束后，以敏感类别 finding 的匹配值分片（≥4 字节，含被窗口截断的前后缀）清洗每个 finding 的 `evidence_excerpt`，保留 `[redacted]` 占位符与非敏感证据文本（分隔符、隐形字符转义等）；补充相邻敏感值回归测试。证据边界：`trace_observations`/XIR 原始节点文本仍保留 cassette 原文，仅 findings 摘录做二次清洗。
 
 ### Changed
+- 加速项目、会话与筛选选项读路径且不新增轨迹/请求派生数据：`ListProjects` 在 `database.use_session_summary_read` 开启且 `session_summaries` 有数据时复用现有会话汇总（关闭、空表或出错时回退 `logs`；日志回退改为按会话预聚合、避免 `COUNT(DISTINCT)` 外部排序，`window=all` 直接由 `session_projects` 驱动）；`/api/traces/filter-options` 的解析状态 facet 在有限窗口先按 `trace_observations`/`parse_jobs` 的 `(status, updated_at)` 索引取窗口内更新过的记录再与窗口日志相交，并与 `unparsed` 合并为一次查询（`全部` 窗口用精确反连接去重），避免对每条窗口日志随机回查大表。
 - 流量页「请求」与「会话」筛选表单统一为「搜索框 + 渠道 / 模型 / 提供方 / Harness / 解析状态五个多选下拉」：多选即时写入 URL 重复参数并回到第 1 页，`q` 仍由 Apply/Enter 提交；已应用条件按值生成可逐个移除的 chip，清除全部过滤保留时间窗口；`provider` 标签由「渠道」更正为「提供方」，原 `provider` 深链（如总览用量质量面板）继续有效。筛选语义统一为同 facet 多值 OR、不同 facet AND；统计计数与列表始终使用同一过滤条件。
 - `GET /api/traces` 与 `GET /api/sessions` 的筛选参数支持重复参数与逗号分隔（`channel`/`model`/`provider`/`harness`/`observation`），`observation` 接受 `unparsed`/`parsed`/`failed`/`queued`/`running`/`unsupported` 多值 OR。会话派生读模型 `session_summaries` 仅在它可表达的过滤下使用，任何多值 facet 自动回退日志路径，两条读路径结果保持一致。
 - 文档同步更新 `docs/MONITOR_GUIDE.md`（流量筛选、会话筛选、筛选选项接口与分页器）与 `docs/HARNESS_DETECTION.md`（harness 多选与选项来源）。
 
 ### Added
+- 新增 Postgres 迁移 `20261229120000_add_trace_project_status_index`（及 SQLite 启动 schema `idx_trace_projects_status_trace`）：为 `trace_projects(status, trace_id)` 建索引，服务识别健康按 `status='rejected'` 的分组/最近拒收查询与已声明项目计数；无需新增表或列。
 - 新增 `trajecta status` 本地健康探测命令：默认向配置的 Monitor 监听器（`--target proxy` 可改为 LLM 代理）的 `/healthz` 发真实 HTTP/HTTPS 请求，按配置与 `TRAJECTA_*` 覆盖解析端口、TLS 与 scheme，仅在 HTTP 200 且响应为 `{"status":"ok"}` 时退出 0；支持 `--timeout`（默认 `3s`）与 `--format json`。它是 Compose healthcheck 的探测方式，只连回环地址、不校验证书（默认证书对是自签占位）、不发认证信息、不读数据库。
 - 新增 `GET /api/traces/filter-options?window=today|7d|30d|all`（任意已登录角色可读，GET only）：返回当前时间窗口内 client-visible 流量实际出现过的渠道、模型、提供方、Harness 与解析状态及计数，数组非 null；渠道 label 解析配置名（缺失回退 ID），Harness label 取窗口内最近非空显示名（缺失回退 canonical id），解析状态按固定顺序仅返回计数 > 0 的项。该读属于 `traffic` 实时主题，切换窗口或录制新请求时刷新。
 - 新增可复用多选下拉组件 `components/patterns/multi-select.tsx`（Radix Popover + 搜索 + checkbox 多选，支持已选回退显示、加载/空/错误态、键盘 Esc 与焦点归还）及纯逻辑/单元测试；新增前端筛选参数工具 `lib/filterParams.ts` 与筛选选项展示工具 `features/traffic/filterOptions.ts`，并补充 unit 与 Playwright 覆盖（窗口联动、重复参数、逐值 chip、Harness/解析状态多选、选项失败降级、会话 tab、分页器、realtime 刷新）。

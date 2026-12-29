@@ -98,6 +98,7 @@ export default {
     "A merge changes only how the data is read: sessions under this path count toward the target project, no history is rewritten, and deleting the alias undoes it.",
   "projects.mergeTarget": "Merge into",
   "projects.mergeSelect": "Select the target project",
+  "projects.mergeLoading": "Loading projects…",
   "projects.mergeConfirm": "Merge",
   "projects.mergeSuccess": "Merged",
   "projects.aliasDeleted": "Merge removed",

@@ -56,6 +56,7 @@ var sqliteSchemaStatements = []string{
 		);`,
 	`CREATE INDEX IF NOT EXISTS idx_trace_projects_session ON trace_projects(session_id);`,
 	`CREATE INDEX IF NOT EXISTS idx_trace_projects_root_key ON trace_projects(root_key);`,
+	`CREATE INDEX IF NOT EXISTS idx_trace_projects_status_trace ON trace_projects(status, trace_id);`,
 	`CREATE TABLE IF NOT EXISTS session_projects (
 			session_id TEXT PRIMARY KEY,
 			root TEXT NOT NULL DEFAULT '',

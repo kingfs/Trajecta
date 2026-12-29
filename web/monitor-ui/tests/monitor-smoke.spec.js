@@ -5573,6 +5573,104 @@ test("the project and suppression filters fold on a phone", async ({ page, isMob
   await checkCollapse();
 });
 
+// The merge dialog reads the unfiltered all-time project list, but that scan is
+// expensive on a large deployment and the page itself only shows the selected
+// window. For an admin the request must stay parked until the merge dialog is
+// actually open; otherwise every project page load pays for all-time traffic.
+test("the projects page requests all-time merge targets only while the merge dialog is open", async ({ page }) => {
+  const now = "2026-12-21T00:00:00Z";
+  const project = (root, sessions) => ({
+    root,
+    root_key: root,
+    session_count: sessions,
+    request_count: sessions * 4,
+    total_tokens: sessions * 1000,
+    first_seen: "2026-12-20T00:00:00Z",
+    last_seen: now,
+    sources: ["codex"],
+    path_count: 1,
+  });
+  const todayProjects = [project("/work/alpha", 2), project("/work/beta", 1)];
+  const allProjects = [...todayProjects, project("/work/gamma", 5)];
+  const listPayload = (window, items, pageSize = 50) => ({
+    items,
+    page: 1,
+    page_size: pageSize,
+    total: items.length,
+    total_pages: 1,
+    identified_sessions: items.reduce((sum, item) => sum + item.session_count, 0),
+    total_sessions: 10,
+    window,
+    refreshed_at: now,
+  });
+
+  const projectRequests = [];
+  // Hold the all-time response so the loading state is observable, and release
+  // it only after the test has checked the disabled select.
+  let releaseTargets;
+  const targetsGate = new Promise((resolve) => {
+    releaseTargets = resolve;
+  });
+
+  // Registered in the test body, after beforeEach's catch-all: Playwright runs
+  // the last matching route first, so these replace the generic 404s here.
+  await page.route("**/api/auth/me", (route) => route.fulfill({ json: { username: "admin", role: "admin" } }));
+  await page.route(/\/api\/projects\/detection/, (route) =>
+    route.fulfill({
+      json: { declared: 0, rejected: 0, by_reason: [], by_harness: [], recent: [], window: "today", refreshed_at: now },
+    }),
+  );
+  await page.route(/\/api\/project-aliases/, (route) => route.fulfill({ json: { items: [] } }));
+  await page.route(/\/api\/projects(\?|$)/, async (route) => {
+    const url = new URL(route.request().url());
+    projectRequests.push(url);
+    const window = url.searchParams.get("window");
+    if (window === "all") {
+      await targetsGate;
+      return route.fulfill({
+        json: listPayload("all", allProjects, Number(url.searchParams.get("page_size") ?? 50)),
+      });
+    }
+    return route.fulfill({ json: listPayload(window ?? "", todayProjects) });
+  });
+
+  await page.goto("/traces?tab=projects");
+  await expect(page.getByRole("heading", { name: "Project list" })).toBeVisible();
+  await expect(page.locator(".project-row")).toHaveCount(2);
+  // The admin-only button proves /api/auth/me resolved and canAdmin is true.
+  await expect(page.getByRole("button", { name: "Backfill history" })).toBeVisible();
+  // Give an eager auxiliary request time to surface before asserting absence.
+  await page.waitForTimeout(250);
+  expect(projectRequests.some((url) => url.searchParams.get("window") === "today")).toBe(true);
+  expect(projectRequests.some((url) => url.searchParams.get("window") === "all")).toBe(false);
+
+  // Opening the merge dialog is the trigger.
+  await page.locator(".project-row").first().getByRole("button", { name: "Merge" }).click();
+  const dialog = page.locator(".project-merge-modal");
+  await expect(dialog).toBeVisible();
+  const select = dialog.locator("#project-merge-target");
+  await expect(select).toBeDisabled();
+  await expect(select.locator("option")).toHaveText(["Loading projects…"]);
+  await expect.poll(() => projectRequests.filter((url) => url.searchParams.get("window") === "all").length).toBe(1);
+  const allRequest = projectRequests.find((url) => url.searchParams.get("window") === "all");
+  expect(allRequest.searchParams.get("page")).toBe("1");
+  expect(allRequest.searchParams.get("page_size")).toBe("200");
+
+  releaseTargets();
+  await expect(select).toBeEnabled();
+  // The source project is excluded from its own target list.
+  await expect(select.locator("option")).toHaveText(["Select the target project", "/work/beta", "/work/gamma"]);
+
+  // Closing and reopening reuses the loaded targets and does not duplicate the
+  // request per render.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator(".project-row").first().getByRole("button", { name: "Merge" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(select).toBeEnabled();
+  await expect(select.locator("option")).toHaveText(["Select the target project", "/work/beta", "/work/gamma"]);
+});
+
 // One heading layer per page. A page used to stack a group eyebrow ("监控")
 // over the title over a description of the page, which repeated the sidebar and
 // pushed the content down; the range control that used to sit in whichever

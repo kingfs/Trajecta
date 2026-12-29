@@ -122,7 +122,8 @@ describe("locale namespaces", () => {
       // link, network endpoint, PII candidate, encoded payload).
       // The trace filter rework adds 10 keys: 8 common.* option/search/clear
       // labels, requests.channel and requests.parseUnsupported.
-      assert.equal(seen.size, 2661, `${language} flattened key count changed`);
+      // Lazy merge-target loading adds projects.mergeLoading (+1).
+      assert.equal(seen.size, 2662, `${language} flattened key count changed`);
     }
   });
 });

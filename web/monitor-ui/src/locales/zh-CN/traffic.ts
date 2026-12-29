@@ -96,6 +96,7 @@ export default {
   "projects.mergeNote": "合并只改变读法：这条路径的会话以后计入目标项目，历史数据不改写，解除别名即可还原。",
   "projects.mergeTarget": "合并到",
   "projects.mergeSelect": "选择目标项目",
+  "projects.mergeLoading": "正在加载项目…",
   "projects.mergeConfirm": "确认合并",
   "projects.mergeSuccess": "已合并",
   "projects.aliasDeleted": "已解除合并",

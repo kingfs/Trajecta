@@ -312,6 +312,8 @@ Trajecta 常见优化方向：
 
 - Trace list：避免深 `OFFSET`，优先 `(recorded_at, trace_id/path)` seek pagination。
 - Session list：避免每次从 `logs` 全量 group by；session 数量大时改用 `session_summaries`。
+- Project list：开启 `database.use_session_summary_read` 且 summary 已回填时从 `session_summaries` 聚合；日志回退路径按会话预聚合后按项目汇总，避免在窗口/项目聚合上做 `COUNT(DISTINCT)` 外部排序。
+- Filter options：解析状态 facet 在有限窗口先按 `trace_observations`/`parse_jobs` 的 `(status, updated_at)` 索引取窗口内更新过的观测/解析任务，再与窗口日志相交；`全部` 窗口用精确反连接去重，避免对每条窗口日志随机回查两张大表。
 - Overview：先分析当前 `logs` 等表的聚合计划和窗口；当前实现不维护派生 bucket 表。
 - Audit trace：按 `response_id`、`request_audit_id`、`conversation_id`、`trace_id` 走窄索引，避免在 audit 表上做模糊搜索。
 - Analysis jobs：worker 取任务稳定使用 `(status, updated_at)` 或等价索引，并限制批量大小。
@@ -629,6 +631,8 @@ SELECT pg_stat_statements_reset();
 - `needs_review`：零使用但唯一或主键，需人工确认。
 
 `logs` 索引基线以数据库目录中该表的索引条目计。新库执行默认迁移（未运行 `optimize-indexes`）后：Postgres 8 条（`logs_pkey`、`logs_trace_id_key`、`tracelog_model_recorded_at`、`tracelog_recorded_at`、`tracelog_request_id`、`tracelog_session_id_recorded_at`、`tracelog_parent_exchange_id`、`tracelog_selected_upstream_id_recorded_at`）；SQLite 启动 schema 初始化后 10 条（含最近添加的 keyset 复合索引 `tracelog_recent_client_visible`，由 `internal/store/index_audit_test.go` 的 `TestIndexCountBaseline` 按启动后的实际 schema 校验索引名）。`db migrate optimize-indexes` 的 5 个 `logs` 热点索引是 Postgres 按需项，不计入默认基线。增删索引时必须同步更新该基线和本文件。
+
+执行过 `db migrate optimize-indexes` 的 Postgres 实例在 `logs` 上应有 13 条索引（上段 8 条默认 + 5 条热点部分索引）。项目归属相关索引中，`trace_projects(status, trace_id)`（迁移 `20261229120000_add_trace_project_status_index`，SQLite 启动 schema 对应 `idx_trace_projects_status_trace`）服务识别健康按 `status='rejected'` 的筛选与已声明项目计数；`trace_projects(root_key)` / `trace_projects(session_id)` 当前没有稳定产品查询使用，`traceproject_root_key` / `traceproject_session_id` 的删除前复核按下一段的统计窗口要求执行。
 
 注意：统计窗口取自 `pg_stat_database.stats_reset`；实例刚重启或刚建索引时 `idx_scan=0` 不代表未使用。
 

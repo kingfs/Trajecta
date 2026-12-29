@@ -116,11 +116,14 @@ export function ProjectsPanel() {
   const aliases = useJSON<AliasList>(apiPaths.projectAliases);
   const me = useJSON<MonitorUser>(apiPaths.authMe);
   const canAdmin = canOpenSystemPage(me.data);
-  // Merge targets come from the unfiltered project list, so a merge can point
-  // at a project that the current search or window does not show.
+  // Merge targets come from the unfiltered all-time project list, so a merge
+  // can point at a project that the current search or window does not show.
+  // That scan is expensive on a large deployment, so the request stays parked
+  // until the merge dialog is actually open; only the dialog needs it.
+  const mergeOpen = mergeSource !== null;
   const targets = useJSON<ProjectList>(
-    canAdmin ? apiURL(apiPaths.projects, { window: "all", page: "1", page_size: "200" }) : null,
-    [canAdmin],
+    canAdmin && mergeOpen ? apiURL(apiPaths.projects, { window: "all", page: "1", page_size: "200" }) : null,
+    [canAdmin, mergeOpen],
     { schema: projectListSchema },
   );
 
@@ -459,9 +462,10 @@ export function ProjectsPanel() {
                   className={`${FILTER_INPUT} filter-select font-normal`}
                   value={mergeTarget}
                   onChange={(event) => setMergeTarget(event.target.value)}
+                  disabled={targets.loading}
                   required
                 >
-                  <option value="">{t("projects.mergeSelect")}</option>
+                  <option value="">{targets.loading ? t("projects.mergeLoading") : t("projects.mergeSelect")}</option>
                   {targetItems.map((item) => (
                     <option key={item.root_key} value={item.root_key}>
                       {item.root}

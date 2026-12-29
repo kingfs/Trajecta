@@ -475,3 +475,330 @@ func TestProjectAliasValidation(t *testing.T) {
 		t.Fatalf("reverse chain error = %v, want ErrProjectAliasChain", err)
 	}
 }
+
+// TestListProjectsReadPathsAgree is the differential gate for the
+// database.use_session_summary_read canary read switch on the project page. The
+// summary path must answer every window, query, alias merge and page exactly as
+// the logs path does - including coverage and a finite window over a session
+// whose older history predates the window - so turning the switch on never
+// changes what operators see.
+func TestListProjectsReadPathsAgree(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newSQLiteTestStore(dir)
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	base := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
+	since := base.Add(5 * time.Hour)
+
+	insertLog := func(name string, sessionID string, at time.Time, statusCode int, totalTokens int) LogEntry {
+		t.Helper()
+		writeSessionSummaryTestLog(t, st, dir, name, sessionID, at, statusCode, 10, totalTokens, false)
+		entry, err := st.GetByRequestID(name)
+		if err != nil {
+			t.Fatalf("GetByRequestID(%q) error = %v", name, err)
+		}
+		return entry
+	}
+	declare := func(entry LogEntry, sessionID string, root string, source string) {
+		t.Helper()
+		if err := st.SaveTraceProject(entry.ID, sessionID, projectTestDeclaration(root, source)); err != nil {
+			t.Fatalf("SaveTraceProject(%s) error = %v", root, err)
+		}
+		if err := st.RebuildSessionProject(sessionID); err != nil {
+			t.Fatalf("RebuildSessionProject(%s) error = %v", sessionID, err)
+		}
+	}
+
+	// The window opens at base+5h. s-alpha and s-beta each have a request before
+	// the window and one inside it, so their counts must cover the whole session
+	// while their membership comes from the newer request. s-stale and
+	// s-container have only older activity and must not appear in a windowed
+	// page. s-gamma's last request is a 500: its request count includes it but
+	// its token total only counts the 2xx request.
+	alphaOld := insertLog("parity-alpha-old", "s-alpha", base, 200, 100)
+	insertLog("parity-alpha-new", "s-alpha", base.Add(6*time.Hour), 200, 200)
+	betaOld := insertLog("parity-beta-old", "s-beta", base.Add(3*time.Hour), 200, 50)
+	insertLog("parity-beta-new", "s-beta", base.Add(7*time.Hour), 200, 150)
+	gammaOld := insertLog("parity-gamma-old", "s-gamma", base.Add(2*time.Hour), 200, 10)
+	insertLog("parity-gamma-new", "s-gamma", base.Add(8*time.Hour), 500, 77)
+	stale := insertLog("parity-stale", "s-stale", base.Add(1*time.Hour), 200, 5)
+	container := insertLog("parity-container", "s-container", base.Add(30*time.Minute), 200, 7)
+	hostOne := insertLog("parity-host-one", "s-host", base.Add(9*time.Hour), 200, 11)
+	insertLog("parity-host-two", "s-host", base.Add(9*time.Hour+10*time.Minute), 200, 13)
+	insertLog("parity-anon-old", "s-anon", base.Add(4*time.Hour), 200, 3)
+	insertLog("parity-anon-new", "s-anon", base.Add(10*time.Hour), 200, 4)
+	insertLog("parity-sessionless", "", base.Add(11*time.Hour), 200, 9)
+
+	declare(alphaOld, "s-alpha", "/repo/shared", "dsh_runtime_context")
+	declare(betaOld, "s-beta", "/repo/shared", "claude_env")
+	declare(gammaOld, "s-gamma", "/repo/other", "codex_env")
+	declare(stale, "s-stale", "/repo/other", "dsh_runtime_context")
+	declare(container, "s-container", "/app", "dsh_runtime_context")
+	declare(hostOne, "s-host", "/data/src/app", "codex_env")
+
+	// Build the summary read model the way production does (deferred writes
+	// flushed), not through a hand-written fixture.
+	st.FlushDerivedRefresh()
+	var summaryRows int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM session_summaries`).Scan(&summaryRows); err != nil {
+		t.Fatalf("count session_summaries error = %v", err)
+	}
+	if summaryRows != 7 {
+		t.Fatalf("session_summaries rows = %d, want 7 (sessionless log excluded)", summaryRows)
+	}
+
+	type projectCase struct {
+		name              string
+		filter            ProjectFilter
+		wantRoots         []string
+		wantTotal         int
+		wantTotalPages    int
+		wantIdentified    int
+		wantTotalSessions int
+		wantPathCounts    map[string]int
+	}
+	runCases := func(t *testing.T, cases []projectCase) {
+		t.Helper()
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				fromLogs := listProjectsWithReadPath(t, st, false, tc.filter)
+				fromSummaries := listProjectsWithReadPath(t, st, true, tc.filter)
+				assertProjectPagesAgree(t, tc.name, fromLogs, fromSummaries)
+
+				// Prove the summary read path itself answered for this filter: a
+				// query error would make ListProjects fall back silently to logs and
+				// the parity comparison above would pass without exercising it.
+				page, pageSize := normalizePage(tc.filter.Page, tc.filter.PageSize)
+				direct, ok, err := st.listProjectsFromSummaries(page, pageSize, tc.filter)
+				if err != nil {
+					t.Fatalf("summary read path error = %v", err)
+				}
+				if !ok {
+					t.Fatalf("summary read path reported no summaries while session_summaries holds %d rows", summaryRows)
+				}
+				assertProjectPagesAgree(t, tc.name+" (direct summary path)", fromLogs, direct)
+
+				if fromLogs.Total != tc.wantTotal {
+					t.Fatalf("Total = %d, want %d", fromLogs.Total, tc.wantTotal)
+				}
+				if fromLogs.TotalPages != tc.wantTotalPages {
+					t.Fatalf("TotalPages = %d, want %d", fromLogs.TotalPages, tc.wantTotalPages)
+				}
+				if fromLogs.IdentifiedSessions != tc.wantIdentified || fromLogs.TotalSessions != tc.wantTotalSessions {
+					t.Fatalf("coverage = %d/%d, want %d/%d",
+						fromLogs.IdentifiedSessions, fromLogs.TotalSessions, tc.wantIdentified, tc.wantTotalSessions)
+				}
+				if roots := projectSummaryRoots(fromLogs.Items); !equalProjectStrings(roots, tc.wantRoots) {
+					t.Fatalf("project order = %v, want %v", roots, tc.wantRoots)
+				}
+				for root, want := range tc.wantPathCounts {
+					found := false
+					for _, item := range fromLogs.Items {
+						if item.RootKey == root {
+							found = true
+							if item.PathCount != want {
+								t.Fatalf("PathCount(%q) = %d, want %d", root, item.PathCount, want)
+							}
+						}
+					}
+					if !found {
+						t.Fatalf("project %q missing from page %+v", root, fromLogs.Items)
+					}
+				}
+			})
+		}
+	}
+
+	runCases(t, []projectCase{
+		{
+			name: "all", filter: ProjectFilter{},
+			wantRoots: []string{"/repo/other", "/repo/shared", "/data/src/app", "/app"},
+			wantTotal: 4, wantTotalPages: 1, wantIdentified: 6, wantTotalSessions: 7,
+		},
+		{
+			name: "all page 1", filter: ProjectFilter{Page: 1, PageSize: 2},
+			wantRoots: []string{"/repo/other", "/repo/shared"},
+			wantTotal: 4, wantTotalPages: 2, wantIdentified: 6, wantTotalSessions: 7,
+		},
+		{
+			name: "all page 2", filter: ProjectFilter{Page: 2, PageSize: 2},
+			wantRoots: []string{"/data/src/app", "/app"},
+			wantTotal: 4, wantTotalPages: 2, wantIdentified: 6, wantTotalSessions: 7,
+		},
+		{
+			name: "all page beyond", filter: ProjectFilter{Page: 5, PageSize: 2},
+			wantRoots: nil,
+			wantTotal: 4, wantTotalPages: 2, wantIdentified: 6, wantTotalSessions: 7,
+		},
+		{
+			// A session's counts cover its whole history while membership comes
+			// from the window: s-alpha's base request is still counted, s-stale
+			// and s-container drop out entirely.
+			name: "window", filter: ProjectFilter{Since: since},
+			wantRoots: []string{"/repo/shared", "/data/src/app", "/repo/other"},
+			wantTotal: 3, wantTotalPages: 1, wantIdentified: 4, wantTotalSessions: 5,
+		},
+		{
+			name: "window page 1 size 1", filter: ProjectFilter{Since: since, Page: 1, PageSize: 1},
+			wantRoots: []string{"/repo/shared"},
+			wantTotal: 3, wantTotalPages: 3, wantIdentified: 4, wantTotalSessions: 5,
+		},
+		{
+			name: "window page 2 size 1", filter: ProjectFilter{Since: since, Page: 2, PageSize: 1},
+			wantRoots: []string{"/data/src/app"},
+			wantTotal: 3, wantTotalPages: 3, wantIdentified: 4, wantTotalSessions: 5,
+		},
+		{
+			name: "query matches shared", filter: ProjectFilter{Query: "shared"},
+			wantRoots: []string{"/repo/shared"},
+			wantTotal: 1, wantTotalPages: 1, wantIdentified: 6, wantTotalSessions: 7,
+		},
+		{
+			name: "query is case-insensitive in window", filter: ProjectFilter{Since: since, Query: "APP"},
+			wantRoots: []string{"/data/src/app"},
+			wantTotal: 1, wantTotalPages: 1, wantIdentified: 4, wantTotalSessions: 5,
+		},
+		{
+			name: "query matches multiple projects", filter: ProjectFilter{Query: "/REPO/"},
+			wantRoots: []string{"/repo/other", "/repo/shared"},
+			wantTotal: 2, wantTotalPages: 1, wantIdentified: 6, wantTotalSessions: 7,
+		},
+		{
+			name: "query with no match", filter: ProjectFilter{Query: "no-such-project"},
+			wantRoots: nil,
+			wantTotal: 0, wantTotalPages: 0, wantIdentified: 6, wantTotalSessions: 7,
+		},
+	})
+
+	if err := st.SaveProjectAlias(ProjectAlias{
+		AliasKey: "/app", CanonicalKey: "/data/src/app", CanonicalRoot: "/data/src/app",
+	}); err != nil {
+		t.Fatalf("SaveProjectAlias() error = %v", err)
+	}
+
+	runCases(t, []projectCase{
+		{
+			name: "alias all", filter: ProjectFilter{},
+			wantRoots: []string{"/data/src/app", "/repo/other", "/repo/shared"},
+			wantTotal: 3, wantTotalPages: 1, wantIdentified: 6, wantTotalSessions: 7,
+			wantPathCounts: map[string]int{"/data/src/app": 2},
+		},
+		{
+			name: "alias all page 1", filter: ProjectFilter{Page: 1, PageSize: 2},
+			wantRoots: []string{"/data/src/app", "/repo/other"},
+			wantTotal: 3, wantTotalPages: 2, wantIdentified: 6, wantTotalSessions: 7,
+			wantPathCounts: map[string]int{"/data/src/app": 2},
+		},
+		{
+			name: "alias all page 2", filter: ProjectFilter{Page: 2, PageSize: 2},
+			wantRoots: []string{"/repo/shared"},
+			wantTotal: 3, wantTotalPages: 2, wantIdentified: 6, wantTotalSessions: 7,
+		},
+		{
+			// In the window only /data/src/app's session is active, so the merged
+			// project keeps one path even though /app is still an alias.
+			name: "alias window", filter: ProjectFilter{Since: since},
+			wantRoots: []string{"/repo/shared", "/data/src/app", "/repo/other"},
+			wantTotal: 3, wantTotalPages: 1, wantIdentified: 4, wantTotalSessions: 5,
+			wantPathCounts: map[string]int{"/data/src/app": 1},
+		},
+		{
+			name: "alias window page 2 size 2", filter: ProjectFilter{Since: since, Page: 2, PageSize: 2},
+			wantRoots: []string{"/repo/other"},
+			wantTotal: 3, wantTotalPages: 2, wantIdentified: 4, wantTotalSessions: 5,
+		},
+		{
+			name: "alias query app all", filter: ProjectFilter{Query: "app"},
+			wantRoots: []string{"/data/src/app"},
+			wantTotal: 1, wantTotalPages: 1, wantIdentified: 6, wantTotalSessions: 7,
+			wantPathCounts: map[string]int{"/data/src/app": 2},
+		},
+		{
+			name: "alias query app window", filter: ProjectFilter{Since: since, Query: "app"},
+			wantRoots: []string{"/data/src/app"},
+			wantTotal: 1, wantTotalPages: 1, wantIdentified: 4, wantTotalSessions: 5,
+			wantPathCounts: map[string]int{"/data/src/app": 1},
+		},
+	})
+
+	// The summary table is a derived read model: when it has never been
+	// backfilled, turning the switch on must still show traffic by falling back
+	// to logs instead of reporting an empty page.
+	t.Run("empty summary table falls back to logs", func(t *testing.T) {
+		if _, err := st.db.Exec(`DELETE FROM session_summaries`); err != nil {
+			t.Fatalf("delete session_summaries error = %v", err)
+		}
+		for _, tc := range []projectCase{
+			{name: "all", filter: ProjectFilter{}, wantRoots: []string{"/data/src/app", "/repo/other", "/repo/shared"},
+				wantTotal: 3, wantTotalPages: 1, wantIdentified: 6, wantTotalSessions: 7},
+			{name: "window", filter: ProjectFilter{Since: since}, wantRoots: []string{"/repo/shared", "/data/src/app", "/repo/other"},
+				wantTotal: 3, wantTotalPages: 1, wantIdentified: 4, wantTotalSessions: 5},
+			{name: "query", filter: ProjectFilter{Query: "app"}, wantRoots: []string{"/data/src/app"},
+				wantTotal: 1, wantTotalPages: 1, wantIdentified: 6, wantTotalSessions: 7},
+		} {
+			fromLogs := listProjectsWithReadPath(t, st, false, tc.filter)
+			fallback := listProjectsWithReadPath(t, st, true, tc.filter)
+			assertProjectPagesAgree(t, "fallback "+tc.name, fromLogs, fallback)
+			if fallback.Total != tc.wantTotal || !equalProjectStrings(projectSummaryRoots(fallback.Items), tc.wantRoots) {
+				t.Fatalf("fallback %s = %+v, want total %d roots %v", tc.name, fallback, tc.wantTotal, tc.wantRoots)
+			}
+			page, pageSize := normalizePage(tc.filter.Page, tc.filter.PageSize)
+			if _, ok, err := st.listProjectsFromSummaries(page, pageSize, tc.filter); err != nil || ok {
+				t.Fatalf("empty summary table: summary path ok=%v err=%v, want ok=false", ok, err)
+			}
+		}
+	})
+}
+
+func listProjectsWithReadPath(t *testing.T, st *Store, fromSummaries bool, filter ProjectFilter) ProjectPage {
+	t.Helper()
+	previous := st.useSessionSummaryRead
+	st.useSessionSummaryRead = fromSummaries
+	defer func() { st.useSessionSummaryRead = previous }()
+	page, err := st.ListProjects(filter)
+	if err != nil {
+		t.Fatalf("ListProjects(%+v, summaries=%v) error = %v", filter, fromSummaries, err)
+	}
+	return page
+}
+
+func assertProjectPagesAgree(t *testing.T, label string, want ProjectPage, got ProjectPage) {
+	t.Helper()
+	if want.Total != got.Total || want.Page != got.Page || want.PageSize != got.PageSize ||
+		want.TotalPages != got.TotalPages || want.IdentifiedSessions != got.IdentifiedSessions ||
+		want.TotalSessions != got.TotalSessions || len(want.Items) != len(got.Items) {
+		t.Fatalf("%s: pages differ: logs=%+v summaries=%+v", label, want, got)
+	}
+	for index := range want.Items {
+		a, b := want.Items[index], got.Items[index]
+		if a.Root != b.Root || a.RootKey != b.RootKey || a.SessionCount != b.SessionCount ||
+			a.RequestCount != b.RequestCount || a.TotalTokens != b.TotalTokens ||
+			a.PathCount != b.PathCount || !a.FirstSeen.Equal(b.FirstSeen) ||
+			!a.LastSeen.Equal(b.LastSeen) || !equalProjectStrings(a.Sources, b.Sources) {
+			t.Fatalf("%s: item %d differs: logs=%+v summaries=%+v", label, index, a, b)
+		}
+	}
+}
+
+func projectSummaryRoots(items []ProjectSummary) []string {
+	roots := make([]string, 0, len(items))
+	for _, item := range items {
+		roots = append(roots, item.RootKey)
+	}
+	return roots
+}
+
+func equalProjectStrings(a []string, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for index := range a {
+		if a[index] != b[index] {
+			return false
+		}
+	}
+	return true
+}

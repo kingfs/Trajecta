@@ -476,19 +476,112 @@ func (s *Store) ListSessionProjects(sessionIDs []string) (map[string]SessionProj
 
 // ListProjects returns one page of the project list.
 //
-// The aggregate reads logs instead of session_summaries on purpose. The summary
-// table is a derived read model, and a deployment that never backfilled it
-// would see an empty project page - which reads as "no traffic", the one
-// conclusion the page must not draw from missing data. The window test is also
-// the sessions tab's: a session is in the window when it has a client-visible
-// request at or after `since`, and a session's counts cover its whole history,
-// so a project row and the session row it opens agree.
+// With database.use_session_summary_read enabled, the page is served from the
+// session_summaries read model, the same opt-in contract as the session list. A
+// deployment that never backfilled summaries still sees its traffic: an empty
+// summary table (or a summary read error) falls back to aggregating logs rather
+// than answering "no projects", which would read as "no traffic". The window
+// test is the sessions tab's: a session is in the window when it has a
+// client-visible request at or after `since`, and a session's counts cover its
+// whole history, so a project row and the session row it opens agree.
 //
 // The number of distinct project roots is bounded by what operators actually
 // run, so the grouped rows are read in one query and the page is sliced here
 // rather than re-evaluating the session set for a separate count.
 func (s *Store) ListProjects(filter ProjectFilter) (ProjectPage, error) {
 	page, pageSize := normalizePage(filter.Page, filter.PageSize)
+	if s.useSessionSummaryRead {
+		// The summary read model is derived: apply deferred refreshes before
+		// reading it, mirroring ListSessionPage. The logs fallback below stays
+		// independent of session_summaries.
+		s.flushDerivedBeforeRead()
+		result, ok, err := s.listProjectsFromSummaries(page, pageSize, filter)
+		if err == nil && ok {
+			return result, nil
+		}
+	}
+	return s.listProjectsFromLogs(page, pageSize, filter)
+}
+
+// listProjectsFromSummaries serves the project page from the session_summaries
+// read model. It reports ok=false when the table is empty so the caller falls
+// back to logs; a query error is returned and the caller falls back as well.
+func (s *Store) listProjectsFromSummaries(page int, pageSize int, filter ProjectFilter) (ProjectPage, bool, error) {
+	var hasSummaries bool
+	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM session_summaries)`).Scan(&hasSummaries); err != nil {
+		return ProjectPage{}, false, err
+	}
+	if !hasSummaries {
+		return ProjectPage{}, false, nil
+	}
+
+	pageResult := ProjectPage{Page: page, PageSize: pageSize}
+	activeWhere := ""
+	activeArgs := []any{}
+	if !filter.Since.IsZero() {
+		activeWhere = ` WHERE ss.last_seen >= ?`
+		activeArgs = append(activeArgs, filter.Since.UTC().Format(timeLayout))
+	}
+	// Coverage over the same window: how many sessions are active, and how many
+	// of those declared a project.
+	if err := s.db.QueryRow(`
+		SELECT COUNT(*), COUNT(sp.session_id)
+		FROM session_summaries ss
+		LEFT JOIN session_projects sp ON sp.session_id = ss.session_id`+activeWhere,
+		activeArgs...).Scan(&pageResult.TotalSessions, &pageResult.IdentifiedSessions); err != nil {
+		return ProjectPage{}, false, err
+	}
+
+	where := []string{}
+	args := append([]any{}, activeArgs...)
+	if !filter.Since.IsZero() {
+		where = append(where, `ss.last_seen >= ?`)
+	}
+	if query := strings.TrimSpace(filter.Query); query != "" {
+		where = append(where, `LOWER(sp.root) LIKE ?`)
+		args = append(args, "%"+escapeLike(strings.ToLower(query))+"%")
+	}
+	whereSQL := ""
+	if len(where) > 0 {
+		whereSQL = ` WHERE ` + strings.Join(where, " AND ")
+	}
+	rows, err := s.db.Query(`
+		SELECT
+			sp.root_key,
+			MIN(sp.root) AS root,
+			COUNT(*) AS session_count,
+			COALESCE(SUM(ss.request_count), 0) AS request_count,
+			COALESCE(SUM(ss.total_tokens), 0) AS total_tokens,
+			MIN(ss.first_seen) AS first_seen,
+			MAX(ss.last_seen) AS last_seen,
+			`+s.distinctAggregateSQL("sp.source")+` AS sources
+		FROM session_summaries ss
+		JOIN session_projects sp ON sp.session_id = ss.session_id`+whereSQL+`
+		GROUP BY sp.root_key
+		ORDER BY COUNT(*) DESC, MAX(ss.last_seen) DESC, sp.root_key ASC
+	`, args...)
+	if err != nil {
+		return ProjectPage{}, false, err
+	}
+	all, err := scanProjectSummaries(rows)
+	if err != nil {
+		return ProjectPage{}, false, err
+	}
+	result, err := s.finishProjectPage(pageResult, all)
+	if err != nil {
+		return ProjectPage{}, false, err
+	}
+	return result, true, nil
+}
+
+// listProjectsFromLogs aggregates the page from logs when summaries are not
+// opted in or have no rows. It pre-aggregates per session and then groups by
+// root_key, so session_count is a plain COUNT(*) instead of a COUNT(DISTINCT)
+// over the joined rows; for an unbounded window session_projects drives the
+// scan, and for a finite window the active set is materialised once as a CTE.
+// A session's counts still cover its whole history while membership is decided
+// by the window, so project rows and the sessions they open agree.
+func (s *Store) listProjectsFromLogs(page int, pageSize int, filter ProjectFilter) (ProjectPage, error) {
 	activeSQL, activeArgs := s.projectActiveSessionsSQL(filter.Since)
 
 	pageResult := ProjectPage{Page: page, PageSize: pageSize}
@@ -502,34 +595,82 @@ func (s *Store) ListProjects(filter ProjectFilter) (ProjectPage, error) {
 		return ProjectPage{}, err
 	}
 
-	where := []string{clientVisibleLogClause("l")}
+	where := []string{"sp.session_id <> ''", clientVisibleLogClause("l")}
 	args := append([]any{}, activeArgs...)
 	if query := strings.TrimSpace(filter.Query); query != "" {
 		where = append(where, `LOWER(sp.root) LIKE ?`)
 		args = append(args, "%"+escapeLike(strings.ToLower(query))+"%")
 	}
-	rows, err := s.db.Query(`
+	whereSQL := strings.Join(where, " AND ")
+	const selectPerSession = `
 		SELECT
+			sp.session_id,
 			sp.root_key,
-			MIN(sp.root) AS root,
-			COUNT(DISTINCT active.session_id) AS session_count,
+			sp.root,
+			sp.source,
 			COUNT(l.trace_id) AS request_count,
 			COALESCE(SUM(CASE WHEN l.status_code BETWEEN 200 AND 299 THEN l.total_tokens ELSE 0 END), 0) AS total_tokens,
 			MIN(l.recorded_at) AS first_seen,
-			MAX(l.recorded_at) AS last_seen,
-			`+s.distinctAggregateSQL("sp.source")+` AS sources
-		FROM (`+activeSQL+`) active
-		JOIN session_projects sp ON sp.session_id = active.session_id
-		JOIN logs l ON l.session_id = active.session_id
-		WHERE `+strings.Join(where, " AND ")+`
-		GROUP BY sp.root_key
-		ORDER BY COUNT(DISTINCT active.session_id) DESC, MAX(l.recorded_at) DESC, sp.root_key ASC
-	`, args...)
+			MAX(l.recorded_at) AS last_seen
+		`
+	selectProjectRows := `
+		SELECT
+			per.root_key,
+			MIN(per.root) AS root,
+			COUNT(*) AS session_count,
+			COALESCE(SUM(per.request_count), 0) AS request_count,
+			COALESCE(SUM(per.total_tokens), 0) AS total_tokens,
+			MIN(per.first_seen) AS first_seen,
+			MAX(per.last_seen) AS last_seen,
+			` + s.distinctAggregateSQL("per.source") + ` AS sources
+		FROM (
+			` + selectPerSession
+	// For an unbounded window session_projects already names every session that
+	// can have a client-visible log, so it drives the scan directly. A finite
+	// window materialises the active sessions once, then reads each of those
+	// sessions' whole history.
+	var query string
+	if filter.Since.IsZero() {
+		query = selectProjectRows + `
+			FROM session_projects sp
+			JOIN logs l ON l.session_id = sp.session_id
+			WHERE ` + whereSQL + `
+			GROUP BY sp.session_id, sp.root_key, sp.root, sp.source
+		) per
+		GROUP BY per.root_key
+		ORDER BY COUNT(*) DESC, MAX(per.last_seen) DESC, per.root_key ASC
+	`
+	} else {
+		query = `
+			WITH active AS (
+				` + activeSQL + `
+			)
+			` + selectProjectRows + `
+			FROM active
+			JOIN session_projects sp ON sp.session_id = active.session_id
+			JOIN logs l ON l.session_id = active.session_id
+			WHERE ` + whereSQL + `
+			GROUP BY sp.session_id, sp.root_key, sp.root, sp.source
+		) per
+		GROUP BY per.root_key
+		ORDER BY COUNT(*) DESC, MAX(per.last_seen) DESC, per.root_key ASC
+	`
+	}
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return ProjectPage{}, err
 	}
-	defer rows.Close()
+	all, err := scanProjectSummaries(rows)
+	if err != nil {
+		return ProjectPage{}, err
+	}
+	return s.finishProjectPage(pageResult, all)
+}
 
+// scanProjectSummaries reads the grouped project rows produced by either read
+// path.
+func scanProjectSummaries(rows *sql.Rows) ([]ProjectSummary, error) {
+	defer rows.Close()
 	all := make([]ProjectSummary, 0, 32)
 	for rows.Next() {
 		var (
@@ -540,21 +681,27 @@ func (s *Store) ListProjects(filter ProjectFilter) (ProjectPage, error) {
 		)
 		if err := rows.Scan(&item.RootKey, &item.Root, &item.SessionCount, &item.RequestCount,
 			&item.TotalTokens, &firstSeen, &lastSeen, &sources); err != nil {
-			return ProjectPage{}, err
+			return nil, err
 		}
+		var err error
 		if item.FirstSeen, err = timeParseValue(firstSeen); err != nil {
-			return ProjectPage{}, err
+			return nil, err
 		}
 		if item.LastSeen, err = timeParseValue(lastSeen); err != nil {
-			return ProjectPage{}, err
+			return nil, err
 		}
 		item.Sources = splitCommaList(sources)
 		all = append(all, item)
 	}
 	if err := rows.Err(); err != nil {
-		return ProjectPage{}, err
+		return nil, err
 	}
+	return all, nil
+}
 
+// finishProjectPage applies the operator aliases and slices the requested page,
+// sharing the merge ordering and paging rules between both read paths.
+func (s *Store) finishProjectPage(pageResult ProjectPage, rows []ProjectSummary) (ProjectPage, error) {
 	// Fold operator aliases into one row per project. The SQL groups by raw
 	// path; the merge happens here so the same alias table shapes the page, the
 	// session filter and the session views without a join in every query.
@@ -562,18 +709,18 @@ func (s *Store) ListProjects(filter ProjectFilter) (ProjectPage, error) {
 	if err != nil {
 		return ProjectPage{}, err
 	}
-	all = mergeProjectSummaries(all, aliases)
+	all := mergeProjectSummaries(rows, aliases)
 
 	pageResult.Total = len(all)
 	if pageResult.Total == 0 {
 		return pageResult, nil
 	}
-	pageResult.TotalPages = int((pageResult.Total + pageSize - 1) / pageSize)
-	offset := (page - 1) * pageSize
+	pageResult.TotalPages = totalPages(pageResult.Total, pageResult.PageSize)
+	offset := (pageResult.Page - 1) * pageResult.PageSize
 	if offset >= len(all) {
 		return pageResult, nil
 	}
-	end := offset + pageSize
+	end := offset + pageResult.PageSize
 	if end > len(all) {
 		end = len(all)
 	}
@@ -588,8 +735,10 @@ func (s *Store) projectActiveSessionsSQL(since time.Time) (string, []any) {
 	where := []string{"l.session_id <> ''", clientVisibleLogClause("l")}
 	args := []any{}
 	if !since.IsZero() {
+		// Formatted the way recorded_at is stored, matching
+		// buildLogFilterClause and buildSessionSummaryFilterClause.
 		where = append(where, "l.recorded_at >= ?")
-		args = append(args, since.UTC())
+		args = append(args, since.UTC().Format(timeLayout))
 	}
 	return `SELECT l.session_id AS session_id
 		FROM logs l
@@ -926,6 +1075,7 @@ func (s *Store) ensureProjectSchema() error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS traceproject_session_id ON trace_projects(session_id)`,
 		`CREATE INDEX IF NOT EXISTS traceproject_root_key ON trace_projects(root_key)`,
+		`CREATE INDEX IF NOT EXISTS traceproject_status_trace ON trace_projects(status, trace_id)`,
 		`CREATE TABLE IF NOT EXISTS "session_projects" (
 			"session_id" character varying NOT NULL,
 			"root" text NOT NULL DEFAULT '',

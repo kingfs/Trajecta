@@ -274,6 +274,160 @@ func TestTraceFilterFacetObservationCountsUnionAndUnparsed(t *testing.T) {
 	})
 }
 
+func TestTraceFilterFacetObservationCountsAllWindowExactUnion(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newSQLiteTestStore(dir)
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	base := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	seed := func(name string, at time.Time, exchangeKind string) string {
+		return seedFacetTrace(t, st, dir, name, recordfile.MetaData{
+			Time:         at,
+			Model:        "gpt-4o",
+			Provider:     "openai",
+			ExchangeKind: exchangeKind,
+		})
+	}
+	samePair := seed("same-pair", base.Add(-90*time.Minute), "")
+	differing := seed("differing", base.Add(-80*time.Minute), "")
+	obsQueued := seed("obs-queued", base.Add(-70*time.Minute), "")
+	parseQueued := seed("parse-queued", base.Add(-60*time.Minute), "")
+	obsOnly := seed("obs-only", base.Add(-50*time.Minute), "")
+	parseOnly := seed("parse-only", base.Add(-40*time.Minute), "")
+	obsAndParse := seed("obs-and-parse", base.Add(-30*time.Minute), "")
+	seed("unparsed", base.Add(-20*time.Minute), "")
+	invisible := seed("invisible", base.Add(-10*time.Minute), "model")
+
+	// The same (trace_id, status) pair in both tables counts once.
+	insertFacetObservation(t, st, samePair, "parsed")
+	insertFacetParseJob(t, st, samePair, "parsed")
+	// Differing statuses across the two tables both count.
+	insertFacetObservation(t, st, differing, "parsed")
+	insertFacetParseJob(t, st, differing, "failed")
+	// Statuses present only in trace_observations.
+	insertFacetObservation(t, st, obsQueued, "queued")
+	insertFacetObservation(t, st, obsOnly, "unsupported")
+	// Statuses present only in parse_jobs. A queued-only trace still has no
+	// trace_observations row and therefore counts as unparsed too.
+	insertFacetParseJob(t, st, parseQueued, "queued")
+	insertFacetParseJob(t, st, parseOnly, "running")
+	// Both tables with different statuses.
+	insertFacetObservation(t, st, obsAndParse, "running")
+	insertFacetParseJob(t, st, obsAndParse, "queued")
+	// An invisible local Responses model child call is excluded from every
+	// facet even though it carries rows in both tables.
+	insertFacetObservation(t, st, invisible, "parsed")
+	insertFacetParseJob(t, st, invisible, "parsed")
+
+	counts, err := st.TraceFilterFacetCounts(time.Time{})
+	if err != nil {
+		t.Fatalf("TraceFilterFacetCounts(all) error = %v", err)
+	}
+	// Visible rows: 8. Rows with a trace_observations row: samePair, differing,
+	// obsQueued, obsOnly and obsAndParse = 5, so unparsed = 3 (parseQueued,
+	// parseOnly and unparsed).
+	assertFacetValues(t, "observations(all)", counts.Observations, []TraceFilterFacetValue{
+		{Value: "unparsed", Label: "unparsed", Count: 3},
+		{Value: "parsed", Label: "parsed", Count: 2},
+		{Value: "failed", Label: "failed", Count: 1},
+		{Value: "queued", Label: "queued", Count: 3},
+		{Value: "running", Label: "running", Count: 2},
+		{Value: "unsupported", Label: "unsupported", Count: 1},
+	})
+}
+
+func TestTraceFacetMaterializedCTEByDriver(t *testing.T) {
+	for _, tc := range []struct {
+		driver string
+		want   string
+	}{
+		{driver: "postgres", want: "AS MATERIALIZED"},
+		{driver: "sqlite", want: "AS"},
+		{driver: "", want: "AS"},
+	} {
+		st := &Store{driver: tc.driver}
+		if got := st.traceFacetMaterializedCTE(); got != tc.want {
+			t.Fatalf("traceFacetMaterializedCTE(driver=%q) = %q, want %q", tc.driver, got, tc.want)
+		}
+	}
+}
+
+func TestTraceFilterFacetObservationCountsFiniteWindowUnionAndUnparsed(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newSQLiteTestStore(dir)
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	base := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	since := base.Add(-2 * time.Hour)
+	seed := func(name string, at time.Time, exchangeKind string) string {
+		return seedFacetTrace(t, st, dir, name, recordfile.MetaData{
+			Time:         at,
+			Model:        "gpt-4o",
+			Provider:     "openai",
+			ExchangeKind: exchangeKind,
+		})
+	}
+	samePair := seed("same-pair", base.Add(-90*time.Minute), "")
+	differing := seed("differing", base.Add(-80*time.Minute), "")
+	queuedOnly := seed("queued-only", base.Add(-70*time.Minute), "")
+	obsOnly := seed("obs-only", base.Add(-60*time.Minute), "")
+	seed("unparsed", base.Add(-50*time.Minute), "")
+	invisible := seed("invisible", base.Add(-40*time.Minute), "model")
+	old := seed("old", base.Add(-3*time.Hour), "")
+
+	// Same pair in both tables counts once.
+	insertFacetObservation(t, st, samePair, "parsed")
+	insertFacetParseJob(t, st, samePair, "parsed")
+	// Differing statuses across the tables both count.
+	insertFacetObservation(t, st, differing, "parsed")
+	insertFacetParseJob(t, st, differing, "failed")
+	// parse_jobs-only row: no trace_observations row, so queued and unparsed.
+	insertFacetParseJob(t, st, queuedOnly, "queued")
+	// trace_observations-only status.
+	insertFacetObservation(t, st, obsOnly, "unsupported")
+	// Excluded rows: an invisible model child call and an out-of-window row.
+	// Both carry updated_at = now (>= since), so only the window join keeps
+	// them out of the finite result.
+	insertFacetObservation(t, st, invisible, "parsed")
+	insertFacetParseJob(t, st, invisible, "parsed")
+	insertFacetObservation(t, st, old, "parsed")
+	insertFacetParseJob(t, st, old, "parsed")
+
+	counts, err := st.TraceFilterFacetCounts(since)
+	if err != nil {
+		t.Fatalf("TraceFilterFacetCounts(window) error = %v", err)
+	}
+	// Visible in-window rows: 5. Rows with a trace_observations row: samePair,
+	// differing and obsOnly = 3, so unparsed = 2 (queuedOnly and unparsed).
+	assertFacetValues(t, "observations(window)", counts.Observations, []TraceFilterFacetValue{
+		{Value: "unparsed", Label: "unparsed", Count: 2},
+		{Value: "parsed", Label: "parsed", Count: 2},
+		{Value: "failed", Label: "failed", Count: 1},
+		{Value: "queued", Label: "queued", Count: 1},
+		{Value: "unsupported", Label: "unsupported", Count: 1},
+	})
+
+	all, err := st.TraceFilterFacetCounts(time.Time{})
+	if err != nil {
+		t.Fatalf("TraceFilterFacetCounts(all) error = %v", err)
+	}
+	// The out-of-window row joins the all-time counts; the invisible child call
+	// still does not. Visible rows: 6, observation rows: 4, unparsed = 2.
+	assertFacetValues(t, "observations(all)", all.Observations, []TraceFilterFacetValue{
+		{Value: "unparsed", Label: "unparsed", Count: 2},
+		{Value: "parsed", Label: "parsed", Count: 3},
+		{Value: "failed", Label: "failed", Count: 1},
+		{Value: "queued", Label: "queued", Count: 1},
+		{Value: "unsupported", Label: "unsupported", Count: 1},
+	})
+}
+
 func TestTraceFilterFacetCountsEmptyStore(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newSQLiteTestStore(dir)
@@ -282,15 +436,25 @@ func TestTraceFilterFacetCountsEmptyStore(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 
-	counts, err := st.TraceFilterFacetCounts(time.Time{})
-	if err != nil {
-		t.Fatalf("TraceFilterFacetCounts() error = %v", err)
-	}
-	if counts.Channels == nil || counts.Models == nil || counts.Providers == nil || counts.Harnesses == nil || counts.Observations == nil {
-		t.Fatalf("empty facet slices must be non-nil: %+v", counts)
-	}
-	if len(counts.Channels)+len(counts.Models)+len(counts.Providers)+len(counts.Harnesses)+len(counts.Observations) != 0 {
-		t.Fatalf("empty store facets = %+v, want no options", counts)
+	// Both the unbounded and the finite observation query return no options on
+	// an empty store: every status count, including unparsed, is zero.
+	for _, tc := range []struct {
+		name  string
+		since time.Time
+	}{
+		{name: "all", since: time.Time{}},
+		{name: "finite", since: time.Now().UTC().Add(-time.Hour)},
+	} {
+		counts, err := st.TraceFilterFacetCounts(tc.since)
+		if err != nil {
+			t.Fatalf("TraceFilterFacetCounts(%s) error = %v", tc.name, err)
+		}
+		if counts.Channels == nil || counts.Models == nil || counts.Providers == nil || counts.Harnesses == nil || counts.Observations == nil {
+			t.Fatalf("%s: empty facet slices must be non-nil: %+v", tc.name, counts)
+		}
+		if len(counts.Channels)+len(counts.Models)+len(counts.Providers)+len(counts.Harnesses)+len(counts.Observations) != 0 {
+			t.Fatalf("%s: empty store facets = %+v, want no options", tc.name, counts)
+		}
 	}
 }
 
