@@ -38,8 +38,6 @@ type analysisQueueView struct {
 }
 
 type analysisQueuePatch struct {
-	ParseBatchSize       *int    `json:"parse_batch_size,omitempty"`
-	ParseIntervalMs      *int    `json:"parse_interval_ms,omitempty"`
 	ParseMaxAttempts     *int    `json:"parse_max_attempts,omitempty"`
 	BackfillEnabled      *bool   `json:"backfill_enabled,omitempty"`
 	BackfillBatchSize    *int    `json:"backfill_batch_size,omitempty"`
@@ -47,8 +45,6 @@ type analysisQueuePatch struct {
 	BackfillChunkSize    *int    `json:"backfill_chunk_size,omitempty"`
 	BackfillLowWatermark *int    `json:"backfill_low_watermark,omitempty"`
 	BackfillScope        *string `json:"backfill_scope,omitempty"`
-	AnalysisBatchSize    *int    `json:"analysis_batch_size,omitempty"`
-	AnalysisIntervalMs   *int    `json:"analysis_interval_ms,omitempty"`
 }
 
 // analysisQueuePatchRejection aborts a PATCH when its merged result is invalid.
@@ -59,14 +55,16 @@ type analysisQueuePatchRejection struct {
 
 func (e *analysisQueuePatchRejection) Error() string { return "analysis queue patch rejected" }
 
-// analysisQueueAPIHandler reads and writes the two-lane parse policy.
+// analysisQueueAPIHandler reads and writes the parse/backfill policy.
 //
 // The policy lives in `app_settings` rather than YAML because the right rate
 // depends on the deployment's disk and database headroom at the moment: an
 // operator who starts a large historical backfill needs to slow it down without
 // a redeploy, and the next operator needs the same knob to speed it back up.
 // A PATCH applies to the running worker immediately when one is attached; the
-// stored row is what a restart picks up.
+// stored row is what a restart picks up. Fresh parse and reanalysis are
+// dispatched through the queue, so only backfill pacing and parse retry bounds
+// remain here.
 func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSettings) http.HandlerFunc {
 	// The configuration transaction orders the database writes. This mutex keeps
 	// the runtime publication in the same order as the commits: without it a
@@ -205,12 +203,6 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 }
 
 func mergeAnalysisQueuePatch(current store.AnalysisQueueSettings, patch analysisQueuePatch) store.AnalysisQueueSettings {
-	if patch.ParseBatchSize != nil {
-		current.ParseBatchSize = *patch.ParseBatchSize
-	}
-	if patch.ParseIntervalMs != nil {
-		current.ParseIntervalMs = *patch.ParseIntervalMs
-	}
 	if patch.ParseMaxAttempts != nil {
 		current.ParseMaxAttempts = *patch.ParseMaxAttempts
 	}
@@ -231,12 +223,6 @@ func mergeAnalysisQueuePatch(current store.AnalysisQueueSettings, patch analysis
 	}
 	if patch.BackfillScope != nil {
 		current.BackfillScope = *patch.BackfillScope
-	}
-	if patch.AnalysisBatchSize != nil {
-		current.AnalysisBatchSize = *patch.AnalysisBatchSize
-	}
-	if patch.AnalysisIntervalMs != nil {
-		current.AnalysisIntervalMs = *patch.AnalysisIntervalMs
 	}
 	return current
 }

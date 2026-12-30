@@ -104,7 +104,7 @@ Raw cassette (.http, LLM_PROXY_V3)
 
 | 命令 | 负责范围 | 关键行为 |
 | --- | --- | --- |
-| `serve` | 启动 proxy、Monitor、MCP、recorder 与本地 Responses runtime | 先按 `auto_migrate` 跑应用迁移，再以 `AutoMigrate:false` 打开 store；随后启动 in-process 解析 worker 与分析 worker |
+| `serve` | 启动 proxy、Monitor、MCP、recorder 与本地 Responses runtime | 先按 `auto_migrate` 跑应用迁移，再以 `AutoMigrate:false` 打开 store；随后打开队列 broker（默认嵌入式 NATS）、安装 dispatcher 并启动 relay、解析/重分析消费者与回填 planner |
 | `status` | 运行中服务的本地健康探测（Compose healthcheck） | 读取配置与 `TRAJECTA_*` 覆盖，GET 回环监听器的 `/healthz`（默认 Monitor，`--target proxy` 可探测代理），HTTP 200 且 `{"status":"ok"}` 才退出 0；`--timeout` 默认 `3s`；HTTPS 仅完成握手、不校验证书；不打开应用库 |
 | `db migrate up` | 应用数据库 schema | Postgres 应用 `ent/postgres-migrations` 里的签入 SQL 并记录 `schema_migrations`；SQLite 走启动建表路径。支持 `--step N`、`--dry-run` |
 | `db migrate down` | 应用数据库回滚 | 非 `--dry-run` 时明确不支持，以 usage 错误码退出（CLI 退出码 `3`；内部 helper 返回 `2`，由 CLI 统一映射为 `3`）；生产约定是前向迁移 + 备份或经过评审的手工回滚方案 |
@@ -163,6 +163,7 @@ docker compose -f docker-compose.yml up -d
 - Postgres 服务本身读取 `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD`。生产文件不发布它的宿主端口：运维统一用 `docker compose exec postgres psql` 或 `scripts/postgres/` 里的脚本；只有本地 override 才把它映射到 `127.0.0.1:${TRAJECTA_POSTGRES_PORT}`。
 - 两个宿主端口由 `TRAJECTA_HOST_SERVER_PORT`（LLM 代理，默认 `8080`）与 `TRAJECTA_HOST_MONITOR_PORT`（Monitor，默认 `8443`）控制，统一绑定 `TRAJECTA_HOST_BIND_ADDRESS`（默认 `127.0.0.1`）。
 - 生产建议把 `TRAJECTA_IMAGE` 固定到具体 release tag，而不是 `latest`。`.env.example` 只保留部署级 patch（DSN、TLS、时区、少量开关），其余 `TRAJECTA_*` 配置项都在 `config/config.yaml`；确实需要按环境覆盖时，在 `.env` 里设值并把该项加进 compose 的 `environment:` 列表。
+- 任务队列传输由 `queue` 段配置：`queue.mode` 默认 `embedded`（在 `serve` 进程内启动不监听 TCP 的 NATS JetStream，文件存储默认 `{{trace.output_dir}}/queue`），`external` 使用 `queue.nats.url`（可选 `creds_file`、`tls_ca`），`stream_prefix` 默认 `trajecta`。对应环境变量为 `TRAJECTA_QUEUE_MODE`、`TRAJECTA_QUEUE_EMBEDDED_STORE_DIR`、`TRAJECTA_QUEUE_NATS_URL`、`TRAJECTA_QUEUE_NATS_CREDS_FILE`、`TRAJECTA_QUEUE_NATS_TLS_CA`、`TRAJECTA_QUEUE_NATS_STREAM_PREFIX`。`serve` 在打开 store 后、启动代理与 worker 前打开队列，配置非法或外部连接失败会使启动退出；任务账本仍在应用数据库，队列只负责投递，详见 [任务队列与 NATS 投递](./NATS_QUEUE.md)。
 - provider 只来自应用数据库：启动后登录 Monitor Web 配置渠道、凭据与模型。`TRAJECTA_BOOTSTRAP_UPSTREAM_*` 与 `TRAJECTA_UPSTREAM_*` 已移除，YAML 的 `upstream` / `upstreams` 会被明确拒绝。
 - 配置文件路径由 `TRAJECTA_CONFIG` 决定（CLI 的 viper 实例使用 `TRAJECTA` 前缀并开启 `AutomaticEnv`，`internal/cli/root.go`）；镜像 `Dockerfile` 把它设为 `/app/config/config.yaml`，compose 把同一路径以只读方式挂入，未设置且未传 `-c` 时回退到 `config.yaml`。
 - 容器健康检查由镜像内的 `trajecta status` 执行（compose `healthcheck.test`）：读取 `TRAJECTA_CONFIG` 与 `TRAJECTA_*` 覆盖，按配置的端口与 TLS 对向回环地址的监听器发 `GET /healthz`（默认 Monitor，`--target proxy` 可探测 LLM 代理），只有 HTTP 200 且响应为 `{"status":"ok"}` 才退出 0；默认超时 3s，小于 compose 的 5s。此前用 `nc -z` 只建立 TCP 连接，TLS 监听器会在每个探测周期记录 `http: TLS handshake error ... EOF`；镜像的 BusyBox `wget` 不支持跳过证书校验，所以由 CLI 内置 HTTP 客户端完成握手与请求。该探测是本机存活判断，**不校验证书**（默认证书对是启动时生成的自签名占位，运维证书也可能只写外部域名），且只连回环地址、不发认证信息、不读数据库。
@@ -217,14 +218,15 @@ docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-co
 proxy 捕获字节
   -> cassette writer
   -> trace index (logs)
-  -> enqueue parse_job
-parse_job -> 读取 cassette -> provider parser
-  -> TraceObservation（紧凑摘要落库 + 更新 parse_job）
-  -> enqueue analysis_job
-analysis_job -> detectors -> trace_findings（可选 LLM analysis）
+  -> parse_jobs 账本（queued） -> NATS parse.fresh 消息
+parse_jobs -> 读取 cassette -> provider parser
+  -> TraceObservation（紧凑摘要、资源、项目与 parse_jobs=parsed 单事务落库）
+  -> findings -> trace_findings（analysis.auto_scan_findings 开启时）
+analysis_jobs 账本（queued，用户/批量触发） -> NATS analysis 消息
+analysis_jobs -> detectors / reparse / usage repair -> trace_findings / 结果
 ```
 
-- 运行时由 `serve` 内的两个 in-process worker 消费 `parse_jobs` 与 `analysis_jobs`（间隔 5s，批量分别为 10 与 5），没有外部队列。
+- `parse_jobs` / `analysis_jobs` 是应用数据库里的任务账本；`serve` 通过 `internal/jobqueue.Runner` 消费 NATS JetStream 的 `parse.fresh`、`parse.backfill` 与 `analysis` 三个 work queue topic。新流量解析与异步入队的重分析由消息直接触发，不轮询数据库；同步 inline 重分析在请求内执行，不发队列消息。`parse.backfill` 由 `BackfillPlanner` 每 30 秒按 `analysis.queue` 的水位与节奏补充历史候选。默认嵌入式 NATS 在 `serve` 进程内运行（不监听 TCP），`queue.mode: external` 可连接外部 NATS；当前只支持单实例，队列只有 work-queue 语义，没有广播/事件总线契约。实现细节、配置与恢复边界见 [任务队列与 NATS 投递](./NATS_QUEUE.md)。
 - 后台索引对账由 `trace.sync_interval`（`TRAJECTA_TRACE_SYNC_INTERVAL`，默认 `30m`）控制：`serve` 启动时先跑一次 `Store.Sync()`（这是丢失 finalize 的 cassette 的恢复路径），之后每 `sync_interval` 再跑一次；`0` 回退到默认值（`internal/store/log_store.go`、`cmd/server/serve.go`）。大库也可以手动跑 `trajecta cassettes reconcile [--since RFC3339]`（`trajecta upgrade cassettes reconcile` 同义）：默认 dry-run，只统计 `scanned` / `added` / `missing` / `orphan`；`--apply` 才通过同一条恢复路径索引新 cassette，`--since` 同时限制统计与写入范围。孤儿索引行只报告，不删除索引行或 cassette（删除仍只能走 `trajecta db cleanup ... --apply`）。
 - 保留期清理只能手动触发：`trajecta db cleanup retention [--days N | --before RFC3339] [--dry-run | --apply]`（默认 dry-run，`--days` 缺省取 `trace.retention_days`，执行前先停 `serve`）。它按 `logs.recorded_at` 早于 cutoff 分批复用 request-cleanup 的级联删除（派生表、`upstream_exchanges`、analysis jobs、session summary 重建），提交后再只删除 `output_dir` 内扩展名为 `.http` 的 cassette；路径在目录之外或不是 `.http` 时跳过并告警。`serve` 不调度任何 retention 任务，配置本身不会删除数据；cassette、`logs` 及其派生行只能由运维显式 `--apply` 删除。
 - 管理操作审计表（`operation_audit_logs`）的清理是独立显式命令：`trajecta db cleanup operation-audits --before <RFC3339|YYYY-MM-DD>|--days <N> [--apply]`（默认 dry-run，按 `occurred_at < cutoff` 删除；`serve` 从不调度，配置本身不删除）。`--apply` 成功后以独立连接追加一条 `db.cleanup.operation_audits` 审计行（删除完成后写入；过去的 cutoff 不会在本次删除它，未来 cutoff 可能在下一次清理中把它一并删除，由操作员选择 cutoff），审计写失败只告警、不改变结果/退出码；`--before` 的裸日期按 UTC 当日 00:00 解释。该表随 `trajecta export`/`import` 整表迁移（不受导出时间窗影响；导入按 `id` 只追加缺失行，已有行不更新/不删除），`change_summary_json` 是白名单安全字段、不做密钥解密或重加密。
@@ -233,7 +235,7 @@ analysis_job -> detectors -> trace_findings（可选 LLM analysis）
 
 | 类别 | 内容 | 说明 |
 | --- | --- | --- |
-| 可由 cassette 重算 | `logs` 索引、`trace_observations`、`trace_findings`、`analysis_runs`、`parser_versions`、`session_summaries`、`parse_jobs` / `analysis_jobs` 队列状态 | 派生数据，可清空重建；reparse 结果幂等（节点树不落库，详情视图按需从 cassette 重解析） |
+| 可由 cassette 重算 | `logs` 索引、`trace_observations`、`trace_findings`、`analysis_runs`、`parser_versions`、`session_summaries`、`parse_jobs` / `analysis_jobs` 账本状态 | 派生数据，可清空重建；reparse 结果幂等（节点树不落库，详情视图按需从 cassette 重解析） |
 | 由写入路径增量维护 | `session_summaries` | 随写入按 session 重建，但重建先记进进程内队列（上限 256 条）。进程内由谁消费取决于是否启动了后台 flusher：`serve` 调 `Store.StartDerivedRefresh()`，此后由后台 goroutine 唯一消费——写入会直接唤醒它，所以通常毫秒级落库，2 秒的 ticker 只作为漏唤醒与失败重试的兜底；此时读取端不再自己 flush，页面渲染不会为整会话重建买单，代价是读取端最多看到亚秒级的滞后（表现为某次请求暂时未计入会话合计，不会是错误或自相矛盾的行）。没有启动 flusher 的调用方（测试、无服务器的 CLI 命令）保持同步语义：读取端自己先 flush，因此读与它之前的写立即一致。`Store.Close()` 会先停 flusher 再 settle 队列（其余只 `Close` 的命令行入口由此覆盖），刷新失败时 work 会留在队列里等下一次 flush 重试而不是被丢弃。与 logs 的漂移用 `trajecta db summary rebuild sessions` 修复 |
 | 持久化状态（非 cassette 可推导） | channel/upstream 配置与模型目录、`app_settings`（如 `channels.initialized`、`routing.settings`）、`users` / `api_tokens`、`responses` / `response_items`、`request_audits` / `execution_events` / `tool_call_audits`、管理操作审计 `operation_audit_logs`（append-only 证据；普通写入仅 insert/list，唯一删除路径为显式 `db cleanup operation-audits --apply`；随 `trajecta export`/`import` 整表迁移且导入不覆盖已有行；应用层守卫测试防回归，数据库无 trigger/约束）、本地 channel secret 加密密钥 | 需要独立备份 |
 | 可由 cassette 回填的索引字段 | `upstream_exchanges` 的 exchange metadata | `analyze backfill-exchanges` 只回填 DB 索引，不重写 cassette；`logs` 只作为推断输入被读取，不会被写入 |
@@ -285,6 +287,8 @@ trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 
 恢复顺序：先恢复数据库与密钥环，执行 `db migrate status --check-db`（Postgres `schema_migrations` dirty 或 SQLite 半应用时，先备份并按 [Postgres 运维](./POSTGRES_OPERATIONS.md) 的检查/恢复清单与只读检查结果人工处理，不强行修复或自动 force），再恢复 cassette 目录与 `secret_mask_mappings.db`（停机状态），最后启动 `serve`。`serve` 启动时会跑 `Store.Sync()` 重新索引缺失的 cassette 并入队 parse job；若日志出现 `Cassette files are incomplete and were skipped`，说明有些文件在录制收尾前被强杀、无法补全。随后抽查 Monitor 的 trace 详情、遮蔽映射与渠道探测；派生索引需要时可用 `trajecta analyze backfill-exchanges` 与 `trajecta db summary rebuild sessions` 补齐。
 
+嵌入式队列的 `{{output_dir}}/queue` 是 JetStream 投递状态，不是任务事实源：`parse_jobs`/`analysis_jobs` 在应用数据库，`queued` 行在 `serve` 启动后可由 relay 重新发布。可以随 `trace.output_dir` 一起快照，但停机期间丢弃它不会丢失 `queued` 任务；处于 `running` 的行不会由 relay 补发，恢复队列存储后仍可能停留在 `running`，需要按 [任务队列与 NATS 投递](./NATS_QUEUE.md) 的恢复说明显式重分析/重新入队。若使用外部 NATS，其持久化与备份由该 NATS 部署负责。
+
 磁盘满应急：
 
 1. 容量不足时录制 fail-closed：写满（`write_no_space`）或读不到余量会停止该次录制并清空半成品，超过 `trace.response_body_limit_bytes` 则在 finalize 删除并写 `response_body_too_large`；**不会自动删除任何已有 cassette**。
@@ -302,10 +306,10 @@ trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 ## 故障处理
 
 - **cassette 写入失败**：recorder 向上返回错误，不会静默吞掉；此时该请求不会出现在索引中。
-- **收到 SIGTERM / SIGINT**：`serve` 先停止接受新连接并排空在飞行中的请求（最长 30 秒），随后排空 recorder 的 finalize 队列（`handler.FinalizeRecordings`，最长 `recorder.FinalizeTimeout` 30 秒）。代理请求路径只把完成的录制投入有界后台队列（`internal/recorder/finalize_queue.go`：2 个 worker、深度 256，队列满时回退到请求内联完成，不丢录制），finalize 才负责补前导、写 `logs` 行与入队 parse_job；队列排空后才冲刷派生读模型队列（`Store.FlushDerivedRefresh`）、关闭 store、停止 parse 与 analysis worker。cassette 是 record-first 写的，若在补前导之前进程被直接杀掉（强杀，或在排空过程中再次收到信号立即结束），文件既不是 V3 也没有 V2 的定长头，无法修复（将要成为前导的元数据只存在于内存中），等于这笔录制（连同已经付过的上游费用）丢失；`Store.Sync` 会把这类不完整文件计数并以 `Cassette files are incomplete and were skipped` 记入日志，不再静默跳过。`Store.Sync` 还会为每个新索引的 cassette 入队 parse_job，这是“已索引但从未入队解析”的启动恢复路径。超过 30 秒仍未结束的请求会被丢弃；再收到一个信号立即结束进程。
-- **parse failed**：`parse_jobs.last_error` 记录失败；trace 仍出现在列表里，Monitor 显示 Raw 可用、Protocol 不可用、Audit 可能未运行。用 `analyze reparse --trace-id` 重试。
+- **收到 SIGTERM / SIGINT**：`serve` 先停止接受新连接并排空在飞行中的请求（最长 30 秒），随后排空 recorder 的 finalize 队列（`handler.FinalizeRecordings`，最长 `recorder.FinalizeTimeout` 30 秒）。代理请求路径只把完成的录制投入有界后台队列（`internal/recorder/finalize_queue.go`：2 个 worker、深度 256，队列满时回退到请求内联完成，不丢录制），finalize 才负责补前导、写 `logs` 行与入队 parse_job。HTTP 排空并完成 finalize 后，`serve` 取消后台上下文并等待 relay、三个队列消费者与回填 planner 退出；被中断的 handler 按解析/重分析的中断路径释放账本状态且不 ack 消息；之后关闭队列 broker（嵌入式模式等待进程内 NATS server 停止），再冲刷派生读模型队列（`Store.FlushDerivedRefresh`）并关闭 store。cassette 是 record-first 写的，若在补前导之前进程被直接杀掉（强杀，或在排空过程中再次收到信号立即结束），文件既不是 V3 也没有 V2 的定长头，无法修复（将要成为前导的元数据只存在于内存中），等于这笔录制（连同已经付过的上游费用）丢失；`Store.Sync` 会把这类不完整文件计数并以 `Cassette files are incomplete and were skipped` 记入日志，不再静默跳过。`Store.Sync` 还会为每个新索引的 cassette 入队 parse_job，这是“已索引但从未入队解析”的启动恢复路径。超过 30 秒仍未结束的请求会被丢弃；再收到一个信号立即结束进程。
+- **parse failed**：`parse_jobs.last_error` 记录失败；trace 仍出现在列表里，Monitor 显示 Raw 可用、Protocol 不可用、Audit 可能未运行。用 `analyze reparse --trace-id` 重试。达到 `parse_max_attempts` 后状态为 `failed` 并写系统事件；失败未到上限时由 NATS 延迟重投。
 - **analysis failed**：`analysis_jobs.last_error` 记录失败；Monitor 显示 Protocol 可用、Audit 部分可用。用 `analyze reanalyze` / `analyze scan` 重试。
-- **enqueue 失败**：只记录 warning，不影响 trace list 与客户端请求。
+- **入队/发布失败**：账本写入失败才会使入队失败或回滚；任务行已提交但队列发布失败只记录 warning，不影响 trace list 与客户端请求，`serve` 的 relay 会重新发布 `queued` 行。涉及队列连通性时检查 `serve` 启动日志（`Task queue started` / `Failed to start task queue`）、`queue.mode`/`queue.nats.url` 与嵌入式存储目录权限；队列存储丢失时 `queued` 行仍可补发，`running` 行的恢复见 [任务队列与 NATS 投递](./NATS_QUEUE.md)。
 - **数据库/迁移不可用**：`auto_migrate: true` 时迁移失败会让 `serve` 直接退出；`AutoMigrate:false` 时 Postgres store 打开会校验必需迁移，schema 不完整同样拒绝启动，而不是带病运行。
 
 ## 明确不支持的生产能力
@@ -319,7 +323,7 @@ trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 - SQLite → Postgres 的隐式/自动数据迁移：不存在；必须由运维显式运行 `trajecta upgrade db`（dry run 默认，`--apply` 才写入），细节见 [从 llm-tracelab 迁移](./LEGACY_MIGRATION.md)。
 - `file` / `code` / `computer-use` 的真实 hosted tool 执行生命周期：未实现（MCP hosted tool 执行已实现并接入）。
 - `external_command` function executor 的 root/容器级沙箱：未实现；当前只有绝对命令、允许目录、工作目录与 root 拒绝等审计化首版约束。
-- 外部队列：未实现；解析与分析使用进程内 worker + 数据库队列表。
+- 多实例与高可用：未实现；队列只有单实例、work-queue 语义。没有跨 `serve` 实例的严格单飞、leader 选举或队列镜像；external NATS 模式只把 broker 移到外部进程，不改变单实例边界，也没有广播/事件总线的 fan-in/fan-out 实现。详见 [任务队列与 NATS 投递](./NATS_QUEUE.md)。
 
 ## 运维检查清单
 

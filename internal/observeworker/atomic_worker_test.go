@@ -22,8 +22,9 @@ func TestProcessJobAtomic(t *testing.T) {
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	worker := New(st, Options{})
-	worker.RunOnce(context.Background())
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	if _, err := st.GetObservationSummary(traceID); err != nil {
 		t.Fatalf("observation was not committed: %v", err)
@@ -57,11 +58,16 @@ func TestFindingsFailureMarksJobDegradedAndRecordsEvent(t *testing.T) {
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	jobs, err := st.ClaimParseJobs(1)
-	if err != nil || len(jobs) != 1 {
-		t.Fatalf("ClaimParseJobs() = %v, %v", jobs, err)
+	queued, err := st.GetParseJobByTraceID(traceID)
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
-	job := jobs[0]
+	// Starting the delivery is what moves the row to running and returns the
+	// attempts token the findings failure records against.
+	job, err := st.StartParseJob(queued.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob() error = %v", err)
+	}
 
 	// The observation transaction upserts the job to parsed before findings run,
 	// so the degraded marker has to work from the parsed state too.
@@ -81,7 +87,7 @@ func TestFindingsFailureMarksJobDegradedAndRecordsEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRuntime() error = %v", err)
 	}
-	worker := New(st, Options{BatchSize: 5, Detectors: rt, AutoScan: true})
+	worker := NewParser(st, Options{Detectors: rt, AutoScan: true})
 	// An empty observation trace id makes the findings write fail without
 	// touching the store schema; the parse job itself still names the trace.
 	worker.scanFindings(context.Background(), job, observe.TraceObservation{})

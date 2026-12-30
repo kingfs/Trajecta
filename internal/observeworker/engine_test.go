@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// TestWorkerXirEngineParsesNonStreamingTrace pins the opt-in engine wiring:
+// TestParserXirEngineParsesNonStreamingTrace pins the opt-in engine wiring:
 // the worker parses through the XIR projection when analysis.parser_engine is
 // xir, and the stored summary records the xir parser.
-func TestWorkerXirEngineParsesNonStreamingTrace(t *testing.T) {
+func TestParserXirEngineParsesNonStreamingTrace(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -20,7 +20,9 @@ func TestWorkerXirEngineParsesNonStreamingTrace(t *testing.T) {
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	New(st, Options{BatchSize: 5, ParserEngine: "xir"}).RunOnce(context.Background())
+	if err := NewParser(st, Options{ParserEngine: "xir"}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	summary, err := st.GetObservationSummary(traceID)
 	if err != nil {
@@ -31,10 +33,10 @@ func TestWorkerXirEngineParsesNonStreamingTrace(t *testing.T) {
 	}
 }
 
-// TestWorkerXirEngineFallsBackForEntryExchange pins the fallback boundary: an
+// TestParserXirEngineFallsBackForEntryExchange pins the fallback boundary: an
 // entry exchange has no XIR codec, so the worker must still store the observe
 // entry observation instead of failing the parse job.
-func TestWorkerXirEngineFallsBackForEntryExchange(t *testing.T) {
+func TestParserXirEngineFallsBackForEntryExchange(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -46,7 +48,9 @@ func TestWorkerXirEngineFallsBackForEntryExchange(t *testing.T) {
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	New(st, Options{BatchSize: 5, ParserEngine: "xir"}).RunOnce(context.Background())
+	if err := NewParser(st, Options{ParserEngine: "xir"}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	summary, err := st.GetObservationSummary(traceID)
 	if err != nil {

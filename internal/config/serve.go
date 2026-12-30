@@ -48,6 +48,9 @@ func ValidateServe(cfg *Config) error {
 	if err := cfg.ValidateTLS(); err != nil {
 		return err
 	}
+	if err := ValidateQueue(cfg); err != nil {
+		return err
+	}
 	switch driver := cfg.DatabaseDriver(); driver {
 	case "sqlite", "postgres", "postgresql":
 	default:

@@ -122,8 +122,10 @@ describe("locale namespaces", () => {
       // link, network endpoint, PII candidate, encoded payload).
       // The trace filter rework adds 10 keys: 8 common.* option/search/clear
       // labels, requests.channel and requests.parseUnsupported.
-      // Lazy merge-target loading adds projects.mergeLoading (+1).
-      assert.equal(seen.size, 2662, `${language} flattened key count changed`);
+      // Lazy merge-target loading adds projects.mergeLoading (+1). The queue
+      // panel drops the fresh/reanalysis polling fields and the removed keys
+      // (-8) while naming the NATS dispatch section (+1), so the count is -7.
+      assert.equal(seen.size, 2655, `${language} flattened key count changed`);
     }
   });
 });

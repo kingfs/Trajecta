@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/detector"
 	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
 	"github.com/kingfs/Trajecta/internal/projectid"
+	"github.com/kingfs/Trajecta/internal/queue"
 	"github.com/kingfs/Trajecta/internal/resources"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/xirobserve"
@@ -21,10 +23,10 @@ import (
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
-// RuntimeSettings is the live queue policy shared by the worker and the Monitor
-// API. The worker reads it once per tick, so a PATCH takes effect without a
-// restart; the holder is an atomic pointer because the API and the loop are
-// different goroutines.
+// RuntimeSettings is the live queue policy shared by the parser, the backfill
+// planner and the Monitor API. The parser reads it once per delivery, so a PATCH
+// takes effect without a restart; the holder is an atomic pointer because the
+// API and the workers are different goroutines.
 type RuntimeSettings struct {
 	value atomic.Pointer[store.AnalysisQueueSettings]
 }
@@ -56,31 +58,15 @@ func (r *RuntimeSettings) Set(settings store.AnalysisQueueSettings) {
 	r.value.Store(&normalized)
 }
 
-type Worker struct {
-	store    *store.Store
-	registry *observe.Registry
-	// settings is the lane policy. A caller that does not supply one gets the
-	// Options.Interval/BatchSize it always had, expressed as a policy, so the
-	// existing construction sites and tests keep their behaviour.
-	settings *RuntimeSettings
-	// detectors is the published detection-plugin snapshot. When autoScan is
-	// set, the parser runs the enabled observation detectors over the freshly
-	// stored observation and persists their findings, so the findings surfaces
-	// cover normal traffic instead of waiting for a manual reanalysis.
-	detectors *detector.Runtime
-	autoScan  bool
-	// parserEngine selects the observation parser: "xir" (default) or
-	// "observe". The XIR engine falls back to observe when it reports
-	// ErrUnsupported (client entry exchanges).
-	parserEngine string
-}
+// parseRetryDelay is how long the queue waits before redelivering a parse that
+// failed but still has attempts left.
+const parseRetryDelay = time.Second
 
+// Options configures a Parser. The fresh and historical lanes no longer have a
+// polling interval or batch size here: messages arrive from the queue, and the
+// backfill consumption pace is owned by the job queue runner.
 type Options struct {
-	// Interval and BatchSize are the legacy pacing knobs for the fresh lane.
-	// They only apply when Settings is nil.
-	Interval  time.Duration
-	BatchSize int
-	// Settings, when set, overrides Interval and BatchSize and is shared with the
+	// Settings, when set, overrides the default policy and is shared with the
 	// Monitor so the queue can be tuned while it runs.
 	Settings  *RuntimeSettings
 	Registry  *observe.Registry
@@ -93,23 +79,40 @@ type Options struct {
 	ParserEngine string
 }
 
-func New(st *store.Store, opts Options) *Worker {
+// Parser processes parse messages from the queue. One message names one trace;
+// the ledger row is read by trace id, so duplicate deliveries are harmless and a
+// terminal row is ignored.
+type Parser struct {
+	store    *store.Store
+	registry *observe.Registry
+	settings *RuntimeSettings
+	// detectors is the published detection-plugin snapshot. When autoScan is
+	// set, the parser runs the enabled observation detectors over the freshly
+	// stored observation and persists their findings, so the findings surfaces
+	// cover normal traffic instead of waiting for a manual reanalysis.
+	detectors *detector.Runtime
+	autoScan  bool
+	// parserEngine selects the observation parser: "xir" (default) or
+	// "observe". The XIR engine falls back to observe when it reports
+	// ErrUnsupported (client entry exchanges).
+	parserEngine string
+	// locks serializes deliveries for the same trace inside this process. Fresh
+	// and backfill messages for one trace can be delivered concurrently; the
+	// second one is acknowledged and dropped.
+	locks keyedMutex
+}
+
+// NewParser builds the trace parse handler used by the queue consumer.
+func NewParser(st *store.Store, opts Options) *Parser {
 	settings := opts.Settings
 	if settings == nil {
-		policy := store.DefaultAnalysisQueueSettings()
-		if opts.Interval > 0 {
-			policy.ParseIntervalMs = int(opts.Interval / time.Millisecond)
-		}
-		if opts.BatchSize > 0 {
-			policy.ParseBatchSize = opts.BatchSize
-		}
-		settings = NewRuntimeSettings(policy)
+		settings = NewRuntimeSettings(store.DefaultAnalysisQueueSettings())
 	}
 	registry := opts.Registry
 	if registry == nil {
 		registry = observe.NewDefaultRegistry()
 	}
-	return &Worker{
+	return &Parser{
 		store:        st,
 		registry:     registry,
 		settings:     settings,
@@ -120,337 +123,207 @@ func New(st *store.Store, opts Options) *Worker {
 }
 
 // Settings exposes the holder so the Monitor can read and replace the policy.
-func (w *Worker) Settings() *RuntimeSettings {
-	if w == nil {
+func (p *Parser) Settings() *RuntimeSettings {
+	if p == nil {
 		return nil
 	}
-	return w.settings
+	return p.settings
 }
 
-// Loop pacing. The tick is short enough to honour a 200 ms interval and cheap
-// enough to run continuously; the planner and the reclaim are background chores,
-// not per-tick work.
-const (
-	workerTick      = 250 * time.Millisecond
-	plannerInterval = 30 * time.Second
-	reclaimInterval = 60 * time.Second
-)
+// keyedMutex is a per-trace TryLock. A message that loses the race is an
+// at-least-once duplicate, not an error: the handler acknowledges it so NATS
+// does not redeliver it forever.
+type keyedMutex struct {
+	mu   sync.Mutex
+	held map[string]struct{}
+}
 
-// staleJobAfter is how long a running parse job may sit before it is treated as
-// abandoned. No cassette parse takes minutes, so a row past this belongs to a
-// process that died without finishing it.
-const staleJobAfter = 5 * time.Minute
-
-// parseHeartbeatInterval is a variable so tests can shorten it; production
-// must stay well below staleJobAfter (5 minutes).
-var parseHeartbeatInterval = 60 * time.Second
-
-func (w *Worker) Run(ctx context.Context) {
-	if w == nil || w.store == nil {
-		return
+func (m *keyedMutex) TryLock(key string) (func(), bool) {
+	m.mu.Lock()
+	if m.held == nil {
+		m.held = make(map[string]struct{})
 	}
-	w.reclaimStale(ctx)
-	// One pass immediately, so a restart drains before the first tick.
-	w.runOnce(ctx)
-	lastFresh := time.Now()
-	lastBackfill := time.Now()
-	lastPlan := time.Now()
-	lastReclaim := time.Now()
-	ticker := time.NewTicker(workerTick)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if ctx.Err() != nil {
-				return
-			}
-			settings := w.settings.Get()
-			now := time.Now()
-			if now.Sub(lastFresh) >= time.Duration(settings.ParseIntervalMs)*time.Millisecond {
-				w.runLane(ctx, settings.ParseBatchSize, w.store.ClaimParseJobs, settings)
-				lastFresh = now
-			}
-			if settings.BackfillEnabled && now.Sub(lastBackfill) >= time.Duration(settings.BackfillIntervalMs)*time.Millisecond {
-				w.runLane(ctx, settings.BackfillBatchSize, w.store.ClaimBackfillParseJobs, settings)
-				lastBackfill = now
-			}
-			if now.Sub(lastPlan) >= plannerInterval {
-				w.planBackfill(ctx, settings)
-				lastPlan = now
-			}
-			if now.Sub(lastReclaim) >= reclaimInterval {
-				w.reclaimStale(ctx)
-				lastReclaim = now
-			}
-		}
+	if _, busy := m.held[key]; busy {
+		m.mu.Unlock()
+		return nil, false
 	}
+	m.held[key] = struct{}{}
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.held, key)
+		m.mu.Unlock()
+	}, true
 }
 
-func (w *Worker) RunOnce(ctx context.Context) {
-	w.runOnce(ctx)
-}
-
-// reclaimStale returns jobs an interrupted process left in running to the
-// queue, so a redeploy does not permanently strand the traces it was parsing.
-func (w *Worker) reclaimStale(ctx context.Context) {
+// HandleTrace processes one delivery for traceID. Returning nil acknowledges
+// the message; a retryable failure is wrapped with queue.RetryAfter so NATS
+// redelivers it, and a context cancellation leaves the message unacknowledged.
+func (p *Parser) HandleTrace(ctx context.Context, traceID string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := ctx.Err(); err != nil {
-		return
+		return err
 	}
-	count, err := w.store.ReclaimStaleParseJobs(time.Now().UTC().Add(-staleJobAfter))
-	if err != nil {
-		slog.Warn("Reclaim interrupted parse jobs failed", "error", err)
-		return
+	if p == nil || p.store == nil {
+		return errors.New("parse worker store is nil")
 	}
-	if count > 0 {
-		slog.Info("Reclaimed interrupted parse jobs", "count", count)
+	if err := ctx.Err(); err != nil {
+		// Shutdown already began: leave the message unacknowledged without
+		// touching the ledger row.
+		return err
 	}
-}
+	traceID = strings.TrimSpace(traceID)
+	if traceID == "" {
+		// Nothing to resolve. Acknowledging is the only way to keep a malformed
+		// message from redelivering forever.
+		return nil
+	}
+	release, ok := p.locks.TryLock(traceID)
+	if !ok {
+		// Another delivery for this trace is already in flight in this process.
+		// The row is still owned by the other handler, so acknowledge this
+		// duplicate; the first delivery settles the ledger row.
+		return nil
+	}
+	defer release()
 
-func (w *Worker) runOnce(ctx context.Context) {
-	settings := w.settings.Get()
-	w.runLane(ctx, settings.ParseBatchSize, w.store.ClaimParseJobs, settings)
-	if settings.BackfillEnabled {
-		w.runLane(ctx, settings.BackfillBatchSize, w.store.ClaimBackfillParseJobs, settings)
-	}
-	w.planBackfill(ctx, settings)
-}
-
-// runLane claims and processes one lane's batch. The lanes are separate claims
-// so a historical queue of any size can never delay a freshly recorded trace.
-func (w *Worker) runLane(ctx context.Context, batchSize int, claim func(int) ([]store.ParseJobRecord, error), settings store.AnalysisQueueSettings) {
-	if batchSize <= 0 {
-		return
-	}
-	jobs, err := claim(batchSize)
+	settings := p.settings.Get()
+	job, err := p.store.GetParseJobByTraceID(traceID)
 	if err != nil {
-		slog.Warn("Claim parse jobs failed", "error", err)
-		return
-	}
-	for i, job := range jobs {
-		select {
-		case <-ctx.Done():
-			for _, pending := range jobs[i:] {
-				_ = w.store.ReleaseParseJob(pending.ID, pending.Attempts)
-			}
-			return
-		default:
+		if errors.Is(err, store.ErrParseJobNotFound) {
+			// No ledger row: the trace was cleaned up or the message is stale.
+			return nil
 		}
-		if err := w.processJob(ctx, job, settings.ParseMaxAttempts); err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				// Shutdown interrupted this batch. processJob already released the
-				// current claim, so only the ones after it go back; the next start
-				// picks them up immediately instead of waiting out the stale-job
-				// cutoff.
-				for _, pending := range jobs[i+1:] {
-					_ = w.store.ReleaseParseJob(pending.ID, pending.Attempts)
+		return fmt.Errorf("load parse job for trace %s: %w", traceID, err)
+	}
+	if isTerminalParseStatus(job.Status) {
+		// A duplicate delivery, or a reparse that has not been re-enqueued.
+		// Never parse a terminal trace from a stale message: a reparse or
+		// backfill re-enqueues it, which moves the row back to queued.
+		return nil
+	}
+	if job.Attempts >= settings.ParseMaxAttempts {
+		// The previous delivery incremented attempts and died before settling
+		// the row (a crash or forced restart). The retry budget is already
+		// spent, so record the failure instead of parsing again.
+		if err := p.store.MarkParseJobFailed(job.ID, "parse retry budget exhausted"); err != nil {
+			return fmt.Errorf("mark parse job %d failed: %w", job.ID, err)
+		}
+		slog.Warn("Parse job exhausted its attempts before starting", "trace_id", traceID, "job_id", job.ID, "attempts", job.Attempts)
+		return nil
+	}
+	// StartParseJob increments attempts and returns the row this delivery owns.
+	started, err := p.store.StartParseJob(job.ID)
+	if err != nil {
+		if errors.Is(err, store.ErrParseJobNotRunnable) {
+			// The row changed between the read and the start (another process
+			// settled it, or a re-enqueue moved it). A terminal row is done; a
+			// non-terminal row (for example a new delivery claimed it) should be
+			// retried.
+			current, readErr := p.store.GetParseJobByTraceID(traceID)
+			if readErr != nil {
+				if errors.Is(readErr, store.ErrParseJobNotFound) {
+					return nil
 				}
-				return
+				return readErr
 			}
-			slog.Warn("Parse job failed", "trace_id", job.TraceID, "job_id", job.ID, "error", err)
+			if isTerminalParseStatus(current.Status) {
+				return nil
+			}
+			return err
 		}
+		return fmt.Errorf("start parse job %d: %w", job.ID, err)
+	}
+	return p.processJob(ctx, started, settings.ParseMaxAttempts)
+}
+
+func isTerminalParseStatus(status string) bool {
+	switch status {
+	case "parsed", "degraded", "failed":
+		return true
+	default:
+		return false
 	}
 }
 
-// planBackfill keeps the historical lane fed.
-//
-// A one-shot backfill has to be re-requested for every chunk and dies with the
-// request that started it. This planner tops the lane up whenever it drops below
-// the watermark and walks backwards through recorded_at, so historical
-// attribution is a continuous background job that stops when it reaches the
-// oldest trace.
-//
-// The cursor is a terminal watermark, not a "scanned through" pointer: it only
-// moves over in-scope traces whose parse job reached a terminal state in this
-// generation (parsed, degraded, or failed at the attempts cap), and it waits on
-// any queued, running or not-yet-settled trace. A failed trace is therefore
-// retried by the worker's attempt budget until it parses or is recorded as
-// failed, and only then does the watermark pass it - it is never skipped
-// silently. A trace that declares nothing still becomes `parsed`, so the sweep
-// terminates without needing a project row.
-//
-// A cursor belongs to one BackfillScope. A scope change resets the stored state
-// (the PATCH handler does it in its transaction, and the check below also
-// catches a direct settings write), restarting the generation from the newest
-// trace and clearing the completion marker so the newly included traces are
-// actually swept. `backfill_enabled=false` pauses the sweep without touching
-// the fresh lane, and the panel's reset clears the cursor to walk history again.
-func (w *Worker) planBackfill(ctx context.Context, settings store.AnalysisQueueSettings) {
-	if !settings.BackfillEnabled || settings.BackfillChunkSize <= 0 {
-		return
-	}
-	// Hold the cursor lock across load -> sweep -> save so an explicit reset or
-	// a scope-change reset cannot land between the load and the save and be
-	// overwritten by this pass writing the old state back.
-	unlock := w.store.LockBackfillState()
-	defer unlock()
-	state := w.store.LoadBackfillState(ctx)
-	if state.IsLegacy() {
-		// A cursor written before generation/scope markers existed cannot prove
-		// that its watermark did not skip failed or in-flight traces, nor that a
-		// completed sweep belongs to the current scope. Invalidate it once and
-		// start a fresh generation over history so the upgrade self-heals: this
-		// re-parses unattributed history once (attributed traces are skipped).
-		slog.Info("Invalidating legacy project backfill cursor for upgrade", "through", state.ProjectThrough, "completed", !state.CompletedAt.IsZero())
-		state = store.BackfillCursor{}
-	}
-	if state.Scope != "" && state.Scope != settings.BackfillScope {
-		// A cursor from another scope says nothing about this one: restart from
-		// the newest trace instead of resuming a watermark built for old rules.
-		state = store.BackfillCursor{}
-	}
-	if !state.CompletedAt.IsZero() {
-		return
-	}
-	dirty := false
-	if state.Scope != settings.BackfillScope {
-		state.Scope = settings.BackfillScope
-		dirty = true
-	}
-	if state.GenerationStartedAt.IsZero() {
-		state.GenerationStartedAt = time.Now().UTC()
-		dirty = true
-	}
-	if dirty {
-		// Persist the generation boundary before queueing anything: jobs queued
-		// by this pass must be at or after it, or the next pass would treat them
-		// as old terminal work and re-run them forever.
-		if err := w.store.SaveBackfillState(ctx, state); err != nil {
-			slog.Warn("Save backfill state failed", "error", err)
-			return
-		}
-	}
-	// Queued and running both count as "already in the lane". Counting only the
-	// queued ones would let the planner stack another chunk on top of a batch the
-	// worker is still draining.
-	queuedCount, err := w.store.CountParseJobs("queued", store.ParsePriorityBackfill)
-	if err != nil {
-		slog.Warn("Count backfill queue failed", "error", err)
-		return
-	}
-	runningCount, err := w.store.CountParseJobs("running", store.ParsePriorityBackfill)
-	if err != nil {
-		slog.Warn("Count backfill queue failed", "error", err)
-		return
-	}
-	pending := queuedCount + runningCount
-	// The watermark is "top the lane up below this depth". One means "only when
-	// the lane is empty"; there is no zero, because a disabled gate would queue a
-	// whole chunk on every planner pass.
-	if pending >= settings.BackfillLowWatermark {
-		return
-	}
-	harnesses := projectid.DeclaringHarnesses
-	if settings.BackfillScope == store.BackfillScopeAll {
-		harnesses = nil
-	}
-	plan, err := w.store.SweepProjectBackfill(state.ProjectThrough, state.ProjectThroughTrace, harnesses, state.GenerationStartedAt, settings.BackfillChunkSize)
-	if err != nil {
-		slog.Warn("Plan project backfill failed", "error", err)
-		return
-	}
-	state.ProjectThrough = plan.Through
-	state.ProjectThroughTrace = plan.ThroughTrace
-	if plan.Exhausted {
-		// No candidate older than the watermark: the sweep is complete until a
-		// reset or a scope change starts a new generation.
-		state.CompletedAt = time.Now().UTC()
-		if err := w.store.SaveBackfillState(ctx, state); err != nil {
-			slog.Warn("Save backfill state failed", "error", err)
-			return
-		}
-		slog.Info("Project backfill complete", "through", state.ProjectThrough)
-		return
-	}
-	if plan.Queued == 0 && plan.Settled == 0 {
-		// Nothing changed: the watermark is blocked on an in-flight trace (or
-		// this pass reached its scan budget). The next pass retries the window.
-		return
-	}
-	if err := w.store.SaveBackfillState(ctx, state); err != nil {
-		slog.Warn("Save backfill state failed", "error", err)
-		return
-	}
-	slog.Info("Swept project backfill", "candidates", plan.Candidates, "settled", plan.Settled, "queued", plan.Queued, "pending", pending, "through", state.ProjectThrough)
-}
-
-// processJob parses one already-claimed job. The claim moved the row to running
-// and incremented its attempt count, so there is no separate mark-running step.
+// processJob parses one started job. The ledger row is already running and its
+// attempts value is the token the failure paths pass back to the store.
 //
 // A failure is requeued while the job still has attempts left: a corrupt
 // cassette fails deterministically, but a database hiccup does not, and one
 // transient error must not bury a trace for good.
-func (w *Worker) processJob(ctx context.Context, job store.ParseJobRecord, maxAttempts int) error {
-	fail := func(err error) error {
-		if ctx.Err() != nil {
-			// Interrupted by shutdown, not by anything the trace did: release the
-			// claim without counting an attempt.
-			if releaseErr := w.store.ReleaseParseJob(job.ID, job.Attempts); releaseErr != nil {
-				slog.Warn("Release parse job failed", "job_id", job.ID, "error", releaseErr)
-			}
-			return err
-		}
-		if _, markErr := w.store.RequeueOrFailParseJob(job.ID, job.Attempts, maxAttempts, err.Error()); markErr != nil {
-			slog.Warn("Record parse job failure failed", "job_id", job.ID, "error", markErr)
-		}
-		return err
+func (p *Parser) processJob(ctx context.Context, job store.ParseJobRecord, maxAttempts int) error {
+	if err := ctx.Err(); err != nil {
+		// Cancelled between StartParseJob and the parse: release the attempt and
+		// leave the message unacknowledged.
+		return p.failJob(ctx, job, maxAttempts, err)
 	}
-	heartbeatCtx, stopHeartbeat := context.WithCancel(ctx)
-	heartbeatDone := make(chan struct{})
-	go func() {
-		defer close(heartbeatDone)
-		w.heartbeatParseJob(heartbeatCtx, job)
-	}()
-	// Stop the heartbeat when the parse finishes or the worker is cancelled,
-	// and wait for it so a returned processJob leaves no goroutine behind.
-	defer func() {
-		stopHeartbeat()
-		<-heartbeatDone
-	}()
-
-	obs, err := ReparseTraceWithEngine(ctx, w.store, w.registry, w.parserEngine, job.TraceID)
+	obs, err := ReparseTraceWithEngine(ctx, p.store, p.registry, p.parserEngine, job.TraceID)
 	if err != nil {
-		return fail(err)
+		return p.failJob(ctx, job, maxAttempts, err)
 	}
-	sessionID, err := w.store.SessionIDForTrace(job.TraceID)
+	sessionID, err := p.store.SessionIDForTrace(job.TraceID)
 	if err != nil {
-		return fail(err)
+		return p.failJob(ctx, job, maxAttempts, err)
 	}
 	// The observation and the two indexes derived from it are one unit: a crash
 	// between them used to leave a trace that looked parsed but had no resources
 	// and no project, with nothing that would retry it. Findings stay outside
 	// this transaction; a detector failure must not roll the observation back.
-	if err := w.store.SaveObservationAndDerived(ctx, obs, StoreResourceAccesses(obs), sessionID, projectRecordFor(obs)); err != nil {
-		return fail(err)
+	if err := p.store.SaveObservationAndDerived(ctx, obs, StoreResourceAccesses(obs), sessionID, projectRecordFor(obs)); err != nil {
+		return p.failJob(ctx, job, maxAttempts, err)
 	}
 	// The session rollup is derived from the rows just committed; a failure is a
 	// read-model gap, not a reason to reparse the cassette.
-	if err := w.store.RebuildSessionProject(sessionID); err != nil {
+	if err := p.store.RebuildSessionProject(sessionID); err != nil {
 		slog.Warn("Session project rollup failed", "trace_id", job.TraceID, "session_id", sessionID, "error", err)
 	}
-	w.scanFindings(ctx, job, obs)
-	if err := w.store.MarkParseJobDone(job.ID, job.Attempts); err != nil {
+	p.scanFindings(ctx, job, obs)
+	// The observation transaction has already promoted the row to parsed; this
+	// keeps the explicit terminal write in one place and is a no-op when the row
+	// no longer matches the delivery token.
+	if err := p.store.MarkParseJobDone(job.ID, job.Attempts); err != nil {
 		return err
 	}
 	return nil
 }
 
-// heartbeatParseJob keeps the running claim fresh while a cassette is parsed,
-// so the stale-job reclaimer cannot hand a job that is still being processed to
-// a second worker.
-func (w *Worker) heartbeatParseJob(ctx context.Context, job store.ParseJobRecord) {
-	ticker := time.NewTicker(parseHeartbeatInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := w.store.HeartbeatParseJob(job.ID, job.Attempts); err != nil {
-				slog.Warn("Parse job heartbeat failed", "job_id", job.ID, "error", err)
-			}
+// failJob settles a failed attempt.
+//
+// An interrupted parse is released without counting the attempt and returned as
+// a context error so the queue leaves the message unacknowledged (NATS then
+// redelivers it). Any other failure is recorded through RequeueOrFailParseJob:
+// queued means redeliver after a short delay, while failed and stale are
+// terminal for this delivery and are acknowledged. A failed row has already
+// written its operator-visible system event.
+func (p *Parser) failJob(ctx context.Context, job store.ParseJobRecord, maxAttempts int, cause error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		// Shutdown interrupted the parse, not the trace. Put the row back without
+		// counting an attempt; the unacknowledged message is redelivered.
+		if releaseErr := p.store.ReleaseParseJob(job.ID, job.Attempts); releaseErr != nil {
+			slog.Warn("Release parse job failed", "job_id", job.ID, "error", releaseErr)
 		}
+		return ctxErr
+	}
+	status, markErr := p.store.RequeueOrFailParseJob(job.ID, job.Attempts, maxAttempts, cause.Error())
+	if markErr != nil {
+		slog.Warn("Record parse job failure failed", "job_id", job.ID, "error", markErr)
+		// The ledger row is still running; redeliver so the next attempt can
+		// settle it instead of dropping the trace.
+		return cause
+	}
+	switch status {
+	case "failed":
+		slog.Warn("Parse job failed after exhausting attempts", "trace_id", job.TraceID, "job_id", job.ID, "attempts", job.Attempts, "error", cause)
+		return nil
+	case "stale":
+		// A re-enqueue or a newer delivery owns the row now. Acknowledge this
+		// delivery; the owner is responsible for settling the ledger.
+		return nil
+	default:
+		return queue.RetryAfter(cause, parseRetryDelay)
 	}
 }
 
@@ -459,29 +332,29 @@ func (w *Worker) heartbeatParseJob(ctx context.Context, job store.ParseJobRecord
 // failure here does not fail or requeue the parse job: the observation and
 // derived indexes are already committed. The job is marked degraded and an
 // operator-visible event is recorded; a later successful scan repairs it.
-func (w *Worker) scanFindings(ctx context.Context, job store.ParseJobRecord, obs observe.TraceObservation) {
-	if !w.autoScan || w.detectors == nil {
+func (p *Parser) scanFindings(ctx context.Context, job store.ParseJobRecord, obs observe.TraceObservation) {
+	if !p.autoScan || p.detectors == nil {
 		return
 	}
-	snap := w.detectors.Snapshot()
+	snap := p.detectors.Snapshot()
 	if snap == nil {
 		return
 	}
 	findings, err := snap.Runner().Analyze(ctx, obs)
 	if err == nil {
-		err = w.store.SaveFindings(obs.TraceID, findings)
+		err = p.store.SaveFindings(obs.TraceID, findings)
 	}
 	if err != nil {
-		w.recordFindingsFailure(job, err)
+		p.recordFindingsFailure(job, err)
 	}
 }
 
 // recordFindingsFailure keeps the "parsed" trace honest. The observation is
 // already committed, so the job is not requeued: the job is marked degraded
 // instead, and an operator-visible event says which detector run failed.
-func (w *Worker) recordFindingsFailure(job store.ParseJobRecord, cause error) {
+func (p *Parser) recordFindingsFailure(job store.ParseJobRecord, cause error) {
 	slog.Warn("Auto findings scan failed", "trace_id", job.TraceID, "job_id", job.ID, "error", cause)
-	if _, err := w.store.UpsertSystemEvent(store.SystemEvent{
+	if _, err := p.store.UpsertSystemEvent(store.SystemEvent{
 		Fingerprint: "parse:findings_failed:" + job.TraceID,
 		Source:      "parse_worker",
 		Category:    "analysis",
@@ -493,7 +366,7 @@ func (w *Worker) recordFindingsFailure(job store.ParseJobRecord, cause error) {
 	}); err != nil {
 		slog.Warn("Record findings failure event failed", "trace_id", job.TraceID, "error", err)
 	}
-	if err := w.store.MarkParseJobDegraded(job.ID, job.Attempts, cause.Error()); err != nil {
+	if err := p.store.MarkParseJobDegraded(job.ID, job.Attempts, cause.Error()); err != nil {
 		slog.Warn("Mark parse job degraded failed", "job_id", job.ID, "error", err)
 	}
 }

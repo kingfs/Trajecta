@@ -7,34 +7,37 @@ import (
 	"time"
 )
 
-// AnalysisQueueSettings is the runtime policy of the two parse lanes.
+// AnalysisQueueSettings is the runtime policy for parsing and historical
+// backfill.
 //
-// The queue has two lanes with deliberately different priorities:
+// Fresh traces and on-demand reanalysis are dispatched through queue
+// subscriptions, so neither has a polling cadence to tune here. What remains
+// operator-controlled is how aggressively historical backfill runs and how many
+// attempts a parse gets before it is recorded as failed:
 //
-//   - fresh: the traces the proxy just recorded. They are what a reader opens
-//     in the Monitor, so they are claimed first and at the historical rate's
-//     expense.
-//   - backfill: derived data that is re-read from old cassettes (project
-//     attribution today, any re-derivation later). It is large and not urgent,
-//     so it runs continuously at a lower, operator-controlled rate and never
-//     blocks a fresh trace.
+//   - parse_max_attempts bounds retries of a failed parse.
+//   - The backfill fields pace the historical sweep: it is large and not
+//     urgent, so it runs continuously at an operator-controlled rate without
+//     delaying fresh traffic.
 //
-// Both lanes are settings in `app_settings` rather than YAML, because the right
+// The policy is stored in `app_settings` rather than YAML, because the right
 // rate depends on the deployment's disk and database headroom at the moment,
 // not on how it was installed. The defaults are the values that were hardcoded
 // before this existed, so an untouched deployment behaves exactly as before.
+// A row written by an older build may still carry the removed fresh/analysis
+// polling fields; JSON decoding ignores unknown fields, and the next save
+// rewrites only the fields below.
 type AnalysisQueueSettings struct {
-	// ParseBatchSize and ParseIntervalMs pace the fresh lane.
-	ParseBatchSize  int `json:"parse_batch_size"`
-	ParseIntervalMs int `json:"parse_interval_ms"`
-	// ParseMaxAttempts is how many claims a trace gets before it is recorded as
-	// failed. A parse error is usually permanent (a corrupt cassette), but a
+	// ParseMaxAttempts is how many deliveries a trace gets before it is recorded
+	// as failed. A parse error is usually permanent (a corrupt cassette), but a
 	// database hiccup is not, and a single failure must not bury a trace.
 	ParseMaxAttempts int `json:"parse_max_attempts"`
 
-	// BackfillEnabled pauses the historical lane without touching the fresh one.
+	// BackfillEnabled pauses the historical lane without touching fresh traffic
+	// or on-demand reanalysis.
 	BackfillEnabled bool `json:"backfill_enabled"`
-	// BackfillBatchSize and BackfillIntervalMs pace the historical lane.
+	// BackfillBatchSize and BackfillIntervalMs pace the historical lane: how many
+	// backfill messages are pulled per batch and the delay between batches.
 	BackfillBatchSize  int `json:"backfill_batch_size"`
 	BackfillIntervalMs int `json:"backfill_interval_ms"`
 	// BackfillChunkSize is how many traces one planner pass queues, and
@@ -49,13 +52,6 @@ type AnalysisQueueSettings struct {
 	// cost, so declarers is the default; all covers a client the harness
 	// classifier does not know yet.
 	BackfillScope string `json:"backfill_scope"`
-
-	// AnalysisBatchSize and AnalysisIntervalMs pace the reanalysis queue, which
-	// had its own hardcoded 5 / 5000 ms. It is much lower volume than parsing,
-	// but leaving one queue untunable while the other is tunable is the kind of
-	// asymmetry that surprises an operator mid-incident.
-	AnalysisBatchSize  int `json:"analysis_batch_size"`
-	AnalysisIntervalMs int `json:"analysis_interval_ms"`
 
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 }
@@ -78,14 +74,12 @@ const (
 	ParsePriorityBackfill = "backfill"
 )
 
-// Bounds. The intervals have a floor because a zero interval would spin the
-// worker, and the batch sizes have a ceiling because one claim holds a database
-// transaction's worth of rows and the whole batch is processed serially.
+// Bounds. The interval has a floor because a zero interval would spin the
+// backfill consumer; the batch sizes have a ceiling because one pull holds a
+// whole batch in flight and is processed serially.
 const (
-	minParseIntervalMs      = 200
-	maxParseIntervalMs      = 3_600_000
-	minParseBatchSize       = 1
-	maxParseBatchSize       = 500
+	minBackfillIntervalMs   = 200
+	maxBackfillIntervalMs   = 3_600_000
 	minParseMaxAttempts     = 1
 	maxParseMaxAttempts     = 20
 	minBackfillBatchSize    = 1
@@ -100,8 +94,6 @@ const (
 // a historical lane that is on but slow.
 func DefaultAnalysisQueueSettings() AnalysisQueueSettings {
 	return AnalysisQueueSettings{
-		ParseBatchSize:       10,
-		ParseIntervalMs:      5000,
 		ParseMaxAttempts:     3,
 		BackfillEnabled:      true,
 		BackfillBatchSize:    2,
@@ -109,8 +101,6 @@ func DefaultAnalysisQueueSettings() AnalysisQueueSettings {
 		BackfillChunkSize:    1000,
 		BackfillLowWatermark: 200,
 		BackfillScope:        BackfillScopeDeclarers,
-		AnalysisBatchSize:    5,
-		AnalysisIntervalMs:   5000,
 	}
 }
 
@@ -119,12 +109,6 @@ func DefaultAnalysisQueueSettings() AnalysisQueueSettings {
 // hand-edited) must never be able to stall or spin a worker.
 func NormalizeAnalysisQueueSettings(settings AnalysisQueueSettings) AnalysisQueueSettings {
 	defaults := DefaultAnalysisQueueSettings()
-	if settings.ParseBatchSize == 0 {
-		settings.ParseBatchSize = defaults.ParseBatchSize
-	}
-	if settings.ParseIntervalMs == 0 {
-		settings.ParseIntervalMs = defaults.ParseIntervalMs
-	}
 	if settings.ParseMaxAttempts == 0 {
 		settings.ParseMaxAttempts = defaults.ParseMaxAttempts
 	}
@@ -140,24 +124,14 @@ func NormalizeAnalysisQueueSettings(settings AnalysisQueueSettings) AnalysisQueu
 	if settings.BackfillLowWatermark == 0 {
 		settings.BackfillLowWatermark = defaults.BackfillLowWatermark
 	}
-	if settings.AnalysisBatchSize == 0 {
-		settings.AnalysisBatchSize = defaults.AnalysisBatchSize
-	}
-	if settings.AnalysisIntervalMs == 0 {
-		settings.AnalysisIntervalMs = defaults.AnalysisIntervalMs
-	}
 	if settings.BackfillScope == "" {
 		settings.BackfillScope = defaults.BackfillScope
 	}
-	settings.ParseBatchSize = clampInt(settings.ParseBatchSize, minParseBatchSize, maxParseBatchSize)
-	settings.ParseIntervalMs = clampInt(settings.ParseIntervalMs, minParseIntervalMs, maxParseIntervalMs)
 	settings.ParseMaxAttempts = clampInt(settings.ParseMaxAttempts, minParseMaxAttempts, maxParseMaxAttempts)
 	settings.BackfillBatchSize = clampInt(settings.BackfillBatchSize, minBackfillBatchSize, maxBackfillBatchSize)
-	settings.BackfillIntervalMs = clampInt(settings.BackfillIntervalMs, minParseIntervalMs, maxParseIntervalMs)
+	settings.BackfillIntervalMs = clampInt(settings.BackfillIntervalMs, minBackfillIntervalMs, maxBackfillIntervalMs)
 	settings.BackfillChunkSize = clampInt(settings.BackfillChunkSize, minBackfillChunkSize, maxBackfillChunkSize)
 	settings.BackfillLowWatermark = clampInt(settings.BackfillLowWatermark, minBackfillLowWatermark, maxBackfillLowWatermark)
-	settings.AnalysisBatchSize = clampInt(settings.AnalysisBatchSize, minParseBatchSize, maxParseBatchSize)
-	settings.AnalysisIntervalMs = clampInt(settings.AnalysisIntervalMs, minParseIntervalMs, maxParseIntervalMs)
 	if settings.BackfillScope != BackfillScopeAll {
 		settings.BackfillScope = BackfillScopeDeclarers
 	}
@@ -167,19 +141,13 @@ func NormalizeAnalysisQueueSettings(settings AnalysisQueueSettings) AnalysisQueu
 // ValidateAnalysisQueueSettings rejects a payload a caller should fix instead of
 // silently clamping, so an operator who typed 0 for an interval is told why.
 func ValidateAnalysisQueueSettings(settings AnalysisQueueSettings) string {
-	if settings.ParseBatchSize < minParseBatchSize || settings.ParseBatchSize > maxParseBatchSize {
-		return "parse_batch_size must be between 1 and 500"
-	}
-	if settings.ParseIntervalMs < minParseIntervalMs || settings.ParseIntervalMs > maxParseIntervalMs {
-		return "parse_interval_ms must be between 200 and 3600000"
-	}
 	if settings.ParseMaxAttempts < minParseMaxAttempts || settings.ParseMaxAttempts > maxParseMaxAttempts {
 		return "parse_max_attempts must be between 1 and 20"
 	}
 	if settings.BackfillBatchSize < minBackfillBatchSize || settings.BackfillBatchSize > maxBackfillBatchSize {
 		return "backfill_batch_size must be between 1 and 200"
 	}
-	if settings.BackfillIntervalMs < minParseIntervalMs || settings.BackfillIntervalMs > maxParseIntervalMs {
+	if settings.BackfillIntervalMs < minBackfillIntervalMs || settings.BackfillIntervalMs > maxBackfillIntervalMs {
 		return "backfill_interval_ms must be between 200 and 3600000"
 	}
 	if settings.BackfillChunkSize < minBackfillChunkSize || settings.BackfillChunkSize > maxBackfillChunkSize {
@@ -190,12 +158,6 @@ func ValidateAnalysisQueueSettings(settings AnalysisQueueSettings) string {
 	}
 	if settings.BackfillScope != BackfillScopeDeclarers && settings.BackfillScope != BackfillScopeAll {
 		return `backfill_scope must be "declarers" or "all"`
-	}
-	if settings.AnalysisBatchSize < minParseBatchSize || settings.AnalysisBatchSize > maxParseBatchSize {
-		return "analysis_batch_size must be between 1 and 500"
-	}
-	if settings.AnalysisIntervalMs < minParseIntervalMs || settings.AnalysisIntervalMs > maxParseIntervalMs {
-		return "analysis_interval_ms must be between 200 and 3600000"
 	}
 	return ""
 }

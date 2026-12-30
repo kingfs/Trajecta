@@ -58,7 +58,9 @@ func findingGroupsParsedFixture(t *testing.T, key string) (store.LogEntry, *stor
 	if err != nil {
 		t.Fatalf("detector.NewRuntime() error = %v", err)
 	}
-	observeworker.New(st, observeworker.Options{BatchSize: 1, Detectors: runtime, AutoScan: true}).RunOnce(context.Background())
+	if err := observeworker.NewParser(st, observeworker.Options{Detectors: runtime, AutoScan: true}).HandleTrace(context.Background(), entry.ID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 	return entry, st
 }
 
@@ -305,7 +307,9 @@ func TestTraceFindingsOneValueOneCardManyPlaces(t *testing.T) {
 	if err != nil {
 		t.Fatalf("detector.NewRuntime() error = %v", err)
 	}
-	observeworker.New(st, observeworker.Options{BatchSize: 1, Detectors: runtime, AutoScan: true}).RunOnce(context.Background())
+	if err := observeworker.NewParser(st, observeworker.Options{Detectors: runtime, AutoScan: true}).HandleTrace(context.Background(), entry.ID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	rr := httptest.NewRecorder()
 	handleTraceFindings(rr, httptest.NewRequest(http.MethodGet, "/api/traces/"+entry.ID+"/findings", nil), st, entry, runtime, nil)

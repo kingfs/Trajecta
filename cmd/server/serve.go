@@ -22,10 +22,12 @@ import (
 	"github.com/kingfs/Trajecta/internal/detector"
 	"github.com/kingfs/Trajecta/internal/httpsecurity"
 	cassette "github.com/kingfs/Trajecta/internal/infra/cassette"
+	"github.com/kingfs/Trajecta/internal/jobqueue"
 	"github.com/kingfs/Trajecta/internal/monitor"
 	"github.com/kingfs/Trajecta/internal/netproxy"
 	"github.com/kingfs/Trajecta/internal/observeworker"
 	"github.com/kingfs/Trajecta/internal/proxy"
+	natsqueue "github.com/kingfs/Trajecta/internal/queue/nats"
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	"github.com/kingfs/Trajecta/internal/recorder"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
@@ -133,6 +135,43 @@ func runServeWithConfig(configPath string) int {
 		traceStore.FlushDerivedRefresh()
 		traceStore.Close()
 	}()
+
+	// The task ledger lives in the application database; the queue only wakes
+	// workers. Open the broker before anything can enqueue work. The embedded
+	// mode starts a NATS server inside this process and connects in process (no
+	// TCP port); external mode uses the configured NATS deployment.
+	queueMode := cfg.QueueMode()
+	queueBroker, err := natsqueue.Open(context.Background(), natsqueue.Options{
+		Mode:         queueMode,
+		StoreDir:     cfg.QueueEmbeddedStoreDir(),
+		URL:          cfg.Queue.Nats.URL,
+		CredsFile:    cfg.Queue.Nats.CredsFile,
+		TLSCA:        cfg.Queue.Nats.TLSCA,
+		StreamPrefix: cfg.QueueStreamPrefix(),
+		ServerName:   "trajecta-serve",
+	})
+	if err != nil {
+		slog.Error("Failed to start task queue", "mode", queueMode, "error", err)
+		return 1
+	}
+	// Registered before the background-wait defer: on shutdown the queue stays
+	// up while in-flight handlers, the relay and the recorder's finalize queue
+	// drain, and closes after those goroutines have stopped.
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := queueBroker.Close(closeCtx); err != nil {
+			slog.Warn("Task queue did not close cleanly", "error", err)
+		}
+	}()
+	dispatcher := jobqueue.NewDispatcher(queueBroker)
+	traceStore.SetTaskDispatcher(dispatcher)
+	queueLogAttrs := []any{"mode", queueMode, "stream_prefix", cfg.QueueStreamPrefix()}
+	if queueMode == config.QueueModeEmbedded {
+		queueLogAttrs = append(queueLogAttrs, "embedded_store_dir", cfg.QueueEmbeddedStoreDir())
+	}
+	slog.Info("Task queue started", queueLogAttrs...)
+
 	// The outbound proxy is an application setting, so it can only be read once
 	// the store exists. Install the default transport here, before the first
 	// outbound call: every client without an explicit transport follows it, and
@@ -175,35 +214,43 @@ func runServeWithConfig(configPath string) int {
 			detectorRuntime = fallback
 		}
 	}
-	// One policy holder is shared by the worker and the Monitor: a PATCH on the
-	// queue panel has to change the pacing of the loop that is already running,
-	// and the worker has to be the only reader of those fields.
+	// One policy holder is shared by the consumer runtime and the Monitor: the
+	// backfill pacing and parse retry bound can change while the process runs.
+	// Fresh parse and reanalysis are dispatched by the queue and have no polling
+	// cadence to tune.
 	analysisQueueSettings := observeworker.NewRuntimeSettings(traceStore.LoadAnalysisQueueSettings(context.Background()))
-	parseWorker := observeworker.New(traceStore, observeworker.Options{
+	parseWorker := observeworker.NewParser(traceStore, observeworker.Options{
 		Settings:     analysisQueueSettings,
 		Detectors:    detectorRuntime,
 		AutoScan:     cfg.Analysis.AutoScanFindings,
 		ParserEngine: cfg.Analysis.ParserEngine,
 	})
-	background.Add(1)
-	go func() {
-		defer background.Done()
-		parseWorker.Run(syncCtx)
-	}()
+	backfillPlanner := observeworker.NewBackfillPlanner(traceStore, analysisQueueSettings)
 	analysisWorker := reanalysis.NewWorker(traceStore, reanalysis.WorkerOptions{
-		Interval:  5 * time.Second,
-		BatchSize: 5,
-		Settings: func() (time.Duration, int) {
-			policy := analysisQueueSettings.Get()
-			return time.Duration(policy.AnalysisIntervalMs) * time.Millisecond, policy.AnalysisBatchSize
-		},
 		DetectorRuntime: detectorRuntime,
 		ParserEngine:    cfg.Analysis.ParserEngine,
 	})
+	runner := jobqueue.NewRunner(jobqueue.RunnerOptions{
+		Broker:   queueBroker,
+		Parser:   parseWorker,
+		Planner:  backfillPlanner,
+		Analysis: analysisWorker,
+		Settings: analysisQueueSettings,
+	})
+	// The relay only re-announces queued ledger rows whose publish did not
+	// happen on the write path (CLI enqueues, imports, a failed publish). It
+	// never claims or executes work; workers consume broker messages.
 	background.Add(1)
 	go func() {
 		defer background.Done()
-		analysisWorker.Run(syncCtx)
+		dispatcher.RunRelay(syncCtx, traceStore, time.Second)
+	}()
+	background.Add(1)
+	go func() {
+		defer background.Done()
+		if err := runner.Run(syncCtx); err != nil && syncCtx.Err() == nil {
+			slog.Error("Task queue runner stopped", "error", err)
+		}
 	}()
 	startCredentialMaskEventReconciliation(syncCtx, traceStore, 5*time.Minute, &background)
 

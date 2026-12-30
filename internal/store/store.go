@@ -90,11 +90,16 @@ type storeShared struct {
 	changeMu   sync.Mutex
 	changeSubs map[chan string]struct{}
 
-	// claimMu serializes the SQLite task claims. Postgres takes its rows with
-	// FOR UPDATE SKIP LOCKED, so two claimers cannot overlap there; SQLite has no
-	// row locks, and this lock keeps two goroutines in one process from reading
-	// the same queued rows before either UPDATE lands.
-	claimMu sync.Mutex
+	// taskDispatcherMu guards the optional queue dispatcher. The database is
+	// still the task ledger, but a task row must also be announced to the
+	// configured queue. Keeping the hook on the shared store means every view
+	// (recorder finalizers, reanalysis services, the backfill planner) reaches
+	// the same dispatcher without threading a queue client through each caller.
+	// The dispatcher is deliberately optional: CLI commands that never start a
+	// queue still write ledger rows, and the server's outbox relay publishes
+	// those rows when a serve process starts.
+	taskDispatcherMu sync.RWMutex
+	taskDispatcher   TaskDispatcher
 
 	// derivedMu guards the deferred derived-table queues; derivedFlushMu
 	// serializes the flushes themselves. See markSessionSummariesRefresh.
