@@ -35,6 +35,7 @@ const (
 	CodeNoSupportingTarget            Code = "no_supporting_target"
 	CodeAllTargetsOpen                Code = "all_targets_open"
 	CodeAllTargetsExcluded            Code = "all_targets_excluded"
+	CodeAllCredentialsQuotaExhausted  Code = "all_credentials_quota_exhausted"
 	CodeNilRequest                    Code = "nil_request"
 	CodeUnknown                       Code = "unknown"
 	CodeProtocolConversionUnsupported Code = "protocol_conversion_unsupported"
@@ -80,6 +81,7 @@ var registry = map[Code]definition{
 	CodeNoSupportingTarget:            {http.StatusBadGateway, "no upstream can serve this request"},
 	CodeAllTargetsOpen:                {http.StatusBadGateway, "all upstream targets are in an open circuit"},
 	CodeAllTargetsExcluded:            {http.StatusBadGateway, "no upstream target remains after exclusions"},
+	CodeAllCredentialsQuotaExhausted:  {http.StatusTooManyRequests, "every key of the selected channel is in a quota cooldown"},
 	CodeNilRequest:                    {http.StatusBadGateway, "selection received an empty request"},
 	CodeUnknown:                       {http.StatusBadGateway, "selection failed without a specific reason"},
 	CodeProtocolConversionUnsupported: {http.StatusBadRequest, "this request cannot be converted without losing content"},

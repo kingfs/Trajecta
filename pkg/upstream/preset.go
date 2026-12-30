@@ -79,6 +79,13 @@ type Preset struct {
 	// Replacement points a hidden legacy preset at its canonical preset and
 	// plan, so channel ownership and display can be derived from one mapping.
 	Replacement *PresetReplacement
+	// QuotaError classifies an upstream error response as per-key quota or
+	// credit exhaustion so multi-key failover can switch keys. It is supplied
+	// by the provider plugin that knows the vendor's error shapes. When nil,
+	// ClassifyQuotaError falls back to a conservative generic classification
+	// (402 = credit exhausted, explicit quota codes on 429, everything else
+	// not exhausted).
+	QuotaError QuotaErrorFunc
 }
 
 // PresetReplacement maps a hidden legacy preset to the canonical preset and

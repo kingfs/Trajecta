@@ -116,6 +116,7 @@ type Router struct {
 	mu                 sync.RWMutex
 	reloadMu           sync.Mutex
 	targets            []*Target
+	credentialPools    map[string]*credentialPoolRuntime
 	modelToTargets     map[string][]*Target
 	policy             string
 	openWindow         time.Duration
@@ -167,12 +168,18 @@ type Target struct {
 	ChannelID      string
 	CredentialID   string
 	CredentialHint string
-	Enabled        bool
-	Priority       int
-	Weight         float64
-	CapacityHint   float64
-	ModelDiscovery string
-	StaticModels   []string
+	// CredentialOrder is the configured order of this credential inside its
+	// channel's key pool (0-based). CredentialPoolSize is the number of
+	// credentials configured for the channel; values above one mean the channel
+	// runs the credential-pool policy instead of independent p2c candidates.
+	CredentialOrder    int
+	CredentialPoolSize int
+	Enabled            bool
+	Priority           int
+	Weight             float64
+	CapacityHint       float64
+	ModelDiscovery     string
+	StaticModels       []string
 	// UpstreamModelNames are wire names mapped by a channel model. They are
 	// routable but not listed by /v1/models.
 	UpstreamModelNames   []string
@@ -275,15 +282,24 @@ type Selection struct {
 	Score          float64
 	CandidateCount int
 	Candidates     []string
-	Request        RequestFeatures
-	Decision       *DecisionTrace
-	Credential     CredentialDecisionInfo
+	// RankedIDs is the order the selection core would consider the ready
+	// candidates for the first pick: channel-level candidates before the
+	// standby credentials of a key pool. Explaining uses it for candidate
+	// ranks so pool backups cannot rank ahead of the queue head.
+	RankedIDs  []string
+	Request    RequestFeatures
+	Decision   *DecisionTrace
+	Credential CredentialDecisionInfo
 }
 
 type SelectionError struct {
 	Reason   string
 	Message  string
 	Decision *DecisionTrace
+	// RetryAfter is set when the selection failed because every usable key is
+	// in a provider-classified quota cooldown. It is the wait until the earliest
+	// key becomes eligible again.
+	RetryAfter time.Duration
 }
 
 func (e *SelectionError) Error() string {
@@ -297,13 +313,14 @@ func (e *SelectionError) Error() string {
 }
 
 const (
-	SelectionFailureNilRequest         = "nil_request"
-	SelectionFailureNoSupportingTarget = "no_supporting_target"
-	SelectionFailureModelNotEnabled    = "model_not_enabled"
-	SelectionFailureModelUnknown       = "model_unknown"
-	SelectionFailureAllTargetsOpen     = "all_targets_open"
-	SelectionFailureAllTargetsExcluded = "all_targets_excluded"
-	SelectionFailureUnknown            = "unknown"
+	SelectionFailureNilRequest          = "nil_request"
+	SelectionFailureNoSupportingTarget  = "no_supporting_target"
+	SelectionFailureModelNotEnabled     = "model_not_enabled"
+	SelectionFailureModelUnknown        = "model_unknown"
+	SelectionFailureAllTargetsOpen      = "all_targets_open"
+	SelectionFailureAllTargetsExcluded  = "all_targets_excluded"
+	SelectionFailureAllCredentialsQuota = "all_credentials_quota_exhausted"
+	SelectionFailureUnknown             = "unknown"
 )
 
 const LocalResponsesServerBackendRequiredError = "local Responses execution mode requires at least one enabled OpenAI-compatible chat completions-compatible upstream"
@@ -389,13 +406,17 @@ type CandidateDecision struct {
 	ModelOpenUntil   *time.Time `json:"model_open_until,omitempty"`
 	// OpenUntil is the target-level breaker window, exposed so a dry run can
 	// explain circuit_open/available_at without a second health projection.
-	OpenUntil     *time.Time `json:"open_until,omitempty"`
-	SupportsPath  bool       `json:"supports_path"`
-	SupportsModel bool       `json:"supports_model"`
-	SupportsTools bool       `json:"supports_tools"`
-	Excluded      bool       `json:"excluded,omitempty"`
-	Selectable    bool       `json:"selectable"`
-	FilterReason  string     `json:"filter_reason,omitempty"`
+	OpenUntil *time.Time `json:"open_until,omitempty"`
+	// CredentialQuotaRestUntil is the provider-classified quota cooldown end
+	// for a pooled credential. It is separate from health: the key is rested
+	// by its provider's quota verdict, not by the circuit breaker.
+	CredentialQuotaRestUntil *time.Time `json:"credential_quota_rest_until,omitempty"`
+	SupportsPath             bool       `json:"supports_path"`
+	SupportsModel            bool       `json:"supports_model"`
+	SupportsTools            bool       `json:"supports_tools"`
+	Excluded                 bool       `json:"excluded,omitempty"`
+	Selectable               bool       `json:"selectable"`
+	FilterReason             string     `json:"filter_reason,omitempty"`
 }
 
 type StickyDecision struct {
@@ -496,6 +517,7 @@ func New(cfg *config.Config) (*Router, error) {
 		}
 	}
 	r.targets = targets
+	r.initializeCredentialPoolsLocked()
 	return r, nil
 }
 
@@ -547,6 +569,10 @@ func buildTargets(targetCfgs []config.UpstreamTargetConfig) ([]*Target, error) {
 			}
 			routeTargetID := routeTargetID(channelID, credentialID)
 			target := newTargetFromConfig(targetCfg, resolvedForCredential, routeTargetID, routeTargetID, channelID, credentialID, credentialHint(credential, resolvedForCredential))
+			target.CredentialOrder = credIdx
+			if len(credentials) > 1 {
+				target.CredentialPoolSize = len(credentials)
+			}
 			if err := appendTarget(&targets, seenIDs, target); err != nil {
 				return nil, err
 			}
@@ -848,6 +874,7 @@ func (r *Router) ReloadWithCommit(targetCfgs []config.UpstreamTargetConfig, comm
 		}
 	}
 	r.mu.Lock()
+	r.rebuildCredentialPoolsLocked(nextTargets)
 	r.targets = nextTargets
 	r.rebuildCatalog()
 	r.mu.Unlock()
@@ -1167,6 +1194,9 @@ func (r *Router) hasSelectableCandidateWithBody(req *http.Request, body []byte, 
 	candidates := r.candidatesForRequestWithConversion(rawPath, model, features, false, allowConversion)
 	now := time.Now()
 	for _, candidate := range candidates {
+		if _, rested := r.credentialRestActiveLocked(candidate, now); rested {
+			continue
+		}
 		if candidate.canSelect(now, model) {
 			return true
 		}
@@ -1186,6 +1216,9 @@ func (r *Router) HasSelectableNativeResponsesCandidateWithBody(req *http.Request
 	candidates := r.candidatesForRequestWithConversion(rawPath, model, features, false, false)
 	now := time.Now()
 	for _, candidate := range candidates {
+		if _, rested := r.credentialRestActiveLocked(candidate, now); rested {
+			continue
+		}
 		if candidate.Upstream.SupportsResponsesAPIForModel(model) && candidate.canSelect(now, model) {
 			return true
 		}
@@ -1348,9 +1381,13 @@ func (r *Router) selectTargetsWith(req *http.Request, body []byte, excludeIDs []
 		excludeSet[id] = struct{}{}
 	}
 
+	now := time.Now()
 	available := make([]*Target, 0, len(candidates))
 	for _, candidate := range candidates {
-		if !candidate.canSelect(time.Now(), model) {
+		if _, rested := r.credentialRestActiveLocked(candidate, now); rested {
+			continue
+		}
+		if !candidate.canSelect(now, model) {
 			continue
 		}
 		if _, excluded := excludeSet[candidate.ID]; excluded {
@@ -1366,6 +1403,18 @@ func (r *Router) selectTargetsWith(req *http.Request, body []byte, excludeIDs []
 	available = preferNativeCandidates(available, rawPath, features)
 	decision.markAvailable(available)
 	if len(available) == 0 {
+		// Every otherwise-selectable key is in a provider-classified quota
+		// cooldown. Fail fast with the earliest recovery hint instead of
+		// entering the generic all-targets-open wait loop, which would keep
+		// retrying a key that cannot recover inside the retry budget.
+		// Only report quota exhaustion when every candidate for this request
+		// is resting on a provider-classified quota failure. An active key that
+		// is merely excluded (already tried in this round) or unavailable for
+		// another reason is not quota exhaustion, and silently mapping it to
+		// 429 would send the client to sleep on the wrong recovery hint.
+		if quotaErr := r.credentialQuotaSelectionErrorLocked(candidates, model, decision, now); quotaErr != nil {
+			return nil, quotaErr
+		}
 		reason := SelectionFailureAllTargetsOpen
 		msg := fmt.Sprintf("all upstream targets are temporarily unavailable for model %q", model)
 		if len(excludeIDs) > 0 {
@@ -1383,6 +1432,14 @@ func (r *Router) selectTargetsWith(req *http.Request, body []byte, excludeIDs []
 	// every tier. The proxy uses it to decide when a retry round is exhausted;
 	// shrinking it to the winning tier would make a single-target top tier end
 	// the round instead of failing over to the next tier in the same round.
+	// For a key pool the count covers every ready key, including backups hidden
+	// from the first pick, so a retry can reach the next key of the same
+	// channel before the round is considered spent.
+	allAvailable := available
+	candidateCount := len(allAvailable)
+	poolHeads := r.reduceCredentialPoolsLocked(allAvailable)
+	decision.markCredentialStandby(allAvailable, poolHeads)
+	available = poolHeads
 	selectionPool := available
 	if r.strictPriority {
 		selectionPool = highestPriorityTier(available)
@@ -1390,6 +1447,7 @@ func (r *Router) selectTargetsWith(req *http.Request, body []byte, excludeIDs []
 	if len(selectionPool) == 0 {
 		selectionPool = available
 	}
+	rankedIDs := r.rankCandidateOrder(selectionPool, allAvailable, features)
 
 	var selected *Target
 	var score float64
@@ -1474,7 +1532,10 @@ func (r *Router) selectTargetsWith(req *http.Request, body []byte, excludeIDs []
 		admissionExcluded[selected.ID] = struct{}{}
 		pool = filterTargetPool(pool, admissionExcluded)
 		if len(pool) == 0 {
-			pool = filterTargetPool(available, admissionExcluded)
+			// A pool's standby key may be the only one whose admission gate is
+			// still open, so a lost admission race falls back to the full ready
+			// set rather than ending the round.
+			pool = filterTargetPool(allAvailable, admissionExcluded)
 		}
 		if len(pool) == 0 {
 			reason := SelectionFailureAllTargetsOpen
@@ -1498,8 +1559,8 @@ func (r *Router) selectTargetsWith(req *http.Request, body []byte, excludeIDs []
 		}
 	}
 
-	candidateIDs := make([]string, 0, len(available))
-	for _, candidate := range available {
+	candidateIDs := make([]string, 0, len(allAvailable))
+	for _, candidate := range allAvailable {
 		candidateIDs = append(candidateIDs, candidate.ID)
 	}
 	decision = decision.withSelectedTarget(selected, score)
@@ -1508,8 +1569,9 @@ func (r *Router) selectTargetsWith(req *http.Request, body []byte, excludeIDs []
 	return &Selection{
 		Target:         selected,
 		Score:          score,
-		CandidateCount: len(available),
+		CandidateCount: candidateCount,
 		Candidates:     candidateIDs,
+		RankedIDs:      rankedIDs,
 		Request:        features,
 		Decision:       decision,
 		Credential:     credentialDecisionFromTarget(selected),
@@ -1735,6 +1797,12 @@ func (r *Router) buildDecisionTrace(rawPath string, model string, excludeIDs []s
 	now := time.Now()
 	for _, target := range r.targets {
 		candidate := target.candidateDecision(rawPath, model, now, features, requireNativeResponses, r.conversionEnabled)
+		if rest, rested := r.credentialRestActiveLocked(target, now); rested {
+			until := rest.Until
+			candidate.CredentialQuotaRestUntil = &until
+			candidate.Selectable = false
+			candidate.FilterReason = "credential_quota_rested"
+		}
 		if _, excluded := excludeSet[target.ID]; excluded {
 			candidate.Excluded = true
 			candidate.Selectable = false
@@ -1743,6 +1811,65 @@ func (r *Router) buildDecisionTrace(rawPath string, model string, excludeIDs []s
 		decision.Candidates = append(decision.Candidates, candidate)
 	}
 	return decision
+}
+
+// credentialQuotaSelectionErrorLocked returns the canonical selection error
+// when every candidate for the request is in an active provider-classified
+// quota cooldown. The caller must hold r.mu (read or write).
+func (r *Router) credentialQuotaSelectionErrorLocked(candidates []*Target, model string, decision *DecisionTrace, now time.Time) *SelectionError {
+	if len(candidates) == 0 {
+		return nil
+	}
+	rested := make([]*Target, 0, len(candidates))
+	for _, candidate := range candidates {
+		if _, ok := r.credentialRestActiveLocked(candidate, now); !ok {
+			return nil
+		}
+		rested = append(rested, candidate)
+	}
+	until, ok := r.earliestCredentialRestFor(rested, now)
+	retryAfter := time.Second
+	if ok {
+		if remaining := until.Sub(now); remaining > retryAfter {
+			retryAfter = remaining
+		}
+	}
+	return &SelectionError{
+		Reason:     SelectionFailureAllCredentialsQuota,
+		Message:    fmt.Sprintf("every key for model %q is in quota cooldown; retry after the earliest cooldown ends", model),
+		Decision:   decision.withFailure(SelectionFailureAllCredentialsQuota),
+		RetryAfter: retryAfter,
+	}
+}
+
+// CredentialQuotaExhaustedError reports the canonical all-credentials-quota
+// selection error for a request when every candidate is in an active quota
+// cooldown. Retry loops call it after exhausting a round so they can fail fast
+// with 429 + Retry-After when every key is cooling, while keeping their normal
+// transient backoff when an active non-quota candidate still exists.
+func (r *Router) CredentialQuotaExhaustedError(req *http.Request, body []byte) (*SelectionError, bool) {
+	if r == nil || req == nil || req.URL == nil {
+		return nil, false
+	}
+	rawPath := req.URL.Path
+	features := extractRequestFeatures(rawPath, body)
+	model := features.ModelName
+	requireNativeResponses := requiresNativeResponsesPath(req.Context(), rawPath)
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	candidates := r.candidatesForRequest(rawPath, model, features, requireNativeResponses)
+	if len(candidates) == 0 {
+		return nil, false
+	}
+	now := time.Now()
+	for _, candidate := range candidates {
+		if _, rested := r.credentialRestActiveLocked(candidate, now); !rested {
+			return nil, false
+		}
+	}
+	decision := r.buildDecisionTrace(rawPath, model, nil, features, requireNativeResponses)
+	return r.credentialQuotaSelectionErrorLocked(candidates, model, decision, now), true
 }
 
 func (d *DecisionTrace) markAvailable(available []*Target) {
@@ -1762,6 +1889,69 @@ func (d *DecisionTrace) markAvailable(available []*Target) {
 			d.Candidates[i].FilterReason = ""
 		}
 	}
+}
+
+// markCredentialStandby labels the ready keys that a channel keeps behind its
+// current queue head. They remain available to retries (Selectable stays true)
+// but are not initial-pick candidates, so the inspector must not present them
+// as selected or rank them ahead of the head.
+func (d *DecisionTrace) markCredentialStandby(allAvailable, poolHeads []*Target) {
+	if d == nil {
+		return
+	}
+	available := make(map[string]struct{}, len(allAvailable))
+	for _, target := range allAvailable {
+		if target != nil {
+			available[target.ID] = struct{}{}
+		}
+	}
+	heads := make(map[string]struct{}, len(poolHeads))
+	for _, target := range poolHeads {
+		if target != nil {
+			heads[target.ID] = struct{}{}
+		}
+	}
+	for i := range d.Candidates {
+		if !d.Candidates[i].Selectable {
+			continue
+		}
+		if _, ok := available[d.Candidates[i].ID]; !ok {
+			continue
+		}
+		if _, ok := heads[d.Candidates[i].ID]; ok {
+			continue
+		}
+		d.Candidates[i].FilterReason = "credential_standby"
+	}
+}
+
+// rankCandidateOrder returns the selection-consideration order for the ready
+// candidates: the current channel-level pool first (cost order), then every
+// other ready key (pool standby keys and lower priority tiers). Pool backups
+// therefore never rank ahead of the queue head that would actually serve the
+// first attempt.
+func (r *Router) rankCandidateOrder(selectionPool, allAvailable []*Target, features RequestFeatures) []string {
+	order := make([]string, 0, len(allAvailable))
+	seen := make(map[string]struct{}, len(allAvailable))
+	appendSorted := func(targets []*Target) {
+		sorted := append([]*Target(nil), targets...)
+		slices.SortFunc(sorted, func(a, b *Target) int {
+			return compareScore(a, r.expectedCost(a, features), b, r.expectedCost(b, features))
+		})
+		for _, target := range sorted {
+			if target == nil {
+				continue
+			}
+			if _, ok := seen[target.ID]; ok {
+				continue
+			}
+			seen[target.ID] = struct{}{}
+			order = append(order, target.ID)
+		}
+	}
+	appendSorted(selectionPool)
+	appendSorted(allAvailable)
+	return order
 }
 
 func (d *DecisionTrace) withSelection(selectedID string, score float64) *DecisionTrace {

@@ -61,7 +61,7 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 
 | 类别 | 表 | 处理 |
 | --- | --- | --- |
-| 渠道配置 | `channel_configs`、`channel_models`、`model_aliases`、`model_catalog`、`channel_probe_runs` | 导出；API key 与 `headers_json` 中的密钥在导出时解密 |
+| 渠道配置 | `channel_configs`、`channel_credentials`、`channel_models`、`model_aliases`、`model_catalog`、`channel_probe_runs` | 导出；主 API key、额外 API key 与 `headers_json` 中的密钥在导出时解密 |
 | 项目合并 | `project_aliases` | 导出；操作员维护的路径等价关系（把容器路径/挂载路径并到同一项目），属于配置而非派生数据 |
 | 应用设置（白名单） | `app_settings` 的 `routing.settings`、`rates.alerts`、`responses.function_executors.config_snapshot`、`plugins.channels`、`plugins.detectors` | 导出；导入时只在目标缺失该键时写入 |
 | 原始录制索引 | `logs` | 导出，保留原 `trace_id`、`mod_time_ns`、`file_size` |
@@ -91,8 +91,9 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 ```text
 manifest.json                       # format=trajecta-export/v1、时间窗、各表行数、cassette 统计
 db/channel_configs.jsonl            # 按导出顺序，每行一条记录
+db/channel_credentials.jsonl
 db/channel_models.jsonl
-...                                 # 共 19 张表
+...                                 # 共 20 张表
 db/logs.jsonl
 db/credential_mask_event_states.jsonl
 db/operation_audit_logs.jsonl
@@ -116,14 +117,26 @@ cassettes/<相对路径>.http           # 位于最后，流式复制
 
 ### 渠道合并：base_url + API key
 
-渠道身份是「归一化后的 `base_url` + 解密后的 API key」，与渠道名、优先级无关：
+渠道身份是「归一化后的 `base_url` + 解密后的主 API key」，与渠道名、优先级无关：
 
 1. `--channel-map` 显式映射优先；
 2. 源渠道 id 在目标已存在且 `base_url`+key 都相同 → 复用该 id；
 3. 否则按 `base_url`+key 查找目标渠道，命中 → 复用目标渠道 id，并把源侧独有的模型并进去（已存在的 `(channel, model)` 保留目标的启用状态与 profile，只补 `NULL` 的三态能力列与缺失字段）；
 4. 都未命中 → 用源 id 新建渠道（id 冲突时改用新 UUID）。
 
-`base_url` 归一化会去掉首尾空白、路径尾斜杠、大小写差异与 fragment，保留 query。因此同一网关的两种写法仍能识别为同一渠道；同一 `base_url` 换了 key 则是不同渠道。
+`base_url` 归一化会去掉首尾空白、路径尾斜杠、大小写差异与 fragment，保留 query。因此同一网关的两种写法仍能识别为同一渠道；同一 `base_url` 换了主 key 则是不同渠道。
+
+**额外 API Key 的合并**：渠道身份只看主 key，额外 key 不参与渠道识别。`channel_credentials` 在 `channel_configs` 解析出目标渠道之后导入，目标侧已有数据优先：
+
+1. 源额外 key 所属渠道必须已映射到目标渠道；找不到目标渠道的行跳过并记 warning，空 id 或空 key 的行也跳过。
+2. 以**解密后的 key** 在目标渠道内去重，范围包括目标主 key 与目标已有的全部可解密额外 key：命中时不再新建行，只把源 credential id 映射到命中的目标 credential id（命中主 key 时映射为 `default`），供日志与上游 exchange 重映射引用。
+3. 未命中时保留源 credential id；若源 id 不符合 `ValidateChannelCredentialID`（空、保留值 `default`/`order`、`.`/`..`、空白/控制字符、含 `/`、`\`、`:`）或已被目标渠道上一把不同的 key 占用（含保留 id），则保留目标行，给源 key 分配新 UUID，并记录源 id → 新 id 的映射。例外：源 id 为保留主 key 标识 `default` 时仍给源行分配 UUID，但不登记 `default` 的引用映射——`default` 同时是所有主 key 日志/交换记录的 credential id，映射它会改坏主 key 历史。
+4. 新建渠道的额外 key 按导入处理顺序连续分配 `position = 0..N-1`（不沿用源 bundle 的位置）；合并进已有渠道时保留目标已有行的位置（含缺口），新 key 追加在目标当前最大 `position` 之后连续分配。目标已有行不更新、不删除；额外 key 的 `name`/`enabled` 随新行写入，重复导入保持幂等。
+5. 导入写入的 `api_key_hint` 一律按 `redaction.APIKeyHint` 从明文重算（`≤12` 字符全 `*`，`>12` 字符 `前3...后4`），不信任源 bundle 携带的 hint。
+6. 旧版本导出的 bundle 没有 `channel_credentials` 表，导入按“没有额外 key”正常完成。
+7. 目标侧已有但无法解密的额外 key 仍保留其 id（导入不会覆盖该 id），只是不参与明文去重；对应源 key 若同 id 冲突会获得新 UUID。
+
+引用重映射覆盖：`logs.channel_id`（渠道 ID 映射）、`logs.credential_id`、`logs.route_target_id`、`logs.selected_upstream_id`、`logs.sticky_previous_upstream_id`、`upstream_exchanges.upstream_id`/`route_target` 与 `system_events.upstream_id`。目标渠道最终是单 key 还是多 key 决定 target id 形态：单 key 渠道的 target id 是渠道 ID，多 key 渠道是 `<channel>:<credential>`（主 key 为 `:default`）；`logs.selected_upstream_id`、`upstream_exchanges.upstream_id` 与 `system_events.upstream_id` 按目标 target id 生成，`route_target_id`、`sticky_previous_upstream_id` 与 `upstream_exchanges.route_target` 始终是 `<channel>:<credential>`（单 key 为 `:default`）。`credential_id` 使用重映射后的 credential id。渠道 ID 本身可能含冒号（如 `team:prod`），因此引用解析先做完整渠道 ID 精确匹配，再以已知源渠道 ID 中最长的 `sourceID+":"` 前缀匹配渠道段并 remap credential 段；这修复了含冒号渠道 ID 的引用回归。
 
 ### 冲突与跳过
 
@@ -134,6 +147,9 @@ cassettes/<相对路径>.http           # 位于最后，流式复制
 | `logs.path` 已存在但 `trace_id` 不同 | 跳过该 trace 并把 trace_id 关联的派生/审计行一起跳过，报告里给 warning |
 | `upstream_exchanges.id` / `request_audits.id` 等已存在 | 跳过 |
 | `operation_audit_logs.id` 已存在 | 跳过（append-only：即使内容不同也不更新或删除目标已有审计行；目标证据优先） |
+| 额外 key 所属渠道无目标映射、id 为空或 key 为空 | 跳过该行并记 warning；其余表正常合并 |
+| 额外 key 的 key 已在目标渠道（含目标主 key 或已有额外 key） | 不新建行，按去重计；源 credential id 映射到命中的目标 credential id，日志/exchange 引用随之改写 |
+| 额外 key 的 id 非法/保留（`default`/`order`、`.`/`..` 等），或与目标渠道上一把不同 key 冲突 | 保留目标行；源 key 以新 UUID 导入，并记录源 id → 新 id 映射供引用重写（源 id 为 `default` 时不登记映射，避免改坏主 key 历史） |
 | `system_events.fingerprint` 已存在 | 合并时间戳；仅当源事件更新时才累加 `occurrence_count`，保留目标已读/已解决状态 |
 | `model_catalog.model` 已存在 | 取更早的首次出现、更晚的最后出现/最后使用 |
 | `responses` / `analysis_runs` 已存在 | 跳过（`analysis_runs` 以 `trace_id+kind+analyzer+analyzer_version+created_at` 判重） |
@@ -147,7 +163,7 @@ cassettes/<相对路径>.http           # 位于最后，流式复制
 
 ## 密钥处理
 
-`channel_configs.api_key_ciphertext`、`headers_json` 中的密钥成员、`credential_mask_audits.original_value`/`stand_in_value` 都用本机 `{{output_dir}}/trace_index.secret` 加密。导出时用源部署的密钥解密，明文只存在于 bundle 内部；bundle 默认整体加密，所以密码是这批数据的唯一保护。导入时用目标部署的密钥重新加密，目标永远不需要源的密钥文件。
+`channel_configs.api_key_ciphertext`、`channel_credentials.api_key_ciphertext`、`headers_json` 中的密钥成员、`credential_mask_audits.original_value`/`stand_in_value` 都用本机 `{{output_dir}}/trace_index.secret` 加密。导出时用源部署的密钥解密，明文只存在于 bundle 内部；bundle 默认整体加密，所以密码是这批数据的唯一保护。导入时用目标部署的密钥重新加密，目标永远不需要源的密钥文件。目标侧更换本地密钥（`trajecta db secret rotate`）时会一并重加密 `channel_credentials` 的额外 key（输出里的 `credential_key_count` / CLI `credential_keys`），导入后的额外 key 也能被后续轮换覆盖。
 
 `operation_audit_logs.change_summary_json` 只含白名单安全字段，不是密钥/凭据信封，因此导出、导入都原样传递，不做解密或重加密。
 

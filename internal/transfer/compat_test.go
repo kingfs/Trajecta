@@ -19,8 +19,9 @@ type tarEntry struct {
 }
 
 // rewriteOldBundle takes a fresh plain bundle and turns it into what an older
-// build wrote: the channel row carries the retired allow_unknown_models flag and
-// the manifest still lists semantic_nodes (a table the current schema dropped).
+// build wrote: the channel row carries the retired allow_unknown_models flag,
+// channel_credentials did not exist yet, and the manifest still lists
+// semantic_nodes (a table the current schema dropped).
 func rewriteOldBundle(t *testing.T, in, out string) {
 	t.Helper()
 	file, err := os.Open(in)
@@ -44,6 +45,9 @@ func rewriteOldBundle(t *testing.T, in, out string) {
 		data, err := io.ReadAll(reader)
 		if err != nil {
 			t.Fatalf("read entry %s: %v", header.Name, err)
+		}
+		if header.Name == tableEntryName("channel_credentials") {
+			continue
 		}
 		entries = append(entries, tarEntry{name: header.Name, data: data})
 	}
@@ -83,6 +87,14 @@ func rewriteOldBundle(t *testing.T, in, out string) {
 	if err := json.Unmarshal(entries[manifestIndex].data, &manifest); err != nil {
 		t.Fatalf("decode manifest: %v", err)
 	}
+	filteredTables := make([]TableCount, 0, len(manifest.Tables))
+	for _, table := range manifest.Tables {
+		if table.Name == "channel_credentials" {
+			continue
+		}
+		filteredTables = append(filteredTables, table)
+	}
+	manifest.Tables = filteredTables
 	manifest.Tables = append(manifest.Tables, TableCount{Name: "semantic_nodes", Rows: 2})
 	manifestData, err := json.Marshal(manifest)
 	if err != nil {

@@ -195,12 +195,16 @@ type Config struct {
 }
 
 type UpstreamConfig struct {
-	BaseURL        string                     `yaml:"base_url"`
-	ApiKey         string                     `yaml:"api_key"`
-	ProviderPreset string                     `yaml:"provider_preset"`
-	APIType        string                     `yaml:"api_type"`
-	Mode           string                     `yaml:"mode"`
-	Capabilities   UpstreamCapabilitiesConfig `yaml:"capabilities"`
+	BaseURL        string `yaml:"base_url"`
+	ApiKey         string `yaml:"api_key"`
+	ProviderPreset string `yaml:"provider_preset"`
+	// Plan is the selected PlanVariant of the provider preset. It is carried
+	// into the resolved runtime upstream so provider-plugin logic (for example
+	// quota classification) can tell plans apart; it is not a YAML key.
+	Plan         string                     `yaml:"-"`
+	APIType      string                     `yaml:"api_type"`
+	Mode         string                     `yaml:"mode"`
+	Capabilities UpstreamCapabilitiesConfig `yaml:"capabilities"`
 	// ModelCapabilities holds per-model capability overrides keyed by the
 	// client-facing model name (or one of its aliases). A non-nil field on an
 	// entry overrides the target-level api_type/capabilities for that model

@@ -188,7 +188,14 @@ func (r *Router) explainResponses(body []byte, in ExplainRequest) ExplainResult 
 		selection, selErr := r.selectTargetsWith(chatReq, body, nil, selectOptions{DryRun: true})
 		return r.explainResultForSelection(routeplan.EntrypointResponses, routeplan.ExecutionModeResponsesServer, routeplan.UpstreamEndpointChatCompletions, model, strategy, selection, selErr)
 	case decision.RejectReason != "":
-		return r.explainResponsesRejection(features, model, strategy, decision.RejectReason)
+		probeNative := explainQuotaProbeNative(strategy, nativePresent)
+		quotaExhausted := false
+		if probeNative {
+			_, quotaExhausted = r.CredentialQuotaExhaustedError(WithNativeResponsesPathRequirement(baseReq), body)
+		} else if chatReq, chatErr := newExplainRequest("/v1/chat/completions", body); chatErr == nil {
+			_, quotaExhausted = r.CredentialQuotaExhaustedError(chatReq, body)
+		}
+		return r.explainResponsesRejection(features, model, strategy, decision.RejectReason, quotaExhausted, quotaExhausted && !probeNative)
 	default:
 		// Native pass-through: mark the request exactly like the hot path does,
 		// so the dry run applies the same native requirement.
@@ -208,7 +215,7 @@ func (r *Router) explainResponses(body []byte, in ExplainRequest) ExplainResult 
 // attempt (native target present or native_only) applies the native requirement,
 // while a local_server_only rejection explains the Chat Completions backend it
 // needs.
-func (r *Router) explainResponsesRejection(features RequestFeatures, model string, strategy routeplan.ResponsesStrategy, rejectReason string) ExplainResult {
+func (r *Router) explainResponsesRejection(features RequestFeatures, model string, strategy routeplan.ResponsesStrategy, rejectReason string, quotaExhausted, forceChatSurface bool) ExplainResult {
 	mode := routeplan.ExecutionModeProxyPass
 	endpoint := routeplan.UpstreamEndpointResponses
 	tracePath := "/v1/responses"
@@ -219,7 +226,7 @@ func (r *Router) explainResponsesRejection(features RequestFeatures, model strin
 	// says each chat-only channel `requires_responses`, which is exactly why the
 	// request cannot pass through.
 	requireNative := strategy != routeplan.ResponsesStrategyLocalServerOnly
-	if strategy == routeplan.ResponsesStrategyLocalServerOnly {
+	if strategy == routeplan.ResponsesStrategyLocalServerOnly || forceChatSurface {
 		mode = routeplan.ExecutionModeResponsesServer
 		endpoint = routeplan.UpstreamEndpointChatCompletions
 		tracePath = "/v1/chat/completions"
@@ -227,6 +234,10 @@ func (r *Router) explainResponsesRejection(features RequestFeatures, model strin
 	}
 	trace := r.dryRunDecisionTrace(tracePath, model, features, requireNative)
 	candidates := r.planCandidates(trace, mode, endpoint, model, nil)
+	reason := rejectPlanReason(strategy, candidates)
+	if quotaExhausted {
+		reason = routeplan.ReasonAllCredentialsQuota
+	}
 	plan := routeplan.RoutePlan{
 		ClientEntrypoint:        routeplan.EntrypointResponses,
 		RequestedModel:          model,
@@ -234,10 +245,26 @@ func (r *Router) explainResponsesRejection(features RequestFeatures, model strin
 		ExecutionMode:           mode,
 		UpstreamEndpoint:        endpoint,
 		Strategy:                strategy,
-		Reason:                  rejectPlanReason(strategy, candidates),
+		Reason:                  reason,
 		FallbacksConsidered:     candidates,
 	}
 	return ExplainResult{Result: routeplan.Result{Plan: plan, Candidates: candidates}, Error: rejectReason}
+}
+
+// explainQuotaProbeNative mirrors the forwarding path's surface choice for a
+// rejected /v1/responses decision: only the surface that caused the rejection
+// should contribute a quota-cooldown reason. Probing the other surface could
+// report a long quota Retry-After while the real blocker is a short native
+// circuit window.
+func explainQuotaProbeNative(strategy routeplan.ResponsesStrategy, nativePresent bool) bool {
+	switch strategy {
+	case routeplan.ResponsesStrategyNativeOnly:
+		return true
+	case routeplan.ResponsesStrategyLocalServerOnly, routeplan.ResponsesStrategyPreferLocalServer:
+		return false
+	default:
+		return nativePresent
+	}
 }
 
 // dryRunDecisionTrace builds the same candidate list the hot path records for the
@@ -377,6 +404,15 @@ func (r *Router) candidateRanks(selection *Selection) map[string]int {
 	if selection == nil || len(selection.Candidates) == 0 {
 		return nil
 	}
+	if len(selection.RankedIDs) > 0 {
+		ranks := make(map[string]int, len(selection.RankedIDs))
+		for index, id := range selection.RankedIDs {
+			if id != "" {
+				ranks[id] = index + 1
+			}
+		}
+		return ranks
+	}
 	selected := make(map[string]*Target, len(selection.Candidates))
 	for _, id := range selection.Candidates {
 		selected[id] = nil
@@ -422,6 +458,8 @@ func explainFailureReason(selErr error, candidates []routeplan.PlanCandidate) st
 		return routeplan.ReasonModelNotEnabled
 	case SelectionFailureModelUnknown:
 		return routeplan.ReasonModelNotMatched
+	case SelectionFailureAllCredentialsQuota:
+		return routeplan.ReasonAllCredentialsQuota
 	}
 	if first := firstRequiresReason(candidates); first != "" {
 		return first
@@ -534,6 +572,10 @@ func candidatePlanReason(candidate CandidateDecision, endpoint routeplan.Upstrea
 		return routeplan.ReasonTargetUnhealthy
 	case "excluded":
 		return "excluded"
+	case "credential_quota_rested":
+		return routeplan.ReasonCredentialQuotaRested
+	case "credential_standby":
+		return routeplan.ReasonCredentialStandby
 	default:
 		return candidate.FilterReason
 	}
@@ -554,6 +596,7 @@ func nearestAvailableAt(candidate CandidateDecision, now time.Time) *time.Time {
 	}
 	consider(candidate.OpenUntil)
 	consider(candidate.ModelOpenUntil)
+	consider(candidate.CredentialQuotaRestUntil)
 	return out
 }
 

@@ -241,6 +241,9 @@ var changeSummaryKeyWhitelist = map[string]struct{}{
 	"changed_fields":             {},
 	"count":                      {},
 	"created":                    {},
+	"credential_id":              {},
+	"credential_name":            {},
+	"credential_order":           {},
 	"credentials_updated":        {},
 	"deleted_cassettes":          {},
 	"deleted_count":              {},
@@ -261,6 +264,7 @@ var changeSummaryKeyWhitelist = map[string]struct{}{
 	"https_proxy_set":            {},
 	"inserted":                   {},
 	"item_count":                 {},
+	"key_replaced":               {},
 	"limit":                      {},
 	"max_result_bytes":           {},
 	"matched_requests":           {},
@@ -282,6 +286,7 @@ var changeSummaryKeyWhitelist = map[string]struct{}{
 	"password_reset":             {},
 	"plan":                       {},
 	"plan_engine":                {},
+	"position":                   {},
 	"prefix":                     {},
 	"priority":                   {},
 	"priority_mode":              {},
@@ -327,6 +332,13 @@ var changeSummaryKeyWhitelist = map[string]struct{}{
 	"max_tpm":                    {},
 }
 
+// orderedChangeSummaryListKeys are whitelisted list fields whose element order
+// is themselves operation data (currently the requested credential pool order)
+// and must be preserved. Every other list is sorted for stable output.
+var orderedChangeSummaryListKeys = map[string]struct{}{
+	"credential_order": {},
+}
+
 // SanitizeChangeSummary keeps only whitelisted keys with safe scalar/list
 // values. Unknown keys and nested maps are dropped. The result is suitable for
 // change_summary_json.
@@ -364,7 +376,9 @@ func SanitizeChangeSummary(summary map[string]any) map[string]any {
 				}
 			}
 			if len(values) > 0 {
-				sort.Strings(values)
+				if _, ordered := orderedChangeSummaryListKeys[key]; !ordered {
+					sort.Strings(values)
+				}
 				out[key] = values
 			}
 		default:

@@ -128,6 +128,13 @@ func Import(ctx context.Context, st *store.Store, outputDir string, opts ImportO
 			targetsLoaded = true
 			log.Infof("target has %d channels", len(targets))
 		}
+		s.baseTargets = make(map[string]targetChannel, len(targets))
+		for _, target := range targets {
+			s.baseTargets[target.id] = target
+			if target.hasExtras {
+				s.resolver.markTargetMultiKey(target.id)
+			}
+		}
 
 		seenTables := map[string]bool{}
 		for {
@@ -283,6 +290,8 @@ func dispatchTable(s *importState, table string, body io.Reader, size int64, tar
 	switch table {
 	case "channel_configs":
 		return s.handleChannelConfigs(body, size, targets)
+	case "channel_credentials":
+		return s.handleChannelCredentials(body, size)
 	case "channel_models":
 		return s.handleChannelModels(body, size)
 	case "model_aliases":

@@ -345,7 +345,11 @@ type SecretRotationResult struct {
 	NewFingerprint string `json:"new_fingerprint"`
 	ChannelCount   int    `json:"channel_count"`
 	APIKeyCount    int    `json:"api_key_count"`
-	HeaderCount    int    `json:"header_count"`
+	// CredentialKeyCount is how many additional per-channel API keys
+	// (channel_credentials.api_key_ciphertext) were re-encrypted. The primary
+	// key count stays in APIKeyCount.
+	CredentialKeyCount int `json:"credential_key_count"`
+	HeaderCount        int `json:"header_count"`
 	// FindingHashCount is how many stored finding fingerprints the new key
 	// invalidated. They are blanked rather than left stale: a fingerprint is
 	// keyed by the local secret, so an old one no longer matches the value
@@ -361,6 +365,12 @@ type rotatedChannelSecret struct {
 	hasAPIKey      bool
 	headersJSON    string
 	secretKeyCount int
+}
+
+type rotatedChannelCredentialSecret struct {
+	channelID string
+	id        string
+	apiKey    []byte
 }
 
 type ListPageResult struct {
@@ -767,6 +777,45 @@ func (s *Store) RotateLocalSecretKey() (SecretRotationResult, error) {
 		rotated = append(rotated, item)
 	}
 
+	credentialRows, err := s.db.Query(`SELECT channel_id, id, api_key_ciphertext FROM channel_credentials ORDER BY channel_id ASC, position ASC, id ASC`)
+	if err != nil {
+		return SecretRotationResult{}, err
+	}
+	rotatedCredentials := make([]rotatedChannelCredentialSecret, 0)
+	for credentialRows.Next() {
+		var (
+			channelID    string
+			credentialID string
+			ciphertext   []byte
+		)
+		if err := credentialRows.Scan(&channelID, &credentialID, &ciphertext); err != nil {
+			credentialRows.Close()
+			return SecretRotationResult{}, err
+		}
+		if len(ciphertext) == 0 {
+			continue
+		}
+		plaintext, err := oldBox.decryptSecretBytes(ciphertext)
+		if err != nil {
+			credentialRows.Close()
+			return SecretRotationResult{}, fmt.Errorf("decrypt channel %s credential %s api key: %w", channelID, credentialID, err)
+		}
+		encrypted, err := newBox.encryptSecretBytes(plaintext)
+		if err != nil {
+			credentialRows.Close()
+			return SecretRotationResult{}, fmt.Errorf("encrypt channel %s credential %s api key: %w", channelID, credentialID, err)
+		}
+		rotatedCredentials = append(rotatedCredentials, rotatedChannelCredentialSecret{channelID: channelID, id: credentialID, apiKey: encrypted})
+		result.CredentialKeyCount++
+	}
+	if err := credentialRows.Err(); err != nil {
+		credentialRows.Close()
+		return SecretRotationResult{}, err
+	}
+	if err := credentialRows.Close(); err != nil {
+		return SecretRotationResult{}, err
+	}
+
 	backupPath := oldBox.keyPath + ".bak." + now.Format("20060102T150405Z")
 	if err := os.WriteFile(backupPath, []byte(base64.RawStdEncoding.EncodeToString(oldKey.raw)+"\n"), 0o600); err != nil {
 		return SecretRotationResult{}, err
@@ -774,7 +823,7 @@ func (s *Store) RotateLocalSecretKey() (SecretRotationResult, error) {
 	if err := writeLocalSecretKey(oldBox.keyPath, newKey); err != nil {
 		return SecretRotationResult{}, err
 	}
-	clearedFindings, err := s.applyRotatedSecrets(rotated, oldBox, newBox)
+	clearedFindings, err := s.applyRotatedSecretsWithCredentials(rotated, rotatedCredentials, oldBox, newBox)
 	if err != nil {
 		// The keyring already carries both keys, so the old ciphertext stays
 		// readable. Leave the new key active: rolling the ring back would only
@@ -787,7 +836,7 @@ func (s *Store) RotateLocalSecretKey() (SecretRotationResult, error) {
 	return result, nil
 }
 
-func (s *Store) applyRotatedSecrets(items []rotatedChannelSecret, previous, next *secretBox) (int64, error) {
+func (s *Store) applyRotatedSecretsWithCredentials(items []rotatedChannelSecret, credentials []rotatedChannelCredentialSecret, previous, next *secretBox) (int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
@@ -801,6 +850,11 @@ func (s *Store) applyRotatedSecrets(items []rotatedChannelSecret, previous, next
 			continue
 		}
 		if _, err := s.execTx(tx, `UPDATE channel_configs SET headers_json = ?, updated_at = ? WHERE id = ?`, item.headersJSON, time.Now().UTC().Format(timeLayout), item.id); err != nil {
+			return 0, err
+		}
+	}
+	for _, credential := range credentials {
+		if _, err := s.execTx(tx, `UPDATE channel_credentials SET api_key_ciphertext = ?, updated_at = ? WHERE channel_id = ? AND id = ?`, credential.apiKey, time.Now().UTC().Format(timeLayout), credential.channelID, credential.id); err != nil {
 			return 0, err
 		}
 	}

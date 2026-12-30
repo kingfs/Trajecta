@@ -204,6 +204,22 @@ var sqliteSchemaStatements = []string{
 		);`,
 	`CREATE INDEX IF NOT EXISTS channelconfig_enabled_priority ON channel_configs(enabled, priority);`,
 	`CREATE INDEX IF NOT EXISTS channelconfig_provider_preset ON channel_configs(provider_preset);`,
+	// Additional API keys of one channel. The primary key stays in
+	// channel_configs.api_key_ciphertext for backward compatibility; a row here
+	// makes the channel a key pool (primary + extras) at runtime.
+	`CREATE TABLE IF NOT EXISTS channel_credentials (
+			id TEXT NOT NULL,
+			channel_id TEXT NOT NULL,
+			name TEXT NOT NULL DEFAULT '',
+			api_key_ciphertext BLOB NULL,
+			api_key_hint TEXT NOT NULL DEFAULT '',
+			enabled bool NOT NULL DEFAULT true,
+			position INTEGER NOT NULL DEFAULT 0,
+			created_at datetime NOT NULL,
+			updated_at datetime NOT NULL,
+			PRIMARY KEY (channel_id, id)
+		);`,
+	`CREATE INDEX IF NOT EXISTS channelcredential_channel_position ON channel_credentials(channel_id, position);`,
 	`CREATE TABLE IF NOT EXISTS channel_models (
 			id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
 			channel_id TEXT NOT NULL,
@@ -842,6 +858,13 @@ func (s *Store) applySQLiteSchemaUpgrades() error {
 		`CREATE INDEX IF NOT EXISTS idx_system_events_last_seen_id ON system_events(last_seen_at DESC, id DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_system_events_status_last_seen_id ON system_events(status, last_seen_at DESC, id DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_system_events_source_category_last_seen_id ON system_events(source, category, last_seen_at DESC, id DESC);`,
+		// Channel usage queries resolve the channel through channelUsageKeySQL.
+		// The expression column matches it exactly so SQLite can use the index;
+		// it is created here rather than in sqliteSchemaStatements because that
+		// list runs before applySQLiteSchemaUpgrades adds logs.channel_id /
+		// logs.selected_upstream_id on older databases and before
+		// ensureLogsDatetimeTable may rebuild logs.
+		`CREATE INDEX IF NOT EXISTS tracelog_channel_usage_key_recorded_at ON logs((COALESCE(NULLIF(channel_id, ''), selected_upstream_id)), recorded_at);`,
 	}
 	for _, stmt := range postColumnStmts {
 		if _, err := s.db.Exec(stmt); err != nil {

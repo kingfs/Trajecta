@@ -154,6 +154,28 @@ func (s *Store) usageSummary(baseWhere string, baseArgs []any, since time.Time) 
 var usageSummaryGroupKeys = map[string]string{
 	"model":                "LOWER(model)",
 	"selected_upstream_id": "selected_upstream_id",
+	// Channels are the aggregation unit for channel pages. A multi-key channel
+	// logs its selected key as route_target_id/selected_upstream_id, while
+	// channel_id is the channel the operator configured; older rows only have
+	// selected_upstream_id, so fall back to it for those.
+	"channel": channelUsageKeySQL,
+}
+
+// channelUsageKeySQL resolves the channel a log row belongs to. New multi-key
+// rows carry channel_id (the selected key is in route_target_id /
+// selected_upstream_id); historical rows predate channel_id and stored the
+// channel in selected_upstream_id.
+//
+// The expression is deliberately spelled exactly as the leading column of the
+// tracelog_channel_usage_key_recorded_at expression index (both SQLite startup
+// schema and Postgres migration) so channel-scoped reads and the grouped channel
+// summary can use it. Keep the two in step.
+const channelUsageKeySQL = `(COALESCE(NULLIF(channel_id, ''), selected_upstream_id))`
+
+// channelUsageScope returns the WHERE clause and arguments for channel-scoped
+// usage reads. It uses the same key expression the grouped queries use.
+func channelUsageScope(channelID string) (string, []any) {
+	return channelUsageKeySQL + " = ?", []any{channelID}
 }
 
 // usageSummariesByGroupKey computes the same aggregate as usageSummary for one

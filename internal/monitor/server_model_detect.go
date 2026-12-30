@@ -319,7 +319,7 @@ func applyProviderModelDetect(ctx context.Context, st *store.Store, rtr *router.
 		if rtr == nil || service == nil {
 			return commit()
 		}
-		targets, err := service.WithStore(tx).RuntimeTargets()
+		targets, err := service.WithStore(tx).RuntimeTargetsTolerant()
 		if err != nil {
 			return err
 		}

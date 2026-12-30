@@ -98,6 +98,20 @@ func exportTable(ctx context.Context, view *store.Store, table string, window ex
 				row.HeadersJSON = headers
 				return row, nil
 			})
+	case "channel_credentials":
+		return runTableExport(ctx, view, table, entry,
+			`SELECT `+channelCredentialScan+` FROM channel_credentials ORDER BY channel_id ASC, position ASC, created_at ASC, id ASC`, nil, tw, log,
+			scanChannelCredential, func(row channelCredentialRow) (channelCredentialRow, error) {
+				if len(row.apiKeyCipher) > 0 {
+					plain, err := view.TransferDecryptSecretString(string(row.apiKeyCipher))
+					if err != nil {
+						return row, fmt.Errorf("decrypt api key for channel %q credential %q: %w", row.ChannelID, row.ID, err)
+					}
+					row.APIKeyCiphertext = plain
+				}
+				row.apiKeyCipher = nil
+				return row, nil
+			})
 	case "channel_models":
 		return runTableExport(ctx, view, table, entry,
 			`SELECT id, `+channelModelScan+` FROM channel_models`, nil, tw, log,

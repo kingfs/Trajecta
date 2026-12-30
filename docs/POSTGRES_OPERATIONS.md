@@ -143,7 +143,7 @@ Trajecta 热表优先级：
 - `logs`：trace list、session list、overview、model/provider/time filters。
 - `request_audits`、`execution_events`、`upstream_exchanges`、`tool_call_audits`：Responses audit 与 exchange correlation。
 - `analysis_jobs`、`analysis_runs`、`trace_observations`、`trace_findings`、`system_events`：重分析、findings、Monitor summary。
-- `channel_configs`、`channel_models`、`model_catalog`、`model_aliases`：routing/model 管理读路径。
+- `channel_configs`、`channel_credentials`、`channel_models`、`model_catalog`、`model_aliases`：routing/model 管理读路径（`channel_credentials` 在运行时投影与渠道详情读取）。
 
 ## 大表聚合与索引诊断
 
@@ -630,9 +630,9 @@ SELECT pg_stat_statements_reset();
 - `safe_drop`：`pg_stat_user_indexes.idx_scan = 0` 且既非唯一、主键，也不是排除约束或 replica identity 索引；
 - `needs_review`：零使用但唯一或主键，需人工确认。
 
-`logs` 索引基线以数据库目录中该表的索引条目计。新库执行默认迁移（未运行 `optimize-indexes`）后：Postgres 8 条（`logs_pkey`、`logs_trace_id_key`、`tracelog_model_recorded_at`、`tracelog_recorded_at`、`tracelog_request_id`、`tracelog_session_id_recorded_at`、`tracelog_parent_exchange_id`、`tracelog_selected_upstream_id_recorded_at`）；SQLite 启动 schema 初始化后 10 条（含最近添加的 keyset 复合索引 `tracelog_recent_client_visible`，由 `internal/store/index_audit_test.go` 的 `TestIndexCountBaseline` 按启动后的实际 schema 校验索引名）。`db migrate optimize-indexes` 的 5 个 `logs` 热点索引是 Postgres 按需项，不计入默认基线。增删索引时必须同步更新该基线和本文件。
+`logs` 索引基线以数据库目录中该表的索引条目计。新库执行默认迁移（未运行 `optimize-indexes`）后：Postgres 9 条（`logs_pkey`、`logs_trace_id_key`、`tracelog_model_recorded_at`、`tracelog_recorded_at`、`tracelog_request_id`、`tracelog_session_id_recorded_at`、`tracelog_parent_exchange_id`、`tracelog_selected_upstream_id_recorded_at`、`tracelog_channel_usage_key_recorded_at`）；SQLite 启动 schema 初始化后 11 条（含 `tracelog_recent_client_visible` 与 `tracelog_channel_usage_key_recorded_at`，由 `internal/store/index_audit_test.go` 的 `TestIndexCountBaseline` 按启动后的实际 schema 校验索引名）。`tracelog_channel_usage_key_recorded_at` 是表达式索引 `((COALESCE(NULLIF(channel_id, ''), selected_upstream_id)), recorded_at)`，匹配 `internal/store/usage_analytics.go` 的 `channelUsageKeySQL`，服务渠道摘要、趋势、最近失败与渠道模型明细的渠道 scoped 查询；修改该表达式时必须与 SQLite 启动 schema 及 Postgres 迁移同步。`db migrate optimize-indexes` 的 5 个 `logs` 热点索引是 Postgres 按需项，不计入默认基线。增删索引时必须同步更新该基线和本文件。
 
-执行过 `db migrate optimize-indexes` 的 Postgres 实例在 `logs` 上应有 13 条索引（上段 8 条默认 + 5 条热点部分索引）。项目归属相关索引中，`trace_projects(status, trace_id)`（迁移 `20261229120000_add_trace_project_status_index`，SQLite 启动 schema 对应 `idx_trace_projects_status_trace`）服务识别健康按 `status='rejected'` 的筛选与已声明项目计数；`trace_projects(root_key)` / `trace_projects(session_id)` 当前没有稳定产品查询使用，`traceproject_root_key` / `traceproject_session_id` 的删除前复核按下一段的统计窗口要求执行。
+执行过 `db migrate optimize-indexes` 的 Postgres 实例在 `logs` 上应有 14 条索引（上段 9 条默认 + 5 条热点部分索引）。项目归属相关索引中，`trace_projects(status, trace_id)`（迁移 `20261229120000_add_trace_project_status_index`，SQLite 启动 schema 对应 `idx_trace_projects_status_trace`）服务识别健康按 `status='rejected'` 的筛选与已声明项目计数；`trace_projects(root_key)` / `trace_projects(session_id)` 当前没有稳定产品查询使用，`traceproject_root_key` / `traceproject_session_id` 的删除前复核按下一段的统计窗口要求执行。
 
 注意：统计窗口取自 `pg_stat_database.stats_reset`；实例刚重启或刚建索引时 `idx_scan=0` 不代表未使用。
 

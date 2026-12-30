@@ -678,7 +678,7 @@ func validateServeRouterConfig(cfg *config.Config, routerCfg *config.Config) err
 // application database. YAML no longer configures channels: the configuration
 // file only names the database and process settings.
 func routerConfigFromChannels(cfg *config.Config, channelService *channel.Service) (*config.Config, error) {
-	targets, err := channelService.RuntimeTargets()
+	targets, err := channelService.RuntimeTargetsTolerant()
 	if err != nil {
 		return nil, err
 	}

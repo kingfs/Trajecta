@@ -608,6 +608,10 @@ type resolvedStatus struct {
 var selectionFailureStatusOverrides = map[string]int{
 	"model_not_enabled": http.StatusNotFound,
 	"model_unknown":     http.StatusNotFound,
+	// A channel whose every key is in a provider-reported quota cooldown is a
+	// retryable exhaustion, not a routing/config failure: answer 429 with the
+	// earliest retry hint the caller can honor.
+	"all_credentials_quota_exhausted": http.StatusTooManyRequests,
 }
 
 func selectionFailureStatusFor(reason string) int {

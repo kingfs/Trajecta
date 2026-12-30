@@ -44,6 +44,7 @@ Trajecta is a **local-first record/replay proxy**. Point your SDK or CLI at it d
 | Session export | Export a session's cumulative history as ATIF v1.8 JSONL |
 | Agent interface | An MCP server exposes 23 query, reanalysis and operation-audit tools so agents read trajectories instead of scraping HTML |
 | Multi-upstream routing | Channel, weight, p2c and sticky routing, with model aliases and per-model capability overrides |
+| Channel key pool | A channel can hold several API keys of the same kind, used in queue order; provider plugins classify quota/credit exhaustion so the spent key cools down and the next one takes over, and an all-cooling pool answers 429 + Retry-After on both the pass-through and local Responses paths; single-key channels keep their old behaviour |
 | Storage tiers | Postgres in production (with checked-in SQL migrations), SQLite locally, cassettes always authoritative |
 | Operation audit | Append-only `operation_audit_logs` records sensitive management writes (users, tokens, channels, settings, operations; including failures/denials), queryable from the Monitor, CLI and MCP, without storing passwords, tokens, API keys or bodies |
 | Multi-deployment merge | `trajecta export` / `trajecta import` merge another deployment's recordings, channel configuration and analysis results; the bundle is encrypted by default, channels are matched by `base_url` + API key, and re-importing only applies the delta |

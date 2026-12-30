@@ -28,6 +28,16 @@ type importState struct {
 
 	resolver *channelResolver
 
+	// baseTargets are the target channels loaded before the merge started,
+	// keyed by id. channel_credentials uses them to dedupe an extra key against
+	// a target channel's primary key.
+	baseTargets map[string]targetChannel
+	// credentialPools caches the merge state of each target channel's extra
+	// keys while channel_credentials is processed.
+	credentialPools         map[string]*channelCredentialPool
+	targetCredentialsLoaded bool
+	targetCredentialSeeds   map[string][]targetCredentialSeed
+
 	responseIDMap     map[string]string
 	requestAuditIDMap map[string]string
 
@@ -65,6 +75,7 @@ func newImportState(ctx context.Context, view *store.Store, log *Logger, outputD
 		apply:             apply,
 		result:            result,
 		resolver:          newChannelResolver(log, channelMap),
+		credentialPools:   map[string]*channelCredentialPool{},
 		responseIDMap:     map[string]string{},
 		requestAuditIDMap: map[string]string{},
 		skipTraces:        map[string]bool{},

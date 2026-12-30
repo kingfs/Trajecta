@@ -10,6 +10,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/channel"
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/redaction"
 	"github.com/kingfs/Trajecta/internal/store"
 	pkgupstream "github.com/kingfs/Trajecta/pkg/upstream"
 )
@@ -151,6 +152,14 @@ func channelListLegacyItemFromRecord(st *store.Store, record store.ChannelConfig
 		_ = json.Unmarshal([]byte(record.ProxyJSON), &proxySettings)
 	}
 	proxySettings = redactedProxySettingsLegacy(proxySettings)
+	// The list endpoint is a primary read path too: apply the same safe hint
+	// policy as channel detail/credentials. Recompute from a readable key so a
+	// stale stored hint cannot leak it, and sanitize legacy raw short hints when
+	// no plaintext is available.
+	hint := redaction.SanitizeStoredAPIKeyHint(record.APIKeyHint)
+	if key := strings.TrimSpace(string(record.APIKeyCiphertext)); key != "" {
+		hint = redaction.APIKeyHint(key)
+	}
 	return ChannelListLegacyItem{
 		ID:                record.ID,
 		Name:              record.Name,
@@ -173,7 +182,7 @@ func channelListLegacyItemFromRecord(st *store.Store, record store.ChannelConfig
 		Project:           record.Project,
 		Location:          record.Location,
 		ModelResource:     record.ModelResource,
-		APIKeyHint:        record.APIKeyHint,
+		APIKeyHint:        hint,
 		SecretStorageMode: st.SecretStorageMode(),
 		Headers:           redactListHeaders(headers),
 		Proxy:             proxySettings,

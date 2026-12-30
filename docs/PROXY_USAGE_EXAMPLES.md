@@ -174,6 +174,7 @@ curl "${TRAJECTA_URL}/v1/messages" \
 | `no_supporting_target` | 502 | 没有任何 target 能为该模型与 endpoint 提供服务 |
 | `all_targets_open` | 502 | 全部候选 target 都处于熔断打开窗口 |
 | `all_targets_excluded` | 502 | 路由决策排除了所有候选 |
+| `all_credentials_quota_exhausted` | 429 | 多 key 渠道的全部凭据都处于供应商插件判定的额度/余额冷却中；透传、native 与本地 Responses 都返回该码，响应带 `Retry-After`（最早冷却结束时间），不发往上游 |
 | `nil_request` | 502 | 选择器收到空请求（内部调用路径） |
 | `unknown` | 502 | 选择失败但没有更具体的归因 |
 | `upstream_error` | 502 | 上游返回错误（报文里是最后一次失败的错误文本） |

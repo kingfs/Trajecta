@@ -123,7 +123,12 @@ describe("locale namespaces", () => {
       // The trace filter rework adds 10 keys: 8 common.* option/search/clear
       // labels, requests.channel and requests.parseUnsupported.
       // Lazy merge-target loading adds projects.mergeLoading (+1).
-      assert.equal(seen.size, 2662, `${language} flattened key count changed`);
+      // The channel API-key pool adds 45 channelDetail.credential* keys: the
+      // panel title/subtitle, singular and plural counts, primary-key label
+      // and hint, four routing states, quota-rest deadline/reason,
+      // empty/legacy states, and the add/edit/toggle/reorder/delete labels,
+      // confirmations and errors.
+      assert.equal(seen.size, 2707, `${language} flattened key count changed`);
     }
   });
 });

@@ -242,6 +242,53 @@ func scanChannelConfig(rows *sql.Rows) (channelConfigRow, error) {
 }
 
 // ---------------------------------------------------------------------------
+// channel_credentials
+//
+// The source ciphertext is decrypted before it reaches the codec and travels
+// in the bundle under the table's api_key_ciphertext field as plaintext, the
+// same way channel_configs carries its primary key. Import re-encrypts it with
+// the target deployment's secret box.
+// ---------------------------------------------------------------------------
+
+type channelCredentialRow struct {
+	ID               string `json:"id"`
+	ChannelID        string `json:"channel_id"`
+	Name             string `json:"name"`
+	APIKeyCiphertext string `json:"api_key_ciphertext"`
+	APIKeyHint       string `json:"api_key_hint"`
+	Enabled          bool   `json:"enabled"`
+	Position         int    `json:"position"`
+	CreatedAt        string `json:"created_at"`
+	UpdatedAt        string `json:"updated_at"`
+	// apiKeyCipher carries the source ciphertext from scan to the decrypt
+	// step; it is never serialised into the bundle.
+	apiKeyCipher []byte
+}
+
+const channelCredentialScan = `id, channel_id, name, api_key_ciphertext, api_key_hint, enabled, position, created_at, updated_at`
+
+func scanChannelCredential(rows *sql.Rows) (channelCredentialRow, error) {
+	var r channelCredentialRow
+	var enabled any
+	var position any
+	var createdAt, updatedAt any
+	var apiKeyCipher []byte
+	err := rows.Scan(
+		&r.ID, &r.ChannelID, &r.Name, &apiKeyCipher, &r.APIKeyHint,
+		&enabled, &position, &createdAt, &updatedAt,
+	)
+	if err != nil {
+		return r, err
+	}
+	r.Enabled = anyBool(enabled)
+	r.Position = int(anyInt64(position))
+	r.CreatedAt = anyTimeString(createdAt)
+	r.UpdatedAt = anyTimeString(updatedAt)
+	r.apiKeyCipher = apiKeyCipher
+	return r, nil
+}
+
+// ---------------------------------------------------------------------------
 // channel_models
 // ---------------------------------------------------------------------------
 

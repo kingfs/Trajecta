@@ -2536,11 +2536,26 @@ func TestRotateLocalSecretKeyReencryptsChannelSecrets(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("UpsertChannelConfig() error = %v", err)
 	}
+	if _, err := st.CreateChannelCredential(ChannelCredentialRecord{
+		ID:               "extra-rotate",
+		ChannelID:        "openai-primary",
+		Name:             "Extra Key",
+		APIKeyCiphertext: []byte("sk-extra-rotate-secret"),
+		APIKeyHint:       "sk-...cret2",
+		Enabled:          true,
+		Position:         0,
+	}); err != nil {
+		t.Fatalf("CreateChannelCredential() error = %v", err)
+	}
 	beforeStatus := st.SecretStatus()
 	var beforeAPIKey []byte
 	var beforeHeaders string
 	if err := st.db.QueryRow(`SELECT api_key_ciphertext, headers_json FROM channel_configs WHERE id = ?`, "openai-primary").Scan(&beforeAPIKey, &beforeHeaders); err != nil {
 		t.Fatalf("query before raw channel config error = %v", err)
+	}
+	var beforeCredentialKey []byte
+	if err := st.db.QueryRow(`SELECT api_key_ciphertext FROM channel_credentials WHERE channel_id = ? AND id = ?`, "openai-primary", "extra-rotate").Scan(&beforeCredentialKey); err != nil {
+		t.Fatalf("query before raw channel credential error = %v", err)
 	}
 
 	result, err := st.RotateLocalSecretKey()
@@ -2550,7 +2565,7 @@ func TestRotateLocalSecretKeyReencryptsChannelSecrets(t *testing.T) {
 	if result.OldFingerprint != beforeStatus.Fingerprint || result.NewFingerprint == "" || result.NewFingerprint == result.OldFingerprint {
 		t.Fatalf("rotation result fingerprints = %+v, before=%q", result, beforeStatus.Fingerprint)
 	}
-	if result.ChannelCount != 1 || result.APIKeyCount != 1 || result.HeaderCount != 1 {
+	if result.ChannelCount != 1 || result.APIKeyCount != 1 || result.CredentialKeyCount != 1 || result.HeaderCount != 1 {
 		t.Fatalf("rotation counts = %+v", result)
 	}
 	if _, err := os.Stat(result.BackupPath); err != nil {
@@ -2570,6 +2585,23 @@ func TestRotateLocalSecretKeyReencryptsChannelSecrets(t *testing.T) {
 	}
 	if strings.Contains(afterHeaders, "Bearer rotate") || !strings.Contains(afterHeaders, `"X-Test":"visible"`) {
 		t.Fatalf("after headers_json = %q, want encrypted secret and plaintext non-secret", afterHeaders)
+	}
+	var afterCredentialKey []byte
+	if err := st.db.QueryRow(`SELECT api_key_ciphertext FROM channel_credentials WHERE channel_id = ? AND id = ?`, "openai-primary", "extra-rotate").Scan(&afterCredentialKey); err != nil {
+		t.Fatalf("query after raw channel credential error = %v", err)
+	}
+	if string(afterCredentialKey) == string(beforeCredentialKey) {
+		t.Fatalf("extra channel credential ciphertext did not change after rotation")
+	}
+	if string(afterCredentialKey) == "sk-extra-rotate-secret" {
+		t.Fatalf("extra channel credential stored as plaintext after rotation")
+	}
+	credential, err := st.GetChannelCredential("openai-primary", "extra-rotate")
+	if err != nil {
+		t.Fatalf("GetChannelCredential() after rotate error = %v", err)
+	}
+	if string(credential.APIKeyCiphertext) != "sk-extra-rotate-secret" || credential.Name != "Extra Key" || credential.Position != 0 || !credential.Enabled {
+		t.Fatalf("decrypted credential after rotate = %+v", credential)
 	}
 
 	record, err := st.GetChannelConfig("openai-primary")
@@ -2591,6 +2623,13 @@ func TestRotateLocalSecretKeyReencryptsChannelSecrets(t *testing.T) {
 	}
 	if string(reopenedRecord.APIKeyCiphertext) != "sk-rotate-secret" || reopenedRecord.HeadersJSON != record.HeadersJSON {
 		t.Fatalf("reopened record = api_key %q headers %q", string(reopenedRecord.APIKeyCiphertext), reopenedRecord.HeadersJSON)
+	}
+	reopenedCredential, err := reopened.GetChannelCredential("openai-primary", "extra-rotate")
+	if err != nil {
+		t.Fatalf("reopened.GetChannelCredential() error = %v", err)
+	}
+	if string(reopenedCredential.APIKeyCiphertext) != "sk-extra-rotate-secret" {
+		t.Fatalf("reopened credential after rotate = %q", string(reopenedCredential.APIKeyCiphertext))
 	}
 }
 

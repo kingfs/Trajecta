@@ -249,6 +249,28 @@ const channel = {
   location: "",
   model_resource: "",
   api_key_hint: "sk-...test",
+  credentials: [
+    {
+      id: "default",
+      name: "",
+      api_key_hint: "sk-...test",
+      enabled: true,
+      position: 0,
+      primary: true,
+      state: "active",
+    },
+    {
+      id: "credential-backup",
+      name: "Backup",
+      api_key_hint: "sk-...backup",
+      enabled: true,
+      position: 1,
+      primary: false,
+      state: "quota_rested",
+      quota_rest_until: NOW,
+      quota_rest_reason: "rate_limited",
+    },
+  ],
   secret_storage_mode: "encrypted-local",
   headers: { Authorization: "***", "X-Test": "visible" },
   proxy: { enabled: false, http_proxy: "", https_proxy: "", no_proxy: "" },
@@ -1073,6 +1095,8 @@ const payloads = {
   },
   channelSchema: channel,
   channelListSchema: { items: [channel], refreshed_at: NOW },
+  channelCredentialSchema: channel.credentials[0],
+  channelCredentialsSchema: { items: channel.credentials },
 
   // models
   modelListItemSchema: {
@@ -1433,6 +1457,16 @@ describe("api schemas stay permissive where the Go type says so", () => {
     assert.equal(parsed.request_preview, undefined);
     assert.equal(parsed.audit, undefined);
     assert.equal(parsed.upstream_calls, undefined);
+  });
+
+  it("accepts a channel payload without the optional credentials list", () => {
+    const { credentials: _credentials, ...legacyChannel } = payloads.channelSchema;
+    const parsed = api.channelSchema.parse(legacyChannel);
+    assert.equal(parsed.credentials, undefined);
+    // The current payload keeps the pool, including the quota-rest fields.
+    const current = api.channelSchema.parse(payloads.channelSchema);
+    assert.equal(current.credentials?.length, 2);
+    assert.equal(current.credentials?.[1]?.quota_rest_reason, "rate_limited");
   });
 
   it("accepts trend rows without the optional latency buckets", () => {

@@ -6,7 +6,7 @@
 
 ## 1. 转发请求生命周期（`internal/proxy/handler.go`）
 
-- 状态：`triedIDs`、`roundCandidateCount`、`retryAttempt`、`retryDeadline`、`waitSlotHeld`、每次尝试的 limiter lease、请求级 chaos 判定 `chaosEvaluated`/`chaosRes`。
+- 状态：`candidateRound`（`limit`、`tried`、`transientFailure`）、`retryAttempt`、`retryDeadline`、`waitSlotHeld`、每次尝试的 limiter lease、请求级 chaos 判定 `chaosEvaluated`/`chaosRes`。`limit` 在每轮第一次选择成功时固定为当时的 `CandidateCount`，轮内不会因排除或冷却而缩小。
 - 事件：选择成功/失败、转换失败、录制准备失败（写 `recording_prepare_failed` system event）、本地 runtime 构建失败/回退（只记日志与 trace 的 `routing.route_plan` 结果，不写 system event）、上游传输错误、可重试状态码、退避、客户端取消。
 - 迁移：`选择 → 获取 limiter lease → 发送 → Complete/Release → 下一候选 | 新一轮 | 返回`。每轮恰好一次 `Complete` 或 `Release`。
 - 不变式：
@@ -15,8 +15,10 @@
   - 客户端断开标记 `ClientCanceled`，不打开熔断；
   - 失败尝试的 cassette 被删除，最终只保留一次录制。
 - 实现：retry 循环按轮释放 lease；本地录制/构建失败标记 `RequestError`；录制准备失败（普通转发、本地 Responses 入口与内部 model call）fail-closed 返回 500 `internal_error` 与通用文案，并写 `recording_prepare_failed`；本地 runtime 构建失败时用同一个 `routeplan.DecideResponses` 以 `LocalAvailable=false` 重新决策，`prefer_local_server` 下可回退可选中 native 直通，否则保留 502 `local_responses_unavailable`（native 被健康门禁挡住时带 `Retry-After` / `X-Trajecta-Health`）；finalize 失败与 parse 入队失败写 `recording_finalize_failed` / `recording_parse_enqueue_failed`（指纹去重，不改变已返回的响应；finalize 失败通常无 trace id，parse 入队失败带 trace id）；容量类失败只保留 `capacity` 事件（这些生命周期事件对 `errors.As(*capacityError)` / `recorder.IsCapacityError` 过滤、不重复写）；客户端断开或上游读错误仍保留合法前缀 cassette（标注原因并在 finalize 索引）；cassette 写失败（透传响应 separator/header/body、synthetic `count_tokens`/model-info、selection-failure、limit-rejection 辅助直写、本地 Responses entry 的 separator/header/body 与内部 model call 响应 separator/header/body）一律关闭并删除半成品、清空录制句柄且不提交/不索引，no-space 只写 `capacity` 事件（单一 owner），非容量写失败或删除失败写 `recording_write_failed` 系统事件，事件路径/原因按 `redaction.MetadataText` 脱敏；已发给客户端的响应与辅助失败行仍返回各自原有结果；本地 Responses entry 的 `writeBody` 仍置内存中的 `Meta.Error` 并记日志；内部 model call 响应写失败使该 model call 失败，并通过 `runtime.RecordingWriteError` 对客户端只返回稳定 500 `internal_error`/通用文案（流式已写出事件后以同码/同文案 `response.failed` 收尾），不暴露路径或 errno，脱敏明细只保留在 `Meta.Error`、审计与系统事件。
+- 多 key 渠道的额度接力发生在同一循环内：402/403/429 由供应商插件判定为额度耗尽后标记该 key 冷却并移到队尾，本轮继续尝试同渠道下一把 key；全部可用 key 都在冷却时，选择阶段返回 `all_credentials_quota_exhausted`，代理返回 429 与 `Retry-After` 且不访问上游。单 key 渠道不经过该判定，保持旧失败语义。
+- 轮次与混合失败：每轮候选预算包含池内全部就绪 key；一轮内记录是否出现过瞬时失败（`isTransientRetryStatus` 为真的 5xx/普通 429/传输错误，或插件判定 `Transient=true`）。轮末若还有候选未尝试则继续；轮末若全部候选额度冷却，调用 `CredentialQuotaExhaustedError` 立即以 429 结束；否则若本轮有瞬时失败，在 30s 预算内退避后开始新一轮重试健康候选；已额度冷却 key 的 `Retry-After` 不用于延迟重试其他候选。仅额度冷却且未全部冷却（或无瞬时失败）时结束本轮。
 - chaos 规则按客户端请求只判定一次：`delay` 至多等待一次且等待随请求 context 取消（取消时释放选择名额、删除未完成 cassette、不访问上游），重试不会重复等待；`error` 仍产生带 `chaos.injected` 事件的合成交换；本地 Responses 入口执行同一组规则，`error` 用同一协议错误 envelope 返回且不调用上游。本地 Responses 入口按请求体中的 requested model 匹配规则，透传按 alias 解析后的 wire model（`Meta.Model`）匹配；规则为 `*` 或未配置模型别名时两者一致。
-- 本地 Responses 在未向客户端发出事件时可按预算跨候选重试，见 `internal/proxy/responses_server.go`；已经输出事件后不可重试。
+- 本地 Responses 在未向客户端发出事件时可按预算跨候选重试，见 `internal/proxy/responses_server.go`；同一轮尝试所有就绪 key（3 把及以上 key 不会在第二个失败后提前 sleep），轮末全冷却时通过 `chatclient.HTTPError` 的 `Code`/`Message`/`RetryAfter` 立即 429；已经输出事件后不可重试。
 
 ## 2. 渠道（target）健康与模型健康（`internal/router/router.go`）
 
@@ -28,6 +30,7 @@
   - 模型级失效不污染兄弟模型，也不污染目标级计数；
   - 配置重载继承 `modelHealth`。
 - 不变式：open 且未到期不可选；probation 最多一个在途探测；健康迁移必须有同作用域证据。
+- 额度冷却（见第 21 节）独立于健康状态：冷却中的 key 由候选过滤跳过，但不会打开或关闭健康熔断；402/429 等仍按既有规则计入健康失败。
 - 验证：`formal/tla/RouterHealth.tla`；回归测试 `internal/router/health_invariants_test.go`。
 
 ## 3. Probation 准入名额（`Target.tryStart`）
@@ -43,6 +46,7 @@
 
 - 状态：`map[(session, model)]{targetID, expiresAt}`，仅内存，上限 100k。
 - 事件：miss→bind、hit、spill（绑定的目标忙，兄弟请求按成本另选但不改绑定）、rebalance（成本比超过阈值后重绑）、hold（目标在本轮排除集，保留绑定）、break（目标不在候选池）、TTL 到期、容量淘汰。
+- 事件（额度）：`ForgetTarget(route_target_id)` 在某个 key 被判定额度耗尽时删除所有指向该 route target 的绑定；这些会话下一次请求重新选择并绑定。
 - 不变式：绑定只指向当前候选集里存在且可选的 `route_target_id`；retry 排除不重写绑定；TTL 滑动且不回退。
 - 已知边界：同一 `(session, model)` 的**首次并发**请求可能都 miss 并各自 Bind，后写者生效；这是 best-effort 亲和，不是一致性约束。
 
@@ -146,6 +150,9 @@
 - 事件：管理写入、模型识别、渠道探测写回、provider probe apply、导入、启动。
 - 不变式：先 commit 再 publish；commit 失败不发布；发布快照不描述被回滚的配置；事务内不得嵌套事务。
 - 实现：`/api/provider-model-detect`、渠道探测的成功写回与 `/api/provider-probe/report/apply` 都先在事务外完成网络探测，再在一个短事务内写库；有结果/字段写回时用 `ReloadWithCommit` 在提交前发布路由（渠道探测失败只写诊断、apply 无字段可补时只提交，不 reload），不再有 502 提交特例。`/api/provider-probe/report/apply` 的报告携带探测时的 `channel_configs.updated_at`，事务内发现渠道已变化则跳过该渠道（`skipped_reason`），不把旧建议写到已编辑的渠道上。
+- 容错快照读取：`RuntimeTargetsTolerant` 被启动、provider-model-detect 与 Monitor 的 `reloadRouterWithCommit` / `reloadRouterFromChannels` 共用。正常路径读一次批量 `RuntimeTargets`；某个额外 key 无法解密时回退到容错 store，跳过不可读的额外 key 重建快照并写 warning；主 key/header 解密错误或 metadata 查询错误仍返回原错误，不降级。被跳过的 key 不进入运行时池，但保留在 DB/metadata 中供 Monitor 修复或删除。
+- 渠道删除的原子性：`DeleteChannelConfig` 在一个 SQL 事务内删除 `channel_models` → `channel_configs` → `channel_credentials`；缺失渠道返回 `sql.ErrNoRows`，失败路径由自身事务包装或外层调用方回滚，不留下部分删除；在已有 `ConfigurationTransaction` 中调用时直接加入该事务。
+- 审计摘要：成功配置写在同一 `ConfigurationTransaction` 写审计行，`SanitizeChangeSummary` 只保留白名单键；新增 `credential_id` / `credential_name` / `credential_order` / `key_replaced` / `position`，其中 `credential_order` 保留请求顺序，其他列表排序且最多 50 项（元素截断 128 runes），字符串截断到 256 runes。
 
 ## 14. 渠道探测与模型可用性（`internal/channel`）
 
@@ -176,6 +183,7 @@
 - 状态：本地 secret 文件、`*.bak.<ts>`、所有密文列。
 - 事件：rotate 命令、崩溃、运行中的 serve。
 - 实现：keyring + `tlsec:v2:<key-id>` 信封。轮换先把新旧 key 原子写入 `trace_index.keys.json`，再备份并更新兼容用的 `trace_index.secret`，然后重加密 `channel_configs` 的 API key/敏感 header 与 `credential_mask_audits`，并在同一事务清空 `trace_findings.match_hash`；TLS 证书/私钥是文件，不参与轮换。旧 key 保留，任意一步崩溃或运行中 rotate 都可读。触发方式仍然只有运维手动执行 `trajecta db secret rotate`，没有自动轮换。
+- 实现（额外 key）：同一轮换还重加密 `channel_credentials.api_key_ciphertext`，与 `channel_configs` 的更新在同一 SQL 事务提交；`SecretRotationResult.CredentialKeyCount` / CLI `credential_keys` 报告重加密的额外 key 数。
 - 已知边界：keyring 会保留退役 key，需要运维在确认无旧密文后手动清理；Monitor JWT 由活动 key 派生，轮换会使现有登录失效（安全预期）。
 
 ## 18. 登录限流（`monitor/server_auth.go`）
@@ -191,15 +199,30 @@
 - 事件：dry-run、apply、冲突跳过、事务回滚、进程中断。
 - 不变式：导入幂等、不删除；回滚后磁盘与索引一致；同一 trace/path 冲突被跳过而不是让唯一索引中断整个导入。
 - 实现：覆盖已有 cassette 前先移到 `.import-backup`，回滚时恢复；同时按 `trace_id` 检测冲突。
+- 实现（额外 key）：`channel_credentials` 在 `channel_configs` 解析渠道映射之后导入；目标侧按解密后的 key 去重（含目标主 key），目标行优先，命中主 key 映射为 `default`；源 credential id 若不符合 `ValidateChannelCredentialID`（保留值、`.`/`..`、空白/控制字符、`/`、`\`、`:`）或与目标不同 key 冲突则改用新 UUID，并登记源→目标映射供引用重写；源 id 为保留主 key 标识 `default` 时不登记映射（避免主 key 历史改挂到额外 key）。引用按目标渠道最终是单 key 还是多 key 生成 target id（单 key=渠道 ID，多 key=`<channel>:<credential>`），`route_target_id` 始终是 `<channel>:<credential>`（单 key 为 `:default`）。新建渠道按导入顺序分配 `0..N-1`；合并渠道保留目标已有 position（含缺口），新 key 追加在目标 max+1 之后；写入时 hint 按 `redaction.APIKeyHint` 重算。引用 remap 先精确匹配渠道 ID，再按最长 `sourceID+":"` 前缀处理含冒号渠道 ID 的 route target。旧 bundle 无该表时按无额外 key 处理。
 - 已知边界：进程在导入中途被 kill 会留下 `.import-backup`（不参与扫描，下次导入会覆盖）；没有自动恢复。
 
 ## 20. 启动迁移（`internal/appdbmigrate`、SQLite 启动 schema）
 
 - 状态：Postgres `schema_migrations`（含 dirty）、SQLite `app_schema_status`、实际表结构。
 - 不变式：迁移中断后要么可重试，要么明确报告 dirty；SQLite 的常量版本号不能证明“全部语句已执行”。
-- 已知边界：Postgres dirty 需要人工 `force`；SQLite 半应用只能靠表存在性探测。属于运维恢复流程，不是运行期状态机。
+- 已知边界：Postgres dirty 需要人工 `force`；SQLite 半应用只能靠表存在性探测。属于运维恢复流程，不是运行期状态机。Postgres 必需表检查包含 `session_summaries` 与 `channel_credentials`，`initSchema` Postgres 分支确保 `channel_credentials` 表与索引存在；SQLite 启动 schema 在 post-column upgrade 步骤创建 `logs` 表达式索引 `tracelog_channel_usage_key_recorded_at`。
 
-## 21. 录制容量状态机（`internal/recorder/guard.go`）
+## 21. 渠道凭据池（`internal/router/credential_pool.go`）
+
+- 状态：每个多 key 渠道的 `configuredOrder`、运行时 `order`、`rests[credential] = {Until, Kind, Reason}`；`CredentialPoolSize` 为渠道配置的凭据总数，`CredentialOrder` 为配置序号。只有 `CredentialPoolSize > 1` 的渠道进入该状态机；单 key 渠道不创建 pool。
+- 事件：配置重载（`ReloadWithCommit`）、额度耗尽标记（`MarkCredentialQuotaExhausted` / `MarkCredentialQuotaExhaustedForTarget`）、冷却到期（惰性，无回调）、操作者重排（`PUT .../credentials/order`）、更换 key、重启。
+- 迁移：
+  - 初始 `order = configuredOrder`；
+  - 额度耗尽：`rests[target]` 写入冷却结束时间（未知则默认 15 分钟，上限 8 天，已有更晚冷却则保留较晚者）；若该 key 之前没有生效中的冷却，把它从 `order` 移到队尾；同时 `sticky.ForgetTarget(route_target_id)`；`MarkCredentialQuotaExhaustedForTarget` 先校验当前 target 的 `Upstream.APIKey` 仍等于失败请求使用的 key 材料，reload 已换 key 时旧请求的额度结果直接丢弃（不冷却新 key），并返回实际生效（clamp/合并后）的冷却结束时间，供事件属性与运行时状态一致；
+  - 冷却到期：仅判断 `Until` 是否已过，不改变 `order`（恢复不抢回）；
+  - 重载：若配置顺序的相对顺序未变，保留旧 `order`（删除的 key 移除、新 key 追加到尾部）；若相对顺序变化（操作者重排），重置为新的配置顺序；对仍存在且 `Upstream.APIKey` 未变的 key 继承冷却，更换 key 材料的不继承；
+  - 重启：全部清零，回到配置顺序。
+- 不变式：每个多 key 渠道同一时刻至多有一个 `active` 队首（跳过冷却中的 key）；冷却中的 key 不被选择或重试；同渠道候选只向选择层暴露一个渠道级候选；额度失败移动队列一次（并发重复失败幂等，已有生效冷却时不再重复移动）；队列顺序只受额度耗尽与配置重排影响，普通瞬时错误不改变队列。
+- 边界：队列与冷却是进程内状态，不持久化、不跨实例；冷却恢复不会被主动探测，只有下一次选择读取时间判断。
+- 决策/Inspector：`buildDecisionTrace` 把冷却中的 key 标为不可选（`filter_reason=credential_quota_rested`，带 `CredentialQuotaRestUntil`），`DecisionTrace.markCredentialStandby` 把同渠道非队首的就绪 key 标为 `credential_standby`（仍可选、可被重试，但不参与首轮选择）。`Selection.RankedIDs` 按渠道队首优先、备用 key 在后的顺序记录候选考察顺序，Explain 用它计算候选 `rank`；`available_at` 取熔断窗口与额度冷却结束时间中最近的未来时间；全部候选冷却时 plan `reason=all_credentials_quota_exhausted`。dry-run 不读写 sticky、不增加 inflight。
+
+## 22. 录制容量状态机（`internal/recorder/guard.go`）
 
 - 状态（每个 `Recorder` 一份）：`normal`、`near`、`hard`、`recovering`、`unknown`（`freeBytesFunc` 读不到余量）。
 - 观测：`trace.min_free_bytes > 0` 时 `ensureFreeSpace` 读取缓存样本；同一 Recorder 的 statfs 结果在 `capacityCacheTTL`（5s）内复用，`trace.min_free_bytes = 0` 时不采样、不写事件。样本超过 TTL 才重新 statfs。

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/channel"
+	"github.com/kingfs/Trajecta/internal/redaction"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 	llmspecs "github.com/kingfs/go-llm-specs"
@@ -316,14 +317,7 @@ func valueOrExisting(value string, existing string) string {
 }
 
 func secretHint(secret string) string {
-	secret = strings.TrimSpace(secret)
-	if secret == "" {
-		return ""
-	}
-	if len(secret) <= 8 {
-		return secret
-	}
-	return secret[:3] + "..." + secret[len(secret)-4:]
+	return redaction.APIKeyHint(secret)
 }
 
 func buildUpstreamItems(st *store.Store, rtr *router.Router, since time.Time, modelFilter string) ([]upstreamItem, error) {

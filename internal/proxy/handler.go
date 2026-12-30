@@ -42,6 +42,7 @@ import (
 	"github.com/kingfs/Trajecta/pkg/llm"
 	"github.com/kingfs/Trajecta/pkg/secretmask"
 	"github.com/kingfs/Trajecta/pkg/session"
+	pkgupstream "github.com/kingfs/Trajecta/pkg/upstream"
 )
 
 type aggregatedModelListResponse struct {
@@ -128,6 +129,11 @@ type responsesRouteDecision struct {
 	nativePresent   bool
 	localAvailable  bool
 	rejectReason    string
+	// quotaError is set when the decision rejected because every candidate on
+	// the relevant surface is already in a provider quota cooldown. The caller
+	// answers the canonical 429 + Retry-After instead of waiting out a health
+	// window or reporting a configuration failure.
+	quotaError *router.SelectionError
 	// retryAfter is non-zero when the rejection is transient because every
 	// capable upstream is inside an open circuit window.
 	retryAfter      time.Duration
@@ -849,22 +855,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	irw := NewInstrumentedResponseWriter(w)
 
 	var (
-		lastErr   error
-		logInfo   *recorder.LogInfo
-		selection *router.Selection
-		triedIDs  []string
-		// roundCandidateCount is the number of candidates available at the
-		// start of the current retry round. Every candidate that was available
-		// then must be attempted before the round gives up and backs off.
-		// selection.CandidateCount cannot be used for that test: the router
-		// recomputes it with the already-tried targets excluded, so it shrinks
-		// as the round progresses and the loop would stop after about half the
-		// candidates, never contacting the rest.
-		roundCandidateCount int
-		retryAttempt        int
-		retryDeadline       = start.Add(upstreamRetryBudget)
-		retryEvents         []recorder.RecordEvent
-		waitSlotHeld        bool
+		lastErr       error
+		logInfo       *recorder.LogInfo
+		selection     *router.Selection
+		round         candidateRound
+		retryAttempt  int
+		retryDeadline = start.Add(upstreamRetryBudget)
+		retryEvents   []recorder.RecordEvent
+		waitSlotHeld  bool
 		// A chaos rule is evaluated once per client request, not once per
 		// attempt: retrying must not multiply a configured delay or make an
 		// independent injection decision on the next candidate.
@@ -894,13 +892,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		releaseAttemptLease()
 		releaseAttemptLease = func() {}
 		var selErr error
-		if len(triedIDs) == 0 {
+		if len(round.tried) == 0 {
 			selection, selErr = h.router.SelectWithBody(r, bodyBytes)
 			if selErr == nil {
-				roundCandidateCount = selection.CandidateCount
+				round.startWithCount(selection.CandidateCount)
 			}
 		} else {
-			selection, selErr = h.router.SelectWithExclusion(r, bodyBytes, triedIDs)
+			selection, selErr = h.router.SelectWithExclusion(r, bodyBytes, round.tried)
 		}
 		if selErr != nil {
 			if router.SelectionFailureReason(selErr) == router.SelectionFailureAllTargetsOpen && time.Now().Before(retryDeadline) {
@@ -922,7 +920,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 				} else {
 					retryAttempt++
-					triedIDs = nil
+					round.reset()
 					_, _ = h.router.RefreshDiscoveryNow()
 					retryEvents = append(retryEvents, retryEvent("routing.refresh", retryAttempt, 0, "", 0, "all_targets_open", true))
 					continue
@@ -930,13 +928,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			slog.Error("Failed to select upstream target", "error", selErr)
 			// 如果是第一次就失败，保持原有的 selection-failure 记录行为。
-			if len(triedIDs) == 0 {
+			if len(round.tried) == 0 {
 				if h.shouldSynthesizeAnthropicCountTokens(r, selErr, 0) {
 					h.writeSyntheticAnthropicCountTokens(irw, r, start, bodyBytes, nil, selErr, retryEvents)
 					return
 				}
 				status := selectionFailureStatus(selErr)
 				h.recordSelectionFailureWithBody(r, start, status, selErr, bodyBytes, retryEvents)
+				applySelectionRetryAfter(w, selErr)
 				writeProxyError(w, r, status, router.SelectionFailureReason(selErr), selErr.Error())
 				return
 			}
@@ -959,7 +958,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		triedIDs = append(triedIDs, selection.Target.ID)
+		round.record(selection.Target.ID)
 		// Gemini and Vertex carry the model in the path instead of the body.
 		// Rewrite that segment before the recorder writes the request line and
 		// before the upstream call, so the wire model is the one the target
@@ -1024,7 +1023,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// without touching the target's error rate or circuit breaker.
 			h.router.Release(selection)
 			retryEvents = append(retryEvents, retryEvent("routing.retry_candidate", retryAttempt, 0, selection.Target.ID, 0, convErr.Error(), false))
-			if len(triedIDs) >= roundCandidateCount {
+			if round.exhausted() {
 				break // exhausted this round: report now, do not start a new round
 			}
 			continue
@@ -1127,8 +1126,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Stream:     selection.Request.Stream,
 			})
 			retryEvents = append(retryEvents, retryEvent("routing.retry_candidate", retryAttempt, 0, selection.Target.ID, 0, reqErr.Error(), false))
+			round.markTransientFailure()
 			h.closeLogFile(logInfo)
-			if len(triedIDs) >= roundCandidateCount {
+			if round.exhausted() {
 				delay := retryDelay(retryAttempt, nil, retryDeadline)
 				retryEvents = append(retryEvents, retryEvent("routing.retry_wait", retryAttempt, delay, selection.Target.ID, 0, reqErr.Error(), true))
 				if !sleepBeforeRetry(r.Context(), delay) {
@@ -1137,16 +1137,47 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 					break
 				}
-				h.router.ProbeAfterRetry(triedIDs)
+				h.router.ProbeAfterRetry(round.tried)
 				retryAttempt++
-				triedIDs = nil
+				round.reset()
 				retryEvents = append(retryEvents, retryEvent("routing.refresh", retryAttempt, 0, selection.Target.ID, 0, reqErr.Error(), true))
 			}
 			continue
 		}
 
-		if isRetryableStatus(resp.StatusCode) {
+		// Quota classification runs through the provider plugin before the
+		// retry decision. A provider may put its spent-quota error on 403 (a
+		// status the generic retry table deliberately passes through), so peek
+		// at that body, restore it byte for byte for the normal pass-through
+		// path, and let the plugin decide whether to fail over.
+		var quotaVerdict pkgupstream.QuotaErrorVerdict
+		quotaChecked := false
+		if resp.StatusCode == http.StatusForbidden && quotaPoolEligible(selection.Target) {
+			prefix, _ := io.ReadAll(io.LimitReader(resp.Body, upstreamErrorClassifyBytes))
+			resp.Body = &prefixedResponseBody{Reader: io.MultiReader(bytes.NewReader(prefix), resp.Body), Closer: resp.Body}
+			quotaVerdict = classifyCredentialQuota(selection.Target, resp.StatusCode, resp.Header, prefix)
+			quotaChecked = true
+		}
+		quotaRetryable := quotaChecked && quotaVerdict.Exhausted
+		quotaTransient := quotaChecked && quotaVerdict.Transient
+
+		if isRetryableStatus(resp.StatusCode) || quotaRetryable || quotaTransient {
 			failure := newUpstreamFailure(resp, selection.Target, selection.Request.ModelName)
+			if !quotaChecked && (resp.StatusCode == http.StatusPaymentRequired || resp.StatusCode == http.StatusTooManyRequests) {
+				quotaVerdict = classifyCredentialQuota(selection.Target, resp.StatusCode, resp.Header, []byte(failure.rawBody))
+				quotaChecked = true
+			}
+			// The 402/429 verdict is classified inside the retry branch (the
+			// 403 verdict was classified before it). Refresh both flags from
+			// the final verdict so the round-exhaustion decision sees the
+			// provider's exhausted/transient answer.
+			quotaRetryable = quotaChecked && quotaVerdict.Exhausted
+			quotaTransient = quotaChecked && quotaVerdict.Transient
+			quotaApplied := false
+			var quotaUntil time.Time
+			if quotaChecked && quotaVerdict.Exhausted {
+				quotaUntil, quotaApplied = applyCredentialQuota(h.router, selection.Target, quotaVerdict)
+			}
 			if failure.invalidEncryptedContent() {
 				resp.Body = &prefixedResponseBody{Reader: io.MultiReader(strings.NewReader(failure.rawBody), resp.Body), Closer: resp.Body}
 				logInfo.Header.Meta.Error = failure.summary
@@ -1185,14 +1216,46 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			})
 			event := retryEvent("routing.retry_candidate", retryAttempt, 0, selection.Target.ID, resp.StatusCode, failure.summary, false)
 			failure.decorate(event.Attributes)
+			if quotaApplied {
+				event.Attributes["credential_quota_exhausted"] = true
+				event.Attributes["credential_quota_until"] = quotaUntil.UTC().Format(time.RFC3339)
+				event.Attributes["credential_quota_kind"] = string(quotaVerdict.Kind)
+				event.Attributes["credential_quota_reason"] = quotaVerdict.Reason
+				event.Attributes["credential_id"] = selection.Target.CredentialID
+			}
 			retryEvents = append(retryEvents, event)
-			retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
+			retryAfter := quotaRetryDelay(resp.Header, quotaVerdict, time.Now())
+			// A 429 classified as quota exhaustion describes a key that is now
+			// cooling; it is not a transient failure of the remaining candidates.
+			// Only an ordinary 429 (or a provider-declared Transient budget) may
+			// turn an otherwise terminal round into a backoff retry.
+			failureTransient := (isTransientRetryStatus(resp.StatusCode) && !quotaRetryable) || quotaTransient
+			if failureTransient {
+				round.markTransientFailure()
+			}
 			h.closeLogFile(logInfo)
-			if len(triedIDs) >= roundCandidateCount {
-				if !isTransientRetryStatus(resp.StatusCode) {
+			if round.exhausted() {
+				if quotaApplied {
+					// The round is spent and this attempt applied a cooldown.
+					// Ask the pool whether every candidate is now cooling: that
+					// is the canonical fast 429. A mixed round still honours
+					// its transient retry budget instead of ending here.
+					if quotaErr, ok := h.router.CredentialQuotaExhaustedError(r, bodyBytes); ok {
+						lastErr = quotaErr
+						break
+					}
+				}
+				if !failureTransient && (!quotaApplied || !round.hadTransientFailure()) {
 					break
 				}
-				delay := retryDelay(retryAttempt, retryAfter, retryDeadline)
+				// A key that just entered quota cooldown is not retried in this
+				// round; its own Retry-After describes when that key returns,
+				// not when another transient candidate should be retried.
+				delayHint := retryAfter
+				if quotaRetryable {
+					delayHint = nil
+				}
+				delay := retryDelay(retryAttempt, delayHint, retryDeadline)
 				retryEvents = append(retryEvents, retryEvent("routing.retry_wait", retryAttempt, delay, selection.Target.ID, resp.StatusCode, logInfo.Header.Meta.Error, true))
 				if !sleepBeforeRetry(r.Context(), delay) {
 					if r.Context().Err() != nil {
@@ -1200,9 +1263,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 					break
 				}
-				h.router.ProbeAfterRetry(triedIDs)
+				h.router.ProbeAfterRetry(round.tried)
 				retryAttempt++
-				triedIDs = nil
+				round.reset()
 				retryEvents = append(retryEvents, retryEvent("routing.refresh", retryAttempt, 0, selection.Target.ID, resp.StatusCode, logInfo.Header.Meta.Error, true))
 			}
 			continue
@@ -1235,7 +1298,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				retryEvents = append(retryEvents, retryEvent("routing.retry_candidate", retryAttempt, 0, selection.Target.ID, resp.StatusCode, convErr.Error(), false))
 				h.closeLogFile(logInfo)
 				logInfo = nil
-				if len(triedIDs) >= roundCandidateCount {
+				if round.exhausted() {
 					break
 				}
 				continue
@@ -1251,7 +1314,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.reportExhaustedUpstreams(w, r, bodyBytes, start, selection, triedIDs, lastErr, retryEvents)
+	h.reportExhaustedUpstreams(w, r, bodyBytes, start, selection, round.tried, lastErr, retryEvents)
 }
 
 // serveEntrypointShortcuts answers the requests that are decided before any
@@ -1312,6 +1375,13 @@ func (h *Handler) rejectWhenNoUpstreamTargets(w http.ResponseWriter, r *http.Req
 // request carries the route-plan event when the local runtime took it.
 func (h *Handler) serveLocalResponsesWhenChosen(w http.ResponseWriter, r *http.Request, bodyBytes []byte, start time.Time) (*http.Request, bool) {
 	decision := h.responsesRoutingDecision(r, bodyBytes)
+	if decision.quotaError != nil {
+		status := selectionFailureStatus(decision.quotaError)
+		h.recordSelectionFailureWithBody(r, start, status, decision.quotaError, bodyBytes, nil)
+		applySelectionRetryAfter(w, decision.quotaError)
+		writeProxyError(w, r, status, router.SelectionFailureReason(decision.quotaError), decision.quotaError.Error())
+		return r, true
+	}
 	// A closed circuit window is transient, not a configuration problem:
 	// wait out the breaker (bounded by the upstream retry budget) and
 	// re-evaluate once instead of failing the request in milliseconds.
@@ -1424,6 +1494,7 @@ func (h *Handler) reportExhaustedUpstreams(w http.ResponseWriter, r *http.Reques
 	// closed by closeLogFile in the retry loop).
 	retryAfter, blockedByHealth := h.transientAvailability(r, bodyBytes)
 	applyTransientAvailabilityHeaders(w, retryAfter, blockedByHealth)
+	applySelectionRetryAfter(w, lastErr)
 	var conversionErr *protocolConversionRequestError
 	if errors.As(lastErr, &conversionErr) {
 		if h.recorder != nil {
@@ -1449,6 +1520,10 @@ func (h *Handler) reportExhaustedUpstreams(w http.ResponseWriter, r *http.Reques
 		// the failure row instead of losing which channel returned the error.
 		h.recordSelectionFailureWithSelection(r, start, status, lastErr, bodyBytes, retryEvents, selection)
 	}
+	if router.SelectionFailureReason(lastErr) == router.SelectionFailureAllCredentialsQuota {
+		writeProxyError(w, r, status, router.SelectionFailureReason(lastErr), lastErr.Error())
+		return
+	}
 	writeProxyError(w, r, status, "upstream_error", "Proxy Error: "+lastErr.Error())
 }
 
@@ -1460,9 +1535,26 @@ func selectionFailureStatus(err error) int {
 	switch router.SelectionFailureReason(err) {
 	case router.SelectionFailureModelNotEnabled, router.SelectionFailureModelUnknown:
 		return http.StatusNotFound
+	case router.SelectionFailureAllCredentialsQuota:
+		return http.StatusTooManyRequests
 	default:
 		return http.StatusBadGateway
 	}
+}
+
+// applySelectionRetryAfter surfaces a quota-cooldown hint when every usable
+// key of the selected providers is cooling. It deliberately only adds the
+// header; the body and error code keep the existing protocol error envelope.
+func applySelectionRetryAfter(w http.ResponseWriter, err error) {
+	var selectionErr *router.SelectionError
+	if w == nil || !errors.As(err, &selectionErr) || selectionErr.RetryAfter <= 0 {
+		return
+	}
+	seconds := int(math.Ceil(selectionErr.RetryAfter.Seconds()))
+	if seconds < 1 {
+		seconds = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
 }
 
 func (h *Handler) responsesRoutingDecision(r *http.Request, bodyBytes []byte) responsesRouteDecision {
@@ -1496,9 +1588,48 @@ func (h *Handler) responsesRoutingDecisionWithLocalAvailability(r *http.Request,
 		return decision
 	}
 	if shared.RejectReason != "" {
+		decision.quotaError = h.responsesRouteQuotaError(r, bodyBytes, decision)
 		h.decorateWithHealthHint(r, bodyBytes, shared.RejectReason, &decision)
 	}
 	return decision
+}
+
+// responsesRouteQuotaError asks the router whether the surface that caused the
+// rejection is entirely quota-rested. It runs before the health-wait branch so
+// a cooled key pool with a health-open breaker answers 429 immediately instead
+// of sleeping out the breaker window.
+func (h *Handler) responsesRouteQuotaError(r *http.Request, body []byte, decision responsesRouteDecision) *router.SelectionError {
+	if h == nil || h.router == nil || r == nil {
+		return nil
+	}
+	probeNative := responsesQuotaProbeNative(decision.strategy, decision.nativePresent)
+	if probeNative {
+		if quotaErr, ok := h.router.CredentialQuotaExhaustedError(router.WithNativeResponsesPathRequirement(r), body); ok {
+			return quotaErr
+		}
+		return nil
+	}
+	if quotaErr, ok := h.router.CredentialQuotaExhaustedError(responsesChatBackendRequest(r), body); ok {
+		return quotaErr
+	}
+	return nil
+}
+
+// responsesQuotaProbeNative reports which surface a rejected Responses decision
+// should be attributed to when checking for an all-credentials quota cooldown.
+// Native-only and auto/prefer_native rejections with a native target present are
+// native-surface decisions; local_server_only and prefer_local_server rejections
+// are local-surface decisions. Auto/prefer_native without any native target
+// reject on the local Chat Completions backend.
+func responsesQuotaProbeNative(strategy routeplan.ResponsesStrategy, nativePresent bool) bool {
+	switch strategy {
+	case routeplan.ResponsesStrategyNativeOnly:
+		return true
+	case routeplan.ResponsesStrategyLocalServerOnly, routeplan.ResponsesStrategyPreferLocalServer:
+		return false
+	default:
+		return nativePresent
+	}
 }
 
 // decorateWithHealthHint rewrites a rejection caused by an open circuit into a
@@ -1559,16 +1690,26 @@ func (h *Handler) responsesChatBackendAvailable(r *http.Request, bodyBytes []byt
 	if h == nil || h.router == nil || r == nil {
 		return false
 	}
+	// Native-only: the local Responses runtime forwards a Chat Completions
+	// body verbatim and never converts. A target that could only serve
+	// it through protocol conversion would receive Chat JSON on a
+	// Messages/Gemini surface and 404/400. (See HasSelectableNative...).
+	return h.router.HasSelectableNativeCandidateWithBody(responsesChatBackendRequest(r), bodyBytes)
+}
+
+// responsesChatBackendRequest turns the Responses entry request into the
+// Chat Completions request the local runtime routes internally. Used by both
+// availability and quota-exhaustion probes so they see the same candidate set.
+func responsesChatBackendRequest(r *http.Request) *http.Request {
+	if r == nil {
+		return nil
+	}
 	chatReq := r.Clone(r.Context())
 	chatReq.URL = cloneURL(r.URL)
 	chatReq.URL.Path = "/v1/chat/completions"
 	chatReq.URL.RawPath = ""
 	chatReq.RequestURI = chatReq.URL.RequestURI()
-	// Native-only: the local Responses runtime forwards a Chat Completions
-	// body verbatim and never converts. A target that could only serve
-	// it through protocol conversion would receive Chat JSON on a
-	// Messages/Gemini surface and 404/400. (See HasSelectableNative...).
-	return h.router.HasSelectableNativeCandidateWithBody(chatReq, bodyBytes)
+	return chatReq
 }
 
 func sleepBeforeRetry(ctx context.Context, delay time.Duration) bool {
@@ -1705,8 +1846,14 @@ type upstreamFailure struct {
 }
 
 const (
-	upstreamErrorSnippetBytes = 8 << 10
-	upstreamErrorDisplayRunes = 400
+	// upstreamErrorClassifyBytes bounds the bytes read from an upstream error
+	// for machine classification (quota codes, provider metadata). It is
+	// deliberately larger than the display snippet: a long human-readable
+	// message must not push the structured fields past the read limit and turn
+	// a non-exhausting budget error into a false credit/usage verdict.
+	upstreamErrorClassifyBytes = 64 << 10
+	upstreamErrorSnippetBytes  = 8 << 10
+	upstreamErrorDisplayRunes  = 400
 )
 
 // The 404 hints split the two failures a bare status cannot tell apart: the
@@ -1726,12 +1873,13 @@ func newUpstreamFailure(resp *http.Response, target *router.Target, model string
 		path = redaction.DisplayURL(resp.Request.URL.Path)
 	}
 	snippet := ""
-	// rawBody keeps the untruncated provider answer for classification. The
-	// displayed snippet is capped at upstreamErrorDisplayRunes, so a long JSON
-	// error envelope would otherwise lose the model words that identify it.
+	// rawBody keeps the provider answer up to the classification limit. The
+	// displayed snippet is capped separately at upstreamErrorDisplayRunes, so a
+	// long JSON error envelope keeps its structured fields for classification
+	// while the displayed summary stays bounded.
 	rawBody := ""
 	if resp != nil && resp.Body != nil {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, upstreamErrorSnippetBytes))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, upstreamErrorClassifyBytes))
 		rawBody = string(body)
 		snippet = upstreamErrorSnippet(rawBody)
 	}

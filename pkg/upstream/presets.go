@@ -448,6 +448,7 @@ var builtinPresets = []Preset{
 			ListPath: "/models",
 			Protocol: xir.ProtocolChatCompletions,
 		},
+		QuotaError: openCodeGoQuotaError,
 		Headers: map[string]string{
 			"User-Agent":        openCodeUserAgent,
 			"x-opencode-client": "cli",
@@ -467,7 +468,8 @@ var builtinPresets = []Preset{
 			xir.ProtocolResponses:       "https://openrouter.ai/api/v1",
 			xir.ProtocolMessages:        "https://openrouter.ai/api",
 		},
-		Auth: bearerAuth(),
+		Auth:       bearerAuth(),
+		QuotaError: openRouterQuotaError,
 		Models: ModelSource{
 			ListPath: "/models",
 			Protocol: xir.ProtocolChatCompletions,

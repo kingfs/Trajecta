@@ -82,7 +82,10 @@ Raw cassette (.http, LLM_PROXY_V3)
 
 生产存储是 Postgres（compose 使用 `postgres:17-alpine`）。`database.driver` 接受 `postgres` / `postgresql`，并且必须提供显式 `database.dsn`：对非 SQLite driver，DSN 为空时 `DatabaseDSN()` 返回空串，迁移会直接报 `postgres application database dsn is required`。
 
-- 版本化迁移 SQL 签入在 `ent/postgres-migrations/`，由 `internal/appdbmigrate` 通过 `golang-migrate` 应用，版本与 dirty 状态记录在 `schema_migrations`。该目录覆盖 trace index、routing/channel/model、Responses 状态、audit/correlation、observation/finding、analysis、system events、凭据遮蔽审计（`credential_mask_audits`）、管理操作审计（`operation_audit_logs`，迁移 `20261223120000_add_operation_audit_logs`）、资源目录（`resources` / `trace_resources`）与项目归属（`trace_projects` / `session_projects` / 操作员合并表 `project_aliases`，迁移 `20261123120000_add_project_attribution`）等表。
+- 版本化迁移 SQL 签入在 `ent/postgres-migrations/`，由 `internal/appdbmigrate` 通过 `golang-migrate` 应用，版本与 dirty 状态记录在 `schema_migrations`。该目录覆盖 trace index、routing/channel/model、渠道额外 API key（`channel_credentials`，迁移 `20261230090000_add_channel_credentials`）、`logs` 渠道用量表达式索引（`tracelog_channel_usage_key_recorded_at`，迁移 `20261230100000_add_log_channel_usage_index`）、Responses 状态、audit/correlation、observation/finding、analysis、system events、凭据遮蔽审计（`credential_mask_audits`）、管理操作审计（`operation_audit_logs`，迁移 `20261223120000_add_operation_audit_logs`）、资源目录（`resources` / `trace_resources`）与项目归属（`trace_projects` / `session_projects` / 操作员合并表 `project_aliases`，迁移 `20261123120000_add_project_attribution`）等表。
+- 渠道凭据分两处保存：主 API key 在 `channel_configs.api_key_ciphertext`，额外 API key 在 `channel_credentials`（字段与约束见 [路由、渠道与凭据](./ROUTING_AND_CREDENTIALS.md) 的「数据模型」；主键 `(channel_id, id)`，`id` 为 UUID，`position` 决定池内配置顺序）。该表没有外键；`DeleteChannelConfig` 在一个 SQL 事务内依次删除 `channel_models`、`channel_configs` 与 `channel_credentials`（缺失渠道返回 `sql.ErrNoRows`，失败路径由自身事务包装或外层调用方回滚，不留下部分删除；在已有 `ConfigurationTransaction` 中调用时直接加入该事务），`db cleanup requests`、保留期清理与 `db cleanup retention` 都不会触碰它。删除渠道前如需保留/备份额外 key，请按普通数据库行处理：它们和主 key 一样由本地密钥环加密，只能从数据库备份恢复。
+- `logs` 的渠道用量读取使用 `channelUsageKeySQL = (COALESCE(NULLIF(channel_id, ''), selected_upstream_id))`；Postgres 迁移 `20261230100000_add_log_channel_usage_index` 与 SQLite 启动 schema 的 post-column 升级步骤建立匹配该表达式的索引 `tracelog_channel_usage_key_recorded_at`（SQLite 把它放在 `logs.channel_id`/`selected_upstream_id` 已存在之后创建，而不是初始建表列表）。新库默认迁移后 `logs` 索引基线为 Postgres 9 条、SQLite 11 条（见 [Postgres 运维](./POSTGRES_OPERATIONS.md)）。Postgres 的必需表检查（`requirePostgresApplicationMigrations`）现在包含 `session_summaries` 与 `channel_credentials`，`initSchema` 的 Postgres 分支通过 `ensureChannelCredentialsSchema` 建表及 `channelcredential_channel_position` 索引（与迁移同形）。
+- 额外 key 的 `api_key_hint` 使用统一策略：`≤12` 字符全 `*`，`>12` 字符 `前3...后4`；历史无 `...` 且 `≤12` 的 raw hint 在读取时清洗为等长 `*`，导入时按明文重算。渠道列表、详情与凭据渲染使用同一 hint 策略：可解密时按明文重算，无法解密时回退清洗后的 metadata hint；`RuntimeTargetsTolerant` 在一个额外 key 无法解密时跳过坏 key 重建路由快照并记 warning（健康配置仍走一次批量读取；主 key/header 解密错误或 metadata 读取失败仍失败），启动、provider-model-detect 与配置写回/删除的 reload 都使用该容错读取，坏 key 留在 DB/metadata 中供 Monitor 修复或删除。
 - Postgres 生成新迁移使用 ent 生成器（需要临时开发库，禁止生产 DSN）：
 
   ```bash
@@ -112,7 +115,7 @@ Raw cassette (.http, LLM_PROXY_V3)
 | `db migrate optimize-indexes` | Postgres 索引优化 | 仅 Postgres 生效，应用非事务性 `CREATE INDEX CONCURRENTLY`；支持 `--dry-run`，SQLite 报 not applicable |
 | `db summary rebuild sessions` | 派生汇总重建 | 从 logs 重建 `session_summaries`；支持 `--session-id`、`--dry-run` |
 | `db cleanup requests` | 按 HTTP 状态删录制与派生数据 | 默认 dry-run，`--apply` 才写库；`--status` / `--failed` / `--trace-id` 至少给一个；删除匹配的 `logs` 行（含其 `exchange_kind='model'` 子 exchange）、`upstream_exchanges`、按 trace 的派生行与对应 cassette，并按 session 重建 `session_summaries`；`--keep-cassettes` 只清库，`--purge-references` 才会动 `system_events` 与旧库遗留的 `dataset_examples` / `scores` 引用行（eval 已退役，这两张表不存在时自动跳过） |
-| `db secret status` / `export` / `rotate` | 本地 secret keyring（`trace_index.keys.json` + 活动 `trace_index.secret`） | `rotate` 必须显式 `--yes`，只在运维手动执行时发生；先把新旧 key 写入 keyring 再重加密，旧 key 保留；`export` 支持 `--out` |
+| `db secret status` / `export` / `rotate` | 本地 secret keyring（`trace_index.keys.json` + 活动 `trace_index.secret`） | `rotate` 必须显式 `--yes`，只在运维手动执行时发生；先把新旧 key 写入 keyring 再重加密（含 `channel_credentials` 的额外 API key；结果 JSON 含 `credential_key_count`，文本输出含 `credential_keys`），旧 key 保留；`export` 支持 `--out` |
 | `db secret-mapping stats` / `list` / `delete` / `prune` / `compact` | 本地 bbolt 遮蔽映射文件（不是 application DB 表） | 必须在 serve 停止后运行（bbolt 排他锁）；写命令默认 dry-run，`--apply` 才落盘；`stats`/`list`/`delete`/`prune` 经 `appdb.Open` 打开 application DB（受 `auto_migrate` 影响），`compact` 只做原始字节复制、不连库；`--purge-audits` 会删 `credential_mask_audits` 行但不动 `system_events` |
 | `auth migrate up` / `down` / `status` | 认证表 | 见下一节 |
 | `migrate`（顶层） | cassette 重写与索引重建 | 默认 `--rewrite-v2 --rebuild-index`，支持 `--dry-run`；打开应用库时同样受 `auto_migrate` 影响，不会运行 auth migrator |
@@ -280,7 +283,7 @@ trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 
 按恢复优先级备份，复制 bbolt 映射文件或 SQLite 文件时必须先停 `serve`，运行中的 `cp` 可能拿到不一致的页；Postgres 用 `pg_dump`/PITR/快照，cassette 目录用文件系统快照或停机后复制：
 
-1. 应用数据库（Postgres 或显式选择的 SQLite）与本地密钥环（`trace_index.keys.json` 权威含退役 key、`trace_index.secret` 活动兼容 key，权限 `0600`）；数据库无法由 cassette 重建的用户/Token、渠道与模型配置、Responses 状态、`credential_mask_audits`、`operation_audit_logs` 都在这里。
+1. 应用数据库（Postgres 或显式选择的 SQLite）与本地密钥环（`trace_index.keys.json` 权威含退役 key、`trace_index.secret` 活动兼容 key，权限 `0600`）；数据库无法由 cassette 重建的用户/Token、渠道与模型配置（含 `channel_credentials` 里的额外 API key）、Responses 状态、`credential_mask_audits`、`operation_audit_logs` 都在这里。
 2. `trace.output_dir` 的 cassette 目录（目录 `0700`、文件 `0600`）与 `secret_mask_mappings.db`（`0600`）；记录当时的 `db migrate status --check-db` 与 build/commit。
 
 恢复顺序：先恢复数据库与密钥环，执行 `db migrate status --check-db`（Postgres `schema_migrations` dirty 或 SQLite 半应用时，先备份并按 [Postgres 运维](./POSTGRES_OPERATIONS.md) 的检查/恢复清单与只读检查结果人工处理，不强行修复或自动 force），再恢复 cassette 目录与 `secret_mask_mappings.db`（停机状态），最后启动 `serve`。`serve` 启动时会跑 `Store.Sync()` 重新索引缺失的 cassette 并入队 parse job；若日志出现 `Cassette files are incomplete and were skipped`，说明有些文件在录制收尾前被强杀、无法补全。随后抽查 Monitor 的 trace 详情、遮蔽映射与渠道探测；派生索引需要时可用 `trajecta analyze backfill-exchanges` 与 `trajecta db summary rebuild sessions` 补齐。
@@ -292,11 +295,11 @@ trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 3. 只在确认并备份后显式释放空间：`trajecta db cleanup retention --apply`（按 `logs.recorded_at` 级联删除并只删目录内 `.http`）或 `trajecta db cleanup requests --apply`（定向清理）；也可以把输出目录迁到更大的卷。不要用 `migrate --rebuild-index` 去“修复路径”——它会重建 `trace_id`，让派生分析失联。
 4. 重启 `serve` 后确认容量事件出现恢复或不再新增 `write_no_space`，并观察启动同步是否报告不完整 cassette。
 
-密钥轮换与演练：命令与完整语义见 [开发指南](./DEVELOPMENT.md) 的本地密钥管理一节与 [隐式状态机](./STATE_MACHINES.md) 的本地密钥轮换；执行顺序是 `db secret status` → `db secret export --out <backup>`（`0600`）→ 备份数据库与 `secret_mask_mappings.db` → `db secret rotate --yes`。轮换先把新旧 key 写入 keyring 再重加密 `channel_configs` 的 API key/敏感 header 与 `credential_mask_audits`，并清空 `trace_findings.match_hash`；旧 key 保留，因此中途崩溃或旧密文仍可读，旧 `secret_mask_mappings.db` 值仍可解密（索引 HMAC 用活动 key，查不到时逐行解码）；Monitor JWT 由活动 key 派生，重启后现有 Monitor 登录会失效（需重新登录，属预期）。演练清单：
+密钥轮换与演练：命令与完整语义见 [开发指南](./DEVELOPMENT.md) 的本地密钥管理一节与 [隐式状态机](./STATE_MACHINES.md) 的本地密钥轮换；执行顺序是 `db secret status` → `db secret export --out <backup>`（`0600`）→ 备份数据库与 `secret_mask_mappings.db` → `db secret rotate --yes`。轮换先把新旧 key 写入 keyring 再重加密 `channel_configs` 的 API key/敏感 header、`channel_credentials` 的额外 API key 与 `credential_mask_audits`，并清空 `trace_findings.match_hash`；旧 key 保留，因此中途崩溃或旧密文仍可读，旧 `secret_mask_mappings.db` 值仍可解密（索引 HMAC 用活动 key，查不到时逐行解码）；Monitor JWT 由活动 key 派生，重启后现有 Monitor 登录会失效（需重新登录，属预期）。演练清单：
 
 - [ ] 在隔离环境恢复过“数据库 + 密钥环 + cassette + 映射文件”，并打开一条历史 trace。
 - [ ] 明确 `trace_index.keys.json` 丢失后已存渠道凭据不可恢复，需要重新录入；备份包含退役 key。
-- [ ] 在预发环境执行过一次 `db secret rotate --yes`，确认渠道探测/代理请求正常、`credential_mask_audits` 仍可读、Monitor 重新登录后可用；迁移映射或旧密文清理前不删除退役 key。
+- [ ] 在预发环境执行过一次 `db secret rotate --yes`，确认渠道探测/代理请求正常、`credential_mask_audits` 仍可读、Monitor 重新登录后可用；多 key 渠道的额外 key 在轮换后仍能正常接力（输出里的 `credential_keys` 数量符合预期）；迁移映射或旧密文清理前不删除退役 key。
 - [ ] 演练过磁盘满处理：知道先停 `serve`、只通过显式 `--apply` 清理、并核对 `capacity`/`write_no_space` 事件。
 
 ## 故障处理

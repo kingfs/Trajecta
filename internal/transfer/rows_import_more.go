@@ -351,7 +351,7 @@ func (s *importState) handleSystemEvents(body io.Reader, size int64) error {
 			rep.SkippedTrace++
 			return nil
 		}
-		src.UpstreamID = s.resolver.remapID(src.UpstreamID)
+		src.UpstreamID = s.resolver.remapTargetID(src.UpstreamID)
 		var dstID, dstOccurrence, dstFirst, dstLast, dstReadAt, dstResolvedAt any
 		err = s.view.TransferQueryRow(s.ctx,
 			`SELECT id, occurrence_count, first_seen_at, last_seen_at, read_at, resolved_at FROM system_events WHERE fingerprint = ?`, src.Fingerprint).
@@ -455,10 +455,11 @@ func (s *importState) handleLogs(body io.Reader, size int64) error {
 			return nil
 		}
 		src.Path = targetPath
+		src.CredentialID = s.resolver.remapCredential(src.ChannelID, src.CredentialID)
 		src.ChannelID = s.resolver.remapID(src.ChannelID)
 		src.RouteTargetID = s.resolver.remapRouteTarget(src.RouteTargetID)
 		src.StickyPreviousUpstreamID = s.resolver.remapRouteTarget(src.StickyPreviousUpstreamID)
-		src.SelectedUpstreamID = s.resolver.remapID(src.SelectedUpstreamID)
+		src.SelectedUpstreamID = s.resolver.remapTargetID(src.SelectedUpstreamID)
 
 		// Record the mtime the cassette file must carry, so the next index Sync
 		// does not treat the imported file as new.
@@ -616,7 +617,7 @@ func (s *importState) handleUpstreamExchanges(body io.Reader, size int64) error 
 				return nil
 			}
 		}
-		src.UpstreamID = remapPtrString(src.UpstreamID, s.resolver.remapID)
+		src.UpstreamID = remapPtrString(src.UpstreamID, s.resolver.remapTargetID)
 		src.RouteTarget = remapPtrString(src.RouteTarget, s.resolver.remapRouteTarget)
 		exists, err := s.queryRowExists(`SELECT COUNT(*) FROM upstream_exchanges WHERE id = ?`, src.ID)
 		if err != nil {
