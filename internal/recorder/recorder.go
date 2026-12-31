@@ -401,7 +401,11 @@ func (r *Recorder) PrepareLogFileWithOptionsAndBody(req *http.Request, opts Prep
 	var observerPtr *FinalizeObserver
 	if hasObserver {
 		observerPtr = &observer
-		if opts.ExchangeKind != "model" && observer.Prepared != nil {
+		if opts.ExchangeKind == "model" {
+			if observer.ModelPrepared != nil {
+				observer.ModelPrepared()
+			}
+		} else if observer.Prepared != nil {
 			observer.Prepared()
 		}
 	}

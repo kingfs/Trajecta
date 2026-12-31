@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -55,6 +56,7 @@ func newPlaygroundProxyMux(t *testing.T, upstreamURL, outputDir string) (*http.S
 		PlaygroundRunner:    handler,
 	})
 	cleanup := func() {
+		_ = handler.FinalizeRecordings(context.Background())
 		_ = handler.Close()
 		_ = st.Close()
 	}
@@ -216,5 +218,56 @@ func TestPlaygroundRunThroughProxyRecordsStreamTrace(t *testing.T) {
 	}
 	if len(cassetteFiles(t, outputDir)) == 0 {
 		t.Fatal("no .http cassette was recorded for the stream")
+	}
+}
+
+func TestPlaygroundRunResponsesLocalRuntimeMergesEntryAndChildMetadata(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"chatcmpl-local","object":"chat.completion","model":"gpt-5","choices":[{"index":0,"message":{"role":"assistant","content":"local hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	outputDir := t.TempDir()
+	mux, cleanup := newPlaygroundProxyMux(t, upstream.URL, outputDir)
+	t.Cleanup(cleanup)
+
+	rr := postPlayground(t, mux, `{"protocol":"responses","model":"gpt-5","user_prompt":"ping"}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("POST /api/playground/run = %d, want 200; body=%s", rr.Code, rr.Body.String())
+	}
+	var envelope struct {
+		OK                 bool           `json:"ok"`
+		TraceID            string         `json:"trace_id"`
+		SelectedUpstreamID string         `json:"selected_upstream_id"`
+		Usage              map[string]any `json:"usage"`
+		Response           map[string]any `json:"response"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode envelope: %v; body=%s", err, rr.Body.String())
+	}
+	if !envelope.OK || envelope.TraceID == "" {
+		t.Fatalf("envelope = %+v, want ok with trace id; body=%s", envelope, rr.Body.String())
+	}
+	if envelope.SelectedUpstreamID != "upstream-a" {
+		t.Fatalf("selected_upstream_id = %q, want upstream-a from the local model-call child", envelope.SelectedUpstreamID)
+	}
+	if envelope.Usage["total_tokens"] != float64(7) {
+		t.Fatalf("usage = %v, want total_tokens 7", envelope.Usage)
+	}
+	if files := cassetteFiles(t, outputDir); len(files) < 2 {
+		t.Fatalf("cassettes = %d, want the entry and local model-call recordings", len(files))
+	}
+
+	detailReq := httptest.NewRequest(http.MethodGet, "/api/traces/"+envelope.TraceID, nil)
+	detailRec := httptest.NewRecorder()
+	mux.ServeHTTP(detailRec, detailReq)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/traces/%s = %d, want 200; body=%s", envelope.TraceID, detailRec.Code, detailRec.Body.String())
 	}
 }

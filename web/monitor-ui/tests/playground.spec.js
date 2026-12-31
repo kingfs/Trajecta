@@ -93,6 +93,17 @@ const streamBody = [
   "",
 ].join("\n");
 
+const streamErrorBody = [
+  'data: {"choices":[{"delta":{"role":"assistant","content":"Partial"}}]}',
+  "",
+  "event: error",
+  'data: {"type":"error","message":"model failed mid-stream"}',
+  "",
+  "event: playground.meta",
+  'data: {"ok":true,"status":200,"trace_id":"pg-stream-error","selected_upstream_id":"openai-primary","duration_ms":510,"ttft_ms":80,"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5},"secret_masking":{"triggered":false,"count":0,"rules":[]}}',
+  "",
+].join("\n");
+
 async function mockPlayground(page) {
   const state = { mode: "ok", bodies: [], headers: [], errors: [] };
   await page.addInitScript(() => localStorage.setItem("trajecta.monitor.language", "en"));
@@ -159,6 +170,13 @@ async function mockPlayground(page) {
             status: 200,
             headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
             body: streamBody,
+          });
+        }
+        if (state.mode === "sse-error") {
+          return route.fulfill({
+            status: 200,
+            headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+            body: streamErrorBody,
           });
         }
         if (state.mode === "envelope-error") {
@@ -317,6 +335,27 @@ test("an Anthropic Messages run sends its protocol shape and extracts text block
     stream: false,
     max_tokens: 256,
   });
+  expect(state.errors).toEqual([]);
+});
+
+test("a cleared model stays clear and an in-stream error keeps the partial output", async ({ page }) => {
+  const state = await mockPlayground(page);
+  state.mode = "sse-error";
+  await page.goto("/playground");
+  const model = page.getByTestId("playground-model");
+  await expect(model).toHaveValue("gpt-5");
+  await model.fill("");
+  await expect(model).toHaveValue("");
+  await model.fill("gpt-5");
+
+  await page.getByTestId("playground-stream").click();
+  await page.getByTestId("playground-user-prompt").fill("stream error please");
+  await page.getByTestId("playground-run").click();
+
+  await expect(page.getByTestId("playground-output")).toHaveText("Partial");
+  await expect(page.getByTestId("playground-error")).toContainText("model failed mid-stream");
+  await expect(page.getByTestId("playground-trace-id")).toHaveText("pg-stream-error");
+  await expect(page.getByText("Stream finished", { exact: true })).toHaveCount(0);
   expect(state.errors).toEqual([]);
 });
 

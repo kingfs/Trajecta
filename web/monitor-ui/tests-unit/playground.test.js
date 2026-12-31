@@ -5,10 +5,13 @@ import { describe, it } from "node:test";
 import { apiPaths } from "../src/lib/api.ts";
 import { NAV_GROUPS } from "../src/lib/nav.ts";
 import {
+  createPlaygroundSSEAccumulator,
   extractPlaygroundText,
+  finishPlaygroundSSE,
   PLAYGROUND_PROTOCOLS,
   parsePlaygroundMaxTokens,
   parsePlaygroundSSEBlock,
+  pushPlaygroundSSEChunk,
 } from "../src/lib/playground.ts";
 import enPlayground from "../src/locales/en/playground.ts";
 import zhPlayground from "../src/locales/zh-CN/playground.ts";
@@ -70,6 +73,31 @@ describe("playground response helpers", () => {
       "from items",
     );
     assert.equal(extractPlaygroundText({ output: [] }, "responses"), "");
+  });
+
+  it("keeps Responses reasoning items out of the visible output", () => {
+    assert.equal(
+      extractPlaygroundText(
+        {
+          output: [
+            {
+              type: "reasoning",
+              content: [{ type: "reasoning_text", text: "internal chain of thought" }],
+            },
+            { type: "message", content: [{ type: "output_text", text: "visible answer" }] },
+          ],
+        },
+        "responses",
+      ),
+      "visible answer",
+    );
+    assert.equal(
+      extractPlaygroundText(
+        { output: [{ type: "reasoning", content: [{ type: "reasoning_text", text: "internal only" }] }] },
+        "responses",
+      ),
+      "",
+    );
   });
 
   it("returns a raw string response unchanged", () => {
@@ -149,6 +177,79 @@ describe("playground SSE block parser", () => {
       { text: "", done: false },
     );
   });
+
+  it("surfaces in-stream error events for every protocol family", () => {
+    assert.deepEqual(parsePlaygroundSSEBlock('data: {"error":{"message":"upstream boom"}}', "chat_completions"), {
+      text: "",
+      done: false,
+      error: "upstream boom",
+    });
+    assert.deepEqual(
+      parsePlaygroundSSEBlock(
+        'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+        "anthropic_messages",
+      ),
+      { text: "", done: true, error: "Overloaded" },
+    );
+    assert.deepEqual(
+      parsePlaygroundSSEBlock(
+        'event: response.failed\ndata: {"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"model failed"}}}',
+        "responses",
+      ),
+      { text: "", done: true, error: "model failed" },
+    );
+  });
+
+  it("splits CRLF and LF SSE streams at every chunk boundary", () => {
+    for (const newline of ["\n", "\r\n"]) {
+      const stream = [
+        "event: chunk",
+        'data: {"choices":[{"delta":{"content":"Hel"}}]}',
+        "",
+        'data: {"choices":[{"delta":{"content":"lo"}}]}',
+        "",
+        "event: playground.meta",
+        'data: {"trace_id":"trace-chunk","ok":true}',
+        "",
+      ].join(newline);
+      const run = (chunks) => {
+        const accumulator = createPlaygroundSSEAccumulator();
+        const results = [];
+        for (const chunk of chunks) {
+          results.push(...pushPlaygroundSSEChunk(accumulator, chunk, "chat_completions"));
+        }
+        results.push(...finishPlaygroundSSE(accumulator, "chat_completions"));
+        return results;
+      };
+      for (let split = 0; split <= stream.length; split++) {
+        const results = run([stream.slice(0, split), stream.slice(split)]);
+        assert.equal(
+          results.map((result) => result.text).join(""),
+          "Hello",
+          `text lost at split ${split} with newline ${JSON.stringify(newline)}`,
+        );
+        assert.equal(
+          results.find((result) => result.metadata)?.metadata?.trace_id,
+          "trace-chunk",
+          `metadata lost at split ${split} with newline ${JSON.stringify(newline)}`,
+        );
+      }
+      const byteByByte = run([...stream]);
+      assert.equal(byteByByte.map((result) => result.text).join(""), "Hello");
+      assert.equal(byteByByte.find((result) => result.metadata)?.metadata?.trace_id, "trace-chunk");
+    }
+  });
+
+  it("parses an unterminated final block at end of stream", () => {
+    const accumulator = createPlaygroundSSEAccumulator();
+    const pushed = pushPlaygroundSSEChunk(
+      accumulator,
+      'data: {"choices":[{"delta":{"content":"tail"}}]}',
+      "chat_completions",
+    );
+    assert.deepEqual(pushed, []);
+    assert.deepEqual(finishPlaygroundSSE(accumulator, "chat_completions"), [{ text: "tail", done: false }]);
+  });
 });
 
 describe("playground form helpers", () => {
@@ -183,7 +284,8 @@ describe("Browser Playground UI contract", () => {
     assert.match(page, /method: "POST"/);
     assert.match(page, /protocol,\s*model: trimmedModel,/);
     assert.match(page, /max_tokens: parsePlaygroundMaxTokens\(maxTokens\)/);
-    assert.match(page, /parsePlaygroundSSEBlock\(block, protocol\)/);
+    assert.match(page, /pushPlaygroundSSEChunk\(accumulator, decoder\.decode/);
+    assert.match(page, /finishPlaygroundSSE\(accumulator, protocol\)/);
     assert.match(page, /extractPlaygroundText\(payload\.response, protocol\)/);
     assert.match(page, /to=\{`\/traces\/\$\{encodeURIComponent\(traceId\)\}`\}/);
   });

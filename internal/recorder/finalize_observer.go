@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/kingfs/Trajecta/internal/redaction"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/usage"
 )
@@ -39,10 +40,19 @@ type FinalizeNotification struct {
 // context. Prepared fires synchronously when a recording is created (so a
 // caller that has not seen it can skip waiting); Finalized fires once per
 // recording when its cassette has been indexed, or with an empty trace id when
-// finalization failed.
+// finalization failed. Callbacks run on the request goroutine (Prepared) or a
+// finalize worker (Finalized), so they must be non-blocking and must not panic.
 type FinalizeObserver struct {
-	Prepared  func()
-	Finalized func(FinalizeNotification)
+	// Prepared fires synchronously when a client-facing recording is created
+	// (so a caller that has not seen it can skip waiting).
+	Prepared func()
+	// ModelPrepared fires synchronously when an internal model-call child
+	// recording is created. A caller that collects metadata from a local
+	// Responses request uses this to wait for all child recordings, not only
+	// the entry recording: the entry is submitted last but the finalize queue
+	// runs workers concurrently, so the child may finish after the entry.
+	ModelPrepared func()
+	Finalized     func(FinalizeNotification)
 }
 
 type finalizeObserverContextKey struct{}
@@ -73,12 +83,37 @@ func finalizeObserverFromRequest(req *http.Request) (FinalizeObserver, bool) {
 	return FinalizeObserverFromContext(req.Context())
 }
 
+// NotifyFinalizeFailure reports a recording that could not be prepared at all
+// to the request's observer. Prepare failures never produce a LogInfo, so the
+// normal UpdateLogFile notification path cannot answer a caller that is waiting
+// for a trace id; without this, a request that already prepared and discarded
+// an earlier retry attempt would wait out the caller's whole finalize timeout.
+func NotifyFinalizeFailure(req *http.Request, cause error) {
+	observer, ok := finalizeObserverFromRequest(req)
+	if !ok || observer.Finalized == nil {
+		return
+	}
+	message := ""
+	if cause != nil {
+		message = redaction.MetadataText(cause.Error())
+	}
+	observer.Finalized(FinalizeNotification{
+		ExchangeKind: "entry",
+		StatusCode:   http.StatusInternalServerError,
+		Error:        message,
+	})
+}
+
 func usageFromHeader(info UsageInfo) usage.Usage {
-	return usage.Usage{
+	result := usage.Usage{
 		InputTokens:  info.PromptTokens,
 		OutputTokens: info.CompletionTokens,
 		TotalTokens:  info.TotalTokens,
-	}.Normalize()
+	}
+	if info.PromptTokenDetails != nil {
+		result.CacheReadTokens = info.PromptTokenDetails.CachedTokens
+	}
+	return result.Normalize()
 }
 
 // notifyFinalized reports one finished recording to its observer, at most

@@ -1,5 +1,5 @@
 import { ExternalLink, Play, Send } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/patterns/page-header";
 import { Panel } from "@/components/patterns/panel";
@@ -9,17 +9,20 @@ import { Input, Label } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useJSON } from "@/hooks/useJSON";
-import { apiPaths, apiURL } from "@/lib/api";
+import { apiPaths, apiURL, UNAUTHORIZED_EVENT } from "@/lib/api";
 import { type ModelSquare, modelSquareSchema } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
 import {
+  createPlaygroundSSEAccumulator,
   extractPlaygroundText,
+  finishPlaygroundSSE,
   PLAYGROUND_PROTOCOLS,
   type PlaygroundEnvelope,
   type PlaygroundMetadata,
   type PlaygroundProtocol,
+  type PlaygroundSSEBlockResult,
   parsePlaygroundMaxTokens,
-  parsePlaygroundSSEBlock,
+  pushPlaygroundSSEChunk,
 } from "@/lib/playground";
 
 const PROTOCOL_LABEL_KEYS: Record<PlaygroundProtocol, string> = {
@@ -57,19 +60,23 @@ export function PlaygroundPage() {
   const [metadata, setMetadata] = useState<PlaygroundMetadata | null>(null);
   const [streamed, setStreamed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const prefilledModelRef = useRef(false);
 
   const { data: modelSquare } = useJSON<ModelSquare>(apiURL(apiPaths.modelSquare, { scope: "enabled" }), [], {
     schema: modelSquareSchema,
   });
-  const modelOptions = (modelSquare?.items ?? []).map((item) => item.model);
+  const modelOptions = useMemo(() => (modelSquare?.items ?? []).map((item) => item.model), [modelSquare]);
 
-  // Prefill the first available model while the field is still empty; an
-  // operator who already typed a model keeps it.
+  // Prefill the first available model once. An operator who clears the field
+  // must be able to keep it empty and type another model; the old effect
+  // re-ran on every render and immediately refilled the first option.
   useEffect(() => {
-    if (!model.trim() && modelOptions.length > 0) {
-      setModel(modelOptions[0] ?? "");
+    if (prefilledModelRef.current || modelOptions.length === 0) {
+      return;
     }
-  }, [model, modelOptions]);
+    prefilledModelRef.current = true;
+    setModel((current) => (current.trim() ? current : (modelOptions[0] ?? "")));
+  }, [modelOptions]);
 
   useEffect(() => {
     return () => abortRef.current?.abort();
@@ -77,7 +84,7 @@ export function PlaygroundPage() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (running) {
+    if (running || abortRef.current) {
       return;
     }
     const trimmedModel = model.trim();
@@ -111,6 +118,9 @@ export function PlaygroundPage() {
           max_tokens: parsePlaygroundMaxTokens(maxTokens),
         }),
       });
+      if (response.status === 401 && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+        window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+      }
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
         const nested = payload?.error;
@@ -122,16 +132,23 @@ export function PlaygroundPage() {
       if (contentType.includes("text/event-stream") && response.body) {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
-        let buffer = "";
-        const consume = (block: string) => {
-          const parsed = parsePlaygroundSSEBlock(block, protocol);
+        const accumulator = createPlaygroundSSEAccumulator();
+        const consume = (parsed: PlaygroundSSEBlockResult) => {
           if (parsed.text) {
             setOutput((previous) => previous + parsed.text);
           }
+          if (parsed.error) {
+            setError(parsed.error);
+          }
           if (parsed.metadata) {
             setMetadata((previous) => ({ ...previous, ...parsed.metadata }));
-            if (parsed.metadata.secret_masking || parsed.metadata.trace_id) {
-              setStreamed(true);
+            setStreamed(true);
+            const metaError =
+              parsed.metadata.error ||
+              parsed.metadata.trace_error ||
+              (parsed.metadata.ok === false ? (parsed.metadata.status ? `HTTP ${parsed.metadata.status}` : t("playground.error")) : "");
+            if (metaError) {
+              setError(metaError);
             }
           }
         };
@@ -140,27 +157,26 @@ export function PlaygroundPage() {
           if (done) {
             break;
           }
-          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-          let boundary = buffer.indexOf("\n\n");
-          while (boundary >= 0) {
-            const block = buffer.slice(0, boundary);
-            buffer = buffer.slice(boundary + 2);
-            if (block.trim()) {
-              consume(block);
-            }
-            boundary = buffer.indexOf("\n\n");
+          for (const parsed of pushPlaygroundSSEChunk(accumulator, decoder.decode(value, { stream: true }), protocol)) {
+            consume(parsed);
           }
         }
-        buffer += decoder.decode();
-        if (buffer.trim()) {
-          consume(buffer);
+        for (const parsed of pushPlaygroundSSEChunk(accumulator, decoder.decode(), protocol)) {
+          consume(parsed);
+        }
+        for (const parsed of finishPlaygroundSSE(accumulator, protocol)) {
+          consume(parsed);
         }
         return;
       }
       const payload = (await response.json()) as PlaygroundEnvelope;
       setMetadata(payload);
-      if (payload.ok === false) {
-        setError(payload.error || (payload.status ? `HTTP ${payload.status}` : t("playground.error")));
+      const payloadError =
+        payload.error ||
+        payload.trace_error ||
+        (payload.ok === false ? (payload.status ? `HTTP ${payload.status}` : t("playground.error")) : "");
+      if (payloadError) {
+        setError(payloadError);
       }
       const text = extractPlaygroundText(payload.response, protocol);
       if (text) {
@@ -271,7 +287,6 @@ export function PlaygroundPage() {
                 id="playground-user-prompt"
                 data-testid="playground-user-prompt"
                 rows={5}
-                required
                 placeholder={t("playground.userPromptPlaceholder")}
                 value={userPrompt}
                 onChange={(event) => setUserPrompt(event.target.value)}
@@ -312,7 +327,7 @@ export function PlaygroundPage() {
 
         <Panel
           title={<h2 className="m-0 text-base font-semibold text-foreground">{t("playground.resultTitle")}</h2>}
-          actions={stream && streamed ? <Badge variant="success">{t("playground.streamDone")}</Badge> : undefined}
+          actions={streamed && !error ? <Badge variant="success">{t("playground.streamDone")}</Badge> : undefined}
         >
           <div className="grid gap-4">
             {!hasResult ? <p className="m-0 text-xs leading-relaxed text-muted-foreground">{t("playground.emptyResult")}</p> : null}
@@ -328,7 +343,7 @@ export function PlaygroundPage() {
               </div>
             ) : null}
 
-            {(output || running) && !error ? (
+            {output || running ? (
               <div className="grid min-w-0 gap-1.5">
                 <span className={META_LABEL}>{t("playground.output")}</span>
                 <pre

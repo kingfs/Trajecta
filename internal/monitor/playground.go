@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
@@ -32,7 +34,7 @@ const (
 	playgroundProtocolAnthropic = "anthropic_messages"
 
 	playgroundMaxBodyBytes   = 1 << 20
-	playgroundMaxPromptBytes = 200_000
+	playgroundMaxPromptChars = 200_000
 	playgroundMaxModelLen    = 256
 	playgroundMaxTokensLimit = 32768
 	// Anthropic Messages requires max_tokens; the other two families omit it
@@ -115,13 +117,18 @@ func playgroundRunAPIHandler(runner PlaygroundRunner) http.HandlerFunc {
 		}
 
 		var prepared atomic.Bool
-		finalizedCh := make(chan recorder.FinalizeNotification, 16)
+		var childModels playgroundModelTracker
+		finalizedCh := make(chan recorder.FinalizeNotification, 64)
 		ctx := recorder.WithFinalizeObserver(r.Context(), recorder.FinalizeObserver{
-			Prepared: func() { prepared.Store(true) },
+			Prepared:      func() { prepared.Store(true) },
+			ModelPrepared: func() { childModels.prepare() },
 			Finalized: func(notification recorder.FinalizeNotification) {
 				select {
 				case finalizedCh <- notification:
 				default:
+				}
+				if notification.ExchangeKind == "model" {
+					childModels.finalized()
 				}
 			},
 		})
@@ -138,17 +145,19 @@ func playgroundRunAPIHandler(runner PlaygroundRunner) http.HandlerFunc {
 			internalReq.Header.Set("Accept", "application/json")
 		}
 		internalReq.Header.Set("User-Agent", "trajecta-playground")
-		internalReq.Header.Set("X-Trajecta-Playground", "1")
 		if protocol == playgroundProtocolAnthropic {
 			internalReq.Header.Set("anthropic-version", "2023-06-01")
 		}
 		internalReq.ContentLength = int64(len(body))
-		internalReq.RemoteAddr = "127.0.0.1:0"
+		// Preserve the browser's address so the recorded trace and the
+		// X-Forwarded-For sent upstream attribute the call to the real client,
+		// not to a synthetic loopback address.
+		internalReq.RemoteAddr = r.RemoteAddr
 
 		pw := newPlaygroundResponseWriter(w)
 		runner.ServeTrusted(pw, internalReq, principal)
 
-		metadata := collectPlaygroundMetadata(finalizedCh, prepared.Load(), r.Context())
+		metadata := collectPlaygroundMetadata(finalizedCh, prepared.Load(), childModels.doneChannel(), r.Context())
 
 		if pw.streaming {
 			writePlaygroundStreamMetadata(pw, metadata, pw.statusCode(), req.Stream, protocol)
@@ -170,7 +179,7 @@ func buildPlaygroundRequest(req playgroundRunRequest) (protocol, path string, bo
 	if model == "" {
 		return "", "", nil, errors.New("model is required")
 	}
-	if len(model) > playgroundMaxModelLen {
+	if utf8.RuneCountInString(model) > playgroundMaxModelLen {
 		return "", "", nil, fmt.Errorf("model is too long (max %d characters)", playgroundMaxModelLen)
 	}
 	userPrompt := strings.TrimSpace(req.UserPrompt)
@@ -178,8 +187,8 @@ func buildPlaygroundRequest(req playgroundRunRequest) (protocol, path string, bo
 		return "", "", nil, errors.New("user_prompt is required")
 	}
 	systemPrompt := strings.TrimSpace(req.SystemPrompt)
-	if len(userPrompt)+len(systemPrompt) > playgroundMaxPromptBytes {
-		return "", "", nil, fmt.Errorf("prompt is too long (max %d characters)", playgroundMaxPromptBytes)
+	if utf8.RuneCountInString(userPrompt)+utf8.RuneCountInString(systemPrompt) > playgroundMaxPromptChars {
+		return "", "", nil, fmt.Errorf("prompt is too long (max %d characters)", playgroundMaxPromptChars)
 	}
 	if req.MaxTokens < 0 || req.MaxTokens > playgroundMaxTokensLimit {
 		return "", "", nil, fmt.Errorf("max_tokens must be between 0 and %d", playgroundMaxTokensLimit)
@@ -343,12 +352,50 @@ func (p *playgroundResponseWriter) statusCode() int {
 	return p.status
 }
 
+// playgroundModelTracker counts internal model-call recordings prepared for
+// one playground request and closes done once every one of them has been
+// finalized. The local Responses runtime records the entry and its model calls
+// separately; waiting for done keeps the child's selected upstream, usage and
+// masking audit from being missed when the entry finalizes first.
+type playgroundModelTracker struct {
+	mu      sync.Mutex
+	pending int
+	done    chan struct{}
+}
+
+func (t *playgroundModelTracker) prepare() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.pending == 0 {
+		t.done = make(chan struct{})
+	}
+	t.pending++
+}
+
+func (t *playgroundModelTracker) finalized() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.pending <= 0 {
+		return
+	}
+	t.pending--
+	if t.pending == 0 && t.done != nil {
+		close(t.done)
+	}
+}
+
+func (t *playgroundModelTracker) doneChannel() <-chan struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.done
+}
+
 // collectPlaygroundMetadata waits for the recording's finalize notification
-// (when the proxy prepared one), then merges the entry exchange with any child
-// model-call exchanges of the local Responses runtime: the entry carries the
-// client-facing trace id, the child carries the selected upstream and the
-// request masking audit.
-func collectPlaygroundMetadata(ch <-chan recorder.FinalizeNotification, prepared bool, ctx context.Context) playgroundMetadata {
+// (when the proxy prepared one) and for every prepared model-call child to
+// finalize, then merges the entry exchange with the child exchanges of the
+// local Responses runtime: the entry carries the client-facing trace id, the
+// child carries the selected upstream and the request masking audit.
+func collectPlaygroundMetadata(ch <-chan recorder.FinalizeNotification, prepared bool, modelDone <-chan struct{}, ctx context.Context) playgroundMetadata {
 	var notes []recorder.FinalizeNotification
 	drain := func() {
 		for {
@@ -370,14 +417,22 @@ func collectPlaygroundMetadata(ch <-chan recorder.FinalizeNotification, prepared
 	}
 
 	drain()
-	if primaryIndex() < 0 && prepared {
+	waitPrimary := prepared && primaryIndex() < 0
+	waitModels := modelDone != nil
+	if waitPrimary || waitModels {
 		timer := time.NewTimer(playgroundFinalizeWait)
 		defer timer.Stop()
 	waitLoop:
-		for primaryIndex() < 0 {
+		for waitPrimary || waitModels {
 			select {
 			case note := <-ch:
 				notes = append(notes, note)
+				if waitPrimary && primaryIndex() >= 0 {
+					waitPrimary = false
+				}
+			case <-modelDone:
+				waitModels = false
+				modelDone = nil
 			case <-timer.C:
 				break waitLoop
 			case <-ctx.Done():
@@ -404,18 +459,66 @@ func collectPlaygroundMetadata(ch <-chan recorder.FinalizeNotification, prepared
 		metadata.Usage = primary.Usage
 		metadata.TraceError = primary.Error
 	}
+
+	// The local Responses runtime records one entry exchange plus one child
+	// "model" exchange per model-call attempt. Retries and tool calls can leave
+	// several children: report the final successful exchange (or the final
+	// failed one when every attempt failed), and never count an earlier failed
+	// attempt's masking or error in a successful response.
+	modelNotes := make([]recorder.FinalizeNotification, 0, len(notes))
 	for _, note := range notes {
-		if metadata.SelectedUpstreamID == "" && note.SelectedUpstreamID != "" {
-			metadata.SelectedUpstreamID = note.SelectedUpstreamID
+		if note.ExchangeKind == "model" {
+			modelNotes = append(modelNotes, note)
 		}
-		if metadata.Usage.InputTokens == 0 && metadata.Usage.OutputTokens == 0 && metadata.Usage.TotalTokens == 0 {
-			if note.Usage.InputTokens != 0 || note.Usage.OutputTokens != 0 || note.Usage.TotalTokens != 0 {
-				metadata.Usage = note.Usage
+	}
+	maskingNotes := notes
+	if len(modelNotes) > 0 {
+		last := modelNotes[len(modelNotes)-1]
+		if playgroundExchangeSucceeded(last) {
+			maskingNotes = make([]recorder.FinalizeNotification, 0, len(modelNotes))
+			for _, note := range modelNotes {
+				if playgroundExchangeSucceeded(note) {
+					maskingNotes = append(maskingNotes, note)
+				}
+			}
+			if metadata.SelectedUpstreamID == "" {
+				metadata.SelectedUpstreamID = last.SelectedUpstreamID
+			}
+			if metadata.Usage.Empty() {
+				metadata.Usage = last.Usage
+			} else if playgroundUsageCountsMatch(metadata.Usage, last.Usage) {
+				// The entry usage has the provider total; the child carries the
+				// richer counters (cached/reasoning tokens).
+				metadata.Usage = last.Usage
+			}
+		} else {
+			maskingNotes = []recorder.FinalizeNotification{last}
+			if metadata.SelectedUpstreamID == "" {
+				metadata.SelectedUpstreamID = last.SelectedUpstreamID
+			}
+			if metadata.Usage.Empty() {
+				metadata.Usage = last.Usage
+			}
+			if metadata.TraceError == "" {
+				metadata.TraceError = last.Error
 			}
 		}
 	}
-	metadata.SecretMasking = summarizePlaygroundMasking(notes)
+	metadata.SecretMasking = summarizePlaygroundMasking(maskingNotes)
 	return metadata
+}
+
+func playgroundExchangeSucceeded(note recorder.FinalizeNotification) bool {
+	if strings.TrimSpace(note.Error) != "" {
+		return false
+	}
+	return note.StatusCode == 0 || (note.StatusCode >= 200 && note.StatusCode < 300)
+}
+
+func playgroundUsageCountsMatch(left, right usage.Usage) bool {
+	return left.InputTokens == right.InputTokens &&
+		left.OutputTokens == right.OutputTokens &&
+		left.TotalTokens == right.TotalTokens
 }
 
 func summarizePlaygroundMasking(notes []recorder.FinalizeNotification) playgroundMaskingSummary {
@@ -472,7 +575,10 @@ func writePlaygroundStreamMetadata(w *playgroundResponseWriter, metadata playgro
 	if err != nil {
 		return
 	}
-	_, _ = fmt.Fprintf(w.w, "\nevent: playground.meta\ndata: %s\n\n", encoded)
+	// Always terminate the preceding event with a blank line: some upstream
+	// streams end without one, and appending only a single newline would merge
+	// the metadata event into the last data block, where the browser loses it.
+	_, _ = fmt.Fprintf(w.w, "\n\nevent: playground.meta\ndata: %s\n\n", encoded)
 	if flusher, ok := w.w.(http.Flusher); ok {
 		flusher.Flush()
 	}

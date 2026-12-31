@@ -99,7 +99,7 @@ func TestPlaygroundRunRejectsInvalidInput(t *testing.T) {
 		{name: "missing user prompt", body: `{"protocol":"chat_completions","model":"gpt-5","user_prompt":"   "}`},
 		{name: "negative max tokens", body: `{"protocol":"chat_completions","model":"gpt-5","user_prompt":"hi","max_tokens":-1}`},
 		{name: "max tokens over limit", body: `{"protocol":"chat_completions","model":"gpt-5","user_prompt":"hi","max_tokens":32769}`},
-		{name: "prompt too long", body: `{"protocol":"chat_completions","model":"gpt-5","user_prompt":"` + strings.Repeat("a", playgroundMaxPromptBytes+1) + `"}`},
+		{name: "prompt too long", body: `{"protocol":"chat_completions","model":"gpt-5","user_prompt":"` + strings.Repeat("a", playgroundMaxPromptChars+1) + `"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,8 +239,8 @@ func TestPlaygroundRunBuildsEachProtocolRequest(t *testing.T) {
 			if request.path != tc.wantPath {
 				t.Fatalf("forwarded path = %q, want %q", request.path, tc.wantPath)
 			}
-			if request.header.Get("X-Trajecta-Playground") != "1" {
-				t.Fatalf("missing playground marker header: %v", request.header)
+			if ua := request.header.Get("User-Agent"); ua != "trajecta-playground" {
+				t.Fatalf("User-Agent = %q, want trajecta-playground", ua)
 			}
 			if tc.wantAnthropicVersion && request.header.Get("anthropic-version") == "" {
 				t.Fatalf("anthropic-version header missing: %v", request.header)
@@ -348,7 +348,7 @@ func TestCollectPlaygroundMetadataMergesEntryAndModelExchange(t *testing.T) {
 		TTFTMs:       45,
 		Usage:        usage.Usage{InputTokens: 10, OutputTokens: 2, TotalTokens: 12},
 	}
-	meta := collectPlaygroundMetadata(ch, true, context.Background())
+	meta := collectPlaygroundMetadata(ch, true, nil, context.Background())
 	if meta.TraceID != "entry-trace" {
 		t.Fatalf("trace_id = %q, want entry-trace", meta.TraceID)
 	}
@@ -360,6 +360,154 @@ func TestCollectPlaygroundMetadataMergesEntryAndModelExchange(t *testing.T) {
 	}
 	if !meta.SecretMasking.Triggered || meta.SecretMasking.Count != 1 {
 		t.Fatalf("secret_masking = %+v, want child audit merged", meta.SecretMasking)
+	}
+}
+
+func TestCollectPlaygroundMetadataWaitsForModelChild(t *testing.T) {
+	t.Parallel()
+
+	ch := make(chan recorder.FinalizeNotification, 4)
+	modelDone := make(chan struct{})
+	ch <- recorder.FinalizeNotification{
+		TraceID:      "entry-trace",
+		ExchangeKind: "entry",
+		DurationMs:   100,
+	}
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		ch <- recorder.FinalizeNotification{
+			TraceID:            "child-trace",
+			ExchangeKind:       "model",
+			SelectedUpstreamID: "upstream-model",
+			Usage:              usage.Usage{InputTokens: 10, OutputTokens: 2, TotalTokens: 12},
+			MaskAudit:          []store.CredentialMaskAuditRecord{{Rule: "openai-key", Vendor: "openai", Kind: "api_key"}},
+		}
+		close(modelDone)
+	}()
+
+	meta := collectPlaygroundMetadata(ch, true, modelDone, context.Background())
+	if meta.TraceID != "entry-trace" {
+		t.Fatalf("trace_id = %q, want entry-trace", meta.TraceID)
+	}
+	if meta.SelectedUpstreamID != "upstream-model" {
+		t.Fatalf("selected_upstream_id = %q, want the child's upstream", meta.SelectedUpstreamID)
+	}
+	if meta.Usage.TotalTokens != 12 {
+		t.Fatalf("usage = %+v, want child usage", meta.Usage)
+	}
+	if !meta.SecretMasking.Triggered || meta.SecretMasking.Count != 1 {
+		t.Fatalf("secret_masking = %+v, want child audit", meta.SecretMasking)
+	}
+}
+
+func TestCollectPlaygroundMetadataReturnsWithoutWaitingWhenNoChildren(t *testing.T) {
+	t.Parallel()
+
+	ch := make(chan recorder.FinalizeNotification, 4)
+	ch <- recorder.FinalizeNotification{TraceID: "entry-trace", ExchangeKind: "entry"}
+	start := time.Now()
+	meta := collectPlaygroundMetadata(ch, true, nil, context.Background())
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("collectPlaygroundMetadata waited %v with no model children", elapsed)
+	}
+	if meta.TraceID != "entry-trace" {
+		t.Fatalf("trace_id = %q, want entry-trace", meta.TraceID)
+	}
+}
+
+func TestCollectPlaygroundMetadataUsesFinalSuccessfulModelAttempt(t *testing.T) {
+	t.Parallel()
+
+	ch := make(chan recorder.FinalizeNotification, 8)
+	ch <- recorder.FinalizeNotification{
+		TraceID:      "entry-trace",
+		ExchangeKind: "entry",
+		StatusCode:   200,
+		Usage:        usage.Usage{InputTokens: 8, OutputTokens: 3, TotalTokens: 11},
+	}
+	ch <- recorder.FinalizeNotification{
+		TraceID:            "child-a",
+		ExchangeKind:       "model",
+		StatusCode:         429,
+		SelectedUpstreamID: "upstream-a",
+		Error:              "rate limited",
+		MaskAudit:          []store.CredentialMaskAuditRecord{{Rule: "first-attempt", Vendor: "openai", Kind: "api_key"}},
+	}
+	ch <- recorder.FinalizeNotification{
+		TraceID:            "child-b",
+		ExchangeKind:       "model",
+		StatusCode:         200,
+		SelectedUpstreamID: "upstream-b",
+		MaskAudit:          []store.CredentialMaskAuditRecord{{Rule: "final-attempt", Vendor: "openai", Kind: "api_key"}},
+	}
+
+	meta := collectPlaygroundMetadata(ch, true, nil, context.Background())
+	if meta.TraceID != "entry-trace" {
+		t.Fatalf("trace_id = %q, want entry-trace", meta.TraceID)
+	}
+	if meta.SelectedUpstreamID != "upstream-b" {
+		t.Fatalf("selected_upstream_id = %q, want the final successful upstream-b", meta.SelectedUpstreamID)
+	}
+	if meta.TraceError != "" {
+		t.Fatalf("trace_error = %q, want empty for a successful retry", meta.TraceError)
+	}
+	if !meta.SecretMasking.Triggered || meta.SecretMasking.Count != 1 || len(meta.SecretMasking.Rules) != 1 {
+		t.Fatalf("secret_masking = %+v, want only the final attempt", meta.SecretMasking)
+	}
+	if meta.SecretMasking.Rules[0].Rule != "final-attempt" {
+		t.Fatalf("masking rule = %q, want final-attempt", meta.SecretMasking.Rules[0].Rule)
+	}
+}
+
+func TestCollectPlaygroundMetadataReportsFinalFailedModelAttempt(t *testing.T) {
+	t.Parallel()
+
+	ch := make(chan recorder.FinalizeNotification, 8)
+	ch <- recorder.FinalizeNotification{TraceID: "entry-trace", ExchangeKind: "entry", StatusCode: 200}
+	ch <- recorder.FinalizeNotification{
+		TraceID:            "child-a",
+		ExchangeKind:       "model",
+		StatusCode:         429,
+		SelectedUpstreamID: "upstream-a",
+		Error:              "rate limited",
+	}
+	ch <- recorder.FinalizeNotification{
+		TraceID:            "child-b",
+		ExchangeKind:       "model",
+		StatusCode:         502,
+		SelectedUpstreamID: "upstream-b",
+		Error:              "bad gateway",
+		MaskAudit:          []store.CredentialMaskAuditRecord{{Rule: "final-failure", Vendor: "openai", Kind: "api_key"}},
+	}
+
+	meta := collectPlaygroundMetadata(ch, true, nil, context.Background())
+	if meta.SelectedUpstreamID != "upstream-b" || meta.TraceError != "bad gateway" {
+		t.Fatalf("meta = %+v, want final failed upstream-b and its error", meta)
+	}
+	if meta.SecretMasking.Count != 1 || meta.SecretMasking.Rules[0].Rule != "final-failure" {
+		t.Fatalf("secret_masking = %+v, want only the final failed attempt", meta.SecretMasking)
+	}
+}
+
+func TestPlaygroundRunSeparatesTrailingMetadataFromUnterminatedStream(t *testing.T) {
+	t.Parallel()
+
+	runner := &playgroundFakeRunner{}
+	runner.handler = func(w http.ResponseWriter, r *http.Request, _ auth.Principal) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		// Upstream ends without a blank line after its last event.
+		_, _ = w.Write([]byte(`data: {"choices":[{"delta":{"content":"hi"}}]}`))
+		observer, _ := recorder.FinalizeObserverFromContext(r.Context())
+		observer.Prepared()
+		observer.Finalized(recorder.FinalizeNotification{TraceID: "trace-stream", ExchangeKind: "proxy", SelectedUpstreamID: "upstream-stream", StatusCode: 200})
+	}
+	mux := newPlaygroundTestMux(t, runner)
+
+	rr := postPlayground(t, mux, `{"protocol":"chat_completions","model":"gpt-5","user_prompt":"hi","stream":true}`)
+	body := rr.Body.String()
+	if !strings.Contains(body, "\n\nevent: playground.meta\ndata: ") {
+		t.Fatalf("playground.meta is not separated from the unterminated upstream event: %q", body)
 	}
 }
 

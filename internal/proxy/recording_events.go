@@ -1,6 +1,10 @@
 package proxy
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/kingfs/Trajecta/internal/recorder"
+)
 
 // recordingPrepareFailureMessage is the stable client-visible message for a
 // request rejected because its recording could not be prepared. It deliberately
@@ -17,6 +21,7 @@ func (h *Handler) recordRecordingPrepareFailure(r *http.Request, stage string, c
 		return
 	}
 	h.recorder.RecordPrepareFailure(r, stage, cause)
+	recorder.NotifyFinalizeFailure(r, cause)
 }
 
 // failRecordingPrepare is the fail-closed answer for a request that cannot be
