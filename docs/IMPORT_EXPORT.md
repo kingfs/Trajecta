@@ -66,7 +66,7 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 | 应用设置（白名单） | `app_settings` 的 `routing.settings`、`rates.alerts`、`responses.function_executors.config_snapshot`、`plugins.channels`、`plugins.detectors` | 导出；导入时只在目标缺失该键时写入 |
 | 原始录制索引 | `logs` | 导出，保留原 `trace_id`、`mod_time_ns`、`file_size` |
 | 上游 exchange 索引 | `upstream_exchanges` | 导出；`cassette_path` 在导入时重写 |
-| 遮蔽审计 | `credential_mask_audits`、`credential_mask_event_states` | 导出；真值/假值在导出时解密、导入时用目标密钥重加密 |
+| 遮蔽审计 | `credential_mask_audits`、`credential_mask_event_states` | 导出；真值/假值在导出时解密、导入时用目标密钥重加密。`credential_mask_audit_pending` 是待办账本，不随包导出：`trajecta export` 在生成 bundle 前先以最多 8 批（每批 64 行）结算源库里遗留的待办行，失败只告警、不改导出退出码；正常启动过的部署待办通常为空 |
 | LLM 分析结果 | `analysis_runs` | 导出；数字自增主键在导入时重新分配 |
 | Responses 运行时状态 | `responses`、`response_items` | 导出 |
 | 审计轨迹 | `request_audits`、`execution_events`、`tool_call_audits` | 导出 |

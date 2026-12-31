@@ -92,15 +92,15 @@
 ### 6.1 持久事件流、遮蔽审计与通知（共用语义）
 
 - **事件流**（`internal/queue.EventBus`）：NATS 后端每个事件 topic 一个 `LimitsPolicy` + `FileStorage` stream（`MaxAge=7d`），每个消费组（`Group`）建立独立 durable consumer；不同组各收一份，同组 worker 竞争；`AckExplicit`、`DeliverAll`、`MaxDeliver` 与任务一致。内存后端在第一次 `SubscribeEvent` 时注册组，**组注册前发布的事件直接丢弃**；组积压有界，满时丢弃最旧的就绪事件。事件 handler 的错误语义（ack / `RetryAfter` / `Terminal` / 普通错误 / panic / 取消）与任务共用。事件发布用 `Nats-Msg-Id`（`Event.ID`）在 JetStream 去重窗口内去重；内存后端不去重。
-- **遮蔽审计事件**（`mask.audit`）：录制收尾在 cassette 已索引、trace id 已知后发布 `MaskAuditEvent{TraceID, Records}`；`Original`/`StandIn` 在本地加密存储模式下由本地密钥密封并带 `Sealed=true`，其余元数据明文。`serve` 的 `mask-audit-writers` 消费组（`AckWait=2m`、`MaxDeliver=10`）调用 `HandleMaskAuditEvent`：解码/解密后由 `UpsertCredentialMaskAudits` 在同一事务写入 `credential_mask_audits` 与 `credential_masked` 系统事件；`(trace_id, event_index)` 唯一使重投幂等，空记录直接 ack，坏 payload/缺 trace id 返回 `Terminal` 丢弃，解密/数据库失败返回普通错误重投。发布失败回退进程内遮蔽审计旁路队列；没有账本兜底，事件在队列层被丢弃/过期后审计行不会自动重建。
+- **遮蔽审计事件与待办账本**（`mask.audit` + `credential_mask_audit_pending`）：录制收尾在 cassette 索引事务里同时写入 `logs` 行与 `credential_mask_audit_pending` 待办行（真/假值按 `SecretStorageMode()` 密封，元数据明文，`attempts=0`、`next_attempt_at=NULL`）；随后发布 `MaskAuditEvent{TraceID, Records}`，`Original`/`StandIn` 在本地加密存储模式下由本地密钥密封并带 `Sealed=true`，其余元数据明文。`serve` 的 `mask-audit-writers` 消费组（`AckWait=2m`、`MaxDeliver=10`）调用 `HandleMaskAuditEvent`：解码/解密后由 `ApplyCredentialMaskAuditRecords` 在一个事务里删除对应待办行、upsert `credential_mask_audits` 并写 `credential_masked` 系统事件；`(trace_id, event_index)` 唯一使重投幂等，待办行已删除且终表行已存在时整条记录跳过（不重复累加 `occurrence_count`），空记录直接 ack，坏 payload/缺 trace id 返回 `Terminal` 丢弃，解密/数据库失败返回普通错误重投。发布失败回退进程内遮蔽审计旁路队列。`serve` 的 `RunMaskAuditPendingWorker` 每 2 秒扫描已到期待办行（每批 64 行、每轮最多 8 批），事件丢失/过期/达 `MaxDeliver` 时补写；失败批次回滚、保留待办并按 `attempts` 把 `next_attempt_at` 推后（2 秒起、封顶 5 分钟），损坏行单独退避不阻塞同批其他行，数据库不可达时 worker 以最长 30 秒内存退避暂停。待办行从不被 worker 丢弃。
 - **通知**（`internal/queue.Notifier`）：`traffic`/`events`/`system` 是 at-most-once 刷新提示，无 ack、无历史、无账本。NATS 走 Core NATS subject（不建 stream），内存后端发给当前订阅者；无订阅者、订阅者缓冲满或订阅者过慢时丢弃。`serve` 的 `RunStoreNotificationBridge` 把 store 的 `traffic`/`events` 变更转发到通知总线，Monitor WebSocket hub 只在有标签页连接期间订阅 `traffic`/`events`，收到后只推主题名；`system` 由 hub 在标签页订阅时本地每 5 秒采样，不经通知总线。未注入 notifier 的 hub 保持直接订阅 store。
-- 相关验证：`internal/queue/nats/events_test.go`、`internal/queue/nats/notify_test.go`、`internal/queue/memory/event_test.go`、`internal/queue/memory/notification_test.go`、`internal/recorder/mask_audit_events_test.go`、`internal/monitor/realtime_notify_test.go`。
+- 相关验证：`internal/queue/nats/events_test.go`、`internal/queue/nats/notify_test.go`、`internal/queue/memory/event_test.go`、`internal/queue/memory/notification_test.go`、`internal/recorder/mask_audit_events_test.go`、`internal/recorder/mask_audit_pending_test.go`、`internal/store/mask_audit_pending_store_test.go`、`internal/monitor/realtime_notify_test.go`。
 
 ### 6.2 已移除的周期性任务与保留的后台循环
 
 - 已移除 `trace.sync_interval`（`TRAJECTA_TRACE_SYNC_INTERVAL`）与 `serve` 的周期性/启动时 cassette 目录遍历（`startTraceStoreBackgroundSync` 已删除）。未索引或未入队解析的遗留 cassette 由显式命令 `trajecta analyze scan-cassettes --apply`（索引并写 `backfill` 解析账本）或 `trajecta cassettes reconcile --apply`（索引对账，走 `Sync` 恢复路径并以 `fresh` 车道入队）处理；`serve` 不再在启动时调用 `Store.Sync()`。
-- 已移除周期性凭据遮蔽事件对账：`serve` 以间隔 0 调用 `startCredentialMaskEventReconciliation`，只做启动时一次性对账（修复旧可见性 + 为已有审计行补缺失的 `credential_masked` 事件）；实时写入由 `mask.audit` 消费组在 `UpsertCredentialMaskAudits` 中原子完成。
-- 保留的后台循环都不是消息消费轮询：`RunRelay`（每秒按 keyset 轮转扫描 `queued` 账本行补发事件/任务）、`BackfillPlanner`（30 秒业务调度写回填候选）、`store.StartDerivedRefresh`（2 秒兜底刷新 `session_summaries`）、`router.StartBackgroundRefresh`（模型清单刷新）、Monitor `system` 采样（有标签页时 5 秒）。详见 [异步消息与任务队列](./NATS_QUEUE.md)。
+- 已移除周期性凭据遮蔽事件对账：`serve` 以间隔 0 调用 `startCredentialMaskEventReconciliation`，只做启动时一次性对账（修复旧可见性 + 为已有审计行补缺失的 `credential_masked` 事件）；实时结算由 `mask.audit` 消费组与遮蔽审计待办 worker 通过 `ApplyCredentialMaskAuditRecords` 幂等完成。
+- 保留的后台循环都不是消息消费轮询：`RunRelay`（每秒按 keyset 轮转扫描 `queued` 账本行补发事件/任务）、`RunMaskAuditPendingWorker`（2 秒扫描遮蔽审计待办表补写事件丢失/过期的审计行，见 6.1）、`BackfillPlanner`（30 秒业务调度写回填候选）、`store.StartDerivedRefresh`（2 秒兜底刷新 `session_summaries`）、`router.StartBackgroundRefresh`（模型清单刷新）、Monitor `system` 采样（有标签页时 5 秒）。详见 [异步消息与任务队列](./NATS_QUEUE.md)。
 
 ## 7. 分析任务账本与任务投递（`analysis_jobs`、`internal/reanalysis`、`internal/jobqueue`）
 
@@ -154,7 +154,7 @@
 ## 10. 凭据遮蔽事件写入与启动对账（`ReconcileCredentialMaskEvents`）
 
 - 事件：`serve` 启动时运行一次（`startCredentialMaskEventReconciliation(..., 0, ...)`），不再周期性运行；按 `rule` 补缺失的 `credential_masked` 系统事件，并执行一次性的旧可见性/occurrence 状态修复。
-- 实时路径：`mask.audit` 事件消费者 `mask-audit-writers` 调用 `UpsertCredentialMaskAudits`，把审计行与 `credential_masked` 系统事件在同一事务提交；发布失败时回退进程内遮蔽审计旁路队列。启动对账只从已有审计行补事件，不反向补审计行。
+- 实时路径：录制收尾把待办行与 trace 索引同事务写入 `credential_mask_audit_pending`；`mask.audit` 事件消费者 `mask-audit-writers` 与遮蔽审计待办 worker（`RunMaskAuditPendingWorker`）都调用 `ApplyCredentialMaskAuditRecords`，在一个事务里删除待办行、写入 `credential_mask_audits` 与 `credential_masked` 系统事件；发布失败时回退进程内遮蔽审计旁路队列。待办 worker 在事件丢失/过期/达 `MaxDeliver` 时补写；失败回滚并按 2 秒–5 分钟指数退避重试；重复结算跳过已存在的终表行。启动对账只从已有审计行补事件，不反向补审计行（待办行由待办 worker 恢复）。
 - 不变式：幂等（`ON CONFLICT DO NOTHING`），不覆盖已有 occurrence 状态；重复对账不累加 `occurrence_count`、不改写最近 `trace_id`。
 
 ## 11. 流式还原链（`pkg/secretmask/restore.go`）
@@ -211,7 +211,7 @@
 
 - 状态：本地 secret 文件、`*.bak.<ts>`、所有密文列。
 - 事件：rotate 命令、崩溃、运行中的 serve。
-- 实现：keyring + `tlsec:v2:<key-id>` 信封。轮换先把新旧 key 原子写入 `trace_index.keys.json`，再备份并更新兼容用的 `trace_index.secret`，然后重加密 `channel_configs` 的 API key/敏感 header 与 `credential_mask_audits`，并在同一事务清空 `trace_findings.match_hash`；TLS 证书/私钥是文件，不参与轮换。旧 key 保留，任意一步崩溃或运行中 rotate 都可读。触发方式仍然只有运维手动执行 `trajecta db secret rotate`，没有自动轮换。
+- 实现：keyring + `tlsec:v2:<key-id>` 信封。轮换先把新旧 key 原子写入 `trace_index.keys.json`，再备份并更新兼容用的 `trace_index.secret`，然后重加密 `channel_configs` 的 API key/敏感 header、`credential_mask_audits` 与尚未结算的 `credential_mask_audit_pending`，并在同一事务清空 `trace_findings.match_hash`；TLS 证书/私钥是文件，不参与轮换。旧 key 保留，任意一步崩溃或运行中 rotate 都可读。触发方式仍然只有运维手动执行 `trajecta db secret rotate`，没有自动轮换。
 - 实现（额外 key）：同一轮换还重加密 `channel_credentials.api_key_ciphertext`，与 `channel_configs` 的更新在同一 SQL 事务提交；`SecretRotationResult.CredentialKeyCount` / CLI `credential_keys` 报告重加密的额外 key 数。
 - 已知边界：keyring 会保留退役 key，需要运维在确认无旧密文后手动清理；Monitor JWT 由活动 key 派生，轮换会使现有登录失效（安全预期）。
 
