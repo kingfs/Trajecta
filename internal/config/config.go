@@ -938,7 +938,7 @@ func normalizeAnalysisEngine(cfg *Config) error {
 		cfg.Analysis.ParserEngine = value
 		return nil
 	case "observe":
-		return fmt.Errorf("analysis.parser_engine %q was removed in v3.8.0; the XIR observation engine is the only supported parser — remove the key or set it to \"xir\"", value)
+		return fmt.Errorf("analysis.parser_engine %q was removed; the XIR observation engine is the only supported parser — remove the key or set it to \"xir\"", value)
 	default:
 		return fmt.Errorf("analysis.parser_engine %q is not supported; use xir", value)
 	}
@@ -980,7 +980,7 @@ func validateRouterEnums(cfg *Config) error {
 		switch normalized {
 		case "xir":
 		case "legacy":
-			return fmt.Errorf("router.selection.protocol_conversion_engine %q was removed in v3.8.0; the XIR conversion engine is the only supported implementation — remove the key or set it to \"xir\"", normalized)
+			return fmt.Errorf("router.selection.protocol_conversion_engine %q was removed; the XIR conversion engine is the only supported implementation — remove the key or set it to \"xir\"", normalized)
 		default:
 			return fmt.Errorf("router.selection.protocol_conversion_engine %q is not supported; use xir", normalized)
 		}

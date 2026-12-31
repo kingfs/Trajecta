@@ -1575,7 +1575,7 @@ func TestLoadRejectsYAMLChannelConfiguration(t *testing.T) {
 // TestLoadProtocolConversionDefaultsOn pins the default: conversion is enabled
 // out of the box (the router still prefers a native candidate) and the engine is
 // xir. An explicit false restores the historical passthrough-only behaviour. The
-// old legacy engine was removed in v3.8.0 and must be rejected with an
+// old legacy engine was removed and must be rejected with an
 // actionable message rather than silently running XIR.
 func TestLoadProtocolConversionDefaultsOn(t *testing.T) {
 	cfg, err := Load(writeTempConfig(t, "server:\n  port: \"8080\"\n"))
@@ -1601,7 +1601,7 @@ func TestLoadProtocolConversionDefaultsOn(t *testing.T) {
 	if err == nil {
 		t.Fatal("Load() accepted the removed legacy conversion engine")
 	}
-	for _, want := range []string{"legacy", "removed", "v3.8.0", "xir"} {
+	for _, want := range []string{"legacy", "removed", "xir"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("legacy engine error = %v, want it to mention %q", err, want)
 		}
@@ -1621,7 +1621,7 @@ func TestLoadAnalysisParserEngine(t *testing.T) {
 	if err == nil {
 		t.Fatal("Load() accepted the removed observe parser engine")
 	}
-	for _, want := range []string{"observe", "removed", "v3.8.0", "xir"} {
+	for _, want := range []string{"observe", "removed", "xir"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("observe parser engine error = %v, want it to mention %q", err, want)
 		}

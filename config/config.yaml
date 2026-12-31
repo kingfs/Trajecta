@@ -12,8 +12,8 @@ server:
 analysis:
   auto_scan_findings: true
   # Observation parser: xir (the Exchange IR projection) is the only supported
-  # engine. The old observe rollback value was removed in v3.8.0 and is rejected
-  # at load time; XIR still falls back internally to the pkg/observe parsers for
+  # engine. The old observe rollback value was removed and is rejected at load
+  # time; XIR still falls back internally to the pkg/observe parsers for
   # client entry exchanges, which have no XIR codec.
   parser_engine: xir
 
@@ -194,8 +194,7 @@ router:
     # with 400.
     protocol_conversion: true
     # xir uses the Exchange IR hub (pkg/xir/convert) and is the only supported
-    # engine since v3.8.0; the old legacy value is rejected at load time.
-    # Non-streaming only.
+    # engine; the old legacy value is rejected at load time. Non-streaming only.
     protocol_conversion_engine: xir
     # Candidate ranking engine: legacy (default) keeps the router's cost
     # comparison. route ranks the already-filtered candidates with

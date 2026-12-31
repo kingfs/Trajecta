@@ -35,7 +35,7 @@ func TestValidateRouterProtocolConversionEngine(t *testing.T) {
 		if err == nil {
 			t.Fatalf("removed engine %q accepted", engine)
 		}
-		if !strings.Contains(err.Error(), "removed in v3.8.0") || !strings.Contains(err.Error(), "xir") {
+		if !strings.Contains(err.Error(), "removed") || !strings.Contains(err.Error(), "xir") {
 			t.Fatalf("removed engine %q error = %v, want an actionable removal message", engine, err)
 		}
 	}

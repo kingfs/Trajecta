@@ -2,7 +2,7 @@
 
 Trajecta 默认优先**模型直通**：客户端协议与上游原生协议一致时，请求字节原样转发，不做任何转换。协议转换默认开启（`router.selection.protocol_conversion: true`），但只在没有可被选中的原生候选时兜底：把请求/响应在四种协议之间翻译。需要恢复“仅直通”的历史行为时显式设置 `protocol_conversion: false`。
 
-转换引擎由 `router.selection.protocol_conversion_engine` 指定：`xir`（`pkg/xir/convert` 的 Exchange IR hub，省略该键即 `xir`）是唯一支持的实现。v3.8.0 起已移除 `legacy` 引擎；旧配置 `protocol_conversion_engine: legacy` 在 `config.Load` 时直接报错，提示删除该键或改为 `xir`，不再有引擎切换回退。`pkg/protocolconvert` 仍保留共享的协议词汇表、`PlanForRequest` 与转换 warning 类型（路由、解释、网关共同使用），但不再作为可选转换实现。转换只处理非流式请求；`xir` 的 loss 会映射到现有的 `protocol_conversion`/`protocol_conversion_response` cassette 事件。
+转换引擎由 `router.selection.protocol_conversion_engine` 指定：`xir`（`pkg/xir/convert` 的 Exchange IR hub，省略该键即 `xir`）是唯一支持的实现。`legacy` 引擎已移除（不再支持）；旧配置 `protocol_conversion_engine: legacy` 在 `config.Load` 时直接报错，提示删除该键或改为 `xir`，不再有引擎切换回退。`pkg/protocolconvert` 仍保留共享的协议词汇表、`PlanForRequest` 与转换 warning 类型（路由、解释、网关共同使用），但不再作为可选转换实现。转换只处理非流式请求；`xir` 的 loss 会映射到现有的 `protocol_conversion`/`protocol_conversion_response` cassette 事件。
 
 旧的 `legacy` 回退路径没有运行时开关可以恢复：需要退回时使用上一个 Trajecta 版本或配合灰度部署，而不是修改本版本的配置值。`protocol_conversion: false` 仍可关闭转换、恢复仅直通行为。
 
@@ -50,7 +50,7 @@ Trajecta 默认优先**模型直通**：客户端协议与上游原生协议一�
 
 ## 引擎与能力边界
 
-唯一的引擎为 `pkg/xir/convert`，生产调用使用 Strict 策略；v3.8.0 起旧的 `legacy`（`pkg/llm` adapter）回退引擎已移除，`router.selection.protocol_conversion_engine: legacy` 会在 `config.Load` 时被拒绝并提示使用 `xir`。转换拒绝流式请求，转发入口只开放 chat/messages/gemini，不能由库支持 Responses 推断 `/v1/responses` 参与转发转换。
+唯一的引擎为 `pkg/xir/convert`，生产调用使用 Strict 策略；旧的 `legacy`（`pkg/llm` adapter）回退引擎已移除（不再支持），`router.selection.protocol_conversion_engine: legacy` 会在 `config.Load` 时被拒绝并提示使用 `xir`。转换拒绝流式请求，转发入口只开放 chat/messages/gemini，不能由库支持 Responses 推断 `/v1/responses` 参与转发转换。
 
 XIR 的多模态、语义字段和工具支持取决于协议对；不能把已移除的 legacy 引擎对 `image_url`、`input_audio`、`reasoning_effort`、`n>1` 等的拒绝一概当成 XIR 限制。Strict 策略拒绝无法保留的内容，不猜测 provider 私有语义。密封/签名内容必须保持协议要求的字节，不承诺跨协议完整等价。
 
