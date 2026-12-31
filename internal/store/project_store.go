@@ -1191,7 +1191,10 @@ func (s *Store) ProjectDetectionReport(filter ProjectDetectionFilter) (ProjectDe
 	args := []any{}
 	if !filter.Since.IsZero() {
 		window = append(window, "l.recorded_at >= ?")
-		args = append(args, filter.Since.UTC())
+		// recorded_at is a timeLayout string on SQLite, so bind the same shape;
+		// a raw time.Time compares as a different text format and misses the
+		// window boundary.
+		args = append(args, filter.Since.UTC().Format(timeLayout))
 	}
 	windowSQL := strings.Join(window, " AND ")
 	report := ProjectDetection{}

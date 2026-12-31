@@ -578,7 +578,10 @@ cleanup and configuration alone deletes nothing.
 
 The sweep reuses the request-cleanup cascade, so observations, findings,
 resources, project rows, mask audits, analysis runs, parse jobs and the session
-summaries rebuilt from the remaining logs are all covered. Stop serve first.`,
+summaries rebuilt from the remaining logs are all covered. Each batch unlinks
+its cassettes before its database rows are deleted, so a failed removal or an
+interrupted run leaves the affected rows selectable; fix the filesystem and
+rerun the same command to finish. Stop serve first.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.configPath = runtime.ConfigPath()
@@ -650,7 +653,7 @@ func runDBCleanupRetentionWithOptions(opts dbCleanupRetentionOptions) (int, bool
 	}
 	var warnings []string
 	if len(report.FailedRemovals) > 0 {
-		warnings = append(warnings, fmt.Sprintf("%d cassette file(s) could not be deleted; the index rows are already gone and a later sync may re-index them", len(report.FailedRemovals)))
+		warnings = append(warnings, fmt.Sprintf("%d cassette file(s) could not be deleted; the affected batches and their index rows were left in place, fix the filesystem and rerun to finish", len(report.FailedRemovals)))
 	}
 	if len(report.SkippedCassettes) > 0 {
 		warnings = append(warnings, fmt.Sprintf("%d cassette path(s) were skipped because they are outside the trace output dir or not .http files", len(report.SkippedCassettes)))

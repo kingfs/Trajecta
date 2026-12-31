@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -373,6 +372,12 @@ func (s *Service) repairUsage(traceID string, opts RepairUsageOptions) (UsageRep
 	if parsed == nil {
 		return UsageRepairResult{}, errors.New("cassette prelude is missing")
 	}
+	// Validate the rewrite format before reading the response body or writing
+	// anything: a legacy V2 cassette cannot carry a rewritten prelude, and must
+	// fail without touching the logs index.
+	if opts.RewriteCassette && parsed.Header.Version != "LLM_PROXY_V3" {
+		return UsageRepairResult{}, fmt.Errorf("cassette usage rewrite requires LLM_PROXY_V3, got %q", parsed.Header.Version)
+	}
 	resBody, err := source.ReadSection(context.Background(), cassette.SectionResponseBody)
 	if err != nil {
 		return UsageRepairResult{}, err
@@ -387,43 +392,43 @@ func (s *Service) repairUsage(traceID string, opts RepairUsageOptions) (UsageRep
 	after := recordfile.UsageInfo(usage)
 	before := parsed.Header.Usage
 	changed := !usageEqual(before, after)
-	if err := s.store.UpdateLogUsage(traceID, after); err != nil {
-		return UsageRepairResult{}, err
-	}
 	repair := UsageRepairResult{
 		TraceID:         traceID,
 		Before:          before,
 		After:           after,
 		Changed:         changed,
-		IndexUpdated:    true,
+		IndexUpdated:    false,
 		CassetteRewrote: false,
 	}
+	var rewrite *cassetteUsageRewrite
 	if opts.RewriteCassette {
-		if parsed.Header.Version != "LLM_PROXY_V3" {
-			return UsageRepairResult{}, fmt.Errorf("cassette usage rewrite requires LLM_PROXY_V3, got %q", parsed.Header.Version)
-		}
-		content, err := os.ReadFile(entry.LogPath)
+		rewrite, err = prepareCassetteUsageRewrite(entry.LogPath, parsed, after)
 		if err != nil {
 			return UsageRepairResult{}, err
 		}
-		header := parsed.Header
-		header.Usage = after
-		prelude, err := recordfile.MarshalPrelude(header, parsed.Events)
-		if err != nil {
-			return UsageRepairResult{}, err
-		}
-		payload := content[parsed.PayloadOffset:]
-		updated := make([]byte, 0, len(prelude)+len(payload))
-		updated = append(updated, prelude...)
-		updated = append(updated, payload...)
-		if err := os.WriteFile(entry.LogPath, updated, 0o644); err != nil {
+		// Write the complete new cassette atomically before touching the index.
+		// A write error leaves both the old cassette and the old logs row.
+		if err := rewrite.apply(); err != nil {
 			return UsageRepairResult{}, err
 		}
 		repair.CassetteRewrote = true
-		if !bytes.Equal(content, updated) {
+		if !bytes.Equal(rewrite.original, rewrite.updated) {
 			repair.Changed = true
 		}
 	}
+	if err := s.store.UpdateLogUsage(traceID, after); err != nil {
+		if rewrite != nil {
+			// The file already holds the new usage; put the complete original
+			// back so a reported failure leaves the index and the cassette in
+			// their old consistent state. If the process dies between the two
+			// steps, a rerun recomputes the same usage and updates the index.
+			if restoreErr := rewrite.restore(); restoreErr != nil {
+				return UsageRepairResult{}, fmt.Errorf("update log usage: %w; restore cassette: %v", err, restoreErr)
+			}
+		}
+		return UsageRepairResult{}, err
+	}
+	repair.IndexUpdated = true
 	return repair, nil
 }
 

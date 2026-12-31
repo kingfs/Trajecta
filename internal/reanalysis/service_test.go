@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
@@ -286,51 +285,5 @@ func TestServiceReanalyzeSessionSavesAnalysisRun(t *testing.T) {
 }
 
 func writeIndexedResponseTrace(t *testing.T, st *store.Store, dir string) string {
-	t.Helper()
-	reqHead := "POST /v1/responses HTTP/1.1\r\nHost: example.com\r\n\r\n"
-	// The credential stays in the request (the findings detector scans it), while
-	// the resources come from the model's own tool calls in the response.
-	reqBody := `{"model":"gpt-5.1","input":"hello AKIAIOSFODNN7EXAMPLE"}`
-	resHead := "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
-	resBody := `{"id":"resp_1","object":"response","created_at":1741476777,"status":"completed","model":"gpt-5.1","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi"}]},{"type":"function_call","call_id":"call_1","name":"read_file","arguments":"{\"file_path\":\"/tmp/reanalysis.log\"}"},{"type":"function_call","call_id":"call_2","name":"web_fetch","arguments":"{\"url\":\"https://api.example.com/x\"}"}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
-	header := recordfile.RecordHeader{
-		Version: "LLM_PROXY_V3",
-		Meta: recordfile.MetaData{
-			RequestID:     "req-reanalysis",
-			Time:          time.Date(2026, 5, 13, 10, 0, 0, 0, time.UTC),
-			Model:         "gpt-5.1",
-			Provider:      "openai_compatible",
-			Operation:     "responses",
-			Endpoint:      "/v1/responses",
-			URL:           "/v1/responses",
-			Method:        "POST",
-			StatusCode:    200,
-			DurationMs:    20,
-			TTFTMs:        5,
-			ClientIP:      "127.0.0.1",
-			ContentLength: int64(len(reqBody)),
-		},
-		Layout: recordfile.LayoutInfo{
-			ReqHeaderLen: int64(len(reqHead)),
-			ReqBodyLen:   int64(len(reqBody)),
-			ResHeaderLen: int64(len(resHead)),
-			ResBodyLen:   int64(len(resBody)),
-		},
-	}
-	prelude, err := recordfile.MarshalPrelude(header, recordfile.BuildEvents(header))
-	if err != nil {
-		t.Fatalf("MarshalPrelude() error = %v", err)
-	}
-	logPath := filepath.Join(dir, "trace-reanalysis.http")
-	if err := os.WriteFile(logPath, []byte(string(prelude)+reqHead+reqBody+"\n"+resHead+resBody), 0o644); err != nil {
-		t.Fatalf("WriteFile(trace) error = %v", err)
-	}
-	if err := st.UpsertLogWithGrouping(logPath, header, store.GroupingInfo{}); err != nil {
-		t.Fatalf("UpsertLogWithGrouping() error = %v", err)
-	}
-	entry, err := st.GetByRequestID("req-reanalysis")
-	if err != nil {
-		t.Fatalf("GetByRequestID() error = %v", err)
-	}
-	return entry.ID
+	return writeIndexedResponseTraceAt(t, st, filepath.Join(dir, "trace-reanalysis.http"))
 }
