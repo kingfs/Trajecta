@@ -27,7 +27,8 @@ import (
 	"github.com/kingfs/Trajecta/internal/netproxy"
 	"github.com/kingfs/Trajecta/internal/observeworker"
 	"github.com/kingfs/Trajecta/internal/proxy"
-	natsqueue "github.com/kingfs/Trajecta/internal/queue/nats"
+	"github.com/kingfs/Trajecta/internal/queue"
+	"github.com/kingfs/Trajecta/internal/queue/factory"
 	"github.com/kingfs/Trajecta/internal/reanalysis"
 	"github.com/kingfs/Trajecta/internal/recorder"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
@@ -140,18 +141,11 @@ func runServeWithConfig(configPath string) int {
 	// workers. Open the broker before anything can enqueue work. The embedded
 	// mode starts a NATS server inside this process and connects in process (no
 	// TCP port); external mode uses the configured NATS deployment.
+	queueBackendName := cfg.QueueBackend()
 	queueMode := cfg.QueueMode()
-	queueBroker, err := natsqueue.Open(context.Background(), natsqueue.Options{
-		Mode:         queueMode,
-		StoreDir:     cfg.QueueEmbeddedStoreDir(),
-		URL:          cfg.Queue.Nats.URL,
-		CredsFile:    cfg.Queue.Nats.CredsFile,
-		TLSCA:        cfg.Queue.Nats.TLSCA,
-		StreamPrefix: cfg.QueueStreamPrefix(),
-		ServerName:   "trajecta-serve",
-	})
+	queueBroker, err := factory.FromConfig(context.Background(), cfg, slog.Default(), "trajecta-serve")
 	if err != nil {
-		slog.Error("Failed to start task queue", "mode", queueMode, "error", err)
+		slog.Error("Failed to start task queue", "backend", queueBackendName, "mode", queueMode, "error", err)
 		return 1
 	}
 	// Registered before the background-wait defer: on shutdown the queue stays
@@ -166,9 +160,12 @@ func runServeWithConfig(configPath string) int {
 	}()
 	dispatcher := jobqueue.NewDispatcher(queueBroker)
 	traceStore.SetTaskDispatcher(dispatcher)
-	queueLogAttrs := []any{"mode", queueMode, "stream_prefix", cfg.QueueStreamPrefix()}
-	if queueMode == config.QueueModeEmbedded {
-		queueLogAttrs = append(queueLogAttrs, "embedded_store_dir", cfg.QueueEmbeddedStoreDir())
+	queueLogAttrs := []any{"backend", queueBackendName}
+	if queueBackendName == config.QueueBackendNATS {
+		queueLogAttrs = append(queueLogAttrs, "mode", queueMode, "stream_prefix", cfg.QueueStreamPrefix())
+		if queueMode == config.QueueModeEmbedded {
+			queueLogAttrs = append(queueLogAttrs, "embedded_store_dir", cfg.QueueEmbeddedStoreDir())
+		}
 	}
 	slog.Info("Task queue started", queueLogAttrs...)
 
@@ -231,7 +228,7 @@ func runServeWithConfig(configPath string) int {
 		ParserEngine:    cfg.Analysis.ParserEngine,
 	})
 	runner := jobqueue.NewRunner(jobqueue.RunnerOptions{
-		Broker:   queueBroker,
+		Backend:  queueBroker,
 		Parser:   parseWorker,
 		Planner:  backfillPlanner,
 		Analysis: analysisWorker,
@@ -252,7 +249,10 @@ func runServeWithConfig(configPath string) int {
 			slog.Error("Task queue runner stopped", "error", err)
 		}
 	}()
-	startCredentialMaskEventReconciliation(syncCtx, traceStore, 5*time.Minute, &background)
+	// One startup reconciliation heals credential-masked notifications written by
+	// older builds. Live writes are handled atomically by the mask.audit event
+	// consumer, so no periodic scan is needed.
+	startCredentialMaskEventReconciliation(syncCtx, traceStore, 0, &background)
 
 	channelService := channel.NewService(traceStore)
 	routerCfg, err := routerConfigFromChannels(cfg, channelService)
@@ -302,6 +302,17 @@ func runServeWithConfig(configPath string) int {
 		return 1
 	}
 	handler.SetDetectorRuntime(detectorRuntime)
+	// The recorder publishes mask.audit events once a trace has its final id.
+	// The matching consumer runs in this process and writes the audit rows; a
+	// publish failure falls back to the recorder's in-process audit queue.
+	handler.SetEventBus(queueBroker)
+	background.Add(1)
+	go func() {
+		defer background.Done()
+		if err := handler.ConsumeMaskAuditEvents(syncCtx, slog.Default()); err != nil && syncCtx.Err() == nil {
+			slog.Error("Mask audit event consumer stopped", "error", err)
+		}
+	}()
 	// Registered after the trace store's cleanup, so it runs first: the mapping
 	// append queue must be flushed while its file is still open, and the trace
 	// store close that follows is unrelated to it.
@@ -316,6 +327,19 @@ func runServeWithConfig(configPath string) int {
 	// holds an exclusive lock, so the Monitor cannot open the mapping file
 	// itself.
 	var managementSrv *http.Server
+	var queueStats queue.StatsProvider
+	if provider, ok := queueBroker.(queue.StatsProvider); ok {
+		queueStats = provider
+	}
+	// Store writes are turned into ephemeral traffic/events notifications on the
+	// shared bus. The Monitor WebSocket hub subscribes to that bus while tabs are
+	// connected; with no tabs the notifications are simply dropped. System
+	// samples are produced locally by the hub and never cross this bridge.
+	background.Add(1)
+	go func() {
+		defer background.Done()
+		monitor.RunStoreNotificationBridge(syncCtx, traceStore, queueBroker)
+	}()
 	if cfg.Monitor.Port != "" {
 		var secretMappings monitor.SecretMappingAdmin
 		var secretSuppressions monitor.SecretSuppressionAdmin
@@ -323,7 +347,7 @@ func runServeWithConfig(configPath string) int {
 			secretMappings = vault
 			secretSuppressions = vault
 		}
-		mux := newManagementMuxWithSecretMappings(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, parseWorker.Settings(), queueBroker, authStore)
+		mux := newManagementMuxWithNotifications(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, parseWorker.Settings(), queueStats, queueBroker, authStore)
 		managementSrv = newManagementHTTPServer(cfg, httpsecurity.Monitor(mux))
 		go func(srv *http.Server, certFile, keyFile string) {
 			addr := srv.Addr
@@ -334,12 +358,10 @@ func runServeWithConfig(configPath string) int {
 		}(managementSrv, monitorCert, monitorKey)
 	}
 
-	// The periodic walk is a reconciliation backstop, not the normal path: a
-	// cassette is indexed when it is written, and Sync only has to catch files
-	// that appeared while the process was not running. On a large install every
-	// pass re-reads every prelude, so the interval is configurable and defaults to
-	// the much longer trace.sync_interval rather than five minutes.
-	startTraceStoreBackgroundSync(syncCtx, traceStore, cfg.TraceSyncInterval(), &background)
+	// Cassettes are indexed when they are recorded; the vault is no longer
+	// walked on a timer. `trajecta analyze scan-cassettes` is the explicit
+	// one-off recovery/backfill path for recordings that were never indexed or
+	// parsed (see docs/NATS_QUEUE.md).
 
 	// Finalising a recording rewrites the whole cassette to put its prelude in
 	// front of the record, then writes the trace index row and enqueues the parse
@@ -555,18 +577,18 @@ func buildResponsesFunctionExecutorManager(ctx context.Context, cfg *config.Conf
 
 // startCredentialMaskEventReconciliation heals a credential_masked notification
 // that predates this build or whose live write was lost, without putting the
-// scan on the request path. It runs once at startup - so an existing audit table
-// shows up in the event feed as soon as the server can answer - and then on a
-// slow timer as a backstop. The periodic pass inserts missing events only, so
-// running it repeatedly cannot inflate an occurrence count or overwrite a status
-// a reader set; the one-time repair before the first pass only reopens events
-// the old permanent-mute semantics left ignored.
+// scan on the request path. It runs once at startup so an existing audit table
+// shows up in the event feed as soon as the server can answer. The pass inserts
+// missing events only, so running it again cannot inflate an occurrence count or
+// overwrite a status a reader set; the one-time repair before it only reopens
+// events the old permanent-mute semantics left ignored.
+//
+// A positive interval keeps an optional slow backstop for deployments that want
+// one; serve passes zero because the live mask.audit event consumer writes the
+// audit row and its notification in one transaction.
 func startCredentialMaskEventReconciliation(ctx context.Context, st *store.Store, interval time.Duration, wg *sync.WaitGroup) {
 	if st == nil {
 		return
-	}
-	if interval <= 0 {
-		interval = 5 * time.Minute
 	}
 	if wg != nil {
 		wg.Add(1)
@@ -589,6 +611,9 @@ func startCredentialMaskEventReconciliation(ctx context.Context, st *store.Store
 		repairCredentialMaskEventVisibilityOnce(ctx, st)
 		backfillCredentialMaskEventStatesOnce(ctx, st)
 		run("startup")
+		if interval <= 0 {
+			return
+		}
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -669,43 +694,6 @@ func backfillCredentialMaskEventStatesOnce(ctx context.Context, st *store.Store)
 	if inserted > 0 {
 		slog.Info("Backfilled credential mask occurrence states", "count", inserted)
 	}
-}
-
-func startTraceStoreBackgroundSync(ctx context.Context, traceStore *store.Store, interval time.Duration, wg *sync.WaitGroup) {
-	if traceStore == nil {
-		return
-	}
-	if interval <= 0 {
-		interval = time.Minute
-	}
-	if wg != nil {
-		wg.Add(1)
-	}
-	go func() {
-		if wg != nil {
-			defer wg.Done()
-		}
-		run := func(reason string) {
-			start := time.Now()
-			if err := traceStore.Sync(); err != nil {
-				slog.Warn("Trace index background sync failed", "reason", reason, "error", err)
-				return
-			}
-			slog.Info("Trace index background sync finished", "reason", reason, "duration", time.Since(start).String())
-		}
-
-		run("startup")
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				run("periodic")
-			}
-		}
-	}()
 }
 
 // validateServeRouterConfig reports router-level configuration problems that

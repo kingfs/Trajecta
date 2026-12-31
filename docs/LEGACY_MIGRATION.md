@@ -244,7 +244,7 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 - `--verify-model`（默认开）会重新读一遍 prelude，模型名与计划不一致就拒绝搬迁（防止用过期计划归档）。
 - `--db-prefix` 用于数据库里存的前缀与本地路径不同的场景，例如服务跑在容器里、索引里是 `/app/data/traces/...` 而宿主机上是 `/data/gateway/data/traces`：`--root /data/gateway/data/traces --db-prefix /app/data/traces`。
 - `--no-db` 只搬文件不动索引，会给出一条告警；不带它时若配置解析不到 Postgres，命令直接拒绝执行（宁可不搬，也不留下索引与文件不一致的状态）。
-- 搬迁不改变 mtime 与 size，因此索引的 freshness 字段仍然有效，下一次增量 `Sync()` 会跳过这些文件。
+- 搬迁不改变 mtime 与 size，因此索引的 freshness 字段仍然有效，后续手动 `cassettes reconcile`/`Sync` 的增量遍历会跳过这些文件（`serve` 不再自动周期运行 `Sync`）。
 
 ### 修复 cassette 路径中的冒号（一次性）
 

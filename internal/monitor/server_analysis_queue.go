@@ -50,6 +50,10 @@ type analysisQueueView struct {
 // QueueTransport is the deployment-level queue transport shown read-only in
 // the Monitor. The external URL is redacted before it leaves the API.
 type QueueTransport struct {
+	// Backend is the configured messaging backend ("nats" or "memory"). It is
+	// additive: older NATS deployments only populate Mode, so readers that do
+	// not know the field keep working.
+	Backend          string `json:"backend,omitempty"`
 	Mode             string `json:"mode,omitempty"`
 	StreamPrefix     string `json:"stream_prefix,omitempty"`
 	Connected        *bool  `json:"connected,omitempty"`
@@ -320,7 +324,11 @@ func includeQueueStats(r *http.Request) bool {
 // read: the settings and ledger counts are still useful while NATS is down.
 func analysisQueueStatsFor(ctx context.Context, transport QueueTransport, provider queue.StatsProvider) *analysisQueueStats {
 	rawExternalURL := transport.ExternalURL
-	if transport.Mode == config.QueueModeExternal {
+	if transport.Backend == config.QueueBackendMemory || transport.Mode == "memory" {
+		transport.EmbeddedStoreDir = ""
+		transport.ExternalURL = ""
+		transport.StreamPrefix = ""
+	} else if transport.Mode == config.QueueModeExternal {
 		transport.EmbeddedStoreDir = ""
 	} else if transport.Mode == config.QueueModeEmbedded {
 		transport.ExternalURL = ""

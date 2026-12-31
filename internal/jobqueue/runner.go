@@ -2,6 +2,7 @@ package jobqueue
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -28,15 +29,15 @@ type BackfillPlanner interface {
 }
 
 // SettingsSource supplies the live queue policy. The runner only reads the
-// backfill pacing from it; fresh parses and reanalysis are event-driven.
+// backfill pacing from it; the fresh parse and analysis lanes are not throttled.
 type SettingsSource interface {
 	Get() store.AnalysisQueueSettings
 }
 
 // RunnerOptions wires the queue consumers to the task handlers. Every field
-// except Broker and Settings is optional so tests can run one lane at a time.
+// except Backend is optional so tests can run one lane at a time.
 type RunnerOptions struct {
-	Broker   queue.Broker
+	Backend  queue.Backend
 	Parser   TraceHandler
 	Planner  BackfillPlanner
 	Analysis AnalysisHandler
@@ -44,11 +45,12 @@ type RunnerOptions struct {
 	Logger   *slog.Logger
 }
 
-// Runner owns the NATS consumer loops. It never reads tasks from the database:
-// the broker delivers a message, the handler resolves the ledger row, and the
-// broker acknowledges only after the handler's outcome is known.
+// Runner owns the backend consumer loops. It never reads tasks from the
+// database: the backend delivers an event or task, the handler resolves the
+// ledger row, and the backend acknowledges only after the handler's outcome is
+// known.
 type Runner struct {
-	broker   queue.Broker
+	backend  queue.Backend
 	parser   TraceHandler
 	planner  BackfillPlanner
 	analysis AnalysisHandler
@@ -62,7 +64,7 @@ func NewRunner(opts RunnerOptions) *Runner {
 		logger = slog.Default()
 	}
 	return &Runner{
-		broker:   opts.Broker,
+		backend:  opts.Backend,
 		parser:   opts.Parser,
 		planner:  opts.Planner,
 		analysis: opts.Analysis,
@@ -79,8 +81,8 @@ func NewRunner(opts RunnerOptions) *Runner {
 // that keeps a freshly recorded trace responsive, and analysis is isolated from
 // parse entirely.
 func (r *Runner) Run(ctx context.Context) error {
-	if r == nil || r.broker == nil {
-		return errors.New("task queue runner requires a broker")
+	if r == nil || r.backend == nil {
+		return errors.New("task queue runner requires a backend")
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -122,10 +124,10 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	if r.parser != nil {
 		start("parse-fresh", func(ctx context.Context) error {
-			return r.consumeParse(ctx, queue.TopicParseFresh, nil)
+			return r.consumeParseEvents(ctx, queue.EventCassetteRecordedFresh, nil)
 		})
 		start("parse-backfill", func(ctx context.Context) error {
-			return r.consumeParse(ctx, queue.TopicParseBackfill, r.backfillBatchPolicy())
+			return r.consumeParseEvents(ctx, queue.EventCassetteRecordedBackfill, r.backfillBatchPolicy())
 		})
 	}
 	if r.analysis != nil {
@@ -139,20 +141,36 @@ func (r *Runner) Run(ctx context.Context) error {
 	return runErr
 }
 
-func (r *Runner) consumeParse(ctx context.Context, topic queue.Topic, policy func() (int, time.Duration)) error {
-	opts := queue.ConsumeOptions{
-		Durable:      "parse-workers",
+// consumeParseEvents subscribes one cassette.recorded event lane. Fresh and
+// backfill are separate durable streams, so a historical sweep never delays a
+// freshly recorded trace. Backfill passes a BatchPolicy that can pause the lane
+// without consuming or acknowledging any event.
+func (r *Runner) consumeParseEvents(ctx context.Context, topic queue.EventTopic, policy func() (int, time.Duration)) error {
+	opts := queue.EventConsumeOptions{
+		Group:        "parse-workers",
 		AckWait:      2 * time.Minute,
 		MaxDeliver:   100,
 		FetchTimeout: time.Second,
 		BatchPolicy:  policy,
 	}
-	return r.broker.Consume(ctx, topic, opts, func(ctx context.Context, msg queue.Message) error {
-		if msg.TraceID == "" {
-			return queue.Terminal(errors.New("parse message has no trace id"))
-		}
-		return r.parser.HandleTrace(ctx, msg.TraceID)
-	})
+	return r.backend.SubscribeEvent(ctx, topic, opts, r.handleCassetteRecorded)
+}
+
+// handleCassetteRecorded decodes one cassette.recorded payload and hands the
+// trace id to the parser. The event topic already identified the lane; the
+// payload's lane is informational.
+func (r *Runner) handleCassetteRecorded(ctx context.Context, event queue.Event) error {
+	var recorded queue.CassetteRecorded
+	if len(event.Payload) == 0 {
+		return queue.Terminal(errors.New("cassette.recorded event has no payload"))
+	}
+	if err := json.Unmarshal(event.Payload, &recorded); err != nil {
+		return queue.Terminal(fmt.Errorf("decode cassette.recorded event: %w", err))
+	}
+	if recorded.TraceID == "" {
+		return queue.Terminal(errors.New("cassette.recorded event has no trace id"))
+	}
+	return r.parser.HandleTrace(ctx, recorded.TraceID)
 }
 
 func (r *Runner) consumeAnalysis(ctx context.Context) error {
@@ -162,7 +180,7 @@ func (r *Runner) consumeAnalysis(ctx context.Context) error {
 		MaxDeliver:   10,
 		FetchTimeout: time.Second,
 	}
-	return r.broker.Consume(ctx, queue.TopicAnalysis, opts, func(ctx context.Context, msg queue.Message) error {
+	return r.backend.Consume(ctx, queue.TopicAnalysis, opts, func(ctx context.Context, msg queue.Message) error {
 		if msg.AnalysisJobID <= 0 {
 			return queue.Terminal(fmt.Errorf("analysis message for job %d has no id", msg.AnalysisJobID))
 		}
@@ -171,8 +189,8 @@ func (r *Runner) consumeAnalysis(ctx context.Context) error {
 }
 
 // backfillBatchPolicy paces the historical lane from the same live settings
-// the Monitor edits. A paused backfill returns batch 0, which makes the broker
-// consumer idle without consuming or acknowledging any message.
+// the Monitor edits. A paused backfill returns batch 0, which makes the event
+// consumer idle without consuming or acknowledging any event.
 func (r *Runner) backfillBatchPolicy() func() (int, time.Duration) {
 	return func() (int, time.Duration) {
 		if r.settings == nil {

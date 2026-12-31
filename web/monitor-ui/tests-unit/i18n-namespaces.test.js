@@ -132,7 +132,10 @@ describe("locale namespaces", () => {
       // The analysis queue redesign adds 35 keys (status/statistics/backfill
       // headings, transport/topic labels, and the configuration dialog) while
       // retiring four old inline-form labels, so the net count is +31.
-      assert.equal(seen.size, 2691, `${language} flattened key count changed`);
+      // The async messaging rework adds four labels: the in-memory queue mode
+      // plus the three durable event topics (fresh recording, historical
+      // recording and mask audit), so the count is +4.
+      assert.equal(seen.size, 2695, `${language} flattened key count changed`);
     }
   });
 });

@@ -69,7 +69,7 @@ After signing in, configure upstream URLs and API keys on the `Channels` page, t
 
 The commands above use the published images; the explicit `-f docker-compose.yml` keeps the local override out. To build from the checkout instead, run `docker compose up --build -d` (or `task docker:up`) from the repository root: Compose automatically layers `docker-compose.override.yml` and builds `trajecta:local`.
 
-Task delivery uses an embedded NATS server by default and needs no extra container. To run a standalone NATS broker instead, enable `COMPOSE_PROFILES=nats` and switch to `external` mode in `.env` as described in [Task queue and NATS delivery](docs/NATS_QUEUE.md).
+Task delivery uses an embedded NATS server by default and needs no extra container; set `TRAJECTA_QUEUE_BACKEND=memory` to use the non-durable in-process backend instead. To run a standalone NATS broker, enable `COMPOSE_PROFILES=nats`, set `TRAJECTA_QUEUE_BACKEND=nats` and switch to `external` mode in `.env` as described in [Async messaging and task queues](docs/NATS_QUEUE.md).
 
 ### Option 2: From source
 

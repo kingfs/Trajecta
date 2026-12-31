@@ -12,17 +12,13 @@ import (
 	"time"
 )
 
-// Topic names a logical queue. The values are the stable subjects used by
-// every backend; changing one is a breaking queue-migration change.
+// Topic names a logical work queue. The values are the stable subjects used by
+// every backend; changing one is a breaking queue-migration change. Parse work
+// is delivered on the event bus (see EventCassetteRecordedFresh and
+// EventCassetteRecordedBackfill) rather than through a task topic.
 type Topic string
 
 const (
-	// TopicParseFresh carries traces the proxy just recorded. It is the
-	// latency-sensitive parse lane.
-	TopicParseFresh Topic = "parse.fresh"
-	// TopicParseBackfill carries historical traces re-derived by the sweep.
-	// Its pacing is operator-controlled and must not delay TopicParseFresh.
-	TopicParseBackfill Topic = "parse.backfill"
 	// TopicAnalysis carries reanalysis jobs (trace, session and batch).
 	TopicAnalysis Topic = "analysis"
 )

@@ -11,6 +11,9 @@ const (
 	QueueModeEmbedded = "embedded"
 	QueueModeExternal = "external"
 
+	QueueBackendNATS   = "nats"
+	QueueBackendMemory = "memory"
+
 	defaultQueueStreamPrefix = "trajecta"
 )
 
@@ -23,6 +26,11 @@ const (
 // the embedded store directory must be known before the database or workers are
 // opened, and switching them is a restart-level decision like the database DSN.
 type QueueConfig struct {
+	// Backend is the messaging implementation. "nats" (default) uses a NATS
+	// deployment selected by Mode; "memory" runs every task/event/notification
+	// channel in this process and is intended for single-process development,
+	// tests, or a deployment that explicitly accepts non-durable delivery.
+	Backend  string `yaml:"backend"`
 	Mode     string `yaml:"mode"`
 	Embedded struct {
 		// StoreDir is the JetStream file store for embedded mode. Empty means
@@ -52,6 +60,40 @@ func (c *Config) QueueMode() string {
 		return QueueModeEmbedded
 	}
 	return NormalizeQueueMode(c.Queue.Mode)
+}
+
+// QueueBackend normalises the messaging backend. An omitted value keeps the
+// NATS default so existing deployments do not change behaviour. `mode: memory`
+// is accepted as a shorthand for `backend: memory` for older local configs.
+func (c *Config) QueueBackend() string {
+	if c == nil {
+		return QueueBackendNATS
+	}
+	// `mode: memory` is accepted as a shorthand for local/embedded overrides.
+	// Check it before the seeded NATS default so a YAML file that only sets
+	// mode: memory does not silently select NATS.
+	if NormalizeQueueMode(c.Queue.Mode) == "memory" {
+		return QueueBackendMemory
+	}
+	if backend := NormalizeQueueBackend(c.Queue.Backend); backend != "" {
+		return backend
+	}
+	return QueueBackendNATS
+}
+
+// NormalizeQueueBackend maps empty or mixed-case values to the closed backend
+// set. An empty value returns "" so callers can apply their own default.
+func NormalizeQueueBackend(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "":
+		return ""
+	case QueueBackendNATS, "nats-jetstream":
+		return QueueBackendNATS
+	case QueueBackendMemory, "inmemory", "in-memory":
+		return QueueBackendMemory
+	default:
+		return strings.ToLower(strings.TrimSpace(value))
+	}
 }
 
 // NormalizeQueueMode maps empty or mixed-case values to the closed mode set.
@@ -92,6 +134,22 @@ func (c *Config) QueueStreamPrefix() string {
 func ValidateQueue(cfg *Config) error {
 	if cfg == nil {
 		return nil
+	}
+	backend := cfg.QueueBackend()
+	switch backend {
+	case QueueBackendNATS:
+	case QueueBackendMemory:
+		// The in-process backend has no deployment-level address or stream
+		// namespace to validate. A non-empty mode is accepted only when it is
+		// the memory shorthand or the old embedded default; external NATS mode
+		// has no meaning for a process-local backend.
+		mode := NormalizeQueueMode(cfg.Queue.Mode)
+		if mode != QueueModeEmbedded && mode != "memory" {
+			return fmt.Errorf("queue.backend is memory but queue.mode is %q; use memory or remove queue.mode", cfg.Queue.Mode)
+		}
+		return nil
+	default:
+		return fmt.Errorf("queue.backend %q is not supported; use nats or memory", cfg.Queue.Backend)
 	}
 	mode := cfg.QueueMode()
 	if mode != QueueModeEmbedded && mode != QueueModeExternal {

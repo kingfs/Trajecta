@@ -245,9 +245,8 @@ func TestNormalizePrefixAndGeneratedNames(t *testing.T) {
 	}
 
 	wantStreams := map[queue.Topic]string{
-		queue.TopicParseFresh:    "trajecta_parse_fresh",
-		queue.TopicParseBackfill: "trajecta_parse_backfill",
-		queue.TopicAnalysis:      "trajecta_analysis",
+		queue.TopicAnalysis:        "trajecta_analysis",
+		queue.Topic("custom.work"): "trajecta_custom_work",
 	}
 	for topic, want := range wantStreams {
 		if got := streamName("trajecta", topic); got != want {
@@ -288,14 +287,18 @@ func TestTopologyUsesWorkQueueStreamsAndExplicitAckConsumer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	// analysis is prepared eagerly by Open; an arbitrary dotted topic is
+	// prepared lazily by Publish. Both are ordinary WorkQueue streams.
+	customTopic := queue.Topic("custom.work")
+	mustPublish(t, b, customTopic, queue.Message{ID: "custom-1", Kind: "custom"})
+
 	topics := []struct {
 		topic   queue.Topic
 		stream  string
 		subject string
 	}{
-		{queue.TopicParseFresh, "trajecta_parse_fresh", "trajecta.parse.fresh"},
-		{queue.TopicParseBackfill, "trajecta_parse_backfill", "trajecta.parse.backfill"},
 		{queue.TopicAnalysis, "trajecta_analysis", "trajecta.analysis"},
+		{customTopic, "trajecta_custom_work", "trajecta.custom.work"},
 	}
 	for _, tc := range topics {
 		stream, err := b.js.Stream(ctx, tc.stream)
@@ -320,17 +323,17 @@ func TestTopologyUsesWorkQueueStreamsAndExplicitAckConsumer(t *testing.T) {
 		}
 	}
 
-	runConsumer(t, b, queue.TopicParseFresh, queue.ConsumeOptions{
-		Durable:      "parse-worker",
+	runConsumer(t, b, queue.TopicAnalysis, queue.ConsumeOptions{
+		Durable:      "analysis-worker",
 		AckWait:      3 * time.Second,
 		MaxDeliver:   4,
 		FetchTimeout: 150 * time.Millisecond,
 	}, func(context.Context, queue.Message) error { return nil })
 
-	wantConsumer := consumerName("trajecta", queue.TopicParseFresh, "parse-worker")
+	wantConsumer := consumerName("trajecta", queue.TopicAnalysis, "analysis-worker")
 	var consumerInfo *jetstream.ConsumerInfo
 	waitFor(t, 5*time.Second, "consumer creation", func() bool {
-		stream, err := b.js.Stream(ctx, "trajecta_parse_fresh")
+		stream, err := b.js.Stream(ctx, "trajecta_analysis")
 		if err != nil {
 			return false
 		}
@@ -354,8 +357,8 @@ func TestTopologyUsesWorkQueueStreamsAndExplicitAckConsumer(t *testing.T) {
 	if consumerInfo.Config.DeliverPolicy != jetstream.DeliverAllPolicy {
 		t.Errorf("consumer deliver policy = %v, want DeliverAllPolicy", consumerInfo.Config.DeliverPolicy)
 	}
-	if consumerInfo.Config.FilterSubject != "trajecta.parse.fresh" {
-		t.Errorf("consumer filter subject = %q, want trajecta.parse.fresh", consumerInfo.Config.FilterSubject)
+	if consumerInfo.Config.FilterSubject != "trajecta.analysis" {
+		t.Errorf("consumer filter subject = %q, want trajecta.analysis", consumerInfo.Config.FilterSubject)
 	}
 	if consumerInfo.Config.AckWait != 3*time.Second {
 		t.Errorf("consumer ack wait = %s, want 3s", consumerInfo.Config.AckWait)
@@ -374,37 +377,37 @@ func TestCustomStreamPrefixRoundTrip(t *testing.T) {
 		t.Fatalf("broker prefix = %q, want Team_A_v2", b.prefix)
 	}
 	delivered := make(chan queue.Message, 1)
-	runConsumer(t, b, queue.TopicParseFresh, queue.ConsumeOptions{
-		Durable:      "parse-worker",
+	runConsumer(t, b, queue.TopicAnalysis, queue.ConsumeOptions{
+		Durable:      "analysis-worker",
 		FetchTimeout: 150 * time.Millisecond,
 	}, func(_ context.Context, msg queue.Message) error {
 		delivered <- msg
 		return nil
 	})
-	mustPublish(t, b, queue.TopicParseFresh, queue.Message{ID: "prefix-1", Kind: "parse"})
+	mustPublish(t, b, queue.TopicAnalysis, queue.Message{ID: "prefix-1", Kind: "reanalyze"})
 	if got := awaitValue(t, delivered, 5*time.Second, "message with custom prefix"); got.ID != "prefix-1" {
 		t.Fatalf("delivered message ID = %q, want prefix-1", got.ID)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := b.js.Stream(ctx, streamName("Team_A_v2", queue.TopicParseFresh)); err != nil {
+	if _, err := b.js.Stream(ctx, streamName("Team_A_v2", queue.TopicAnalysis)); err != nil {
 		t.Fatalf("stream under normalized prefix: %v", err)
 	}
 }
 
 func TestConsumerDefaults(t *testing.T) {
 	b := openTestBroker(t, Options{})
-	runConsumer(t, b, queue.TopicParseBackfill, queue.ConsumeOptions{
+	runConsumer(t, b, queue.TopicAnalysis, queue.ConsumeOptions{
 		Durable:      "defaults",
 		FetchTimeout: 100 * time.Millisecond,
 	}, func(context.Context, queue.Message) error { return nil })
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	wantConsumer := consumerName("trajecta", queue.TopicParseBackfill, "defaults")
+	wantConsumer := consumerName("trajecta", queue.TopicAnalysis, "defaults")
 	var info *jetstream.ConsumerInfo
 	waitFor(t, 5*time.Second, "consumer with default settings", func() bool {
-		stream, err := b.js.Stream(ctx, "trajecta_parse_backfill")
+		stream, err := b.js.Stream(ctx, "trajecta_analysis")
 		if err != nil {
 			return false
 		}
@@ -438,8 +441,8 @@ func TestConsumerDefaults(t *testing.T) {
 func TestPublishConsumeAck(t *testing.T) {
 	b := openTestBroker(t, Options{})
 	delivered := make(chan queue.Message, 8)
-	cancel, done := runConsumer(t, b, queue.TopicParseFresh, queue.ConsumeOptions{
-		Durable:      "parse-fresh",
+	cancel, done := runConsumer(t, b, queue.TopicAnalysis, queue.ConsumeOptions{
+		Durable:      "analysis-workers",
 		AckWait:      5 * time.Second,
 		MaxDeliver:   5,
 		FetchTimeout: 150 * time.Millisecond,
@@ -450,13 +453,12 @@ func TestPublishConsumeAck(t *testing.T) {
 
 	first := queue.Message{
 		ID:            "msg-1",
-		Kind:          "parse",
-		Lane:          "fresh",
+		Kind:          "reanalyze",
 		TraceID:       "trace-1",
 		AnalysisJobID: 42,
 		Payload:       json.RawMessage(`{"path":"trace.http"}`),
 	}
-	mustPublish(t, b, queue.TopicParseFresh, first)
+	mustPublish(t, b, queue.TopicAnalysis, first)
 	got := awaitValue(t, delivered, 5*time.Second, "first message")
 	if got.ID != first.ID || got.Kind != first.Kind || got.Lane != first.Lane ||
 		got.TraceID != first.TraceID || got.AnalysisJobID != first.AnalysisJobID ||
@@ -465,10 +467,10 @@ func TestPublishConsumeAck(t *testing.T) {
 	}
 
 	// An envelope without an ID still round-trips (omitempty).
-	second := queue.Message{Kind: "parse", TraceID: "trace-2"}
-	mustPublish(t, b, queue.TopicParseFresh, second)
+	second := queue.Message{Kind: "reanalyze", TraceID: "trace-2"}
+	mustPublish(t, b, queue.TopicAnalysis, second)
 	gotSecond := awaitValue(t, delivered, 5*time.Second, "second message")
-	if gotSecond.ID != "" || gotSecond.Kind != "parse" || gotSecond.TraceID != "trace-2" {
+	if gotSecond.ID != "" || gotSecond.Kind != "reanalyze" || gotSecond.TraceID != "trace-2" {
 		t.Fatalf("delivered second = %+v", gotSecond)
 	}
 
@@ -522,7 +524,7 @@ func TestOtherErrorRetriesWithShortDelay(t *testing.T) {
 	b := openTestBroker(t, Options{})
 	attempts := make(chan time.Time, 8)
 	var count atomic.Int32
-	cancel, done := runConsumer(t, b, queue.TopicParseBackfill, queue.ConsumeOptions{
+	cancel, done := runConsumer(t, b, queue.TopicAnalysis, queue.ConsumeOptions{
 		Durable:      "backfill-retry",
 		AckWait:      5 * time.Second,
 		MaxDeliver:   5,
@@ -536,7 +538,7 @@ func TestOtherErrorRetriesWithShortDelay(t *testing.T) {
 		return nil
 	})
 
-	mustPublish(t, b, queue.TopicParseBackfill, queue.Message{ID: "plain-1", Kind: "parse", Lane: "backfill"})
+	mustPublish(t, b, queue.TopicAnalysis, queue.Message{ID: "plain-1", Kind: "reanalyze"})
 	firstAt := awaitValue(t, attempts, 5*time.Second, "first attempt")
 	secondAt := awaitValue(t, attempts, 5*time.Second, "short-delay redelivery")
 	if gap := secondAt.Sub(firstAt); gap < 100*time.Millisecond {
@@ -559,7 +561,7 @@ func TestTerminalErrorDropsAndLogs(t *testing.T) {
 	b := openTestBroker(t, Options{Logger: logger})
 	delivered := make(chan queue.Message, 4)
 	var calls atomic.Int32
-	cancel, done := runConsumer(t, b, queue.TopicParseBackfill, queue.ConsumeOptions{
+	cancel, done := runConsumer(t, b, queue.TopicAnalysis, queue.ConsumeOptions{
 		Durable:      "backfill-terminal",
 		AckWait:      2 * time.Second,
 		MaxDeliver:   5,
@@ -573,14 +575,14 @@ func TestTerminalErrorDropsAndLogs(t *testing.T) {
 		return nil
 	})
 
-	mustPublish(t, b, queue.TopicParseBackfill, queue.Message{ID: "terminal-1", Kind: "parse", Lane: "backfill"})
+	mustPublish(t, b, queue.TopicAnalysis, queue.Message{ID: "terminal-1", Kind: "reanalyze"})
 	if got := awaitValue(t, delivered, 5*time.Second, "terminal message"); got.ID != "terminal-1" {
 		t.Fatalf("delivered ID = %q, want terminal-1", got.ID)
 	}
 
 	// The consumer stays healthy after a terminal error: a later message is
 	// processed, and the terminal message is never redelivered.
-	mustPublish(t, b, queue.TopicParseBackfill, queue.Message{ID: "healthy-1", Kind: "parse", Lane: "backfill"})
+	mustPublish(t, b, queue.TopicAnalysis, queue.Message{ID: "healthy-1", Kind: "reanalyze"})
 	if got := awaitValue(t, delivered, 5*time.Second, "message after terminal drop"); got.ID != "healthy-1" {
 		t.Fatalf("delivered ID = %q, want healthy-1", got.ID)
 	}
@@ -604,7 +606,7 @@ func TestPanicIsRecoveredAndRetried(t *testing.T) {
 	b := openTestBroker(t, Options{Logger: logger})
 	delivered := make(chan queue.Message, 4)
 	var attempts atomic.Int32
-	cancel, done := runConsumer(t, b, queue.TopicParseFresh, queue.ConsumeOptions{
+	cancel, done := runConsumer(t, b, queue.TopicAnalysis, queue.ConsumeOptions{
 		Durable:      "parse-panic",
 		AckWait:      5 * time.Second,
 		MaxDeliver:   5,
@@ -617,7 +619,7 @@ func TestPanicIsRecoveredAndRetried(t *testing.T) {
 		return nil
 	})
 
-	mustPublish(t, b, queue.TopicParseFresh, queue.Message{ID: "panic-1", Kind: "parse"})
+	mustPublish(t, b, queue.TopicAnalysis, queue.Message{ID: "panic-1", Kind: "reanalyze"})
 	if got := awaitValue(t, delivered, 5*time.Second, "retry after panic"); got.ID != "panic-1" {
 		t.Fatalf("delivered ID = %q, want panic-1", got.ID)
 	}
@@ -633,14 +635,14 @@ func TestPanicIsRecoveredAndRetried(t *testing.T) {
 
 func TestContextCancelDoesNotAck(t *testing.T) {
 	b := openTestBroker(t, Options{})
-	mustPublish(t, b, queue.TopicParseFresh, queue.Message{ID: "cancel-1", Kind: "parse"})
+	mustPublish(t, b, queue.TopicAnalysis, queue.Message{ID: "cancel-1", Kind: "reanalyze"})
 
 	started := make(chan struct{}, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- b.Consume(ctx, queue.TopicParseFresh, queue.ConsumeOptions{
+		done <- b.Consume(ctx, queue.TopicAnalysis, queue.ConsumeOptions{
 			Durable:      "parse-cancel",
 			AckWait:      2 * time.Second,
 			MaxDeliver:   5,
@@ -665,7 +667,7 @@ func TestContextCancelDoesNotAck(t *testing.T) {
 	defer cancel2()
 	done2 := make(chan error, 1)
 	go func() {
-		done2 <- b.Consume(ctx2, queue.TopicParseFresh, queue.ConsumeOptions{
+		done2 <- b.Consume(ctx2, queue.TopicAnalysis, queue.ConsumeOptions{
 			Durable:      "parse-cancel",
 			AckWait:      2 * time.Second,
 			MaxDeliver:   5,
@@ -721,8 +723,8 @@ func TestConsumeWithCancelledContextExitsNormally(t *testing.T) {
 	cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- b.Consume(ctx, queue.TopicParseFresh, queue.ConsumeOptions{
-			Durable:      "parse-pre-cancelled",
+		done <- b.Consume(ctx, queue.TopicAnalysis, queue.ConsumeOptions{
+			Durable:      "analysis-pre-cancelled",
 			FetchTimeout: 150 * time.Millisecond,
 		}, func(context.Context, queue.Message) error { return nil })
 	}()
@@ -733,12 +735,13 @@ func TestConsumeWithCancelledContextExitsNormally(t *testing.T) {
 
 func TestBatchPolicyPauseDelaysDelivery(t *testing.T) {
 	b := openTestBroker(t, Options{})
-	mustPublish(t, b, queue.TopicParseBackfill, queue.Message{ID: "pause-1", Kind: "parse", Lane: "backfill"})
+	topic := queue.Topic("test.backfill.pause")
+	mustPublish(t, b, topic, queue.Message{ID: "pause-1", Kind: "reanalyze"})
 
 	var policyCalls atomic.Int32
 	secondPause := make(chan time.Time, 1)
 	delivered := make(chan time.Time, 1)
-	cancel, done := runConsumer(t, b, queue.TopicParseBackfill, queue.ConsumeOptions{
+	cancel, done := runConsumer(t, b, topic, queue.ConsumeOptions{
 		Durable:      "backfill-pause",
 		AckWait:      5 * time.Second,
 		FetchTimeout: 200 * time.Millisecond,
@@ -771,9 +774,10 @@ func TestBatchPolicyPauseDelaysDelivery(t *testing.T) {
 
 func TestBatchPolicyIntervalSleepsBetweenBatches(t *testing.T) {
 	b := openTestBroker(t, Options{})
+	topic := queue.Topic("test.backfill.interval")
 	deliveredAt := make(chan time.Time, 4)
 	deliveredIDs := make(chan string, 4)
-	cancel, done := runConsumer(t, b, queue.TopicParseBackfill, queue.ConsumeOptions{
+	cancel, done := runConsumer(t, b, topic, queue.ConsumeOptions{
 		Durable:      "backfill-interval",
 		AckWait:      5 * time.Second,
 		FetchTimeout: 100 * time.Millisecond,
@@ -784,8 +788,8 @@ func TestBatchPolicyIntervalSleepsBetweenBatches(t *testing.T) {
 		return nil
 	})
 
-	mustPublish(t, b, queue.TopicParseBackfill, queue.Message{ID: "batch-1", Kind: "parse"})
-	mustPublish(t, b, queue.TopicParseBackfill, queue.Message{ID: "batch-2", Kind: "parse"})
+	mustPublish(t, b, topic, queue.Message{ID: "batch-1", Kind: "reanalyze"})
+	mustPublish(t, b, topic, queue.Message{ID: "batch-2", Kind: "reanalyze"})
 
 	if got := awaitValue(t, deliveredIDs, 5*time.Second, "first batch delivery"); got != "batch-1" {
 		t.Fatalf("first delivery = %q, want batch-1", got)
@@ -873,8 +877,8 @@ func TestEmbeddedRestartIsIdempotentAndPersistsProgress(t *testing.T) {
 	ctx := context.Background()
 
 	b1 := openTestBroker(t, Options{StoreDir: storeDir})
-	mustPublish(t, b1, queue.TopicParseBackfill, queue.Message{
-		ID: "persist-1", Kind: "parse", Lane: "backfill", TraceID: "trace-persist",
+	mustPublish(t, b1, queue.TopicAnalysis, queue.Message{
+		ID: "persist-1", Kind: "reanalyze", TraceID: "trace-persist",
 	})
 	if err := b1.Close(ctx); err != nil {
 		t.Fatalf("Close first broker: %v", err)
@@ -884,8 +888,8 @@ func TestEmbeddedRestartIsIdempotentAndPersistsProgress(t *testing.T) {
 	// failing with "stream exists", and the stored message must survive.
 	b2 := openTestBroker(t, Options{StoreDir: storeDir})
 	delivered := make(chan queue.Message, 2)
-	cancel, done := runConsumer(t, b2, queue.TopicParseBackfill, queue.ConsumeOptions{
-		Durable:      "backfill-persist",
+	cancel, done := runConsumer(t, b2, queue.TopicAnalysis, queue.ConsumeOptions{
+		Durable:      "analysis-persist",
 		AckWait:      5 * time.Second,
 		FetchTimeout: 150 * time.Millisecond,
 	}, func(_ context.Context, msg queue.Message) error {
@@ -905,8 +909,8 @@ func TestEmbeddedRestartIsIdempotentAndPersistsProgress(t *testing.T) {
 	// message must not come back.
 	b3 := openTestBroker(t, Options{StoreDir: storeDir})
 	redelivered := make(chan queue.Message, 1)
-	cancel3, done3 := runConsumer(t, b3, queue.TopicParseBackfill, queue.ConsumeOptions{
-		Durable:      "backfill-persist",
+	cancel3, done3 := runConsumer(t, b3, queue.TopicAnalysis, queue.ConsumeOptions{
+		Durable:      "analysis-persist",
 		AckWait:      5 * time.Second,
 		FetchTimeout: 150 * time.Millisecond,
 	}, func(_ context.Context, msg queue.Message) error {
@@ -926,8 +930,8 @@ func TestEmbeddedRestartIsIdempotentAndPersistsProgress(t *testing.T) {
 
 func TestDuplicateMessageIDIsDeduplicated(t *testing.T) {
 	b := openTestBroker(t, Options{})
-	topic := queue.TopicParseFresh
-	msg := queue.Message{ID: "dup-1", Kind: "parse", TraceID: "trace-dup"}
+	topic := queue.TopicAnalysis
+	msg := queue.Message{ID: "dup-1", Kind: "reanalyze", TraceID: "trace-dup"}
 	mustPublish(t, b, topic, msg)
 	mustPublish(t, b, topic, msg)
 
@@ -962,7 +966,7 @@ func TestDuplicateMessageIDIsDeduplicated(t *testing.T) {
 		t.Fatalf("duplicate message ID was delivered twice: %+v", extra)
 	case <-time.After(350 * time.Millisecond):
 	}
-	mustPublish(t, b, topic, queue.Message{ID: "dup-2", Kind: "parse"})
+	mustPublish(t, b, topic, queue.Message{ID: "dup-2", Kind: "reanalyze"})
 	if got := awaitValue(t, delivered, 5*time.Second, "message with a fresh ID"); got.ID != "dup-2" {
 		t.Fatalf("delivered ID = %q, want dup-2", got.ID)
 	}
@@ -971,7 +975,7 @@ func TestDuplicateMessageIDIsDeduplicated(t *testing.T) {
 func TestMalformedMessageIsDroppedOnce(t *testing.T) {
 	logger, logs := captureLogger()
 	b := openTestBroker(t, Options{Logger: logger})
-	topic := queue.TopicParseFresh
+	topic := queue.TopicAnalysis
 	subject, err := topicSubject(b.prefix, topic)
 	if err != nil {
 		t.Fatalf("topicSubject: %v", err)
@@ -981,7 +985,7 @@ func TestMalformedMessageIsDroppedOnce(t *testing.T) {
 	if _, err := b.js.Publish(ctx, subject, []byte("{not-json")); err != nil {
 		t.Fatalf("publish malformed message: %v", err)
 	}
-	mustPublish(t, b, topic, queue.Message{ID: "valid-1", Kind: "parse"})
+	mustPublish(t, b, topic, queue.Message{ID: "valid-1", Kind: "reanalyze"})
 
 	delivered := make(chan queue.Message, 2)
 	var calls atomic.Int32
@@ -1097,33 +1101,34 @@ func TestStatsReportsStreamAndConsumerState(t *testing.T) {
 	if !stats.Connected {
 		t.Fatal("Stats().Connected = false, want true for an open embedded broker")
 	}
-	if len(stats.Topics) != len(knownTopics) {
-		t.Fatalf("Stats() topics = %d, want %d", len(stats.Topics), len(knownTopics))
+	if len(stats.Topics) != len(knownTopics)+len(knownEventTopics) {
+		t.Fatalf("Stats() topics = %d, want %d", len(stats.Topics), len(knownTopics)+len(knownEventTopics))
 	}
-	if fresh := topicStatsFor(t, stats, queue.TopicParseFresh); fresh.Stream != "trajecta_parse_fresh" ||
-		fresh.Subject != "trajecta.parse.fresh" || fresh.Messages != 0 {
-		t.Fatalf("empty fresh stats = %+v", fresh)
+	if analysis := topicStatsFor(t, stats, queue.TopicAnalysis); analysis.Stream != "trajecta_analysis" ||
+		analysis.Subject != "trajecta.analysis" || analysis.Messages != 0 {
+		t.Fatalf("empty analysis stats = %+v", analysis)
+	}
+	if audit := topicStatsFor(t, stats, queue.Topic(queue.EventMaskAudit)); audit.Stream != "trajecta_event_mask_audit" ||
+		audit.Subject != "trajecta.event.mask.audit" || audit.Messages != 0 {
+		t.Fatalf("empty mask.audit event stats = %+v", audit)
 	}
 
-	mustPublish(t, b, queue.TopicParseFresh, queue.Message{ID: "stats-1", Kind: "parse", TraceID: "trace-stats"})
+	mustPublish(t, b, queue.TopicAnalysis, queue.Message{ID: "stats-1", Kind: "reanalyze", TraceID: "trace-stats"})
 	stats, err = b.Stats(ctx)
 	if err != nil {
 		t.Fatalf("Stats() after publish error = %v", err)
 	}
-	fresh := topicStatsFor(t, stats, queue.TopicParseFresh)
-	if fresh.Messages != 1 || fresh.Bytes == 0 {
-		t.Fatalf("fresh stats after publish = %+v, want one stored message with bytes", fresh)
+	analysis := topicStatsFor(t, stats, queue.TopicAnalysis)
+	if analysis.Messages != 1 || analysis.Bytes == 0 {
+		t.Fatalf("analysis stats after publish = %+v, want one stored message with bytes", analysis)
 	}
-	if fresh.Pending != 0 || fresh.AckPending != 0 || fresh.Consumers != 0 {
-		t.Fatalf("fresh consumer counters before a consumer = %+v, want zero", fresh)
-	}
-	if backfill := topicStatsFor(t, stats, queue.TopicParseBackfill); backfill.Messages != 0 {
-		t.Fatalf("backfill stats = %+v, want empty", backfill)
+	if analysis.Pending != 0 || analysis.AckPending != 0 || analysis.Consumers != 0 {
+		t.Fatalf("analysis consumer counters before a consumer = %+v, want zero", analysis)
 	}
 
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
-	runConsumer(t, b, queue.TopicParseFresh, queue.ConsumeOptions{
+	runConsumer(t, b, queue.TopicAnalysis, queue.ConsumeOptions{
 		Durable:    "stats-workers",
 		AckWait:    time.Minute,
 		MaxDeliver: 3,
@@ -1136,15 +1141,15 @@ func TestStatsReportsStreamAndConsumerState(t *testing.T) {
 			return ctx.Err()
 		}
 	})
-	awaitValue(t, started, 5*time.Second, "fresh stats consumer to receive the message")
+	awaitValue(t, started, 5*time.Second, "analysis stats consumer to receive the message")
 
 	stats, err = b.Stats(ctx)
 	if err != nil {
 		t.Fatalf("Stats() with in-flight message error = %v", err)
 	}
-	fresh = topicStatsFor(t, stats, queue.TopicParseFresh)
-	if fresh.Consumers != 1 || fresh.AckPending != 1 || fresh.Pending != 0 || fresh.Consumer == "" {
-		t.Fatalf("fresh stats while message is in flight = %+v, want one consumer with one ack-pending message", fresh)
+	analysis = topicStatsFor(t, stats, queue.TopicAnalysis)
+	if analysis.Consumers != 1 || analysis.AckPending != 1 || analysis.Pending != 0 || analysis.Consumer == "" {
+		t.Fatalf("analysis stats while message is in flight = %+v, want one consumer with one ack-pending message", analysis)
 	}
 	close(release)
 	waitFor(t, 5*time.Second, "message to be acknowledged", func() bool {
@@ -1152,8 +1157,8 @@ func TestStatsReportsStreamAndConsumerState(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		fresh := topicStatsFor(t, stats, queue.TopicParseFresh)
-		return fresh.Messages == 0 && fresh.AckPending == 0
+		analysis := topicStatsFor(t, stats, queue.TopicAnalysis)
+		return analysis.Messages == 0 && analysis.AckPending == 0
 	})
 }
 

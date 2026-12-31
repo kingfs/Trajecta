@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -16,6 +17,25 @@ import (
 	"github.com/kingfs/Trajecta/internal/recorder"
 	"github.com/kingfs/Trajecta/internal/store"
 )
+
+// waitForEntryBodyWriteCalls waits for the background entry body writer to
+// observe at least want writes. The entry body is now written by an
+// asynchronous bounded writer, so a test that injects a failure on the Nth
+// chunk must synchronize with the goroutine instead of assuming the write
+// happened before writeBody returned.
+func waitForEntryBodyWriteCalls(t *testing.T, calls *atomic.Int32, want int32) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if got := calls.Load(); got >= want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("responsesEntryWriteBody calls = %d, want at least %d", calls.Load(), want)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
 
 // TestResponsesEntryWriteBodyNoSpaceAbortsRecording covers the #107-B minimum
 // for the local Responses entry: an ENOSPC/EDQUOT write failure is classified as
@@ -58,26 +78,36 @@ func TestResponsesEntryWriteBodyNoSpaceAbortsRecording(t *testing.T) {
 				},
 			}
 			entry := &responsesEntryRecorder{recorder: rec, logInfo: info, startedAt: time.Now()}
+			// Production always writes the header before the body; doing so also
+			// starts the async body writer after the synchronous header bytes.
+			entry.writeHeader(http.StatusOK, http.Header{"Content-Type": {"application/json"}})
 
 			previousWrite := responsesEntryWriteBody
-			calls := 0
+			var calls atomic.Int32
 			responsesEntryWriteBody = func(f *os.File, data []byte) (int, error) {
-				calls++
-				if calls == 2 {
+				if calls.Add(1) == 2 {
 					return 0, &os.PathError{Op: "write", Path: f.Name(), Err: tc.errno}
 				}
 				return f.Write(data)
 			}
 			t.Cleanup(func() { responsesEntryWriteBody = previousWrite })
 
-			// First chunk lands on disk; the second fails mid-response.
+			// First chunk lands on disk; the second fails mid-response. The body
+			// is written by the background writer, so wait for the first chunk
+			// before enqueueing the failure-inducing second one.
 			entry.writeBody([]byte("first chunk"))
-			if calls != 1 || info.File == nil {
-				t.Fatalf("first chunk was not recorded before the injected failure (calls=%d)", calls)
+			waitForEntryBodyWriteCalls(t, &calls, 1)
+			if info.File == nil {
+				t.Fatal("first chunk unexpectedly aborted the entry recording")
 			}
 			entry.writeBody([]byte("second chunk"))
-			if calls != 2 {
-				t.Fatalf("write calls = %d, want 2", calls)
+			// Finalization waits for the async body writer and turns the failed
+			// chunk into the same capacity event / cassette removal the old
+			// synchronous chunk write produced immediately.
+			entry.finalize(http.StatusOK)
+			waitForEntryBodyWriteCalls(t, &calls, 2)
+			if got := calls.Load(); got != 2 {
+				t.Fatalf("write calls = %d, want 2", got)
 			}
 
 			if info.File != nil {
@@ -93,8 +123,8 @@ func TestResponsesEntryWriteBodyNoSpaceAbortsRecording(t *testing.T) {
 			// Later writes and finalize must be no-ops for the abandoned cassette.
 			entry.writeBody([]byte("third chunk"))
 			entry.writeHeader(http.StatusOK, http.Header{})
-			if calls != 2 {
-				t.Fatalf("write calls after abort = %d, want 2", calls)
+			if got := calls.Load(); got != 2 {
+				t.Fatalf("write calls after abort = %d, want 2", got)
 			}
 			entry.finalize(http.StatusOK)
 			if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
@@ -202,6 +232,7 @@ func TestResponsesEntryWriteBodyNonCapacityFailureIsObservable(t *testing.T) {
 		},
 	}
 	entry := &responsesEntryRecorder{recorder: rec, logInfo: info, startedAt: time.Now()}
+	entry.writeHeader(http.StatusOK, http.Header{"Content-Type": {"application/json"}})
 
 	var logs lockedLogBuffer
 	previousLogger := slog.Default()
@@ -209,10 +240,9 @@ func TestResponsesEntryWriteBodyNonCapacityFailureIsObservable(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previousLogger) })
 
 	previousWrite := responsesEntryWriteBody
-	calls := 0
+	var calls atomic.Int32
 	responsesEntryWriteBody = func(f *os.File, data []byte) (int, error) {
-		calls++
-		if calls == 2 {
+		if calls.Add(1) == 2 {
 			return 0, &os.PathError{Op: "write", Path: f.Name(), Err: syscall.EIO}
 		}
 		return f.Write(data)
@@ -221,12 +251,16 @@ func TestResponsesEntryWriteBodyNonCapacityFailureIsObservable(t *testing.T) {
 
 	// First chunk lands on disk; the second fails mid-response with EIO.
 	entry.writeBody([]byte("first chunk"))
-	if calls != 1 || info.File == nil {
-		t.Fatalf("first chunk was not recorded before the injected failure (calls=%d)", calls)
+	waitForEntryBodyWriteCalls(t, &calls, 1)
+	if info.File == nil {
+		t.Fatal("first chunk unexpectedly aborted the entry recording")
 	}
 	entry.writeBody([]byte("second chunk"))
-	if calls != 2 {
-		t.Fatalf("write calls = %d, want 2", calls)
+	// Finalization drains the async body writer and surfaces the EIO failure.
+	entry.finalize(http.StatusOK)
+	waitForEntryBodyWriteCalls(t, &calls, 2)
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("write calls = %d, want 2", got)
 	}
 
 	if info.File != nil {

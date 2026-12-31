@@ -14,11 +14,11 @@ Trajecta 的观测层把记录下来的原始 HTTP 交换解析成语义结构�
 
 `.http cassette → XIR 解析/Observation 投影 → SaveObservationAndDerived（observation + 资源 + 项目，单事务） → observation 检测器 → SaveFindings`。`analysis.parser_engine` 默认 `xir`，可选 `observe` 回退；无 XIR codec 的客户端入口交换回退 observe。
 
-- recorder/finalize 与历史回填 planner 通过写 `parse_jobs` 账本入队；任务经 NATS work queue 的 `parse.fresh`（新流量）与 `parse.backfill`（历史）两个 topic 投递给 `observeworker.Parser.HandleTrace`。`app_settings.analysis.queue` 只保留解析最大尝试数与历史回填节奏/范围，热应用不需重启；配置与消息流程见 [任务队列与 NATS 投递](./NATS_QUEUE.md)。
-- worker 从账本读取行并用 `StartParseJob` 原子开始一次投递（`attempts+1`）；完成/失败/释放都按 `attempts` 令牌校验，避免陈旧投递覆盖新状态。没有数据库租约或 reclaim：未 ack 的消息由 JetStream 在 `AckWait` 后重投，执行期间由 `InProgress` 心跳保活；解析失败按 `parse_max_attempts` 重试，达到上限后记为 `failed`。
+- recorder/finalize、历史回填 planner、资源/项目 backfill、导入与 `trajecta analyze scan-cassettes` 通过写 `parse_jobs` 账本入队；解析经持久事件流 `cassette.recorded.fresh`（新流量）与 `cassette.recorded.backfill`（历史）投递给 `observeworker.Parser.HandleTrace`（消费组 `parse-workers`），不再是 work-queue topic。`app_settings.analysis.queue` 只保留解析最大尝试数与历史回填节奏/范围，热应用不需重启；配置与消息流程见 [异步消息与任务队列](./NATS_QUEUE.md)。
+- worker 从账本读取行并用 `StartParseJob` 原子开始一次投递（`attempts+1`）；完成/失败/释放都按 `attempts` 令牌校验，避免陈旧投递覆盖新状态。没有数据库租约或 reclaim：未 ack 的事件由 JetStream 在 `AckWait` 后重投，执行期间由 `InProgress` 心跳保活；解析失败按 `parse_max_attempts` 重试，达到上限后记为 `failed`。`memory` 后端不持久、`AckWait` 不生效且不重放订阅前的事件，仅用于单进程/测试或明确接受尽力投递的部署。
 - 历史回填按终结水位遍历：只越过本代起点之后已达终态的 trace，失败按最大尝试数重试或显式 `failed`；默认只覆盖会声明项目目录的 harness，不因缺少项目行反复扫描无声明流量；scope 变更或旧格式游标升级会重置游标并重扫。
 - `SaveObservationAndDerived` 把 observation 摘要、资源、项目两个派生索引与 `parse_jobs` 终态放在同一个事务里提交（reanalysis 经 `PersistObservationAndDerived` 复用同一原子写；rescan 不写 observation/`parse_jobs`），不存 semantic_nodes 树；详情从 cassette 重解析。findings 不在这笔事务里：自动检测或 `SaveFindings` 失败时 observation 仍保留，任务标为 `parse_jobs.status=degraded` 并写一条 `system_events`（`source=parse_worker`、`category=analysis`、fingerprint `parse:findings_failed:<trace_id>`），不重新排队；之后任何成功的 `SaveFindings`（例如人工重分析）会在同一事务内把该 trace 的 degraded 恢复为 parsed，但不推进 `parse_jobs.updated_at`（避免把旧代 degraded 当作本代已归因的终态）。
-- 实现入口：`internal/observeworker/worker.go`、`internal/observeworker/backfill.go`、`internal/store/analysis_queue.go`、`internal/jobqueue`、`internal/queue/nats`、`internal/detector`、`internal/reanalysis`。
+- 实现入口：`internal/observeworker/worker.go`、`internal/observeworker/backfill.go`、`internal/store/analysis_queue.go`、`internal/jobqueue`、`internal/queue`、`internal/queue/nats`、`internal/queue/memory`、`internal/queue/factory`、`internal/detector`、`internal/reanalysis`。
 
 ## Observation IR 顶层结构
 
@@ -303,11 +303,11 @@ type Detector interface {
 `internal/reanalysis` 提供 job 化的 reparse、rescan、repair-usage、reanalyze，覆盖 trace、session、batch 三种 target：
 
 - 步骤常量：`reparse_observation`、`scan_findings`、`repair_usage`、`session_analysis`。
-- 同步 `Service` API（trace/session/batch、同步/异步入队、inline 任务、batch 子任务经队列）保持不变；`reanalysis.Worker.HandleJob` 消费 `analysis` topic 的消息并按 job id 结算账本，不再轮询数据库；batch 子任务通过 `Enqueue*` 写成 `queued` 行后由队列投递。
+- 同步 `Service` API（trace/session/batch、同步/异步入队、inline 任务、batch 子任务经队列）保持不变；`reanalysis.Worker.HandleJob` 消费 `analysis` 任务队列的消息并按 job id 结算账本，不再轮询数据库；batch 子任务通过 `Enqueue*` 写成 `queued` 行后由任务队列投递。
 - `ReparseTrace` 重建 Observation IR 并保存；`RescanTrace` 只读已存观测重跑检测器；`RepairTraceUsage` 用 `llm.ResponsePipeline` 从响应体重抽 usage 并更新索引（仅 `RewriteCassette` 时重写 V3 prelude，不改变 raw payload）。
 - 结果携带 `RequestNodes`、`ResponseNodes`、`StreamEvents`、`FindingCount`、`CriticalFindings`、`HighFindings`，并写入 `analysis_jobs`。
 
-CLI 入口（`internal/cli/analyze.go`）：`analyze reparse`、`analyze scan`、`analyze repair-usage`、`analyze reanalyze`、`analyze batch` 是 `Hidden: true` 的隐藏内部子命令（`analyze refresh`、`analyze session`、`analyze regroup-findings`、`analyze backfill-exchanges` 与 `audit query`、`audit tool-calls` 不隐藏）。完整命令清单由 [STORAGE_AND_DEPLOYMENT.md](./STORAGE_AND_DEPLOYMENT.md) 维护，这里只保留重分析相关入口。
+CLI 入口（`internal/cli/analyze.go`）：`analyze reparse`、`analyze scan`、`analyze repair-usage`、`analyze reanalyze`、`analyze batch` 是 `Hidden: true` 的隐藏内部子命令（`analyze refresh`、`analyze session`、`analyze regroup-findings`、`analyze backfill-exchanges`、`analyze scan-cassettes` 与 `audit query`、`audit tool-calls` 不隐藏）。完整命令清单由 [STORAGE_AND_DEPLOYMENT.md](./STORAGE_AND_DEPLOYMENT.md) 维护，这里只保留重分析相关入口。
 
 `analyze backfill-exchanges` 调用 `store.BackfillExchangeMetadata`，只更新 DB 索引、不重写 cassette，返回 `scanned`、`updated_model`、`updated_entry`、`legacy_or_unknown`、`missing_cassette`、`conflicts`、`dry_run`，并支持 `--dry-run`。
 

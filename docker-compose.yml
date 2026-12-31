@@ -22,9 +22,11 @@
 #             scripts under scripts/postgres.
 #   nats      optional standalone NATS JetStream broker (profile "nats").
 #             Enable it with COMPOSE_PROFILES=nats in .env and set
-#             TRAJECTA_QUEUE_MODE=external and
+#             TRAJECTA_QUEUE_BACKEND=nats, TRAJECTA_QUEUE_MODE=external and
 #             TRAJECTA_QUEUE_NATS_URL=nats://nats:4222; otherwise Trajecta uses
-#             its in-process embedded queue and no broker container starts.
+#             its in-process embedded NATS queue and no broker container starts.
+#             TRAJECTA_QUEUE_BACKEND=memory selects the non-durable in-process
+#             backend and also starts no broker container.
 #   tools     optional overlay (docker-compose.tools.yml) for SearXNG/web_search.
 
 x-logging: &default-logging
@@ -52,10 +54,13 @@ services:
       TRAJECTA_DATABASE_DRIVER: postgres
       TRAJECTA_DATABASE_DSN: ${TRAJECTA_DATABASE_DSN:-postgres://${POSTGRES_USER:-trajecta}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-trajecta}?sslmode=disable}
       # Task queue transport. Empty keeps the config/config.yaml default
-      # (embedded). Set TRAJECTA_QUEUE_MODE=external and TRAJECTA_QUEUE_NATS_URL
-      # to use standalone NATS; enable the nats profile as well when that
-      # broker is the bundled Compose service.
+      # (backend nats, embedded). Set TRAJECTA_QUEUE_MODE=external and
+      # TRAJECTA_QUEUE_NATS_URL to use standalone NATS; enable the nats profile
+      # as well when that broker is the bundled Compose service. Set
+      # TRAJECTA_QUEUE_BACKEND=memory for the non-durable in-process backend
+      # (no nats container, address or store directory needed).
       TRAJECTA_QUEUE_MODE: ${TRAJECTA_QUEUE_MODE:-}
+      TRAJECTA_QUEUE_BACKEND: ${TRAJECTA_QUEUE_BACKEND:-}
       TRAJECTA_QUEUE_NATS_URL: ${TRAJECTA_QUEUE_NATS_URL:-}
       # Optional queue tuning. Empty keeps the mounted config/config.yaml value,
       # so these only need to be set when the deployment overrides that file.

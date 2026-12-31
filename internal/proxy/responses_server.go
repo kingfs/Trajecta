@@ -40,6 +40,13 @@ var responsesEntryWriteBody = func(f *os.File, data []byte) (int, error) {
 	return f.Write(data)
 }
 
+// entryCassetteBodyWrite is the low-level write seam used by the entry body
+// writer. It reads responsesEntryWriteBody at call time so the existing test
+// hook still injects failures into the asynchronous body path.
+func entryCassetteBodyWrite(f *os.File, data []byte) (int, error) {
+	return responsesEntryWriteBody(f, data)
+}
+
 type responsesChatCompletionsAdapter struct {
 	router          *router.Router
 	recorder        *recorder.Recorder
@@ -655,7 +662,7 @@ func (h *Handler) prepareLocalResponsesEntryRecording(r *http.Request, body []by
 }
 
 func (r *responsesEntryRecorder) writeHeader(statusCode int, header http.Header) {
-	if r == nil || r.logInfo == nil || r.logInfo.File == nil {
+	if r == nil || r.finalized || r.logInfo == nil || r.logInfo.File == nil {
 		return
 	}
 	if _, err := responseCassetteWrite(r.logInfo.File, []byte("\n")); err != nil {
@@ -682,16 +689,36 @@ func (r *responsesEntryRecorder) writeHeader(statusCode int, header http.Header)
 	isStream := llm.DetectStreamingResponse(header)
 	r.logInfo.Header.Layout.IsStream = isStream
 	r.pipeline = llm.NewResponsePipeline(r.logInfo.Header.Meta.Provider, r.logInfo.Header.Meta.Endpoint, isStream)
+	// Headers and the separator are on disk before the asynchronous body writer
+	// starts, so the cassette layout always keeps the header before the body.
+	r.ensureBodyWriter()
+}
+
+// ensureBodyWriter lazily creates (or returns) the bounded asynchronous writer
+// for this entry's response body. It is created after the header write so the
+// synchronous header bytes always precede the body bytes.
+func (r *responsesEntryRecorder) ensureBodyWriter() *recorder.AsyncBodyWriter {
+	if r == nil || r.logInfo == nil || r.logInfo.File == nil {
+		return nil
+	}
+	if r.logInfo.PendingBody != nil {
+		return r.logInfo.PendingBody
+	}
+	return r.recorder.BeginBodyWriter(r.logInfo, "write responses entry response body", entryCassetteBodyWrite)
 }
 
 func (r *responsesEntryRecorder) writeBody(data []byte) {
-	if r == nil || r.logInfo == nil || r.logInfo.File == nil || len(data) == 0 {
+	if r == nil || r.finalized || r.logInfo == nil || r.logInfo.File == nil || len(data) == 0 {
 		return
 	}
 	if r.logInfo.Header.Meta.TTFTMs <= 0 && !r.startedAt.IsZero() {
 		r.logInfo.Header.Meta.TTFTMs = time.Since(r.startedAt).Milliseconds()
 	}
-	written, err := responsesEntryWriteBody(r.logInfo.File, data)
+	writer := r.ensureBodyWriter()
+	if writer == nil {
+		return
+	}
+	written, err := writer.Write(data)
 	if err != nil {
 		r.logInfo.Header.Meta.Error = "write responses entry response body: " + err.Error()
 		// The client response is unaffected because the tee already delivered
@@ -730,6 +757,22 @@ func (r *responsesEntryRecorder) finalize(statusCode int) {
 		return
 	}
 	r.finalized = true
+	// The entry body was written by a bounded background writer. Wait for it
+	// before building the final recording; a failed body write discards the
+	// incomplete cassette with the same capacity/write-failure semantics as the
+	// old synchronous chunk write (which used to report the error per chunk).
+	if r.logInfo.File != nil {
+		if err := r.recorder.WaitBodyWriter(r.logInfo); err != nil {
+			r.logInfo.Header.Meta.Error = "write responses entry response body: " + err.Error()
+			abortErr := r.recorder.AbortIncompleteRecording(r.logInfo, "write responses entry response body", err)
+			slog.Error("Failed to write responses entry response body",
+				"path", r.logInfo.Path,
+				"trace_id", r.logInfo.Header.Meta.TraceID,
+				"error", err,
+				"abort_error", abortErr)
+			return
+		}
+	}
 	if r.pipeline != nil {
 		r.pipeline.Finalize()
 		if usage, ok := r.pipeline.Usage(); ok {
@@ -930,7 +973,14 @@ func recordResponsesServerChatResponse(rec *recorder.Recorder, logInfo *recorder
 	respBody, readErr := io.ReadAll(sniffer)
 	closeErr := sniffer.Close()
 	recordSecretRestored(logInfo, restorer, startedAt)
-	if writeErr := sniffer.WriteErr; writeErr != nil {
+	writeErr := sniffer.WriteErr
+	if writeErr == nil {
+		// The response body is recorded by a bounded background writer; wait for
+		// it so a write failure stays fail-closed for this local model call
+		// instead of surfacing only when the cassette is finalized.
+		writeErr = rec.WaitBodyWriter(logInfo)
+	}
+	if writeErr != nil {
 		abortErr := abortRecordingWrite(rec, logInfo, "write chat completion response body", writeErr)
 		return respBody, isStream, runtime.RecordingWriteError{Cause: fmt.Errorf("write chat completion response body: %w", abortErr)}
 	}
@@ -965,7 +1015,13 @@ func recordResponsesServerChatStreamResponse(rec *recorder.Recorder, logInfo *re
 	chatResp, readErr := chatclient.AggregateChatCompletionStreamWithCallback(sniffer, handle)
 	closeErr := sniffer.Close()
 	recordSecretRestored(logInfo, restorer, startedAt)
-	if writeErr := sniffer.WriteErr; writeErr != nil {
+	writeErr := sniffer.WriteErr
+	if writeErr == nil {
+		// Same fail-closed wait as the non-streaming path: the background body
+		// writer must finish before the model call reports success.
+		writeErr = rec.WaitBodyWriter(logInfo)
+	}
+	if writeErr != nil {
 		abortErr := abortRecordingWrite(rec, logInfo, "write chat completion response body", writeErr)
 		return runtime.ChatCompletionResponse{}, isStream, runtime.RecordingWriteError{Cause: fmt.Errorf("write chat completion response body: %w", abortErr)}
 	}
@@ -1004,7 +1060,7 @@ func responsesServerChatResponseSniffer(rec *recorder.Recorder, logInfo *recorde
 	}
 	return &gateway.UsageSniffer{
 		Source:      respBody,
-		File:        responseCassetteBody(logInfo),
+		File:        responseCassetteBody(rec, logInfo, "write chat completion response body"),
 		Count:       &logInfo.Header.Layout.ResBodyLen,
 		Usage:       &logInfo.Usage,
 		RecordUsage: &logInfo.Header.Usage,

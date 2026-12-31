@@ -358,6 +358,10 @@ func (r *Recorder) ensureResponseBodyWithinLimit(info *LogInfo) error {
 		return nil
 	}
 	detail := fmt.Sprintf("res_body_len=%d limit_bytes=%d", info.Header.Layout.ResBodyLen, bodyLimit)
+	// Defensive: UpdateLogFile waits for the body writer before reaching this
+	// check, but never close a file while a background body writer may still
+	// reference it.
+	r.AbortBodyWriter(info)
 	if info.File != nil {
 		_ = info.File.Close()
 	}
@@ -506,6 +510,7 @@ func (r *Recorder) finalizeRecordingError(info *LogInfo, cause error) error {
 	if info == nil || cause == nil || newWriteCapacityError("finalize", info.Path, cause) == nil {
 		return cause
 	}
+	r.AbortBodyWriter(info)
 	abort := r.abortRecordingFile(info.Header.Meta.TraceID, info.Path, info.File, "finalize", cause)
 	info.File = nil
 	return abort.err
@@ -572,8 +577,16 @@ func (r *Recorder) recordRecordingWriteFailure(info *LogInfo, op string, cause e
 // classified capacity error or the original failure (joined with cleanup
 // errors when removal failed) so the caller can log/report it.
 func (r *Recorder) AbortIncompleteRecording(info *LogInfo, op string, cause error) error {
-	if info == nil || cause == nil {
+	if info == nil {
 		return cause
+	}
+	// Stop the async body writer before closing or removing the file: a
+	// background write racing the close would either hit a closed descriptor or
+	// leak its goroutine. Abort is idempotent and unblocks a Write waiting on
+	// backpressure.
+	r.AbortBodyWriter(info)
+	if cause == nil {
+		return nil
 	}
 	abort := r.abortRecordingFile(info.Header.Meta.TraceID, info.Path, info.File, op, cause)
 	info.File = nil

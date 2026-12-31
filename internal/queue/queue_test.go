@@ -12,14 +12,38 @@ import (
 func TestTopicConstantsAreStable(t *testing.T) {
 	t.Parallel()
 	cases := map[Topic]string{
-		TopicParseFresh:    "parse.fresh",
-		TopicParseBackfill: "parse.backfill",
-		TopicAnalysis:      "analysis",
+		TopicAnalysis: "analysis",
 	}
 	for topic, want := range cases {
 		if string(topic) != want {
 			t.Errorf("topic constant %v = %q, want %q", topic, topic, want)
 		}
+	}
+}
+
+func TestEventTopicConstantsAreStable(t *testing.T) {
+	t.Parallel()
+	cases := map[EventTopic]string{
+		EventCassetteRecordedFresh:    "cassette.recorded.fresh",
+		EventCassetteRecordedBackfill: "cassette.recorded.backfill",
+		EventMaskAudit:                "mask.audit",
+	}
+	for topic, want := range cases {
+		if string(topic) != want {
+			t.Errorf("event topic constant %v = %q, want %q", topic, topic, want)
+		}
+	}
+	if got := EventTopicForCassetteLane("fresh"); got != EventCassetteRecordedFresh {
+		t.Errorf("EventTopicForCassetteLane(fresh) = %q, want fresh event topic", got)
+	}
+	if got := EventTopicForCassetteLane("backfill"); got != EventCassetteRecordedBackfill {
+		t.Errorf("EventTopicForCassetteLane(backfill) = %q, want backfill event topic", got)
+	}
+	if got := EventTopicForCassetteLane(""); got != EventCassetteRecordedFresh {
+		t.Errorf("EventTopicForCassetteLane(empty) = %q, want fresh event topic", got)
+	}
+	if got := EventTopicForCassetteLane("unknown"); got != EventCassetteRecordedFresh {
+		t.Errorf("EventTopicForCassetteLane(unknown) = %q, want fresh event topic", got)
 	}
 }
 

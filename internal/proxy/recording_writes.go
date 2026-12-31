@@ -17,21 +17,29 @@ var responseCassetteWrite = func(f *os.File, data []byte) (int, error) {
 	return f.Write(data)
 }
 
-// cassetteWriter adapts an open cassette file to io.Writer for the response
-// pipelines so their body writes go through responseCassetteWrite too.
-type cassetteWriter struct{ file *os.File }
-
-func (w cassetteWriter) Write(data []byte) (int, error) {
-	return responseCassetteWrite(w.file, data)
+// responseCassetteBodyWrite is the low-level write seam used by the bounded
+// async body writer. It reads responseCassetteWrite at call time so the
+// existing failure-injection hook keeps covering the asynchronous body path
+// even when a test replaces it after the writer was created.
+func responseCassetteBodyWrite(f *os.File, data []byte) (int, error) {
+	return responseCassetteWrite(f, data)
 }
 
-// responseCassetteBody returns the writer a response pipeline records into, or
-// nil when the recording is unavailable or has already been aborted.
-func responseCassetteBody(logInfo *recorder.LogInfo) io.Writer {
+// responseCassetteBody returns the bounded async writer a response pipeline
+// records its body into, or nil when the recording is unavailable or has
+// already been aborted. Headers and separators are still written synchronously
+// before this writer is created, so the cassette layout keeps headers before
+// body. The body writer uses responseCassetteWrite as its low-level write seam
+// so tests can still inject ENOSPC/EDQUOT/EIO failures into the async path.
+func responseCassetteBody(rec *recorder.Recorder, logInfo *recorder.LogInfo, stage string) io.Writer {
 	if logInfo == nil || logInfo.File == nil {
 		return nil
 	}
-	return cassetteWriter{file: logInfo.File}
+	writer := rec.BeginBodyWriter(logInfo, stage, responseCassetteBodyWrite)
+	if writer == nil {
+		return nil
+	}
+	return writer
 }
 
 // abortRecordingWrite closes and removes a cassette whose response write
