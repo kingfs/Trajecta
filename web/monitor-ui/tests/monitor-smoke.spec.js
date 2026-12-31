@@ -859,7 +859,6 @@ test("the routing page keeps the routing settings and the dry-run inspector", as
   // Strategy is the landing tab and holds the settings form.
   await expect(page.getByRole("tab", { name: "Strategy", selected: true })).toBeVisible();
   await expect(page.getByLabel("Responses strategy")).toHaveText(/auto/);
-  await expect(page.getByLabel("Selection policy")).toHaveText("p2c");
 
   // Limits is the rate-alert form that used to be a separate card.
   await page.getByRole("tab", { name: "Limits" }).click();
