@@ -796,11 +796,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // lands as a normal trace in the vault.
 func (h *Handler) ServeTrusted(w http.ResponseWriter, r *http.Request, principal auth.Principal) {
 	if h == nil || r == nil {
-		http.Error(w, "proxy handler is not configured", http.StatusServiceUnavailable)
+		writeProxyError(w, r, http.StatusServiceUnavailable, "proxy_not_configured", "proxy handler is not configured")
 		return
 	}
 	if strings.TrimSpace(principal.Username) == "" && principal.TokenID <= 0 {
-		http.Error(w, "trusted proxy call requires a principal", http.StatusUnauthorized)
+		writeProxyError(w, r, http.StatusUnauthorized, "invalid_api_key", "Unauthorized")
 		return
 	}
 	r = r.WithContext(auth.WithPrincipal(r.Context(), principal))
