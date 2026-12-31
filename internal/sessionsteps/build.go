@@ -62,18 +62,106 @@ type Options struct {
 func Build(ctx context.Context, sessionID string, entries []store.LogEntry, opts Options) (View, error) {
 	opts = normalizeOptions(opts)
 	ordered := orderEntries(entries)
+	if len(ordered) == 0 {
+		return emptyView(sessionID, opts), nil
+	}
+	windowStart, windowEnd := selectWindow(ordered, opts)
+	input := windowBuildInput{
+		entries:     ordered[windowStart:windowEnd],
+		total:       len(ordered),
+		start:       windowStart,
+		end:         windowEnd,
+		totals:      totalsFromEntries(ordered),
+		lastTraceID: ordered[len(ordered)-1].ID,
+	}
+	if windowStart > 0 && windowEnd > windowStart {
+		predecessor := ordered[windowStart-1]
+		input.predecessor = &predecessor
+	}
+	return buildView(ctx, sessionID, input, opts)
+}
+
+// BuildFromStore assembles the same window from the indexed rows without
+// loading the whole session: the store selects the keyset window plus one
+// predecessor for the first step's turn boundary, and aggregates the session
+// totals with SQL. The returned view is identical to Build over the complete
+// session entries.
+func BuildFromStore(ctx context.Context, st *store.Store, sessionID string, opts Options) (View, error) {
+	opts = normalizeOptions(opts)
+	if st == nil {
+		return View{}, fmt.Errorf("session steps: store is not configured")
+	}
+	window, err := st.LoadSessionStepsWindow(sessionID, store.SessionStepsWindowOptions{
+		Limit:              opts.Limit,
+		BeforeTraceID:      opts.BeforeTraceID,
+		AfterTraceID:       opts.AfterTraceID,
+		FocusTraceID:       opts.FocusTraceID,
+		IncludePredecessor: !opts.SkipContent,
+	})
+	if err != nil {
+		return View{}, err
+	}
+	if window.Total == 0 {
+		return emptyView(sessionID, opts), nil
+	}
+	totals := Totals{
+		Steps:     window.Totals.Steps,
+		Input:     window.Totals.Input,
+		CacheRead: window.Totals.CacheRead,
+		Context:   window.Totals.Context,
+		Output:    window.Totals.Output,
+		TTFTMs:    window.Totals.TTFTMs,
+		ModelMs:   window.Totals.ModelMs,
+		WallMs:    window.Totals.WallMs,
+	}
+	finishTotals(&totals)
+	return buildView(ctx, sessionID, windowBuildInput{
+		entries:     window.Entries,
+		predecessor: window.Predecessor,
+		total:       window.Total,
+		start:       window.Start,
+		end:         window.End,
+		totals:      totals,
+		lastTraceID: window.Totals.LastTraceID,
+	}, opts)
+}
+
+// windowBuildInput is the narrowed session a view is built from. The in-memory
+// Build fills it from every entry, and BuildFromStore fills it from one keyset
+// window plus the SQL totals.
+type windowBuildInput struct {
+	entries     []store.LogEntry
+	predecessor *store.LogEntry
+	total       int
+	start       int
+	end         int
+	totals      Totals
+	lastTraceID string
+}
+
+func emptyView(sessionID string, opts Options) View {
 	view := View{
 		SessionID:      sessionID,
 		BuilderVersion: BuilderVersion,
 		GeneratedAt:    opts.Now().UTC(),
 		FocusTraceID:   strings.TrimSpace(opts.FocusTraceID),
 	}
-	if len(ordered) == 0 {
-		view.Warnings = append(view.Warnings, Warning{Code: WarningNoSession, Message: "the session has no recorded requests"})
-		view.Totals.Turns = intPtr(0)
-		return view, nil
+	view.Warnings = append(view.Warnings, Warning{Code: WarningNoSession, Message: "the session has no recorded requests"})
+	view.Totals.Turns = intPtr(0)
+	return view
+}
+
+func buildView(ctx context.Context, sessionID string, input windowBuildInput, opts Options) (View, error) {
+	if input.total == 0 {
+		return emptyView(sessionID, opts), nil
 	}
-	key := cacheKey(sessionID, ordered, opts)
+	view := View{
+		SessionID:      sessionID,
+		BuilderVersion: BuilderVersion,
+		GeneratedAt:    opts.Now().UTC(),
+		FocusTraceID:   strings.TrimSpace(opts.FocusTraceID),
+	}
+	key := cacheKey(sessionID, input.total, input.lastTraceID, opts)
 	if opts.SkipContent {
 		key = ""
 	}
@@ -86,39 +174,53 @@ func Build(ctx context.Context, sessionID string, entries []store.LogEntry, opts
 		}
 	}
 
-	view.Totals = totalsFromEntries(ordered)
-	windowStart, windowEnd := selectWindow(ordered, opts)
+	view.Totals = input.totals
+	returned := len(input.entries)
 	view.Window = Window{
-		Returned:  windowEnd - windowStart,
+		Returned:  returned,
 		BudgetMS:  int(opts.Budget / time.Millisecond),
-		HasBefore: windowStart > 0,
-		HasAfter:  windowEnd < len(ordered),
+		HasBefore: input.start > 0,
+		HasAfter:  input.end < input.total,
 	}
-	if view.Window.Returned > 0 {
-		view.Window.FirstStep = windowStart + 1
-		view.Window.LastStep = windowEnd
+	if returned > 0 {
+		view.Window.FirstStep = input.start + 1
+		view.Window.LastStep = input.end
 	}
 
-	items := make([]stepInput, 0, view.Window.Returned)
-	for _, entry := range ordered[windowStart:windowEnd] {
+	// The predecessor is parsed together with the window, under the same
+	// cassette budget, so the first step's turn-boundary checks see its request
+	// signature and tool calls; it is never part of the returned window or the
+	// pending/unreadable counters.
+	items := make([]stepInput, 0, returned+1)
+	hasPredecessor := input.predecessor != nil
+	if hasPredecessor {
+		items = append(items, stepInput{entry: *input.predecessor})
+	}
+	for _, entry := range input.entries {
 		items = append(items, stepInput{entry: entry})
 	}
 	if opts.SkipContent {
-		view.Window.ContentPending = view.Window.Returned
+		view.Window.ContentPending = returned
 		view.Window.ContentDeferred = true
 		view.Warnings = append(view.Warnings, Warning{
 			Code:    WarningContentPending,
 			Message: "content was deferred; request section=content for turns and previews",
-			Count:   view.Window.Returned,
+			Count:   returned,
 		})
 		return view, nil
 	}
 	extractAll(ctx, items, opts)
+	windowItems := items
+	var predecessor *stepInput
+	if hasPredecessor {
+		predecessor = &items[0]
+		windowItems = items[1:]
+	}
 	unreadable := 0
-	for index := range items {
-		if !items[index].facts.parsed {
+	for index := range windowItems {
+		if !windowItems[index].facts.parsed {
 			view.Window.ContentPending++
-			if items[index].facts.readFailed {
+			if windowItems[index].facts.readFailed {
 				unreadable++
 			}
 		}
@@ -138,7 +240,7 @@ func Build(ctx context.Context, sessionID string, entries []store.LogEntry, opts
 		})
 	}
 
-	view.Turns = buildTurns(items, windowStart)
+	view.Turns = buildTurns(windowItems, input.start, predecessor)
 	if !view.Window.HasBefore && !view.Window.HasAfter {
 		view.Totals.Turns = intPtr(len(view.Turns))
 	}
@@ -216,11 +318,22 @@ dispatch:
 //  5. anything else (an identical or truncated history) continues the turn;
 //  6. a step whose cassette was not read continues the turn, because there is
 //     no evidence for a boundary and inventing one is worse than merging them.
-func buildTurns(items []stepInput, windowStart int) []Turn {
+//
+// A window that starts mid-session also receives the row immediately before it
+// as context, so the first step's duplicate check, tool-result tail and trigger
+// comparison see the same predecessor a full-session build would.
+func buildTurns(items []stepInput, windowStart int, predecessor *stepInput) []Turn {
 	turns := make([]Turn, 0, 4)
 	previousHadToolCalls := false
 	previousSigs := []messageSig(nil)
 	previousLastUser := [16]byte{}
+	if windowStart > 0 && predecessor != nil && predecessor.facts.parsed {
+		previousHadToolCalls = len(predecessor.facts.toolCalls) > 0
+		previousSigs = predecessor.facts.messages
+		if lastUser, hasLastUser := lastUserSig(previousSigs); hasLastUser {
+			previousLastUser = lastUser
+		}
+	}
 	for index := range items {
 		item := &items[index]
 		sigs := item.facts.messages
@@ -599,16 +712,15 @@ func normalizeOptions(opts Options) Options {
 	return opts
 }
 
-// cacheKey identifies one window of one session. The count and the last trace
-// make an appended request miss the cache without the writer having to
-// invalidate anything.
-func cacheKey(sessionID string, entries []store.LogEntry, opts Options) string {
-	if len(entries) == 0 {
+// cacheKey identifies one window of one session. The whole-session count and
+// its last trace make an appended request miss the cache without the writer
+// having to invalidate anything, even when the caller only loaded the window.
+func cacheKey(sessionID string, total int, lastTraceID string, opts Options) string {
+	if total == 0 {
 		return ""
 	}
-	last := entries[len(entries)-1].ID
 	raw := fmt.Sprintf("%s\x00%d\x00%d\x00%s\x00%s\x00%s\x00%d\x00%s",
-		sessionID, BuilderVersion, opts.Limit, opts.BeforeTraceID, opts.AfterTraceID, opts.FocusTraceID, len(entries), last)
+		sessionID, BuilderVersion, opts.Limit, opts.BeforeTraceID, opts.AfterTraceID, opts.FocusTraceID, total, lastTraceID)
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
 }

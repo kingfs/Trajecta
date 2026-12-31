@@ -551,9 +551,10 @@ func (s *Store) GetSession(sessionID string) (SessionSummary, error) {
 	return scanSessionSummary(row)
 }
 
-func (s *Store) ListTracesBySession(sessionID string) ([]LogEntry, error) {
-	rows, err := s.db.Query(`
-		SELECT
+// traceEntrySelectColumns is the column list scanEntry expects. It is shared by
+// the session trace list and the windowed session-steps read so the two row
+// shapes cannot drift.
+const traceEntrySelectColumns = `
 			trace_id, path, version, request_id, recorded_at, model, provider, operation, endpoint, url, method, status_code,
 			duration_ms, ttft_ms, client_ip, content_length, error_text,
 			prompt_tokens, completion_tokens, total_tokens, cached_tokens,
@@ -562,7 +563,11 @@ func (s *Store) ListTracesBySession(sessionID string) ([]LogEntry, error) {
 			request_audit_id, response_id,
 			exchange_id, exchange_kind, exchange_role, parent_exchange_id, sequence_index,
 			selected_upstream_id, selected_upstream_base_url, selected_upstream_provider_preset,
-			routing_policy, routing_score, routing_candidate_count, routing_failure_reason
+			routing_policy, routing_score, routing_candidate_count, routing_failure_reason`
+
+func (s *Store) ListTracesBySession(sessionID string) ([]LogEntry, error) {
+	rows, err := s.db.Query(`
+		SELECT`+traceEntrySelectColumns+`
 		FROM logs
 		WHERE session_id = ? AND `+clientVisibleLogClause("")+`
 		ORDER BY recorded_at DESC, trace_id DESC

@@ -81,18 +81,17 @@ func handleTraceSessionSteps(w http.ResponseWriter, r *http.Request, st *store.S
 	options.Cache = sessionStepsCache(st)
 
 	sessionID := strings.TrimSpace(entry.SessionID)
-	entries := []store.LogEntry{entry}
-	if sessionID != "" {
-		listed, err := st.ListTracesBySession(sessionID)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		if len(listed) > 0 {
-			entries = listed
+	var view sessionsteps.View
+	if sessionID == "" {
+		view, err = sessionsteps.Build(r.Context(), sessionID, []store.LogEntry{entry}, options)
+	} else {
+		view, err = sessionsteps.BuildFromStore(r.Context(), st, sessionID, options)
+		if err == nil && len(view.Warnings) > 0 && view.Warnings[0].Code == sessionsteps.WarningNoSession {
+			// A trace recorded without indexed session rows still renders one
+			// step, exactly as the old fallback did.
+			view, err = sessionsteps.Build(r.Context(), sessionID, []store.LogEntry{entry}, options)
 		}
 	}
-	view, err := sessionsteps.Build(r.Context(), sessionID, entries, options)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -125,12 +124,7 @@ func handleSessionSteps(w http.ResponseWriter, r *http.Request, st *store.Store,
 	}
 	options.FocusTraceID = ""
 	options.Cache = sessionStepsCache(st)
-	entries, err := st.ListTracesBySession(sessionID)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	view, err := sessionsteps.Build(r.Context(), sessionID, entries, options)
+	view, err := sessionsteps.BuildFromStore(r.Context(), st, sessionID, options)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return

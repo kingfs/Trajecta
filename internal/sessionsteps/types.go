@@ -25,7 +25,10 @@ const (
 	// the whole re-sent history and was megabytes per window).
 	// 3: throughput is suppressed when the derived generation span is too small
 	// to measure.
-	BuilderVersion = 3
+	// 4: a partial window uses the step before it as turn-boundary context, so
+	// its first step can carry the duplicate/retry marker and its newly added
+	// tool results; totals come from the same index aggregates.
+	BuilderVersion = 4
 
 	// DefaultLimit is the number of steps one view returns. A long agent
 	// session is hundreds of exchanges; returning all of them at once costs a
