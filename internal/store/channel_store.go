@@ -347,6 +347,48 @@ func (s *Store) ListChannelModels(channelID string, enabledOnly bool) ([]Channel
 	return out, nil
 }
 
+// ListChannelModelsByModel returns the channel-model rows that declare one
+// model. A model detail read only needs this model's rows; loading every
+// channel's model list just to filter one name out reads the whole catalogue.
+func (s *Store) ListChannelModelsByModel(model string) ([]ChannelModelRecord, error) {
+	model = strings.ToLower(strings.TrimSpace(model))
+	if model == "" {
+		return nil, errors.New("model is required")
+	}
+	rows, err := s.client.ChannelModel.Query().
+		Where(channelmodel.ModelEQ(model)).
+		Order(channelmodel.ByChannelID(), channelmodel.ByModel()).
+		All(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ChannelModelRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, channelModelRecordFromEnt(row))
+	}
+	return out, nil
+}
+
+// channelProviderPresets maps channel ids to their provider preset. A model
+// detail read needs only these two columns to count distinct providers; it
+// does not need the rest of the channel configuration.
+func (s *Store) channelProviderPresets() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT id, provider_preset FROM channel_configs`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var channelID, providerPreset string
+		if err := rows.Scan(&channelID, &providerPreset); err != nil {
+			return nil, err
+		}
+		out[channelID] = providerPreset
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListAdoptedChannelModelProfiles() ([]ChannelModelRecord, error) {
 	channelRows, err := s.client.ChannelConfig.Query().
 		Where(channelconfig.EnabledEQ(true)).
@@ -1017,33 +1059,43 @@ func (s *Store) channelLogModels(channelID string, since time.Time) ([]string, e
 	return out, rows.Err()
 }
 
-func (s *Store) modelLogChannels(model string, since time.Time) ([]string, error) {
+// modelLogChannelsPresent returns the channel keys one model used in the window
+// (or all time when since is zero) and whether the model had any log row at all.
+// A row whose channel key is empty still makes the model known; presence is
+// therefore reported separately from the non-empty channel list.
+func (s *Store) modelLogChannelsPresent(model string, since time.Time) ([]string, bool, error) {
 	model = strings.ToLower(strings.TrimSpace(model))
 	if model == "" {
-		return nil, errors.New("model is required")
+		return nil, false, errors.New("model is required")
 	}
-	where := "LOWER(model) = ? AND " + channelUsageKeySQL + " <> ''"
+	where := "LOWER(model) = ?"
 	args := []any{model}
 	if !since.IsZero() {
 		where += " AND recorded_at >= ?"
 		args = append(args, since.UTC().Format(timeLayout))
 	}
-	rows, err := s.db.Query(`SELECT DISTINCT `+channelUsageKeySQL+` FROM logs WHERE `+where+` ORDER BY `+channelUsageKeySQL, args...)
+	rows, err := s.db.Query(`SELECT DISTINCT `+channelUsageKeySQL+` FROM logs WHERE `+where, args...)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
-	var out []string
+	present := false
+	var channels []string
 	for rows.Next() {
 		var channelID string
 		if err := rows.Scan(&channelID); err != nil {
-			return nil, err
+			return nil, false, err
 		}
+		present = true
 		if channelID = strings.TrimSpace(channelID); channelID != "" {
-			out = append(out, channelID)
+			channels = append(channels, channelID)
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	sort.Strings(channels)
+	return channels, present, nil
 }
 
 func (s *Store) logModelChannels(since time.Time) (map[string]map[string]struct{}, error) {

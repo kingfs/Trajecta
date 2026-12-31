@@ -185,15 +185,29 @@ func channelUsageScope(channelID string) (string, []any) {
 // (twice per model, once per channel); a group the map does not contain is the
 // zero summary a no-match single-key query returned.
 func (s *Store) usageSummariesByGroupKey(groupKey string, since time.Time) (map[string]UsageSummaryRecord, error) {
+	return s.usageSummariesByGroupKeyScoped(groupKey, "", nil, since)
+}
+
+// usageSummariesByGroupKeyScoped is usageSummariesByGroupKey restricted by
+// baseWhere/baseArgs (for example one model) so targeted detail reads aggregate
+// only the rows they report instead of every row the group column contains.
+// Both the aggregate and the trailing-60s rates query use the same scope.
+func (s *Store) usageSummariesByGroupKeyScoped(groupKey, baseWhere string, baseArgs []any, since time.Time) (map[string]UsageSummaryRecord, error) {
 	groupExpr, ok := usageSummaryGroupKeys[groupKey]
 	if !ok {
 		return nil, fmt.Errorf("unsupported usage summary group key %q", groupKey)
 	}
-	where := "1=1"
-	var args []any
+	where := strings.TrimSpace(baseWhere)
+	args := append([]any(nil), baseArgs...)
 	if !since.IsZero() {
-		where = "recorded_at >= ?"
+		if where != "" {
+			where += " AND "
+		}
+		where += "recorded_at >= ?"
 		args = append(args, since.UTC().Format(timeLayout))
+	}
+	if where == "" {
+		where = "1=1"
 	}
 	rows, err := s.db.Query(`
 		SELECT `+groupExpr+`,`+usageSummaryAggregateColumns+`
@@ -263,6 +277,14 @@ func (s *Store) usageSummariesByGroupKey(groupKey string, since time.Time) (map[
 
 func (s *Store) usageSummariesByModel(since time.Time) (map[string]UsageSummaryRecord, error) {
 	return s.usageSummariesByGroupKey("model", since)
+}
+
+// usageSummariesByModelChannels computes the per-channel usage summary for one
+// model in one grouped pass. The model detail page would otherwise ask for one
+// summary (plus its rate query) per configured or observed channel, so the
+// statement count grew with the channel count.
+func (s *Store) usageSummariesByModelChannels(model string, since time.Time) (map[string]UsageSummaryRecord, error) {
+	return s.usageSummariesByGroupKeyScoped("channel", "LOWER(model) = ?", []any{model}, since)
 }
 
 // usageTrendBucket accumulates one trend bucket. The request/failure/token
