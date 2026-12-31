@@ -104,8 +104,38 @@ const streamErrorBody = [
   "",
 ].join("\n");
 
+const enabledModels = [
+  {
+    model: "gpt-5",
+    display_name: "gpt-5",
+    available: true,
+    channel_count: 1,
+    available_channel_count: 1,
+    protocols: ["chat_completions"],
+    channels: [],
+  },
+  {
+    model: "claude-3-5-sonnet",
+    display_name: "Claude 3.5 Sonnet",
+    available: true,
+    channel_count: 1,
+    available_channel_count: 1,
+    protocols: ["messages"],
+    channels: [],
+  },
+  {
+    model: "qwen3-32b",
+    display_name: "Qwen3 32B",
+    available: true,
+    channel_count: 1,
+    available_channel_count: 1,
+    protocols: ["chat_completions"],
+    channels: [],
+  },
+];
+
 async function mockPlayground(page) {
-  const state = { mode: "ok", bodies: [], headers: [], errors: [] };
+  const state = { mode: "ok", bodies: [], headers: [], errors: [], models: enabledModels };
   await page.addInitScript(() => localStorage.setItem("trajecta.monitor.language", "en"));
   // The console keeps one realtime socket open; a silent handler avoids the
   // reconnect backoff logging a failed connection per attempt.
@@ -145,18 +175,13 @@ async function mockPlayground(page) {
           json: {
             refreshed_at: timestamp,
             scope: "enabled",
-            summary: { models: 1, available: 1, matched: 1, channels: 1 },
-            items: [
-              {
-                model: "gpt-5",
-                display_name: "gpt-5",
-                available: true,
-                channel_count: 1,
-                available_channel_count: 1,
-                protocols: ["chat_completions"],
-                channels: [],
-              },
-            ],
+            summary: {
+              models: state.models.length,
+              available: state.models.length,
+              matched: state.models.length,
+              channels: state.models.length > 0 ? 1 : 0,
+            },
+            items: state.models,
           },
         });
       case "/api/playground/run": {
@@ -235,12 +260,93 @@ async function mockPlayground(page) {
   return state;
 }
 
+test("the protocol and model dropdowns use the shared select and list every enabled model", async ({ page }) => {
+  const state = await mockPlayground(page);
+  await page.goto("/playground");
+  const protocol = page.getByTestId("playground-protocol");
+  const model = page.getByTestId("playground-model");
+  await expect(protocol).toHaveText("OpenAI Chat Completions");
+  await expect(model).toHaveText("gpt-5");
+
+  // Both dropdowns must share the form-control box with each other and with
+  // the plain Input beside them (32px, sunken surface, plain border).
+  const boxOf = async (locator) =>
+    locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        height: style.height,
+        background: style.backgroundColor,
+        border: style.borderTopColor,
+        radius: style.borderRadius,
+      };
+    });
+  const tokens = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--surface-2)";
+    probe.style.borderTopColor = "var(--border)";
+    document.body.append(probe);
+    const style = getComputedStyle(probe);
+    const colours = { surface: style.backgroundColor, border: style.borderTopColor };
+    probe.remove();
+    return colours;
+  });
+  const protocolBox = await boxOf(protocol);
+  const modelBox = await boxOf(model);
+  const inputBox = await boxOf(page.getByTestId("playground-max-tokens"));
+  expect(protocolBox).toEqual(modelBox);
+  expect(modelBox).toEqual(inputBox);
+  expect(modelBox.height).toBe("32px");
+  expect(modelBox.background).toBe(tokens.surface);
+  expect(modelBox.border).toBe(tokens.border);
+
+  // The model dropdown lists every enabled model (not just the prefilled one)
+  // and keeps a single selection.
+  await model.click();
+  await expect(page.getByRole("option")).toHaveText(["gpt-5", "claude-3-5-sonnet", "qwen3-32b"]);
+  await page.getByRole("option", { name: "claude-3-5-sonnet", exact: true }).click();
+  await expect(model).toHaveText("claude-3-5-sonnet");
+  await expect(page.getByRole("option")).toHaveCount(0);
+
+  await protocol.click();
+  await expect(page.getByRole("option")).toHaveText([
+    "OpenAI Chat Completions",
+    "OpenAI Responses",
+    "Anthropic Messages",
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(protocol).toHaveText("OpenAI Chat Completions");
+
+  await page.getByTestId("playground-user-prompt").fill("hello");
+  await page.getByTestId("playground-run").click();
+  await expect(page.getByTestId("playground-trace-id")).toHaveText("pg-trace-1");
+  expect(state.bodies[0]?.model).toBe("claude-3-5-sonnet");
+  expect(state.errors).toEqual([]);
+});
+
+test("the model dropdown is disabled with an empty hint when no model is enabled", async ({ page }) => {
+  const state = await mockPlayground(page);
+  state.models = [];
+  await page.goto("/playground");
+  const model = page.getByTestId("playground-model");
+  await expect(model).toBeDisabled();
+  await expect(model).toHaveText("Select a model");
+  await expect(
+    page.getByText("No enabled models available. Enable a model on an enabled channel first."),
+  ).toBeVisible();
+
+  await page.getByTestId("playground-user-prompt").fill("hello");
+  await page.getByTestId("playground-run").click();
+  await expect(page.getByTestId("playground-error")).toContainText("Enter a model and a user prompt first.");
+  expect(state.bodies).toHaveLength(0);
+  expect(state.errors).toEqual([]);
+});
+
 test("a non-streaming run shows output, metadata and links to the recorded trace", async ({ page }) => {
   const state = await mockPlayground(page);
   await page.goto("/playground");
   await expect(page.getByRole("heading", { name: "Browser Playground", exact: true })).toBeVisible();
   // The enabled model square prefills the model field.
-  await expect(page.getByTestId("playground-model")).toHaveValue("gpt-5");
+  await expect(page.getByTestId("playground-model")).toHaveText("gpt-5");
 
   await page.getByTestId("playground-system-prompt").fill("be brief");
   await page.getByTestId("playground-user-prompt").fill("hello");
@@ -287,7 +393,7 @@ test("a streaming run relays SSE deltas and appends the trailing metadata event"
   const state = await mockPlayground(page);
   state.mode = "sse";
   await page.goto("/playground");
-  await expect(page.getByTestId("playground-model")).toHaveValue("gpt-5");
+  await expect(page.getByTestId("playground-model")).toHaveText("gpt-5");
 
   await page.getByTestId("playground-stream").click();
   await expect(page.getByTestId("playground-stream")).toHaveAttribute("data-state", "checked");
@@ -315,9 +421,11 @@ test("an Anthropic Messages run sends its protocol shape and extracts text block
   const state = await mockPlayground(page);
   state.mode = "anthropic";
   await page.goto("/playground");
-  await expect(page.getByTestId("playground-model")).toHaveValue("gpt-5");
+  await expect(page.getByTestId("playground-model")).toHaveText("gpt-5");
 
-  await page.getByTestId("playground-protocol").selectOption("anthropic_messages");
+  await page.getByTestId("playground-protocol").click();
+  await page.getByRole("option", { name: "Anthropic Messages", exact: true }).click();
+  await expect(page.getByTestId("playground-protocol")).toHaveText("Anthropic Messages");
   await page.getByTestId("playground-max-tokens").fill("256");
   await page.getByTestId("playground-user-prompt").fill("ping");
   await page.getByTestId("playground-run").click();
@@ -338,15 +446,11 @@ test("an Anthropic Messages run sends its protocol shape and extracts text block
   expect(state.errors).toEqual([]);
 });
 
-test("a cleared model stays clear and an in-stream error keeps the partial output", async ({ page }) => {
+test("an in-stream error keeps the partial output", async ({ page }) => {
   const state = await mockPlayground(page);
   state.mode = "sse-error";
   await page.goto("/playground");
-  const model = page.getByTestId("playground-model");
-  await expect(model).toHaveValue("gpt-5");
-  await model.fill("");
-  await expect(model).toHaveValue("");
-  await model.fill("gpt-5");
+  await expect(page.getByTestId("playground-model")).toHaveText("gpt-5");
 
   await page.getByTestId("playground-stream").click();
   await page.getByTestId("playground-user-prompt").fill("stream error please");
@@ -363,7 +467,7 @@ test("an upstream failure envelope is shown as an error without a trace link", a
   const state = await mockPlayground(page);
   state.mode = "envelope-error";
   await page.goto("/playground");
-  await expect(page.getByTestId("playground-model")).toHaveValue("gpt-5");
+  await expect(page.getByTestId("playground-model")).toHaveText("gpt-5");
 
   await page.getByTestId("playground-user-prompt").fill("hello");
   await page.getByTestId("playground-run").click();
@@ -378,7 +482,7 @@ test("an HTTP validation error from the API is surfaced on the page", async ({ p
   const state = await mockPlayground(page);
   state.mode = "http-error";
   await page.goto("/playground");
-  await expect(page.getByTestId("playground-model")).toHaveValue("gpt-5");
+  await expect(page.getByTestId("playground-model")).toHaveText("gpt-5");
 
   await page.getByTestId("playground-user-prompt").fill("hello");
   await page.getByTestId("playground-max-tokens").fill("99999");

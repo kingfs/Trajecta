@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ## [Unreleased]
 
 ### Fixed
+- 修复 Monitor「调试台」（`/playground`）的下拉选择样式与模型数据：协议族和模型改用站内共享的 Radix `Select` 单选组件（与输入框及其他表单下拉一致的 32px 盒子、主题化弹出层和焦点环），替换原生 `<select>` 与预填首项的 `<input list>` + `<datalist>`（预填后浏览器只列出当前匹配项，看起来只能选一个模型）；模型选项来自 `GET /api/model-square?scope=enabled` 的全部启用模型，默认选中首个并在刷新后保留仍可用的选择，加载中与无启用模型时给出提示；补充中英文文案、单元/Playwright 回归与 Monitor 指南，并重建嵌入式 UI。
 - 代码质量整改（T1/T2/T6/T7）：`relay` 改为按 `(updated_at,id)` 每账本 keyset 轮转，所有 `queued` 行都会进入扫描；新增 `trajecta analyze recover-stuck` 手动处理超时 `running` 任务，不引入租约/自动回收。用量修复先校验并原子写 cassette、成功后再改 `logs`，retention 按批先删 cassette 再删索引行，失败可重跑。请求热路径复用一次 body 解析和 routing settings 快照，`minimal_cassette` 不再构造会被丢弃的事件，SSE 单次解码；模型详情不再计算全目录/按渠道 N+1，会话步骤改为 SQL 总量 + keyset 窗口读取；修正 SQLite `ProjectDetectionReport` 的 `Since` 时间绑定。
 - `系统 → 操作审计` 表头排序按钮去掉浏览器原生按钮外观（项目未启用 Tailwind preflight，此前显示为灰色凸起按钮）：`DataTable` 的排序控件改为透明无边框的 `appearance-none` 按钮，未排序仅显示低透明度排序图标、悬停显现，升序/降序显示方向与品牌色，第三次点击恢复服务端顺序。`DataTable` 新增 `framed` 外框与表头底色/分隔线、分页分隔线，操作审计列表接入后与流量/质量列表一致；筛选栏改为紧凑模式（标签视觉隐藏仍可被读屏和测试定位，Since/Until/Page size 增加占位提示），补充 Playwright 排序/样式回归与单元契约测试。
 - `质量 → 问题` 发现项列表收窄：`发现项` 列只显示标题，不再把描述段落铺在每一行；鼠标悬停/聚焦标题时通过 `title` 提示显示对应描述。`GET /api/findings` 及概览/轨迹详情的 finding 视图新增可选 `title_zh` / `description_zh` 字段：内置检测器（凭据、个人数据、危险命令、提供方安全、工具错误及全部 contentguard 规则）按当前语言提供中英文标题与描述，ContentGuard 的动态后缀（解码规则、地址类别、香农熵、命中次数、建议动作）同步本地化；旧数据在读取时按标题/描述模式翻译，未知的自定义 finding 回退原始英文。轨迹详情审计卡片也按当前语言显示标题/描述；补充 Go 与 Playwright 中英文回归，并重建嵌入式 UI 构建物。

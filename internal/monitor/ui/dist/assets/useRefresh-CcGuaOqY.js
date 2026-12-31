@@ -1,0 +1,1 @@
+import{h as e}from"./tanstack-B6K6g4HL.js";function t(){let t=e();return()=>t.invalidateQueries()}export{t};

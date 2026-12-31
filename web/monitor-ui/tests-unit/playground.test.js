@@ -279,6 +279,15 @@ describe("Browser Playground UI contract", () => {
     assert.equal(item.icon, "play");
   });
 
+  it("uses the shared single-select dropdowns and loads every enabled model", () => {
+    assert.match(page, /import \{ Select, SelectContent, SelectItem, SelectTrigger, SelectValue \} from "@\/components\/ui\/select"/);
+    assert.match(page, /apiPaths\.modelSquare, \{ scope: "enabled" \}/);
+    assert.doesNotMatch(page, /<select\b/);
+    assert.doesNotMatch(page, /<datalist\b/);
+    // Both the protocol family and the model are single-select dropdowns.
+    assert.equal(page.match(/<Select\b/g)?.length, 2);
+  });
+
   it("posts the form payload and relays streamed responses", () => {
     assert.match(page, /fetch\(apiPaths\.playgroundRun, \{/);
     assert.match(page, /method: "POST"/);

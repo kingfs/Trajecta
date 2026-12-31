@@ -6,6 +6,7 @@ import { Panel } from "@/components/patterns/panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useJSON } from "@/hooks/useJSON";
@@ -32,8 +33,6 @@ const PROTOCOL_LABEL_KEYS: Record<PlaygroundProtocol, string> = {
 };
 
 const FIELD_LABEL = "mb-1 block font-sans text-xs font-medium text-muted-foreground";
-const SELECT_CLASS =
-  "h-8 w-full min-w-0 cursor-pointer rounded-md border border-border bg-secondary px-3 font-sans text-sm leading-[1.4] text-foreground outline-none transition-colors hover:border-border-strong focus:border-[color:var(--accent-solid)] focus:shadow-[0_0_0_3px_var(--accent-soft)]";
 const META_ITEM = "grid min-w-0 gap-0.5 rounded-md border border-border-subtle bg-secondary/60 px-3 py-2";
 const META_LABEL = "text-label font-semibold uppercase tracking-[0.08em] text-faint";
 const META_VALUE = "min-w-0 text-sm font-medium break-words text-foreground";
@@ -60,22 +59,30 @@ export function PlaygroundPage() {
   const [metadata, setMetadata] = useState<PlaygroundMetadata | null>(null);
   const [streamed, setStreamed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
-  const prefilledModelRef = useRef(false);
 
-  const { data: modelSquare } = useJSON<ModelSquare>(apiURL(apiPaths.modelSquare, { scope: "enabled" }), [], {
+  const { data: modelSquare, loading: modelLoading } = useJSON<ModelSquare>(apiURL(apiPaths.modelSquare, { scope: "enabled" }), [], {
     schema: modelSquareSchema,
   });
-  const modelOptions = useMemo(() => (modelSquare?.items ?? []).map((item) => item.model), [modelSquare]);
-
-  // Prefill the first available model once. An operator who clears the field
-  // must be able to keep it empty and type another model; the old effect
-  // re-ran on every render and immediately refilled the first option.
-  useEffect(() => {
-    if (prefilledModelRef.current || modelOptions.length === 0) {
-      return;
+  // The square's enabled scope already contains one item per routable model,
+  // regardless of how many channels declare it. Deduplicate defensively so a
+  // future backend shape cannot render duplicate Radix items.
+  const modelOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: string[] = [];
+    for (const item of modelSquare?.items ?? []) {
+      const value = item.model.trim();
+      if (value && !seen.has(value)) {
+        seen.add(value);
+        options.push(value);
+      }
     }
-    prefilledModelRef.current = true;
-    setModel((current) => (current.trim() ? current : (modelOptions[0] ?? "")));
+    return options;
+  }, [modelSquare]);
+
+  // Keep the current single selection when the enabled model list refreshes;
+  // otherwise select the first enabled model (or clear when none remain).
+  useEffect(() => {
+    setModel((current) => (current && modelOptions.includes(current) ? current : (modelOptions[0] ?? "")));
   }, [modelOptions]);
 
   useEffect(() => {
@@ -229,41 +236,49 @@ export function PlaygroundPage() {
                 <Label htmlFor="playground-protocol" className={FIELD_LABEL}>
                   {t("playground.protocol")}
                 </Label>
-                <select
-                  id="playground-protocol"
-                  data-testid="playground-protocol"
-                  className={SELECT_CLASS}
-                  value={protocol}
-                  onChange={(event) => setProtocol(event.target.value as PlaygroundProtocol)}
-                >
-                  {PLAYGROUND_PROTOCOLS.map((value) => (
-                    <option key={value} value={value}>
-                      {t(PROTOCOL_LABEL_KEYS[value])}
-                    </option>
-                  ))}
-                </select>
+                <Select value={protocol} onValueChange={(next) => setProtocol(next as PlaygroundProtocol)}>
+                  <SelectTrigger
+                    id="playground-protocol"
+                    data-testid="playground-protocol"
+                    aria-label={t("playground.protocol")}
+                    className="w-full"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PLAYGROUND_PROTOCOLS.map((value) => (
+                      <SelectItem key={value} value={value} data-testid={`playground-protocol-option-${value}`}>
+                        {t(PROTOCOL_LABEL_KEYS[value])}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="min-w-0">
                 <Label htmlFor="playground-model" className={FIELD_LABEL}>
                   {t("playground.model")}
                 </Label>
-                <Input
-                  id="playground-model"
-                  data-testid="playground-model"
-                  className="w-full"
-                  list="playground-model-options"
-                  placeholder={t("playground.modelPlaceholder")}
-                  value={model}
-                  onChange={(event) => setModel(event.target.value)}
-                />
-                <datalist id="playground-model-options">
-                  {modelOptions.map((option) => (
-                    <option key={option} value={option} />
-                  ))}
-                </datalist>
+                <Select value={model} onValueChange={setModel} disabled={modelOptions.length === 0}>
+                  <SelectTrigger id="playground-model" data-testid="playground-model" aria-label={t("playground.model")} className="w-full">
+                    <SelectValue placeholder={t("playground.modelPlaceholder")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {modelOptions.map((option) => (
+                      <SelectItem key={option} value={option} data-testid={`playground-model-option-${option}`}>
+                        {option}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
-            {modelOptions.length > 0 ? <p className="m-0 text-xs text-muted-foreground">{t("playground.modelHint")}</p> : null}
+            {modelOptions.length > 0 ? (
+              <p className="m-0 text-xs text-muted-foreground">{t("playground.modelHint")}</p>
+            ) : (
+              <p className="m-0 text-xs text-muted-foreground">
+                {modelLoading ? t("playground.modelLoading") : t("playground.modelEmpty")}
+              </p>
+            )}
 
             <div className="min-w-0">
               <Label htmlFor="playground-system-prompt" className={FIELD_LABEL}>

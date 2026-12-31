@@ -154,8 +154,9 @@ describe("locale namespaces", () => {
       // strip's own error title, and removes the now-unused overview.rateDetail
       // (-1) as both rate cells share the summary definition.
       // The Browser Playground (#13b) adds 40 playground.* keys plus
-      // nav.playground (+41).
-      assert.equal(seen.size, 2784, `${language} flattened key count changed`);
+      // nav.playground (+41). Its dropdown follow-up adds
+      // playground.modelLoading and playground.modelEmpty (+2).
+      assert.equal(seen.size, 2786, `${language} flattened key count changed`);
     }
   });
 });
