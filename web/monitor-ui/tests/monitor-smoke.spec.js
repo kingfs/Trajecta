@@ -1764,7 +1764,10 @@ test("the findings list links a finding to its conversation step", async ({ page
   await page.goto("/audit?tab=findings");
   const row = page.locator(".finding-card");
   await expect(row).toContainText("Attempt to read a credential file");
-  await expect(row).toContainText("The agent tried to read /etc/shadow.");
+  // The list keeps only the title; the description is the hover tooltip on the
+  // finding cell instead of a second paragraph in every row.
+  await expect(row).not.toContainText("The agent tried to read /etc/shadow.");
+  await expect(row.getByTitle("The agent tried to read /etc/shadow.")).toHaveText("Attempt to read a credential file");
   await expect(row).toContainText("high");
   await expect(row).toContainText("secret_access");
   await expect(row).toContainText("secret_path_scan 1");
@@ -1774,6 +1777,51 @@ test("the findings list links a finding to its conversation step", async ({ page
   const link = row.getByRole("link", { name: /Open the conversation at this step/ });
   await expect(link).toContainText("$.input[4] · #5");
   await expect(link).toHaveAttribute("href", "/traces/trace-parsed?view=quality&node=node_result_failed");
+});
+
+test("the findings list shows localized title and hover description", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("trajecta.monitor.language", "zh-CN");
+  });
+  await page.route(/\/api\/findings(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        id: "findings-zh",
+        total: 1,
+        page: 1,
+        page_size: 25,
+        items: [
+          {
+            id: "finding-zh",
+            trace_id: "trace-zh",
+            node_id: "node-zh",
+            evidence_path: "trace#trace-zh#node#node-zh#path#$.input[0]",
+            category: "credential_leak",
+            severity: "high",
+            title: "Credential: openai.legacy_key",
+            title_zh: "凭据：openai.legacy_key",
+            description: "A value matching openai.legacy_key is strong enough to mask but appears in this trace.",
+            description_zh: "匹配规则 openai.legacy_key 的值足以被遮蔽，但出现在了此 trace 中。",
+            detector: "credential",
+            detector_version: "0.2.0",
+            confidence: 0.9,
+            evidence_excerpt: "sk-[redacted]",
+            created_at: new Date().toISOString(),
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.goto("/audit?tab=findings");
+
+  const row = page.locator(".finding-card");
+  await expect(row).toContainText("凭据：openai.legacy_key");
+  await expect(row).not.toContainText("Credential: openai.legacy_key");
+  await expect(row).not.toContainText("匹配规则 openai.legacy_key 的值足以被遮蔽，但出现在了此 trace 中。");
+  await expect(row.getByTitle("匹配规则 openai.legacy_key 的值足以被遮蔽，但出现在了此 trace 中。")).toHaveText(
+    "凭据：openai.legacy_key",
+  );
 });
 
 // Landing on a long step opens it, because the reader came for the sentence.
