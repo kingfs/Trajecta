@@ -50,6 +50,7 @@ export default {
   "system.tabHost": "System info",
   "system.tabServer": "Server",
   "system.tabRuntime": "Runtime",
+  "system.tabServices": "Service status",
   "system.tabNetworkProxy": "Network proxy",
   "system.networkProxy": "Outbound network proxy",
   "system.proxyIntro":
@@ -261,7 +262,12 @@ export default {
   "system.statusProcess": "Process",
   "system.statusDatabase": "Database",
   "system.statusQueue": "Queue",
-  "system.statusSummary": "Status summary",
+  "system.serviceProcessIntro":
+    "The main Trajecta process serving proxy forwarding, Monitor requests and background parsing. PID, memory and CPU come from host sampling.",
+  "system.serviceDatabaseIntro": "The application database holding the trace index, sessions, channel configuration and audit records.",
+  "system.serviceQueueIntro": "Dispatches parsing and reanalysis through NATS JetStream and drives the historical backfill.",
+  "system.serviceDatabaseUnsupported": "Running on {driver}; PostgreSQL statistics are unavailable.",
+  "system.serviceHostMetricsUnavailable": "Host metrics are unavailable; PID, memory and CPU are shown as unknown.",
   "system.projectsHealth": "Project detection health",
   "system.projectsBackfill": "Backfill history",
   "system.projectsBackfillStarted": "Backfill started",

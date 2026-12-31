@@ -125,7 +125,11 @@ describe("locale namespaces", () => {
       // Lazy merge-target loading adds projects.mergeLoading (+1). The queue
       // panel drops the fresh/reanalysis polling fields and the removed keys
       // (-8) while naming the NATS dispatch section (+1), so the count is -7.
-      assert.equal(seen.size, 2655, `${language} flattened key count changed`);
+      // The System page's service-status tab adds six keys (tab label, three
+      // service descriptions, the non-PostgreSQL note and the host-metrics
+      // warning), removes the old status-summary label and reuses the existing
+      // status labels, so the net count is +5.
+      assert.equal(seen.size, 2660, `${language} flattened key count changed`);
     }
   });
 });

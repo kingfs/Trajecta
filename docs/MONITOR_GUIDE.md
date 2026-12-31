@@ -339,7 +339,7 @@ Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET 
 
 - `traffic`：有请求被索引、解析或重分析——trace / 会话列表、概览聚合、端点使用质量聚合（`/api/usage/*`）、发现项、凭据替换对（`GET /api/secret-masks` 与 trace 索引在同一收尾步骤写入）、分析队列、路由与上游视图都归它；
 - `events`：运行时事件收据变化（侧边栏未读角标与事件页）；
-- `system`：主机、进程与数据库采样到期，这是唯一真正周期性的读数，由服务端定时器产生，且只在有标签页停在系统页时采样，多个标签页共用一份。
+- `system`：主机、进程与数据库采样到期，这是唯一真正周期性的读数，由服务端定时器产生，且只在有标签页读取这些快照时采样（`运行时`、`服务状态`、`数据库`），多个标签页共用一份。
 
 单条记录的详情读不注册主题：启用 `trace.minimal_cassette` 后 cassette prelude 不写 event；trace 详情仍从 raw 请求/响应生成 request/response 两段时间线，但没有其他 event。routing/usage 仍来自数据库索引，raw 字节完整。
 
@@ -353,9 +353,10 @@ Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET 
 
 #### 系统 `/system`
 
-管理员专属页面：导航项只对 `role=admin` 的登录用户显示；生产运行始终启用认证；后端对未认证请求返回 401、对已认证的非管理员返回 403。`auth init-user --role viewer` 创建只读用户，`auth set-role` 修改现有用户角色；角色变化在下一个请求生效。开启 `debug.pprof_enabled` 时 `/debug/pprof/*` 也走同一 admin gate（未认证 401、非管理员 403）。页面分六个标签页，各标签页只读取自己需要的接口；`运行时` 同时显示主机指标和服务端进程两个独立面板——主机指标来自 `/proc`，在没有 `/proc` 的平台上会失败，Go 运行时与连接池来自进程本身、不会失败，两者各保留自己的请求与失败提示；主机与进程的旧 `host` / `server`、数据库与慢查询的旧 `database` / `slow` 深链继续映射到合并后的标签页。这一页是唯一由服务端定时的数据：只要还有一个标签页停在系统页，服务端就每 5 秒推送一次 `system` 主题（见「实时推送」一节），主机、进程、数据库与慢查询共用这一份采样：
+管理员专属页面：导航项只对 `role=admin` 的登录用户显示；生产运行始终启用认证；后端对未认证请求返回 401、对已认证的非管理员返回 403。`auth init-user --role viewer` 创建只读用户，`auth set-role` 修改现有用户角色；角色变化在下一个请求生效。开启 `debug.pprof_enabled` 时 `/debug/pprof/*` 也走同一 admin gate（未认证 401、非管理员 403）。页面分七个标签页，各标签页只读取自己需要的接口；`运行时` 仍为默认标签页，同时显示主机指标和服务端进程两个独立面板——主机指标来自 `/proc`，在没有 `/proc` 的平台上会失败，Go 运行时与连接池来自进程本身、不会失败，两者各保留自己的请求与失败提示；主机与进程的旧 `host` / `server`、数据库与慢查询的旧 `database` / `slow` 深链继续映射到合并后的标签页。进程/数据库/队列状态摘要不再挂在每个标签页下方，而是集中在独立的 `服务状态` 标签页（`/system?tab=services`）：它汇总 Trajecta 主进程、应用数据库与分析队列的状态与关键读数，并给出跳转到 `运行时`、`数据库`、`分析队列` 详情页的入口；状态判定保持原语义——只有响应确实证明服务正常才显示「运行中」，缺少关键字段或读取失败显示「未知」，非 PostgreSQL 数据库显示「不适用」，本进程没有队列 worker 时显示「仅保存（本进程无 worker）」。这一页是唯一由服务端定时的数据：只要有一个打开的标签页正在读取主机、进程或数据库快照（`运行时`、`服务状态`、`数据库`），服务端就每 5 秒推送一次 `system` 主题（见「实时推送」一节），主机、进程、数据库与慢查询共用这一份采样：
 
 - **运行时**：`GET /api/system/host` 与 `GET /api/system/runtime`；主机和进程仍是两个独立面板。
+- **服务状态**：`GET /api/system/host`、`GET /api/system/runtime`、`GET /api/system/db` 与 `GET /api/settings/analysis-queue`；进程、数据库、队列三个独立状态面板，分别展示 PID/启动时间/运行时长/内存/CPU/Go 版本、数据库驱动/版本/大小/连接与连接池、队列待解析/进行中/失败/已归属数量及回填进度。
 - **网络代理**：`GET`/`PATCH /api/settings/network-proxy`。
 - **数据库**：`GET /api/system/db` 与 `GET /api/system/slow-queries`；PostgreSQL 统计与慢查询仍是两个独立面板。
 - **队列**：`GET`/`PATCH /api/settings/analysis-queue` 与 `POST /api/settings/analysis-queue/reset-backfill`。

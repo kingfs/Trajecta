@@ -248,8 +248,8 @@ func (h *realtimeHub) sampleLoop() {
 		h.mu.Lock()
 		active := h.hasTopicLocked(realtimeTopicSystem)
 		if !active {
-			// The last tab left the system page, so the timer stops with it; the
-			// next subscription starts a new one.
+			// The last tab stopped reading system samples, so the timer stops with
+			// it; the next subscription starts a new one.
 			h.sampling = false
 			h.mu.Unlock()
 			return

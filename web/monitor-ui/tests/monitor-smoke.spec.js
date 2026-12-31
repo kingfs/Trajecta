@@ -360,6 +360,43 @@ test.beforeEach(async ({ page }) => {
     if (path === "/api/system/runtime") {
       return route.fulfill({ json: systemRuntimePayload() });
     }
+    if (path === "/api/system/db") {
+      return route.fulfill({
+        json: {
+          driver: "postgres",
+          supported: true,
+          unsupported: false,
+          server: { version: "PostgreSQL 17.2" },
+          database: { size_bytes: 5 * 1024 ** 3 },
+          activity: { sessions: 2, total_sessions: 5 },
+          warnings: [],
+        },
+      });
+    }
+    if (path === "/api/settings/analysis-queue") {
+      return route.fulfill({
+        json: {
+          parse_max_attempts: 3,
+          backfill_enabled: true,
+          backfill_batch_size: 2,
+          backfill_interval_ms: 5000,
+          backfill_chunk_size: 1000,
+          backfill_low_watermark: 200,
+          backfill_scope: "declarers",
+          runtime_attached: true,
+          queue: {
+            fresh_queued: 4,
+            fresh_running: 1,
+            backfill_queued: 120,
+            backfill_running: 0,
+            running: 1,
+            failed: 0,
+            attributed: 315,
+          },
+          backfill: { project_through: "2026-11-20T10:00:00Z", completed_at: null },
+        },
+      });
+    }
     if (path === "/api/operation-audits") {
       return route.fulfill({
         json: { items: [], total: 0, limit: 50, has_more: false, refreshed_at: "2026-12-20T10:00:00Z" },
@@ -1930,6 +1967,23 @@ test("the runtime tab renders host, disk and network metrics alongside the proce
   await page.goto("/system?tab=slow");
   await expect(page.getByRole("tab", { name: "Database", selected: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Slow queries" })).toBeVisible();
+});
+
+// The process/database/queue status summary has its own tab rather than sitting
+// under every tab: the tab is a status hub with links to the detail tabs, and
+// the runtime tab no longer carries a second copy of the summary.
+test("the service status tab lists started services and their state", async ({ page }) => {
+  await page.goto("/system?tab=services");
+  await expect(page.getByRole("tab", { name: "Service status", selected: true })).toBeVisible();
+  await expect(page.locator('[data-slot="service-status"] .service-status-tag')).toHaveText(["Running", "Running", "Running"]);
+  await expect(page.getByRole("heading", { name: "Process", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Database", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Queue", exact: true })).toBeVisible();
+
+  await page.goto("/system?tab=runtime");
+  await expect(page.getByRole("tab", { name: "Runtime", selected: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Host resources" })).toBeVisible();
+  await expect(page.locator('[data-slot="service-status"]')).toHaveCount(0);
 });
 
 // Memory and disk are the same question about two pools, so they are one row of
@@ -5011,6 +5065,10 @@ test("a normal mouse click on a quality or system tab stays on that tab", async 
   await page.goto("/system");
   const database = page.getByRole("tab", { name: "Database", exact: true });
   await expect(database).toBeVisible();
+  // The strip scrolls horizontally on a phone. With seven System tabs the
+  // Database tab can sit past the right edge, so bring it into view before
+  // driving raw pointer coordinates at its box.
+  await database.scrollIntoViewIfNeeded();
   const systemHistory = await page.evaluate(() => history.length);
   await slowClick(database);
   await expect(page).toHaveURL(/\/system\?tab=database$/);
@@ -5443,7 +5501,7 @@ test("every route and every tab renders without reaching the error boundary", as
     ["/models", ["square", "usage", "aliases"]],
     ["/routing", ["strategy", "limits", "inspector"]],
     ["/connect", ["clients", "tokens"]],
-    ["/system", ["runtime", "network", "database", "queue", "tools", "operation-audits"]],
+    ["/system", ["runtime", "services", "network", "database", "queue", "tools", "operation-audits"]],
     ["/about", []],
   ];
   for (const [path, tabs] of PAGES) {
