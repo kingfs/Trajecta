@@ -44,7 +44,7 @@ Trajecta 的异步机制按语义分成三类彼此隔离的消息：**任务**�
 
 - `jobqueue.Runner.RunRelay` 只按 `(updated_at, id)` keyset 轮转扫描账本里 `queued` 的行并重新发布事件/消息（发布兜底），不执行任务、不改状态。
 - `observeworker.BackfillPlanner` 是历史回填的业务调度：每 30 秒按水位向 `parse_jobs` 写入 `backfill` 候选项，由消息投递后解析。
-- `store.StartDerivedRefresh` 用进程内队列合并 `session_summaries` 的刷新，2 秒 ticker 只是漏唤醒与失败重试的兜底，直接写库、不经消息总线。
+- `store.StartDerivedRefresh` 批量消费数据库里的持久待刷新表 `derived_refresh_pending`（`session_summaries` / `session_projects` 按 `(kind, session_id)` 去重，同一 session 每批每种 kind 只重建一次），失败保留标记并按 `next_attempt_at` 退避重试；写入与待刷新标记同事务提交，2 秒 `DerivedRefreshInterval` 只是漏唤醒与重试兜底，直接写库、不经消息总线。
 - `router.StartBackgroundRefresh` 周期性重新发现模型清单并重建目录；与任务队列无关。
 - Monitor 的 `system` 采样由 WebSocket hub 在至少一个标签页订阅时每 5 秒产生，仅用于浏览器实时曲线；不是消息消费。
 
@@ -255,7 +255,7 @@ profile 只控制是否启动 Compose 中的 `nats` 容器，应用侧仍由 `qu
 - Monitor 的 WebSocket hub（`newRealtimeHub`）在注入 `queue.Notifier`（`RouteOptions.RealtimeNotifications`）时，只在至少一个标签页连接期间向 `traffic` 与 `events` 订阅通知；收到通知后向浏览器发布只带主题名的消息，浏览器据此重新拉取对应数据。没有标签页时订阅退出，通知由总线直接丢弃。
 - `system` 不由通知总线驱动：它是 WebSocket hub 在至少一个标签页订阅 `system` 时每 5 秒在本机采样并推送的快照，不经 `store`/`notifier`。
 - 没有注入 notifier 的调用方（单实例测试、旧构造路径）仍让 hub 直接订阅 store 的进程内变更通道；此时 `serve` 的 store→notifier 桥接不参与，避免同一次变更被推送两次。
-- 录制、解析、重分析、事件收据等写路径仍通过 store 的 `notifyChange`/`MarkDerivedRefresh` 等触发变更；通知只是刷新提示，读路径以 HTTP API 为准。
+- 录制、解析、重分析、事件收据等写路径仍通过 store 的 `notifyChange` 等触发变更；涉及 `session_summaries` / `session_projects` 的写入把待刷新标记与业务行放在同一数据库事务，后台 worker 由提交后的 signal 唤醒。变更通知只是刷新提示，读路径以 HTTP API 为准。
 
 ## 解析账本与投递
 
@@ -277,7 +277,7 @@ profile 只控制是否启动 Compose 中的 `nats` 容器，应用侧仍由 `qu
 4. 按 trace id 读取账本：不存在（trace 被清理或事件过期）→ `nil`（ack）；状态为终态（`parsed`/`degraded`/`failed`）→ `nil`（ack）。
 5. 若 `attempts >= parse_max_attempts`：调用 `MarkParseJobFailed`（写失败 `system_events`）后返回 `nil`（ack）。这处理“上一次投递已递增 attempts，但在结算前崩溃/被终止”的情况。
 6. `StartParseJob`：仅当行仍是 `queued` 或 `running` 时改为 `running` 并 `attempts+1`；不是可运行状态时重新读取行，终态则 ack，否则返回错误让事件重投。
-7. 解析 cassette、读取 session、调用 `SaveObservationAndDerived`：observation、资源和项目派生索引与 `parse_jobs.status='parsed'` 在同一事务提交；随后重建 session 项目 rollup（失败仅告警）。
+7. 解析 cassette、读取 session、调用 `SaveObservationAndDerived`：observation、资源和项目派生索引与 `parse_jobs.status='parsed'` 在同一事务提交；同一事务还 upsert `session_projects` 的持久待刷新标记。session 项目 rollup 由派生刷新 worker 批量重建（或在无 worker 的调用方由读取前同步 flush），失败保留标记并按退避重试，不再只告警丢弃。
 8. 自动 findings 扫描（`analysis.auto_scan_findings` 开启时）：失败不重试解析主体，任务标记 `degraded` 并写 `system_events`，返回 `nil`（ack）；成功则保持 `parsed`。
 9. 调用 `MarkParseJobDone`（在 observation 事务已提升为 `parsed` 后为幂等的兜底写）；返回 `nil`（ack）。
 
@@ -406,7 +406,7 @@ trajecta analyze recover-stuck [--older-than 30m] [--action requeue|fail] [--kin
 ## 启动、关闭与恢复
 
 - `serve` 在打开 store 后、代理与 worker 之前通过 `factory.FromConfig` 打开消息后端（失败则退出码 1），安装 dispatcher，并启动 relay、runner、遮蔽审计事件消费者、store→notifier 桥接与一次性凭据事件对账；`config/config.yaml` 的默认 NATS `embedded` 模式无需外部进程，`memory` 后端也不打开网络或磁盘队列。
-- 关闭时先停止接收请求并排空 HTTP 在飞请求，再排空 recorder finalize 队列（其中会入队解析任务与发布遮蔽审计事件），随后取消后台上下文并等待 relay、runner（含三个消费车道与 planner）、遮蔽审计消费者、通知桥接与其它后台 goroutine 退出；runner 取消时正在执行的 handler 收到取消信号，账本按各自中断路径释放/保留，消息/事件不 ack；之后关闭后端，最后关闭 store 并冲刷派生队列。NATS 嵌入式模式关闭时会等待进程内 NATS server 停止；内存后端关闭时丢弃队列，并唤醒等待中的消费者。
+- 关闭时先停止接收请求并排空 HTTP 在飞请求，再排空 recorder finalize 队列（其中会入队解析任务与发布遮蔽审计事件），随后取消后台上下文并等待 relay、runner（含三个消费车道与 planner）、遮蔽审计消费者、通知桥接与其它后台 goroutine 退出；runner 取消时正在执行的 handler 收到取消信号，账本按各自中断路径释放/保留，消息/事件不 ack；之后关闭后端，停掉派生刷新 worker 并同步排空 `derived_refresh_pending`（失败保留标记供下次启动重试），最后关闭 store。NATS 嵌入式模式关闭时会等待进程内 NATS server 停止；内存后端关闭时丢弃队列，并唤醒等待中的消费者。
 - 未 ack 的任务消息与事件保留在 JetStream stream 中，下一次启动由 durable consumer 再次投递；账本状态不被后端关闭修改。事件 stream 的保留上限是 7 天。
 - 若 NATS 队列存储在停机期间保留，未消费/未 ack 消息与事件继续有效。若丢弃了嵌入式队列存储目录：`queued` 账本行会在 `serve` 启动后由 relay 从最老行开始 keyset 轮转重新发布（进程内 seen 初始为空）；但 `running` 行不会由 relay 扫描，可能停留在 `running`，需要用 `trajecta analyze recover-stuck` 显式重新入队或标记失败（单条解析也可用 `analyze reparse --trace-id` 等同步入口结算，分析任务也可先取消再重新提交）。`memory` 后端重启等同丢弃全部未消费内存状态。
 - Compose 托管的外部 NATS 使用 `nats-data` 卷；删除该卷或执行 `docker compose down -v` 等同于丢弃队列存储，恢复语义同上。切换后端（`nats` ↔ `memory`）、切换 NATS 模式（嵌入式 ↔ 外部）或更换 stream 前缀时，旧 broker 中未 ack 的消息/事件不会迁移；账本仍在应用数据库，`queued` 行由启动后的 relay 重新发布。

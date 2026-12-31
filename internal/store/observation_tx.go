@@ -36,8 +36,13 @@ func (s *Store) SaveObservationAndDerived(ctx context.Context, obs observe.Trace
 	if err := s.saveTraceResourcesTx(tx, obs.TraceID, accesses); err != nil {
 		return err
 	}
-	if err := s.saveTraceProjectTx(tx, obs.TraceID, sessionID, project); err != nil {
+	marked, err := s.saveTraceProjectTx(tx, obs.TraceID, sessionID, project)
+	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.afterDerivedPendingCommitted(marked)
+	return nil
 }

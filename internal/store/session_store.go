@@ -5,9 +5,8 @@
 package store
 
 import (
-	"fmt"
+	"database/sql"
 	"math"
-	"os"
 	"strings"
 	"time"
 )
@@ -52,40 +51,6 @@ func (s *Store) sessionProvidersAggregateSQL() string {
 	return "COALESCE(GROUP_CONCAT(DISTINCT CASE WHEN s.provider <> '' THEN s.provider END), '')"
 }
 
-func (s *Store) sessionIDForPath(path string) string {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return ""
-	}
-	var sessionID string
-	if err := s.db.QueryRow(`SELECT session_id FROM logs WHERE path = ?`, path).Scan(&sessionID); err != nil {
-		return ""
-	}
-	return sessionID
-}
-
-// refreshSessionSummariesBestEffort returns the sessions whose summary could not be
-// rebuilt, so the caller can keep them queued instead of losing the update.
-func (s *Store) refreshSessionSummariesBestEffort(sessionIDs ...string) []string {
-	seen := map[string]struct{}{}
-	var failed []string
-	for _, sessionID := range sessionIDs {
-		sessionID = strings.TrimSpace(sessionID)
-		if sessionID == "" {
-			continue
-		}
-		if _, ok := seen[sessionID]; ok {
-			continue
-		}
-		seen[sessionID] = struct{}{}
-		if err := s.RebuildSessionSummary(sessionID); err != nil {
-			fmt.Fprintf(os.Stderr, "trajecta: refresh session summary %q failed: %v\n", sessionID, err)
-			failed = append(failed, sessionID)
-		}
-	}
-	return failed
-}
-
 func (s *Store) RebuildSessionSummary(sessionID string) error {
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
@@ -96,13 +61,27 @@ func (s *Store) RebuildSessionSummary(sessionID string) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := s.rebuildSessionSummaryTx(tx, sessionID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// rebuildSessionSummaryTx is RebuildSessionSummary inside a caller's transaction,
+// so a derived-refresh drain can rebuild the summary and clear its pending mark
+// atomically.
+func (s *Store) rebuildSessionSummaryTx(tx *sql.Tx, sessionID string) error {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return nil
+	}
 	if _, err := s.execTx(tx, `DELETE FROM session_summaries WHERE session_id = ?`, sessionID); err != nil {
 		return err
 	}
 	if _, err := s.execTx(tx, s.insertSessionSummaryFromLogsSQL(`s.session_id = ? AND `+clientVisibleLogClause("s")), sessionID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 // SessionSummaryRebuildStats reports the summary table as it is, without

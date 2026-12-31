@@ -72,7 +72,7 @@
 - 迁移与不变式：
   - 入队不得把 `running` 行打回 `queued`，也不得清零 attempts、改写 `last_error` 或刷新 `updated_at`；非 `running` 行重入队为 `queued`、`attempts=0`、`last_error=''` 并推进 `updated_at`；已 `queued` 的 fresh 行不会被 backfill 降级。
   - 只有 `queued` 行入队/重入队会发布事件；`running` 行的重入队是账本 no-op，不产生新事件。发布失败不改变账本，`jobqueue` relay 按 `(updated_at, id)` keyset 轮转扫描全部 `queued` 行补发（`limit` 只是每轮批量，积压超过 500 行也会在后续轮次被访问；发布失败的行下一轮重试）；已 `running` 的行依赖未 ack 事件的 NATS 重投或显式手动恢复（`trajecta analyze recover-stuck`），不由 relay 补发。
-  - observation、资源、`trace_projects` 与 `parse_jobs.status='parsed'` 由 `SaveObservationAndDerived` 在同一事务提交：任一派生写入失败或 ctx 取消会整体回滚，任务仍是 `running`，随后按失败路径处理；session 项目 rollup 在提交后重建，失败只告警。
+  - observation、资源、`trace_projects` 与 `parse_jobs.status='parsed'` 由 `SaveObservationAndDerived` 在同一事务提交：任一派生写入失败或 ctx 取消会整体回滚，任务仍是 `running`，随后按失败路径处理；同事务还 upsert `session_projects` 的持久待刷新标记，rollup 由派生刷新 worker 批量重建（无 worker 时由读取前同步 drain），失败保留标记并退避重试。
   - 解析 worker 与 reanalysis 写回 observation 时走 `SaveObservationAndDerived`（reanalysis 经 `observeworker.PersistObservationAndDerived` 复用）；单独 `SaveObservation` 只写摘要和 `parse_jobs`、不写派生索引，不得用于需要归因的路径；这些写入只写 `parsed`，绝不写 `unsupported`；rescan 不写 observation 与 `parse_jobs`。`MarkParseJobDone` 在 observation 事务已把行提升为 `parsed` 后是幂等兜底。
   - `MarkParseJobDone`/`RequeueOrFailParseJob`/`ReleaseParseJob` 都要求 `status='running' AND attempts=本次投递令牌`；陈旧投递的写入被忽略（重入队或新投递接管后 `RequeueOrFailParseJob` 返回 `stale`，worker ack 当前消息）。开始前已耗尽 attempts 的强制失败走 `MarkParseJobFailed`（见下）。
   - findings 不在上述事务内：检测器或 `SaveFindings` 失败把任务标为 `degraded` 并写 operator 可见的 `system_events`，不重排；因为 observation 事务已把任务提升为 `parsed`，`MarkParseJobDegraded` 接受 `running` 与 `parsed`，但仍校验 attempts 防止旧投递覆盖新投递。若进程在 observation 提交后、findings 扫描/ack 前崩溃，行保持 `parsed`，重投的消息看到终态后 ack，不会补写 `degraded`。
@@ -100,7 +100,7 @@
 
 - 已移除 `trace.sync_interval`（`TRAJECTA_TRACE_SYNC_INTERVAL`）与 `serve` 的周期性/启动时 cassette 目录遍历（`startTraceStoreBackgroundSync` 已删除）。未索引或未入队解析的遗留 cassette 由显式命令 `trajecta analyze scan-cassettes --apply`（索引并写 `backfill` 解析账本）或 `trajecta cassettes reconcile --apply`（索引对账，走 `Sync` 恢复路径并以 `fresh` 车道入队）处理；`serve` 不再在启动时调用 `Store.Sync()`。
 - 已移除周期性凭据遮蔽事件对账：`serve` 以间隔 0 调用 `startCredentialMaskEventReconciliation`，只做启动时一次性对账（修复旧可见性 + 为已有审计行补缺失的 `credential_masked` 事件）；实时写入由 `mask.audit` 消费组在 `UpsertCredentialMaskAudits` 中原子完成。
-- 保留的后台循环都不是消息消费轮询：`RunRelay`（每秒按 keyset 轮转扫描 `queued` 账本行补发事件/任务）、`BackfillPlanner`（30 秒业务调度写回填候选）、`store.StartDerivedRefresh`（2 秒兜底刷新 `session_summaries`）、`router.StartBackgroundRefresh`（模型清单刷新）、Monitor `system` 采样（有标签页时 5 秒）。详见 [异步消息与任务队列](./NATS_QUEUE.md)。
+- 保留的后台循环都不是消息消费轮询：`RunRelay`（每秒按 keyset 轮转扫描 `queued` 账本行补发事件/任务）、`BackfillPlanner`（30 秒业务调度写回填候选）、`store.StartDerivedRefresh`（批量消费 `derived_refresh_pending` 并刷新 `session_summaries` / `session_projects`，2 秒为兜底上限）、`router.StartBackgroundRefresh`（模型清单刷新）、Monitor `system` 采样（有标签页时 5 秒）。详见 [异步消息与任务队列](./NATS_QUEUE.md)。
 
 ## 7. 分析任务账本与任务投递（`analysis_jobs`、`internal/reanalysis`、`internal/jobqueue`）
 
@@ -143,13 +143,13 @@
   - 旧格式状态升级会触发一次全量重扫，`all` scope 或大历史部署应安排在低峰。
 - 验证：`internal/observeworker/queue_lane_test.go`（失败重试/耗尽显式失败/共享时间戳/scope 切换/旧格式升级/planner 锁）、`internal/store/analysis_queue_test.go`（generation/scope 持久化、旧格式 JSON/IsLegacy、reset 与 planner 锁）、`internal/store/observation_tx_test.go`（派生失败回滚 parse job、degraded 修复不推进时间戳并触发重排）、`internal/reanalysis/backfill_consistency_test.go`（reanalysis 原子提交、RegroupFindings 不改时间戳）、`internal/monitor/server_analysis_queue_test.go`（并发 PATCH、scope 重置游标与完成标记）。
 
-## 9. 派生汇总刷新（`session_summaries`）
+## 9. 派生汇总刷新（`session_summaries` / `session_projects`）
 
-- 状态：进程内待刷新集合 + 2 秒 ticker 兜底；写路径只登记，不自行聚合。
-- 不变式：一次写入一定会被后续 drain 看到（信号缓冲 1，且发送发生在插入之后）；读取方可接受亚秒级滞后。
-- 生命周期：`StartDerivedRefresh` 仅在未关闭的 store 上生效（`Close` 之后为 no-op）：在 `derivedIdle` 或 `derivedStopped` 时创建新一组 stop/done 通道并启动 goroutine，因此同一进程内 Stop→Start 可重启 flusher。`StopDerivedRefresh` 只在把状态从 running 改为 stopped 的那一次关闭当前 stop 并等待该代 goroutine 退出，且不排空队列（`Close` 才 flush）；已处于 stopped 的重复/并发 Stop 立即返回，不等待上一代正在收尾的 flush（flush 之间由 `derivedFlushMu` 串行化）。`derivedAsync` 在首次 Start 后保持为真，Stop 后读取路径仍不自行 flush；重启后由新 goroutine 消费积压队列（含 Stop 期间缓存的唤醒信号）。
-- 并发：并发 Start 不会重复启动 goroutine；触发 running→stopped 的那次 Stop 等待的是它停止的那一代，旧 goroutine 退出关闭的是自己那一代的 done，不影响重启后的新一代。
-- 已知边界：`StopDerivedRefresh` 后若不再 `StartDerivedRefresh`，读取路径因 async 已闩锁而不会自行 flush，积压的派生刷新要等重新 Start 或 `Close`；`serve` 只在启动时 Start 一次、`Close` 时 Stop+flush，当前没有生产调用方依赖重启。
+- 状态：持久待刷新表 `derived_refresh_pending`（主键 `(kind, target_key)`，`target_key` 是 session id；列 `revision`、`attempts`、`next_attempt_at`、`last_error`、`updated_at`）。业务写入（`logs` 索引/用量更新、观测与项目事实）在同一数据库事务 upsert 各类标记；写路径不自行聚合。`session_summaries` 标记在 `logs` 写入/用量更新/会话归属变更时写入，`session_projects` 标记在 `trace_projects` 写入时写入。
+- 不变式：标记与业务行同事务提交，崩溃/重启不丢失；同 `(kind, session)` 的多次写入合并为一行并递增 `revision`。后台 worker 按 `(target_key, kind)` keyset 分批，同批按 session 合并，每种 kind 在每批只重建一次；重建事务先对标记行取写锁再读事实，成功后按捕获的 `revision` 条件删除标记，因此旧重建不会覆盖新写入、新写入标记也不会被旧删除吞掉。失败保留标记，`attempts` 递增并按 `next_attempt_at` 退避重试（上限 30 秒）；同步读取忽略退避直接重试。
+- 生命周期：`StartDerivedRefresh` 仅在未关闭的 store 上生效（`Close` 之后为 no-op）：在 `derivedIdle` 或 `derivedStopped` 时创建新一组 stop/done 通道并启动 goroutine，因此同一进程内 Stop→Start 可重启 worker。worker 启动后先排空所有到期标记（含崩溃前遗留项），再按最早 `next_attempt_at` 或 2 秒 `DerivedRefreshInterval` 唤醒。`StopDerivedRefresh` 只在把状态从 running 改为 stopped 的那一次关闭当前 stop 并等待该代 goroutine 退出，且不排空（`Close` 才同步 drain）；已处于 stopped 的重复/并发 Stop 立即返回。`derivedAsync` 在首次 Start 后保持为真，Stop 后读取路径仍不自行 drain；重启后由新 worker 消费积压标记。`Close` 停 worker 后同步 drain 全部标记，失败则保留在表里供下一次进程重试。
+- 并发：并发 Start 不会重复启动 goroutine；触发 running→stopped 的那次 Stop 等待的是它停止的那一代，旧 goroutine 退出关闭的是自己那一代的 done，不影响重启后的新一代。派发串行由进程内 `derivedFlushMu` 保证，同 session 的并发写入由标记行锁与 `revision` 条件串行；不做跨实例 claim/lease（单实例部署）。
+- 已知边界：`StopDerivedRefresh` 后若不再 `StartDerivedRefresh`，读取路径因 async 已闩锁而不会自行 drain，积压标记要等重新 Start 或 `Close`；失败的标记留在表里且不被 `Close` 丢弃。`db summary rebuild sessions --dry-run` 使用的 `SessionSummaryRebuildStats` 不触发 drain；`serve` 只在启动时 Start 一次、`Close` 时 Stop+flush，当前没有生产调用方依赖重启。
 
 ## 10. 凭据遮蔽事件写入与启动对账（`ReconcileCredentialMaskEvents`）
 

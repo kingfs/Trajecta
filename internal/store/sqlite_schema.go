@@ -71,6 +71,20 @@ var sqliteSchemaStatements = []string{
 			updated_at datetime NOT NULL
 		);`,
 	`CREATE INDEX IF NOT EXISTS idx_session_projects_root_key ON session_projects(root_key, last_declared_at DESC);`,
+	// Durable dirty marks for the whole-session read models above. Each business
+	// write upserts the mark in its own transaction, so a crash cannot lose the
+	// debt; derived_refresh.go's worker drains the rows in batches.
+	`CREATE TABLE IF NOT EXISTS derived_refresh_pending (
+			kind TEXT NOT NULL,
+			target_key TEXT NOT NULL,
+			revision INTEGER NOT NULL DEFAULT 1,
+			attempts INTEGER NOT NULL DEFAULT 0,
+			next_attempt_at datetime NOT NULL,
+			last_error TEXT NOT NULL DEFAULT '',
+			updated_at datetime NOT NULL,
+			PRIMARY KEY (kind, target_key)
+		);`,
+	`CREATE INDEX IF NOT EXISTS idx_derived_refresh_pending_due ON derived_refresh_pending(next_attempt_at, target_key);`,
 	// Operator-maintained path equivalence: one raw root key mapped onto the
 	// project it really belongs to. Applied when reading, so a merge does not
 	// rewrite any derived row and can be undone by deleting the alias.
