@@ -1,7 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { BreakdownList } from "@/components/monitor/BreakdownList";
-import { RequestList } from "@/components/monitor/RequestList";
 import { InlineTag } from "@/components/patterns/badges";
 import { MultiLineChart } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
@@ -24,8 +23,8 @@ import {
   type Overview,
   overviewSchema,
   type RoutingFailure,
+  type TraceListItem,
 } from "@/lib/api/schemas";
-import { formatEvidenceTarget } from "@/lib/conversation";
 import { useI18n } from "@/lib/i18n";
 import {
   buildModelLink,
@@ -33,9 +32,12 @@ import {
   buildTraceLink,
   formatCount,
   formatDateTime,
+  formatDuration,
   formatEndpointTag,
   formatFailureReason,
   formatProviderTag,
+  formatRateAvg,
+  formatTokenCount,
   normalizeAnalyticsWindow,
   normalizeUpstreamWindow,
   setOrDeleteParam,
@@ -83,9 +85,11 @@ type ChartDimension = "requests" | "tokens" | "rate";
  */
 const LABEL = "text-label font-semibold tracking-[0.08em] uppercase text-faint";
 const MUTED = "text-xs leading-relaxed text-muted-foreground";
-const TAG_ROW = "trace-tag-group flex flex-wrap items-center gap-1.5";
-const QUEUE_ROW =
-  "overview-queue-row grid min-w-0 items-center gap-3 border-b border-border-subtle py-3 last:border-0 hover:bg-accent/40 sm:grid-cols-[minmax(0,1fr)_auto]";
+const REVIEW_ROW =
+  "overview-queue-row group flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 border-b border-border-subtle px-1.5 py-1.5 -mx-1.5 last:border-0 hover:bg-accent/40";
+const REVIEW_TIME = "shrink-0 text-xs leading-relaxed tabular-nums text-muted-foreground";
+const REVIEW_ID = "min-w-0 flex-1 truncate font-mono text-xs leading-relaxed text-foreground group-hover:underline";
+const REVIEW_SESSION = "w-full truncate font-mono text-[11px] leading-relaxed text-faint";
 /*
  * `BreakdownList` still renders the bordered `.breakdown-card` surface from the
  * legacy sheet. Inside a panel that would be a card in a card - the console
@@ -101,17 +105,8 @@ const BREAKDOWN_PANEL = cn(
  * The attention panels are columns inside the review panel, not cards: the
  * legacy sheet drew a rule and an asymmetric inset on each one, so those two
  * properties are cleared here and the list's own rhythm does the separating.
- *
- * The two rules the sheet scoped to this panel are restated as parent variants,
- * because they are page rules rather than component rules: the request list
- * inside is a bordered table with a header, and inside a review column only
- * its rows belong - the surface is flattened and the header is dropped.
  */
-const ATTENTION_PANEL = cn(
-  "overview-attention-panel min-w-0 border-0 p-0",
-  "[&_.trace-table]:gap-0 [&_.trace-table]:rounded-none [&_.trace-table]:border-0 [&_.trace-table]:bg-transparent",
-  "[&_.trace-table-head]:hidden",
-);
+const ATTENTION_PANEL = "overview-attention-panel min-w-0 border-0 p-0";
 
 export function OverviewPage() {
   const { t } = useI18n();
@@ -204,11 +199,10 @@ export function OverviewPage() {
       {error ? <EmptyState title={t("overview.loadError")} detail={error} tone="danger" /> : null}
       {loading && !data ? <EmptyState title={t("overview.loading")} detail={t("overview.loadingDetail")} /> : null}
 
-      {/* The new dashboard's four-cell KPI strip; see KpiRow for the old eight
-          cards' field mapping. Kept outside the data gate, like the old page,
-          so a read failure still leaves the panels (and their retry target) on
-          screen. */}
-      <KpiRow summary={summary} recentFailures={attention?.recent_failures?.length ?? 0} />
+      {/* The four-cell summary strip; see KpiRow for what each cell carries.
+          Kept outside the data gate, like the old page, so a read failure still
+          leaves the panels (and their retry target) on screen. */}
+      <KpiRow summary={summary} />
 
       {rateBreachCount > 0 ? (
         <Button asChild variant="ghost" className="icon-text-button max-w-full self-start whitespace-normal sm:whitespace-nowrap">
@@ -260,6 +254,7 @@ export function OverviewPage() {
                   ]}
                   metric="value"
                   height={240}
+                  annotatePeaks
                 />
               ) : chartDimension === "tokens" ? (
                 <MultiLineChart
@@ -267,23 +262,42 @@ export function OverviewPage() {
                   series={[{ key: "value", name: t("overview.tokens") }]}
                   metric="value"
                   height={240}
+                  valueFormatter={formatTokenCount}
+                  annotatePeaks
                 />
               ) : (
-                <MultiLineChart
-                  items={timeline.map((item) => ({
-                    time: item.time,
-                    series: {
-                      rpm: { value: Number(item.rpm || 0) },
-                      tpm: { value: Number(item.tpm || 0) },
-                    },
-                  }))}
-                  series={[
-                    { key: "rpm", name: t("overview.rpm") },
-                    { key: "tpm", name: t("overview.tpm") },
-                  ]}
-                  metric="value"
-                  height={240}
-                />
+                <div className="grid min-w-0 gap-4 md:grid-cols-2">
+                  <section className="usage-chart-panel min-w-0 rounded-lg border border-border-subtle bg-secondary p-4">
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                      <div className={cn("breakdown-title", LABEL)}>{t("overview.rpm")}</div>
+                      <span className="text-xs text-faint">{t("overview.peakMinute", { value: formatCount(summary?.peak_rpm ?? 0) })}</span>
+                    </div>
+                    <MultiLineChart
+                      items={timeline.map((item) => ({ time: item.time, value: Number(item.rpm || 0) }))}
+                      series={[{ key: "value", name: t("overview.rpm") }]}
+                      metric="value"
+                      height={220}
+                      valueFormatter={formatRateAvg}
+                      annotatePeaks
+                    />
+                  </section>
+                  <section className="usage-chart-panel min-w-0 rounded-lg border border-border-subtle bg-secondary p-4">
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                      <div className={cn("breakdown-title", LABEL)}>{t("overview.tpm")}</div>
+                      <span className="text-xs text-faint">
+                        {t("overview.peakMinute", { value: formatTokenCount(summary?.peak_tpm ?? 0) })}
+                      </span>
+                    </div>
+                    <MultiLineChart
+                      items={timeline.map((item) => ({ time: item.time, value: Number(item.tpm || 0) }))}
+                      series={[{ key: "value", name: t("overview.tpm") }]}
+                      metric="value"
+                      height={220}
+                      valueFormatter={formatTokenCount}
+                      annotatePeaks
+                    />
+                  </section>
+                </div>
               )}
             </div>
           </Panel>
@@ -298,16 +312,18 @@ export function OverviewPage() {
                 items={timeline.map((item) => ({
                   time: item.time,
                   series: {
-                    ttft: { value: Number(item.avg_ttft_ms || 0) / 1000 },
-                    latency: { value: Number(item.avg_duration_ms || 0) / 1000 },
+                    ttft: { value: Number(item.avg_ttft_ms || 0) },
+                    latency: { value: Number(item.avg_duration_ms || 0) },
                   },
                 }))}
                 series={[
-                  { key: "ttft", name: `${t("common.avgTtft")} s` },
-                  { key: "latency", name: `${t("overview.latency")} s` },
+                  { key: "ttft", name: t("common.avgTtft") },
+                  { key: "latency", name: t("overview.latency") },
                 ]}
                 metric="value"
                 height={200}
+                valueFormatter={formatDuration}
+                annotatePeaks
               />
             </div>
           </Panel>
@@ -371,12 +387,10 @@ export function OverviewPage() {
                 the trends for a second half-width grid. */}
             <div className="overview-attention-grid grid gap-y-5 p-5">
               <AttentionPanel title={t("overview.recentFailuresTitle")} emptyTitle={t("overview.noRecentFailures")}>
-                {attention?.recent_failures?.length ? (
-                  <RequestList items={attention.recent_failures} fromView="overview" focusFailures />
-                ) : null}
+                {attention?.recent_failures?.length ? <TraceReviewList items={attention.recent_failures} focus="failure" /> : null}
               </AttentionPanel>
               <AttentionPanel title={t("overview.slowTraces")} emptyTitle={t("overview.noSlowTraces")}>
-                {attention?.slow_traces?.length ? <RequestList items={attention.slow_traces} fromView="overview" /> : null}
+                {attention?.slow_traces?.length ? <TraceReviewList items={attention.slow_traces} /> : null}
               </AttentionPanel>
               <AttentionPanel title={t("overview.highRiskFindings")} emptyTitle={t("overview.noHighRiskFindings")}>
                 {attention?.high_risk_findings?.length ? <FindingQueue items={attention.high_risk_findings} /> : null}
@@ -407,28 +421,54 @@ function AttentionPanel({ title, emptyTitle, children }: { title: ReactNode; emp
   );
 }
 
+function TraceReviewList({ items, focus = "" }: { items: readonly TraceListItem[]; focus?: string }) {
+  return (
+    <div className="overview-queue grid gap-0">
+      {items.map((item) => {
+        const traceID = item.id;
+        const title = item.session_id ? `${item.session_id} · ${traceID}` : traceID;
+        return (
+          <Link className={REVIEW_ROW} key={traceID} to={buildTraceLink(traceID, "overview", "", "", focus)} title={title}>
+            <time className={REVIEW_TIME} dateTime={item.recorded_at}>
+              {formatDateTime(item.recorded_at)}
+            </time>
+            <span className={REVIEW_ID}>{traceID}</span>
+            {item.session_id ? (
+              <span className={REVIEW_SESSION} title={item.session_id}>
+                {item.session_id}
+              </span>
+            ) : null}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
 function FindingQueue({ items }: { items: Finding[] }) {
   const { t } = useI18n();
   return (
     <div className="overview-queue grid gap-0">
-      {items.map((item) => (
-        <Link
-          className={QUEUE_ROW}
-          key={item.id}
-          to={buildTraceLink(item.trace_id, "overview", "", "conversation", "", item.node_id || item.evidence_path || "")}
-        >
-          <div className="min-w-0">
-            <strong className="mb-1 block text-sm font-semibold wrap-anywhere text-foreground">
-              {item.title || item.category || t("overview.finding")}
-            </strong>
-            <span className={cn("block truncate", MUTED)}>{formatEvidenceTarget(item.evidence_path || item.node_id) || item.trace_id}</span>
-          </div>
-          <div className={TAG_ROW}>
-            <InlineTag tone={item.severity === "critical" ? "danger" : "gold"}>{item.severity}</InlineTag>
-            <InlineTag>{formatFailureReason(item.category)}</InlineTag>
-          </div>
-        </Link>
-      ))}
+      {items.map((item) => {
+        const severityKey = `quality.severity.${item.severity}`;
+        const severity = t(severityKey);
+        return (
+          <Link
+            className={REVIEW_ROW}
+            key={item.id}
+            to={buildTraceLink(item.trace_id, "overview", "", "conversation", "", item.node_id || item.evidence_path || "")}
+            title={item.title || item.category || item.trace_id}
+          >
+            <time className={REVIEW_TIME} dateTime={item.created_at}>
+              {formatDateTime(item.created_at)}
+            </time>
+            <InlineTag tone={item.severity === "critical" ? "danger" : "gold"}>
+              {severity === severityKey ? item.severity : severity}
+            </InlineTag>
+            <span className={REVIEW_ID}>{item.trace_id}</span>
+          </Link>
+        );
+      })}
     </div>
   );
 }
@@ -438,19 +478,15 @@ function RoutingFailureQueue({ items }: { items: RoutingFailure[] }) {
     <div className="overview-queue grid gap-0">
       {items.map((item) => (
         <Link
-          className={QUEUE_ROW}
+          className={REVIEW_ROW}
           key={`${item.trace_id}-${item.recorded_at}`}
           to={buildTraceLink(item.trace_id, "overview", "", "", "failure")}
+          title={`${item.model || "unknown-model"} · ${item.status_code} · ${formatFailureReason(item.reason)}`}
         >
-          <div className="min-w-0">
-            <strong className="mb-1 block text-sm font-semibold wrap-anywhere text-foreground">{item.model || "unknown-model"}</strong>
-            <span className={cn("block truncate", MUTED)}>{formatDateTime(item.recorded_at)}</span>
-          </div>
-          <div className={TAG_ROW}>
-            <InlineTag tone="danger">{item.status_code}</InlineTag>
-            <InlineTag tone="accent">{formatEndpointTag(item.endpoint)}</InlineTag>
-            <InlineTag>{formatFailureReason(item.reason)}</InlineTag>
-          </div>
+          <time className={REVIEW_TIME} dateTime={item.recorded_at}>
+            {formatDateTime(item.recorded_at)}
+          </time>
+          <span className={REVIEW_ID}>{item.trace_id}</span>
         </Link>
       ))}
     </div>

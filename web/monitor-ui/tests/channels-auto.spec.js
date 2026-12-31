@@ -787,7 +787,7 @@ test("usage tab shows trend charts, statistics, window toggle and links to chann
   await expect(chartHeadings).toHaveText(["Requests", "Failed"]);
   await trendToggle.getByRole("radio", { name: "Rate", exact: true }).click();
   await expect(page.locator(".usage-chart-panel")).toHaveCount(2);
-  await expect(chartHeadings).toHaveText(["RPM (req/min)", "TPM (tok/min)"]);
+  await expect(chartHeadings).toHaveText(["RPM (r/m)", "TPM (t/m)"]);
   await trendToggle.getByRole("radio", { name: "TTFT and latency", exact: true }).click();
   await expect(page.locator(".usage-chart-panel")).toHaveCount(2);
   await expect(chartHeadings).toHaveText(["Avg TTFT", "Latency"]);

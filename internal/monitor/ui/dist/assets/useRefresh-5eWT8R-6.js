@@ -1,0 +1,1 @@
+import{h as e}from"./tanstack-BD4-kuS1.js";function t(){let t=e();return()=>t.invalidateQueries()}export{t};

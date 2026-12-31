@@ -140,7 +140,10 @@ describe("locale namespaces", () => {
       // and hint, four routing states, quota-rest deadline/reason,
       // empty/legacy states, and the add/edit/toggle/reorder/delete labels,
       // confirmations and errors.
-      assert.equal(seen.size, 2740, `${language} flattened key count changed`);
+      // The Overview summary cleanup adds overview.totalRequestTime,
+      // overview.p95Total, overview.peakMarker and overview.peakMinute (+4)
+      // for the latency cell, curve markers and the rate chart's minute peak.
+      assert.equal(seen.size, 2744, `${language} flattened key count changed`);
     }
   });
 });
