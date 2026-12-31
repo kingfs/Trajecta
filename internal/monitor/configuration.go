@@ -45,7 +45,7 @@ func configurationAPIHandler(st *store.Store, rtr *router.Router, svc *channel.S
 			if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
 				return err
 			}
-			return reloadRouterWithCommit(rtr, txService, commit)
+			return reloadRouterWithCommit(rtr, tx, txService, commit)
 		})
 		if err != nil {
 			// A handler may have staged a success summary before the transaction
@@ -93,8 +93,8 @@ func (w *configurationResponse) Write(p []byte) (int, error) {
 // publishes it inside the commit callback, so the runtime only changes once the
 // database commit succeeds. A nil router still validates the prepared snapshot
 // the same way the Monitor does when it is constructed without one.
-func reloadRouterWithCommit(rtr *router.Router, txService *channel.Service, commit func() error) error {
-	targets, err := txService.RuntimeTargets()
+func reloadRouterWithCommit(rtr *router.Router, txStore *store.Store, txService *channel.Service, commit func() error) error {
+	targets, err := runtimeTargetsTolerant(txService, txStore)
 	if err != nil {
 		return err
 	}
@@ -106,6 +106,20 @@ func reloadRouterWithCommit(rtr *router.Router, txService *channel.Service, comm
 		return prepared.ReloadWithCommit(targets, commit)
 	}
 	return rtr.ReloadWithCommit(targets, commit)
+}
+
+// runtimeTargetsTolerant builds the routing targets, falling back to a
+// credential-tolerant read only when the normal load fails. Healthy
+// configurations keep the single batch read; other failures still surface the
+// original error because the fallback cannot succeed either.
+func runtimeTargetsTolerant(channelService *channel.Service, st *store.Store) ([]config.UpstreamTargetConfig, error) {
+	if channelService == nil && st != nil {
+		channelService = channel.NewService(st)
+	}
+	if channelService == nil {
+		return nil, errors.New("channel service not configured")
+	}
+	return channelService.RuntimeTargetsTolerant()
 }
 
 func channelListCreateAPIHandler(st *store.Store, rtr *router.Router, svc *channel.Service) http.HandlerFunc {

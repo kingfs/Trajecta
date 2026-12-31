@@ -42,6 +42,7 @@ func TestIndexCountBaseline(t *testing.T) {
 	want := []string{
 		"idx_logs_trace_id_hotpath",
 		"logs_trace_id_key",
+		"tracelog_channel_usage_key_recorded_at",
 		"tracelog_model_recorded_at",
 		"tracelog_parent_exchange_id",
 		"tracelog_recent_client_visible",

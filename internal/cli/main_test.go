@@ -3521,6 +3521,16 @@ database:
 	}); err != nil {
 		t.Fatalf("UpsertChannelConfig() error = %v", err)
 	}
+	if _, err := st.CreateChannelCredential(store.ChannelCredentialRecord{
+		ID:               "cli-extra",
+		ChannelID:        "openai-primary",
+		Name:             "CLI Extra",
+		APIKeyCiphertext: []byte("sk-cli-extra-rotate"),
+		Enabled:          true,
+		Position:         0,
+	}); err != nil {
+		t.Fatalf("CreateChannelCredential() error = %v", err)
+	}
 	before := st.SecretStatus()
 	if err := st.Close(); err != nil {
 		t.Fatalf("Close() error = %v", err)
@@ -3538,12 +3548,13 @@ database:
 	var envelope struct {
 		OK     bool `json:"ok"`
 		Result struct {
-			OldFingerprint string `json:"old_fingerprint"`
-			NewFingerprint string `json:"new_fingerprint"`
-			BackupPath     string `json:"backup_path"`
-			ChannelCount   int    `json:"channel_count"`
-			APIKeyCount    int    `json:"api_key_count"`
-			HeaderCount    int    `json:"header_count"`
+			OldFingerprint     string `json:"old_fingerprint"`
+			NewFingerprint     string `json:"new_fingerprint"`
+			BackupPath         string `json:"backup_path"`
+			ChannelCount       int    `json:"channel_count"`
+			APIKeyCount        int    `json:"api_key_count"`
+			CredentialKeyCount int    `json:"credential_key_count"`
+			HeaderCount        int    `json:"header_count"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
@@ -3552,7 +3563,7 @@ database:
 	if !envelope.OK || envelope.Result.OldFingerprint != before.Fingerprint || envelope.Result.NewFingerprint == "" || envelope.Result.NewFingerprint == envelope.Result.OldFingerprint {
 		t.Fatalf("rotate envelope = %+v, before=%+v", envelope, before)
 	}
-	if envelope.Result.ChannelCount != 1 || envelope.Result.APIKeyCount != 1 || envelope.Result.HeaderCount != 1 || envelope.Result.BackupPath == "" {
+	if envelope.Result.ChannelCount != 1 || envelope.Result.APIKeyCount != 1 || envelope.Result.CredentialKeyCount != 1 || envelope.Result.HeaderCount != 1 || envelope.Result.BackupPath == "" {
 		t.Fatalf("rotate counts = %+v", envelope.Result)
 	}
 	if _, err := os.Stat(envelope.Result.BackupPath); err != nil {
@@ -3570,6 +3581,13 @@ database:
 	}
 	if string(record.APIKeyCiphertext) != "sk-cli-rotate" || record.HeadersJSON != `{"Authorization":"Bearer cli","X-Test":"visible"}` {
 		t.Fatalf("record after rotate = api_key %q headers %q", string(record.APIKeyCiphertext), record.HeadersJSON)
+	}
+	credential, err := reopened.GetChannelCredential("openai-primary", "cli-extra")
+	if err != nil {
+		t.Fatalf("GetChannelCredential() after rotate error = %v", err)
+	}
+	if string(credential.APIKeyCiphertext) != "sk-cli-extra-rotate" || credential.Name != "CLI Extra" {
+		t.Fatalf("credential after rotate = %+v", credential)
 	}
 }
 

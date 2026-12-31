@@ -39,6 +39,9 @@ func (s *Store) initSchema() error {
 		if err := s.ensureCredentialMaskEventStatesSchema(); err != nil {
 			return err
 		}
+		if err := s.ensureChannelCredentialsSchema(); err != nil {
+			return err
+		}
 		if err := s.ensureLogExchangeColumns(); err != nil {
 			return err
 		}

@@ -15,6 +15,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
 	pkgupstream "github.com/kingfs/Trajecta/pkg/upstream"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -134,7 +135,7 @@ func channelProbeAPIHandler(st *store.Store, rtr *router.Router, channelService 
 			if err := opaudit.RecordSuccessInTx(r.Context(), opaudit.NewRecorder(st), tx); err != nil {
 				return err
 			}
-			return reloadRouterWithCommit(rtr, txSvc, commit)
+			return reloadRouterWithCommit(rtr, tx, txSvc, commit)
 		})
 		if txErr != nil {
 			writeChannelProbePersistError(w, txErr, "configuration not applied: ")
@@ -178,6 +179,10 @@ func handleChannelConfig(w http.ResponseWriter, r *http.Request, st *store.Store
 		}
 		item := channelItemFromRecord(st, record, len(models), enabledChannelModelCount(record, models, channelID))
 		item.Interfaces = channelInterfaceNames(record, models)
+		if err := populateChannelCredentials(st, rtr, record, &item); err != nil {
+			writeChannelCredentialLoadError(w, r, err)
+			return
+		}
 		windowLabel, since := parseAnalyticsWindow(r.URL.Query().Get("window"))
 		bucketSize, bucketCount := analyticsBucketSpec(windowLabel)
 		enrichChannelItemAnalytics(st, &item, record, analyticsTrendAnchor(windowLabel), since, bucketSize, bucketCount, true)
@@ -213,6 +218,38 @@ func handleChannelConfig(w http.ResponseWriter, r *http.Request, st *store.Store
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
+		// The extra-key API already rejects a key already present in the channel;
+		// enforce the same invariant in the other direction when the channel's
+		// primary key is edited.
+		if strings.TrimSpace(req.APIKey) != "" {
+			duplicate, err := channelExtraCredentialKeyInUse(st, channelID, strings.TrimSpace(req.APIKey), "")
+			if err != nil {
+				writeChannelCredentialStoreError(w, r, err, "channel not found", "failed to update channel")
+				return
+			}
+			if duplicate {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": channelCredentialDuplicateKeyMessage})
+				return
+			}
+		}
+		// Extra keys inherit the channel's preset and plan. Only changing either
+		// can invalidate their documented key prefix, so revalidate the pool
+		// when the plan changes; an unrelated edit (name, headers, base URL) must
+		// not fail because of a pre-existing legacy or imported mismatch.
+		if record.ProviderPreset != existing.ProviderPreset || record.Plan != existing.Plan {
+			if extras, err := st.ListChannelCredentials(channelID); err == nil {
+				for _, extra := range extras {
+					if err := pkgupstream.ValidatePlanCredential(record.ProviderPreset, record.Plan, string(extra.APIKeyCiphertext)); err != nil {
+						writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+						return
+					}
+				}
+			} else {
+				slog.ErrorContext(r.Context(), "load channel credentials for plan validation failed", "error", err)
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load channel credentials"})
+				return
+			}
+		}
 		record, err = st.UpsertChannelConfig(record)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -220,12 +257,16 @@ func handleChannelConfig(w http.ResponseWriter, r *http.Request, st *store.Store
 		}
 		opaudit.SetTarget(r.Context(), "channel", channelID, record.Name)
 		opaudit.SetChangeSummary(r.Context(), channelUpdateAuditSummary(existing, record))
-		if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
+		if err := reloadRouterFromChannels(rtr, st, effectiveChannelService(st, channelService)); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 			return
 		}
 		models, _ := st.ListChannelModels(channelID, false)
 		item := channelItemFromRecord(st, record, len(models), enabledChannelModelCount(record, models, channelID))
+		if err := populateChannelCredentials(st, rtr, record, &item); err != nil {
+			writeChannelCredentialLoadError(w, r, err)
+			return
+		}
 		annotateChannelItemPluginState(r.Context(), st, &item)
 		writeJSON(w, http.StatusOK, item)
 	case http.MethodDelete:
@@ -239,7 +280,7 @@ func handleChannelConfig(w http.ResponseWriter, r *http.Request, st *store.Store
 		}
 		opaudit.SetTarget(r.Context(), "channel", channelID, "")
 		opaudit.SetChangeSummary(r.Context(), map[string]any{"deleted": true})
-		if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
+		if err := reloadRouterFromChannels(rtr, st, effectiveChannelService(st, channelService)); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 			return
 		}
@@ -293,7 +334,7 @@ func handleChannelModels(w http.ResponseWriter, r *http.Request, st *store.Store
 		}
 		opaudit.SetTarget(r.Context(), "channel_model", channelID+"/"+record.Model, record.Model)
 		opaudit.SetChangeSummary(r.Context(), channelModelCreateAuditSummary(record))
-		if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
+		if err := reloadRouterFromChannels(rtr, st, effectiveChannelService(st, channelService)); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 			return
 		}
@@ -331,7 +372,7 @@ func handleChannelModelsBatch(w http.ResponseWriter, r *http.Request, st *store.
 		batchSummary["models_disabled"] = models
 	}
 	opaudit.SetChangeSummary(r.Context(), batchSummary)
-	if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
+	if err := reloadRouterFromChannels(rtr, st, effectiveChannelService(st, channelService)); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 		return
 	}
@@ -354,7 +395,7 @@ func handleChannelModel(w http.ResponseWriter, r *http.Request, st *store.Store,
 		}
 		opaudit.SetTarget(r.Context(), "channel_model", channelID+"/"+model, model)
 		opaudit.SetChangeSummary(r.Context(), map[string]any{"deleted": true})
-		if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
+		if err := reloadRouterFromChannels(rtr, st, effectiveChannelService(st, channelService)); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 			return
 		}
@@ -415,7 +456,7 @@ func handleChannelModel(w http.ResponseWriter, r *http.Request, st *store.Store,
 	}
 	opaudit.SetTarget(r.Context(), "channel_model", channelID+"/"+model, model)
 	opaudit.SetChangeSummary(r.Context(), channelModelUpdateAuditSummary(model, record))
-	if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
+	if err := reloadRouterFromChannels(rtr, st, effectiveChannelService(st, channelService)); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 		return
 	}
@@ -469,14 +510,14 @@ func channelModelItemFor(st *store.Store, channelID string, record store.Channel
 	return channelModelItemFromRecord(channelRecord, record)
 }
 
-func reloadRouterFromChannels(rtr *router.Router, channelService *channel.Service) error {
+func reloadRouterFromChannels(rtr *router.Router, st *store.Store, channelService *channel.Service) error {
 	if rtr == nil {
 		return nil
 	}
 	if channelService == nil {
 		return errors.New("channel service not configured")
 	}
-	targets, err := channelService.RuntimeTargets()
+	targets, err := runtimeTargetsTolerant(channelService, st)
 	if err != nil {
 		return err
 	}

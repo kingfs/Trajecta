@@ -93,6 +93,77 @@ func TestSanitizeChangeSummaryKeepsOperationAndTokenPolicyFields(t *testing.T) {
 	}
 }
 
+func TestSanitizeChangeSummaryKeepsCredentialAuditFieldsAndOrder(t *testing.T) {
+	summary := map[string]any{
+		"credential_id":       "cred-1",
+		"credential_name":     "backup",
+		"credential_order":    []string{" cred-z ", "", "cred-a", "cred-m"},
+		"key_replaced":        true,
+		"position":            2,
+		"enabled":             false,
+		"credentials_updated": true,
+		// Everything below must never reach change_summary_json.
+		"api_key":             "sk-secret",
+		"api_key_ciphertext":  "sk-secret",
+		"credential_secret":   "sk-secret",
+		"password":            "hunter2",
+		"token":               "tok-secret",
+		"credential_password": "hunter2",
+	}
+	got := SanitizeChangeSummary(summary)
+	if len(got) != 7 {
+		t.Fatalf("sanitized keys = %v, want the seven credential audit fields", got)
+	}
+	for _, forbidden := range []string{"api_key", "api_key_ciphertext", "credential_secret", "password", "token", "credential_password"} {
+		if _, ok := got[forbidden]; ok {
+			t.Fatalf("sensitive key %q survived sanitization", forbidden)
+		}
+	}
+	if got["credential_id"] != "cred-1" || got["credential_name"] != "backup" || got["key_replaced"] != true ||
+		got["position"] != 2 || got["enabled"] != false || got["credentials_updated"] != true {
+		t.Fatalf("credential audit fields = %#v", got)
+	}
+	order, ok := got["credential_order"].([]string)
+	if !ok || len(order) != 3 || order[0] != "cred-z" || order[1] != "cred-a" || order[2] != "cred-m" {
+		t.Fatalf("credential_order = %#v, want trimmed input order [cred-z cred-a cred-m]", got["credential_order"])
+	}
+	raw := ChangeSummaryJSON(summary)
+	for _, secret := range []string{"sk-secret", "hunter2", "tok-secret"} {
+		if strings.Contains(raw, secret) {
+			t.Fatalf("serialized summary leaked %q: %s", secret, raw)
+		}
+	}
+	if !strings.Contains(raw, `"credential_order":["cred-z","cred-a","cred-m"]`) {
+		t.Fatalf("serialized credential_order is not in input order: %s", raw)
+	}
+}
+
+func TestSanitizeChangeSummaryCredentialOrderBoundsAndNormalListSorting(t *testing.T) {
+	long := strings.Repeat("x", 200)
+	order := []string{"first", long}
+	for i := 0; i < 60; i++ {
+		order = append(order, "cred-"+string(rune('A'+i%26))+string(rune('a'+i/26)))
+	}
+	got := SanitizeChangeSummary(map[string]any{
+		"credential_order": order,
+		"allowed_models":   []string{"z-model", "a-model"},
+	})
+	values, ok := got["credential_order"].([]string)
+	if !ok {
+		t.Fatalf("credential_order = %#v, want a string list", got["credential_order"])
+	}
+	if len(values) != 50 {
+		t.Fatalf("credential_order length = %d, want 50", len(values))
+	}
+	if values[0] != "first" || values[1] != strings.Repeat("x", 128) || values[2] != order[2] {
+		t.Fatalf("credential_order prefix = %#v, want first entry, truncated long entry, then original order", values[:3])
+	}
+	models, ok := got["allowed_models"].([]string)
+	if !ok || len(models) != 2 || models[0] != "a-model" || models[1] != "z-model" {
+		t.Fatalf("allowed_models = %#v, want the existing sorted behavior", got["allowed_models"])
+	}
+}
+
 func TestRecorderBuildRecordDefaultsAndSanitizes(t *testing.T) {
 	writer := &recordingWriter{}
 	recorder := NewRecorder(writer)

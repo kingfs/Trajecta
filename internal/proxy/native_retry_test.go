@@ -112,3 +112,33 @@ func TestLocalResponsesRetriesRetryableChatStatus(t *testing.T) {
 		t.Fatalf("chat upstream received %d request(s), want the original and one retry", got)
 	}
 }
+
+// A deterministic Chat Completions failure (404, non-exhausted 402, ...) must
+// not keep the local Responses runtime sleeping and re-trying until the retry
+// budget ends. One round is enough once every ready candidate has answered.
+func TestLocalResponsesStopsAfterDeterministicRound(t *testing.T) {
+	var calls atomic.Int32
+	chat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":{"message":"model not found"}}`)
+	}))
+	t.Cleanup(chat.Close)
+
+	target := entrypointTestTarget("local-notfound", 100, chat.URL+"/v1", "chat_completions", "shared")
+	target.Upstream.ProviderPreset = "openai"
+	server := entrypointTestProxy(t, target)
+
+	start := time.Now()
+	status, body := postEntrypoint(t, server, "/v1/responses", `{"model":"shared","input":"hi"}`)
+	if status == http.StatusOK {
+		t.Fatalf("status = 200, want the upstream failure surfaced; body = %s", body)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("chat upstream calls = %d, want 1 (no backoff retry for a deterministic failure)", got)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("deterministic failure took %s, want an immediate return after the round", elapsed)
+	}
+}

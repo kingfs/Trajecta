@@ -1024,11 +1024,14 @@ func TestRouterExpandsExplicitCredentialsIntoRouteTargets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Select() error = %v", err)
 	}
-	if selection.Target.ID != "openai-primary:backup" {
-		t.Fatalf("selected target = %q, want deterministic first route target", selection.Target.ID)
+	// A multi-credential channel is now a key pool: the configured credential
+	// order (personal, then backup) is the drain order, not the ID-sorted target
+	// order. The first request selects the first configured key.
+	if selection.Target.ID != "openai-primary:personal" {
+		t.Fatalf("selected target = %q, want the first configured credential", selection.Target.ID)
 	}
-	if selection.Decision.SelectedRouteTargetID != "openai-primary:backup" || selection.Decision.SelectedChannelID != "openai-primary" || selection.Decision.SelectedCredentialID != "backup" {
-		t.Fatalf("decision selection = %+v, want backup route target fields", selection.Decision)
+	if selection.Decision.SelectedRouteTargetID != "openai-primary:personal" || selection.Decision.SelectedChannelID != "openai-primary" || selection.Decision.SelectedCredentialID != "personal" {
+		t.Fatalf("decision selection = %+v, want personal route target fields", selection.Decision)
 	}
 	if len(selection.Decision.Candidates) != 2 {
 		t.Fatalf("len(candidates) = %d, want 2", len(selection.Decision.Candidates))

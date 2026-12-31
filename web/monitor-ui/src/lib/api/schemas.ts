@@ -1185,12 +1185,49 @@ export const channelProbeRunSchema = z.object({
 export type ChannelProbeRun = z.infer<typeof channelProbeRunSchema>;
 
 /**
+ * `channelCredentialItem`: one API key of a channel's key pool.
+ *
+ * The primary key is synthesized with `id: "default"`, `primary: true` and
+ * `position: 0`, so it always sorts first. The remaining rows are stored extra
+ * keys ordered by `position` (1..N). `state` is the router's live view of the
+ * key; `quota_rest_until`/`quota_rest_reason` only accompany `quota_rested`.
+ * Only the masked `api_key_hint` is ever sent.
+ */
+export const channelCredentialSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  api_key_hint: z.string(),
+  enabled: z.boolean(),
+  position: z.number(),
+  primary: z.boolean(),
+  state: z.string(),
+  quota_rest_until: z.string().optional(),
+  quota_rest_reason: z.string().optional(),
+});
+export type ChannelCredential = z.infer<typeof channelCredentialSchema>;
+
+/**
+ * `channelCredentialsResponse`: `GET /api/channels/{id}/credentials`.
+ *
+ * The handler always builds the list with the primary key first, so `items` is
+ * an array rather than a nullable slice.
+ */
+export const channelCredentialsSchema = z.object({
+  items: z.array(channelCredentialSchema),
+});
+export type ChannelCredentials = z.infer<typeof channelCredentialsSchema>;
+
+/**
  * `channelItem`: `GET /api/channels/{id}` (bare) and one row of
  * `GET /api/channels`.
  *
  * `capabilities` and `summary` are value structs tagged `omitempty`; Go does
  * not omit a struct, but they are optional here so a payload assembled by hand
  * still parses. `proxy` has no `omitempty` at all and is always present.
+ *
+ * `credentials` is `omitempty` on the channel item, so older payloads and the
+ * config-only list may omit it; readers fall back to the channel's
+ * `api_key_hint` as the primary key.
  */
 export const channelSchema = z.object({
   id: z.string(),
@@ -1216,6 +1253,7 @@ export const channelSchema = z.object({
   location: z.string().optional(),
   model_resource: z.string().optional(),
   api_key_hint: z.string().optional(),
+  credentials: z.array(channelCredentialSchema).optional(),
   secret_storage_mode: z.string(),
   headers: z.record(z.string(), z.string()).optional(),
   proxy: channelProxySchema,

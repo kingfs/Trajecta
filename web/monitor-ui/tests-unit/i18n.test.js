@@ -97,6 +97,17 @@ describe("lookup behaviour", () => {
     assert.equal(zhT("channelDetail.testSummaryInconclusive"), "未判定");
   });
 
+  it("uses a singular channel key-pool count and describes the quota handover", async () => {
+    const enT = await translator("en");
+    const zhT = await translator("zh-CN");
+    assert.equal(enT("channelDetail.credentialCountOne", { count: "1" }), "1 extra key");
+    assert.equal(enT("channelDetail.credentialCount", { count: "2" }), "2 extra keys");
+    assert.equal(zhT("channelDetail.credentialCountOne", { count: "1" }), "1 个额外密钥");
+    assert.equal(zhT("channelDetail.credentialCount", { count: "2" }), "2 个额外密钥");
+    assert.match(enT("channelDetail.credentialsSubtitle"), /primary key.*quota.*exhausted.*extra keys/i);
+    assert.match(zhT("channelDetail.credentialsSubtitle"), /主密钥.*额度耗尽.*额外密钥/);
+  });
+
   it("leaves a value that is only a brace pair alone", async () => {
     // The delimiter pair must require a non-empty name, or this message - the
     // English placeholder for "there is no JSON here" - would render as "".

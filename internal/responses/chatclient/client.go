@@ -5,7 +5,10 @@
 // and the HTTP surface share.
 package chatclient
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // HTTPError reports a non-2xx upstream chat-completions answer. The proxy's
 // local Responses adapter constructs it (truncating the body to its own bound)
@@ -16,6 +19,14 @@ type HTTPError struct {
 	Status        string
 	Body          string
 	BodyTruncated bool
+	// Code and Message optionally override the error code derived from
+	// StatusCode and the client-facing error text. They carry structured
+	// transport-neutral failures such as the proxy's credential-pool quota
+	// exhaustion without teaching this package about router internals.
+	Code    string
+	Message string
+	// RetryAfter is an optional transient retry hint for the HTTP response.
+	RetryAfter time.Duration
 }
 
 func (e HTTPError) Error() string {

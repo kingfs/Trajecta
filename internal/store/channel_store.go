@@ -186,23 +186,34 @@ func (s *Store) DeleteChannelConfig(channelID string) error {
 		return errors.New("channel id is required")
 	}
 
-	ctx := context.Background()
-	tx, err := s.client.Tx(ctx)
-	if err != nil {
-		return err
+	if s.TransactionScoped() {
+		return s.deleteChannelConfigInTx(channelID)
 	}
-	defer tx.Rollback()
+	return s.ConfigurationTransaction(context.Background(), func(tx *Store, commit func() error) error {
+		if err := tx.deleteChannelConfigInTx(channelID); err != nil {
+			return err
+		}
+		return commit()
+	})
+}
 
-	if _, err := tx.ChannelModel.Delete().Where(channelmodel.ChannelIDEQ(channelID)).Exec(ctx); err != nil {
+// deleteChannelConfigInTx deletes a channel, its models and its extra keys in
+// the caller's transaction. All three tables share one SQL transaction so a
+// failure in the credential table rolls the channel and model deletes back too.
+// ConfigurationTransaction already owns the configuration locks; a
+// transaction-scoped Store is already inside that transaction.
+func (s *Store) deleteChannelConfigInTx(channelID string) error {
+	ctx := context.Background()
+	if _, err := s.client.ChannelModel.Delete().Where(channelmodel.ChannelIDEQ(channelID)).Exec(ctx); err != nil {
 		return err
 	}
-	if err := tx.ChannelConfig.DeleteOneID(channelID).Exec(ctx); err != nil {
+	if err := s.client.ChannelConfig.DeleteOneID(channelID).Exec(ctx); err != nil {
 		if dao.IsNotFound(err) {
 			return sql.ErrNoRows
 		}
 		return err
 	}
-	return tx.Commit()
+	return s.deleteChannelCredentialsTx(channelID)
 }
 
 func (s *Store) UpsertChannelConfig(record ChannelConfigRecord) (ChannelConfigRecord, error) {
@@ -885,7 +896,8 @@ func (s *Store) GetChannelUsageTrendsAt(channelID string, anchor, since time.Tim
 	if channelID == "" {
 		return nil, errors.New("channel id is required")
 	}
-	return s.usageTrendsAt(anchor, "selected_upstream_id = ?", []any{channelID}, since, bucketSize, bucketCount, loc)
+	where, args := channelUsageScope(channelID)
+	return s.usageTrendsAt(anchor, where, args, since, bucketSize, bucketCount, loc)
 }
 
 func (s *Store) GetChannelUsageTrends(channelID string, since time.Time, bucketSize time.Duration, bucketCount int, loc *time.Location) ([]UsageTrendRecord, error) {
@@ -897,7 +909,8 @@ func (s *Store) GetChannelUsageSummary(channelID string, since time.Time) (Usage
 	if channelID == "" {
 		return UsageSummaryRecord{}, errors.New("channel id is required")
 	}
-	return s.usageSummary("selected_upstream_id = ?", []any{channelID}, since)
+	where, args := channelUsageScope(channelID)
+	return s.usageSummary(where, args, since)
 }
 
 func (s *Store) GetChannelModelUsage(channelID string, since time.Time) ([]ChannelModelAnalyticsRecord, error) {
@@ -917,7 +930,8 @@ func (s *Store) GetChannelModelUsage(channelID string, since time.Time) ([]Chann
 			continue
 		}
 		seen[model] = struct{}{}
-		summary, err := s.usageSummary("selected_upstream_id = ? AND model = ?", []any{channelID, model}, since)
+		where, args := channelUsageScope(channelID)
+		summary, err := s.usageSummary(where+" AND model = ?", append(args, model), since)
 		if err != nil {
 			return nil, err
 		}
@@ -943,7 +957,8 @@ func (s *Store) GetChannelModelUsage(channelID string, since time.Time) ([]Chann
 		if _, ok := seen[model]; ok {
 			continue
 		}
-		summary, err := s.usageSummary("selected_upstream_id = ? AND model = ?", []any{channelID, model}, since)
+		where, args := channelUsageScope(channelID)
+		summary, err := s.usageSummary(where+" AND model = ?", append(args, model), since)
 		if err != nil {
 			return nil, err
 		}
@@ -974,12 +989,12 @@ func (s *Store) GetChannelRecentFailures(channelID string, since time.Time, limi
 	if channelID == "" {
 		return nil, errors.New("channel id is required")
 	}
-	return s.upstreamRecentFailures(channelID, limit, since, "")
+	return s.upstreamRecentFailuresScope(channelUsageKeySQL+" = ?", []any{channelID}, limit, since, "")
 }
 
 func (s *Store) channelLogModels(channelID string, since time.Time) ([]string, error) {
-	where := "selected_upstream_id = ? AND model <> '' AND LOWER(model) <> 'list_models'"
-	args := []any{channelID}
+	where, args := channelUsageScope(channelID)
+	where += " AND model <> '' AND LOWER(model) <> 'list_models'"
 	if !since.IsZero() {
 		where += " AND recorded_at >= ?"
 		args = append(args, since.UTC().Format(timeLayout))
@@ -1007,13 +1022,13 @@ func (s *Store) modelLogChannels(model string, since time.Time) ([]string, error
 	if model == "" {
 		return nil, errors.New("model is required")
 	}
-	where := "LOWER(model) = ? AND selected_upstream_id <> ''"
+	where := "LOWER(model) = ? AND " + channelUsageKeySQL + " <> ''"
 	args := []any{model}
 	if !since.IsZero() {
 		where += " AND recorded_at >= ?"
 		args = append(args, since.UTC().Format(timeLayout))
 	}
-	rows, err := s.db.Query(`SELECT DISTINCT selected_upstream_id FROM logs WHERE `+where+` ORDER BY selected_upstream_id`, args...)
+	rows, err := s.db.Query(`SELECT DISTINCT `+channelUsageKeySQL+` FROM logs WHERE `+where+` ORDER BY `+channelUsageKeySQL, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1032,13 +1047,13 @@ func (s *Store) modelLogChannels(model string, since time.Time) ([]string, error
 }
 
 func (s *Store) logModelChannels(since time.Time) (map[string]map[string]struct{}, error) {
-	where := "model <> '' AND LOWER(model) <> 'list_models' AND selected_upstream_id <> ''"
+	where := "model <> '' AND LOWER(model) <> 'list_models' AND " + channelUsageKeySQL + " <> ''"
 	args := []any{}
 	if !since.IsZero() {
 		where += " AND recorded_at >= ?"
 		args = append(args, since.UTC().Format(timeLayout))
 	}
-	rows, err := s.db.Query(`SELECT DISTINCT LOWER(model), selected_upstream_id FROM logs WHERE `+where, args...)
+	rows, err := s.db.Query(`SELECT DISTINCT LOWER(model), `+channelUsageKeySQL+` FROM logs WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1066,7 +1081,7 @@ func (s *Store) logModelChannels(since time.Time) (map[string]map[string]struct{
 // in one grouped pass, keyed by channel id. The channel list page would
 // otherwise ask for one summary per configured channel.
 func (s *Store) GetChannelUsageSummaries(since time.Time) (map[string]UsageSummaryRecord, error) {
-	return s.usageSummariesByGroupKey("selected_upstream_id", since)
+	return s.usageSummariesByGroupKey("channel", since)
 }
 
 // GetChannelUsageTrendsBatch computes the same series GetChannelUsageTrends
@@ -1098,10 +1113,10 @@ func (s *Store) channelUsageTrendsBatch(shared bool, anchor time.Time, since tim
 	// The reference time of a channel is its latest record over all time, not
 	// just the window, which is what the single-key form reads too.
 	referenceRows, err := s.db.Query(`
-		SELECT selected_upstream_id, MAX(recorded_at)
+		SELECT ` + channelUsageKeySQL + `, MAX(recorded_at)
 		FROM logs
-		WHERE selected_upstream_id <> ''
-		GROUP BY selected_upstream_id
+		WHERE ` + channelUsageKeySQL + ` <> ''
+		GROUP BY ` + channelUsageKeySQL + `
 	`)
 	if err != nil {
 		return nil, err
@@ -1162,7 +1177,7 @@ func (s *Store) channelUsageTrendsBatch(shared bool, anchor time.Time, since tim
 		return map[string][]UsageTrendRecord{}, nil
 	}
 
-	where := "selected_upstream_id <> ''"
+	where := channelUsageKeySQL + " <> ''"
 	var args []any
 	if !since.IsZero() {
 		where += " AND recorded_at >= ?"
@@ -1195,10 +1210,10 @@ func (s *Store) channelUsageTrendsBatch(shared bool, anchor time.Time, since tim
 	queryArgs := append([]any(nil), args...)
 	queryArgs = append(queryArgs, scanStart.Format(timeLayout))
 	rows, err := s.db.Query(`
-		SELECT selected_upstream_id, recorded_at, status_code, total_tokens, prompt_tokens, completion_tokens, model, ttft_ms, duration_ms
+		SELECT `+channelUsageKeySQL+`, recorded_at, status_code, total_tokens, prompt_tokens, completion_tokens, model, ttft_ms, duration_ms
 		FROM logs
 		WHERE `+where+` AND recorded_at >= ?
-		ORDER BY selected_upstream_id, recorded_at ASC
+		ORDER BY `+channelUsageKeySQL+`, recorded_at ASC
 	`, queryArgs...)
 	if err != nil {
 		return nil, err

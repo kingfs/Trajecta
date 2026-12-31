@@ -135,7 +135,12 @@ describe("locale namespaces", () => {
       // The async messaging rework adds four labels: the in-memory queue mode
       // plus the three durable event topics (fresh recording, historical
       // recording and mask audit), so the count is +4.
-      assert.equal(seen.size, 2695, `${language} flattened key count changed`);
+      // The channel API-key pool adds 45 channelDetail.credential* keys: the
+      // panel title/subtitle, singular and plural counts, primary-key label
+      // and hint, four routing states, quota-rest deadline/reason,
+      // empty/legacy states, and the add/edit/toggle/reorder/delete labels,
+      // confirmations and errors.
+      assert.equal(seen.size, 2740, `${language} flattened key count changed`);
     }
   });
 });

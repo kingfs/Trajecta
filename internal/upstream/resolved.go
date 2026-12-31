@@ -153,6 +153,7 @@ type ResolvedUpstream struct {
 	BaseURL           string
 	APIKey            string
 	ProviderPreset    string
+	Plan              string
 	APIType           string
 	Mode              string
 	Capabilities      config.UpstreamCapabilitiesConfig
@@ -194,6 +195,7 @@ func Resolve(cfg config.UpstreamConfig) (ResolvedUpstream, error) {
 		BaseURL:           strings.TrimRight(parsed.String(), "/"),
 		APIKey:            cfg.ApiKey,
 		ProviderPreset:    normalizeSlug(cfg.ProviderPreset),
+		Plan:              normalizeSlug(cfg.Plan),
 		APIType:           normalizeSlug(cfg.APIType),
 		Mode:              normalizeSlug(cfg.Mode),
 		Capabilities:      cfg.Capabilities,

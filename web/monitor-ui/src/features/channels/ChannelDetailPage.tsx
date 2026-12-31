@@ -57,6 +57,7 @@ import {
 } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
 import { cn } from "@/lib/utils";
+import { ChannelCredentialsPanel } from "./ChannelCredentialsPanel";
 import {
   modelSourceLabel,
   providerSourceLabel,
@@ -853,6 +854,14 @@ export function ProviderDetailPage() {
                 <SingleUsageCharts items={trends} />
               </section>
             </Panel>
+
+            <ChannelCredentialsPanel
+              key={effectiveProviderID}
+              channelID={effectiveProviderID}
+              channel={provider}
+              credentials={provider.credentials}
+              onReload={reload}
+            />
 
             <Panel
               className="channel-models-panel"

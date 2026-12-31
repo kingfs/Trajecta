@@ -55,6 +55,7 @@ func tableEntryName(name string) string { return entryChannelsPrefix + name + ".
 // trace_id, or marked skip-on-conflict before it is needed.
 var tableExportOrder = []string{
 	"channel_configs",
+	"channel_credentials",
 	"channel_models",
 	"model_aliases",
 	"model_catalog",

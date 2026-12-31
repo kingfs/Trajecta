@@ -157,33 +157,34 @@ type channelItem struct {
 	PlanNameZh     string               `json:"plan_name_zh,omitempty"`
 	// PluginEnabled reports whether the channel's catalog plugin is enabled.
 	// It is cosmetic: routing depends on the channel's own enabled flag only.
-	PluginEnabled     bool               `json:"plugin_enabled"`
-	ProtocolFamily    string             `json:"protocol_family"`
-	RoutingProfile    string             `json:"routing_profile"`
-	APIVersion        string             `json:"api_version,omitempty"`
-	Deployment        string             `json:"deployment,omitempty"`
-	Project           string             `json:"project,omitempty"`
-	Location          string             `json:"location,omitempty"`
-	ModelResource     string             `json:"model_resource,omitempty"`
-	APIKeyHint        string             `json:"api_key_hint,omitempty"`
-	SecretStorageMode string             `json:"secret_storage_mode"`
-	Headers           map[string]string  `json:"headers,omitempty"`
-	Proxy             netproxy.Settings  `json:"proxy"`
-	Enabled           bool               `json:"enabled"`
-	Priority          int                `json:"priority"`
-	Weight            float64            `json:"weight"`
-	CapacityHint      float64            `json:"capacity_hint"`
-	ModelDiscovery    string             `json:"model_discovery"`
-	ModelCount        int                `json:"model_count"`
-	EnabledModelCount int                `json:"enabled_model_count"`
-	CreatedAt         time.Time          `json:"created_at"`
-	UpdatedAt         time.Time          `json:"updated_at"`
-	LastProbeAt       time.Time          `json:"last_probe_at,omitempty"`
-	LastProbeStatus   string             `json:"last_probe_status,omitempty"`
-	LastProbeError    string             `json:"last_probe_error,omitempty"`
-	Summary           usageSummaryView   `json:"summary,omitempty"`
-	Trends            []usageTrendView   `json:"trends,omitempty"`
-	ModelsUsage       []modelChannelItem `json:"models_usage,omitempty"`
+	PluginEnabled     bool                    `json:"plugin_enabled"`
+	ProtocolFamily    string                  `json:"protocol_family"`
+	RoutingProfile    string                  `json:"routing_profile"`
+	APIVersion        string                  `json:"api_version,omitempty"`
+	Deployment        string                  `json:"deployment,omitempty"`
+	Project           string                  `json:"project,omitempty"`
+	Location          string                  `json:"location,omitempty"`
+	ModelResource     string                  `json:"model_resource,omitempty"`
+	APIKeyHint        string                  `json:"api_key_hint,omitempty"`
+	Credentials       []channelCredentialItem `json:"credentials,omitempty"`
+	SecretStorageMode string                  `json:"secret_storage_mode"`
+	Headers           map[string]string       `json:"headers,omitempty"`
+	Proxy             netproxy.Settings       `json:"proxy"`
+	Enabled           bool                    `json:"enabled"`
+	Priority          int                     `json:"priority"`
+	Weight            float64                 `json:"weight"`
+	CapacityHint      float64                 `json:"capacity_hint"`
+	ModelDiscovery    string                  `json:"model_discovery"`
+	ModelCount        int                     `json:"model_count"`
+	EnabledModelCount int                     `json:"enabled_model_count"`
+	CreatedAt         time.Time               `json:"created_at"`
+	UpdatedAt         time.Time               `json:"updated_at"`
+	LastProbeAt       time.Time               `json:"last_probe_at,omitempty"`
+	LastProbeStatus   string                  `json:"last_probe_status,omitempty"`
+	LastProbeError    string                  `json:"last_probe_error,omitempty"`
+	Summary           usageSummaryView        `json:"summary,omitempty"`
+	Trends            []usageTrendView        `json:"trends,omitempty"`
+	ModelsUsage       []modelChannelItem      `json:"models_usage,omitempty"`
 	// Interfaces is the union of the effective protocol surfaces of the enabled
 	// models, computed with the same model-override-precedence rules as routing.
 	Interfaces      []string              `json:"interfaces,omitempty"`
@@ -867,7 +868,7 @@ func providerProbeReportApplyAPIHandler(st *store.Store, rtr *router.Router, cha
 			if !appliedProviderProbeSuggestions(result.Applied) {
 				return commit()
 			}
-			return reloadRouterWithCommit(rtr, txSvc, commit)
+			return reloadRouterWithCommit(rtr, tx, txSvc, commit)
 		})
 		if err != nil {
 			opaudit.ClearChangeSummary(r.Context())
@@ -986,13 +987,17 @@ func channelListCreateAPIHandlerUncommitted(st *store.Store, rtr *router.Router,
 			}
 			opaudit.SetTarget(r.Context(), "channel", record.ID, record.Name)
 			opaudit.SetChangeSummary(r.Context(), channelCreateAuditSummary(record, createdModels))
-			if err := reloadRouterFromChannels(rtr, effectiveChannelService(st, channelService)); err != nil {
+			if err := reloadRouterFromChannels(rtr, st, effectiveChannelService(st, channelService)); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload router: " + err.Error()})
 				return
 			}
 			models, _ := st.ListChannelModels(record.ID, false)
 			item := channelItemFromRecord(st, record, len(models), enabledChannelModelCount(record, models, record.ID))
 			item.Interfaces = channelInterfaceNames(record, models)
+			if err := populateChannelCredentials(st, rtr, record, &item); err != nil {
+				writeChannelCredentialLoadError(w, r, err)
+				return
+			}
 			annotateChannelItemPluginState(r.Context(), st, &item)
 			writeJSON(w, http.StatusOK, item)
 		default:
@@ -1037,6 +1042,19 @@ func channelDetailAPIHandlerUncommitted(st *store.Store, rtr *router.Router, cha
 				return
 			}
 			handleChannelModel(w, r, st, rtr, channelService, channelID, modelPath)
+		case "credentials":
+			switch len(parts) {
+			case 2:
+				handleChannelCredentials(w, r, st, rtr, channelID)
+			case 3:
+				if parts[2] == "order" {
+					handleChannelCredentialOrder(w, r, st, channelID)
+					return
+				}
+				handleChannelCredential(w, r, st, channelID, parts[2])
+			default:
+				http.NotFound(w, r)
+			}
 		default:
 			http.NotFound(w, r)
 		}
@@ -1794,7 +1812,7 @@ func channelItemFromRecord(st *store.Store, record store.ChannelConfigRecord, mo
 		Project:           record.Project,
 		Location:          record.Location,
 		ModelResource:     record.ModelResource,
-		APIKeyHint:        record.APIKeyHint,
+		APIKeyHint:        channelCredentialHint(string(record.APIKeyCiphertext), record.APIKeyHint),
 		SecretStorageMode: st.SecretStorageMode(),
 		Headers:           redactHeaders(headers),
 		Proxy:             proxySettings,

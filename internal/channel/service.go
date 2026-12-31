@@ -30,6 +30,9 @@ type Store interface {
 	ListChannelConfigs() ([]store.ChannelConfigRecord, error)
 	GetChannelConfig(channelID string) (store.ChannelConfigRecord, error)
 	UpsertChannelConfig(store.ChannelConfigRecord) (store.ChannelConfigRecord, error)
+	ListAllChannelCredentials() ([]store.ChannelCredentialRecord, error)
+	ListChannelCredentialMetadata(channelID string) ([]store.ChannelCredentialMetadata, error)
+	GetChannelCredential(channelID, credentialID string) (store.ChannelCredentialRecord, error)
 	UpdateChannelProbeStatus(channelID string, probedAt time.Time, status string, errorText string) error
 	ListChannelModels(channelID string, enabledOnly bool) ([]store.ChannelModelRecord, error)
 	ListModelAliases(alias string, enabledOnly bool) ([]store.ModelAliasRecord, error)
@@ -38,6 +41,58 @@ type Store interface {
 	UpsertChannelModels(channelID string, records []store.ChannelModelRecord) ([]store.ChannelModelRecord, error)
 	UpsertModelCatalog(store.ModelCatalogRecord) error
 	CreateChannelProbeRun(store.ChannelProbeRunRecord) (store.ChannelProbeRunRecord, error)
+}
+
+// tolerantCredentialStore provides the batch credential read RuntimeTargets
+// expects, but skips individual extra credentials that cannot be decrypted. It
+// is only used as a fallback after the normal snapshot build failed, so healthy
+// deployments keep the single batch query and a single bad row can never stop
+// the proxy from starting or a configuration write from publishing a snapshot.
+type tolerantCredentialStore struct {
+	Store
+}
+
+func (s tolerantCredentialStore) ListAllChannelCredentials() ([]store.ChannelCredentialRecord, error) {
+	channels, err := s.ListChannelConfigs()
+	if err != nil {
+		return nil, err
+	}
+	records := make([]store.ChannelCredentialRecord, 0)
+	for _, channel := range channels {
+		metas, err := s.ListChannelCredentialMetadata(channel.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, meta := range metas {
+			record, err := s.GetChannelCredential(channel.ID, meta.ID)
+			if err != nil {
+				continue
+			}
+			records = append(records, record)
+		}
+	}
+	return records, nil
+}
+
+// RuntimeTargetsTolerant builds the routing targets and, when the normal read
+// fails, retries while skipping unreadable extra credentials. Primary key,
+// header and metadata read failures remain fatal because the tolerant read
+// cannot serve a snapshot without them. The original error is logged only when
+// the fallback actually succeeds, and it stays the returned error otherwise.
+func (s *Service) RuntimeTargetsTolerant() ([]config.UpstreamTargetConfig, error) {
+	if s == nil || s.store == nil {
+		return nil, errors.New("channel service store is required")
+	}
+	targets, err := s.RuntimeTargets()
+	if err == nil {
+		return targets, nil
+	}
+	fallback, fallbackErr := s.WithStore(tolerantCredentialStore{Store: s.store}).RuntimeTargets()
+	if fallbackErr != nil {
+		return nil, err
+	}
+	slog.Warn("routing snapshot built while skipping unreadable extra channel credentials", "error", err)
+	return fallback, nil
 }
 
 type Service struct {
@@ -158,9 +213,17 @@ func (s *Service) RuntimeTargets() ([]config.UpstreamTargetConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+	allCredentials, err := s.store.ListAllChannelCredentials()
+	if err != nil {
+		return nil, err
+	}
 	modelsByChannel := make(map[string][]store.ChannelModelRecord, len(channels))
 	for _, model := range allModels {
 		modelsByChannel[model.ChannelID] = append(modelsByChannel[model.ChannelID], model)
+	}
+	extraCredentialsByChannel := make(map[string][]store.ChannelCredentialRecord, len(channels))
+	for _, credential := range allCredentials {
+		extraCredentialsByChannel[credential.ChannelID] = append(extraCredentialsByChannel[credential.ChannelID], credential)
 	}
 	targets := make([]config.UpstreamTargetConfig, 0, len(channels))
 	for _, channel := range channels {
@@ -229,6 +292,7 @@ func (s *Service) RuntimeTargets() ([]config.UpstreamTargetConfig, error) {
 				BaseURL:           channel.BaseURL,
 				ApiKey:            string(channel.APIKeyCiphertext),
 				ProviderPreset:    channel.ProviderPreset,
+				Plan:              channel.Plan,
 				APIType:           channel.APIType,
 				Mode:              channel.Mode,
 				Capabilities:      capabilities,
@@ -243,6 +307,29 @@ func (s *Service) RuntimeTargets() ([]config.UpstreamTargetConfig, error) {
 				Headers:           headers,
 				Proxy:             proxySettings,
 			},
+		}
+		// A channel with additional keys is projected as a key pool: the
+		// primary key (stored on the channel row) is pool entry "default", and
+		// every extra key follows in configured order. Single-key channels keep
+		// the old single-target shape and behavior unchanged.
+		if extras := extraCredentialsByChannel[channel.ID]; len(extras) > 0 {
+			credentials := make([]config.CredentialConfig, 0, len(extras)+1)
+			primaryEnabled := true
+			credentials = append(credentials, config.CredentialConfig{
+				ID:      "default",
+				Enabled: &primaryEnabled,
+				ApiKey:  string(channel.APIKeyCiphertext),
+			})
+			for _, extra := range extras {
+				enabled := extra.Enabled
+				credentials = append(credentials, config.CredentialConfig{
+					ID:      extra.ID,
+					Name:    extra.Name,
+					Enabled: &enabled,
+					ApiKey:  string(extra.APIKeyCiphertext),
+				})
+			}
+			target.Credentials = credentials
 		}
 		targets = append(targets, target)
 	}
@@ -929,6 +1016,7 @@ func UpstreamConfigFromChannel(channel store.ChannelConfigRecord) config.Upstrea
 		BaseURL:        channel.BaseURL,
 		ApiKey:         string(channel.APIKeyCiphertext),
 		ProviderPreset: channel.ProviderPreset,
+		Plan:           channel.Plan,
 		APIType:        channel.APIType,
 		Mode:           channel.Mode,
 		Capabilities:   capabilities,

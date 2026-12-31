@@ -151,6 +151,24 @@ func (s *StickyBindingStore) Bind(key string, targetID string) {
 	}
 }
 
+// ForgetTarget drops every binding whose route target is targetID. A
+// credential that enters quota cooldown must not keep any session pinned to
+// it: those sessions re-select on their next request, while the drain queue
+// decides which key serves them.
+func (s *StickyBindingStore) ForgetTarget(targetID string) {
+	targetID = strings.TrimSpace(targetID)
+	if s == nil || targetID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, binding := range s.bindings {
+		if binding.targetID == targetID {
+			delete(s.bindings, key)
+		}
+	}
+}
+
 // extractStickyKey resolves the client's session identifier from the request.
 //
 // The signal set lives in pkg/session so the router, the recorder and audit

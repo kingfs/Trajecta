@@ -161,6 +161,14 @@ export const apiPaths = {
   providerModelsBatch: (providerID: string | number | boolean | undefined) => `/api/channels/${encodePathPart(providerID)}/models/batch`,
   providerModel: (providerID: string | number, model: string | number | boolean | undefined) =>
     `/api/channels/${encodePathPart(providerID)}/models/${encodePathPart(model)}`,
+  // The channel API-key pool: the primary key is synthesized as "default" and
+  // is edited through the channel's api_key field; this collection manages the
+  // additional keys and their rotation order.
+  providerCredentials: (providerID: string | number | boolean | undefined) => `/api/channels/${encodePathPart(providerID)}/credentials`,
+  providerCredential: (providerID: string | number | boolean | undefined, credentialID: string | number | boolean | undefined) =>
+    `/api/channels/${encodePathPart(providerID)}/credentials/${encodePathPart(credentialID)}`,
+  providerCredentialOrder: (providerID: string | number | boolean | undefined) =>
+    `/api/channels/${encodePathPart(providerID)}/credentials/order`,
   // The per-model quick connectivity test: one POST probes every protocol the
   // channel declares for the given model and returns the per-protocol outcome.
   providerModelTest: "/api/provider-model-test",

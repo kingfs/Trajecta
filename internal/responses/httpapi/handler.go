@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/kingfs/Trajecta/internal/responses/audit"
@@ -992,6 +994,14 @@ func writeRuntimeError(w http.ResponseWriter, err error) {
 		writeError(w, statusClientClosedRequest, "request cancelled", "server_error", "cancelled")
 		return
 	}
+	var upstreamErr chatclient.HTTPError
+	if errors.As(err, &upstreamErr) && upstreamErr.RetryAfter > 0 {
+		seconds := int(math.Ceil(upstreamErr.RetryAfter.Seconds()))
+		if seconds < 1 {
+			seconds = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	}
 	status, errType, errCode := runtimeErrorClass(err)
 	writeError(w, status, runtimeErrorMessage(err), errType, errCode)
 }
@@ -1021,6 +1031,9 @@ func runtimeErrorClass(err error) (int, string, string) {
 	var upstreamErr chatclient.HTTPError
 	if errors.As(err, &upstreamErr) && upstreamErr.StatusCode >= 400 && upstreamErr.StatusCode <= 599 {
 		errType, errCode := upstreamErrorKind(upstreamErr.StatusCode)
+		if strings.TrimSpace(upstreamErr.Code) != "" {
+			errCode = strings.TrimSpace(upstreamErr.Code)
+		}
 		return upstreamErr.StatusCode, errType, errCode
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -1051,6 +1064,10 @@ func runtimeErrorMessage(err error) string {
 	var recordingWriteErr runtime.RecordingWriteError
 	if errors.As(err, &recordingWriteErr) {
 		return recordingWriteErr.Error()
+	}
+	var upstreamErr chatclient.HTTPError
+	if errors.As(err, &upstreamErr) && strings.TrimSpace(upstreamErr.Message) != "" {
+		return upstreamErr.Message
 	}
 	return err.Error()
 }

@@ -38,6 +38,8 @@
 - 渠道 `mode`（`proxy` / `record_only` / `server` / `responses_server`）只被解析、校验和记录日志，**不参与路由**。
 - 会话亲和直接影响 prompt cache 复用：同一 session + 模型的请求会粘在同一个 route target（`<channel_id>:<credential_id>`）上，从而让上游的 prompt cache 持续命中、减少重复 prefill 的 token。sticky key 的来源、`session + 模型` 组合与默认 1h TTL（`router.selection.sticky_ttl`）见 [ROUTING_AND_CREDENTIALS.md](./ROUTING_AND_CREDENTIALS.md)。切换模型不会覆盖另一个模型的绑定；绑定的 target 不可用时会 rebind，成本显著更差时会 `rebalance`，而重试的临时排除只产生 `hold`、不改写绑定。
 - 本地 runtime 通过内部 `/v1/chat/completions` 调用上游，因此 route target 必须是 OpenAI-compatible Chat Completions backend。显式 `api_type: responses` / `responses_native` 且 `capabilities.chat_completions: false` 的 target 可以服务 native 直通，但不会被本地 runtime 选中。
+- 多 key 渠道的额度接力同样覆盖本地 runtime 的内部 Chat Completions 调用：内部调用遇到 402/403/429 时经供应商插件判定，命中额度/余额耗尽就把当前 key 标记冷却并移到队尾，在重试预算内换同渠道下一把 key，并把 `routing.credential_quota` 事件写入该 model call 的 cassette；判定规则与透传路径完全一致（见 [路由、渠道与凭据](./ROUTING_AND_CREDENTIALS.md) 的「凭据、route target 与 Key pool」与 [协议族与上游 Provider](./PROTOCOLS_AND_PROVIDERS.md) 的「供应商插件与额度错误判定」）。内部调用与透传共用候选轮次预算：一轮会尝试池内所有就绪 key，3 把及以上 key 不会在第二个 key 失败后提前 sleep；轮末若全部候选额度冷却，立即以 429 `all_credentials_quota_exhausted` + `Retry-After` 返回（经 `chatclient.HTTPError` 的 `Code`/`Message`/`RetryAfter` 由 `httpapi` 输出，不再变成 500），否则按瞬时失败的退避重试健康候选；插件判定为 `Transient` 的瞬态预算（如 OpenRouter in-flight budget）不冷却 key，按其 `RetryAfter`/`ResetsAt` 重试。
+- 本地 runtime 之前的 Responses 入口路由决策（`responsesRoutingDecision`）在当前策略不允许 native 直通时，会先对相关 surface（native 或本地 Chat Completions backend）探测是否全部候选额度冷却；若是则直接返回 429 + `Retry-After`，早于 health-wait，因此 health-open 的候选池不会先等 15s 窗口再返回。进入 runtime 后内部调用仍按上面的轮次规则换 key，并在全冷却时立即 429。
 - 请求体带 `tools` 时，显式 `capabilities.tool_calling: false` 的 target 不会被选中，候选会标记 `requires_tool_calling`；该过滤属于通用路由规则，详见 [ROUTING_AND_CREDENTIALS.md](./ROUTING_AND_CREDENTIALS.md)。
 
 ## 请求处理流程
@@ -49,7 +51,7 @@ HTTP 面（`internal/responses/httpapi/handler.go`）：
 - `GET /v1/responses/{id}/input_items`：读取已存 response 的 input items。
 - 请求体上限由 `responses_server.max_request_body_bytes` 控制，先做 JSON 单对象校验再进入 runtime。
 
-错误形状：非法 JSON → 400 `invalid_json`；`ResponseNotFoundError` → 404；`UnsupportedHostedToolError` → 400，`code` 为 `unsupported_tool`；`context.Canceled` → 499，`code` 为 `cancelled`；上游 4xx/5xx 透传，上游超时 → 504 `upstream_timeout`，传输失败 → 502 `bad_gateway`；本地 runtime 内部 model call 的录制准备失败 → 500 `internal_error`（通用文案，原始 cause 只进日志与系统事件）；内部 model call 的响应录制写入失败同样 → 500 `internal_error`（通用文案 `Failed to record response for this request`，流式在已写出事件后以同样 `internal_error` 的 `response.failed` 收尾；脱敏明细只进日志、审计与系统事件）；只有未识别的内部错误才 → 500 `server_error`。
+错误形状：非法 JSON → 400 `invalid_json`；`ResponseNotFoundError` → 404；`UnsupportedHostedToolError` → 400，`code` 为 `unsupported_tool`；`context.Canceled` → 499，`code` 为 `cancelled`；上游 4xx/5xx 透传，上游超时 → 504 `upstream_timeout`，传输失败 → 502 `bad_gateway`；多 key 池全部额度冷却 → 429 `all_credentials_quota_exhausted` 并带 `Retry-After`（`chatclient.HTTPError` 携带结构化 `Code`/`Message`/`RetryAfter`）；本地 runtime 内部 model call 的录制准备失败 → 500 `internal_error`（通用文案，原始 cause 只进日志与系统事件）；内部 model call 的响应录制写入失败同样 → 500 `internal_error`（通用文案 `Failed to record response for this request`，流式在已写出事件后以同样 `internal_error` 的 `response.failed` 收尾；脱敏明细只进日志、审计与系统事件）；只有未识别的内部错误才 → 500 `server_error`。
 
 create 流程：
 

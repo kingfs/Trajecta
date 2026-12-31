@@ -68,6 +68,9 @@ const (
 	ReasonTargetCircuitOpen         = "target_circuit_open"
 	ReasonModelCircuitOpen          = "model_circuit_open"
 	ReasonAllTargetsOpen            = "all_targets_open"
+	ReasonCredentialQuotaRested     = "credential_quota_rested"
+	ReasonCredentialStandby         = "credential_standby"
+	ReasonAllCredentialsQuota       = "all_credentials_quota_exhausted"
 )
 
 type ResolvedModelCandidate struct {

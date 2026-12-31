@@ -47,7 +47,7 @@ const (
 // empty segment) can neither bypass a mapped action nor be misattributed.
 func monitorOperationRoute(method, escapedPath string) (pattern, action, targetType, targetID, targetLabel string) {
 	method = strings.ToUpper(strings.TrimSpace(method))
-	if method != http.MethodPost && method != http.MethodPatch && method != http.MethodDelete {
+	if method != http.MethodPost && method != http.MethodPatch && method != http.MethodPut && method != http.MethodDelete {
 		return "", "", "", "", ""
 	}
 	rawPath := strings.TrimSpace(escapedPath)
@@ -74,7 +74,7 @@ func monitorOperationRoute(method, escapedPath string) (pattern, action, targetT
 // escaped-path classification disagree with the handler's decoded route.
 func monitorOperationRouteDecoded(method, decodedPath string) (pattern, action, targetType, targetID, targetLabel string) {
 	method = strings.ToUpper(strings.TrimSpace(method))
-	if method != http.MethodPost && method != http.MethodPatch && method != http.MethodDelete {
+	if method != http.MethodPost && method != http.MethodPatch && method != http.MethodPut && method != http.MethodDelete {
 		return "", "", "", "", ""
 	}
 	decodedPath = strings.TrimSpace(decodedPath)
@@ -289,6 +289,23 @@ func monitorOperationRouteSegments(method string, segments []string, trailingSla
 		case "probe":
 			if len(segments) == 4 && method == http.MethodPost {
 				return "/api/channels/{channel_id}/probe", "channel.probe", "channel", channelID, ""
+			}
+		case "credentials":
+			if len(segments) == 4 && method == http.MethodPost && !trailingSlash {
+				return "/api/channels/{channel_id}/credentials", "channel.credential.create", "channel", channelID, ""
+			}
+			if len(segments) == 5 && segments[4] == "order" && method == http.MethodPut && !trailingSlash {
+				return "/api/channels/{channel_id}/credentials/order", "channel.credential.reorder", "channel", channelID, ""
+			}
+			if len(segments) == 5 && segments[4] != "" && segments[4] != "order" && !trailingSlash {
+				credentialID := segments[4]
+				pattern := "/api/channels/{channel_id}/credentials/{credential_id}"
+				switch method {
+				case http.MethodPatch:
+					return pattern, "channel.credential.update", "channel_credential", channelID + "/" + credentialID, credentialID
+				case http.MethodDelete:
+					return pattern, "channel.credential.delete", "channel_credential", channelID + "/" + credentialID, credentialID
+				}
 			}
 		case "models":
 			if len(segments) == 4 && method == http.MethodPost {

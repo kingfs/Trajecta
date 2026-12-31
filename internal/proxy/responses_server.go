@@ -111,10 +111,13 @@ type responsesChatAttempt struct {
 	candidateCount int
 	retryAfter     *time.Duration
 	retryable      bool
+	transient      bool
+	quotaApplied   bool
+	quotaExhausted bool
 }
 
 func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, chatReq runtime.ChatCompletionRequest, handle runtime.ChatStreamCallback) (runtime.ChatCompletionResponse, error) {
-	tried := []string{}
+	var round candidateRound
 	deadline := time.Now().Add(upstreamRetryBudget)
 	retryAttempt := 0
 	var lastErr error
@@ -128,35 +131,117 @@ func (a *responsesChatCompletionsAdapter) chatCompletion(ctx context.Context, ch
 			}
 		}
 		attempt := &responsesChatAttempt{}
-		response, err := a.chatCompletionOnce(ctx, chatReq, wrapped, tried, attempt, &streamed)
+		response, err := a.chatCompletionOnce(ctx, chatReq, wrapped, round.tried, attempt, &streamed)
 		if err == nil {
 			return response, nil
 		}
 		lastErr = err
-		if ctx.Err() != nil || !attempt.retryable || !time.Now().Before(deadline) {
+		if ctx.Err() != nil {
 			return runtime.ChatCompletionResponse{}, lastErr
 		}
-		if attempt.targetID != "" {
-			tried = append(tried, attempt.targetID)
+		if attempt.retryable && attempt.transient {
+			round.markTransientFailure()
 		}
-		if attempt.targetID != "" && attempt.candidateCount > 0 && len(tried) < attempt.candidateCount {
-			continue
+		if attempt.targetID != "" {
+			round.startWithCount(attempt.candidateCount)
+			round.record(attempt.targetID)
+			if attempt.retryable && round.limit > 0 && !round.exhausted() && time.Now().Before(deadline) {
+				continue
+			}
+		}
+		if attempt.retryable {
+			// The round is spent (or selection failed before a target). If every
+			// pool credential is cooling, answer 429 immediately instead of
+			// sleeping until the retry budget ends. This check runs before the
+			// deadline return so a final attempt that just cooled the last key at
+			// the boundary still answers the canonical 429.
+			if quotaErr, ok := a.allCredentialsQuotaError(ctx, chatReq); ok {
+				return runtime.ChatCompletionResponse{}, responsesQuotaHTTPError(quotaErr)
+			}
+		}
+		if !attempt.retryable || !time.Now().Before(deadline) {
+			return runtime.ChatCompletionResponse{}, lastErr
+		}
+		// A spent round whose only failures were deterministic (404, a 402 that
+		// the provider did not classify as exhaustion, ...) must not start
+		// another backoff round. This matches the pass-through retry loop.
+		if round.limit > 0 && round.exhausted() && !round.hadTransientFailure() {
+			return runtime.ChatCompletionResponse{}, lastErr
 		}
 		// The round is exhausted: back off, give the tried targets one probation
 		// probe, and start a new round within the same budget.
-		delay := retryDelay(retryAttempt, attempt.retryAfter, deadline)
+		// A key that just entered quota cooldown is not retried in this round;
+		// its own Retry-After says when that key returns, not when another
+		// transient candidate should be retried.
+		delayHint := attempt.retryAfter
+		if attempt.quotaExhausted || attempt.quotaApplied {
+			delayHint = nil
+		}
+		delay := retryDelay(retryAttempt, delayHint, deadline)
 		if !sleepBeforeRetry(ctx, delay) {
 			if ctx.Err() != nil {
 				return runtime.ChatCompletionResponse{}, lastErr
 			}
 			return runtime.ChatCompletionResponse{}, lastErr
 		}
-		if len(tried) > 0 {
-			a.router.ProbeAfterRetry(tried)
+		if len(round.tried) > 0 {
+			a.router.ProbeAfterRetry(round.tried)
 		}
-		tried = nil
+		round.reset()
 		retryAttempt++
 	}
+}
+
+// buildResponsesChatRoutingRequest builds the synthetic Chat Completions
+// request the local runtime routes against. Keeping it in one helper lets the
+// retry loop ask the router whether the whole pool is quota-rested without
+// duplicating the request shape.
+func buildResponsesChatRoutingRequest(ctx context.Context, chatReq runtime.ChatCompletionRequest) (*http.Request, []byte, error) {
+	body, err := json.Marshal(chatReq)
+	if err != nil {
+		return nil, nil, fmt.Errorf("marshal chat completion request: %w", err)
+	}
+	routeReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://trajecta.local"+responsesServerChatCompletionsPath, bytes.NewReader(body))
+	if err != nil {
+		return nil, nil, fmt.Errorf("create chat completion routing request: %w", err)
+	}
+	routeReq.Header.Set("Content-Type", "application/json")
+	applyCorrelationHeaders(routeReq.Header, ctx)
+	return routeReq, body, nil
+}
+
+func (a *responsesChatCompletionsAdapter) allCredentialsQuotaError(ctx context.Context, chatReq runtime.ChatCompletionRequest) (*router.SelectionError, bool) {
+	if a == nil || a.router == nil {
+		return nil, false
+	}
+	routeReq, body, err := buildResponsesChatRoutingRequest(ctx, chatReq)
+	if err != nil {
+		return nil, false
+	}
+	return a.router.CredentialQuotaExhaustedError(routeReq, body)
+}
+
+func responsesQuotaHTTPError(selectionErr *router.SelectionError) chatclient.HTTPError {
+	if selectionErr == nil {
+		return chatclient.HTTPError{}
+	}
+	message := selectionErr.Error()
+	return chatclient.HTTPError{
+		StatusCode: http.StatusTooManyRequests,
+		Status:     http.StatusText(http.StatusTooManyRequests),
+		Body:       message,
+		Code:       selectionErr.Reason,
+		Message:    message,
+		RetryAfter: selectionErr.RetryAfter,
+	}
+}
+
+func responsesQuotaSelectionError(err error) (chatclient.HTTPError, bool) {
+	var selectionErr *router.SelectionError
+	if errors.As(err, &selectionErr) && selectionErr.Reason == router.SelectionFailureAllCredentialsQuota {
+		return responsesQuotaHTTPError(selectionErr), true
+	}
+	return chatclient.HTTPError{}, false
 }
 
 func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context, chatReq runtime.ChatCompletionRequest, handle runtime.ChatStreamCallback, triedIDs []string, attempt *responsesChatAttempt, streamed *bool) (runtime.ChatCompletionResponse, error) {
@@ -172,16 +257,10 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	if err := a.authorizeTokenModel(ctx, chatReq.Model); err != nil {
 		return runtime.ChatCompletionResponse{}, err
 	}
-	body, err := json.Marshal(chatReq)
+	routeReq, body, err := buildResponsesChatRoutingRequest(ctx, chatReq)
 	if err != nil {
-		return runtime.ChatCompletionResponse{}, fmt.Errorf("marshal chat completion request: %w", err)
+		return runtime.ChatCompletionResponse{}, err
 	}
-	routeReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://trajecta.local"+responsesServerChatCompletionsPath, bytes.NewReader(body))
-	if err != nil {
-		return runtime.ChatCompletionResponse{}, fmt.Errorf("create chat completion routing request: %w", err)
-	}
-	routeReq.Header.Set("Content-Type", "application/json")
-	applyCorrelationHeaders(routeReq.Header, ctx)
 
 	var selection *router.Selection
 	if len(triedIDs) == 0 {
@@ -190,10 +269,14 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 		selection, err = a.router.SelectWithExclusion(routeReq, body, triedIDs)
 	}
 	if err != nil {
+		if quotaErr, ok := responsesQuotaSelectionError(err); ok {
+			return runtime.ChatCompletionResponse{}, quotaErr
+		}
 		if router.SelectionFailureReason(err) == router.SelectionFailureAllTargetsOpen {
 			// All candidates are inside their open window. The outer loop may
 			// wait it out (up to the retry budget) instead of answering 502 now.
 			attempt.retryable = true
+			attempt.transient = true
 			attempt.candidateCount = 1
 		}
 		return runtime.ChatCompletionResponse{}, err
@@ -335,6 +418,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 		})
 		completed = true
 		attempt.retryable = ctx.Err() == nil && (streamed == nil || !*streamed)
+		attempt.transient = attempt.retryable
 		return runtime.ChatCompletionResponse{}, fmt.Errorf("send chat completion request: %w", err)
 	}
 	defer httpResp.Body.Close()
@@ -375,6 +459,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 		})
 		completed = true
 		attempt.retryable = ctx.Err() == nil && (streamed == nil || !*streamed) && isRetryableStatus(httpResp.StatusCode)
+		attempt.transient = attempt.retryable && isTransientRetryStatus(httpResp.StatusCode)
 		return runtime.ChatCompletionResponse{}, err
 	}
 
@@ -391,6 +476,37 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	}
 	if responseErr != nil {
 		logInfo.Header.Meta.Error = responseErr.Error()
+	}
+	// The local Responses runtime is just another caller of the same key pool.
+	// Its internal chat-completions call must mark a provider-classified quota
+	// failure and move to the next key exactly like the pass-through path.
+	quotaApplied := false
+	quotaTransient := false
+	quotaExhausted := false
+	var quotaDelay *time.Duration
+	var quotaUntil time.Time
+	if responseErr != nil && (statusCode == http.StatusPaymentRequired || statusCode == http.StatusForbidden || statusCode == http.StatusTooManyRequests) {
+		verdict := classifyCredentialQuota(selection.Target, statusCode, httpResp.Header, respBody)
+		quotaTransient = verdict.Transient
+		quotaDelay = quotaRetryDelay(httpResp.Header, verdict, time.Now())
+		if verdict.Exhausted {
+			quotaExhausted = true
+			quotaUntil, quotaApplied = applyCredentialQuota(a.router, selection.Target, verdict)
+			if quotaApplied {
+				logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
+					Type: "routing.credential_quota",
+					Time: time.Now(),
+					Attributes: map[string]interface{}{
+						"upstream_id":       selection.Target.ID,
+						"credential_id":     selection.Target.CredentialID,
+						"quota_rest_until":  quotaUntil.UTC().Format(time.RFC3339),
+						"quota_rest_kind":   string(verdict.Kind),
+						"quota_rest_reason": verdict.Reason,
+						"quota_exhausted":   true,
+					},
+				})
+			}
+		}
 	}
 
 	logInfo.Header.Meta.DurationMs = duration.Milliseconds()
@@ -423,11 +539,18 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	})
 	completed = true
 	if responseErr != nil {
+		attempt.quotaApplied = quotaApplied
+		attempt.quotaExhausted = quotaExhausted
 		attempt.retryable = ctx.Err() == nil &&
 			(streamed == nil || !*streamed) &&
-			statusCode > 0 && isRetryableStatus(statusCode)
+			statusCode > 0 && (isRetryableStatus(statusCode) || quotaApplied || quotaTransient)
 		if attempt.retryable {
-			attempt.retryAfter = parseRetryAfter(httpResp.Header.Get("Retry-After"), time.Now())
+			attempt.transient = (isTransientRetryStatus(statusCode) && !quotaExhausted) || quotaTransient
+			if quotaDelay != nil {
+				attempt.retryAfter = quotaDelay
+			} else {
+				attempt.retryAfter = parseRetryAfter(httpResp.Header.Get("Retry-After"), time.Now())
+			}
 		}
 		return runtime.ChatCompletionResponse{}, responseErr
 	}

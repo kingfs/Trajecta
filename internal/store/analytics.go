@@ -222,7 +222,8 @@ func (s *Store) GetModelDetailAnalyticsAt(model string, anchor, since time.Time,
 			continue
 		}
 		seenChannels[channelModel.ChannelID] = struct{}{}
-		summary, err := s.usageSummary("model = ? AND selected_upstream_id = ?", []any{model, channelModel.ChannelID}, since)
+		where, args := channelUsageScope(channelModel.ChannelID)
+		summary, err := s.usageSummary("model = ? AND "+where, append([]any{model}, args...), since)
 		if err != nil {
 			return ModelDetailAnalyticsRecord{}, err
 		}
@@ -249,7 +250,8 @@ func (s *Store) GetModelDetailAnalyticsAt(model string, anchor, since time.Time,
 		if _, ok := seenChannels[channelID]; ok {
 			continue
 		}
-		summary, err := s.usageSummary("model = ? AND selected_upstream_id = ?", []any{model, channelID}, since)
+		where, args := channelUsageScope(channelID)
+		summary, err := s.usageSummary("model = ? AND "+where, append([]any{model}, args...), since)
 		if err != nil {
 			return ModelDetailAnalyticsRecord{}, err
 		}
@@ -760,16 +762,20 @@ func (s *Store) GetRoutingFailureAnalytics(since time.Time, modelFilter string, 
 }
 
 func (s *Store) upstreamRecentFailures(upstreamID string, limit int, since time.Time, modelFilter string) ([]UpstreamFailureRecord, error) {
+	return s.upstreamRecentFailuresScope("selected_upstream_id = ?", []any{upstreamID}, limit, since, modelFilter)
+}
+
+func (s *Store) upstreamRecentFailuresScope(scopeSQL string, scopeArgs []any, limit int, since time.Time, modelFilter string) ([]UpstreamFailureRecord, error) {
 	if limit <= 0 {
 		limit = 3
 	}
 	whereSQL, whereArgs := buildUpstreamAnalyticsWhere(since, modelFilter)
-	args := append([]any{upstreamID}, whereArgs...)
+	args := append(append([]any(nil), scopeArgs...), whereArgs...)
 	args = append(args, limit)
 	rows, err := s.db.Query(`
 		SELECT trace_id, model, endpoint, status_code, recorded_at, error_text
 		FROM logs
-		WHERE selected_upstream_id = ?
+		WHERE `+scopeSQL+`
 		  `+whereSQL+`
 		  AND (status_code NOT BETWEEN 200 AND 299 OR error_text <> '')
 		ORDER BY recorded_at DESC, trace_id DESC

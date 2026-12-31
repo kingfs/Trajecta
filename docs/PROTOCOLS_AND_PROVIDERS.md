@@ -83,7 +83,7 @@ Trajecta 按协议族、路由 profile、鉴权与 URL 规则解析上游。原�
 
 ## 渠道插件与 Provider Preset 清单
 
-目录的事实源是 `pkg/upstream/presets.go` 的编译期 preset 表，按**渠道插件**组织：一个可见 preset = 一个插件 = 一个厂商站点（厂商 + 区域）。计费套餐（Coding Plan、Token Plan、Kimi Code 会员）是 preset 的 `PlanVariant`，协议面（OpenAI 兼容、Anthropic Messages、Gemini）是 preset 的每协议 `Endpoints`——两者都不是独立 preset。一个渠道携带 preset 声明的全部协议端点，共用一个 API key。
+目录的事实源是 `pkg/upstream/presets.go` 的编译期 preset 表，按**渠道插件**组织：一个可见 preset = 一个插件 = 一个厂商站点（厂商 + 区域）。计费套餐（Coding Plan、Token Plan、Kimi Code 会员）是 preset 的 `PlanVariant`，协议面（OpenAI 兼容、Anthropic Messages、Gemini）是 preset 的每协议 `Endpoints`——两者都不是独立 preset。一个渠道携带 preset 声明的全部协议端点；每个渠道有一个主 API key，也可再配置多个同类 API key 组成密钥池（默认共用同一个 preset 与 plan），池内按顺序接力，额度判定由 preset 的 `QuotaError` 钩子负责。
 
 当前有 23 个可见插件：`alibaba`（阿里百炼-中国）、`alibaba_intl`（阿里百炼-国际）、`anthropic`、`azure`、`cerebras`、`deepseek`、`fireworks`、`google`、`groq`、`minimax`、`mistral`、`moonshot`、`ollama`、`openai`、`opencode`（OpenCode Zen）、`opencode_go`（OpenCode Go）、`openrouter`、`together`、`vertex`、`vllm`、`xai`、`zai`、`zhipu`。每个 preset 携带双语短名（`Name`/`NameZh`，如 "Alibaba Bailian-China" / "阿里百炼-中国"）、区域、基于官方文档撰写的双语描述、端点、鉴权、套餐、模型来源与文档链接；`Plugins()`/`PluginForPreset()`/`PresetIDsForPlugin()` 提供插件视图与归属推导。`github`（GitHub Models）已于 2026-07-30 被官方全面退役，preset 隐藏、不再进入目录，仅保留给存量渠道解析。
 
@@ -241,3 +241,14 @@ Coding Plan 与 Token Plan 使用 `sk-sp-` 前缀的专用 key，和普通 DashS
 历史的独立 plan/协议 preset（`qwen_coding*`、`qwen_token_plan*`、`zai_coding*`、`zhipu_coding*`、`kimi_coding`）已隐藏，仅保留给存量渠道解析，其凭据校验由 `Replacement` 指向的规范套餐派生，行为不变。
 
 **关于 OAuth**：Qwen 当前公开文档已把 Qwen OAuth 从 `/auth` 选项移除，官方 coding plan 走专用 API key；Z.ai 的 ZCode OAuth 是桌面客户端流程，BigModel 的 OAuth 也只接受桌面回调，均不是稳定的公开第三方 API。Trajecta 先接入官方 API key 路径，不实现逆向/客户端专用 OAuth。
+
+## 供应商插件与额度错误判定
+
+多 key 渠道在供应商返回额度/余额耗尽时切换 key（路由池机制见 [路由、渠道与凭据](./ROUTING_AND_CREDENTIALS.md) 的「凭据、route target 与 Key pool」）。哪些错误算额度耗尽由供应商插件判定，转发热路径不按 provider 名字分支：
+
+- `pkg/upstream/quota.go` 定义 `QuotaErrorInput`（`PresetID`、`PlanID`、`StatusCode`、`Header`、`Body`）、`QuotaErrorVerdict`（`Exhausted`、`Transient`、`Kind` 为 `quota` / `credit`、`Reason`、`RetryAfter`、`ResetsAt`）、`QuotaErrorFunc` 与入口 `ClassifyQuotaError(presetID, planID, input)`。`Transient=true` 表示插件确认这不是 per-key 耗尽、但属于可重试的瞬态预算：`Exhausted` 保持 false，调用方不得冷却 key，可按 `RetryAfter` / `ResetsAt` 作为瞬态重试延迟。`Preset.QuotaError` 是插件提供的钩子字段；`ClassifyQuotaError` 先把显式 `planID` 与隐藏 legacy preset 的 `Replacement.Plan` 按运行时一致规则归一（小写、去首尾空白、空白和 `-` 转 `_`；显式 plan 优先于 replacement plan），再经 `Replacement` 解析到规范 preset+plan，写入 `QuotaErrorInput` 后调用钩子；preset 没有钩子时使用保守的通用默认规则。渠道的 `plan` 会随 `ResolvedUpstream.Plan` 进入运行时，供钩子按套餐区分。`Reason` 只写安全短句，不回显 API key 或上游错误原文。
+- **通用默认规则**（无专属钩子或钩子回退时）只认两类：`402` 视为余额耗尽（`credit`）；`429` 仅当响应体 `error.code` / `error.type`（或顶层 `code` / `type`，大小写不敏感）属于封闭集合时才算额度耗尽——`insufficient_quota`（credit）、`usage_limit_reached` / `quota_exceeded`（quota）、`billing_hard_limit_reached`（credit）。普通 429、5xx、401/403、无法解析的 body 都不算；默认规则不填充 `RetryAfter` / `ResetsAt`。
+- **`opencode_go` 专属钩子**（`pkg/upstream/quota_opencode.go`）：仅当 JSON body 的结构化 `error.type` 或顶层 `type`（大小写不敏感，含 `{"type":"error","error":{...}}` 形态）等于 `GoUsageLimitError` 时判为额度耗尽，不限 HTTP 状态码；**不再**因为 JSON 的 `message` 偶然包含该标识而误判。非 JSON 文本/HTML body 保留 `GoUsageLimitError` 子串回退。`Reason` 按 `metadata.limitName` 归一为 5-hour / weekly / monthly / daily 或通用描述；重置时间优先取 `Retry-After`，否则解析错误消息里的 `Resets in ...`（支持 hr/min/day/week/month 及组合）。普通 429、400、5xx 不算；通用 402 回退到默认规则。
+- **`openrouter` 专属钩子**（`pkg/upstream/quota_openrouter.go`）：对 402/403 读取 `error.metadata.limit_source`（也容忍顶层 `metadata`）：`openrouter_in_flight_budget` 是瞬态在途预算、**不算**耗尽，设 `Transient=true` 且不冷却 key；`openrouter_credits` 算余额耗尽（credit，**402 与 403 都算**）；`openrouter_key_limit` 算额度耗尽（quota，402/403 都算）；`openrouter_guardrail_budget` / `openrouter_workspace_budget` 等共享预算既不耗尽也不瞬态。402 没有 `limit_source` 时回退到默认的余额耗尽；裸 403 没有 `limit_source` 时不判定耗尽；429 一律按普通限流、不算耗尽。402/403 即使不判定为耗尽，也会回传 `resets_at`（RFC3339）与 `Retry-After`（`error.metadata.retry_after_seconds` 作为头缺失时的回退）。
+- **错误体读取边界**：错误分类读取上限为 64 KiB（`upstreamErrorClassifyBytes`，403 前缀与 402/429 的 raw body 均使用），展示 snippet 仍限制 400 runes / 8 KiB；因此长 `message` 不会把后面的 `metadata`/quota code 推到读取窗口之外而误判（例如把 in-flight budget 长 402 误当成 credit 耗尽）。403 前缀读取后原样补回响应体，不由额度判定改变透传字节。
+- **生效范围**：只对配置了额外 API key 的多 key 渠道生效；单 key 渠道不调用额度判定，失败语义不变。代理只对 402/403/429 响应调用分类器，在透传路径与本地 Responses runtime 的内部 Chat Completions 调用上都生效；其他状态码与成功响应不参与。命中 `Exhausted` 时该 key 冷却并换 key；命中 `Transient` 时按 `RetryAfter` / `ResetsAt` 在重试预算内重试（不冷却 key；OpenRouter in-flight 的 402 不再在一轮后直接变成 502）；未命中的 403 仍原样透传。
