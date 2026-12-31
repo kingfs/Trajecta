@@ -148,7 +148,7 @@ services:
     # the Compose network only: no host port is published in production, and
     # the local override publishes 4222 on loopback for development. The
     # monitoring endpoint is internal and used by the healthcheck.
-    image: ${NATS_IMAGE:-nats:2.11-alpine}
+    image: ${NATS_IMAGE:-nats:2.15-alpine}
     profiles: ["nats"]
     restart: unless-stopped
     command: ["-js", "-sd", "/data", "-m", "8222"]
