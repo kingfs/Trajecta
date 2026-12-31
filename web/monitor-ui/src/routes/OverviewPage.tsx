@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { BreakdownList } from "@/components/monitor/BreakdownList";
+import { KpiRow } from "@/components/monitor/KpiRow";
 import { InlineTag } from "@/components/patterns/badges";
 import { MultiLineChart } from "@/components/patterns/charts";
 import { EmptyState } from "@/components/patterns/empty-state";
@@ -10,7 +11,6 @@ import { WindowToggle } from "@/components/patterns/window-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
-import { KpiRow } from "@/features/overview/KpiRow";
 import { OnboardingChecklist } from "@/features/overview/OnboardingChecklist";
 import { UsageQualityPanel } from "@/features/overview/UsageQualityPanel";
 import { useJSON } from "@/hooks/useJSON";

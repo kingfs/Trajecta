@@ -143,6 +143,9 @@ describe("locale namespaces", () => {
       // The Overview summary cleanup adds overview.totalRequestTime,
       // overview.p95Total, overview.peakMarker and overview.peakMinute (+4)
       // for the latency cell, curve markers and the rate chart's minute peak.
+      // The Live operations cleanup adds live.kpiError (+1) for the shared KPI
+      // strip's own error title, and removes the now-unused overview.rateDetail
+      // (-1) as both rate cells share the summary definition.
       assert.equal(seen.size, 2744, `${language} flattened key count changed`);
     }
   });
