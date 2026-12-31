@@ -193,6 +193,10 @@ func (r *Recorder) Close(ctx context.Context) error {
 	if r.audit != nil {
 		auditErr = r.audit.close(ctx, FinalizeTimeout)
 	}
+	// Any body writer not drained by a finalizer belongs to a recording that
+	// was never submitted (or was abandoned); stop it so shutdown cannot leak
+	// its goroutine or let it write after the cassette file is closed.
+	r.abortTrackedBodyWriters()
 	return errors.Join(finalizeErr, auditErr)
 }
 

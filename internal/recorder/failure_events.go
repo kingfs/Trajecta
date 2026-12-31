@@ -101,7 +101,13 @@ func (r *Recorder) RecordPrepareFailure(req *http.Request, stage string, cause e
 func (r *Recorder) finalizeWithEvents(info *LogInfo) error {
 	err := r.UpdateLogFile(info)
 	if err != nil {
-		r.recordFinalizeFailure(info, err)
+		// A failed async body write is owned by AbortIncompleteRecording, which
+		// already wrote the single capacity or recording_write_failed event;
+		// adding recording_finalize_failed here would double-report it.
+		var bodyFailure *bodyWriteAbortError
+		if !errors.As(err, &bodyFailure) {
+			r.recordFinalizeFailure(info, err)
+		}
 	}
 	return err
 }

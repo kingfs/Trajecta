@@ -121,6 +121,7 @@ func newAnalyzeCommand(runtime *Runtime) *cobra.Command {
 	cmd.AddCommand(newAnalyzeRefreshCommand(runtime))
 	cmd.AddCommand(newAnalyzeRegroupFindingsCommand(runtime))
 	cmd.AddCommand(newAnalyzeSessionCommand(runtime))
+	cmd.AddCommand(newAnalyzeScanCassettesCommand(runtime))
 	return cmd
 }
 

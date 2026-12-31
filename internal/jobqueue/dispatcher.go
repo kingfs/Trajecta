@@ -6,6 +6,7 @@ package jobqueue
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,6 +21,10 @@ import (
 const (
 	defaultRelayLimit = 500
 	defaultSeenTTL    = 30 * time.Minute
+
+	// eventKindCassetteRecorded is the Event.Kind of the cassette.recorded
+	// event published when a parse job is enqueued.
+	eventKindCassetteRecorded = "cassette.recorded"
 )
 
 // Dispatcher implements store.TaskDispatcher. The store calls it immediately
@@ -33,7 +38,7 @@ const (
 // map is empty and the relay re-announces every queued row; subscribers are
 // idempotent and a duplicate message is harmless.
 type Dispatcher struct {
-	broker queue.Broker
+	backend queue.Backend
 
 	mu   sync.Mutex
 	seen map[string]time.Time
@@ -52,10 +57,12 @@ type parseSeenEntry struct {
 	updated time.Time
 }
 
-// NewDispatcher wraps one started queue backend.
-func NewDispatcher(broker queue.Broker) *Dispatcher {
+// NewDispatcher wraps one started queue backend. A nil backend is accepted so
+// callers can construct a dispatcher before the backend exists; dispatching
+// then fails until a backend is wired, and the relay is a no-op.
+func NewDispatcher(backend queue.Backend) *Dispatcher {
 	return &Dispatcher{
-		broker:    broker,
+		backend:   backend,
 		seen:      make(map[string]time.Time),
 		parseSeen: make(map[string]parseSeenEntry),
 		ttl:       defaultSeenTTL,
@@ -68,7 +75,7 @@ func NewDispatcher(broker queue.Broker) *Dispatcher {
 // previous parse finished (the project backfill does exactly that), and the new
 // generation needs its own message.
 func (d *Dispatcher) DispatchParse(ctx context.Context, job store.ParseJobRecord) error {
-	if d == nil || d.broker == nil {
+	if d == nil || d.backend == nil {
 		return errors.New("queue dispatcher is not configured")
 	}
 	if strings.TrimSpace(job.TraceID) == "" {
@@ -85,7 +92,7 @@ func (d *Dispatcher) DispatchParse(ctx context.Context, job store.ParseJobRecord
 
 // DispatchAnalysis announces one queued analysis row.
 func (d *Dispatcher) DispatchAnalysis(ctx context.Context, job store.AnalysisJobRecord) error {
-	if d == nil || d.broker == nil {
+	if d == nil || d.backend == nil {
 		return errors.New("queue dispatcher is not configured")
 	}
 	if job.ID <= 0 {
@@ -102,17 +109,16 @@ func (d *Dispatcher) DispatchAnalysis(ctx context.Context, job store.AnalysisJob
 
 func (d *Dispatcher) publishParse(ctx context.Context, job store.ParseJobRecord) error {
 	lane := store.ParseJobLane(job.Priority)
-	topic := queue.TopicParseFresh
-	if lane == store.ParsePriorityBackfill {
-		topic = queue.TopicParseBackfill
+	payload, err := json.Marshal(queue.CassetteRecorded{TraceID: job.TraceID, Lane: lane})
+	if err != nil {
+		return fmt.Errorf("marshal cassette.recorded event for trace %s: %w", job.TraceID, err)
 	}
-	message := queue.Message{
+	event := queue.Event{
 		ID:      parseMessageID(job),
-		Kind:    "parse",
-		Lane:    lane,
-		TraceID: job.TraceID,
+		Kind:    eventKindCassetteRecorded,
+		Payload: payload,
 	}
-	return d.broker.Publish(ctx, topic, message)
+	return d.backend.PublishEvent(ctx, queue.EventTopicForCassetteLane(lane), event)
 }
 
 func (d *Dispatcher) publishAnalysis(ctx context.Context, job store.AnalysisJobRecord) error {
@@ -121,7 +127,7 @@ func (d *Dispatcher) publishAnalysis(ctx context.Context, job store.AnalysisJobR
 		Kind:          "analysis",
 		AnalysisJobID: job.ID,
 	}
-	return d.broker.Publish(ctx, queue.TopicAnalysis, message)
+	return d.backend.Publish(ctx, queue.TopicAnalysis, message)
 }
 
 func parseMessageID(job store.ParseJobRecord) string {
@@ -248,7 +254,7 @@ func (d *Dispatcher) pruneSeen() {
 // executes a task and it never changes task status; workers consume the message
 // and update the ledger themselves.
 func (d *Dispatcher) PublishPending(ctx context.Context, st *store.Store, limit int) (int, error) {
-	if d == nil || d.broker == nil || st == nil {
+	if d == nil || d.backend == nil || st == nil {
 		return 0, nil
 	}
 	if limit <= 0 {

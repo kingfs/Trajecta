@@ -81,13 +81,16 @@ database:
   # always stay on the log path, because a summary row only holds the last model.
   use_session_summary_read: true
 
-# Task queue transport. The task ledger (parse_jobs / analysis_jobs) remains in
-# the application database; the queue only wakes workers and dispatches work.
-# Embedded starts a NATS server inside serve and connects in process, with no
-# listening port. External uses a standalone NATS deployment at `url`. Both use
-# the same queue names and message shapes, so switching is configuration only.
+# Async messaging transport. The application database remains the task ledger
+# (parse_jobs / analysis_jobs). Backend `nats` uses a JetStream deployment:
+# embedded starts a NATS server inside serve (no listening port), external points
+# at a standalone NATS deployment at `url`. Backend `memory` runs task queues,
+# durable-event consumers and notifications inside this process; it is
+# non-durable and intended for tests or explicitly best-effort local mode, and
+# ignores `mode`/`embedded`/`nats` settings. Override with TRAJECTA_QUEUE_BACKEND.
 queue:
-  mode: embedded                 # embedded (default) | external
+  backend: nats                  # nats (default) | memory
+  mode: embedded                 # NATS only: embedded (default) | external; mode: memory also selects memory
   embedded:
     store_dir: ""                # default: {{trace.output_dir}}/queue
   nats:
@@ -109,11 +112,6 @@ trace:
   # 0 = no free-space check. When the output filesystem drops below this many
   # bytes, recording is refused and a system event is written.
   min_free_bytes: 0
-  # How often the background reconciliation walks the cassette directory. A
-  # cassette is indexed when it is written, so this is a backstop for files that
-  # appeared while the process was down; on a large install each pass re-reads
-  # every prelude, which is why the default is half an hour rather than minutes.
-  sync_interval: 30m
   # Write only the raw HTTP exchange plus parse/layout metadata into the
   # cassette; routing, harness, usage and timeline events stay in the database.
   # This is the tracked default. A config file without the key (or an older

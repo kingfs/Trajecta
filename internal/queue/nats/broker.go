@@ -1,11 +1,14 @@
-// Package natsqueue implements queue.Broker on top of NATS JetStream.
+// Package natsqueue implements queue.Backend on top of NATS.
 //
-// One JetStream WorkQueue stream per topic holds the messages and one durable
-// explicit-ack pull consumer per worker name drains it. The backend can run an
-// embedded nats-server in process (DontListen, JetStream file storage in
-// StoreDir, in-process connection; no TCP port is opened) or connect to an
-// external NATS deployment. Both modes share the same stream/consumer naming,
-// creation, publishing and consumption logic.
+// The three messaging classes are isolated by subject, stream and retention:
+// work queues use one JetStream WorkQueue stream per queue.Topic, durable
+// events use one JetStream Limits stream per queue.EventTopic with an
+// independent durable consumer per subscriber group, and notifications use
+// Core NATS subjects that are dropped when nobody is listening. The backend
+// can run an embedded nats-server in process (DontListen, JetStream file
+// storage in StoreDir, in-process connection; no TCP port is opened) or
+// connect to an external NATS deployment. Both modes share the same
+// stream/consumer naming, creation, publishing and consumption logic.
 package natsqueue
 
 import (
@@ -16,7 +19,6 @@ import (
 	"hash/fnv"
 	"log/slog"
 	"os"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -102,24 +104,35 @@ type Broker struct {
 	closeOnce sync.Once
 	closeErr  error
 
-	streamMu sync.Mutex
-	streams  map[queue.Topic]struct{}
+	streamMu     sync.Mutex
+	streams      map[queue.Topic]struct{}
+	eventStreams map[queue.EventTopic]struct{}
 
 	consumerMu sync.Mutex
 }
 
-// Compile-time check that *Broker satisfies the shared contract.
-var _ queue.Broker = (*Broker)(nil)
+// Compile-time check that *Broker satisfies the complete messaging contract:
+// task queues, durable events and ephemeral notifications.
+var _ queue.Backend = (*Broker)(nil)
 
 // Compile-time check that *Broker can feed the Monitor's queue view.
 var _ queue.StatsProvider = (*Broker)(nil)
 
-// knownTopics are the queues prepared eagerly by Open. Any other valid topic is
-// prepared lazily on first use so the backend stays a general work queue.
+// knownTopics are the work queues prepared eagerly by Open. Any other valid
+// topic is prepared lazily on first use so the backend stays a general work
+// queue. Parse work is delivered through the event bus now, so analysis is the
+// only built-in work queue.
 var knownTopics = [...]queue.Topic{
-	queue.TopicParseFresh,
-	queue.TopicParseBackfill,
 	queue.TopicAnalysis,
+}
+
+// knownEventTopics are the durable event streams prepared eagerly so their
+// statistics are visible before the first producer or consumer attaches. Every
+// other valid event topic is still created lazily on first use.
+var knownEventTopics = [...]queue.EventTopic{
+	queue.EventCassetteRecordedFresh,
+	queue.EventCassetteRecordedBackfill,
+	queue.EventMaskAudit,
 }
 
 // Open connects to (or starts) the NATS backend and prepares the known work
@@ -136,10 +149,11 @@ func Open(ctx context.Context, opts Options) (*Broker, error) {
 	}
 
 	b := &Broker{
-		logger:   logger,
-		prefix:   normalizePrefix(opts.StreamPrefix),
-		closedCh: make(chan struct{}),
-		streams:  make(map[queue.Topic]struct{}, len(knownTopics)),
+		logger:       logger,
+		prefix:       normalizePrefix(opts.StreamPrefix),
+		closedCh:     make(chan struct{}),
+		streams:      make(map[queue.Topic]struct{}, len(knownTopics)),
+		eventStreams: make(map[queue.EventTopic]struct{}),
 	}
 	cleanup := func() {
 		if b.nc != nil {
@@ -225,6 +239,12 @@ func Open(ctx context.Context, opts Options) (*Broker, error) {
 		if err := b.ensureStream(setupCtx, topic); err != nil {
 			cleanup()
 			return nil, fmt.Errorf("queue/nats: prepare stream for topic %q: %w", topic, err)
+		}
+	}
+	for _, topic := range knownEventTopics {
+		if err := b.ensureEventStream(setupCtx, topic); err != nil {
+			cleanup()
+			return nil, fmt.Errorf("queue/nats: prepare event stream for topic %q: %w", topic, err)
 		}
 	}
 	return b, nil
@@ -329,77 +349,9 @@ func (b *Broker) Consume(ctx context.Context, topic queue.Topic, opts queue.Cons
 
 	logger := b.logger.With("topic", string(topic))
 	heartbeatInterval := heartbeatIntervalFor(ackWait)
-
-	for {
-		if b.stopping(runCtx) {
-			return nil
-		}
-		batch, interval := batchPolicy()
-		if batch <= 0 {
-			// The lane is paused. Wait (an interval of zero falls back to a
-			// conservative one-second poll) and re-read the policy.
-			pause := interval
-			if pause <= 0 {
-				pause = defaultPauseInterval
-			}
-			if !sleepContext(runCtx, pause) {
-				return nil
-			}
-			continue
-		}
-
-		fetched, err := consumer.Fetch(batch, jetstream.FetchMaxWait(fetchTimeout))
-		if err != nil {
-			if b.stopping(runCtx) || isNormalExitError(err) {
-				return nil
-			}
-			logger.Warn("queue: fetch failed; retrying", "error", err)
-			if !sleepContext(runCtx, fetchFailureBackoff) {
-				return nil
-			}
-			continue
-		}
-
-		// Fetch returns immediately with a channel that closes when the batch
-		// is complete or the pull timeout elapses. Selecting on runCtx.Done
-		// as well makes cancellation and Close prompt even with a long
-		// FetchTimeout; any message not yet handed to the handler stays
-		// unacknowledged and is redelivered.
-		messages := fetched.Messages()
-	consumeBatch:
-		for {
-			select {
-			case <-runCtx.Done():
-				break consumeBatch
-			case jm, ok := <-messages:
-				if !ok {
-					break consumeBatch
-				}
-				b.handleMessage(runCtx, logger, jm, handler, heartbeatInterval)
-				if runCtx.Err() != nil {
-					break consumeBatch
-				}
-			}
-		}
-		if b.stopping(runCtx) {
-			return nil
-		}
-		if fetchErr := fetched.Error(); fetchErr != nil {
-			if isNormalExitError(fetchErr) {
-				return nil
-			}
-			logger.Warn("queue: fetch batch failed; retrying", "error", fetchErr)
-			if !sleepContext(runCtx, fetchFailureBackoff) {
-				return nil
-			}
-			continue
-		}
-		if interval > 0 {
-			if !sleepContext(runCtx, interval) {
-				return nil
-			}
-		}
-	}
+	return b.consumeLoop(runCtx, logger, consumer, fetchTimeout, batchPolicy, func(ctx context.Context, logger *slog.Logger, jm jetstream.Msg) {
+		b.handleMessage(ctx, logger, jm, handler, heartbeatInterval)
+	})
 }
 
 // Close closes the connection and, in embedded mode, shuts down and waits for
@@ -430,8 +382,9 @@ func (b *Broker) Close(ctx context.Context) error {
 	return b.closeErr
 }
 
-// Stats reports the live JetStream state for the built-in topic queues. It is
-// read-only and never changes stream or consumer state.
+// Stats reports the live JetStream state for the built-in task queues and
+// durable event streams. It is read-only and never changes stream or consumer
+// state.
 //
 // The whole snapshot is bounded by queueStatsTimeout so a slow or unreachable
 // external broker cannot stall the Monitor page. A failure for one topic is
@@ -444,7 +397,7 @@ func (b *Broker) Stats(ctx context.Context) (queue.BrokerStats, error) {
 	connected := !b.closed.Load() && b.nc != nil && b.nc.IsConnected() && b.js != nil
 	stats := queue.BrokerStats{
 		Connected: connected,
-		Topics:    make([]queue.TopicStats, 0, len(knownTopics)),
+		Topics:    make([]queue.TopicStats, 0, len(knownTopics)+len(knownEventTopics)),
 	}
 	if !connected {
 		for _, topic := range knownTopics {
@@ -456,50 +409,65 @@ func (b *Broker) Stats(ctx context.Context) (queue.BrokerStats, error) {
 				Error:   "queue broker is not connected",
 			})
 		}
+		for _, topic := range knownEventTopics {
+			subject, _ := eventSubject(b.prefix, topic)
+			stats.Topics = append(stats.Topics, queue.TopicStats{
+				Topic:   string(topic),
+				Stream:  eventStreamName(b.prefix, topic),
+				Subject: subject,
+				Error:   "queue broker is not connected",
+			})
+		}
 		return stats, errors.New("queue/nats: broker is not connected")
 	}
 
 	snapshotCtx, cancel := context.WithTimeout(ctx, queueStatsTimeout)
 	defer cancel()
 	for _, topic := range knownTopics {
-		item := queue.TopicStats{Topic: string(topic)}
-		subject, err := topicSubject(b.prefix, topic)
-		if err != nil {
-			item.Error = err.Error()
-			stats.Topics = append(stats.Topics, item)
-			continue
-		}
-		item.Subject = subject
-		item.Stream = streamName(b.prefix, topic)
-		stream, err := b.js.Stream(snapshotCtx, item.Stream)
-		if err != nil {
-			item.Error = err.Error()
-			stats.Topics = append(stats.Topics, item)
-			continue
-		}
-		if info := stream.CachedInfo(); info != nil {
-			item.Messages = info.State.Msgs
-			item.Bytes = info.State.Bytes
-			item.Consumers = info.State.Consumers
-		}
-		lister := stream.ListConsumers(snapshotCtx)
-		for consumer := range lister.Info() {
-			if consumer == nil {
-				continue
-			}
-			if item.Consumer == "" {
-				item.Consumer = consumer.Name
-			}
-			item.Pending += consumer.NumPending
-			item.AckPending += consumer.NumAckPending
-			item.Redelivered += consumer.NumRedelivered
-		}
-		if err := lister.Err(); err != nil {
-			item.Error = err.Error()
-		}
-		stats.Topics = append(stats.Topics, item)
+		subject, _ := topicSubject(b.prefix, topic)
+		stats.Topics = append(stats.Topics, b.streamTopicStats(snapshotCtx, string(topic), streamName(b.prefix, topic), subject))
+	}
+	for _, topic := range knownEventTopics {
+		subject, _ := eventSubject(b.prefix, topic)
+		stats.Topics = append(stats.Topics, b.streamTopicStats(snapshotCtx, string(topic), eventStreamName(b.prefix, topic), subject))
 	}
 	return stats, nil
+}
+
+// streamTopicStats reads one stream and its consumers for Stats. subject may be
+// empty when topic validation already failed for a dynamically seen topic.
+func (b *Broker) streamTopicStats(ctx context.Context, topic, streamName, subject string) queue.TopicStats {
+	item := queue.TopicStats{Topic: topic, Stream: streamName, Subject: subject}
+	if subject == "" {
+		item.Error = "invalid topic"
+		return item
+	}
+	stream, err := b.js.Stream(ctx, streamName)
+	if err != nil {
+		item.Error = err.Error()
+		return item
+	}
+	if info := stream.CachedInfo(); info != nil {
+		item.Messages = info.State.Msgs
+		item.Bytes = info.State.Bytes
+		item.Consumers = info.State.Consumers
+	}
+	lister := stream.ListConsumers(ctx)
+	for consumer := range lister.Info() {
+		if consumer == nil {
+			continue
+		}
+		if item.Consumer == "" {
+			item.Consumer = consumer.Name
+		}
+		item.Pending += consumer.NumPending
+		item.AckPending += consumer.NumAckPending
+		item.Redelivered += consumer.NumRedelivered
+	}
+	if err := lister.Err(); err != nil {
+		item.Error = err.Error()
+	}
+	return item
 }
 
 // stopping reports whether the consumer should exit: the caller cancelled,
@@ -589,52 +557,7 @@ func (b *Broker) complete(ctx context.Context, logger *slog.Logger, jm jetstream
 		"trace_id", msg.TraceID,
 		"analysis_job_id", msg.AnalysisJobID,
 	}
-	if panicValue != nil {
-		logger.Error("queue: handler panicked; redelivering message",
-			append(fields, "panic", fmt.Sprint(panicValue), "stack", string(stack))...)
-		nakWithDelay(logger, jm, defaultRetryDelay)
-		return
-	}
-	if err == nil {
-		ack(logger, jm)
-		return
-	}
-	if ctx.Err() != nil {
-		// The worker or broker is stopping. Never acknowledge an interrupted
-		// handler; hand the message back so another delivery can finish it.
-		nak(logger, jm)
-		return
-	}
-	if delay, ok := queue.RetryDelay(err); ok {
-		nakWithDelay(logger, jm, delay)
-		return
-	}
-	if queue.IsTerminal(err) {
-		logger.Error("queue: terminal handler error; dropping message",
-			append(fields, "error", err)...)
-		ack(logger, jm)
-		return
-	}
-	if errors.Is(err, context.Canceled) {
-		// The handler reported cancellation while the consumer is still
-		// running; do not acknowledge, let it be retried.
-		nak(logger, jm)
-		return
-	}
-	logger.Warn("queue: handler failed; redelivering message",
-		append(fields, "error", err)...)
-	nakWithDelay(logger, jm, defaultRetryDelay)
-}
-
-func invokeHandler(ctx context.Context, handler queue.Handler, msg queue.Message) (panicValue any, stack []byte, err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			panicValue = recovered
-			stack = debug.Stack()
-		}
-	}()
-	err = handler(ctx, msg)
-	return
+	finishDelivery(ctx, logger, jm, fields, "message", err, panicValue, stack)
 }
 
 // heartbeatIntervalFor keeps an in-flight message alive at roughly a third of

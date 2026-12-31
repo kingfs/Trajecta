@@ -45,6 +45,7 @@ type QueueBackfill = {
 };
 
 type QueueTransport = {
+  backend?: string;
   mode?: string;
   stream_prefix?: string;
   connected?: boolean;
@@ -113,6 +114,7 @@ const TABLE_ROW =
 const COMPOSE_QUEUE_SNIPPET = [
   "# Compose-managed NATS (docker-compose.yml)",
   "COMPOSE_PROFILES=nats",
+  "TRAJECTA_QUEUE_BACKEND=nats",
   "TRAJECTA_QUEUE_MODE=external",
   "TRAJECTA_QUEUE_NATS_URL=nats://nats:4222",
   "",
@@ -180,8 +182,14 @@ export function AnalysisQueuePanel() {
   const cursorAt = backfill.project_through || backfill.completed_at;
   const mode = transport.mode || "";
   const modeLabel =
-    mode === "embedded" ? t("system.queueModeEmbedded") : mode === "external" ? t("system.queueModeExternal") : t("system.stateUnknown");
-  const modeTone: InlineTagTone = mode === "external" ? "accent" : mode === "embedded" ? "default" : "gold";
+    mode === "embedded"
+      ? t("system.queueModeEmbedded")
+      : mode === "external"
+        ? t("system.queueModeExternal")
+        : mode === "memory"
+          ? t("system.queueModeMemory")
+          : t("system.stateUnknown");
+  const modeTone: InlineTagTone = mode === "external" ? "accent" : mode === "embedded" || mode === "memory" ? "default" : "gold";
   const connected = transport.connected;
   const connectionLabel =
     connected === true ? t("system.queueConnected") : connected === false ? t("system.queueDisconnected") : t("system.stateUnknown");
@@ -197,6 +205,12 @@ export function AnalysisQueuePanel() {
         return t("system.queueTopicParseBackfill");
       case "analysis":
         return t("system.queueTopicAnalysis");
+      case "cassette.recorded.fresh":
+        return t("system.queueTopicCassetteFresh");
+      case "cassette.recorded.backfill":
+        return t("system.queueTopicCassetteBackfill");
+      case "mask.audit":
+        return t("system.queueTopicMaskAudit");
       default:
         return "";
     }

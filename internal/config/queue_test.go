@@ -12,6 +12,9 @@ func TestQueueDefaultsToEmbeddedUnderTraceOutputDir(t *testing.T) {
 	if got := cfg.QueueMode(); got != QueueModeEmbedded {
 		t.Fatalf("QueueMode() = %q, want embedded", got)
 	}
+	if got := cfg.QueueBackend(); got != QueueBackendNATS {
+		t.Fatalf("QueueBackend() = %q, want %q", got, QueueBackendNATS)
+	}
 	if got, want := cfg.QueueStreamPrefix(), "trajecta"; got != want {
 		t.Fatalf("QueueStreamPrefix() = %q, want %q", got, want)
 	}
@@ -82,5 +85,62 @@ func TestValidateQueueRejectsBadModesAndMissingExternalURL(t *testing.T) {
 				t.Fatalf("ValidateQueue() error = %v, want containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestQueueBackendMemoryShorthandAndEnvironment(t *testing.T) {
+	// mode: memory is the shorthand older local configs can use without
+	// learning the new backend key.
+	if got := (&Config{Queue: QueueConfig{Mode: "memory"}}).QueueBackend(); got != QueueBackendMemory {
+		t.Fatalf("QueueBackend() with mode=memory = %q, want memory", got)
+	}
+	if err := ValidateQueue(&Config{Queue: QueueConfig{Backend: QueueBackendMemory, Mode: "embedded"}}); err != nil {
+		t.Fatalf("ValidateQueue(memory/embedded) error = %v", err)
+	}
+	if err := ValidateQueue(&Config{Queue: QueueConfig{Backend: QueueBackendMemory, Mode: "external"}}); err == nil || !strings.Contains(err.Error(), "queue.mode") {
+		t.Fatalf("ValidateQueue(memory/external) error = %v, want queue.mode rejection", err)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	body := strings.TrimSpace(`
+queue:
+  backend: memory
+trace:
+  output_dir: "` + dir + `"
+`)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if got := cfg.QueueBackend(); got != QueueBackendMemory {
+		t.Fatalf("QueueBackend() = %q, want memory", got)
+	}
+
+	t.Setenv("TRAJECTA_QUEUE_BACKEND", "nats")
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load(env override) error = %v", err)
+	}
+	if got := cfg.QueueBackend(); got != QueueBackendNATS {
+		t.Fatalf("QueueBackend() after env override = %q, want nats", got)
+	}
+
+	// A file that only sets mode: memory must not be masked by the seeded NATS
+	// backend default.
+	t.Setenv("TRAJECTA_QUEUE_BACKEND", "")
+	modePath := filepath.Join(dir, "memory-mode.yaml")
+	if err := os.WriteFile(modePath, []byte("queue:\n  mode: memory\ntrace:\n  output_dir: \""+dir+"\"\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile(mode) error = %v", err)
+	}
+	cfg, err = Load(modePath)
+	if err != nil {
+		t.Fatalf("Load(mode) error = %v", err)
+	}
+	if got := cfg.QueueBackend(); got != QueueBackendMemory {
+		t.Fatalf("QueueBackend() with mode: memory = %q, want memory", got)
 	}
 }

@@ -68,6 +68,15 @@ type RouteOptions struct {
 	// optional: route tests and callers without a broker omit it, and the page
 	// then shows the transport facts without topic statistics.
 	QueueStats queue.StatsProvider
+	// RealtimeNotifications drives the console WebSocket's traffic and events
+	// topics from the shared notification bus. It is optional: when nil the
+	// realtime hub subscribes to the store's in-process changes directly, which
+	// is the single-instance behaviour. When set, serve must also run
+	// StartStoreNotificationBridge (or RunStoreNotificationBridge) so local store
+	// writes reach the notifier; the hub then stops subscribing to the store
+	// itself, so one change is pushed once. System samples stay local to the
+	// WebSocket hub and are never published or subscribed through this bus.
+	RealtimeNotifications queue.Notifier
 	// Location anchors the day-based windows and the calendar buckets. A nil
 	// value keeps whatever SetDisplayLocation was last given, which defaults to
 	// Asia/Shanghai.
@@ -233,7 +242,7 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	routes.HandleFunc("/api/events/stream", monitorAuthRequired(systemEventStreamAPIHandler(st), monitorVerifier))
 	// The console reads the realtime socket; /api/events/stream stays for
 	// integrations that already speak SSE.
-	realtime := newRealtimeHub(st)
+	realtime := newRealtimeHub(st, opt.RealtimeNotifications)
 	routes.HandleFunc("/api/events/ws", monitorAuthRequired(realtimeSocketAPIHandler(realtime), monitorVerifier))
 	routes.HandleFunc("/api/events", monitorAuthRequired(systemEventListAPIHandler(st), monitorVerifier))
 	routes.HandleFunc("/api/events/", monitorAuthRequired(systemEventDetailAPIHandler(st), monitorVerifier))

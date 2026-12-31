@@ -27,6 +27,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/gateway"
 	"github.com/kingfs/Trajecta/internal/limit"
 	"github.com/kingfs/Trajecta/internal/netproxy"
+	"github.com/kingfs/Trajecta/internal/queue"
 	"github.com/kingfs/Trajecta/internal/recorder"
 	"github.com/kingfs/Trajecta/internal/redaction"
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
@@ -2402,7 +2403,7 @@ func (h *Handler) writeUpstreamResponse(
 	responsePipeline := gateway.NewResponsePipeline(gateway.ResponsePipelineOptions{
 		Upstream:    resp.Body,
 		Vault:       vault,
-		File:        responseCassetteBody(logInfo),
+		File:        responseCassetteBody(h.recorder, logInfo, "write response body to cassette"),
 		Count:       &logInfo.Header.Layout.ResBodyLen,
 		Usage:       &logInfo.Usage,
 		RecordUsage: &logInfo.Header.Usage,
@@ -2437,17 +2438,25 @@ func (h *Handler) writeUpstreamResponse(
 			logInfo.Header.Meta.Error = "failed to copy response body: " + err.Error()
 		}
 	}
-	if writeErr := responsePipeline.WriteError(); writeErr != nil {
+	// Close the sniffer so Finalize() runs before we call UpdateLogFile.
+	resp.Body.Close()
+
+	// The response body was written by a bounded background goroutine. Wait for
+	// it before finalizing so a body write failure is classified (and the
+	// partial cassette discarded) instead of indexing a short body; the disk
+	// writes themselves overlapped the client stream.
+	bodyWriteErr := responsePipeline.WriteError()
+	if bodyWriteErr == nil {
+		bodyWriteErr = h.recorder.WaitBodyWriter(logInfo)
+	}
+	if bodyWriteErr != nil {
 		// A cassette write failure is not an upstream read failure or a client
 		// disconnect: only this case must discard the incomplete recording.
 		if logInfo.Header.Meta.Error == "" {
-			logInfo.Header.Meta.Error = "failed to write response body to cassette: " + writeErr.Error()
+			logInfo.Header.Meta.Error = "failed to write response body to cassette: " + bodyWriteErr.Error()
 		}
-		abortRecordingWrite(h.recorder, logInfo, "write response body to cassette", writeErr)
+		abortRecordingWrite(h.recorder, logInfo, "write response body to cassette", bodyWriteErr)
 	}
-
-	// Close the sniffer so Finalize() runs before we call UpdateLogFile.
-	resp.Body.Close()
 	if restored := responsePipeline.Restored(); restored > 0 {
 		logInfo.Events = append(logInfo.Events, secretRestoredEvent(restored, start))
 	}
@@ -2716,6 +2725,28 @@ func (h *Handler) StartFinalizeWorkers() {
 	h.recorder.StartFinalizeWorkers()
 }
 
+// SetEventBus wires the durable event bus into the recorder so completed
+// recordings publish mask.audit events instead of writing the credential mask
+// audit rows from the finalize worker. Without a bus the recorder keeps using
+// its in-process audit queue.
+func (h *Handler) SetEventBus(bus queue.EventBus) {
+	if h == nil || h.recorder == nil {
+		return
+	}
+	h.recorder.SetEventBus(bus)
+}
+
+// ConsumeMaskAuditEvents runs the mask-audit-writers consumer group for this
+// process, writing credential_mask_audits rows from published mask.audit
+// events. It blocks until ctx is cancelled or the subscription fails, and is a
+// no-op when no event bus is configured.
+func (h *Handler) ConsumeMaskAuditEvents(ctx context.Context, logger *slog.Logger) error {
+	if h == nil || h.recorder == nil {
+		return nil
+	}
+	return h.recorder.ConsumeMaskAuditEvents(ctx, logger)
+}
+
 // FinalizeRecordings waits for the background finalize queue to drain. The
 // server calls it during shutdown, after the HTTP servers stopped accepting
 // requests and before the store is closed, because finalising a recording writes
@@ -2759,7 +2790,12 @@ func (h *Handler) FinalizeStats() recorder.FinalizeStats {
 }
 
 func (h *Handler) closeLogFile(logInfo *recorder.LogInfo) {
-	if logInfo == nil || logInfo.File == nil {
+	if logInfo == nil {
+		return
+	}
+	// Stop any background body writer before closing and removing the file.
+	h.recorder.AbortBodyWriter(logInfo)
+	if logInfo.File == nil {
 		return
 	}
 	_ = logInfo.File.Close()

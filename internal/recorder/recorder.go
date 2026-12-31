@@ -11,10 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/kingfs/Trajecta/internal/cassettepath"
+	"github.com/kingfs/Trajecta/internal/queue"
 	"github.com/kingfs/Trajecta/internal/redaction"
 	responsesaudit "github.com/kingfs/Trajecta/internal/responses/audit"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -36,6 +38,13 @@ type LogInfo struct {
 	Path   string
 	Header RecordHeader
 	Events []RecordEvent
+
+	// PendingBody is the optional bounded asynchronous writer currently
+	// receiving the response body. While it is non-nil, the response body is
+	// still being written by its background goroutine: callers must Wait or
+	// Abort it (through the Recorder helpers) before reading, closing or
+	// removing File. UpdateLogFile and the abort paths enforce that order.
+	PendingBody *AsyncBodyWriter
 
 	// Usage is the canonical usage snapshot for the exchange. Header.Usage is
 	// the cassette/DB projection; new consumers should read this field.
@@ -86,6 +95,16 @@ type Recorder struct {
 	store     *store.Store
 	finalizer *asyncFinalizer
 	audit     *asyncMaskAuditWriter
+	// eventBus is the optional durable event bus. When set, completed
+	// recordings publish their mask.audit event instead of writing the audit
+	// rows from the finalize worker; the in-process audit queue stays as the
+	// fallback for publish failures and for deployments without a bus.
+	eventBusMu sync.RWMutex
+	eventBus   queue.EventBus
+	// bodyMu guards the set of async body writers created for this recorder so
+	// Close can stop any writer a caller forgot to wait on or abort.
+	bodyMu      sync.Mutex
+	bodyWriters map[*AsyncBodyWriter]struct{}
 	// capacity is the per-recorder free-space observer: a short-lived statfs
 	// cache plus the normal/near/hard/recovering alert state machine. It only
 	// warns or refuses; it never deletes a recording.
@@ -552,8 +571,21 @@ func minimalCassetteHeader(header RecordHeader) RecordHeader {
 }
 
 func (r *Recorder) UpdateLogFile(info *LogInfo) error {
-	if info.File == nil {
+	if info == nil || info.File == nil {
+		// A recording without an open file is abandoned: never leave its body
+		// writer running after the file is gone.
+		r.AbortBodyWriter(info)
 		return nil
+	}
+	// The response body may still be draining in its dedicated writer
+	// goroutine. The cassette rewrite below copies the file from disk, so wait
+	// for the writer before touching it; a body write failure must discard the
+	// incomplete recording instead of indexing a short body.
+	if bodyWriter := info.PendingBody; bodyWriter != nil {
+		stage := bodyWriter.Stage()
+		if err := r.WaitBodyWriter(info); err != nil {
+			return r.abortPendingBodyFailure(info, stage, err)
+		}
 	}
 	// Enforce the response budget before any finalisation work. On rejection
 	// the guard closes the recording file and removes the record-first file,
@@ -606,13 +638,15 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 		if err != nil {
 			return err
 		}
-		// The credential mask audit is submitted here rather than while the request
+		// The credential mask audit is handed off here rather than while the request
 		// is in flight because the trace id does not exist until the row above is
 		// indexed, and the audit list has to be able to join a replacement back to
-		// its recording. It goes to its own side queue: the audit row and its
-		// event are derived facts, and a slow or briefly unavailable database must
-		// not hold this cassette's finalize worker (or the next recording's) behind
-		// them.
+		// its recording. With a durable event bus configured it is published to
+		// mask.audit and the consumer writes the rows; without one (or when the
+		// publish fails) it goes to the in-process audit side queue: the audit row
+		// and its event are derived facts, and a slow or briefly unavailable
+		// database must not hold this cassette's finalize worker (or the next
+		// recording's) behind them.
 		//
 		// Best effort, like the parse job: the trace is already recorded and
 		// indexed, so a failure to write the audit must not turn a completed
@@ -627,8 +661,34 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 	return nil
 }
 
+// abortPendingBodyFailure discards a recording whose asynchronous response-body
+// writer failed. It reuses the synchronous write-failure cleanup and event
+// classification (ENOSPC/EDQUOT -> capacity event, everything else ->
+// recording_write_failed) and wraps the result so finalizeWithEvents does not
+// add a duplicate recording_finalize_failed event.
+func (r *Recorder) abortPendingBodyFailure(info *LogInfo, stage string, cause error) error {
+	if stage == "" {
+		stage = "write response body to cassette"
+	}
+	if info.Header.Meta.Error == "" {
+		info.Header.Meta.Error = stage + ": " + cause.Error()
+	}
+	abortErr := r.AbortIncompleteRecording(info, stage, cause)
+	if abortErr == nil {
+		abortErr = cause
+	}
+	slog.Error("Failed to write response body to cassette",
+		"stage", stage,
+		"path", redaction.MetadataText(info.Path),
+		"error", redaction.MetadataText(cause.Error()),
+		"abort_error", redaction.MetadataText(fmt.Sprint(abortErr)),
+	)
+	return &bodyWriteAbortError{err: abortErr}
+}
+
 // writeCredentialMaskAudit hands the credential replacements of one exchange to
-// the audit side queue.
+// the durable mask.audit event stream, or to the audit side queue when no event
+// bus is configured.
 //
 // It fills in the two fields the request path cannot know: the trace id, which
 // only exists once the cassette is indexed, and the detection time, which is the
@@ -648,6 +708,14 @@ func (r *Recorder) writeCredentialMaskAudit(traceID string, info *LogInfo) {
 			record.DetectedAt = time.Now().UTC()
 		}
 		records = append(records, record)
+	}
+	if bus := r.getEventBus(); bus != nil {
+		if err := r.publishMaskAuditEvent(bus, traceID, records); err == nil {
+			return
+		} else {
+			slog.Warn("Credential mask audit event publish failed, falling back to in-process audit queue",
+				"trace_id", traceID, "count", len(records), "error", err)
+		}
 	}
 	if err := r.SubmitMaskAudit(records); err != nil {
 		slog.Warn("Credential mask audit write failed", "trace_id", traceID, "count", len(records), "error", err)
