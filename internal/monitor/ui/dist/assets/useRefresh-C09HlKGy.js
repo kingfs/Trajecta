@@ -1,0 +1,1 @@
+import{h as e}from"./tanstack-BGgGPSHp.js";function t(){let t=e();return()=>t.invalidateQueries()}export{t};
