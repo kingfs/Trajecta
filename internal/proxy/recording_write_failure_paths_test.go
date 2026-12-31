@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -37,9 +38,18 @@ type recordingWriteErrno struct {
 
 // One table for the three filesystem failure modes every residual response
 // write path must classify: full disk, over quota, and a non-capacity EIO.
+// Darwin's strerror says "disc quota exceeded"; Linux says "disk". The
+// classification is the same, only the OS wording in the event differs.
+var edquotCauseText = func() string {
+	if runtime.GOOS == "darwin" {
+		return "disc quota exceeded"
+	}
+	return "disk quota exceeded"
+}()
+
 var recordingWriteErrnos = []recordingWriteErrno{
 	{name: "ENOSPC", errno: syscall.ENOSPC, category: "capacity", fingerprint: "recorder.capacity:write_no_space", causeText: "no space left on device"},
-	{name: "EDQUOT", errno: syscall.EDQUOT, category: "capacity", fingerprint: "recorder.capacity:write_no_space", causeText: "disk quota exceeded"},
+	{name: "EDQUOT", errno: syscall.EDQUOT, category: "capacity", fingerprint: "recorder.capacity:write_no_space", causeText: edquotCauseText},
 	{name: "EIO", errno: syscall.EIO, category: "recording_write_failed", fingerprint: "recording.write_failed", causeText: "input/output error"},
 }
 
