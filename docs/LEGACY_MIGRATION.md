@@ -77,7 +77,7 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 
 - **幂等**：每行用 `INSERT ... ON CONFLICT DO NOTHING` 写入，主键或其它唯一键已存在的行会被跳过并计入 `duplicate`，可以反复执行。
 - **只写交集列**：只迁移 SQLite 与 Postgres 都存在的列。Postgres 侧 `NOT NULL` 且无默认值、而旧表没有的列会让该表进入 `blocked` 状态并打印列名；确认可以用占位值填充时加 `--fill-missing-required`。
-- **目标库没有的表整张跳过**：合并逐表读目标库的 `information_schema`（`targetTableColumns`），目标库不存在的表会以 `status: skipped`（`reason: target table does not exist in Postgres`）跳过，不计入失败。注意：`overview_metric_buckets` / `overview_metric_bucket_members` 已由迁移 `20261009120000_drop_overview_metric_tables` 正式 DROP，新建 Postgres 库不会有这两张表，旧库的对应行会以 `status: skipped` 跳过（不复制、不校验），只留在归档的 `*.sqlite3.migrated` 里。`semantic_nodes` 已由迁移 `20261111000000_drop_semantic_nodes` 正式 DROP，新建 Postgres 库不再有该表，旧库的对应行会以 `status: skipped` 跳过（不复制、不校验），只留在归档的 `*.sqlite3.migrated` 里；只有尚未运行该迁移的旧目标库仍有该表，此时对应行照常被复制与校验。
+- **目标库没有的表整张跳过**：合并逐表读目标库的 `information_schema`（`targetTableColumns`），目标库不存在的表会以 `status: skipped`（`reason: target table does not exist in Postgres`）跳过，不计入失败。注意：`overview_metric_buckets` / `overview_metric_bucket_members` 已由迁移 `20261009120000_drop_overview_metric_tables` 正式 DROP，新建 Postgres 库不会有这两张表，旧库的对应行会以 `status: skipped` 跳过（不复制、不校验），只留在归档的 `*.sqlite3.migrated` 里。`semantic_nodes` 已由迁移 `20261111000000_drop_semantic_nodes` 正式 DROP，新建 Postgres 库不再有该表，旧库的对应行会以 `status: skipped` 跳过（不复制、不校验），只留在归档的 `*.sqlite3.migrated` 里；只有尚未运行该迁移的旧目标库仍有该表，此时对应行照常被复制与校验。`upstream_targets` / `upstream_models` 已由迁移 `20261231235900_drop_retired_schema` 无条件 DROP，`parser_versions` 与 eval 五表也由该迁移按空表条件清理：新库与已升级目标库通常没有这些表，旧 SQLite 的对应行同样以 `status: skipped` 跳过；只有尚未运行该迁移、或目标库保留了非空历史数据的旧部署仍可能有对应表，此时照常复制与校验（非空的 `parser_versions`/eval 表会被保留）。
 - **时间戳**：旧库里的时间列存在四种历史编码——raw SQL 的 RFC3339Nano（`2025-12-23T12:17:14.088863521Z`）、SQLite 驱动写入的 `time.Time.String()`（`2026-05-15 01:54:55.069380977 +0000 UTC`）、带单调时钟后缀的同一格式（`... m=+0.095068526`）、以及 `CURRENT_TIMESTAMP` 的 `2026-01-02 03:04:05`。四者都会解析为 UTC；Postgres 的 `timestamptz` 精确到微秒，纳秒部分由 Postgres 四舍五入。
 - **布尔**：旧库用 `numeric` 存布尔，`0/1`、`true/false`、`yes/no`、`t/f` 都能转换。
 - **自增主键**：Postgres 的 identity 列由数据库生成，值按源数据写入；写完一张表后，工具会把对应序列推进到不小于 `MAX(列)`，且**绝不回退**（例如 `channel_models` 的 `START WITH 47244640256` 不会被拉低）。
@@ -127,14 +127,14 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 
 归档前会对每个库跑一次 `--verify-only`：只有每张表的源主键都能在 Postgres 中找到才执行重命名。`--force` 可跳过该校验（不推荐）。`--suffix` 默认 `.migrated`；目标名已存在时追加 UTC 时间戳，不会覆盖。`-wal` / `-shm` / `-journal` 会跟着一起改名。
 
-**运行时快照表的漂移**：`upstream_targets` 与 `upstream_models` 不是权威记录，而是旧版运行时快照与兼容投影（见 `docs/ROUTING_AND_CREDENTIALS.md`）。当前 router 不再写入它们，但探测与旧版本仍可能让旧库里的行与当前状态不同——这属于设计行为，不是丢数据。这类缺失默认仍会让闸门拒绝归档；确认过「缺失全部落在快照表内」后，可用 `--tolerate-snapshot-drift`：
+**运行时快照表的漂移**：`upstream_targets` 与 `upstream_models` 不是权威记录，而是旧版运行时快照与兼容投影（见 `docs/ROUTING_AND_CREDENTIALS.md`）。迁移 `20261231235900_drop_retired_schema` 会在已升级的 Postgres 上无条件 DROP 这两张表，因此常规升级后旧 SQLite 的对应行因目标表不存在而整表跳过（不复制、不校验），只留在归档的 `*.sqlite3.migrated` 里。`--tolerate-snapshot-drift` 仅用于尚未运行该迁移、目标库仍保留这两张表且缺失键只落在这里的旧目标库：
 
 ```bash
 ./trajecta upgrade sqlite archive --tolerate-snapshot-drift          # 先看计划与 tolerated 计数
 ./trajecta upgrade sqlite archive --tolerate-snapshot-drift --apply
 ```
 
-该开关只豁免 `upstream_targets`、`upstream_models` 这两张表，并在报告里单独打印 `tolerated` 计数（`upgrade db --verify-only` 同样支持），其余每张权威表（`logs`、`parse_jobs`、`trace_observations`、`semantic_nodes`（仍存在时）、`users`、`api_tokens` 等）仍逐主键严格校验；任何权威表缺键时依旧拒绝归档。它比 `--force` 更可取：`--force` 会取消全部校验。
+该开关只豁免 `upstream_targets`、`upstream_models` 这两张表，并在报告里单独打印 `tolerated` 计数（`upgrade db --verify-only` 同样支持），其余每张权威表（`logs`、`parse_jobs`、`trace_observations`、`semantic_nodes`（仍存在时）、`users`、`api_tokens` 等）仍逐主键严格校验；任何权威表缺键时依旧拒绝归档。它比 `--force` 更可取：`--force` 会取消全部校验。已升级到 `20261231235900_drop_retired_schema` 的目标库没有这两张表，无需也不会触发该豁免。
 
 ## 一键执行：`trajecta upgrade`
 
@@ -182,7 +182,7 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 - **SQLite 只读**：默认 `auto` 先尝试 `mode=ro`，被文件系统拒绝时回退 `immutable=1`。`immutable` 在存在非空 `-wal`/`-journal` 时会被拒绝，避免读到过期快照；打开可写（`rw`）需要显式指定。
 - **进度可观测**：长任务每 2 秒打印一行进度（扫描/重写/复制/跳过/失败计数）。
 - **`trace_index.secret` / `trace_index.keys.json`**：`{{output_dir}}/trace_index.secret`（权限 600）是当前活动密钥，`{{output_dir}}/trace_index.keys.json` 是保留旧 key 的 keyring，二者共同决定 `channel_configs.api_key_ciphertext`、敏感 `headers_json` 等密文能否解密。迁移 SQLite 数据时**两个文件都要与数据目录一起保留**，否则历史密文在新环境里可能无法解密。
-- **不要在校验失败时归档**：归档闸门依赖主键校验；`--force` 只应在确认过源数据已被 Postgres 覆盖后使用。若缺失只出现在运行时快照表 `upstream_targets` / `upstream_models` 中，用 `--tolerate-snapshot-drift` 精确豁免这两张表，而不是用 `--force` 关闭全部校验。
+- **不要在校验失败时归档**：归档闸门依赖主键校验；`--force` 只应在确认过源数据已被 Postgres 覆盖后使用。若旧目标库尚未运行 `20261231235900_drop_retired_schema`、仍有 `upstream_targets` / `upstream_models` 且缺失只出现在这两张表，用 `--tolerate-snapshot-drift` 精确豁免，而不是用 `--force` 关闭全部校验；已升级的目标库没有这两张表，会整表跳过。
 
 ## 故障处理
 
@@ -192,7 +192,7 @@ TRAJECTA_DATABASE_DSN='postgres://user:pass@127.0.0.1:5432/llm_tracelab?sslmode=
 | 某表 `blocked`，打印 `missing required columns` | Postgres 侧 `NOT NULL` 且无默认值的列在旧表里不存在 | 先确认该列语义；可接受占位值时加 `--fill-missing-required`；否则先手动补齐再迁移 |
 | 某表 `failed > 0` | 单行数据无法转换（类型、超长、非法 JSON 等） | 查看打印的失败样本；修正源库行或先手动导入，再重跑（幂等） |
 | `missing keys > 0` | 有行没写进 Postgres（转换失败或被跳过） | 不要归档；先解决失败行 |
-| `missing keys > 0` 且**只在** `upstream_targets` / `upstream_models` | 这两张运行时快照表与旧库不同（旧版本运行期重写，或探测结果不同），旧行被替换而非丢失 | 确认缺失键都在这两张表内后，用 `--tolerate-snapshot-drift` 归档；报告会打印 `tolerated` 计数 |
+| `missing keys > 0` 且**只在** `upstream_targets` / `upstream_models` | 旧目标库尚未运行 `20261231235900_drop_retired_schema`（仍保留这两张快照表），且旧库行与当前状态不同（旧版本运行期重写，或探测结果不同），旧行被替换而非丢失 | 确认缺失键都在这两张表内后，用 `--tolerate-snapshot-drift` 归档；报告会打印 `tolerated` 计数。已升级目标库没有这两张表，对应行会整表跳过、不产生缺失键 |
 | `missing keys > 0` 出现在 `logs` / `parse_jobs` / `trace_observations` / `semantic_nodes`（仍存在时）等权威表 | 有行没写进 Postgres（转换失败或被跳过） | 不要归档；先解决失败行 |
 | `unable to open database file (14)` | 文件系统不允许只读打开 | 使用默认 `auto`（会回退 `immutable`）或显式 `--sqlite-open immutable` |
 | `prelude_unterminated` / `layout_mismatch` | 录制被中断，前言没有空行或长度不自洽 | 用 `--tolerate-partial` 降级为 warning，或删除该录制后重建索引 |

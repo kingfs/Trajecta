@@ -399,20 +399,6 @@ func (_u *ChannelConfigUpdate) SetNillableModelDiscovery(v *string) *ChannelConf
 	return _u
 }
 
-// SetAllowUnknownModels sets the "allow_unknown_models" field.
-func (_u *ChannelConfigUpdate) SetAllowUnknownModels(v bool) *ChannelConfigUpdate {
-	_u.mutation.SetAllowUnknownModels(v)
-	return _u
-}
-
-// SetNillableAllowUnknownModels sets the "allow_unknown_models" field if the given value is not nil.
-func (_u *ChannelConfigUpdate) SetNillableAllowUnknownModels(v *bool) *ChannelConfigUpdate {
-	if v != nil {
-		_u.SetAllowUnknownModels(*v)
-	}
-	return _u
-}
-
 // SetCreatedAt sets the "created_at" field.
 func (_u *ChannelConfigUpdate) SetCreatedAt(v time.Time) *ChannelConfigUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -640,9 +626,6 @@ func (_u *ChannelConfigUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	}
 	if value, ok := _u.mutation.ModelDiscovery(); ok {
 		_spec.SetField(channelconfig.FieldModelDiscovery, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.AllowUnknownModels(); ok {
-		_spec.SetField(channelconfig.FieldAllowUnknownModels, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(channelconfig.FieldCreatedAt, field.TypeTime, value)
@@ -1055,20 +1038,6 @@ func (_u *ChannelConfigUpdateOne) SetNillableModelDiscovery(v *string) *ChannelC
 	return _u
 }
 
-// SetAllowUnknownModels sets the "allow_unknown_models" field.
-func (_u *ChannelConfigUpdateOne) SetAllowUnknownModels(v bool) *ChannelConfigUpdateOne {
-	_u.mutation.SetAllowUnknownModels(v)
-	return _u
-}
-
-// SetNillableAllowUnknownModels sets the "allow_unknown_models" field if the given value is not nil.
-func (_u *ChannelConfigUpdateOne) SetNillableAllowUnknownModels(v *bool) *ChannelConfigUpdateOne {
-	if v != nil {
-		_u.SetAllowUnknownModels(*v)
-	}
-	return _u
-}
-
 // SetCreatedAt sets the "created_at" field.
 func (_u *ChannelConfigUpdateOne) SetCreatedAt(v time.Time) *ChannelConfigUpdateOne {
 	_u.mutation.SetCreatedAt(v)
@@ -1326,9 +1295,6 @@ func (_u *ChannelConfigUpdateOne) sqlSave(ctx context.Context) (_node *ChannelCo
 	}
 	if value, ok := _u.mutation.ModelDiscovery(); ok {
 		_spec.SetField(channelconfig.FieldModelDiscovery, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.AllowUnknownModels(); ok {
-		_spec.SetField(channelconfig.FieldAllowUnknownModels, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(channelconfig.FieldCreatedAt, field.TypeTime, value)

@@ -225,13 +225,10 @@ func (s *Store) saveObservationTx(tx *sql.Tx, obs observe.TraceObservation) erro
 		return err
 	}
 
-	if _, err := s.execTx(tx, `
-		INSERT INTO parser_versions (parser, version, created_at)
-		VALUES (?, ?, ?)
-		ON CONFLICT(parser, version) DO NOTHING
-	`, obs.Parser, obs.ParserVersion, now); err != nil {
-		return err
-	}
+	// parser_versions was write-only derived metadata with no reader in the
+	// codebase, so observation saves no longer touch it. A database that still
+	// has the table keeps it until the operator handles it; a new database
+	// never creates it.
 	if _, err := s.execTx(tx, `
 		INSERT INTO trace_observations (
 			trace_id, parser, parser_version, status, provider, operation, model,

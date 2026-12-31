@@ -3,6 +3,10 @@
 package dao
 
 import (
+	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/entql"
+	"entgo.io/ent/schema/field"
 	"github.com/kingfs/Trajecta/ent/dao/analysisjob"
 	"github.com/kingfs/Trajecta/ent/dao/analysisrun"
 	"github.com/kingfs/Trajecta/ent/dao/apitoken"
@@ -14,7 +18,6 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
 	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
-	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/predicate"
 	"github.com/kingfs/Trajecta/ent/dao/requestaudit"
 	"github.com/kingfs/Trajecta/ent/dao/response"
@@ -25,19 +28,12 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/tracelog"
 	"github.com/kingfs/Trajecta/ent/dao/traceobservation"
 	"github.com/kingfs/Trajecta/ent/dao/upstreamexchange"
-	"github.com/kingfs/Trajecta/ent/dao/upstreammodel"
-	"github.com/kingfs/Trajecta/ent/dao/upstreamtarget"
 	"github.com/kingfs/Trajecta/ent/dao/user"
-
-	"entgo.io/ent/dialect/sql"
-	"entgo.io/ent/dialect/sql/sqlgraph"
-	"entgo.io/ent/entql"
-	"entgo.io/ent/schema/field"
 )
 
 // schemaGraph holds a representation of ent/schema at runtime.
 var schemaGraph = func() *sqlgraph.Schema {
-	graph := &sqlgraph.Schema{Nodes: make([]*sqlgraph.Node, 24)}
+	graph := &sqlgraph.Schema{Nodes: make([]*sqlgraph.Node, 21)}
 	graph.Nodes[0] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   apitoken.Table,
@@ -121,37 +117,36 @@ var schemaGraph = func() *sqlgraph.Schema {
 		},
 		Type: "ChannelConfig",
 		Fields: map[string]*sqlgraph.FieldSpec{
-			channelconfig.FieldName:               {Type: field.TypeString, Column: channelconfig.FieldName},
-			channelconfig.FieldDescription:        {Type: field.TypeString, Column: channelconfig.FieldDescription},
-			channelconfig.FieldSource:             {Type: field.TypeString, Column: channelconfig.FieldSource},
-			channelconfig.FieldBaseURL:            {Type: field.TypeString, Column: channelconfig.FieldBaseURL},
-			channelconfig.FieldProviderPreset:     {Type: field.TypeString, Column: channelconfig.FieldProviderPreset},
-			channelconfig.FieldPlan:               {Type: field.TypeString, Column: channelconfig.FieldPlan},
-			channelconfig.FieldAPIType:            {Type: field.TypeString, Column: channelconfig.FieldAPIType},
-			channelconfig.FieldMode:               {Type: field.TypeString, Column: channelconfig.FieldMode},
-			channelconfig.FieldCapabilitiesJSON:   {Type: field.TypeString, Column: channelconfig.FieldCapabilitiesJSON},
-			channelconfig.FieldProtocolFamily:     {Type: field.TypeString, Column: channelconfig.FieldProtocolFamily},
-			channelconfig.FieldRoutingProfile:     {Type: field.TypeString, Column: channelconfig.FieldRoutingProfile},
-			channelconfig.FieldAPIVersion:         {Type: field.TypeString, Column: channelconfig.FieldAPIVersion},
-			channelconfig.FieldDeployment:         {Type: field.TypeString, Column: channelconfig.FieldDeployment},
-			channelconfig.FieldProject:            {Type: field.TypeString, Column: channelconfig.FieldProject},
-			channelconfig.FieldLocation:           {Type: field.TypeString, Column: channelconfig.FieldLocation},
-			channelconfig.FieldModelResource:      {Type: field.TypeString, Column: channelconfig.FieldModelResource},
-			channelconfig.FieldAPIKeyCiphertext:   {Type: field.TypeBytes, Column: channelconfig.FieldAPIKeyCiphertext},
-			channelconfig.FieldAPIKeyHint:         {Type: field.TypeString, Column: channelconfig.FieldAPIKeyHint},
-			channelconfig.FieldHeadersJSON:        {Type: field.TypeString, Column: channelconfig.FieldHeadersJSON},
-			channelconfig.FieldProxyJSON:          {Type: field.TypeString, Column: channelconfig.FieldProxyJSON},
-			channelconfig.FieldEnabled:            {Type: field.TypeBool, Column: channelconfig.FieldEnabled},
-			channelconfig.FieldPriority:           {Type: field.TypeInt, Column: channelconfig.FieldPriority},
-			channelconfig.FieldWeight:             {Type: field.TypeFloat64, Column: channelconfig.FieldWeight},
-			channelconfig.FieldCapacityHint:       {Type: field.TypeFloat64, Column: channelconfig.FieldCapacityHint},
-			channelconfig.FieldModelDiscovery:     {Type: field.TypeString, Column: channelconfig.FieldModelDiscovery},
-			channelconfig.FieldAllowUnknownModels: {Type: field.TypeBool, Column: channelconfig.FieldAllowUnknownModels},
-			channelconfig.FieldCreatedAt:          {Type: field.TypeTime, Column: channelconfig.FieldCreatedAt},
-			channelconfig.FieldUpdatedAt:          {Type: field.TypeTime, Column: channelconfig.FieldUpdatedAt},
-			channelconfig.FieldLastProbeAt:        {Type: field.TypeTime, Column: channelconfig.FieldLastProbeAt},
-			channelconfig.FieldLastProbeStatus:    {Type: field.TypeString, Column: channelconfig.FieldLastProbeStatus},
-			channelconfig.FieldLastProbeError:     {Type: field.TypeString, Column: channelconfig.FieldLastProbeError},
+			channelconfig.FieldName:             {Type: field.TypeString, Column: channelconfig.FieldName},
+			channelconfig.FieldDescription:      {Type: field.TypeString, Column: channelconfig.FieldDescription},
+			channelconfig.FieldSource:           {Type: field.TypeString, Column: channelconfig.FieldSource},
+			channelconfig.FieldBaseURL:          {Type: field.TypeString, Column: channelconfig.FieldBaseURL},
+			channelconfig.FieldProviderPreset:   {Type: field.TypeString, Column: channelconfig.FieldProviderPreset},
+			channelconfig.FieldPlan:             {Type: field.TypeString, Column: channelconfig.FieldPlan},
+			channelconfig.FieldAPIType:          {Type: field.TypeString, Column: channelconfig.FieldAPIType},
+			channelconfig.FieldMode:             {Type: field.TypeString, Column: channelconfig.FieldMode},
+			channelconfig.FieldCapabilitiesJSON: {Type: field.TypeString, Column: channelconfig.FieldCapabilitiesJSON},
+			channelconfig.FieldProtocolFamily:   {Type: field.TypeString, Column: channelconfig.FieldProtocolFamily},
+			channelconfig.FieldRoutingProfile:   {Type: field.TypeString, Column: channelconfig.FieldRoutingProfile},
+			channelconfig.FieldAPIVersion:       {Type: field.TypeString, Column: channelconfig.FieldAPIVersion},
+			channelconfig.FieldDeployment:       {Type: field.TypeString, Column: channelconfig.FieldDeployment},
+			channelconfig.FieldProject:          {Type: field.TypeString, Column: channelconfig.FieldProject},
+			channelconfig.FieldLocation:         {Type: field.TypeString, Column: channelconfig.FieldLocation},
+			channelconfig.FieldModelResource:    {Type: field.TypeString, Column: channelconfig.FieldModelResource},
+			channelconfig.FieldAPIKeyCiphertext: {Type: field.TypeBytes, Column: channelconfig.FieldAPIKeyCiphertext},
+			channelconfig.FieldAPIKeyHint:       {Type: field.TypeString, Column: channelconfig.FieldAPIKeyHint},
+			channelconfig.FieldHeadersJSON:      {Type: field.TypeString, Column: channelconfig.FieldHeadersJSON},
+			channelconfig.FieldProxyJSON:        {Type: field.TypeString, Column: channelconfig.FieldProxyJSON},
+			channelconfig.FieldEnabled:          {Type: field.TypeBool, Column: channelconfig.FieldEnabled},
+			channelconfig.FieldPriority:         {Type: field.TypeInt, Column: channelconfig.FieldPriority},
+			channelconfig.FieldWeight:           {Type: field.TypeFloat64, Column: channelconfig.FieldWeight},
+			channelconfig.FieldCapacityHint:     {Type: field.TypeFloat64, Column: channelconfig.FieldCapacityHint},
+			channelconfig.FieldModelDiscovery:   {Type: field.TypeString, Column: channelconfig.FieldModelDiscovery},
+			channelconfig.FieldCreatedAt:        {Type: field.TypeTime, Column: channelconfig.FieldCreatedAt},
+			channelconfig.FieldUpdatedAt:        {Type: field.TypeTime, Column: channelconfig.FieldUpdatedAt},
+			channelconfig.FieldLastProbeAt:      {Type: field.TypeTime, Column: channelconfig.FieldLastProbeAt},
+			channelconfig.FieldLastProbeStatus:  {Type: field.TypeString, Column: channelconfig.FieldLastProbeStatus},
+			channelconfig.FieldLastProbeError:   {Type: field.TypeString, Column: channelconfig.FieldLastProbeError},
 		},
 	}
 	graph.Nodes[4] = &sqlgraph.Node{
@@ -341,23 +336,6 @@ var schemaGraph = func() *sqlgraph.Schema {
 	}
 	graph.Nodes[11] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
-			Table:   parserversion.Table,
-			Columns: parserversion.Columns,
-			ID: &sqlgraph.FieldSpec{
-				Type:   field.TypeInt,
-				Column: parserversion.FieldID,
-			},
-		},
-		Type: "ParserVersion",
-		Fields: map[string]*sqlgraph.FieldSpec{
-			parserversion.FieldParser:      {Type: field.TypeString, Column: parserversion.FieldParser},
-			parserversion.FieldVersion:     {Type: field.TypeString, Column: parserversion.FieldVersion},
-			parserversion.FieldDescription: {Type: field.TypeString, Column: parserversion.FieldDescription},
-			parserversion.FieldCreatedAt:   {Type: field.TypeTime, Column: parserversion.FieldCreatedAt},
-		},
-	}
-	graph.Nodes[12] = &sqlgraph.Node{
-		NodeSpec: sqlgraph.NodeSpec{
 			Table:   requestaudit.Table,
 			Columns: requestaudit.Columns,
 			ID: &sqlgraph.FieldSpec{
@@ -381,7 +359,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			requestaudit.FieldCreatedAt:       {Type: field.TypeTime, Column: requestaudit.FieldCreatedAt},
 		},
 	}
-	graph.Nodes[13] = &sqlgraph.Node{
+	graph.Nodes[12] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   response.Table,
 			Columns: response.Columns,
@@ -406,7 +384,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			response.FieldUpdatedAt:          {Type: field.TypeTime, Column: response.FieldUpdatedAt},
 		},
 	}
-	graph.Nodes[14] = &sqlgraph.Node{
+	graph.Nodes[13] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   responseitem.Table,
 			Columns: responseitem.Columns,
@@ -425,7 +403,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			responseitem.FieldUpdatedAt:      {Type: field.TypeTime, Column: responseitem.FieldUpdatedAt},
 		},
 	}
-	graph.Nodes[15] = &sqlgraph.Node{
+	graph.Nodes[14] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   systemevent.Table,
 			Columns: systemevent.Columns,
@@ -458,7 +436,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			systemevent.FieldResolvedAt:      {Type: field.TypeTime, Column: systemevent.FieldResolvedAt},
 		},
 	}
-	graph.Nodes[16] = &sqlgraph.Node{
+	graph.Nodes[15] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   toolcallaudit.Table,
 			Columns: toolcallaudit.Columns,
@@ -487,7 +465,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			toolcallaudit.FieldCreatedAt:      {Type: field.TypeTime, Column: toolcallaudit.FieldCreatedAt},
 		},
 	}
-	graph.Nodes[17] = &sqlgraph.Node{
+	graph.Nodes[16] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   tracefinding.Table,
 			Columns: tracefinding.Columns,
@@ -514,7 +492,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			tracefinding.FieldCreatedAt:       {Type: field.TypeTime, Column: tracefinding.FieldCreatedAt},
 		},
 	}
-	graph.Nodes[18] = &sqlgraph.Node{
+	graph.Nodes[17] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   tracelog.Table,
 			Columns: tracelog.Columns,
@@ -583,7 +561,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			tracelog.FieldClientHarnessTagsJSON:          {Type: field.TypeString, Column: tracelog.FieldClientHarnessTagsJSON},
 		},
 	}
-	graph.Nodes[19] = &sqlgraph.Node{
+	graph.Nodes[18] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   traceobservation.Table,
 			Columns: traceobservation.Columns,
@@ -612,7 +590,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			traceobservation.FieldUpdatedAt:        {Type: field.TypeTime, Column: traceobservation.FieldUpdatedAt},
 		},
 	}
-	graph.Nodes[20] = &sqlgraph.Node{
+	graph.Nodes[19] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   upstreamexchange.Table,
 			Columns: upstreamexchange.Columns,
@@ -643,48 +621,7 @@ var schemaGraph = func() *sqlgraph.Schema {
 			upstreamexchange.FieldErrorText:        {Type: field.TypeString, Column: upstreamexchange.FieldErrorText},
 		},
 	}
-	graph.Nodes[21] = &sqlgraph.Node{
-		NodeSpec: sqlgraph.NodeSpec{
-			Table:   upstreammodel.Table,
-			Columns: upstreammodel.Columns,
-			ID: &sqlgraph.FieldSpec{
-				Type:   field.TypeInt,
-				Column: upstreammodel.FieldID,
-			},
-		},
-		Type: "UpstreamModel",
-		Fields: map[string]*sqlgraph.FieldSpec{
-			upstreammodel.FieldUpstreamID: {Type: field.TypeString, Column: upstreammodel.FieldUpstreamID},
-			upstreammodel.FieldModel:      {Type: field.TypeString, Column: upstreammodel.FieldModel},
-			upstreammodel.FieldSource:     {Type: field.TypeString, Column: upstreammodel.FieldSource},
-			upstreammodel.FieldSeenAt:     {Type: field.TypeTime, Column: upstreammodel.FieldSeenAt},
-		},
-	}
-	graph.Nodes[22] = &sqlgraph.Node{
-		NodeSpec: sqlgraph.NodeSpec{
-			Table:   upstreamtarget.Table,
-			Columns: upstreamtarget.Columns,
-			ID: &sqlgraph.FieldSpec{
-				Type:   field.TypeString,
-				Column: upstreamtarget.FieldID,
-			},
-		},
-		Type: "UpstreamTarget",
-		Fields: map[string]*sqlgraph.FieldSpec{
-			upstreamtarget.FieldBaseURL:           {Type: field.TypeString, Column: upstreamtarget.FieldBaseURL},
-			upstreamtarget.FieldProviderPreset:    {Type: field.TypeString, Column: upstreamtarget.FieldProviderPreset},
-			upstreamtarget.FieldProtocolFamily:    {Type: field.TypeString, Column: upstreamtarget.FieldProtocolFamily},
-			upstreamtarget.FieldRoutingProfile:    {Type: field.TypeString, Column: upstreamtarget.FieldRoutingProfile},
-			upstreamtarget.FieldEnabled:           {Type: field.TypeBool, Column: upstreamtarget.FieldEnabled},
-			upstreamtarget.FieldPriority:          {Type: field.TypeInt, Column: upstreamtarget.FieldPriority},
-			upstreamtarget.FieldWeight:            {Type: field.TypeFloat64, Column: upstreamtarget.FieldWeight},
-			upstreamtarget.FieldCapacityHint:      {Type: field.TypeFloat64, Column: upstreamtarget.FieldCapacityHint},
-			upstreamtarget.FieldLastRefreshAt:     {Type: field.TypeTime, Column: upstreamtarget.FieldLastRefreshAt},
-			upstreamtarget.FieldLastRefreshStatus: {Type: field.TypeString, Column: upstreamtarget.FieldLastRefreshStatus},
-			upstreamtarget.FieldLastRefreshError:  {Type: field.TypeString, Column: upstreamtarget.FieldLastRefreshError},
-		},
-	}
-	graph.Nodes[23] = &sqlgraph.Node{
+	graph.Nodes[20] = &sqlgraph.Node{
 		NodeSpec: sqlgraph.NodeSpec{
 			Table:   user.Table,
 			Columns: user.Columns,
@@ -1199,11 +1136,6 @@ func (f *ChannelConfigFilter) WhereCapacityHint(p entql.Float64P) {
 // WhereModelDiscovery applies the entql string predicate on the model_discovery field.
 func (f *ChannelConfigFilter) WhereModelDiscovery(p entql.StringP) {
 	f.Where(p.Field(channelconfig.FieldModelDiscovery))
-}
-
-// WhereAllowUnknownModels applies the entql bool predicate on the allow_unknown_models field.
-func (f *ChannelConfigFilter) WhereAllowUnknownModels(p entql.BoolP) {
-	f.Where(p.Field(channelconfig.FieldAllowUnknownModels))
 }
 
 // WhereCreatedAt applies the entql time.Time predicate on the created_at field.
@@ -1982,66 +1914,6 @@ func (f *ParseJobFilter) WhereUpdatedAt(p entql.TimeP) {
 }
 
 // addPredicate implements the predicateAdder interface.
-func (_q *ParserVersionQuery) addPredicate(pred func(s *sql.Selector)) {
-	_q.predicates = append(_q.predicates, pred)
-}
-
-// Filter returns a Filter implementation to apply filters on the ParserVersionQuery builder.
-func (_q *ParserVersionQuery) Filter() *ParserVersionFilter {
-	return &ParserVersionFilter{config: _q.config, predicateAdder: _q}
-}
-
-// addPredicate implements the predicateAdder interface.
-func (m *ParserVersionMutation) addPredicate(pred func(s *sql.Selector)) {
-	m.predicates = append(m.predicates, pred)
-}
-
-// Filter returns an entql.Where implementation to apply filters on the ParserVersionMutation builder.
-func (m *ParserVersionMutation) Filter() *ParserVersionFilter {
-	return &ParserVersionFilter{config: m.config, predicateAdder: m}
-}
-
-// ParserVersionFilter provides a generic filtering capability at runtime for ParserVersionQuery.
-type ParserVersionFilter struct {
-	predicateAdder
-	config
-}
-
-// Where applies the entql predicate on the query filter.
-func (f *ParserVersionFilter) Where(p entql.P) {
-	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[11].Type, p, s); err != nil {
-			s.AddError(err)
-		}
-	})
-}
-
-// WhereID applies the entql int predicate on the id field.
-func (f *ParserVersionFilter) WhereID(p entql.IntP) {
-	f.Where(p.Field(parserversion.FieldID))
-}
-
-// WhereParser applies the entql string predicate on the parser field.
-func (f *ParserVersionFilter) WhereParser(p entql.StringP) {
-	f.Where(p.Field(parserversion.FieldParser))
-}
-
-// WhereVersion applies the entql string predicate on the version field.
-func (f *ParserVersionFilter) WhereVersion(p entql.StringP) {
-	f.Where(p.Field(parserversion.FieldVersion))
-}
-
-// WhereDescription applies the entql string predicate on the description field.
-func (f *ParserVersionFilter) WhereDescription(p entql.StringP) {
-	f.Where(p.Field(parserversion.FieldDescription))
-}
-
-// WhereCreatedAt applies the entql time.Time predicate on the created_at field.
-func (f *ParserVersionFilter) WhereCreatedAt(p entql.TimeP) {
-	f.Where(p.Field(parserversion.FieldCreatedAt))
-}
-
-// addPredicate implements the predicateAdder interface.
 func (_q *RequestAuditQuery) addPredicate(pred func(s *sql.Selector)) {
 	_q.predicates = append(_q.predicates, pred)
 }
@@ -2070,7 +1942,7 @@ type RequestAuditFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *RequestAuditFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[12].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[11].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2170,7 +2042,7 @@ type ResponseFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *ResponseFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[13].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[12].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2270,7 +2142,7 @@ type ResponseItemFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *ResponseItemFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[14].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[13].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2340,7 +2212,7 @@ type SystemEventFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *SystemEventFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[15].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[14].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2480,7 +2352,7 @@ type ToolCallAuditFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *ToolCallAuditFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[16].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[15].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2600,7 +2472,7 @@ type TraceFindingFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *TraceFindingFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[17].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[16].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -2710,7 +2582,7 @@ type TraceLogFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *TraceLogFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[18].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[17].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -3030,7 +2902,7 @@ type TraceObservationFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *TraceObservationFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[19].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[18].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -3150,7 +3022,7 @@ type UpstreamExchangeFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *UpstreamExchangeFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[20].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[19].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})
@@ -3252,161 +3124,6 @@ func (f *UpstreamExchangeFilter) WhereErrorText(p entql.StringP) {
 }
 
 // addPredicate implements the predicateAdder interface.
-func (_q *UpstreamModelQuery) addPredicate(pred func(s *sql.Selector)) {
-	_q.predicates = append(_q.predicates, pred)
-}
-
-// Filter returns a Filter implementation to apply filters on the UpstreamModelQuery builder.
-func (_q *UpstreamModelQuery) Filter() *UpstreamModelFilter {
-	return &UpstreamModelFilter{config: _q.config, predicateAdder: _q}
-}
-
-// addPredicate implements the predicateAdder interface.
-func (m *UpstreamModelMutation) addPredicate(pred func(s *sql.Selector)) {
-	m.predicates = append(m.predicates, pred)
-}
-
-// Filter returns an entql.Where implementation to apply filters on the UpstreamModelMutation builder.
-func (m *UpstreamModelMutation) Filter() *UpstreamModelFilter {
-	return &UpstreamModelFilter{config: m.config, predicateAdder: m}
-}
-
-// UpstreamModelFilter provides a generic filtering capability at runtime for UpstreamModelQuery.
-type UpstreamModelFilter struct {
-	predicateAdder
-	config
-}
-
-// Where applies the entql predicate on the query filter.
-func (f *UpstreamModelFilter) Where(p entql.P) {
-	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[21].Type, p, s); err != nil {
-			s.AddError(err)
-		}
-	})
-}
-
-// WhereID applies the entql int predicate on the id field.
-func (f *UpstreamModelFilter) WhereID(p entql.IntP) {
-	f.Where(p.Field(upstreammodel.FieldID))
-}
-
-// WhereUpstreamID applies the entql string predicate on the upstream_id field.
-func (f *UpstreamModelFilter) WhereUpstreamID(p entql.StringP) {
-	f.Where(p.Field(upstreammodel.FieldUpstreamID))
-}
-
-// WhereModel applies the entql string predicate on the model field.
-func (f *UpstreamModelFilter) WhereModel(p entql.StringP) {
-	f.Where(p.Field(upstreammodel.FieldModel))
-}
-
-// WhereSource applies the entql string predicate on the source field.
-func (f *UpstreamModelFilter) WhereSource(p entql.StringP) {
-	f.Where(p.Field(upstreammodel.FieldSource))
-}
-
-// WhereSeenAt applies the entql time.Time predicate on the seen_at field.
-func (f *UpstreamModelFilter) WhereSeenAt(p entql.TimeP) {
-	f.Where(p.Field(upstreammodel.FieldSeenAt))
-}
-
-// addPredicate implements the predicateAdder interface.
-func (_q *UpstreamTargetQuery) addPredicate(pred func(s *sql.Selector)) {
-	_q.predicates = append(_q.predicates, pred)
-}
-
-// Filter returns a Filter implementation to apply filters on the UpstreamTargetQuery builder.
-func (_q *UpstreamTargetQuery) Filter() *UpstreamTargetFilter {
-	return &UpstreamTargetFilter{config: _q.config, predicateAdder: _q}
-}
-
-// addPredicate implements the predicateAdder interface.
-func (m *UpstreamTargetMutation) addPredicate(pred func(s *sql.Selector)) {
-	m.predicates = append(m.predicates, pred)
-}
-
-// Filter returns an entql.Where implementation to apply filters on the UpstreamTargetMutation builder.
-func (m *UpstreamTargetMutation) Filter() *UpstreamTargetFilter {
-	return &UpstreamTargetFilter{config: m.config, predicateAdder: m}
-}
-
-// UpstreamTargetFilter provides a generic filtering capability at runtime for UpstreamTargetQuery.
-type UpstreamTargetFilter struct {
-	predicateAdder
-	config
-}
-
-// Where applies the entql predicate on the query filter.
-func (f *UpstreamTargetFilter) Where(p entql.P) {
-	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[22].Type, p, s); err != nil {
-			s.AddError(err)
-		}
-	})
-}
-
-// WhereID applies the entql string predicate on the id field.
-func (f *UpstreamTargetFilter) WhereID(p entql.StringP) {
-	f.Where(p.Field(upstreamtarget.FieldID))
-}
-
-// WhereBaseURL applies the entql string predicate on the base_url field.
-func (f *UpstreamTargetFilter) WhereBaseURL(p entql.StringP) {
-	f.Where(p.Field(upstreamtarget.FieldBaseURL))
-}
-
-// WhereProviderPreset applies the entql string predicate on the provider_preset field.
-func (f *UpstreamTargetFilter) WhereProviderPreset(p entql.StringP) {
-	f.Where(p.Field(upstreamtarget.FieldProviderPreset))
-}
-
-// WhereProtocolFamily applies the entql string predicate on the protocol_family field.
-func (f *UpstreamTargetFilter) WhereProtocolFamily(p entql.StringP) {
-	f.Where(p.Field(upstreamtarget.FieldProtocolFamily))
-}
-
-// WhereRoutingProfile applies the entql string predicate on the routing_profile field.
-func (f *UpstreamTargetFilter) WhereRoutingProfile(p entql.StringP) {
-	f.Where(p.Field(upstreamtarget.FieldRoutingProfile))
-}
-
-// WhereEnabled applies the entql bool predicate on the enabled field.
-func (f *UpstreamTargetFilter) WhereEnabled(p entql.BoolP) {
-	f.Where(p.Field(upstreamtarget.FieldEnabled))
-}
-
-// WherePriority applies the entql int predicate on the priority field.
-func (f *UpstreamTargetFilter) WherePriority(p entql.IntP) {
-	f.Where(p.Field(upstreamtarget.FieldPriority))
-}
-
-// WhereWeight applies the entql float64 predicate on the weight field.
-func (f *UpstreamTargetFilter) WhereWeight(p entql.Float64P) {
-	f.Where(p.Field(upstreamtarget.FieldWeight))
-}
-
-// WhereCapacityHint applies the entql float64 predicate on the capacity_hint field.
-func (f *UpstreamTargetFilter) WhereCapacityHint(p entql.Float64P) {
-	f.Where(p.Field(upstreamtarget.FieldCapacityHint))
-}
-
-// WhereLastRefreshAt applies the entql time.Time predicate on the last_refresh_at field.
-func (f *UpstreamTargetFilter) WhereLastRefreshAt(p entql.TimeP) {
-	f.Where(p.Field(upstreamtarget.FieldLastRefreshAt))
-}
-
-// WhereLastRefreshStatus applies the entql string predicate on the last_refresh_status field.
-func (f *UpstreamTargetFilter) WhereLastRefreshStatus(p entql.StringP) {
-	f.Where(p.Field(upstreamtarget.FieldLastRefreshStatus))
-}
-
-// WhereLastRefreshError applies the entql string predicate on the last_refresh_error field.
-func (f *UpstreamTargetFilter) WhereLastRefreshError(p entql.StringP) {
-	f.Where(p.Field(upstreamtarget.FieldLastRefreshError))
-}
-
-// addPredicate implements the predicateAdder interface.
 func (_q *UserQuery) addPredicate(pred func(s *sql.Selector)) {
 	_q.predicates = append(_q.predicates, pred)
 }
@@ -3435,7 +3152,7 @@ type UserFilter struct {
 // Where applies the entql predicate on the query filter.
 func (f *UserFilter) Where(p entql.P) {
 	f.addPredicate(func(s *sql.Selector) {
-		if err := schemaGraph.EvalP(schemaGraph.Nodes[23].Type, p, s); err != nil {
+		if err := schemaGraph.EvalP(schemaGraph.Nodes[20].Type, p, s); err != nil {
 			s.AddError(err)
 		}
 	})

@@ -19,7 +19,6 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
 	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
-	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/predicate"
 	"github.com/kingfs/Trajecta/ent/dao/requestaudit"
 	"github.com/kingfs/Trajecta/ent/dao/response"
@@ -30,8 +29,6 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/tracelog"
 	"github.com/kingfs/Trajecta/ent/dao/traceobservation"
 	"github.com/kingfs/Trajecta/ent/dao/upstreamexchange"
-	"github.com/kingfs/Trajecta/ent/dao/upstreammodel"
-	"github.com/kingfs/Trajecta/ent/dao/upstreamtarget"
 	"github.com/kingfs/Trajecta/ent/dao/user"
 )
 
@@ -388,33 +385,6 @@ func (f TraverseParseJob) Traverse(ctx context.Context, q dao.Query) error {
 	return fmt.Errorf("unexpected query type %T. expect *dao.ParseJobQuery", q)
 }
 
-// The ParserVersionFunc type is an adapter to allow the use of ordinary function as a Querier.
-type ParserVersionFunc func(context.Context, *dao.ParserVersionQuery) (dao.Value, error)
-
-// Query calls f(ctx, q).
-func (f ParserVersionFunc) Query(ctx context.Context, q dao.Query) (dao.Value, error) {
-	if q, ok := q.(*dao.ParserVersionQuery); ok {
-		return f(ctx, q)
-	}
-	return nil, fmt.Errorf("unexpected query type %T. expect *dao.ParserVersionQuery", q)
-}
-
-// The TraverseParserVersion type is an adapter to allow the use of ordinary function as Traverser.
-type TraverseParserVersion func(context.Context, *dao.ParserVersionQuery) error
-
-// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
-func (f TraverseParserVersion) Intercept(next dao.Querier) dao.Querier {
-	return next
-}
-
-// Traverse calls f(ctx, q).
-func (f TraverseParserVersion) Traverse(ctx context.Context, q dao.Query) error {
-	if q, ok := q.(*dao.ParserVersionQuery); ok {
-		return f(ctx, q)
-	}
-	return fmt.Errorf("unexpected query type %T. expect *dao.ParserVersionQuery", q)
-}
-
 // The RequestAuditFunc type is an adapter to allow the use of ordinary function as a Querier.
 type RequestAuditFunc func(context.Context, *dao.RequestAuditQuery) (dao.Value, error)
 
@@ -658,60 +628,6 @@ func (f TraverseUpstreamExchange) Traverse(ctx context.Context, q dao.Query) err
 	return fmt.Errorf("unexpected query type %T. expect *dao.UpstreamExchangeQuery", q)
 }
 
-// The UpstreamModelFunc type is an adapter to allow the use of ordinary function as a Querier.
-type UpstreamModelFunc func(context.Context, *dao.UpstreamModelQuery) (dao.Value, error)
-
-// Query calls f(ctx, q).
-func (f UpstreamModelFunc) Query(ctx context.Context, q dao.Query) (dao.Value, error) {
-	if q, ok := q.(*dao.UpstreamModelQuery); ok {
-		return f(ctx, q)
-	}
-	return nil, fmt.Errorf("unexpected query type %T. expect *dao.UpstreamModelQuery", q)
-}
-
-// The TraverseUpstreamModel type is an adapter to allow the use of ordinary function as Traverser.
-type TraverseUpstreamModel func(context.Context, *dao.UpstreamModelQuery) error
-
-// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
-func (f TraverseUpstreamModel) Intercept(next dao.Querier) dao.Querier {
-	return next
-}
-
-// Traverse calls f(ctx, q).
-func (f TraverseUpstreamModel) Traverse(ctx context.Context, q dao.Query) error {
-	if q, ok := q.(*dao.UpstreamModelQuery); ok {
-		return f(ctx, q)
-	}
-	return fmt.Errorf("unexpected query type %T. expect *dao.UpstreamModelQuery", q)
-}
-
-// The UpstreamTargetFunc type is an adapter to allow the use of ordinary function as a Querier.
-type UpstreamTargetFunc func(context.Context, *dao.UpstreamTargetQuery) (dao.Value, error)
-
-// Query calls f(ctx, q).
-func (f UpstreamTargetFunc) Query(ctx context.Context, q dao.Query) (dao.Value, error) {
-	if q, ok := q.(*dao.UpstreamTargetQuery); ok {
-		return f(ctx, q)
-	}
-	return nil, fmt.Errorf("unexpected query type %T. expect *dao.UpstreamTargetQuery", q)
-}
-
-// The TraverseUpstreamTarget type is an adapter to allow the use of ordinary function as Traverser.
-type TraverseUpstreamTarget func(context.Context, *dao.UpstreamTargetQuery) error
-
-// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
-func (f TraverseUpstreamTarget) Intercept(next dao.Querier) dao.Querier {
-	return next
-}
-
-// Traverse calls f(ctx, q).
-func (f TraverseUpstreamTarget) Traverse(ctx context.Context, q dao.Query) error {
-	if q, ok := q.(*dao.UpstreamTargetQuery); ok {
-		return f(ctx, q)
-	}
-	return fmt.Errorf("unexpected query type %T. expect *dao.UpstreamTargetQuery", q)
-}
-
 // The UserFunc type is an adapter to allow the use of ordinary function as a Querier.
 type UserFunc func(context.Context, *dao.UserQuery) (dao.Value, error)
 
@@ -764,8 +680,6 @@ func NewQuery(q dao.Query) (Query, error) {
 		return &query[*dao.OperationAuditLogQuery, predicate.OperationAuditLog, operationauditlog.OrderOption]{typ: dao.TypeOperationAuditLog, tq: q}, nil
 	case *dao.ParseJobQuery:
 		return &query[*dao.ParseJobQuery, predicate.ParseJob, parsejob.OrderOption]{typ: dao.TypeParseJob, tq: q}, nil
-	case *dao.ParserVersionQuery:
-		return &query[*dao.ParserVersionQuery, predicate.ParserVersion, parserversion.OrderOption]{typ: dao.TypeParserVersion, tq: q}, nil
 	case *dao.RequestAuditQuery:
 		return &query[*dao.RequestAuditQuery, predicate.RequestAudit, requestaudit.OrderOption]{typ: dao.TypeRequestAudit, tq: q}, nil
 	case *dao.ResponseQuery:
@@ -784,10 +698,6 @@ func NewQuery(q dao.Query) (Query, error) {
 		return &query[*dao.TraceObservationQuery, predicate.TraceObservation, traceobservation.OrderOption]{typ: dao.TypeTraceObservation, tq: q}, nil
 	case *dao.UpstreamExchangeQuery:
 		return &query[*dao.UpstreamExchangeQuery, predicate.UpstreamExchange, upstreamexchange.OrderOption]{typ: dao.TypeUpstreamExchange, tq: q}, nil
-	case *dao.UpstreamModelQuery:
-		return &query[*dao.UpstreamModelQuery, predicate.UpstreamModel, upstreammodel.OrderOption]{typ: dao.TypeUpstreamModel, tq: q}, nil
-	case *dao.UpstreamTargetQuery:
-		return &query[*dao.UpstreamTargetQuery, predicate.UpstreamTarget, upstreamtarget.OrderOption]{typ: dao.TypeUpstreamTarget, tq: q}, nil
 	case *dao.UserQuery:
 		return &query[*dao.UserQuery, predicate.User, user.OrderOption]{typ: dao.TypeUser, tq: q}, nil
 	default:

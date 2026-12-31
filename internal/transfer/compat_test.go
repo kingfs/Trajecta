@@ -154,13 +154,21 @@ func TestBundleCompat(t *testing.T) {
 	if !strings.Contains(strings.Join(result.Warnings, "\n"), "retired model-discovery flag ignored") {
 		t.Fatalf("import warnings = %+v, want the retired allow_unknown_models flag reported", result.Warnings)
 	}
-	var importedFlag bool
+	var importedChannels int
 	if err := target.TransferQueryRow(context.Background(),
-		`SELECT allow_unknown_models FROM channel_configs WHERE id = ?`, source.channelID).Scan(&importedFlag); err != nil {
-		t.Fatalf("imported channel missing: %v", err)
+		`SELECT COUNT(*) FROM channel_configs WHERE id = ?`, source.channelID).Scan(&importedChannels); err != nil {
+		t.Fatalf("query imported channel: %v", err)
 	}
-	if importedFlag {
-		t.Fatal("retired allow_unknown_models flag was imported as true")
+	if importedChannels != 1 {
+		t.Fatalf("imported channel rows = %d, want 1", importedChannels)
+	}
+	var retiredColumnCount int
+	if err := target.TransferQueryRow(context.Background(),
+		`SELECT COUNT(*) FROM pragma_table_info('channel_configs') WHERE name = 'allow_unknown_models'`).Scan(&retiredColumnCount); err != nil {
+		t.Fatalf("query channel_configs columns: %v", err)
+	}
+	if retiredColumnCount != 0 {
+		t.Fatal("retired allow_unknown_models column is still present in channel_configs")
 	}
 	report := legacyTableReport(t, result, "semantic_nodes")
 	if report.Processed != 2 || report.SkippedLegacy != 2 || report.Inserted != 0 {

@@ -185,7 +185,7 @@ Monitor 的会话轨迹导出在 `{{output_dir}}/trajectory-cache/` 维护一个
 - 只有 commit 成功后才发布新路由快照，运行中的快照绝不描述数据库拒绝的配置。
 - 事务内不得再开事务（会返回 `store.ErrNestedTransaction`），也不得新增 `reloadMu` -> `upstreamMu` 的反向获取。
 
-`ConfigurationTransaction` 串行化管理配置写入：全程持有进程级配置锁、upstream 写锁与单个 SQL 事务，提交成功后才发布路由快照。router 不再写 `upstream_targets` / `upstream_models`（它们只是旧运行时快照与兼容投影），刷新结果只更新内存快照，因此一次配置提交之后不会再被后台刷新用旧数据覆盖。
+`ConfigurationTransaction` 串行化管理配置写入：全程持有进程级配置锁、upstream 写锁与单个 SQL 事务，提交成功后才发布路由快照。router 不再写 `upstream_targets` / `upstream_models`（旧运行时快照与兼容投影，已由迁移 `20261231235900_drop_retired_schema` 移除），刷新结果只更新内存快照，因此一次配置提交之后不会再被后台刷新用旧数据覆盖。
 
 管理操作审计与配置写入的事务边界：一期配置写入（渠道/模型/别名/插件/分析队列/路由/网络代理/速率告警/`function-executors` 持久化/渠道探测与初始标记/渠道额外 API Key 增删改与排序）与 120b 的 `provider-probe/report/apply`、`provider-model-detect` 在各自的 `ConfigurationTransaction` 提交前插入成功审计行，因此业务提交必然带着审计行、业务回滚必然丢弃该行；只有事务成功返回后请求才被标记为已审计，失败/拒绝由外层中间件的短写补记录失败/拒绝行。`function-executors` 的运行时 registry 更新与路由/网络代理的运行期发布在提交后、`MarkHandled` 之后（成功审计记录的是已提交的配置事实）。120b 的非事务写入——Monitor 的 secret mapping/suppression（bbolt）、project aliases、backfill、reparse/repair-usage/reanalyze、batch reanalyze——由外层中间件在响应后按 2xx/错误补写成功/失败行；MCP 写工具在工具内追加 `source=mcp` 行；CLI 运维/迁移/分析/布局写命令在操作完成后用独立连接追加 `source=cli` 行。这些路径与业务变更之间存在“业务成功、审计短写失败”的非原子窗口：业务结果保留并记录 warning（不返回成功假象），CLI 也不因审计写失败改变结果/退出码；auth store 的独立连接同样如此；统一事务属于后续工作。`change_summary_json` 白名单含 `credential_id`/`credential_name`/`credential_order`/`key_replaced`/`position`；`credential_order` 保留请求顺序，其他列表排序并截断最多 50 项。
 

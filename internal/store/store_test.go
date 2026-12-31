@@ -147,9 +147,10 @@ func TestNewInitializesAppSettingsSchema(t *testing.T) {
 
 // TestNewSchemaSkipsRetiredEvalTables pins the eval retirement on the SQLite
 // side: a new database no longer creates the five evaluation tables at all.
-// The Postgres migration history still creates them for old deployments (the
-// checked-in migrations are never rewritten), which is the same deliberate
-// asymmetry semantic_nodes established; nothing reads or writes them any more.
+// Postgres history still creates them in the initial migration (checked-in
+// migrations are never rewritten), and 20261231235900_drop_retired_schema
+// removes them from a new database while preserving any table that still holds
+// rows; nothing reads or writes them any more.
 func TestNewSchemaSkipsRetiredEvalTables(t *testing.T) {
 	st, err := newSQLiteTestStore(t.TempDir())
 	if err != nil {

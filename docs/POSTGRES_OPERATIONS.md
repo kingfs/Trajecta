@@ -535,7 +535,7 @@ LIMIT 1000;
 代码里没有按时间搬迁或导出历史行的 archive job，也没有自动 retention：按时间的清理只能由运维手动执行 `trajecta db cleanup retention --apply`（默认 dry-run）。该命令按 `logs.recorded_at` 分批清理：每批先由 `internal/retention` 按路径校验删除 `output_dir` 内 `.http` 路径对应的 cassette，再由 `internal/store` 在同一事务里复用 request-cleanup 级联删除 `logs`、派生表与 `upstream_exchanges`；文件删除失败或中断时该批数据库行保留，重跑可继续；`system_events` 等 operator 数据默认保留。`internal/store` 本身不删除 raw `.http` cassette：retention 的 store 阶段只在每批删除数据库行之前回调调用方完成文件删除，再提交该批数据库行。`internal/store` 中其余可验证的删除路径如下：
 
 - `RebuildSessionSummaries` / `RebuildSessionSummary`：删除并按 `logs` 重建 `session_summaries`。
-- `SaveObservation` / `SaveObservationAndDerived`：按 `trace_id` upsert `trace_observations` 的紧凑摘要（并维护 `parser_versions` 与 `parse_jobs`）；后者把资源与项目派生索引并入同一事务。两者都不再触碰已移除的 `semantic_nodes`；`SaveFindings`：按 `trace_id` 删除并重写 `trace_findings`，并在同一事务里把该 trace 的 `parse_jobs.status='degraded'` 恢复为 `parsed`。
+- `SaveObservation` / `SaveObservationAndDerived`：按 `trace_id` upsert `trace_observations` 的紧凑摘要（并维护 `parse_jobs`；不再写已退役的 `parser_versions`）；后者把资源与项目派生索引并入同一事务。两者都不再触碰已移除的 `semantic_nodes`；`SaveFindings`：按 `trace_id` 删除并重写 `trace_findings`，并在同一事务里把该 trace 的 `parse_jobs.status='degraded'` 恢复为 `parsed`。
 - `Store.Reset` + `Store.Rebuild`（顶层 `migrate --rebuild-index`）：清空并重新扫描重建 `logs` 索引。
 
 因此表分区与归档 job 在本仓库代码中未实现。若确需分区，属于 DBA 侧手工操作（自行建分区表、迁移数据并调整查询），应用侧没有配套的分区维护或归档代码；任何此类操作都必须自行保证 `.http` cassette 仍是 replay 的事实源。

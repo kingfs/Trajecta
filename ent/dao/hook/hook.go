@@ -141,18 +141,6 @@ func (f ParseJobFunc) Mutate(ctx context.Context, m dao.Mutation) (dao.Value, er
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *dao.ParseJobMutation", m)
 }
 
-// The ParserVersionFunc type is an adapter to allow the use of ordinary
-// function as ParserVersion mutator.
-type ParserVersionFunc func(context.Context, *dao.ParserVersionMutation) (dao.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f ParserVersionFunc) Mutate(ctx context.Context, m dao.Mutation) (dao.Value, error) {
-	if mv, ok := m.(*dao.ParserVersionMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *dao.ParserVersionMutation", m)
-}
-
 // The RequestAuditFunc type is an adapter to allow the use of ordinary
 // function as RequestAudit mutator.
 type RequestAuditFunc func(context.Context, *dao.RequestAuditMutation) (dao.Value, error)
@@ -259,30 +247,6 @@ func (f UpstreamExchangeFunc) Mutate(ctx context.Context, m dao.Mutation) (dao.V
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *dao.UpstreamExchangeMutation", m)
-}
-
-// The UpstreamModelFunc type is an adapter to allow the use of ordinary
-// function as UpstreamModel mutator.
-type UpstreamModelFunc func(context.Context, *dao.UpstreamModelMutation) (dao.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f UpstreamModelFunc) Mutate(ctx context.Context, m dao.Mutation) (dao.Value, error) {
-	if mv, ok := m.(*dao.UpstreamModelMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *dao.UpstreamModelMutation", m)
-}
-
-// The UpstreamTargetFunc type is an adapter to allow the use of ordinary
-// function as UpstreamTarget mutator.
-type UpstreamTargetFunc func(context.Context, *dao.UpstreamTargetMutation) (dao.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f UpstreamTargetFunc) Mutate(ctx context.Context, m dao.Mutation) (dao.Value, error) {
-	if mv, ok := m.(*dao.UpstreamTargetMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *dao.UpstreamTargetMutation", m)
 }
 
 // The UserFunc type is an adapter to allow the use of ordinary

@@ -349,20 +349,6 @@ func (_c *ChannelConfigCreate) SetNillableModelDiscovery(v *string) *ChannelConf
 	return _c
 }
 
-// SetAllowUnknownModels sets the "allow_unknown_models" field.
-func (_c *ChannelConfigCreate) SetAllowUnknownModels(v bool) *ChannelConfigCreate {
-	_c.mutation.SetAllowUnknownModels(v)
-	return _c
-}
-
-// SetNillableAllowUnknownModels sets the "allow_unknown_models" field if the given value is not nil.
-func (_c *ChannelConfigCreate) SetNillableAllowUnknownModels(v *bool) *ChannelConfigCreate {
-	if v != nil {
-		_c.SetAllowUnknownModels(*v)
-	}
-	return _c
-}
-
 // SetCreatedAt sets the "created_at" field.
 func (_c *ChannelConfigCreate) SetCreatedAt(v time.Time) *ChannelConfigCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -562,10 +548,6 @@ func (_c *ChannelConfigCreate) defaults() {
 		v := channelconfig.DefaultModelDiscovery
 		_c.mutation.SetModelDiscovery(v)
 	}
-	if _, ok := _c.mutation.AllowUnknownModels(); !ok {
-		v := channelconfig.DefaultAllowUnknownModels
-		_c.mutation.SetAllowUnknownModels(v)
-	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := channelconfig.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -667,9 +649,6 @@ func (_c *ChannelConfigCreate) check() error {
 	}
 	if _, ok := _c.mutation.ModelDiscovery(); !ok {
 		return &ValidationError{Name: "model_discovery", err: errors.New(`dao: missing required field "ChannelConfig.model_discovery"`)}
-	}
-	if _, ok := _c.mutation.AllowUnknownModels(); !ok {
-		return &ValidationError{Name: "allow_unknown_models", err: errors.New(`dao: missing required field "ChannelConfig.allow_unknown_models"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`dao: missing required field "ChannelConfig.created_at"`)}
@@ -824,10 +803,6 @@ func (_c *ChannelConfigCreate) createSpec() (*ChannelConfig, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.ModelDiscovery(); ok {
 		_spec.SetField(channelconfig.FieldModelDiscovery, field.TypeString, value)
 		_node.ModelDiscovery = value
-	}
-	if value, ok := _c.mutation.AllowUnknownModels(); ok {
-		_spec.SetField(channelconfig.FieldAllowUnknownModels, field.TypeBool, value)
-		_node.AllowUnknownModels = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(channelconfig.FieldCreatedAt, field.TypeTime, value)
@@ -1222,18 +1197,6 @@ func (u *ChannelConfigUpsert) SetModelDiscovery(v string) *ChannelConfigUpsert {
 // UpdateModelDiscovery sets the "model_discovery" field to the value that was provided on create.
 func (u *ChannelConfigUpsert) UpdateModelDiscovery() *ChannelConfigUpsert {
 	u.SetExcluded(channelconfig.FieldModelDiscovery)
-	return u
-}
-
-// SetAllowUnknownModels sets the "allow_unknown_models" field.
-func (u *ChannelConfigUpsert) SetAllowUnknownModels(v bool) *ChannelConfigUpsert {
-	u.Set(channelconfig.FieldAllowUnknownModels, v)
-	return u
-}
-
-// UpdateAllowUnknownModels sets the "allow_unknown_models" field to the value that was provided on create.
-func (u *ChannelConfigUpsert) UpdateAllowUnknownModels() *ChannelConfigUpsert {
-	u.SetExcluded(channelconfig.FieldAllowUnknownModels)
 	return u
 }
 
@@ -1726,20 +1689,6 @@ func (u *ChannelConfigUpsertOne) SetModelDiscovery(v string) *ChannelConfigUpser
 func (u *ChannelConfigUpsertOne) UpdateModelDiscovery() *ChannelConfigUpsertOne {
 	return u.Update(func(s *ChannelConfigUpsert) {
 		s.UpdateModelDiscovery()
-	})
-}
-
-// SetAllowUnknownModels sets the "allow_unknown_models" field.
-func (u *ChannelConfigUpsertOne) SetAllowUnknownModels(v bool) *ChannelConfigUpsertOne {
-	return u.Update(func(s *ChannelConfigUpsert) {
-		s.SetAllowUnknownModels(v)
-	})
-}
-
-// UpdateAllowUnknownModels sets the "allow_unknown_models" field to the value that was provided on create.
-func (u *ChannelConfigUpsertOne) UpdateAllowUnknownModels() *ChannelConfigUpsertOne {
-	return u.Update(func(s *ChannelConfigUpsert) {
-		s.UpdateAllowUnknownModels()
 	})
 }
 
@@ -2410,20 +2359,6 @@ func (u *ChannelConfigUpsertBulk) SetModelDiscovery(v string) *ChannelConfigUpse
 func (u *ChannelConfigUpsertBulk) UpdateModelDiscovery() *ChannelConfigUpsertBulk {
 	return u.Update(func(s *ChannelConfigUpsert) {
 		s.UpdateModelDiscovery()
-	})
-}
-
-// SetAllowUnknownModels sets the "allow_unknown_models" field.
-func (u *ChannelConfigUpsertBulk) SetAllowUnknownModels(v bool) *ChannelConfigUpsertBulk {
-	return u.Update(func(s *ChannelConfigUpsert) {
-		s.SetAllowUnknownModels(v)
-	})
-}
-
-// UpdateAllowUnknownModels sets the "allow_unknown_models" field to the value that was provided on create.
-func (u *ChannelConfigUpsertBulk) UpdateAllowUnknownModels() *ChannelConfigUpsertBulk {
-	return u.Update(func(s *ChannelConfigUpsert) {
-		s.UpdateAllowUnknownModels()
 	})
 }
 
