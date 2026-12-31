@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/observeworker"
@@ -31,6 +32,25 @@ type analysisQueueDepth struct {
 	Running         int `json:"running"`
 	Failed          int `json:"failed"`
 	Attributed      int `json:"attributed"`
+
+	// AnalysisQueued and AnalysisRunning are the reanalysis task ledger's
+	// queued/running counts; Fresh/Backfill/Running above cover parse_jobs.
+	AnalysisQueued  int `json:"analysis_queued"`
+	AnalysisRunning int `json:"analysis_running"`
+	// OldestQueuedAgeSeconds is the age of the oldest queued row across both
+	// ledgers (0 when nothing is queued or the wait is under one second). The
+	// per-ledger fields break the wait down so an operator can see which queue
+	// is backing up.
+	OldestQueuedAgeSeconds         int64 `json:"oldest_queued_age_seconds"`
+	OldestParseQueuedAgeSeconds    int64 `json:"oldest_parse_queued_age_seconds"`
+	OldestAnalysisQueuedAgeSeconds int64 `json:"oldest_analysis_queued_age_seconds"`
+	// StuckRunningThresholdSeconds is the fixed visibility threshold
+	// (store.DefaultStuckRunningThreshold). Stuck counts are running rows older
+	// than that threshold; they are a manual-recovery hint, not a lease.
+	StuckRunningThresholdSeconds int64 `json:"stuck_running_threshold_seconds"`
+	StuckRunning                 int   `json:"stuck_running"`
+	StuckParseRunning            int   `json:"stuck_parse_running"`
+	StuckAnalysisRunning         int   `json:"stuck_analysis_running"`
 }
 
 // analysisQueueView is the settings row plus the live depth and whether this
@@ -287,6 +307,12 @@ func mergeAnalysisQueuePatch(current store.AnalysisQueueSettings, patch analysis
 // analysisQueueDepthFor collects the counters, degrading to zero rather than
 // failing the whole panel when one query is unhappy.
 func analysisQueueDepthFor(ctx context.Context, st *store.Store) analysisQueueDepth {
+	return analysisQueueDepthAt(ctx, st, time.Now().UTC())
+}
+
+// analysisQueueDepthAt is analysisQueueDepthFor with an explicit clock so the
+// aging fields can be asserted deterministically in tests.
+func analysisQueueDepthAt(ctx context.Context, st *store.Store, now time.Time) analysisQueueDepth {
 	var depth analysisQueueDepth
 	if count, err := st.CountParseJobs("queued", store.ParsePriorityFresh); err == nil {
 		depth.FreshQueued = count
@@ -307,7 +333,50 @@ func analysisQueueDepthFor(ctx context.Context, st *store.Store) analysisQueueDe
 	if count, err := st.CountDeclaredTraceProjects(); err == nil {
 		depth.Attributed = count
 	}
+	if count, err := st.CountAnalysisJobs(store.AnalysisJobStatusQueued); err == nil {
+		depth.AnalysisQueued = count
+	}
+	if count, err := st.CountAnalysisJobs(store.AnalysisJobStatusRunning); err == nil {
+		depth.AnalysisRunning = count
+	}
+	depth.OldestQueuedAgeSeconds, depth.OldestParseQueuedAgeSeconds, depth.OldestAnalysisQueuedAgeSeconds = oldestQueuedAges(now, st)
+	depth.StuckRunningThresholdSeconds = int64(store.DefaultStuckRunningThreshold / time.Second)
+	cutoff := now.Add(-store.DefaultStuckRunningThreshold)
+	if count, err := st.CountStuckRunningParseJobs(cutoff); err == nil {
+		depth.StuckParseRunning = count
+	}
+	if count, err := st.CountStuckRunningAnalysisJobs(cutoff); err == nil {
+		depth.StuckAnalysisRunning = count
+	}
+	depth.StuckRunning = depth.StuckParseRunning + depth.StuckAnalysisRunning
 	return depth
+}
+
+// oldestQueuedAges returns the overall oldest wait plus each ledger's oldest
+// wait, in whole seconds. A query failure degrades that ledger to zero, like
+// the other depth counters.
+func oldestQueuedAges(now time.Time, st *store.Store) (overall, parse, analysis int64) {
+	age := func(at time.Time) int64 {
+		if at.IsZero() {
+			return 0
+		}
+		elapsed := now.Sub(at)
+		if elapsed <= 0 {
+			return 0
+		}
+		return int64(elapsed / time.Second)
+	}
+	if job, ok, err := st.OldestQueuedParseJob(); err == nil && ok {
+		parse = age(job.UpdatedAt)
+	}
+	if job, ok, err := st.OldestQueuedAnalysisJob(); err == nil && ok {
+		analysis = age(job.UpdatedAt)
+	}
+	overall = parse
+	if analysis > overall {
+		overall = analysis
+	}
+	return overall, parse, analysis
 }
 
 func includeQueueStats(r *http.Request) bool {

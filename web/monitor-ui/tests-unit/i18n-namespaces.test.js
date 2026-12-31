@@ -140,7 +140,10 @@ describe("locale namespaces", () => {
       // and hint, four routing states, quota-rest deadline/reason,
       // empty/legacy states, and the add/edit/toggle/reorder/delete labels,
       // confirmations and errors.
-      assert.equal(seen.size, 2740, `${language} flattened key count changed`);
+      // The queue health readout adds 8 system.queue* keys (section heading,
+      // reanalysis queued/running, oldest queued wait and detail, stuck running,
+      // its detail and the manual-recovery hint).
+      assert.equal(seen.size, 2748, `${language} flattened key count changed`);
     }
   });
 });

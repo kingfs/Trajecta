@@ -16,6 +16,15 @@ export default {
   "system.queueRunning": "Running",
   "system.queueFailed": "Failed",
   "system.queueAttributed": "Attributed traces",
+  "system.queueHealthTitle": "Backlog and stuck running",
+  "system.queueAnalysisQueued": "Queued (reanalysis)",
+  "system.queueAnalysisRunning": "Running (reanalysis)",
+  "system.queueOldestQueued": "Oldest queued wait",
+  "system.queueOldestQueuedDetail": "parse {parse} · analysis {analysis}",
+  "system.queueStuckRunning": "Stuck running",
+  "system.queueStuckRunningDetail": "parse {parse} · analysis {analysis} · over {threshold}",
+  "system.queueStuckHint":
+    "Stuck counts rows that are still running well past their expected runtime; nothing is reclaimed automatically. Preview with `trajecta analyze recover-stuck`, then add `--apply` to requeue or fail them manually.",
   "system.queueMaxAttempts": "Max attempts",
   "system.queueMaxAttemptsHint":
     "How many deliveries a trace gets before it is recorded as failed. A corrupt cassette is permanent, a database hiccup is not.",

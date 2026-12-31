@@ -237,8 +237,10 @@ func (s *Store) EnqueueParseJobsInLane(traceIDs []string, lane string) (int, err
 	return queued, nil
 }
 
-// ListParseJobs is a read-only query for the outbox relay and tests. It returns
-// ledger rows in one state; it never claims or mutates them.
+// ListParseJobs is a read-only oldest-first query for tests and maintenance
+// reports. It returns ledger rows in one state; it never claims or mutates
+// them. The outbox relay uses the keyset scan in job_recovery.go instead so it
+// cannot be pinned to the same oldest batch while a backend is unavailable.
 func (s *Store) ListParseJobs(status string, limit int) ([]ParseJobRecord, error) {
 	if limit <= 0 {
 		limit = 50
@@ -255,28 +257,6 @@ func (s *Store) ListParseJobs(status string, limit int) ([]ParseJobRecord, error
 	}
 	defer rows.Close()
 
-	return scanParseJobs(rows)
-}
-
-// ListRecentParseJobs returns the newest rows in one state. The outbox relay
-// uses it so a row written by another process (a CLI enqueue or an import) is
-// announced promptly even when the ledger holds a large historical queue; the
-// oldest-first ListParseJobs remains the natural order for tests and scans.
-func (s *Store) ListRecentParseJobs(status string, limit int) ([]ParseJobRecord, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	rows, err := s.db.Query(`
-		SELECT id, trace_id, status, priority, attempts, last_error, created_at, updated_at
-		FROM parse_jobs
-		WHERE status = ?
-		ORDER BY updated_at DESC, id DESC
-		LIMIT ?
-	`, status, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	return scanParseJobs(rows)
 }
 
