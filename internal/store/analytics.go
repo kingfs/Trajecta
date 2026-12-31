@@ -183,83 +183,50 @@ func (s *Store) GetModelDetailAnalyticsAt(model string, anchor, since time.Time,
 	if model == "" {
 		return ModelDetailAnalyticsRecord{}, errors.New("model is required")
 	}
-	all, err := s.ListModelCatalogAnalytics(since, todaySince)
+	inputs, err := s.modelDetailInputsFor(model, since, todaySince)
 	if err != nil {
 		return ModelDetailAnalyticsRecord{}, err
 	}
-	var detail ModelDetailAnalyticsRecord
-	for _, item := range all {
-		if item.Model == model {
-			detail.Model = item
-			break
-		}
+	if inputs.record.Model == "" {
+		return ModelDetailAnalyticsRecord{}, sql.ErrNoRows
 	}
-	knownOutsideWindow := false
-	if detail.Model.Model == "" {
-		record, known, err := s.modelCatalogRecordOutsideWindow(model)
-		if err != nil {
-			return ModelDetailAnalyticsRecord{}, err
-		}
-		if !known {
-			return ModelDetailAnalyticsRecord{}, sql.ErrNoRows
-		}
-		detail.Model = record
-		knownOutsideWindow = true
-	}
-	trends, err := s.usageTrendsAt(anchor, "model = ?", []any{model}, since, bucketSize, bucketCount, loc)
+	detail := ModelDetailAnalyticsRecord{Model: inputs.record}
+	trends, err := s.usageTrendsAt(anchor, "LOWER(model) = ?", []any{model}, since, bucketSize, bucketCount, loc)
 	if err != nil {
 		return ModelDetailAnalyticsRecord{}, err
 	}
 	detail.Trends = trends
 
-	channelModels, err := s.ListChannelModels("", false)
-	if err != nil {
-		return ModelDetailAnalyticsRecord{}, err
-	}
-	seenChannels := map[string]struct{}{}
-	for _, channelModel := range channelModels {
-		if strings.ToLower(channelModel.Model) != model || !isUsageModelName(model) {
-			continue
-		}
-		seenChannels[channelModel.ChannelID] = struct{}{}
-		where, args := channelUsageScope(channelModel.ChannelID)
-		summary, err := s.usageSummary("model = ? AND "+where, append([]any{model}, args...), since)
+	// One grouped aggregate (plus its grouped rates query) covers every channel,
+	// instead of one aggregate and one rates query per channel. A group the map
+	// does not contain is the zero summary a no-match per-channel query returned.
+	channelSummaries := map[string]UsageSummaryRecord{}
+	if inputs.inWindow {
+		channelSummaries, err = s.usageSummariesByModelChannels(model, since)
 		if err != nil {
 			return ModelDetailAnalyticsRecord{}, err
 		}
+	}
+	seenChannels := map[string]struct{}{}
+	for _, channelModel := range inputs.channelModels {
+		seenChannels[channelModel.ChannelID] = struct{}{}
 		detail.Channels = append(detail.Channels, ChannelModelAnalyticsRecord{
 			ChannelID: channelModel.ChannelID,
 			Model:     model,
 			Enabled:   channelModel.Enabled,
 			Source:    channelModel.Source,
-			Summary:   summary,
+			Summary:   channelSummaries[channelModel.ChannelID],
 		})
 	}
-	logSince := since
-	if knownOutsideWindow {
-		// The model has no rows in this window, so its per-channel rows come
-		// from all-time history with zero window summaries rather than being
-		// dropped along with the missing window rows.
-		logSince = time.Time{}
-	}
-	logChannels, err := s.modelLogChannels(model, logSince)
-	if err != nil {
-		return ModelDetailAnalyticsRecord{}, err
-	}
-	for _, channelID := range logChannels {
+	for _, channelID := range inputs.logChannels {
 		if _, ok := seenChannels[channelID]; ok {
 			continue
-		}
-		where, args := channelUsageScope(channelID)
-		summary, err := s.usageSummary("model = ? AND "+where, append([]any{model}, args...), since)
-		if err != nil {
-			return ModelDetailAnalyticsRecord{}, err
 		}
 		detail.Channels = append(detail.Channels, ChannelModelAnalyticsRecord{
 			ChannelID: channelID,
 			Model:     model,
 			Source:    "trace",
-			Summary:   summary,
+			Summary:   channelSummaries[channelID],
 		})
 	}
 	sort.Slice(detail.Channels, func(i, j int) bool {
@@ -269,6 +236,109 @@ func (s *Store) GetModelDetailAnalyticsAt(model string, anchor, since time.Time,
 		return detail.Channels[i].ChannelID < detail.Channels[j].ChannelID
 	})
 	return detail, nil
+}
+
+// modelDetailInputs is the catalogue metadata a model detail read needs before
+// it asks for trends and per-channel summaries.
+type modelDetailInputs struct {
+	record        ModelCatalogAnalyticsRecord
+	inWindow      bool
+	channelModels []ChannelModelRecord
+	// logChannels are the channels observed in the selected window, or all-time
+	// channels for a model that is known only outside the window.
+	logChannels []string
+}
+
+// modelDetailInputsFor gathers the catalogue facts for one model without
+// ranking every model. It reads only the model's own channel-model rows, its
+// own log channels and two targeted summaries; the old detail read ran the
+// whole model catalogue first (catalogue-wide scans and group-by aggregates).
+func (s *Store) modelDetailInputsFor(model string, since, todaySince time.Time) (modelDetailInputs, error) {
+	if !isUsageModelName(model) {
+		return modelDetailInputs{}, nil
+	}
+	channelModels, err := s.ListChannelModelsByModel(model)
+	if err != nil {
+		return modelDetailInputs{}, err
+	}
+	windowLogChannels, presentInWindow, err := s.modelLogChannelsPresent(model, since)
+	if err != nil {
+		return modelDetailInputs{}, err
+	}
+	if len(channelModels) == 0 && !presentInWindow {
+		// The model is unknown in this window. Mirror the catalogue's
+		// out-of-window fallback: a model declared by configuration or recorded
+		// in all-time history still answers with zero window usage; only a name
+		// unknown to both sources stays unresolved.
+		historyChannels, presentAllTime, err := s.modelLogChannelsPresent(model, time.Time{})
+		if err != nil {
+			return modelDetailInputs{}, err
+		}
+		if !presentAllTime {
+			return modelDetailInputs{}, nil
+		}
+		providers, err := s.channelProviderPresets()
+		if err != nil {
+			return modelDetailInputs{}, err
+		}
+		return modelDetailInputs{
+			record:      modelCatalogRecordFromParts(model, nil, historyChannels, providers),
+			logChannels: historyChannels,
+		}, nil
+	}
+	providers, err := s.channelProviderPresets()
+	if err != nil {
+		return modelDetailInputs{}, err
+	}
+	record := modelCatalogRecordFromParts(model, channelModels, windowLogChannels, providers)
+	summary, err := s.usageSummary("LOWER(model) = ?", []any{model}, since)
+	if err != nil {
+		return modelDetailInputs{}, err
+	}
+	today, err := s.usageSummary("LOWER(model) = ?", []any{model}, todaySince)
+	if err != nil {
+		return modelDetailInputs{}, err
+	}
+	record.Summary = summary
+	record.Today = today
+	return modelDetailInputs{
+		record:        record,
+		inWindow:      true,
+		channelModels: channelModels,
+		logChannels:   windowLogChannels,
+	}, nil
+}
+
+// modelCatalogRecordFromParts assembles one model's catalogue metadata from its
+// channel-model rows, the channels observed in logs, and the channel-id to
+// provider-preset map used for the distinct provider count.
+func modelCatalogRecordFromParts(model string, channelModels []ChannelModelRecord, logChannels []string, providerPresets map[string]string) ModelCatalogAnalyticsRecord {
+	record := ModelCatalogAnalyticsRecord{Model: model}
+	channelSet := map[string]struct{}{}
+	enabledSet := map[string]struct{}{}
+	for _, channelModel := range channelModels {
+		if record.DisplayName == "" {
+			record.DisplayName = channelModel.DisplayName
+		}
+		channelSet[channelModel.ChannelID] = struct{}{}
+		if channelModel.Enabled {
+			enabledSet[channelModel.ChannelID] = struct{}{}
+		}
+	}
+	for _, channelID := range logChannels {
+		channelSet[channelID] = struct{}{}
+	}
+	providerSet := map[string]struct{}{}
+	for channelID := range channelSet {
+		if provider := providerPresets[channelID]; provider != "" {
+			providerSet[provider] = struct{}{}
+		}
+	}
+	record.ProviderCount = len(providerSet)
+	record.ChannelCount = len(channelSet)
+	record.EnabledChannelCount = len(enabledSet)
+	record.Channels = sortedKeys(channelSet)
+	return record
 }
 
 // GetModelUsageTrendsBatchAt returns one trend series per model present in
@@ -408,83 +478,6 @@ func (s *Store) GetModelUsageTrendsBatchAt(anchor time.Time, since time.Time, bu
 		out[model] = series
 	}
 	return out, nil
-}
-
-// modelCatalogRecordOutsideWindow resolves a model that the selected window's
-// catalogue does not contain but that is still known: either a channel declares
-// it or all-time history recorded it. The returned record carries configuration
-// and history metadata with zero window usage, so the detail view can answer
-// 200 with empty window stats instead of turning an out-of-window model into a
-// 404. Only a name unknown to both sources stays unresolved.
-func (s *Store) modelCatalogRecordOutsideWindow(model string) (ModelCatalogAnalyticsRecord, bool, error) {
-	record := ModelCatalogAnalyticsRecord{Model: model}
-	if !isUsageModelName(model) {
-		return record, false, nil
-	}
-	channelModels, err := s.ListChannelModels("", false)
-	if err != nil {
-		return ModelCatalogAnalyticsRecord{}, false, err
-	}
-	channels, err := s.ListChannelConfigMetadata()
-	if err != nil {
-		return ModelCatalogAnalyticsRecord{}, false, err
-	}
-	providerByChannel := map[string]string{}
-	for _, channel := range channels {
-		providerByChannel[channel.ID] = channel.ProviderPreset
-	}
-	providerSet := map[string]struct{}{}
-	channelSet := map[string]struct{}{}
-	enabledSet := map[string]struct{}{}
-	known := false
-	for _, channelModel := range channelModels {
-		if strings.ToLower(strings.TrimSpace(channelModel.Model)) != model {
-			continue
-		}
-		known = true
-		if record.DisplayName == "" {
-			record.DisplayName = channelModel.DisplayName
-		}
-		channelSet[channelModel.ChannelID] = struct{}{}
-		if channelModel.Enabled {
-			enabledSet[channelModel.ChannelID] = struct{}{}
-		}
-		if provider := providerByChannel[channelModel.ChannelID]; provider != "" {
-			providerSet[provider] = struct{}{}
-		}
-	}
-	historyChannels, err := s.modelLogChannels(model, time.Time{})
-	if err != nil {
-		return ModelCatalogAnalyticsRecord{}, false, err
-	}
-	for _, channelID := range historyChannels {
-		known = true
-		channelSet[channelID] = struct{}{}
-		if provider := providerByChannel[channelID]; provider != "" {
-			providerSet[provider] = struct{}{}
-		}
-	}
-	if !known {
-		// A log row whose selected_upstream_id is empty has no channel to name
-		// above, but it still makes the model known all-time.
-		var marker int
-		err := s.db.QueryRow(`SELECT 1 FROM logs WHERE LOWER(model) = ? AND LOWER(model) <> 'list_models' LIMIT 1`, model).Scan(&marker)
-		switch {
-		case err == nil:
-			known = true
-		case errors.Is(err, sql.ErrNoRows):
-		default:
-			return ModelCatalogAnalyticsRecord{}, false, err
-		}
-	}
-	if !known {
-		return ModelCatalogAnalyticsRecord{}, false, nil
-	}
-	record.ProviderCount = len(providerSet)
-	record.ChannelCount = len(channelSet)
-	record.EnabledChannelCount = len(enabledSet)
-	record.Channels = sortedKeys(channelSet)
-	return record, true, nil
 }
 
 func (s *Store) ListUpstreamAnalytics(limitModels int, limitErrors int, since time.Time, modelFilter string) ([]UpstreamAnalyticsRecord, error) {

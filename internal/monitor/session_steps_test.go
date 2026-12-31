@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
@@ -202,4 +203,119 @@ func TestSessionStepsAPIHandlerPagesBackwards(t *testing.T) {
 	if view.Totals.Steps != 3 {
 		t.Fatalf("totals.steps = %d, want the whole session", view.Totals.Steps)
 	}
+}
+
+// A long session returns only the requested window and a whole-session total;
+// the focused trace in the middle pages back with both sides still reachable.
+func TestSessionStepsAPIHandlerLongSessionWindow(t *testing.T) {
+	outputDir := t.TempDir()
+	base := time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC)
+	userTurn := `{"model":"gpt-test","messages":[{"role":"user","content":"hello"}]}`
+	finalTurn := `{"id":"r1","object":"chat.completion","model":"gpt-test","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":1,"total_tokens":11}}`
+	const steps = 25
+	for index := 0; index < steps; index++ {
+		name := "long-" + string(rune('a'+index/26)) + string(rune('a'+index%26))
+		writeStepsCassette(t, outputDir, name+".http", "sess-long",
+			base.Add(time.Duration(index)*time.Minute), name, userTurn, finalTurn)
+	}
+	st, err := newTestStore(outputDir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	defer st.Close()
+	syncStore(t, st)
+
+	entries, err := st.ListTracesBySession("sess-long")
+	if err != nil {
+		t.Fatalf("ListTracesBySession() error = %v", err)
+	}
+	if len(entries) != steps {
+		t.Fatalf("entries = %d, want %d", len(entries), steps)
+	}
+	// The list is newest first; request id long-aj is the 10th oldest step.
+	var focus store.LogEntry
+	for _, entry := range entries {
+		if entry.Header.Meta.RequestID == "long-aj" {
+			focus = entry
+		}
+	}
+	if focus.ID == "" {
+		t.Fatal("focused trace not found in session")
+	}
+
+	t.Run("session tail", func(t *testing.T) {
+		rr := httptest.NewRecorder()
+		handleSessionSteps(rr, httptest.NewRequest(http.MethodGet, "/api/sessions/sess-long/steps?limit=5&section=content", nil), st, "sess-long")
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+		}
+		var view struct {
+			Window struct {
+				Returned  int  `json:"returned"`
+				FirstStep int  `json:"first_step"`
+				LastStep  int  `json:"last_step"`
+				HasBefore bool `json:"has_before"`
+				HasAfter  bool `json:"has_after"`
+			} `json:"window"`
+			Totals struct {
+				Steps int `json:"steps"`
+			} `json:"totals"`
+			Turns []struct {
+				Steps []struct {
+					GlobalIndex int `json:"global_index"`
+				} `json:"steps"`
+			} `json:"turns"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &view); err != nil {
+			t.Fatalf("Unmarshal() error = %v", err)
+		}
+		if view.Window.Returned != 5 || view.Window.FirstStep != 21 || view.Window.LastStep != 25 || !view.Window.HasBefore || view.Window.HasAfter {
+			t.Fatalf("window = %+v, want steps 21..25 with older history only", view.Window)
+		}
+		if view.Totals.Steps != steps {
+			t.Fatalf("totals.steps = %d, want %d", view.Totals.Steps, steps)
+		}
+		returned := 0
+		for _, turn := range view.Turns {
+			returned += len(turn.Steps)
+			for _, step := range turn.Steps {
+				if step.GlobalIndex < 21 || step.GlobalIndex > 25 {
+					t.Fatalf("global index %d outside the returned window", step.GlobalIndex)
+				}
+			}
+		}
+		if returned != 5 {
+			t.Fatalf("turn steps = %d, want 5", returned)
+		}
+	})
+
+	t.Run("trace focus in the middle", func(t *testing.T) {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/traces/"+focus.ID+"/session-steps?limit=4&section=content", nil)
+		handleTraceSessionSteps(rr, req, st, focus)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+		}
+		var view struct {
+			Window struct {
+				Returned  int  `json:"returned"`
+				FirstStep int  `json:"first_step"`
+				LastStep  int  `json:"last_step"`
+				HasBefore bool `json:"has_before"`
+				HasAfter  bool `json:"has_after"`
+			} `json:"window"`
+			Totals struct {
+				Steps int `json:"steps"`
+			} `json:"totals"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &view); err != nil {
+			t.Fatalf("Unmarshal() error = %v", err)
+		}
+		if view.Window.Returned != 4 || view.Window.FirstStep != 7 || view.Window.LastStep != 10 || !view.Window.HasBefore || !view.Window.HasAfter {
+			t.Fatalf("window = %+v, want steps 7..10 with both sides reachable", view.Window)
+		}
+		if view.Totals.Steps != steps {
+			t.Fatalf("totals.steps = %d, want %d", view.Totals.Steps, steps)
+		}
+	})
 }

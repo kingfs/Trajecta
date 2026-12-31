@@ -1191,9 +1191,9 @@ func (s *Store) ProjectDetectionReport(filter ProjectDetectionFilter) (ProjectDe
 	args := []any{}
 	if !filter.Since.IsZero() {
 		window = append(window, "l.recorded_at >= ?")
-		// recorded_at is a timeLayout string on SQLite, so bind the same shape;
-		// a raw time.Time compares as a different text format and misses the
-		// window boundary.
+		// recorded_at is written as the canonical timeLayout string; SQLite
+		// compares text, and binding a time.Time directly formats it as a
+		// different shape. Format the UTC instant exactly like the write path.
 		args = append(args, filter.Since.UTC().Format(timeLayout))
 	}
 	windowSQL := strings.Join(window, " AND ")
