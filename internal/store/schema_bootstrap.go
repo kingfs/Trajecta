@@ -42,6 +42,9 @@ func (s *Store) initSchema() error {
 		if err := s.ensureCredentialMaskEventStatesSchema(); err != nil {
 			return err
 		}
+		if err := s.ensureCredentialMaskAuditPendingSchema(); err != nil {
+			return err
+		}
 		if err := s.ensureChannelCredentialsSchema(); err != nil {
 			return err
 		}
@@ -74,6 +77,44 @@ func (s *Store) ensureCredentialMaskEventStatesSchema() error {
 		updated_at %s NOT NULL,
 		PRIMARY KEY (trace_id, rule)
 	)`, timeType, timeType, timeType))
+	return err
+}
+
+// ensureCredentialMaskAuditPendingSchema creates the durable pending ledger
+// for credential mask audit rows. The Postgres deployment gets the same shape
+// from migration 20261231134500_add_credential_mask_audit_pending; this is the
+// auto-migrate parity hook (and the SQLite schema lives in
+// sqliteSchemaStatements, which runs before applySQLiteSchemaUpgrades).
+func (s *Store) ensureCredentialMaskAuditPendingSchema() error {
+	timeType := "datetime"
+	if s.driver == "postgres" {
+		timeType = "timestamptz"
+	}
+	if _, err := s.db.Exec(fmt.Sprintf(`CREATE TABLE IF NOT EXISTS credential_mask_audit_pending (
+		trace_id TEXT NOT NULL DEFAULT '',
+		event_index BIGINT NOT NULL DEFAULT 0,
+		rule TEXT NOT NULL DEFAULT '',
+		vendor TEXT NOT NULL DEFAULT '',
+		kind TEXT NOT NULL DEFAULT '',
+		confidence TEXT NOT NULL DEFAULT '',
+		score BIGINT NOT NULL DEFAULT 0,
+		reasons TEXT NOT NULL DEFAULT '',
+		start_offset BIGINT NOT NULL DEFAULT 0,
+		end_offset BIGINT NOT NULL DEFAULT 0,
+		value_length BIGINT NOT NULL DEFAULT 0,
+		original_value TEXT NOT NULL DEFAULT '',
+		stand_in_value TEXT NOT NULL DEFAULT '',
+		storage_mode TEXT NOT NULL DEFAULT '',
+		detected_at %s NOT NULL,
+		created_at %s NOT NULL,
+		attempts BIGINT NOT NULL DEFAULT 0,
+		next_attempt_at %s NULL,
+		last_error TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (trace_id, event_index)
+	)`, timeType, timeType, timeType)); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS credentialmaskauditpending_created_at ON credential_mask_audit_pending(created_at, trace_id, event_index)`)
 	return err
 }
 

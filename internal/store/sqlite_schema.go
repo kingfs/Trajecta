@@ -465,6 +465,35 @@ var sqliteSchemaStatements = []string{
 	`CREATE UNIQUE INDEX IF NOT EXISTS credentialmaskaudit_trace_id_event_index ON credential_mask_audits(trace_id, event_index);`,
 	`CREATE INDEX IF NOT EXISTS credentialmaskaudit_detected_at_id ON credential_mask_audits(detected_at DESC, id DESC);`,
 	`CREATE INDEX IF NOT EXISTS credentialmaskaudit_rule_detected_at ON credential_mask_audits(rule, detected_at DESC);`,
+	// The durable pending ledger for credential mask audit rows. A trace index
+	// write and the "this trace has audit rows to write" marker commit in one
+	// transaction; the final credential_mask_audits row is written later by the
+	// mask-audit worker (or the event consumer) and the pending row is deleted
+	// in that same transaction. Values stay sealed exactly like the final table
+	// until the worker opens and re-seals them; metadata stays readable.
+	`CREATE TABLE IF NOT EXISTS credential_mask_audit_pending (
+			trace_id TEXT NOT NULL DEFAULT '',
+			event_index INTEGER NOT NULL DEFAULT 0,
+			rule TEXT NOT NULL DEFAULT '',
+			vendor TEXT NOT NULL DEFAULT '',
+			kind TEXT NOT NULL DEFAULT '',
+			confidence TEXT NOT NULL DEFAULT '',
+			score INTEGER NOT NULL DEFAULT 0,
+			reasons TEXT NOT NULL DEFAULT '',
+			start_offset INTEGER NOT NULL DEFAULT 0,
+			end_offset INTEGER NOT NULL DEFAULT 0,
+			value_length INTEGER NOT NULL DEFAULT 0,
+			original_value TEXT NOT NULL DEFAULT '',
+			stand_in_value TEXT NOT NULL DEFAULT '',
+			storage_mode TEXT NOT NULL DEFAULT '',
+			detected_at datetime NOT NULL,
+			created_at datetime NOT NULL,
+			attempts INTEGER NOT NULL DEFAULT 0,
+			next_attempt_at datetime NULL,
+			last_error TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (trace_id, event_index)
+		);`,
+	`CREATE INDEX IF NOT EXISTS credentialmaskauditpending_created_at ON credential_mask_audit_pending(created_at, trace_id, event_index);`,
 	`CREATE TABLE IF NOT EXISTS credential_mask_event_states (
 			trace_id TEXT NOT NULL DEFAULT '',
 			rule TEXT NOT NULL DEFAULT '',

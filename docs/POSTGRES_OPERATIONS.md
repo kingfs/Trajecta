@@ -142,6 +142,7 @@ Trajecta 热表优先级：
 
 - `logs`：trace list、session list、overview、model/provider/time filters。
 - `request_audits`、`execution_events`、`upstream_exchanges`、`tool_call_audits`：Responses audit 与 exchange correlation。
+- `credential_mask_audit_pending`：遮蔽审计待办账本（与 trace 索引同事务写入，待办 worker 每 2 秒按 `next_attempt_at`/`created_at` 扫描并随终表结算删除；索引 `credentialmaskauditpending_created_at`）。
 - `analysis_jobs`、`analysis_runs`、`trace_observations`、`trace_findings`、`system_events`：重分析、findings、Monitor summary。
 - `channel_configs`、`channel_credentials`、`channel_models`、`model_catalog`、`model_aliases`：routing/model 管理读路径（`channel_credentials` 在运行时投影与渠道详情读取）。
 

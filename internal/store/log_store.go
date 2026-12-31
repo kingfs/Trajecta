@@ -116,7 +116,16 @@ func (s *Store) UpsertLogWithGroupingAndTraceID(path string, header recordfile.R
 // belongs to, so a caller that discovers a cassette the write path never saw can
 // enqueue the parse job that the write path would have enqueued.
 func (s *Store) upsertLogWithGroupingTraceID(path string, header recordfile.RecordHeader, grouping GroupingInfo) (string, error) {
-	return s.upsertLogFromFile(path, path, header, grouping)
+	return s.upsertLogFromFile(path, path, header, grouping, nil)
+}
+
+// UpsertLogWithGroupingAndTraceIDAndPendingMaskAudits indexes one cassette and
+// records its credential-mask audit pending rows in the same database
+// transaction. The recorder uses it so "the trace exists" and "this trace has
+// mask audit rows to write" become visible together: a process that dies before
+// the audit worker finishes leaves the pending rows behind for the next start.
+func (s *Store) UpsertLogWithGroupingAndTraceIDAndPendingMaskAudits(path string, header recordfile.RecordHeader, grouping GroupingInfo, records []CredentialMaskAuditRecord) (string, error) {
+	return s.upsertLogFromFile(path, path, header, grouping, records)
 }
 
 // upsertLogFromFile indexes the cassette at filePath under indexPath. They
@@ -124,7 +133,7 @@ func (s *Store) upsertLogWithGroupingTraceID(path string, header recordfile.Reco
 // output directory: the walk finds the file by its absolute path, but updating
 // the existing row must keep its original key instead of inserting a second
 // row for the same cassette.
-func (s *Store) upsertLogFromFile(filePath, indexPath string, header recordfile.RecordHeader, grouping GroupingInfo) (string, error) {
+func (s *Store) upsertLogFromFile(filePath, indexPath string, header recordfile.RecordHeader, grouping GroupingInfo, pendingMaskAudits []CredentialMaskAuditRecord) (string, error) {
 	s.notifyChange(ChangeTraffic)
 	info, err := os.Stat(filePath)
 	if err != nil {
@@ -309,6 +318,13 @@ func (s *Store) upsertLogFromFile(filePath, indexPath string, header recordfile.
 	if err != nil {
 		return "", err
 	}
+	savedEvents, err := s.upsertSystemEventsForLogTx(tx, traceID, header, grouping)
+	if err != nil {
+		return "", err
+	}
+	if err := s.insertMaskAuditPendingTx(tx, traceID, header.Meta.Time, pendingMaskAudits); err != nil {
+		return "", err
+	}
 	if owned {
 		if err := tx.Commit(); err != nil {
 			return "", err
@@ -319,8 +335,8 @@ func (s *Store) upsertLogFromFile(filePath, indexPath string, header recordfile.
 	if owned {
 		s.afterDerivedPendingCommitted(marked)
 	}
-	if err := s.upsertSystemEventsForLog(traceID, header, grouping); err != nil {
-		return "", err
+	for _, event := range savedEvents {
+		s.notifySystemEventChanged(event)
 	}
 	return traceID, nil
 }
@@ -449,7 +465,7 @@ func (s *Store) syncVault(filter syncVaultFilter) error {
 			return fmt.Errorf("index %s: %w", path, err)
 		}
 
-		traceID, err := s.upsertLogFromFile(path, indexPath, inputs.Parsed.Header, inputs.Grouping)
+		traceID, err := s.upsertLogFromFile(path, indexPath, inputs.Parsed.Header, inputs.Grouping, nil)
 		if err != nil {
 			return err
 		}

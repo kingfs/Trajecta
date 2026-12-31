@@ -22,6 +22,7 @@ var derivedTables = []DerivedTable{
 	{Table: "trace_resources", TraceColumn: "trace_id", Rebuildable: true, Reason: "resource index; rebuilt from tool calls"},
 	{Table: "trace_projects", TraceColumn: "trace_id", Rebuildable: true, Reason: "project attribution; rebuilt from prompt"},
 	{Table: "credential_mask_audits", TraceColumn: "trace_id", Rebuildable: true, Reason: "mask audit rows; rebuilt during reparse"},
+	{Table: "credential_mask_audit_pending", TraceColumn: "trace_id", Rebuildable: true, Reason: "durable mask audit pending rows; written with the trace index"},
 	{Table: "credential_mask_event_states", TraceColumn: "trace_id", Rebuildable: true, Reason: "mask event state; rebuilt during reparse"},
 	{Table: "analysis_runs", TraceColumn: "trace_id", Rebuildable: true, Reason: "analysis run log; rebuilt by reanalysis"},
 	{Table: "parse_jobs", TraceColumn: "trace_id", Rebuildable: true, Reason: "parse queue; re-enqueued from the cassette"},

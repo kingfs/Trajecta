@@ -35,7 +35,7 @@ func (s *Store) requirePostgresApplicationMigrations() error {
 	// `overview_metric_buckets` and `overview_metric_bucket_members` used to be
 	// checked here; they are no longer written or read, so a database that still
 	// has them, and one that never did, both serve.
-	for _, table := range []string{"session_summaries", "channel_credentials", "derived_refresh_pending"} {
+	for _, table := range []string{"session_summaries", "channel_credentials", "derived_refresh_pending", "credential_mask_audit_pending"} {
 		var exists bool
 		if err := s.db.QueryRow(`SELECT EXISTS (
 			SELECT 1

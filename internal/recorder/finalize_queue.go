@@ -204,13 +204,20 @@ func (r *Recorder) Close(ctx context.Context) error {
 // whether the workers are keeping up or every request is falling back to the
 // inline path.
 type FinalizeStats struct {
-	Queued       int64 `json:"queued"`
-	Inline       int64 `json:"inline"`
-	Depth        int   `json:"depth"`
-	AuditQueued  int64 `json:"audit_queued"`
-	AuditInline  int64 `json:"audit_inline"`
-	AuditRetried int64 `json:"audit_retried"`
-	AuditDepth   int   `json:"audit_depth"`
+	Queued             int64 `json:"queued"`
+	Inline             int64 `json:"inline"`
+	Depth              int   `json:"depth"`
+	AuditQueued        int64 `json:"audit_queued"`
+	AuditInline        int64 `json:"audit_inline"`
+	AuditRetried       int64 `json:"audit_retried"`
+	AuditDepth         int   `json:"audit_depth"`
+	MaskAuditBatches   int64 `json:"mask_audit_batches"`
+	MaskAuditRecords   int64 `json:"mask_audit_records"`
+	MaskAuditTraces    int64 `json:"mask_audit_traces"`
+	MaskAuditFailures  int64 `json:"mask_audit_failures"`
+	MaskAuditRetries   int64 `json:"mask_audit_retries"`
+	MaskAuditPending   int64 `json:"mask_audit_pending"`
+	MaskAuditLastBatch int   `json:"mask_audit_last_batch"`
 }
 
 func (r *Recorder) FinalizeStats() FinalizeStats {
@@ -227,5 +234,13 @@ func (r *Recorder) FinalizeStats() FinalizeStats {
 	stats.AuditInline = audit.Inline
 	stats.AuditRetried = audit.Retried
 	stats.AuditDepth = audit.Depth
+	pending := r.MaskAuditPendingStats()
+	stats.MaskAuditBatches = pending.Batches
+	stats.MaskAuditRecords = pending.Records
+	stats.MaskAuditTraces = pending.Traces
+	stats.MaskAuditFailures = pending.Failures
+	stats.MaskAuditRetries = pending.Retries
+	stats.MaskAuditPending = pending.Pending
+	stats.MaskAuditLastBatch = pending.LastBatch
 	return stats
 }
