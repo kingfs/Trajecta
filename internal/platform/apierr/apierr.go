@@ -47,6 +47,7 @@ const (
 	CodeInternal                      Code = "internal"
 	CodeInternalError                 Code = "internal_error"
 	CodeProxyError                    Code = "proxy_error"
+	CodeProxyNotConfigured            Code = "proxy_not_configured"
 	CodeChaosInjected                 Code = "chaos_injected"
 
 	// Monitor/admin-surface codes. `unauthorized` is the Monitor's legacy
@@ -93,6 +94,7 @@ var registry = map[Code]definition{
 	CodeInternal:                      {http.StatusInternalServerError, "internal error"},
 	CodeInternalError:                 {http.StatusInternalServerError, "proxy internal error"},
 	CodeProxyError:                    {http.StatusInternalServerError, "proxy error"},
+	CodeProxyNotConfigured:            {http.StatusServiceUnavailable, "proxy handler is not configured"},
 	// chaos_injected takes the configured chaos rule's status; 500 is the
 	// documented default when the rule does not set one.
 	CodeChaosInjected:       {http.StatusInternalServerError, "fault injected by chaos rule"},
