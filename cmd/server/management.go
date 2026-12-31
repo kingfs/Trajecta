@@ -62,26 +62,6 @@ func newManagementMuxWithPlayground(
 	return newManagementMux(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, analysisQueue, queueStats, notifications, playground, authStore...)
 }
 
-// newManagementMuxWithNotifications is the serve-time constructor for a
-// deployment whose Monitor realtime socket reads traffic/events from the shared
-// notification bus. The store-to-notifier bridge must also be running; tests
-// and single-instance callers that omit it keep the old store subscription path.
-func newManagementMuxWithNotifications(
-	traceStore *store.Store,
-	rtr *router.Router,
-	cfg *config.Config,
-	functionExecutorManager *functionexec.Manager,
-	secretMappings monitor.SecretMappingAdmin,
-	secretSuppressions monitor.SecretSuppressionAdmin,
-	detectorRuntime *detector.Runtime,
-	analysisQueue *observeworker.RuntimeSettings,
-	queueStats queue.StatsProvider,
-	notifications queue.Notifier,
-	authStore ...*auth.Store,
-) *http.ServeMux {
-	return newManagementMux(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, analysisQueue, queueStats, notifications, nil, authStore...)
-}
-
 func newManagementMux(
 	traceStore *store.Store,
 	rtr *router.Router,
