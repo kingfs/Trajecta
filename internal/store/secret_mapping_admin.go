@@ -572,14 +572,29 @@ func (s *Store) DeleteCredentialMaskAudits(filter CredentialMaskAuditFilter) (in
 	if len(where) == 0 {
 		return 0, errors.New("refusing to delete credential mask audits without a trace_id, rule, since or until filter")
 	}
-	// s.db.Exec rebinds the placeholders for Postgres, so the same statement is
-	// valid on SQLite and Postgres.
-	execResult, err := s.db.Exec(`DELETE FROM credential_mask_audits WHERE `+strings.Join(where, " AND "), args...)
+	// A pending row carries the same values as the final row it has not written
+	// yet. Deleting only the final table would let the mask-audit worker finish
+	// the batch later and resurrect the purged audit, so the durable pending
+	// ledger is cleared in the same transaction. s.execTx rebinds placeholders
+	// for Postgres, so the same statement is valid on SQLite and Postgres.
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	whereSQL := strings.Join(where, " AND ")
+	if _, err := s.execTx(tx, `DELETE FROM credential_mask_audit_pending WHERE `+whereSQL, args...); err != nil {
+		return 0, err
+	}
+	execResult, err := s.execTx(tx, `DELETE FROM credential_mask_audits WHERE `+whereSQL, args...)
 	if err != nil {
 		return 0, err
 	}
 	deleted, err := execResult.RowsAffected()
 	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return int(deleted), nil

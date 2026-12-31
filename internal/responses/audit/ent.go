@@ -162,6 +162,10 @@ func (a *EntAuditor) RecordExecutionEvent(ctx context.Context, event ExecutionEv
 	if a == nil || a.client == nil {
 		return nil
 	}
+	return createExecutionEvent(ctx, a.client, event)
+}
+
+func createExecutionEvent(ctx context.Context, client *dao.Client, event ExecutionEvent) error {
 	occurredAt := event.OccurredAt
 	if occurredAt.IsZero() {
 		occurredAt = time.Now()
@@ -172,8 +176,8 @@ func (a *EntAuditor) RecordExecutionEvent(ctx context.Context, event ExecutionEv
 			requestAuditID = id
 		}
 	}
-	create := a.client.ExecutionEvent.Create().
-		SetID("exev_" + uuid.NewString()).
+	create := client.ExecutionEvent.Create().
+		SetID(newExecutionEventID()).
 		SetEventType(event.EventType).
 		SetDetailsJSON(nilToEmptyMap(event.DetailsJSON)).
 		SetOccurredAt(occurredAt)
@@ -202,9 +206,13 @@ func (a *EntAuditor) RecordToolCallAudit(ctx context.Context, entry ToolCallAudi
 	if a == nil || a.client == nil {
 		return "", nil
 	}
+	return createToolCallAudit(ctx, a.client, entry)
+}
+
+func createToolCallAudit(ctx context.Context, client *dao.Client, entry ToolCallAudit) (string, error) {
 	id := entry.ID
 	if id == "" {
-		id = "tcaud_" + uuid.NewString()
+		id = newToolCallAuditID()
 	}
 	createdAt := entry.CreatedAt
 	if createdAt.IsZero() {
@@ -216,7 +224,7 @@ func (a *EntAuditor) RecordToolCallAudit(ctx context.Context, entry ToolCallAudi
 			requestAuditID = id
 		}
 	}
-	create := a.client.ToolCallAudit.Create().
+	create := client.ToolCallAudit.Create().
 		SetID(id).
 		SetCallID(entry.CallID).
 		SetToolType(entry.ToolType).
@@ -258,6 +266,46 @@ func (a *EntAuditor) RecordToolCallAudit(ctx context.Context, entry ToolCallAudi
 		return "", err
 	}
 	return id, nil
+}
+
+// RecordExecutionEvents writes execution events and tool call audits for one
+// response in a single transaction. The local Responses runtime buffers both
+// kinds at the request boundary (or at a small threshold) and calls this method
+// with the ordered slices; ordering within each table and every field, id and
+// request audit id are identical to the per-row writers above. The transaction
+// rolls back everything on any error, which is what lets the batch wrapper retry
+// without partial rows.
+func (a *EntAuditor) RecordExecutionEvents(ctx context.Context, events []ExecutionEvent, toolCalls []ToolCallAudit) error {
+	if a == nil || a.client == nil || (len(events) == 0 && len(toolCalls) == 0) {
+		return nil
+	}
+	tx, err := a.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	client := tx.Client()
+	for _, event := range events {
+		if err := createExecutionEvent(ctx, client, event); err != nil {
+			return rollback(tx, err)
+		}
+	}
+	for _, entry := range toolCalls {
+		if _, err := createToolCallAudit(ctx, client, entry); err != nil {
+			return rollback(tx, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func newExecutionEventID() string {
+	return "exev_" + uuid.NewString()
+}
+
+func newToolCallAuditID() string {
+	return "tcaud_" + uuid.NewString()
 }
 
 func nilToEmptyMap(values map[string]any) map[string]any {

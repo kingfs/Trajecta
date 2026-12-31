@@ -39,8 +39,10 @@ const (
 )
 
 // SetEventBus wires the optional durable event bus. With a bus configured,
-// finalising a recording that masked a credential publishes a mask.audit event
-// instead of writing the audit rows directly; the consumer then writes them.
+// finalising a recording that masked a credential publishes a mask.audit event;
+// the audit's durable pending rows were already committed with the trace index,
+// and the consumer settles them through the same idempotent write path as the
+// pending worker.
 //
 // Passing nil restores the in-process audit queue path. It is safe to call while
 // recordings are being finalised: the field is read per exchange.
@@ -164,11 +166,15 @@ func (r *Recorder) ConsumeMaskAuditEvents(ctx context.Context, logger *slog.Logg
 }
 
 // HandleMaskAuditEvent consumes one mask.audit event: it decodes the payload,
-// opens Sealed values with the local key, and upserts the trace's
-// credential_mask_audits rows together with their system-event notifications.
+// opens Sealed values with the local key, and settles the trace's durable
+// pending rows into credential_mask_audits together with their system-event
+// notifications in one transaction.
 //
-// It is idempotent: UpsertCredentialMaskAudits keys rows by (trace_id,
-// event_index), so a duplicate delivery lands on the same rows. A malformed or
+// It is idempotent: the pending row is deleted in the same transaction as the
+// final upsert, so a duplicate delivery whose pending row is already gone and
+// whose final row exists is skipped without touching the notification count. A
+// historical event with no pending row still writes its missing final row. A
+// malformed or
 // misrouted event returns a queue.TerminalError so the consumer acknowledges
 // and drops it instead of retrying forever; a decryption or database failure
 // returns a normal error so the backend redelivers the event.
@@ -227,7 +233,7 @@ func (r *Recorder) HandleMaskAuditEvent(ctx context.Context, event queue.Event) 
 			DetectedAt: record.DetectedAt,
 		})
 	}
-	if err := r.store.UpsertCredentialMaskAudits(records); err != nil {
+	if _, err := r.store.ApplyCredentialMaskAuditRecords(records); err != nil {
 		return fmt.Errorf("write mask audit rows for trace %s: %w", traceID, err)
 	}
 	return nil

@@ -117,6 +117,9 @@ type Recorder struct {
 	// fallback for publish failures and for deployments without a bus.
 	eventBusMu sync.RWMutex
 	eventBus   queue.EventBus
+	// pendingAudit holds the counters of the durable mask-audit pending worker
+	// (batches, records, failures, retries and the last observed queue depth).
+	pendingAudit maskAuditPendingCounters
 	// bodyMu guards the set of async body writers created for this recorder so
 	// Close can stop any writer a caller forgot to wait on or abort.
 	bodyMu      sync.Mutex
@@ -192,7 +195,11 @@ func (r *Recorder) persistMaskAudit(records []store.CredentialMaskAuditRecord) e
 	if r == nil || r.store == nil {
 		return nil
 	}
-	return r.store.UpsertCredentialMaskAudits(records)
+	// The pending-aware writer claims the durable pending rows and skips a
+	// duplicate whose final row already exists, so the in-process fallback can
+	// race the event consumer safely.
+	_, err := r.store.ApplyCredentialMaskAuditRecords(records)
+	return err
 }
 
 // tracePathSegment turns an untrusted value into a path below the trace root.
@@ -690,7 +697,13 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 		if err != nil {
 			return err
 		}
-		traceID, err := r.store.UpsertLogWithGroupingAndTraceID(info.Path, info.Header, grouping)
+		// The trace index row and the durable "this trace has mask audit rows to
+		// write" pending rows commit together. Everything after this point (event
+		// publish, in-process audit queue, pending worker) is only a way to drain
+		// that ledger; losing a broker event can delay the audit rows, not lose
+		// them.
+		maskAuditRecords := r.credentialMaskAuditRecords(info)
+		traceID, err := r.store.UpsertLogWithGroupingAndTraceIDAndPendingMaskAudits(info.Path, info.Header, grouping, maskAuditRecords)
 		if err != nil {
 			return err
 		}
@@ -705,9 +718,10 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 		// recording's) behind them.
 		//
 		// Best effort, like the parse job: the trace is already recorded and
-		// indexed, so a failure to write the audit must not turn a completed
-		// exchange into an error. The next request re-records its own rows.
-		r.writeCredentialMaskAudit(traceID, info)
+		// indexed, and its pending audit rows are durable, so a failure to publish
+		// or drain the audit must not turn a completed exchange into an error. The
+		// pending worker keeps retrying the same rows.
+		r.writeCredentialMaskAudit(traceID, maskAuditRecords)
 		if err := r.store.EnqueueParseJob(traceID); err != nil {
 			slog.Warn("Trace parse job enqueue failed", "trace_id", traceID, "path", info.Path, "error", err)
 			r.recordParseEnqueueFailure(traceID, info, err)
@@ -742,27 +756,41 @@ func (r *Recorder) abortPendingBodyFailure(info *LogInfo, stage string, cause er
 	return &bodyWriteAbortError{err: abortErr}
 }
 
-// writeCredentialMaskAudit hands the credential replacements of one exchange to
-// the durable mask.audit event stream, or to the audit side queue when no event
-// bus is configured.
-//
-// It fills in the two fields the request path cannot know: the trace id, which
-// only exists once the cassette is indexed, and the detection time, which is the
-// moment the value was rewritten. Nothing is submitted when the exchange masked
-// nothing, which is the common case.
-func (r *Recorder) writeCredentialMaskAudit(traceID string, info *LogInfo) {
-	if len(info.MaskAudit) == 0 {
-		return
+// credentialMaskAuditRecords prepares the per-exchange audit records with the
+// detection time the final rows and the pending ledger both keep. The trace id
+// is filled by the store once the cassette has been indexed.
+func (r *Recorder) credentialMaskAuditRecords(info *LogInfo) []store.CredentialMaskAuditRecord {
+	if info == nil || len(info.MaskAudit) == 0 {
+		return nil
 	}
 	records := make([]store.CredentialMaskAuditRecord, 0, len(info.MaskAudit))
 	for _, record := range info.MaskAudit {
-		record.TraceID = traceID
 		if record.DetectedAt.IsZero() {
 			record.DetectedAt = info.Header.Meta.Time
 		}
 		if record.DetectedAt.IsZero() {
 			record.DetectedAt = time.Now().UTC()
 		}
+		records = append(records, record)
+	}
+	return records
+}
+
+// writeCredentialMaskAudit hands the credential replacements of one exchange to
+// the durable mask.audit event stream, or to the audit side queue when no event
+// bus is configured. The pending rows were already committed with the trace
+// index, so both paths are drains of that ledger rather than the source of truth.
+//
+// It fills in the trace id, which only exists once the cassette is indexed; the
+// detection time was captured with the pending rows. Nothing is submitted when
+// the exchange masked nothing, which is the common case.
+func (r *Recorder) writeCredentialMaskAudit(traceID string, prepared []store.CredentialMaskAuditRecord) {
+	if len(prepared) == 0 {
+		return
+	}
+	records := make([]store.CredentialMaskAuditRecord, 0, len(prepared))
+	for _, record := range prepared {
+		record.TraceID = traceID
 		records = append(records, record)
 	}
 	if bus := r.getEventBus(); bus != nil {

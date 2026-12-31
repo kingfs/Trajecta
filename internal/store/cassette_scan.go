@@ -270,7 +270,7 @@ func (s *Store) ScanCassettesForParse(opts CassetteParseScanOptions) (CassettePa
 				s.recordUnreadableCassette(&result, candidate.path, err)
 				continue
 			}
-			traceID, err := s.upsertLogFromFile(candidate.path, candidate.indexPath, inputs.Parsed.Header, inputs.Grouping)
+			traceID, err := s.upsertLogFromFile(candidate.path, candidate.indexPath, inputs.Parsed.Header, inputs.Grouping, nil)
 			if err != nil {
 				return result, fmt.Errorf("index cassette %s: %w", candidate.path, err)
 			}

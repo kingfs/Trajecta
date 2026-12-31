@@ -17,8 +17,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // CredentialMaskAudit states whose values are already decrypted, which is the
@@ -93,120 +91,15 @@ func (s *Store) UpsertCredentialMaskAudits(records []CredentialMaskAuditRecord) 
 	if s == nil || len(records) == 0 {
 		return nil
 	}
-	prepared := make([]CredentialMaskAuditRecord, 0, len(records))
-	for _, record := range records {
-		record.TraceID = strings.TrimSpace(record.TraceID)
-		if record.Original == "" || record.TraceID == "" {
-			continue
-		}
-		if record.DetectedAt.IsZero() {
-			record.DetectedAt = time.Now().UTC()
-		}
-		prepared = append(prepared, record)
-	}
+	prepared := prepareCredentialMaskAuditRecords(records, "", time.Time{})
 	if len(prepared) == 0 {
 		return nil
 	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	notified := make(map[string]CredentialMaskAuditRecord, len(prepared))
-	savedEvents := make([]SystemEvent, 0, len(prepared))
-	for _, record := range prepared {
-		original, err := s.encryptMaskAuditValue(record.Original)
-		if err != nil {
-			return fmt.Errorf("encrypt masked credential: %w", err)
-		}
-		standIn, err := s.encryptMaskAuditValue(record.StandIn)
-		if err != nil {
-			return fmt.Errorf("encrypt credential stand-in: %w", err)
-		}
-		mode := s.SecretStorageMode()
-		// Through execTx rather than tx.Exec: the rebinding that turns "?" into
-		// "$n" for lib/pq lives on the store, and a bare *sql.Tx from Begin does
-		// not carry it, so a "?" statement run directly on the transaction reaches
-		// Postgres as-is and fails to parse.
-		if _, err := s.execTx(tx, `
-			INSERT INTO credential_mask_audits (
-				id, trace_id, event_index, rule, vendor, kind, confidence, score, reasons,
-				start_offset, end_offset, value_length, original_value, stand_in_value,
-				storage_mode, detected_at, created_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (trace_id, event_index) DO UPDATE SET
-				rule = excluded.rule,
-				vendor = excluded.vendor,
-				kind = excluded.kind,
-				confidence = excluded.confidence,
-				score = excluded.score,
-				reasons = excluded.reasons,
-				start_offset = excluded.start_offset,
-				end_offset = excluded.end_offset,
-				value_length = excluded.value_length,
-				original_value = excluded.original_value,
-				stand_in_value = excluded.stand_in_value,
-				storage_mode = excluded.storage_mode,
-				detected_at = excluded.detected_at
-		`,
-			uuid.NewString(),
-			record.TraceID,
-			record.EventIndex,
-			record.Rule,
-			record.Vendor,
-			record.Kind,
-			record.Confidence,
-			record.Score,
-			record.Reasons,
-			record.Start,
-			record.End,
-			len(record.Original),
-			original,
-			standIn,
-			mode,
-			record.DetectedAt.UTC(),
-			time.Now().UTC(),
-		); err != nil {
-			return fmt.Errorf("store credential mask audit: %w", err)
-		}
-		// One event per rule, not per value: the values are in the table above,
-		// and a fingerprint that carried the trace would add a system_events row
-		// for every trace that ever contained a credential.
-		notified[record.Rule] = record
-	}
-	// The notification is written in the same transaction as the rows it
-	// announces. If the event insert fails, the audit rows roll back with it and
-	// the caller can retry the batch; committing the rows first is what allowed a
-	// transient system_events failure to leave a trace that shows a masking in its
-	// audit tab while the event feed knows nothing about it.
-	for rule, record := range notified {
-		event, err := s.persistSystemEvent(systemEventForCredentialMasked(rule, record), tx)
-		if err != nil {
-			return fmt.Errorf("store credential mask event: %w", err)
-		}
-		// A trace that was already acknowledged (or re-indexed) keeps its
-		// occurrence state even though the notification row itself is one per rule.
-		if err := s.syncCredentialMaskEventRowTx(tx, record.TraceID, rule); err != nil {
-			return fmt.Errorf("sync credential mask event: %w", err)
-		}
-		event, err = s.getSystemEventTx(tx, `fingerprint = ?`, event.Fingerprint)
-		if err != nil {
-			return fmt.Errorf("read credential mask event: %w", err)
-		}
-		savedEvents = append(savedEvents, event)
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-
-	// Subscribers are told only after the commit: a refetch they trigger has to
-	// see both the event and the audit row it points at.
-	for _, event := range savedEvents {
-		s.notifySystemEventChanged(event)
-	}
-	return nil
+	// Direct callers keep the historical upsert contract (an existing row is
+	// updated in place), while any matching durable pending row is cleared in
+	// the same transaction so the worker cannot later overwrite this write.
+	_, err := s.writeCredentialMaskAuditRecords(prepared, false)
+	return err
 }
 
 // encryptMaskAuditValue seals one value with the local secret key, or returns it

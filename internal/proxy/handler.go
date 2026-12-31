@@ -492,8 +492,13 @@ func newHandler(cfg *config.Config, st *store.Store, functionExecutorManager *fu
 				entAuditor := responsesaudit.NewEntAuditor(entClient)
 				requestAuditor = entAuditor
 				upstreamExchangeRecorder = entAuditor
-				executionEventRecorder = entAuditor
-				toolCallAuditRecorder = entAuditor
+				// Execution events and tool call audits are request-buffered and
+				// committed in batches; the same wrapper is shared by the HTTP
+				// handler, the runtime and the internal chat adapter so every
+				// producer lands in the request's batch.
+				batchRecorder := responsesaudit.NewBatchRecorder(entAuditor)
+				executionEventRecorder = batchRecorder
+				toolCallAuditRecorder = batchRecorder
 			}
 		}
 		modelProfiles, err := responsesRuntimeModelProfiles(cfg, st)
@@ -3007,6 +3012,18 @@ func (h *Handler) ConsumeMaskAuditEvents(ctx context.Context, logger *slog.Logge
 		return nil
 	}
 	return h.recorder.ConsumeMaskAuditEvents(ctx, logger)
+}
+
+// RunMaskAuditPendingWorker drains the durable credential-mask audit pending
+// ledger until ctx is cancelled. The pending rows are committed with each
+// trace index, so this worker repairs audits whose mask.audit event was lost,
+// expired or exhausted its delivery budget; the event consumer remains the
+// low-latency path.
+func (h *Handler) RunMaskAuditPendingWorker(ctx context.Context, logger *slog.Logger) error {
+	if h == nil || h.recorder == nil {
+		return nil
+	}
+	return h.recorder.RunMaskAuditPendingWorker(ctx, logger)
 }
 
 // FinalizeRecordings waits for the background finalize queue to drain. The
