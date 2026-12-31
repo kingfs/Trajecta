@@ -1,7 +1,7 @@
 package proxy
 
 // Wiring-level end-to-end matrix for opt-in protocol conversion
-// (router.selection.protocol_conversion, default legacy engine).
+// (router.selection.protocol_conversion, XIR engine).
 //
 // The engine-level semantic parity between the four protocols is already
 // pinned by the 672-cell corpus in pkg/xir/convert/parity_test.go. This file
@@ -266,8 +266,8 @@ func doConvMatrixRequest(t *testing.T, proxyURL string, proto protocolconvert.Pr
 	return resp.StatusCode, raw, resp.Header.Clone()
 }
 
-// newConvMatrixHandler builds a conversion-enabled handler (default legacy
-// engine) over the given targets and returns its URL and trace output dir.
+// newConvMatrixHandler builds a conversion-enabled handler (XIR engine) over
+// the given targets and returns its URL and trace output dir.
 func newConvMatrixHandler(t *testing.T, targets ...config.UpstreamTargetConfig) (string, string) {
 	t.Helper()
 	return newConvMatrixHandlerCfg(t, nil, targets...)

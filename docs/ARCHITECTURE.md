@@ -41,7 +41,7 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `internal/monitor`：Monitor API 与内嵌 React UI（`go:embed ui/dist/*`）。配置写回的 router reload 走 `runtimeTargetsTolerant`：某个额外 key 无法解密时跳过坏 key 重建快照并记录 warning，主 key/header 解密错误与 metadata 读取失败仍失败；渠道详情/凭据 API 基于 metadata 渲染，坏 key 在 UI 中可修复或删除。`realtime.go` 的 WebSocket hub 可注入 `queue.Notifier`：注入时只在有标签页连接期间订阅共享通知总线的 `traffic`/`events`，`system` 仍在 hub 本地每 5 秒采样；未注入时保持 store 进程内订阅。`realtime_bridge.go` 是 `serve` 运行的 store→notifier 桥接，只转发 `traffic`/`events`。
 - `internal/opaudit`：管理操作审计写入层（#120 一期与 120b）：safe `Entry`/`Meta` 与请求状态、白名单 `change_summary_json`、稳定错误码映射、`Recorder`、auth store 适配 sink、CLI 记录辅助（`CLIMeta`/`RecordCLISuccess`/`RecordCLIFailure`）、MCP 请求元数据传递（`WithRequestMeta`/`RequestMetaFromContext`）、跨入口共享 action 常量与 `ConfigurationTransaction` 内的成功行写入；不包含查询面（查询由 `internal/store` 的 `ListOperationAudits` 与 Monitor 的 admin-only `GET /api/operation-audits` 提供，CLI `audit operation-audits`、MCP `query_operation_audits` 与 Monitor 系统页「操作审计」标签复用同一查询语义）。
 - `internal/platform/apierr`：客户端可见错误码注册表（HTTP 状态与默认文案）。路由选择失败经 `router.SelectionFailureReason` 进入该表：`all_credentials_quota_exhausted` 映射 429，`all_targets_open`/`all_targets_excluded` 等映射 502；本地 Responses 的 `chatclient.HTTPError` 携带 `Code`/`Message`/`RetryAfter`，由 `internal/responses/httpapi` 输出对应状态、错误码与 `Retry-After`。`docs/PROXY_USAGE_EXAMPLES.md` 的错误码表由 `internal/proxy` 测试按代码逐项比对。
-- `internal/transport/httpmonitor` / `internal/app/query`：Monitor 读路径分层——transport 只做路由认领、参数解析、状态码与 JSON 输出，读模型在 `internal/app/query`，transport 不直接查 store 或 cassette。已迁移的读路由默认走 transport，列表路由的 `?legacy=1` 以及非 GET 方法回退到 `internal/monitor` 的旧 handler（写路径也仍在旧 handler）；legacy 回退是临时迁移机制，路径稳定后删除旧实现。
+- `internal/transport/httpmonitor` / `internal/app/query`：Monitor 读路径分层——transport 只做路由认领、参数解析、状态码与 JSON 输出，读模型在 `internal/app/query`，transport 不直接查 store 或 cassette。列表 GET 路由始终走 transport/读模型；`?legacy=1` 读回退与旧的 trace/session/model 读 handler 已删除，非 GET 方法（渠道 POST 等写路径）仍回退到 `internal/monitor` 的旧 handler。
 - `internal/netproxy`：出站代理策略。系统级策略存于 `app_settings` 键 `network.proxy`，渠道级策略存于 `channel_configs.proxy_json`；两者都按 Linux `http_proxy`/`https_proxy`/`no_proxy` 语义编译成不可变 resolver，`Manager` 原子替换系统策略。进程启动时读库并安装 `http.DefaultTransport`；渠道策略随 `upstream.Resolve` 编译进 `ResolvedUpstream.Proxy`，转发路径通过请求 context 覆盖共享 transport 的代理决策，probe/发现/本地 Responses/tokenize 则用渠道 resolver 包装各自的 client，因此保存设置无需重启。详见 [Monitor 使用指南](MONITOR_GUIDE.md) 的系统页与渠道页一节。
 - `internal/mcpserver`：受限 MCP 工具层。
 - `internal/analyzer`：确定性 detector，产出 Observation findings；`points.go` 把 observation 节点映射到 `pkg/xir/hook.Point`，内容安全 detector 按插件声明的点做节点级过滤；`contentguard.go` 适配 `pkg/contentguard`，`locate.go` 按规则名重算内容安全 finding 的字节跨度。
@@ -109,7 +109,7 @@ Timeline 事件（如 `llm.output_text.delta`、`llm.reasoning.delta`、`llm.too
 
 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 
-- `pkg/llm`/`pkg/observe` 用于归一化摘要与观测；生产转换默认使用 `pkg/xir/convert`，`pkg/protocolconvert` 为 legacy 回退引擎。
+- `pkg/llm`/`pkg/observe` 用于归一化摘要与观测；协议转换使用 `pkg/xir/convert`，`pkg/protocolconvert` 保留共享的协议词汇、`PlanForRequest` 与转换告警类型（路由、解释与网关共用），旧的 legacy 转换引擎不再可选。
 
 - proxy 无条件接受 `/v1/chat/completions`、`/v1/responses`、`/v1/messages`。
 

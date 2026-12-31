@@ -1,4 +1,4 @@
-/* The system page and its tabs: TLS, network, host, database, queue, tools and operation audits. */
+/* The system page and its tabs: network, host, database, queue, tools and operation audits. */
 export default {
   "system.tabQueue": "分析队列",
   "system.queueStatusTitle": "队列状态",
@@ -254,7 +254,6 @@ export default {
   "system.actionDatabase": "查看数据库统计",
   "system.actionSlow": "打开慢查询",
   "system.actionQueue": "调整队列策略",
-  "system.actionTLS": "上传证书",
   "system.actionProxy": "配置出站代理",
   "system.actionTools": "配置服务端工具",
   "system.partialUnknown": "部分未知",
@@ -269,17 +268,10 @@ export default {
   "system.stateDirect": "直连",
   "system.stateFailing": "有失败",
   "system.stateRecording": "采集中",
-  "system.stateExpiring": "即将过期",
-  "system.stateExpired": "已过期",
-  "system.stateReloadFailed": "热加载失败",
   "system.unsupportedState": "不适用",
   "system.toolsDegraded": "配置告警",
   "system.retry": "重试",
   "system.regionFailed": "读取失败",
-  "system.tlsDaysLeft": "剩余天数",
-  "system.tlsValidUntil": "有效期至",
-  "system.tlsExpiringDetail": "证书 {count} 天后过期，请提前更换。",
-  "system.daysValue": "{count} 天",
   "system.proxyEffective": "生效的 HTTPS 代理",
   "system.proxyEffectiveShort": "生效代理",
   "system.proxyExceptions": "NO_PROXY 条目",

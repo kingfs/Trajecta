@@ -222,7 +222,7 @@ Responses audit 属于部分实现，职责边界如下：
 
 ## 非目标与未实现
 
-- 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
+- 协议转换默认开启（`router.selection.protocol_conversion: true`），引擎为 XIR（唯一支持值），原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。旧 `legacy` 引擎已在 v3.8.0 移除，旧配置值加载报错。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 - 公网多租户 API 分发平台，以及计费、充值、订阅销售。
 - 对上游 Responses provider 的 native semantic interposition：native Responses 只做透传，不做语义改写。
 - ATIF 会话轨迹导出的语义重建范围：只重建 `/responses`（OpenAI Responses generation 及 SSE）的 exchange，其他 endpoint（含 compact）保留源 trace 引用并在 `extra.warnings` 报告 `unsupported_endpoint`，不做因果推断；导出以一次查询得到的请求集合为快照，生成期间新增的请求不进入本次文件。默认与 `?full=1` 在服务端组装完整响应（默认只含最早的 500 条 trace），极大会话应使用 `?stream=1` 流式输出。
@@ -256,7 +256,7 @@ Responses audit 属于部分实现，职责边界如下：
 - proxy/gateway：`Body{Client,Wire}`、`RequestTransform`、`ResponseBody`、`UsageSniffer`（canonical `pkg/usage` + recorder 投影）、`ResponsePipeline`、`ResponseTransform`；
 - upstream：`capabilities.endpoints` 按协议选择 base URL，`BuildURLForProtocol` 在 conversion 后显式选择；
 - audit：cassette → `pkg/xir/audit` → `GET /api/traces/<id>/xir`，Chat SSE 装配，`pkg/detect` advisory `detections`（不含明文值），单 trace ATIF；
-- observation parser 引擎：`analysis.parser_engine: xir`（默认）|`observe`（回退，保留一个发布周期）；xir 引擎把 Exchange IR 投影成同一份 observation IR，非流式与流式四协议均支持，entry exchange 无 XIR codec 时回退 observe（`internal/xirobserve`）；
+- observation parser 引擎：v3.8.0 起只有 `analysis.parser_engine: xir`（默认）；旧的 `observe` 可选回退已移除，旧配置值加载报错。xir 引擎把 Exchange IR 投影成同一份 observation IR，非流式与流式四协议均支持，entry exchange 无 XIR codec 时在内部回退 observe（`internal/xirobserve`）；
 - recorder：`trace.minimal_cassette` 仓库默认开启，raw HTTP + layout/identity 入 cassette，routing/harness/usage 留 DB。
 
 明确的边界/未完成：

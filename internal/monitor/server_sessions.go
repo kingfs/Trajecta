@@ -64,44 +64,6 @@ type sessionCountItem struct {
 	Count int    `json:"count"`
 }
 
-func sessionListAPIHandler(st *store.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if st == nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
-			return
-		}
-
-		page := parseInt(r.URL.Query().Get("page"), 1)
-		pageSize := parsePageSize(r.URL.Query().Get("page_size"))
-		filter := parseListFilter(r)
-		// `project` is session-scoped, so it is parsed here rather than in
-		// parseListFilter: the trace list has no project facet, and a parameter
-		// it silently ignored would read as a filter that did not work.
-		filter.Project = strings.TrimSpace(r.URL.Query().Get("project"))
-		result, err := st.ListSessionPage(page, pageSize, filter)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "query error: " + err.Error()})
-			return
-		}
-
-		resp := sessionListResponse{
-			Page:        result.Page,
-			PageSize:    result.PageSize,
-			Total:       result.Total,
-			TotalPages:  result.TotalPages,
-			RefreshedAt: time.Now().UTC(),
-		}
-		for _, item := range result.Items {
-			resp.Items = append(resp.Items, sessionSummaryItem(item))
-		}
-		if err := attachSessionProjects(st, resp.Items); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "query session projects: " + err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, resp)
-	}
-}
-
 func sessionDetailAPIHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if rejectStructuralNonCanonicalWritePath(w, r) {

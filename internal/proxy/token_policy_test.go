@@ -997,8 +997,8 @@ func TestTokenModelWhitelistAliasTargetProtocolWireAlias(t *testing.T) {
 // When a path-model client request can only be served through protocol
 // conversion, the converted upstream body must carry the path model the router
 // selected and the token allow-list authorized - never a body `model` planted
-// by the client. Both conversion engines and every Gemini/Vertex path form are
-// covered, including the reverse direction.
+// by the client. Every Gemini/Vertex path form is covered, including the
+// reverse direction.
 func TestTokenModelWhitelistProtocolConversionPathModel(t *testing.T) {
 	pathForms := []struct {
 		name   string
@@ -1008,79 +1008,69 @@ func TestTokenModelWhitelistProtocolConversionPathModel(t *testing.T) {
 		{name: "publisher", format: "/v1/publishers/google/models/%s:generateContent"},
 		{name: "vertex-express", format: "/v1/models/%s:generateContent"},
 	}
-	for _, engine := range []string{"", "legacy", "xir"} {
-		engine := engine
-		engineName := engine
-		if engineName == "" {
-			engineName = "default"
-		}
-		t.Run(engineName, func(t *testing.T) {
-			upstream := newPolicyUpstream(t)
-			authStore := newPolicyAuthStore(t)
-			target := policyChatTarget("policy-chat", upstream.server.URL, "allowed-model", "evil-model")
-			cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{target}}
-			cfg.Router.Selection.ProtocolConversion = true
-			cfg.Router.Selection.ProtocolConversionEngine = engine
-			srv, _, _ := newPolicyProxy(t, cfg, authStore)
-			allowedToken, _ := newPolicyToken(t, authStore, "allowed", auth.TokenOptions{
-				AllowedModels: []string{"allowed-model"},
-			})
-			evilToken, _ := newPolicyToken(t, authStore, "evil", auth.TokenOptions{
-				AllowedModels: []string{"evil-model"},
-			})
+	upstream := newPolicyUpstream(t)
+	authStore := newPolicyAuthStore(t)
+	target := policyChatTarget("policy-chat", upstream.server.URL, "allowed-model", "evil-model")
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{target}}
+	cfg.Router.Selection.ProtocolConversion = true
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+	allowedToken, _ := newPolicyToken(t, authStore, "allowed", auth.TokenOptions{
+		AllowedModels: []string{"allowed-model"},
+	})
+	evilToken, _ := newPolicyToken(t, authStore, "evil", auth.TokenOptions{
+		AllowedModels: []string{"evil-model"},
+	})
 
-			for _, form := range pathForms {
-				t.Run(form.name+"/allowed-path-body-evil", func(t *testing.T) {
-					before := len(upstream.snapshot())
-					path := fmt.Sprintf(form.format, "allowed-model")
-					body := `{"model":"evil-model","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
-					status, _, payload := doPolicyRequest(t, srv, http.MethodPost, path, allowedToken, body)
-					if status != http.StatusOK {
-						t.Fatalf("status = %d, want 200; body=%s", status, payload)
-					}
-					requests := upstream.snapshot()
-					if len(requests) != before+1 {
-						t.Fatalf("upstream requests = %+v, want one new call", requests)
-					}
-					got := requests[len(requests)-1]
-					if got.Path != "/v1/chat/completions" || got.Model != "allowed-model" {
-						t.Fatalf("upstream request = %+v, want /v1/chat/completions with path model allowed-model (body evil-model must not win)", got)
-					}
-				})
-				t.Run(form.name+"/allowed-path-body-other", func(t *testing.T) {
-					before := len(upstream.snapshot())
-					path := fmt.Sprintf(form.format, "allowed-model")
-					body := `{"model":"something-else","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
-					status, _, payload := doPolicyRequest(t, srv, http.MethodPost, path, allowedToken, body)
-					if status != http.StatusOK {
-						t.Fatalf("status = %d, want 200; body=%s", status, payload)
-					}
-					requests := upstream.snapshot()
-					if len(requests) != before+1 {
-						t.Fatalf("upstream requests = %+v, want one new call", requests)
-					}
-					got := requests[len(requests)-1]
-					if got.Path != "/v1/chat/completions" || got.Model != "allowed-model" {
-						t.Fatalf("upstream request = %+v, want path model allowed-model", got)
-					}
-				})
-				t.Run(form.name+"/evil-path-body-allowed", func(t *testing.T) {
-					before := len(upstream.snapshot())
-					path := fmt.Sprintf(form.format, "evil-model")
-					body := `{"model":"allowed-model","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
-					status, _, payload := doPolicyRequest(t, srv, http.MethodPost, path, evilToken, body)
-					if status != http.StatusOK {
-						t.Fatalf("status = %d, want 200; body=%s", status, payload)
-					}
-					requests := upstream.snapshot()
-					if len(requests) != before+1 {
-						t.Fatalf("upstream requests = %+v, want one new call", requests)
-					}
-					got := requests[len(requests)-1]
-					if got.Path != "/v1/chat/completions" || got.Model != "evil-model" {
-						t.Fatalf("upstream request = %+v, want /v1/chat/completions with path model evil-model (body allowed-model must not win)", got)
-					}
-				})
+	for _, form := range pathForms {
+		t.Run(form.name+"/allowed-path-body-evil", func(t *testing.T) {
+			before := len(upstream.snapshot())
+			path := fmt.Sprintf(form.format, "allowed-model")
+			body := `{"model":"evil-model","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+			status, _, payload := doPolicyRequest(t, srv, http.MethodPost, path, allowedToken, body)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", status, payload)
+			}
+			requests := upstream.snapshot()
+			if len(requests) != before+1 {
+				t.Fatalf("upstream requests = %+v, want one new call", requests)
+			}
+			got := requests[len(requests)-1]
+			if got.Path != "/v1/chat/completions" || got.Model != "allowed-model" {
+				t.Fatalf("upstream request = %+v, want /v1/chat/completions with path model allowed-model (body evil-model must not win)", got)
+			}
+		})
+		t.Run(form.name+"/allowed-path-body-other", func(t *testing.T) {
+			before := len(upstream.snapshot())
+			path := fmt.Sprintf(form.format, "allowed-model")
+			body := `{"model":"something-else","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+			status, _, payload := doPolicyRequest(t, srv, http.MethodPost, path, allowedToken, body)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", status, payload)
+			}
+			requests := upstream.snapshot()
+			if len(requests) != before+1 {
+				t.Fatalf("upstream requests = %+v, want one new call", requests)
+			}
+			got := requests[len(requests)-1]
+			if got.Path != "/v1/chat/completions" || got.Model != "allowed-model" {
+				t.Fatalf("upstream request = %+v, want path model allowed-model", got)
+			}
+		})
+		t.Run(form.name+"/evil-path-body-allowed", func(t *testing.T) {
+			before := len(upstream.snapshot())
+			path := fmt.Sprintf(form.format, "evil-model")
+			body := `{"model":"allowed-model","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+			status, _, payload := doPolicyRequest(t, srv, http.MethodPost, path, evilToken, body)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", status, payload)
+			}
+			requests := upstream.snapshot()
+			if len(requests) != before+1 {
+				t.Fatalf("upstream requests = %+v, want one new call", requests)
+			}
+			got := requests[len(requests)-1]
+			if got.Path != "/v1/chat/completions" || got.Model != "evil-model" {
+				t.Fatalf("upstream request = %+v, want /v1/chat/completions with path model evil-model (body allowed-model must not win)", got)
 			}
 		})
 	}
@@ -1089,30 +1079,24 @@ func TestTokenModelWhitelistProtocolConversionPathModel(t *testing.T) {
 // A configured wire mapping of the path model must still be what conversion
 // sends; the body model remains irrelevant.
 func TestTokenModelWhitelistProtocolConversionPathWireMapping(t *testing.T) {
-	for _, engine := range []string{"legacy", "xir"} {
-		engine := engine
-		t.Run(engine, func(t *testing.T) {
-			upstream := newPolicyUpstream(t)
-			authStore := newPolicyAuthStore(t)
-			target := policyChatTarget("policy-chat", upstream.server.URL, "allowed-model", "evil-model")
-			target.ModelWireNames = map[string]string{"allowed-model": "wire-allowed"}
-			cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{target}}
-			cfg.Router.Selection.ProtocolConversion = true
-			cfg.Router.Selection.ProtocolConversionEngine = engine
-			srv, _, _ := newPolicyProxy(t, cfg, authStore)
-			token, _ := newPolicyToken(t, authStore, "allowed", auth.TokenOptions{
-				AllowedModels: []string{"allowed-model"},
-			})
-			status, _, payload := doPolicyRequest(t, srv, http.MethodPost, "/v1beta/models/allowed-model:generateContent", token,
-				`{"model":"evil-model","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
-			if status != http.StatusOK {
-				t.Fatalf("status = %d, want 200; body=%s", status, payload)
-			}
-			requests := upstream.snapshot()
-			if len(requests) != 1 || requests[0].Path != "/v1/chat/completions" || requests[0].Model != "wire-allowed" {
-				t.Fatalf("upstream requests = %+v, want one converted call with wire model wire-allowed", requests)
-			}
-		})
+	upstream := newPolicyUpstream(t)
+	authStore := newPolicyAuthStore(t)
+	target := policyChatTarget("policy-chat", upstream.server.URL, "allowed-model", "evil-model")
+	target.ModelWireNames = map[string]string{"allowed-model": "wire-allowed"}
+	cfg := &config.Config{Upstreams: []config.UpstreamTargetConfig{target}}
+	cfg.Router.Selection.ProtocolConversion = true
+	srv, _, _ := newPolicyProxy(t, cfg, authStore)
+	token, _ := newPolicyToken(t, authStore, "allowed", auth.TokenOptions{
+		AllowedModels: []string{"allowed-model"},
+	})
+	status, _, payload := doPolicyRequest(t, srv, http.MethodPost, "/v1beta/models/allowed-model:generateContent", token,
+		`{"model":"evil-model","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", status, payload)
+	}
+	requests := upstream.snapshot()
+	if len(requests) != 1 || requests[0].Path != "/v1/chat/completions" || requests[0].Model != "wire-allowed" {
+		t.Fatalf("upstream requests = %+v, want one converted call with wire model wire-allowed", requests)
 	}
 }
 

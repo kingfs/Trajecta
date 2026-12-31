@@ -675,9 +675,9 @@ func TestAppSettingJSONRoundTrip(t *testing.T) {
 
 	type routingSetting struct {
 		ResponsesStrategy string `json:"responses_strategy"`
-		SelectionPolicy   string `json:"selection_policy"`
+		PriorityMode      string `json:"priority_mode"`
 	}
-	want := routingSetting{ResponsesStrategy: "auto", SelectionPolicy: "p2c"}
+	want := routingSetting{ResponsesStrategy: "auto", PriorityMode: "compat"}
 	if err := st.SaveAppSettingJSON(context.Background(), "routing.settings", want); err != nil {
 		t.Fatalf("SaveAppSettingJSON() error = %v", err)
 	}
@@ -693,7 +693,7 @@ func TestAppSettingJSONRoundTrip(t *testing.T) {
 		t.Fatalf("loaded = %+v, want %+v", got, want)
 	}
 
-	want.SelectionPolicy = "first_available"
+	want.PriorityMode = "strict"
 	if err := st.SaveAppSettingJSON(context.Background(), "routing.settings", want); err != nil {
 		t.Fatalf("SaveAppSettingJSON(update) error = %v", err)
 	}

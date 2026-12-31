@@ -172,7 +172,7 @@ SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` �
 - **单 key 渠道**（`channel_credentials` 无行）：`RuntimeTargets` 不写 `credentials`，router 仍只生成一个 target，`target.ID` 为渠道 ID（`selected_upstream_id` 仍记录渠道 ID），`route_target_id` 为 `<channel_id>:default`，`credential_id` 为 `default`。其选择、重试、健康与失败语义与历史版本完全一致，额度判定不作用于它。
 - **多 key 渠道**（至少有一行额外 key，无论该额外 key 是否启用）：`RuntimeTargets` 写入 `credentials`，第一项恒为主 key（`id=default`、`enabled=true`），其余按 `position` 来自 `channel_credentials`；router 为每个**启用**的 credential 生成一个 target，`target.ID` 与 `route_target_id` 都为 `<channel_id>:<credential_id>`（主 key 为 `<channel_id>:default`），`credential_id` 即该项 ID。禁用某个额外 key 会把它从候选集移除；主 key 没有独立的停用开关，只有渠道整体停用才会让整个渠道退出路由。
 - route target 身份仍是 `<channel_id>:<credential_id>`，没有显式凭据时为 `<channel_id>:default`。`router.selection.policy` 的 p2c/first_available 只在**渠道之间**竞争；同一渠道的多个 credential 不参与 p2c 互相竞争（见下节）。
-- `concurrency_limit` 不是渠道字段；并发限制由下方 limit scope 统一处理（`credential` scope 的键为 channel + credential，天然按 key 分桶）。
+- 渠道和额外 API Key 都没有独立的并发上限字段；并发限制由下方 limit scope 统一处理（`credential` scope 的键为 channel + credential，天然按 key 分桶）。
 
 ### 路由池策略（Key pool）
 
@@ -278,12 +278,12 @@ CLI 侧的管理入口包括 `trajecta provider probe` / `probe-report` / `probe
 ## 非目标与未实现
 
 - 不做多租户计费、团队权限、集中式云管理与订阅转售。
-- 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
+- 协议转换默认开启（`router.selection.protocol_conversion: true`），引擎为 XIR（唯一支持值），原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。旧 `legacy` 引擎已在 v3.8.0 移除。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 - 没有 `POST /api/router/reload`，也无需手动 reload：管理写成功即自动发布新快照。
 - 没有 `POST /api/channels/{id}/enable`、`/disable` 与 `models:bulk-update`；启停走 `PATCH`，批量启停走 `PATCH /api/channels/{id}/models/batch`。
 - 没有 `GET /api/models/{model}/channels`、`GET /api/models/{model}/trends`、`GET /api/channels/{id}/trends`；覆盖与趋势在模型详情与渠道详情响应内返回。
-- `selection_policy`、`route_plan_log_level` 会持久化与校验，但不作用于运行中的 router。运行时策略来自 `routing.settings`；`priority_mode` 默认 `compat`，YAML 提供启动值，管理 PATCH 可持久化并热应用。`missing_model_policy` 已移除。
-- 额外 API Key 不提供独立的权重、优先级或并发上限字段：`config.CredentialConfig.concurrency_limit` 没有运行时消费者，池内顺序由 `position` 与运行时队列决定，并发限制统一由 limit scope 处理。
+- `routing.settings` 只持久化 `responses_strategy`、`priority_mode` 与 `plan_engine`；`selection_policy`、`route_plan_log_level` 已从 Routing UI 与 PATCH 中移除（旧版本写入的 JSON 字段读取时仍被忽略，不再显示或返回）。`priority_mode` 默认 `compat`，YAML 提供启动值，管理 PATCH 可持久化并热应用。`missing_model_policy` 已移除。
+- 额外 API Key 不提供独立的权重、优先级或并发上限字段：配置结构中的 `concurrency_limit` 已删除，无运行时消费者；池内顺序由 `position` 与运行时队列决定，并发限制统一由 limit scope 处理。
 - 不做主动余额/额度查询、自动充值或定时重置探测：额度耗尽只来自上游错误响应经供应商插件判定，冷却到期后也不会把该 key 抢回队首。
 - 额度队列与冷却不持久化、不跨实例共享，进程重启归零；多实例部署各自维护自己的 key 轮转与冷却状态。
 - 额外 API Key 只参与转发选路；渠道探测、模型发现与按模型连通性/接口测试仍使用渠道主 key。

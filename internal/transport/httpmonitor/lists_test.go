@@ -57,7 +57,7 @@ func (f *fakeListReader) ModelList(_ context.Context, window, q string) (query.M
 	return f.modelResp, f.err
 }
 
-func TestListHandlersClaimOnlyGETWithoutLegacy(t *testing.T) {
+func TestListHandlersClaimGETAndLeaveOtherMethodsToLegacy(t *testing.T) {
 	type routeCase struct {
 		name   string
 		build  func(ListReader, http.HandlerFunc) http.HandlerFunc
@@ -116,16 +116,17 @@ func TestListHandlersClaimOnlyGETWithoutLegacy(t *testing.T) {
 				}
 			}
 
-			// ?legacy=1 must bypass the read port.
+			// The retired ?legacy=1 read fallback is no longer special: it must
+			// reach the read port like any other GET list request.
 			before := reads.traceCalls + reads.sessionCalls + reads.channelCalls + reads.modelCalls
 			recorder = httptest.NewRecorder()
 			handler(recorder, httptest.NewRequest(http.MethodGet, tc.path+"&legacy=1", nil))
-			if recorder.Code != http.StatusTeapot {
-				t.Fatalf("GET %s&legacy=1 = %d, want legacy status 418", tc.path, recorder.Code)
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("GET %s&legacy=1 = %d, want 200 from the read port (body=%s)", tc.path, recorder.Code, recorder.Body.String())
 			}
 			after := reads.traceCalls + reads.sessionCalls + reads.channelCalls + reads.modelCalls
-			if after != before {
-				t.Fatalf("?legacy=1 called the read port (%d -> %d)", before, after)
+			if after == before {
+				t.Fatalf("GET %s&legacy=1 bypassed the read port (%d -> %d)", tc.path, before, after)
 			}
 
 			// Non-GET methods stay on the legacy handler (the channel POST is a
@@ -136,8 +137,8 @@ func TestListHandlersClaimOnlyGETWithoutLegacy(t *testing.T) {
 				t.Fatalf("POST %s = %d, want legacy status 418", tc.path, recorder.Code)
 			}
 			afterPost := reads.traceCalls + reads.sessionCalls + reads.channelCalls + reads.modelCalls
-			if afterPost != before {
-				t.Fatalf("POST called the read port (%d -> %d)", before, afterPost)
+			if afterPost != after {
+				t.Fatalf("POST called the read port (%d -> %d)", after, afterPost)
 			}
 		})
 	}

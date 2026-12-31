@@ -49,98 +49,16 @@ type LogStats struct {
 	RatesSampledAt time.Time `json:"rates_sampled_at,omitempty"`
 }
 
-func listAPIHandler(st *store.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if st == nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store not configured"})
-			return
-		}
-
-		page := parseInt(r.URL.Query().Get("page"), 1)
-		pageSize := parsePageSize(r.URL.Query().Get("page_size"))
-		cursor, err := store.DecodeCursor(r.URL.Query().Get("cursor"))
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		if !cursor.RecordedAt.IsZero() && page > 1 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cursor and page>1 are mutually exclusive"})
-			return
-		}
-		filter := parseListFilter(r)
-		var result store.ListPageResult
-		if !cursor.RecordedAt.IsZero() {
-			result, err = st.ListPageAfter(pageSize, filter, cursor)
-		} else {
-			result, err = st.ListPage(page, pageSize, filter)
-		}
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "query error: " + err.Error()})
-			return
-		}
-		stats, err := st.Stats(filter)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "stats error: " + err.Error()})
-			return
-		}
-
-		resp := listResponse{
-			Page:       result.Page,
-			PageSize:   result.PageSize,
-			Total:      result.Total,
-			TotalPages: result.TotalPages,
-			Stats: LogStats{
-				TotalRequest:   stats.TotalRequest,
-				AvgTTFT:        stats.AvgTTFT,
-				TotalTokens:    stats.TotalTokens,
-				SuccessRequest: stats.SuccessRequest,
-				FailedRequest:  stats.FailedRequest,
-				SuccessRate:    stats.SuccessRate,
-				CurrentRPM:     stats.CurrentRPM,
-				CurrentTPM:     stats.CurrentTPM,
-				AvgRPM:         stats.AvgRPM,
-				AvgTPM:         stats.AvgTPM,
-				RatesSampledAt: stats.RatesSampledAt,
-			},
-			RefreshedAt: time.Now().UTC(),
-		}
-		childrenByTrace, err := st.ListChildExchangesForEntries(result.Items)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "query child exchanges: " + err.Error()})
-			return
-		}
-		for _, entry := range result.Items {
-			item := traceListItemFromEntry(entry)
-			item.UpstreamCallCount = len(childrenByTrace[entry.ID])
-			resp.Items = append(resp.Items, item)
-		}
-		if err := attachTraceAudit(st, resp.Items); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "query trace audit: " + err.Error()})
-			return
-		}
-		attachTracePreviews(resp.Items)
-		if result.HasMore && len(result.Items) > 0 {
-			last := result.Items[len(result.Items)-1]
-			resp.NextCursor = store.EncodeCursor(store.TraceCursor{
-				RecordedAt: last.Header.Meta.Time,
-				TraceID:    last.ID,
-			})
-		}
-		writeJSON(w, http.StatusOK, resp)
-	}
-}
-
 func traceAPIHandlerWithSuppression(st *store.Store, rtr *router.Router, suppressed func(rule string, value []byte) bool, detectors ...*detector.Runtime) http.HandlerFunc {
 	var det *detector.Runtime
 	if len(detectors) > 0 {
 		det = detectors[0]
 	}
 	reads := query.NewTraceReadService(query.TraceReadOptions{
-		Store:        st,
-		Router:       rtr,
-		Suppressed:   suppressed,
-		Detectors:    det,
-		ParserEngine: currentObservationParserEngine,
+		Store:      st,
+		Router:     rtr,
+		Suppressed: suppressed,
+		Detectors:  det,
 	})
 	return httpmonitor.NewTraceAPIHandler(reads, legacyTraceAPIHandler(st, suppressed, det))
 }

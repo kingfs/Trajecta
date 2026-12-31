@@ -1167,7 +1167,7 @@ func TestListAPIHandlerReturnsPagedItems(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/traces?page=1&page_size=50", nil)
 	rr := httptest.NewRecorder()
-	listAPIHandler(st).ServeHTTP(rr, req)
+	traceListReadHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rr.Code)
 	}
@@ -1240,7 +1240,7 @@ func TestListAPIHandlerFiltersByObservationStatus(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/traces?observation=unparsed&page=1&page_size=50", nil)
 	rr := httptest.NewRecorder()
-	listAPIHandler(st).ServeHTTP(rr, req)
+	traceListReadHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", rr.Code, rr.Body.String())
 	}
@@ -1274,7 +1274,7 @@ func TestListAPIHandlerDoesNotSyncFilesystem(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/traces?page=1&page_size=50", nil)
 	rr := httptest.NewRecorder()
-	listAPIHandler(st).ServeHTTP(rr, req)
+	traceListReadHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rr.Code)
 	}
@@ -1791,7 +1791,7 @@ func TestSessionListAPIHandlerReturnsGroupedItems(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/sessions?page=1&page_size=50", nil)
 	rr := httptest.NewRecorder()
-	sessionListAPIHandler(st).ServeHTTP(rr, req)
+	sessionListReadHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rr.Code)
 	}
@@ -1849,7 +1849,7 @@ func TestSessionListAPIHandlerAppliesFilters(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/sessions?provider=openai_compatible&q=sess-openai", nil)
 	rr := httptest.NewRecorder()
-	sessionListAPIHandler(st).ServeHTTP(rr, req)
+	sessionListReadHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rr.Code)
 	}
@@ -2409,7 +2409,7 @@ func TestChannelManagementAPI(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodGet, "/api/channels?window=24h", nil)
 	rr = httptest.NewRecorder()
-	channelListCreateAPIHandler(st, nil, nil).ServeHTTP(rr, req)
+	channelListReadHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("channel list status = %d, body=%s", rr.Code, rr.Body.String())
 	}
@@ -2810,7 +2810,7 @@ func TestModelCatalogAPI(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/models?window=24h", nil)
 	rr := httptest.NewRecorder()
-	modelListAPIHandler(st).ServeHTTP(rr, req)
+	modelListReadHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("model list status = %d, body=%s", rr.Code, rr.Body.String())
 	}
@@ -3740,7 +3740,7 @@ func TestTraceListAndDetailIncludeUpstreamCalls(t *testing.T) {
 
 	listReq := httptest.NewRequest(http.MethodGet, "/api/traces?page=1&page_size=50", nil)
 	listRR := httptest.NewRecorder()
-	listAPIHandler(st).ServeHTTP(listRR, listReq)
+	traceListReadHandler(st).ServeHTTP(listRR, listReq)
 	if listRR.Code != http.StatusOK {
 		t.Fatalf("list status = %d, want 200", listRR.Code)
 	}
@@ -4721,7 +4721,7 @@ func TestListAPIHandlerReturnsStoreNotConfiguredError(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/traces", nil)
 	rr := httptest.NewRecorder()
-	listAPIHandler(nil).ServeHTTP(rr, req)
+	traceListReadHandler(nil).ServeHTTP(rr, req)
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rr.Code)
 	}
@@ -5191,22 +5191,73 @@ func TestRoutingSettingsAPIHandlerRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode GET response: %v", err)
 	}
-	if got.ResponsesStrategy != "auto" || got.SelectionPolicy != router.PolicyP2C || got.PriorityMode != "compat" || got.PlanEngine != "legacy" {
+	if got.ResponsesStrategy != "auto" || got.PriorityMode != "compat" || got.PlanEngine != "legacy" {
 		t.Fatalf("default settings = %+v", got)
 	}
+	for _, retired := range []string{"selection_policy", "route_plan_log_level"} {
+		if strings.Contains(rr.Body.String(), retired) {
+			t.Fatalf("GET still advertises retired routing setting %q: %s", retired, rr.Body.String())
+		}
+	}
 
-	req = httptest.NewRequest(http.MethodPatch, "/api/settings/routing", strings.NewReader(`{"responses_strategy":"prefer_local_server","selection_policy":"first_available","priority_mode":"strict","plan_engine":"route"}`))
+	// Old clients may still send the retired fields. They are tolerated (the
+	// request succeeds) but must not be persisted or echoed.
+	req = httptest.NewRequest(http.MethodPatch, "/api/settings/routing", strings.NewReader(`{"responses_strategy":"prefer_local_server","selection_policy":"first_available","priority_mode":"strict","plan_engine":"route","route_plan_log_level":"verbose"}`))
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("PATCH status = %d body=%s", rr.Code, rr.Body.String())
 	}
+	for _, retired := range []string{"selection_policy", "route_plan_log_level"} {
+		if strings.Contains(rr.Body.String(), retired) {
+			t.Fatalf("PATCH response advertises retired routing setting %q: %s", retired, rr.Body.String())
+		}
+	}
 	got = routingSettingsView{}
 	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode PATCH response: %v", err)
 	}
-	if got.ResponsesStrategy != "prefer_local_server" || got.SelectionPolicy != router.PolicyFirstAvailable || got.PriorityMode != "strict" || got.PlanEngine != "route" {
+	if got.ResponsesStrategy != "prefer_local_server" || got.PriorityMode != "strict" || got.PlanEngine != "route" {
 		t.Fatalf("patched settings = %+v", got)
+	}
+	var stored map[string]any
+	found, err := st.LoadAppSettingJSON(context.Background(), routingSettingsKey, &stored)
+	if err != nil || !found {
+		t.Fatalf("LoadAppSettingJSON() found=%v err=%v", found, err)
+	}
+	for _, retired := range []string{"selection_policy", "route_plan_log_level"} {
+		if _, ok := stored[retired]; ok {
+			t.Fatalf("PATCH persisted retired routing setting %q: %+v", retired, stored)
+		}
+	}
+
+	// A stored row written by an older build still loads; its retired fields
+	// are ignored and never resurfaced.
+	if err := st.SaveAppSettingJSON(context.Background(), routingSettingsKey, map[string]any{
+		"responses_strategy":   "native_only",
+		"selection_policy":     "first_available",
+		"priority_mode":        "compat",
+		"plan_engine":          "legacy",
+		"route_plan_log_level": "verbose",
+	}); err != nil {
+		t.Fatalf("SaveAppSettingJSON(legacy) error = %v", err)
+	}
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/settings/routing", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET legacy row status = %d body=%s", rr.Code, rr.Body.String())
+	}
+	for _, retired := range []string{"selection_policy", "route_plan_log_level"} {
+		if strings.Contains(rr.Body.String(), retired) {
+			t.Fatalf("GET legacy row re-advertises retired setting %q: %s", retired, rr.Body.String())
+		}
+	}
+	var fromLegacy routingSettingsView
+	if err := json.Unmarshal(rr.Body.Bytes(), &fromLegacy); err != nil {
+		t.Fatalf("decode legacy GET response: %v", err)
+	}
+	if fromLegacy.ResponsesStrategy != "native_only" || fromLegacy.PriorityMode != "compat" || fromLegacy.PlanEngine != "legacy" {
+		t.Fatalf("legacy row loaded as %+v", fromLegacy)
 	}
 }
 
@@ -5864,7 +5915,7 @@ func TestListAPIHandlerExposesAndFiltersClientHarness(t *testing.T) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/api/traces?page=1&page_size=50"+query, nil)
 		rr := httptest.NewRecorder()
-		listAPIHandler(st).ServeHTTP(rr, req)
+		traceListReadHandler(st).ServeHTTP(rr, req)
 		if rr.Code != http.StatusOK {
 			t.Fatalf("GET /api/traces%s status = %d, body=%s", query, rr.Code, rr.Body.String())
 		}

@@ -37,7 +37,6 @@ import { useWriteMutation } from "@/lib/mutations";
 
 type RoutingSettings = {
   responses_strategy: string;
-  selection_policy: string;
   priority_mode: string;
   plan_engine: string;
 };
@@ -89,7 +88,6 @@ export function RoutingSettingsPanel() {
   const { t } = useI18n();
   const [settings, setSettings] = useState<RoutingSettings>({
     responses_strategy: "auto",
-    selection_policy: "p2c",
     priority_mode: "compat",
     plan_engine: "legacy",
   });
@@ -147,18 +145,6 @@ export function RoutingSettingsPanel() {
               <SelectItem value="prefer_local_server">{t("routing.strategyPreferLocalServer")}</SelectItem>
               <SelectItem value="native_only">{t("routing.strategyNativeOnly")}</SelectItem>
               <SelectItem value="local_server_only">{t("routing.strategyLocalServerOnly")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex flex-col gap-1.5 text-label font-semibold tracking-[0.08em] text-faint uppercase filter-label">
-          {t("routing.selectionPolicy")}
-          <Select value={settings.selection_policy || "p2c"} onValueChange={(next) => update("selection_policy", next)}>
-            <SelectTrigger aria-label={t("routing.selectionPolicy")} className="min-w-[180px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="p2c">p2c</SelectItem>
-              <SelectItem value="first_available">first_available</SelectItem>
             </SelectContent>
           </Select>
         </div>

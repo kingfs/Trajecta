@@ -48,11 +48,11 @@ type Config struct {
 		// reanalysis. It defaults to true; an explicit `false` keeps the old
 		// on-demand behaviour.
 		AutoScanFindings bool `yaml:"auto_scan_findings"`
-		// ParserEngine selects the observation parser: "xir" (default, the
-		// XIR codecs projected onto the same observation IR) or "observe"
-		// (the per-protocol parsers, kept as the rollback path for one release
-		// cycle). The XIR engine falls back to observe for client entry
-		// exchanges, which have no XIR codec.
+		// ParserEngine selects the observation parser. The XIR codecs are the
+		// only supported engine ("xir", also the default when the key is
+		// omitted); the removed "observe" rollback value is rejected at load
+		// time. The XIR engine still falls back internally to the pkg/observe
+		// parsers for client entry exchanges, which have no XIR codec.
 		ParserEngine string `yaml:"parser_engine"`
 	} `yaml:"analysis"`
 
@@ -157,8 +157,6 @@ type Config struct {
 	// channels are configured and stored only in the application database.
 	Upstream  UpstreamConfig         `yaml:"-"`
 	Upstreams []UpstreamTargetConfig `yaml:"-"`
-
-	ProviderProbe ProviderProbeConfig `yaml:"provider_probe"`
 
 	Router RouterConfig `yaml:"router"`
 
@@ -275,17 +273,12 @@ type UpstreamTargetConfig struct {
 	Credentials        []CredentialConfig `yaml:"credentials"`
 }
 
-type ProviderProbeConfig struct {
-	Timeout time.Duration `yaml:"timeout"`
-}
-
 type CredentialConfig struct {
-	ID               string            `yaml:"id"`
-	Name             string            `yaml:"name"`
-	Enabled          *bool             `yaml:"enabled"`
-	ApiKey           string            `yaml:"api_key"`
-	Headers          map[string]string `yaml:"headers"`
-	ConcurrencyLimit int               `yaml:"concurrency_limit"`
+	ID      string            `yaml:"id"`
+	Name    string            `yaml:"name"`
+	Enabled *bool             `yaml:"enabled"`
+	ApiKey  string            `yaml:"api_key"`
+	Headers map[string]string `yaml:"headers"`
 }
 
 type RouterConfig struct {
@@ -319,10 +312,10 @@ type RouterConfig struct {
 		// never convert; they require a native passthrough upstream.
 		ProtocolConversion bool `yaml:"protocol_conversion"`
 		// ProtocolConversionEngine selects the conversion implementation.
-		// "xir" (default) uses the Exchange IR hub (pkg/xir/convert);
-		// "legacy" keeps pkg/protocolconvert's pkg/llm adapters as the
-		// rollback path for one release cycle. An omitted key means "xir".
-		// Streaming conversion remains unsupported by both.
+		// "xir" (default) uses the Exchange IR hub (pkg/xir/convert) and is
+		// the only supported value; the removed "legacy" rollback value is
+		// rejected at load time. An omitted key means "xir". Streaming
+		// conversion remains unsupported.
 		ProtocolConversionEngine string `yaml:"protocol_conversion_engine"`
 		// PriorityMode controls how Target.Priority is interpreted.
 		//
@@ -614,11 +607,11 @@ func Load(path string) (*Config, error) {
 	// the parser runs them; seed the auto-scan so an omitted key keeps the
 	// "default on" promise instead of silently idling five plugins.
 	cfg.Analysis.AutoScanFindings = true
-	// The XIR observation engine is the default. The per-protocol observe
-	// parsers stay selectable as the rollback path for one release cycle, and
-	// the XIR engine still falls back to them for client entry exchanges (no
-	// XIR codec). normalizeAnalysisEngine validates the value after the YAML
-	// and environment overrides.
+	// The XIR observation engine is the only supported engine. It still falls
+	// back internally to the pkg/observe parsers for client entry exchanges
+	// (no XIR codec). normalizeAnalysisEngine validates the value after the
+	// YAML and environment overrides and rejects the removed "observe"
+	// rollback value with an actionable error.
 	cfg.Analysis.ParserEngine = "xir"
 	// Protocol conversion is on by default: the router prefers a native
 	// candidate whenever one is selectable, so this only changes the fallback
@@ -648,10 +641,10 @@ func Load(path string) (*Config, error) {
 	if err := validateLimits(&cfg); err != nil {
 		return nil, err
 	}
-	// The XIR engine is the default. An omitted key (or an empty value) used to
-	// mean "legacy"; the legacy engine stays selectable as the rollback path
-	// for one release cycle. Defaulting here rather than in the proxy keeps the
-	// effective setting visible in the loaded configuration and in the Monitor.
+	// The XIR engine is the only supported engine. An omitted key (or an empty
+	// value) means "xir"; the removed "legacy" rollback value is rejected by
+	// validateRouterEnums below with an actionable error. Defaulting here
+	// keeps the effective setting visible in the loaded configuration.
 	if strings.TrimSpace(cfg.Router.Selection.ProtocolConversionEngine) == "" {
 		cfg.Router.Selection.ProtocolConversionEngine = "xir"
 	}
@@ -932,18 +925,23 @@ func validateRouterSelection(cfg *Config) error {
 }
 
 // normalizeAnalysisEngine lowercases and validates analysis.parser_engine.
-// An empty value after the environment overrides still means the observe
-// default.
+// An empty value after the environment overrides still means the XIR default.
+// The removed "observe" rollback value is rejected with an actionable message
+// instead of silently running a different engine.
 func normalizeAnalysisEngine(cfg *Config) error {
 	value := strings.ToLower(strings.TrimSpace(cfg.Analysis.ParserEngine))
 	if value == "" {
 		value = "xir"
 	}
-	if value != "observe" && value != "xir" {
-		return fmt.Errorf("analysis.parser_engine %q is not supported; use observe or xir", cfg.Analysis.ParserEngine)
+	switch value {
+	case "xir":
+		cfg.Analysis.ParserEngine = value
+		return nil
+	case "observe":
+		return fmt.Errorf("analysis.parser_engine %q was removed in v3.8.0; the XIR observation engine is the only supported parser — remove the key or set it to \"xir\"", value)
+	default:
+		return fmt.Errorf("analysis.parser_engine %q is not supported; use xir", value)
 	}
-	cfg.Analysis.ParserEngine = value
-	return nil
 }
 
 // validateRouterEnums rejects routing values that no consumer recognises.
@@ -978,10 +976,13 @@ func validateRouterEnums(cfg *Config) error {
 		}
 	}
 	if value := strings.TrimSpace(cfg.Router.Selection.ProtocolConversionEngine); value != "" {
-		switch strings.ToLower(value) {
-		case "legacy", "xir":
+		normalized := strings.ToLower(value)
+		switch normalized {
+		case "xir":
+		case "legacy":
+			return fmt.Errorf("router.selection.protocol_conversion_engine %q was removed in v3.8.0; the XIR conversion engine is the only supported implementation — remove the key or set it to \"xir\"", normalized)
 		default:
-			return fmt.Errorf("router.selection.protocol_conversion_engine %q is not supported; use legacy or xir", value)
+			return fmt.Errorf("router.selection.protocol_conversion_engine %q is not supported; use xir", normalized)
 		}
 	}
 	return nil
@@ -1037,7 +1038,6 @@ func applyEnvOverrides(cfg *Config) {
 	envBool(&cfg.Debug.PprofEnabled, "TRAJECTA_DEBUG_PPROF_ENABLED")
 	envDuration(&cfg.Debug.SlowQueryThreshold, "TRAJECTA_DEBUG_SLOW_QUERY_THRESHOLD")
 	envBool(&cfg.UpdateCheck.Enabled, "TRAJECTA_UPDATE_CHECK_ENABLED")
-	envDuration(&cfg.ProviderProbe.Timeout, "TRAJECTA_PROVIDER_PROBE_TIMEOUT")
 	envStringPair(&cfg.Debug.OutputDir, &cfg.Trace.OutputDir, "TRAJECTA_OUTPUT_DIR")
 	envString(&cfg.Trace.OutputDir, "TRAJECTA_TRACE_OUTPUT_DIR")
 	envBool(&cfg.Debug.MaskKey, "TRAJECTA_MASK_KEY")
@@ -1647,13 +1647,6 @@ func (c Config) DebugSlowQueryThreshold() time.Duration {
 		return c.Debug.SlowQueryThreshold
 	}
 	return 0
-}
-
-func (c Config) ProviderProbeTimeout() time.Duration {
-	if c.ProviderProbe.Timeout > 0 {
-		return c.ProviderProbe.Timeout
-	}
-	return 10 * time.Second
 }
 
 func (c Config) ResponsesDefaultModel() string {

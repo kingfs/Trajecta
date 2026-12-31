@@ -336,7 +336,6 @@ export default {
   "routing.strategyPreferLocalServer": "prefer_local_server — local responses server first, native fallback",
   "routing.strategyNativeOnly": "native_only — native responses upstream only",
   "routing.strategyLocalServerOnly": "local_server_only — local responses server only (needs a chat completions upstream)",
-  "routing.selectionPolicy": "Selection policy",
   "routing.priorityMode": "Priority mode",
   "routing.planEngine": "Plan engine",
   "routing.planLegacy": "Legacy cost",

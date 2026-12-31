@@ -17,7 +17,7 @@ TLS 由 Trajecta 进程自己终止，compose 里没有反向代理。默认发�
 
 compose 把宿主机 `./config/certs` 挂到容器 `/certs`，并默认把 Monitor 指向 `/certs/active.crt` 与 `/certs/active.key`。首次启动时若这对文件不存在，进程会生成一份自签名占位证书（SAN 含 `trajecta.local`、`localhost`、主机名与 `127.0.0.1`，私钥 0600），并打一条 warning；已存在的 pair 永远不会被覆盖。放入正式证书后无需重启：监听器在每次 TLS 握手前比较文件 mtime，变化后重新加载；重新加载失败时保留旧证书并记录 warning。证书不会自动续期，SAN 必须覆盖客户端实际访问的地址。
 
-从旧版本升级时注意：原来的证书放在 compose 的 `caddy-certs` 卷里，换成 `./config/certs` bind mount 后不会自动出现。如果之前在「系统 → TLS 证书」页导入过证书，先把卷里的 `active.crt` / `active.key` 复制到 `./config/certs` 再启动，否则进程会生成新的自签名占位（旧卷随后可以删除）。
+从旧版本升级时注意：原来的证书放在 compose 的 `caddy-certs` 卷里，换成 `./config/certs` bind mount 后不会自动出现。早期版本可通过「系统 → TLS 证书」页导入证书（该页已移除，当前版本只读取上述 PEM 文件）；如果之前导入过，先把旧卷里的 `active.crt` / `active.key` 复制到 `./config/certs` 再启动，否则进程会生成新的自签名占位（旧卷随后可以删除）。
 
 Monitor 的会话 Cookie 默认带 `Secure`（`auth.cookie_secure: true`），所以 Monitor 只能用 HTTPS 访问；从局域网 IP 用明文 HTTP 登录时浏览器会丢弃会话 Cookie。会话 Cookie 名按外部 `Host` 的主机名与端口生成作用域，能避免同主机多个 Monitor 端口共用 Cookie 槽位；浏览器本身不按端口隔离 Cookie，同主机其他端口仍会收到请求头中的 Cookie，所以不同信任域仍须使用不同主机名或网络隔离。反向代理必须原样保留外部 `Host`（含端口），否则作用域会随内部地址变化。
 

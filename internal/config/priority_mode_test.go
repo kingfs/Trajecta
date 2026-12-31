@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestValidateRouterPriorityMode(t *testing.T) {
 	for _, mode := range []string{"", "compat", "strict", "COMPAT", " Strict "} {
@@ -18,11 +21,22 @@ func TestValidateRouterPriorityMode(t *testing.T) {
 }
 
 func TestValidateRouterProtocolConversionEngine(t *testing.T) {
-	for _, engine := range []string{"", "legacy", "xir", "XIR", " Legacy "} {
+	for _, engine := range []string{"", "xir", "XIR", " xir "} {
 		cfg := &Config{}
 		cfg.Router.Selection.ProtocolConversionEngine = engine
 		if err := validateRouterEnums(cfg); err != nil {
 			t.Fatalf("engine %q rejected: %v", engine, err)
+		}
+	}
+	for _, engine := range []string{"legacy", " Legacy "} {
+		cfg := &Config{}
+		cfg.Router.Selection.ProtocolConversionEngine = engine
+		err := validateRouterEnums(cfg)
+		if err == nil {
+			t.Fatalf("removed engine %q accepted", engine)
+		}
+		if !strings.Contains(err.Error(), "removed in v3.8.0") || !strings.Contains(err.Error(), "xir") {
+			t.Fatalf("removed engine %q error = %v, want an actionable removal message", engine, err)
 		}
 	}
 	cfg := &Config{}

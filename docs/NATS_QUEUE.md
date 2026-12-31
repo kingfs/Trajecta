@@ -333,7 +333,7 @@ trajecta analyze scan-cassettes [--apply] [--limit N] [--window today|24h|7d|30d
 - `Enqueue*` 方法创建 `queued` 行；在 `serve` 中 store 直接发布到 `analysis` 任务 topic，否则等待 relay。
 - 批量重分析的子任务通过 `EnqueueTraceReparse`/`EnqueueTraceReanalyze`/`EnqueueTraceRescan`/`EnqueueTraceRepairUsage` 创建为独立的 `queued` 任务，因此由任务队列投递；batch 父任务本身完成时只记录 `job_ids`，不等待子任务。
 - session 重分析在任务内逐 trace 调用同步路径（内联子任务），受 session 任务的取消上下文约束。
-- `analysis.parser_engine` 等配置仍由 `reanalysis.New`/worker 选项传入；与队列后端无关。
+- 解析固定使用 XIR 引擎（`internal/xirobserve`，entry exchange 内部回退 `pkg/observe`）；`analysis.parser_engine` 仅接受 `xir`，与队列后端无关。
 
 ### 一条任务消息的处理流程（`Worker.HandleJob`）
 

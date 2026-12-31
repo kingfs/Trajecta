@@ -37,13 +37,7 @@ func (s *TraceReadService) TraceObservation(ctx context.Context, traceID string,
 	if err != nil {
 		return nil, err
 	}
-	engine := "xir"
-	if s.parserEngine != nil {
-		if configured := strings.TrimSpace(s.parserEngine()); configured != "" {
-			engine = configured
-		}
-	}
-	observation, err := observeworker.ReparseTraceWithEngine(ctx, s.store, nil, engine, entry.ID)
+	observation, err := observeworker.ReparseTrace(ctx, s.store, nil, entry.ID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, ErrObservationCassetteNotFound

@@ -34,17 +34,16 @@ type configInspectOptions struct {
 }
 
 type configInspectResult struct {
-	ConfigPath      string                     `json:"config_path"`
-	Server          configInspectServer        `json:"server"`
-	Monitor         configInspectMonitor       `json:"monitor"`
-	MCP             configInspectMCP           `json:"mcp"`
-	Database        configInspectDatabase      `json:"database"`
-	Trace           configInspectTrace         `json:"trace"`
-	ResponsesServer configInspectResponses     `json:"responses_server"`
-	Tools           configInspectTools         `json:"tools"`
-	ProviderProbe   configInspectProviderProbe `json:"provider_probe"`
-	Upstreams       configInspectUpstreams     `json:"upstreams"`
-	Sources         configInspectSources       `json:"sources"`
+	ConfigPath      string                 `json:"config_path"`
+	Server          configInspectServer    `json:"server"`
+	Monitor         configInspectMonitor   `json:"monitor"`
+	MCP             configInspectMCP       `json:"mcp"`
+	Database        configInspectDatabase  `json:"database"`
+	Trace           configInspectTrace     `json:"trace"`
+	ResponsesServer configInspectResponses `json:"responses_server"`
+	Tools           configInspectTools     `json:"tools"`
+	Upstreams       configInspectUpstreams `json:"upstreams"`
+	Sources         configInspectSources   `json:"sources"`
 }
 
 type configInspectServer struct {
@@ -128,10 +127,6 @@ type configInspectMCPToolServer struct {
 	EnabledTools          []string `json:"enabled_tools"`
 	DisabledTools         []string `json:"disabled_tools"`
 	Enabled               bool     `json:"enabled"`
-}
-
-type configInspectProviderProbe struct {
-	Timeout string `json:"timeout"`
 }
 
 type configInspectUpstreams struct {
@@ -331,9 +326,6 @@ func buildConfigInspectResult(configPath string, cfg *appconfig.Config) configIn
 				BaseURL:  redactURLLike(webSearch.BaseURL),
 			},
 			MCP: inspectMCPTools(mcpTools),
-		},
-		ProviderProbe: configInspectProviderProbe{
-			Timeout: cfg.ProviderProbeTimeout().String(),
 		},
 	}
 	result.Sources = buildConfigInspectSources(configPath, cfg)
@@ -747,7 +739,6 @@ func writeConfigInspectText(w io.Writer, result configInspectResult) {
 			len(server.DisabledTools),
 		)
 	}
-	fmt.Fprintf(w, "provider_probe: timeout=%s\n", result.ProviderProbe.Timeout)
 	fmt.Fprintf(w, "sources: config_path=%s server.port=%s monitor.port=%s database.driver=%s database.dsn=%s trace.output_dir=%s responses_server.default_model=%s responses_server.codex_compat.enabled=%s responses_server.codex_compat.auto_inject_hosted_tools=%s responses_server.codex_compat.inject_when_tools_absent=%s responses_server.codex_compat.preserve_client_tools=%s responses_server.codex_compat.default_tool_choice=%s tools.web_search.provider=%s tools.mcp.enabled=%s tools.mcp.default_timeout_ms=%s tools.mcp.max_result_bytes=%s tools.mcp.servers=%s upstreams.targets=%s upstreams.credentials=%s\n",
 		result.Sources.ConfigPath,
 		result.Sources.Server.Port,

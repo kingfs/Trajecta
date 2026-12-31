@@ -938,23 +938,26 @@ func clearMCPToolsEnv(t *testing.T) {
 func TestUnknownConfigKeysReportsRemovedOptions(t *testing.T) {
 	t.Parallel()
 
-	// These two keys were documented and shipped for a long time but no Config
-	// field reads them; without this check a config file keeps loading and the
-	// option stays silently inert.
+	// These keys were documented and shipped for a long time but no Config field
+	// reads them (provider_probe.timeout was removed in T5 because nothing in the
+	// runtime ever read it); without this check a config file keeps loading and
+	// the option stays silently inert.
 	data := []byte(`
 responses_server:
   enabled: true
 router:
   model_discovery:
     startup_policy: "best_effort"
+provider_probe:
+  timeout: 3s
 `)
 
 	got := unknownConfigKeys(data)
-	if len(got) != 2 {
-		t.Fatalf("unknownConfigKeys() = %v, want 2 messages", got)
+	if len(got) != 3 {
+		t.Fatalf("unknownConfigKeys() = %v, want 3 messages", got)
 	}
 	joined := strings.Join(got, "\n")
-	for _, want := range []string{"enabled", "startup_policy"} {
+	for _, want := range []string{"enabled", "startup_policy", "provider_probe"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("unknownConfigKeys() = %v, want a message mentioning %q", got, want)
 		}
@@ -1147,11 +1150,9 @@ func TestEnvOverridesIgnoreUnparsableValues(t *testing.T) {
 	cfg.MCP.Enabled = true
 	cfg.Server.ReadTimeout = 7 * time.Second
 	cfg.Database.MaxOpenConns = 5
-	cfg.ProviderProbe.Timeout = 3 * time.Second
 	t.Setenv("TRAJECTA_MCP_ENABLED", "not-a-bool")
 	t.Setenv("TRAJECTA_SERVER_READ_TIMEOUT", "not-a-duration")
 	t.Setenv("TRAJECTA_DATABASE_MAX_OPEN_CONNS", "not-an-int")
-	t.Setenv("TRAJECTA_PROVIDER_PROBE_TIMEOUT", "12")
 
 	applyEnvOverrides(&cfg)
 
@@ -1164,19 +1165,16 @@ func TestEnvOverridesIgnoreUnparsableValues(t *testing.T) {
 	if cfg.Database.MaxOpenConns != 5 {
 		t.Fatalf("Database.MaxOpenConns = %d, want the loaded value kept", cfg.Database.MaxOpenConns)
 	}
-	if cfg.ProviderProbe.Timeout != 3*time.Second {
-		t.Fatalf("ProviderProbe.Timeout = %v, want the loaded value kept", cfg.ProviderProbe.Timeout)
-	}
 }
 
 // TestApplyEnvOverridesKeepsItsSurfaceInOnePlace is a structural gate over the
 // override table.
 //
-// applyEnvOverrides is 60 variables. They used to be 57 near-identical blocks, and
-// the parsing rule for each type lived inside its own block, so a new variable
-// could invent a slightly different rule. Every read now goes through a typed
-// helper, and this asserts it stays that way, that no variable is applied twice,
-// and that the surface has not silently shrunk.
+// applyEnvOverrides applies one variable per typed call. They used to be
+// near-identical blocks, and the parsing rule for each type lived inside its own
+// block, so a new variable could invent a slightly different rule. Every read now
+// goes through a typed helper, and this asserts it stays that way and that no
+// variable is applied twice.
 func TestApplyEnvOverridesKeepsItsSurfaceInOnePlace(t *testing.T) {
 	source, err := os.ReadFile("config.go")
 	if err != nil {
@@ -1574,10 +1572,11 @@ func TestLoadRejectsYAMLChannelConfiguration(t *testing.T) {
 	}
 }
 
-// TestLoadProtocolConversionDefaultsOn pins the 3.6.0 default: conversion is
-// enabled out of the box (the router still prefers a native candidate) and the
-// engine is xir. An explicit false restores the historical passthrough-only
-// behaviour, and an explicit legacy keeps the rollback engine.
+// TestLoadProtocolConversionDefaultsOn pins the default: conversion is enabled
+// out of the box (the router still prefers a native candidate) and the engine is
+// xir. An explicit false restores the historical passthrough-only behaviour. The
+// old legacy engine was removed in v3.8.0 and must be rejected with an
+// actionable message rather than silently running XIR.
 func TestLoadProtocolConversionDefaultsOn(t *testing.T) {
 	cfg, err := Load(writeTempConfig(t, "server:\n  port: \"8080\"\n"))
 	if err != nil {
@@ -1598,12 +1597,14 @@ func TestLoadProtocolConversionDefaultsOn(t *testing.T) {
 		t.Fatal("explicit protocol_conversion: false was overridden")
 	}
 
-	legacy, err := Load(writeTempConfig(t, "router:\n  selection:\n    protocol_conversion_engine: legacy\n"))
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
+	_, err = Load(writeTempConfig(t, "router:\n  selection:\n    protocol_conversion_engine: legacy\n"))
+	if err == nil {
+		t.Fatal("Load() accepted the removed legacy conversion engine")
 	}
-	if legacy.Router.Selection.ProtocolConversionEngine != "legacy" {
-		t.Fatalf("explicit legacy engine = %q", legacy.Router.Selection.ProtocolConversionEngine)
+	for _, want := range []string{"legacy", "removed", "v3.8.0", "xir"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("legacy engine error = %v, want it to mention %q", err, want)
+		}
 	}
 }
 
@@ -1616,12 +1617,14 @@ func TestLoadAnalysisParserEngine(t *testing.T) {
 		t.Fatalf("analysis.parser_engine = %q, want the xir default", cfg.Analysis.ParserEngine)
 	}
 
-	next, err := Load(writeTempConfig(t, "analysis:\n  parser_engine: OBSERVE\n"))
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
+	_, err = Load(writeTempConfig(t, "analysis:\n  parser_engine: OBSERVE\n"))
+	if err == nil {
+		t.Fatal("Load() accepted the removed observe parser engine")
 	}
-	if next.Analysis.ParserEngine != "observe" {
-		t.Fatalf("analysis.parser_engine = %q, want observe", next.Analysis.ParserEngine)
+	for _, want := range []string{"observe", "removed", "v3.8.0", "xir"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("observe parser engine error = %v, want it to mention %q", err, want)
+		}
 	}
 
 	if _, err := Load(writeTempConfig(t, "analysis:\n  parser_engine: native\n")); err == nil {

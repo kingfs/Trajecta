@@ -153,17 +153,11 @@ func routingSettingsAuditSummary(before, after routingSettingsView) map[string]a
 	if before.ResponsesStrategy != after.ResponsesStrategy {
 		summary["responses_strategy"] = after.ResponsesStrategy
 	}
-	if before.SelectionPolicy != after.SelectionPolicy {
-		summary["selection_policy"] = after.SelectionPolicy
-	}
 	if before.PriorityMode != after.PriorityMode {
 		summary["priority_mode"] = after.PriorityMode
 	}
 	if before.PlanEngine != after.PlanEngine {
 		summary["plan_engine"] = after.PlanEngine
-	}
-	if before.RoutePlanLogLevel != after.RoutePlanLogLevel {
-		summary["route_plan_log_level"] = after.RoutePlanLogLevel
 	}
 	return summary
 }

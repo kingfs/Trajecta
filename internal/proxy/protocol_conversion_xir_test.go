@@ -13,7 +13,6 @@ func TestXIRRequestConversionChatToResponses(t *testing.T) {
 		clientProtocol:   protocolconvert.ProtocolChatCompletions,
 		upstreamProtocol: protocolconvert.ProtocolResponses,
 		wireModel:        "m",
-		engine:           "xir",
 	}
 	body := []byte(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`)
 	out, err := conv.convertRequestBody(body)
@@ -37,7 +36,6 @@ func TestXIRResponseConversionResponsesToChat(t *testing.T) {
 		clientProtocol:   protocolconvert.ProtocolChatCompletions,
 		upstreamProtocol: protocolconvert.ProtocolResponses,
 		wireModel:        "m",
-		engine:           "xir",
 	}
 	body := []byte(`{
 		"id":"r1","object":"response","status":"completed","model":"m",
@@ -80,7 +78,6 @@ func TestXIRRequestConversionRejectsStatefulResponses(t *testing.T) {
 		clientProtocol:   protocolconvert.ProtocolResponses,
 		upstreamProtocol: protocolconvert.ProtocolChatCompletions,
 		wireModel:        "m",
-		engine:           "xir",
 	}
 	body := []byte(`{"model":"m","input":"hi","previous_response_id":"r1"}`)
 	_, err := conv.convertRequestBody(body)

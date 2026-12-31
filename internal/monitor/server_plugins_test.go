@@ -183,7 +183,7 @@ func TestPluginDisableChecksEnabledChannels(t *testing.T) {
 	}
 	// The channel list badges the disabled plugin.
 	rr = httptest.NewRecorder()
-	channelListCreateAPIHandler(st, nil, nil).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/channels", nil))
+	channelListReadHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/channels", nil))
 	var list channelListResponse
 	if err := json.Unmarshal(rr.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
