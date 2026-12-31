@@ -129,7 +129,10 @@ describe("locale namespaces", () => {
       // service descriptions, the non-PostgreSQL note and the host-metrics
       // warning), removes the old status-summary label and reuses the existing
       // status labels, so the net count is +5.
-      assert.equal(seen.size, 2660, `${language} flattened key count changed`);
+      // The analysis queue redesign adds 35 keys (status/statistics/backfill
+      // headings, transport/topic labels, and the configuration dialog) while
+      // retiring four old inline-form labels, so the net count is +31.
+      assert.equal(seen.size, 2691, `${language} flattened key count changed`);
     }
   });
 });

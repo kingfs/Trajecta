@@ -1,7 +1,9 @@
 package monitor
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/observeworker"
+	"github.com/kingfs/Trajecta/internal/queue"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -249,5 +252,184 @@ func TestAnalysisQueueAPIScopeChangeResetsBackfillCursorAndCompletion(t *testing
 	}
 	if state := st.LoadBackfillState(ctx); !state.CompletedAt.IsZero() || !state.ProjectThrough.IsZero() {
 		t.Fatalf("state after switching back = %+v, want the cursor reset again", state)
+	}
+}
+
+type fakeQueueStatsProvider struct {
+	snapshot queue.BrokerStats
+	err      error
+	calls    int
+}
+
+func (f *fakeQueueStatsProvider) Stats(context.Context) (queue.BrokerStats, error) {
+	f.calls++
+	return f.snapshot, f.err
+}
+
+func TestAnalysisQueueAPIIncludeStatsReturnsTransportAndTopics(t *testing.T) {
+	st := analysisQueueTestStore(t)
+	provider := &fakeQueueStatsProvider{snapshot: queue.BrokerStats{
+		Connected: true,
+		Topics: []queue.TopicStats{{
+			Topic:       "parse.fresh",
+			Stream:      "trajecta_parse_fresh",
+			Subject:     "trajecta.parse.fresh",
+			Messages:    3,
+			Bytes:       256,
+			Consumers:   1,
+			Consumer:    "trajecta_parse_fresh_parse_workers",
+			Pending:     2,
+			AckPending:  1,
+			Redelivered: 4,
+		}},
+	}}
+	handler := analysisQueueAPIHandler(st, nil, analysisQueueOptions{
+		transport: QueueTransport{
+			Mode:         "external",
+			StreamPrefix: "trajecta",
+			ExternalURL:  "nats://user:secret@nats.example:4222?token=topsecret",
+		},
+		stats: provider,
+	})
+
+	// The default read stays light: no broker call and no stats key.
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/settings/analysis-queue", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET without stats status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if provider.calls != 0 {
+		t.Fatalf("GET without include_stats called the broker %d times, want 0", provider.calls)
+	}
+	if strings.Contains(recorder.Body.String(), `"stats"`) {
+		t.Fatalf("GET without include_stats exposed stats: %s", recorder.Body.String())
+	}
+
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/settings/analysis-queue?include_stats=1", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET include_stats status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if provider.calls != 1 {
+		t.Fatalf("GET include_stats called the broker %d times, want 1", provider.calls)
+	}
+	var view struct {
+		RuntimeAttached bool                `json:"runtime_attached"`
+		Stats           *analysisQueueStats `json:"stats"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if view.Stats == nil {
+		t.Fatalf("GET include_stats omitted stats: %s", recorder.Body.String())
+	}
+	if view.Stats.Transport.Mode != "external" || view.Stats.Transport.StreamPrefix != "trajecta" {
+		t.Fatalf("transport = %+v, want external/trajecta", view.Stats.Transport)
+	}
+	if view.Stats.Transport.Connected == nil || !*view.Stats.Transport.Connected {
+		t.Fatalf("connected = %v, want true", view.Stats.Transport.Connected)
+	}
+	if view.Stats.Transport.EmbeddedStoreDir != "" {
+		t.Fatalf("external transport exposed embedded store dir %q", view.Stats.Transport.EmbeddedStoreDir)
+	}
+	if got := view.Stats.Transport.ExternalURL; strings.Contains(got, "secret") || strings.Contains(got, "topsecret") || !strings.Contains(got, "REDACTED") {
+		t.Fatalf("external URL = %q, want credentials redacted", got)
+	}
+	if len(view.Stats.Topics) != 1 {
+		t.Fatalf("topics = %+v, want one", view.Stats.Topics)
+	}
+	topic := view.Stats.Topics[0]
+	if topic.Topic != "parse.fresh" || topic.Stream != "trajecta_parse_fresh" || topic.Subject != "trajecta.parse.fresh" ||
+		topic.Messages != 3 || topic.Bytes != 256 || topic.Consumers != 1 || topic.Pending != 2 ||
+		topic.AckPending != 1 || topic.Redelivered != 4 || topic.Consumer != "trajecta_parse_fresh_parse_workers" {
+		t.Fatalf("topic = %+v, want the broker snapshot carried through", topic)
+	}
+}
+
+func TestAnalysisQueueAPIStatsTransportByMode(t *testing.T) {
+	st := analysisQueueTestStore(t)
+	handler := analysisQueueAPIHandler(st, nil, analysisQueueOptions{
+		transport: QueueTransport{
+			Mode:             "embedded",
+			StreamPrefix:     "trajecta",
+			EmbeddedStoreDir: "/app/data/traces/queue",
+			ExternalURL:      "nats://should-not-leak",
+		},
+		stats: &fakeQueueStatsProvider{snapshot: queue.BrokerStats{Connected: true}},
+	})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/settings/analysis-queue?include_stats=true", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var view struct {
+		Stats *analysisQueueStats `json:"stats"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if view.Stats == nil {
+		t.Fatal("stats missing")
+	}
+	if view.Stats.Transport.Mode != "embedded" || view.Stats.Transport.EmbeddedStoreDir != "/app/data/traces/queue" {
+		t.Fatalf("transport = %+v, want embedded store dir", view.Stats.Transport)
+	}
+	if view.Stats.Transport.ExternalURL != "" {
+		t.Fatalf("embedded transport exposed external URL %q", view.Stats.Transport.ExternalURL)
+	}
+}
+
+func TestAnalysisQueueAPIStatsFailureDegradesWithoutFailingThePage(t *testing.T) {
+	st := analysisQueueTestStore(t)
+	rawURL := "nats://user:secret@nats.example:4222"
+	provider := &fakeQueueStatsProvider{
+		snapshot: queue.BrokerStats{
+			Connected: false,
+			Topics: []queue.TopicStats{{
+				Topic:   "parse.fresh",
+				Stream:  "trajecta_parse_fresh",
+				Subject: "trajecta.parse.fresh",
+				// A differently normalised URL with an '@' inside the password
+				// and a query token: the full token is parsed and redacted.
+				Error: "dial nats://user:p@ss@nats.example:4222/status?token=topsecret: connection refused",
+			}},
+		},
+		err: errors.New("dial " + rawURL + ": connection refused"),
+	}
+	handler := analysisQueueAPIHandler(st, nil, analysisQueueOptions{
+		transport: QueueTransport{
+			Mode:         "external",
+			StreamPrefix: "trajecta",
+			ExternalURL:  rawURL,
+		},
+		stats: provider,
+	})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/settings/analysis-queue?include_stats=1", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	if strings.Contains(body, "secret") || strings.Contains(body, "p@ss") || strings.Contains(body, "topsecret") {
+		t.Fatalf("broker error leaked credentials: %s", body)
+	}
+	var view struct {
+		Stats *analysisQueueStats `json:"stats"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if view.Stats == nil {
+		t.Fatal("stats missing")
+	}
+	if view.Stats.Error == "" || !strings.Contains(view.Stats.Error, "REDACTED") {
+		t.Fatalf("stats.error = %q, want a redacted broker error", view.Stats.Error)
+	}
+	if view.Stats.Transport.Connected == nil || *view.Stats.Transport.Connected {
+		t.Fatalf("connected = %v, want false", view.Stats.Transport.Connected)
+	}
+	if len(view.Stats.Topics) != 1 || view.Stats.Topics[0].Error == "" ||
+		!strings.Contains(view.Stats.Topics[0].Error, "REDACTED") || strings.Contains(view.Stats.Topics[0].Error, "p@ss") {
+		t.Fatalf("topics = %+v, want redacted per-topic error", view.Stats.Topics)
 	}
 }

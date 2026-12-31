@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 
+	"github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/observeworker"
 	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
+	"github.com/kingfs/Trajecta/internal/queue"
+	"github.com/kingfs/Trajecta/internal/redaction"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -35,6 +40,46 @@ type analysisQueueView struct {
 	Queue           analysisQueueDepth   `json:"queue"`
 	Backfill        store.BackfillCursor `json:"backfill"`
 	RuntimeAttached bool                 `json:"runtime_attached"`
+	// Stats is present only when the caller asks for it with
+	// ?include_stats=1: it carries deployment transport facts and live JetStream
+	// topic state. Other readers of this endpoint (the Live page, the service
+	// status panel) keep the light payload.
+	Stats *analysisQueueStats `json:"stats,omitempty"`
+}
+
+// QueueTransport is the deployment-level queue transport shown read-only in
+// the Monitor. The external URL is redacted before it leaves the API.
+type QueueTransport struct {
+	Mode             string `json:"mode,omitempty"`
+	StreamPrefix     string `json:"stream_prefix,omitempty"`
+	Connected        *bool  `json:"connected,omitempty"`
+	EmbeddedStoreDir string `json:"embedded_store_dir,omitempty"`
+	ExternalURL      string `json:"external_url,omitempty"`
+}
+
+type analysisQueueStats struct {
+	Transport QueueTransport       `json:"transport"`
+	Topics    []analysisQueueTopic `json:"topics"`
+	Error     string               `json:"error,omitempty"`
+}
+
+type analysisQueueTopic struct {
+	Topic       string `json:"topic"`
+	Stream      string `json:"stream"`
+	Subject     string `json:"subject"`
+	Messages    uint64 `json:"messages"`
+	Bytes       uint64 `json:"bytes"`
+	Consumers   int    `json:"consumers"`
+	Consumer    string `json:"consumer,omitempty"`
+	Pending     uint64 `json:"pending"`
+	AckPending  int    `json:"ack_pending"`
+	Redelivered int    `json:"redelivered"`
+	Error       string `json:"error,omitempty"`
+}
+
+type analysisQueueOptions struct {
+	transport QueueTransport
+	stats     queue.StatsProvider
 }
 
 type analysisQueuePatch struct {
@@ -65,7 +110,11 @@ func (e *analysisQueuePatchRejection) Error() string { return "analysis queue pa
 // stored row is what a restart picks up. Fresh parse and reanalysis are
 // dispatched through the queue, so only backfill pacing and parse retry bounds
 // remain here.
-func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSettings) http.HandlerFunc {
+func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSettings, opts ...analysisQueueOptions) http.HandlerFunc {
+	var option analysisQueueOptions
+	if len(opts) > 0 {
+		option = opts[0]
+	}
 	// The configuration transaction orders the database writes. This mutex keeps
 	// the runtime publication in the same order as the commits: without it a
 	// fast second PATCH could publish before a slower first one and leave the
@@ -112,12 +161,16 @@ func analysisQueueAPIHandler(st *store.Store, settings *observeworker.RuntimeSet
 			if settings != nil {
 				current = settings.Get()
 			}
-			writeJSON(w, http.StatusOK, analysisQueueView{
+			view := analysisQueueView{
 				AnalysisQueueSettings: current,
 				Queue:                 analysisQueueDepthFor(r.Context(), st),
 				Backfill:              st.LoadBackfillState(r.Context()),
 				RuntimeAttached:       settings != nil,
-			})
+			}
+			if includeQueueStats(r) {
+				view.Stats = analysisQueueStatsFor(r.Context(), option.transport, option.stats)
+			}
+			writeJSON(w, http.StatusOK, view)
 		case http.MethodPatch:
 			var patch analysisQueuePatch
 			if err := httpx.DecodeJSON(w, r, &patch, httpx.DefaultMaxBodyBytes); err != nil {
@@ -251,4 +304,98 @@ func analysisQueueDepthFor(ctx context.Context, st *store.Store) analysisQueueDe
 		depth.Attributed = count
 	}
 	return depth
+}
+
+func includeQueueStats(r *http.Request) bool {
+	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("include_stats"))) {
+	case "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+// analysisQueueStatsFor merges deployment transport facts with one live broker
+// snapshot. A provider failure is data on the response, never a failed page
+// read: the settings and ledger counts are still useful while NATS is down.
+func analysisQueueStatsFor(ctx context.Context, transport QueueTransport, provider queue.StatsProvider) *analysisQueueStats {
+	rawExternalURL := transport.ExternalURL
+	if transport.Mode == config.QueueModeExternal {
+		transport.EmbeddedStoreDir = ""
+	} else if transport.Mode == config.QueueModeEmbedded {
+		transport.ExternalURL = ""
+	}
+	if transport.ExternalURL != "" {
+		transport.ExternalURL = redactQueueURL(transport.ExternalURL)
+	}
+	out := &analysisQueueStats{
+		Transport: transport,
+		Topics:    make([]analysisQueueTopic, 0),
+	}
+	if provider == nil {
+		out.Error = "queue statistics are unavailable"
+		return out
+	}
+	snapshot, err := provider.Stats(ctx)
+	connected := snapshot.Connected
+	out.Transport.Connected = &connected
+	if err != nil {
+		out.Error = redactQueueError(err.Error(), rawExternalURL)
+	}
+	for _, topic := range snapshot.Topics {
+		out.Topics = append(out.Topics, analysisQueueTopic{
+			Topic:       topic.Topic,
+			Stream:      topic.Stream,
+			Subject:     topic.Subject,
+			Messages:    topic.Messages,
+			Bytes:       topic.Bytes,
+			Consumers:   topic.Consumers,
+			Consumer:    topic.Consumer,
+			Pending:     topic.Pending,
+			AckPending:  topic.AckPending,
+			Redelivered: topic.Redelivered,
+			Error:       redactQueueError(topic.Error, rawExternalURL),
+		})
+	}
+	return out
+}
+
+var queueErrorURLPattern = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"'<>]+`)
+
+// redactQueueURL hides userinfo entirely and delegates query redaction to the
+// shared display-URL helper. NATS URLs may carry a token as the username, so
+// keeping the username is not safe here.
+func redactQueueURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return "(invalid)"
+	}
+	if parsed.User != nil {
+		parsed.User = url.UserPassword("REDACTED", "REDACTED")
+	}
+	return redaction.DisplayURL(parsed.String())
+}
+
+// redactQueueError strips credentials from a broker error before it reaches the
+// browser. NATS errors normally name the server address, but a dial failure can
+// echo the configured URL, which may embed credentials. Each URL-shaped token
+// is redacted as a whole (so a password containing '@' or a query token cannot
+// slip through) and the remaining text goes through the shared metadata
+// redactor.
+func redactQueueError(message, rawURL string) string {
+	if message == "" {
+		return ""
+	}
+	if rawURL != "" {
+		message = strings.ReplaceAll(message, rawURL, redactQueueURL(rawURL))
+	}
+	message = queueErrorURLPattern.ReplaceAllStringFunc(message, func(token string) string {
+		core := strings.TrimRight(token, ".,;:!?)]}")
+		return redactQueueURL(core) + token[len(core):]
+	})
+	return redaction.MetadataText(message)
 }

@@ -1072,3 +1072,106 @@ func TestHeartbeatIntervalForAckWait(t *testing.T) {
 		}
 	}
 }
+
+// --- stats ------------------------------------------------------------------
+
+func topicStatsFor(t *testing.T, stats queue.BrokerStats, topic queue.Topic) queue.TopicStats {
+	t.Helper()
+	for _, item := range stats.Topics {
+		if item.Topic == string(topic) {
+			return item
+		}
+	}
+	t.Fatalf("stats missing topic %q: %+v", topic, stats.Topics)
+	return queue.TopicStats{}
+}
+
+func TestStatsReportsStreamAndConsumerState(t *testing.T) {
+	b := openTestBroker(t, Options{})
+	ctx := context.Background()
+
+	stats, err := b.Stats(ctx)
+	if err != nil {
+		t.Fatalf("Stats() error = %v", err)
+	}
+	if !stats.Connected {
+		t.Fatal("Stats().Connected = false, want true for an open embedded broker")
+	}
+	if len(stats.Topics) != len(knownTopics) {
+		t.Fatalf("Stats() topics = %d, want %d", len(stats.Topics), len(knownTopics))
+	}
+	if fresh := topicStatsFor(t, stats, queue.TopicParseFresh); fresh.Stream != "trajecta_parse_fresh" ||
+		fresh.Subject != "trajecta.parse.fresh" || fresh.Messages != 0 {
+		t.Fatalf("empty fresh stats = %+v", fresh)
+	}
+
+	mustPublish(t, b, queue.TopicParseFresh, queue.Message{ID: "stats-1", Kind: "parse", TraceID: "trace-stats"})
+	stats, err = b.Stats(ctx)
+	if err != nil {
+		t.Fatalf("Stats() after publish error = %v", err)
+	}
+	fresh := topicStatsFor(t, stats, queue.TopicParseFresh)
+	if fresh.Messages != 1 || fresh.Bytes == 0 {
+		t.Fatalf("fresh stats after publish = %+v, want one stored message with bytes", fresh)
+	}
+	if fresh.Pending != 0 || fresh.AckPending != 0 || fresh.Consumers != 0 {
+		t.Fatalf("fresh consumer counters before a consumer = %+v, want zero", fresh)
+	}
+	if backfill := topicStatsFor(t, stats, queue.TopicParseBackfill); backfill.Messages != 0 {
+		t.Fatalf("backfill stats = %+v, want empty", backfill)
+	}
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	runConsumer(t, b, queue.TopicParseFresh, queue.ConsumeOptions{
+		Durable:    "stats-workers",
+		AckWait:    time.Minute,
+		MaxDeliver: 3,
+	}, func(ctx context.Context, _ queue.Message) error {
+		started <- struct{}{}
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	awaitValue(t, started, 5*time.Second, "fresh stats consumer to receive the message")
+
+	stats, err = b.Stats(ctx)
+	if err != nil {
+		t.Fatalf("Stats() with in-flight message error = %v", err)
+	}
+	fresh = topicStatsFor(t, stats, queue.TopicParseFresh)
+	if fresh.Consumers != 1 || fresh.AckPending != 1 || fresh.Pending != 0 || fresh.Consumer == "" {
+		t.Fatalf("fresh stats while message is in flight = %+v, want one consumer with one ack-pending message", fresh)
+	}
+	close(release)
+	waitFor(t, 5*time.Second, "message to be acknowledged", func() bool {
+		stats, err := b.Stats(ctx)
+		if err != nil {
+			return false
+		}
+		fresh := topicStatsFor(t, stats, queue.TopicParseFresh)
+		return fresh.Messages == 0 && fresh.AckPending == 0
+	})
+}
+
+func TestStatsReportsDisconnectedBroker(t *testing.T) {
+	b := openTestBroker(t, Options{})
+	if err := b.Close(context.Background()); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	stats, err := b.Stats(context.Background())
+	if err == nil {
+		t.Fatal("Stats() after Close returned nil error")
+	}
+	if stats.Connected {
+		t.Fatal("Stats() after Close reports Connected = true")
+	}
+	for _, item := range stats.Topics {
+		if item.Stream == "" || item.Subject == "" || item.Error == "" {
+			t.Fatalf("closed topic stats = %+v, want stream/subject/error populated", item)
+		}
+	}
+}

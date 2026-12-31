@@ -82,8 +82,9 @@ Trajecta 的解析与重分析任务采用“数据库账本 + 消息队列投�
   TRAJECTA_QUEUE_NATS_URL=nats://nats:4222
   ```
 
-  不需要额外传入 `--profile` 或 `-f` 文件：Compose 自动读取 `.env` 中的 `COMPOSE_PROFILES`，`docker compose -f docker-compose.yml up -d` 会启动 `nats` 服务。该服务使用 `${NATS_IMAGE:-nats:2.11-alpine}`，以 `-js -sd /data -m 8222` 启动，JetStream 数据写入独立的 `nats-data` 卷，健康检查访问容器内 `http://127.0.0.1:8222/healthz`；`trajecta` 的 `depends_on.nats` 带 `required: false`，profile 未启用时不要求该服务存在，启用时等它 healthy 后再启动。生产 base 文件不向宿主发布 NATS 端口，只有容器网络内的 4222 供 `trajecta` 使用。
-- **栈外独立 NATS**：设置 `TRAJECTA_QUEUE_MODE=external` 与 `TRAJECTA_QUEUE_NATS_URL` 指向已有 broker，*不要*把 `nats` 加入 `COMPOSE_PROFILES`。需要 `creds_file`/`tls_ca` 时在挂载的 `config/config.yaml` 中配置，并把文件 bind mount 进容器。
+  不需要额外传入 `--profile` 或 `-f` 文件：Compose 自动读取 `.env` 中的 `COMPOSE_PROFILES`，`docker compose -f docker-compose.yml up -d` 会启动 `nats` 服务。该服务使用 `${NATS_IMAGE:-nats:2.15-alpine}`，以 `-js -sd /data -m 8222` 启动，JetStream 数据写入独立的 `nats-data` 卷，健康检查访问容器内 `http://127.0.0.1:8222/healthz`；`trajecta` 的 `depends_on.nats` 带 `required: false`，profile 未启用时不要求该服务存在，启用时等它 healthy 后再启动。生产 base 文件不向宿主发布 NATS 端口，只有容器网络内的 4222 供 `trajecta` 使用。
+- **Compose 环境变量透传**：`docker-compose.yml` 会把 `TRAJECTA_QUEUE_MODE`、`TRAJECTA_QUEUE_NATS_URL`、`TRAJECTA_QUEUE_NATS_STREAM_PREFIX`、`TRAJECTA_QUEUE_NATS_CREDS_FILE`、`TRAJECTA_QUEUE_NATS_TLS_CA` 与 `TRAJECTA_QUEUE_EMBEDDED_STORE_DIR` 传入 `trajecta`；空值不会覆盖挂载的 `config/config.yaml`。因此只编辑 `.env` 就能完成 NATS 接入与 stream 前缀/凭据/TLS 路径的覆盖，凭据或 CA 文件本身还需通过 Compose override 挂载到容器内对应路径。
+- **栈外独立 NATS**：设置 `TRAJECTA_QUEUE_MODE=external` 与 `TRAJECTA_QUEUE_NATS_URL` 指向已有 broker，*不要*把 `nats` 加入 `COMPOSE_PROFILES`。需要 `creds_file`/`tls_ca` 时可在挂载的 `config/config.yaml` 中配置，或设置 `TRAJECTA_QUEUE_NATS_CREDS_FILE`/`TRAJECTA_QUEUE_NATS_TLS_CA`（由 `docker-compose.yml` 透传），并把文件 bind mount 进容器。
 - 本地开发叠加 `docker-compose.override.yml` 时，启用 `nats` profile 会把 4222 发布到 `127.0.0.1:${TRAJECTA_NATS_PORT:-4222}`，方便宿主上的客户端；生产 base 文件不含该映射。
 
 内置 `nats` 服务未启用鉴权或 TLS，只应留在 Compose 内部网络：生产 base 文件不发布 4222，override 的回环映射只用于本地开发，不要把它暴露到不可信网络。需要认证/TLS 时使用栈外 NATS，并在 `queue.nats.url`（含凭据或 `creds_file`）与 `tls_ca` 中配置。
@@ -280,7 +281,10 @@ analysis 消息携带 `kind: "analysis"` 与 `analysis_job_id`。`id` 非空时�
 - 旧版写入的 JSON 中多余字段在读取时被忽略，保留字段仍生效；下一次保存只写上述字段。
 - 设置 PATCH 在 `ConfigurationTransaction` 内读改写并校验，提交后立即更新进程内 `RuntimeSettings`；解析 handler 每次投递读取 `parse_max_attempts`，回填消费者与 planner 每次读取最新的回填快照，无需重启。运行中无 worker 时（例如仅 CLI 进程）只保存设置，响应中的 `runtime_attached` 为 `false`。
 - 切换 `backfill_scope` 会在同一事务内清空回填游标与完成标记；`POST /api/settings/analysis-queue/reset-backfill` 同样清空游标（只排队解析，不改动已归属数据）。
-- Monitor 的「系统 → 分析队列」页展示：待解析（新流量）/待解析（历史）及各自运行中数量、进行中总数、失败数、已归属 trace 数，以及回填游标/完成标记与 `runtime_attached` 状态。表单只有上表字段，分「NATS 队列派发」（最大尝试次数）与「历史回填节奏」两段；页面文案明确解析与重分析由 NATS 派发，回填是限速的连续后台扫描。面板只读 `GET/PATCH /api/settings/analysis-queue`、`POST /api/settings/analysis-queue/reset-backfill`。
+- Monitor 的「系统 → 分析队列」页是状态视图，分三块：**队列状态**（传输模式 embedded/external、NATS 连接状态、stream 前缀、外部 URL 或嵌入式存储目录、`runtime_attached`）；**排队与 Topic 统计**（来自应用数据库账本的待解析/进行中/失败/已归属计数，以及来自 JetStream 的每个 topic 的 stream、subject、messages、bytes、pending、ack_pending、redelivered 与可选 topic `error`）；**历史回填**（启用状态、范围、批量/间隔/入队条数/水位、游标或完成标记与「重新回填历史」）。
+- 页面读取 `GET /api/settings/analysis-queue?include_stats=1`：不带 `include_stats` 的 GET 仍只返回设置、账本计数、回填游标与 `runtime_attached`（Live 页与其它轻量读取不触发 NATS 查询）；带 `include_stats=1` 时附加 `stats` 对象：`stats.transport`（`mode`、`stream_prefix`、`connected`、`external_url` 或 `embedded_store_dir`）、`stats.topics[]` 与 `stats.error`。`stats.transport.external_url` 的 userinfo 与敏感 query 参数在响应前脱敏。
+- 统计来自 `natsqueue.Broker.Stats(ctx)`：逐个内置 topic 读取 stream 信息与 consumer 列表，整次快照有 2 秒超时；单个 topic 读取失败写入该 topic 的 `error`，broker 连接失败写入 `stats.error`。统计失败不会让设置/账本读取失败，页面仍显示配置并标注「队列统计不可用」。
+- 运行时策略（上表字段）在「修改配置」对话框中编辑，保存仍走 `PATCH /api/settings/analysis-queue`；对话框同时只读展示部署级 `queue.*` 接入与 Docker Compose 的 `.env` 片段（`COMPOSE_PROFILES=nats`、`TRAJECTA_QUEUE_MODE=external`、`TRAJECTA_QUEUE_NATS_URL=nats://nats:4222`，以及可选的 stream 前缀/凭据/TLS 路径）。`queue.*` 仍需修改 `config/config.yaml` 或 `.env` 并重启 `serve`，页面不写入部署级配置。`POST /api/settings/analysis-queue/reset-backfill` 保留在「历史回填」面板。
 - 实时页的解析队列深度仍按 `parse_jobs` 的 `fresh`/`backfill` 计数展示，由 `traffic` 实时主题更新，页面可见时另有 5 秒采样兜底。
 
 ## 启动、关闭与恢复
@@ -307,7 +311,7 @@ analysis 消息携带 `kind: "analysis"` 与 `analysis_job_id`。`id` 非空时�
 ## 验证入口
 
 - 契约与错误语义：`internal/queue/queue_test.go`。
-- JetStream 实现：`internal/queue/nats/broker_test.go`（嵌入式不监听 TCP、存储目录 `0700`、work-queue stream 与 explicit-ack consumer 拓扑、发布/消费/ack、RetryAfter/Terminal/普通错误/panic/取消、批量暂停与间隔、重启持久化与去重、心跳与默认值）。
+- JetStream 实现：`internal/queue/nats/broker_test.go`（嵌入式不监听 TCP、存储目录 `0700`、work-queue stream 与 explicit-ack consumer 拓扑、发布/消费/ack、RetryAfter/Terminal/普通错误/panic/取消、批量暂停与间隔、重启持久化与去重、心跳与默认值、`Stats` 快照与关闭后的未连接状态）。
 - 发布器与补发：`internal/jobqueue/dispatcher_test.go`（写入即发布、补发器只扫 queued、发布失败可恢复）；`internal/jobqueue/runner_test.go`（三 topic 路由、回填策略）。
 - 账本与 store 守卫：`internal/store/job_ledger_test.go`、`internal/store/job_invariants_test.go`、`internal/store/observation_tx_test.go`。
 - 解析与重分析 worker：`internal/observeworker/handle_trace_test.go`、`worker_test.go`、`atomic_worker_test.go`、`queue_lane_test.go`；`internal/reanalysis/worker_test.go`、`backfill_consistency_test.go`。

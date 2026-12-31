@@ -16,6 +16,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/observeworker"
 	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
+	"github.com/kingfs/Trajecta/internal/queue"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -59,6 +60,14 @@ type RouteOptions struct {
 	// nil means no worker is attached in this process (tests, CLI) and the panel
 	// reports that.
 	AnalysisQueue *observeworker.RuntimeSettings
+	// QueueTransport describes the deployment-level queue transport (embedded
+	// or external). It is read-only in the Monitor; the analysis queue page
+	// renders it next to the live broker statistics.
+	QueueTransport QueueTransport
+	// QueueStats is the live broker snapshot for the analysis queue page. It is
+	// optional: route tests and callers without a broker omit it, and the page
+	// then shows the transport facts without topic statistics.
+	QueueStats queue.StatsProvider
 	// Location anchors the day-based windows and the calendar buckets. A nil
 	// value keeps whatever SetDisplayLocation was last given, which defaults to
 	// Asia/Shanghai.
@@ -238,7 +247,10 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	routes.HandleFunc("/api/settings/routing", monitorAdminRequired(routingSettingsAPIHandler(st, opt.Router), monitorVerifier))
 	// Both routes share one handler so the PATCH publication mutex and the
 	// reset path serialize against each other too, not only against themselves.
-	analysisQueueHandler := analysisQueueAPIHandler(st, opt.AnalysisQueue)
+	analysisQueueHandler := analysisQueueAPIHandler(st, opt.AnalysisQueue, analysisQueueOptions{
+		transport: opt.QueueTransport,
+		stats:     opt.QueueStats,
+	})
 	routes.HandleFunc("/api/settings/analysis-queue", monitorAdminRequired(analysisQueueHandler, monitorVerifier))
 	routes.HandleFunc("/api/settings/analysis-queue/reset-backfill", monitorAdminRequired(analysisQueueHandler, monitorVerifier))
 	routes.HandleFunc("/api/settings/channels", monitorAuthRequired(channelBootstrapSettingsAPIHandler(st, opt.ChannelService), monitorVerifier))

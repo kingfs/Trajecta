@@ -15,6 +15,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/mcpserver"
 	"github.com/kingfs/Trajecta/internal/monitor"
 	"github.com/kingfs/Trajecta/internal/observeworker"
+	"github.com/kingfs/Trajecta/internal/queue"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -35,6 +36,7 @@ func newManagementMuxWithSecretMappings(
 	secretSuppressions monitor.SecretSuppressionAdmin,
 	detectorRuntime *detector.Runtime,
 	analysisQueue *observeworker.RuntimeSettings,
+	queueStats queue.StatsProvider,
 	authStore ...*auth.Store,
 ) *http.ServeMux {
 	mux := http.NewServeMux()
@@ -91,6 +93,15 @@ func newManagementMuxWithSecretMappings(
 	// The build identity is injected at link time into this package (see the
 	// Taskfile's LDFLAGS), so it is handed to the Monitor from here rather than
 	// read there.
+	queueTransport := monitor.QueueTransport{
+		Mode:         cfg.QueueMode(),
+		StreamPrefix: cfg.QueueStreamPrefix(),
+	}
+	if cfg.QueueMode() == config.QueueModeEmbedded {
+		queueTransport.EmbeddedStoreDir = cfg.QueueEmbeddedStoreDir()
+	} else {
+		queueTransport.ExternalURL = cfg.Queue.Nats.URL
+	}
 	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{
 		Router:                           rtr,
 		ParserEngine:                     cfg.Analysis.ParserEngine,
@@ -108,6 +119,8 @@ func newManagementMuxWithSecretMappings(
 		SecretSuppressions:               secretSuppressions,
 		Detectors:                        detectorRuntime,
 		AnalysisQueue:                    analysisQueue,
+		QueueTransport:                   queueTransport,
+		QueueStats:                       queueStats,
 		Location:                         cfg.MonitorLocation(),
 		DebugPprofEnabled:                cfg.DebugPprofEnabled(),
 		About: monitor.AboutOptions{

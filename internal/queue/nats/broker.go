@@ -51,6 +51,7 @@ const (
 	setupTimeout         = 15 * time.Second
 	publishTimeout       = 10 * time.Second
 	fetchFailureBackoff  = 250 * time.Millisecond
+	queueStatsTimeout    = 2 * time.Second
 
 	// Generated names stay well below NATS limits. Both are enforced by
 	// boundName so an oversized caller value cannot make stream creation fail.
@@ -109,6 +110,9 @@ type Broker struct {
 
 // Compile-time check that *Broker satisfies the shared contract.
 var _ queue.Broker = (*Broker)(nil)
+
+// Compile-time check that *Broker can feed the Monitor's queue view.
+var _ queue.StatsProvider = (*Broker)(nil)
 
 // knownTopics are the queues prepared eagerly by Open. Any other valid topic is
 // prepared lazily on first use so the backend stays a general work queue.
@@ -424,6 +428,78 @@ func (b *Broker) Close(ctx context.Context) error {
 		}
 	})
 	return b.closeErr
+}
+
+// Stats reports the live JetStream state for the built-in topic queues. It is
+// read-only and never changes stream or consumer state.
+//
+// The whole snapshot is bounded by queueStatsTimeout so a slow or unreachable
+// external broker cannot stall the Monitor page. A failure for one topic is
+// kept in that TopicStats.Error while the remaining topics still report; only a
+// closed or disconnected broker turns into a top-level error.
+func (b *Broker) Stats(ctx context.Context) (queue.BrokerStats, error) {
+	if b == nil {
+		return queue.BrokerStats{}, errors.New("queue/nats: broker is nil")
+	}
+	connected := !b.closed.Load() && b.nc != nil && b.nc.IsConnected() && b.js != nil
+	stats := queue.BrokerStats{
+		Connected: connected,
+		Topics:    make([]queue.TopicStats, 0, len(knownTopics)),
+	}
+	if !connected {
+		for _, topic := range knownTopics {
+			subject, _ := topicSubject(b.prefix, topic)
+			stats.Topics = append(stats.Topics, queue.TopicStats{
+				Topic:   string(topic),
+				Stream:  streamName(b.prefix, topic),
+				Subject: subject,
+				Error:   "queue broker is not connected",
+			})
+		}
+		return stats, errors.New("queue/nats: broker is not connected")
+	}
+
+	snapshotCtx, cancel := context.WithTimeout(ctx, queueStatsTimeout)
+	defer cancel()
+	for _, topic := range knownTopics {
+		item := queue.TopicStats{Topic: string(topic)}
+		subject, err := topicSubject(b.prefix, topic)
+		if err != nil {
+			item.Error = err.Error()
+			stats.Topics = append(stats.Topics, item)
+			continue
+		}
+		item.Subject = subject
+		item.Stream = streamName(b.prefix, topic)
+		stream, err := b.js.Stream(snapshotCtx, item.Stream)
+		if err != nil {
+			item.Error = err.Error()
+			stats.Topics = append(stats.Topics, item)
+			continue
+		}
+		if info := stream.CachedInfo(); info != nil {
+			item.Messages = info.State.Msgs
+			item.Bytes = info.State.Bytes
+			item.Consumers = info.State.Consumers
+		}
+		lister := stream.ListConsumers(snapshotCtx)
+		for consumer := range lister.Info() {
+			if consumer == nil {
+				continue
+			}
+			if item.Consumer == "" {
+				item.Consumer = consumer.Name
+			}
+			item.Pending += consumer.NumPending
+			item.AckPending += consumer.NumAckPending
+			item.Redelivered += consumer.NumRedelivered
+		}
+		if err := lister.Err(); err != nil {
+			item.Error = err.Error()
+		}
+		stats.Topics = append(stats.Topics, item)
+	}
+	return stats, nil
 }
 
 // stopping reports whether the consumer should exit: the caller cancelled,

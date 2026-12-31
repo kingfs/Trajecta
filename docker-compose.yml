@@ -22,8 +22,9 @@
 #             scripts under scripts/postgres.
 #   nats      optional standalone NATS JetStream broker (profile "nats").
 #             Enable it with COMPOSE_PROFILES=nats in .env and set
-#             TRAJECTA_QUEUE_MODE=external; otherwise Trajecta uses its
-#             in-process embedded queue and no broker container starts.
+#             TRAJECTA_QUEUE_MODE=external and
+#             TRAJECTA_QUEUE_NATS_URL=nats://nats:4222; otherwise Trajecta uses
+#             its in-process embedded queue and no broker container starts.
 #   tools     optional overlay (docker-compose.tools.yml) for SearXNG/web_search.
 
 x-logging: &default-logging
@@ -56,6 +57,12 @@ services:
       # broker is the bundled Compose service.
       TRAJECTA_QUEUE_MODE: ${TRAJECTA_QUEUE_MODE:-}
       TRAJECTA_QUEUE_NATS_URL: ${TRAJECTA_QUEUE_NATS_URL:-}
+      # Optional queue tuning. Empty keeps the mounted config/config.yaml value,
+      # so these only need to be set when the deployment overrides that file.
+      TRAJECTA_QUEUE_NATS_STREAM_PREFIX: ${TRAJECTA_QUEUE_NATS_STREAM_PREFIX:-}
+      TRAJECTA_QUEUE_NATS_CREDS_FILE: ${TRAJECTA_QUEUE_NATS_CREDS_FILE:-}
+      TRAJECTA_QUEUE_NATS_TLS_CA: ${TRAJECTA_QUEUE_NATS_TLS_CA:-}
+      TRAJECTA_QUEUE_EMBEDDED_STORE_DIR: ${TRAJECTA_QUEUE_EMBEDDED_STORE_DIR:-}
 
       # The Monitor terminates TLS itself from the pair mounted at /certs. The
       # listener re-reads the files, so replacing them takes effect on the next

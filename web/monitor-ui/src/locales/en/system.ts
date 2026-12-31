@@ -1,9 +1,14 @@
 /* The system page and its tabs: TLS, network, host, database, queue, tools and operation audits. */
 export default {
   "system.tabQueue": "Analysis queue",
-  "system.queueTitle": "Parse and backfill queue",
-  "system.queueIntro":
-    "Fresh parsing and on-demand reanalysis are dispatched through NATS queue subscriptions. Historical backfill runs continuously in the background at the pace configured below, re-parsing old cassettes without making a newly recorded trace wait behind history.",
+  "system.queueStatusTitle": "Queue status",
+  "system.queueStatusIntro": "NATS JetStream transport, connection state and the attached worker.",
+  "system.queueStatsTitle": "Queue and topic statistics",
+  "system.queueStatsIntro":
+    "Counts come from the parse-job ledger and attributed traces; the topic list comes from JetStream streams and consumers.",
+  "system.queueBackfillTitle": "Historical backfill",
+  "system.queueBackfillIntro":
+    "Re-reads old cassettes in the background at the configured pace to derive project attribution; it only queues parsing and never changes already attributed data.",
   "system.queueAttached": "Active",
   "system.queueDetached": "Saved only (no worker here)",
   "system.queueFreshQueued": "Queued (fresh)",
@@ -11,7 +16,6 @@ export default {
   "system.queueRunning": "Running",
   "system.queueFailed": "Failed",
   "system.queueAttributed": "Attributed traces",
-  "system.queueDispatchSection": "NATS queue dispatch",
   "system.queueMaxAttempts": "Max attempts",
   "system.queueMaxAttemptsHint":
     "How many deliveries a trace gets before it is recorded as failed. A corrupt cassette is permanent, a database hiccup is not.",
@@ -44,6 +48,37 @@ export default {
   "system.queueUnavailable": "Queue settings unavailable",
   "system.queueScope":
     "Stored in the application database (key analysis.queue) and applied to the running worker immediately. Parsing and reanalysis are dispatched through the NATS queue; the sweep only queues historical parses, and every derived row can be deleted and recomputed.",
+  "system.queueTopicsTitle": "Topic statistics",
+  "system.queueTopicsHint":
+    "Messages is the stream message count; Pending is not yet delivered; Ack pending is delivered but unacknowledged; Redelivered is redelivered and unacknowledged.",
+  "system.queueTopicsEmpty": "No topics to display.",
+  "system.queueTopicParseFresh": "Fresh parsing",
+  "system.queueTopicParseBackfill": "Historical backfill parsing",
+  "system.queueTopicAnalysis": "Reanalysis jobs",
+  "system.queueTopicColumn": "Topic",
+  "system.queueTopicMessages": "Messages",
+  "system.queueTopicBytes": "Bytes",
+  "system.queueTopicPending": "Pending",
+  "system.queueTopicAckPending": "Ack pending",
+  "system.queueTopicRedelivered": "Redelivered",
+  "system.queueModeEmbedded": "Embedded queue",
+  "system.queueModeExternal": "External queue",
+  "system.queueModeLabel": "Queue mode",
+  "system.queueConnection": "NATS connection",
+  "system.queueConnected": "Connected",
+  "system.queueDisconnected": "Not connected",
+  "system.queueStreamPrefix": "Stream prefix",
+  "system.queueExternalURL": "NATS URL",
+  "system.queueStoreDir": "Local store",
+  "system.queueTopicsCount": "Topics",
+  "system.queueStatsUnavailable": "Queue statistics unavailable",
+  "system.queueEditConfig": "Edit configuration",
+  "system.queueConfigTitle": "Queue configuration",
+  "system.queueConfigIntro": "Runtime policy applies immediately; deployment-level queue access requires a restart.",
+  "system.queueRuntimePolicy": "Runtime policy",
+  "system.queueDeploymentSection": "Deployment access (read-only)",
+  "system.queueDeploymentHint":
+    "Queue mode and NATS access come from the queue section of config/config.yaml or the TRAJECTA_QUEUE_* environment variables, and changing them requires restarting serve. With Docker Compose, set the following variables in .env; credential and CA files must be mounted into the container with an override.",
   "system.tabDatabase": "Database",
   "system.tabSlowQueries": "Slow queries",
   "system.tabTools": "Server-side tools",
@@ -255,7 +290,6 @@ export default {
   "system.proxyEffectiveShort": "Effective proxy",
   "system.proxyExceptions": "NO_PROXY entries",
   "system.proxyScopeShort": "The outbound proxy is off; every request is direct.",
-  "system.queueFailedDetail": "Failed {count}",
   "system.toolsExecutors": "Executors",
   "system.toolsAvailable": "Available executors",
   // Status summary and project detection health from the new dashboard (UI-12).

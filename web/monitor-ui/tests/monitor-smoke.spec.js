@@ -374,28 +374,69 @@ test.beforeEach(async ({ page }) => {
       });
     }
     if (path === "/api/settings/analysis-queue") {
-      return route.fulfill({
-        json: {
-          parse_max_attempts: 3,
-          backfill_enabled: true,
-          backfill_batch_size: 2,
-          backfill_interval_ms: 5000,
-          backfill_chunk_size: 1000,
-          backfill_low_watermark: 200,
-          backfill_scope: "declarers",
-          runtime_attached: true,
-          queue: {
-            fresh_queued: 4,
-            fresh_running: 1,
-            backfill_queued: 120,
-            backfill_running: 0,
-            running: 1,
-            failed: 0,
-            attributed: 315,
-          },
-          backfill: { project_through: "2026-11-20T10:00:00Z", completed_at: null },
+      const payload = {
+        parse_max_attempts: 3,
+        backfill_enabled: true,
+        backfill_batch_size: 2,
+        backfill_interval_ms: 5000,
+        backfill_chunk_size: 1000,
+        backfill_low_watermark: 200,
+        backfill_scope: "declarers",
+        runtime_attached: true,
+        queue: {
+          fresh_queued: 4,
+          fresh_running: 1,
+          backfill_queued: 120,
+          backfill_running: 0,
+          running: 1,
+          failed: 0,
+          attributed: 315,
         },
-      });
+        backfill: { project_through: "2026-11-20T10:00:00Z", completed_at: null },
+      };
+      // The live-topic read asks for stats explicitly; plain readers (Live,
+      // Services) stay on the light shape the backend actually returns.
+      if (url.searchParams.get("include_stats") === "1") {
+        payload.stats = {
+          transport: { mode: "embedded", stream_prefix: "trajecta", connected: true, embedded_store_dir: "/app/data/traces/queue" },
+          topics: [
+            {
+              topic: "parse.fresh",
+              stream: "trajecta_parse_fresh",
+              subject: "trajecta.parse.fresh",
+              messages: 4,
+              bytes: 2048,
+              consumers: 1,
+              pending: 4,
+              ack_pending: 0,
+              redelivered: 0,
+            },
+            {
+              topic: "parse.backfill",
+              stream: "trajecta_parse_backfill",
+              subject: "trajecta.parse.backfill",
+              messages: 120,
+              bytes: 61440,
+              consumers: 1,
+              pending: 120,
+              ack_pending: 0,
+              redelivered: 0,
+            },
+            {
+              topic: "analysis",
+              stream: "trajecta_analysis",
+              subject: "trajecta.analysis",
+              messages: 0,
+              bytes: 0,
+              consumers: 1,
+              pending: 0,
+              ack_pending: 0,
+              redelivered: 0,
+            },
+          ],
+        };
+      }
+      return route.fulfill({ json: payload });
     }
     if (path === "/api/operation-audits") {
       return route.fulfill({

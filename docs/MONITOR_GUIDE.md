@@ -359,7 +359,7 @@ Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET 
 - **服务状态**：`GET /api/system/host`、`GET /api/system/runtime`、`GET /api/system/db` 与 `GET /api/settings/analysis-queue`；进程、数据库、队列三个独立状态面板，分别展示 PID/启动时间/运行时长/内存/CPU/Go 版本、数据库驱动/版本/大小/连接与连接池、队列待解析/进行中/失败/已归属数量及回填进度。
 - **网络代理**：`GET`/`PATCH /api/settings/network-proxy`。
 - **数据库**：`GET /api/system/db` 与 `GET /api/system/slow-queries`；PostgreSQL 统计与慢查询仍是两个独立面板。
-- **队列**：`GET`/`PATCH /api/settings/analysis-queue` 与 `POST /api/settings/analysis-queue/reset-backfill`。
+- **队列**：`GET /api/settings/analysis-queue?include_stats=1`（返回队列模式/连接与各 topic 的 JetStream 统计）、`PATCH /api/settings/analysis-queue` 与 `POST /api/settings/analysis-queue/reset-backfill`；详见下文。
 - **服务端工具**：`GET /api/responses/function-executors`。
 - **操作审计**：`GET /api/operation-audits`，只读；支持来源、结果、操作者、动作、目标类型/ID、关键词、UTC 日期范围与 limit 过滤，Apply/Reset，keyset `cursor`「加载更多」追加分页，显示 total/`has_more`/刷新时间；安全字段包括时间、来源、操作者、动作、目标、结果+`error_code`、方法与路由、请求 ID、客户端 IP、User-Agent 与白名单变更摘要；页面没有修改、删除、导出或清理入口。
 
@@ -391,7 +391,13 @@ pprof 只在 `debug.pprof_enabled`（`TRAJECTA_DEBUG_PPROF_ENABLED`，默认 fal
 - **新流量解析**和**异步提交的按需重分析**由账本写入后发布的消息直接触发，没有批量或轮询间隔配置。解析消息消费后从账本读取 trace 并解析；重分析消息消费后按 analysis job id 执行。同步执行的重分析在请求内联运行，不经过队列。
 - **历史回填车道**负责重读旧 cassette 派生项目归属等数据，量大且不紧急，按 `analysis.queue` 的批量、间隔与水位持续运行。它只向 `parse_jobs` 写 `backfill` 候选，由队列投递解析 worker，不占用新流量消息的消费能力。
 
-页面展示的计数来自应用数据库账本：待解析（新流量）/待解析（历史）及各自运行中数量、进行中总数、失败数（`parse_jobs.status='failed'`）与已归属 trace 数；顶部标出「正在生效」或「仅保存（本进程无 worker）」以及「回填完成」标记，底部显示历史回填已推进到的时间或未开始/已完成提示。这些设置存于应用数据库的 `app_settings`（键 `analysis.queue`），保存后**立即作用于运行中的解析 handler（最大尝试次数）、回填消费者与 planner**，不需要重启；表单只有以下字段：
+页面是队列状态视图，分三块：
+
+- **队列状态**：队列模式（内置队列 / 外部队列）、NATS 连接状态、Stream 前缀、外部 NATS 地址（userinfo 与敏感 query 参数脱敏）或嵌入式 JetStream 存储目录，以及本进程是否有 worker 附加（「正在生效」/「仅保存（本进程无 worker）」）。
+- **排队与 Topic 统计**：账本计数（待解析新流量/历史及各自运行中数量、进行中总数、失败数 `parse_jobs.status='failed'`、已归属 trace 数）来自应用数据库；Topic 表来自 NATS JetStream，逐 topic 展示 stream、subject、消息数、字节数、待投递（pending）、待确认（ack pending）与重投（redelivered）数量。broker 统计失败不会使设置读取失败，页面会显示「队列统计不可用」并保留其余读数。
+- **历史回填**：当前启用状态、回填范围、批量/间隔/入队条数/水位、回填游标或完成标记，以及「重新回填历史」按钮。
+
+面板右上角的「修改配置」按钮打开对话框编辑运行时策略；对话框同时只读展示部署级队列接入（模式、连接、NATS 地址或存储目录）和 Docker Compose 接入片段（`COMPOSE_PROFILES=nats`、`TRAJECTA_QUEUE_MODE=external`、`TRAJECTA_QUEUE_NATS_URL=nats://nats:4222`）。部署级 `queue.*` 不在此处写入，修改需要重启 `serve`。运行时策略存于应用数据库的 `app_settings`（键 `analysis.queue`），保存后**立即作用于运行中的解析 handler（最大尝试次数）、回填消费者与 planner**，不需要重启；字段如下：
 
 | 字段 | 含义 | 缺省 / 范围 |
 |---|---|---|
@@ -402,6 +408,8 @@ pprof 只在 `debug.pprof_enabled`（`TRAJECTA_DEBUG_PPROF_ENABLED`，默认 fal
 | 每批入队条数 | 水位不足时 planner 一次补充多少条历史候选 | 1000（1–5000） |
 | 队列水位 | 待解析历史任务（queued + running）少于该值就补一批；1 表示只在队列为空时补 | 200（1–10000） |
 | 回填范围 | `只扫可声明目录的客户端`（DSH / Claude Code / Codex）或 `全部 trace` | 只扫声明者 |
+
+页面读取 `GET /api/settings/analysis-queue?include_stats=1`（带 `include_stats` 时才查询 broker 并返回 `stats`）；`GET /api/settings/analysis-queue` 不带参数时仍只返回设置、账本计数、回填游标与 `runtime_attached`，供 Live 页等轻量读取使用。`PATCH` 与 `POST /api/settings/analysis-queue/reset-backfill` 的契约保持不变。
 
 旧的 `parse_batch_size`、`parse_interval_ms`、`analysis_batch_size`、`analysis_interval_ms` 已从界面、API 与存储字段中移除：新流量解析和重分析没有轮询间隔可调。旧版本写入的 `analysis.queue` 行若仍带这些字段，读取时被忽略，保留字段继续生效，下一次保存只写现有字段。`analysis.queue` 的完整字段与 API 契约见 [任务队列与 NATS 投递](./NATS_QUEUE.md)。
 

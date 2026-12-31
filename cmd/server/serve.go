@@ -323,7 +323,7 @@ func runServeWithConfig(configPath string) int {
 			secretMappings = vault
 			secretSuppressions = vault
 		}
-		mux := newManagementMuxWithSecretMappings(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, parseWorker.Settings(), authStore)
+		mux := newManagementMuxWithSecretMappings(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, parseWorker.Settings(), queueBroker, authStore)
 		managementSrv = newManagementHTTPServer(cfg, httpsecurity.Monitor(mux))
 		go func(srv *http.Server, certFile, keyFile string) {
 			addr := srv.Addr
