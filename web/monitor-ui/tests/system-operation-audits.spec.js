@@ -147,6 +147,18 @@ test("the operation audit tab renders the safe columns and appends the next curs
   await expect(page.getByRole("heading", { name: "Operation Audit", exact: true })).toBeVisible();
   await expect(page.getByText("3 entries", { exact: true })).toBeVisible();
 
+  // The table uses the same framed card, tinted header and reset sort control
+  // as the other console lists; the sort affordance must not inherit the
+  // browser's native button chrome.
+  const table = page.locator('[data-slot="data-table"]');
+  await expect(table).toHaveCSS("border-top-width", "1px");
+  await expect(table).toHaveCSS("border-top-left-radius", "16px");
+  const actionHeader = table.locator("thead th", { hasText: "Action" }).first();
+  const actionSort = actionHeader.getByRole("button", { name: "Action", exact: true });
+  await expect(actionSort).toHaveCSS("appearance", "none");
+  await expect(actionSort).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(actionSort).toHaveCSS("border-top-width", "0px");
+
   // The first request uses the URL's limit and sends no cursor.
   await expect.poll(() => auditRequests.length).toBe(1);
   expect(auditRequests[0]).toEqual({ limit: "2" });
@@ -199,6 +211,38 @@ test("the operation audit tab renders the safe columns and appends the next curs
   await expect(rows.nth(2)).toContainText("GPT-4 alias");
   await expect(page.getByText("All 3 entries loaded")).toBeVisible();
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+});
+
+test("sortable audit headers cycle ascending, descending and the server order", async ({ page }) => {
+  await page.goto("/system?tab=operation-audits");
+  await expect(page.getByRole("heading", { name: "Operation Audit", exact: true })).toBeVisible();
+  await expect.poll(() => auditRequests.length).toBe(1);
+
+  const rows = page.locator('[data-slot="data-table"] tbody tr');
+  await expect(rows).toHaveCount(2);
+  const actionHeader = page.locator('[data-slot="data-table"] thead th', { hasText: "Action" }).first();
+  const actionSort = actionHeader.getByRole("button", { name: "Action", exact: true });
+
+  // The API returns newest first, so channel.update precedes channel.model.update.
+  await expect(actionHeader).toHaveAttribute("aria-sort", "none");
+  await expect(rows.nth(0)).toContainText("channel.update");
+  await expect(rows.nth(1)).toContainText("channel.model.update");
+
+  await actionSort.click();
+  await expect(actionHeader).toHaveAttribute("aria-sort", "ascending");
+  await expect(rows.nth(0)).toContainText("channel.model.update");
+  await expect(rows.nth(1)).toContainText("channel.update");
+
+  await actionSort.click();
+  await expect(actionHeader).toHaveAttribute("aria-sort", "descending");
+  await expect(rows.nth(0)).toContainText("channel.update");
+  await expect(rows.nth(1)).toContainText("channel.model.update");
+
+  // A third click clears the sort and restores the order received from the API.
+  await actionSort.click();
+  await expect(actionHeader).toHaveAttribute("aria-sort", "none");
+  await expect(rows.nth(0)).toContainText("channel.update");
+  await expect(rows.nth(1)).toContainText("channel.model.update");
 });
 
 test("filters become the endpoint query and reset returns to the default page", async ({ page, isMobile }) => {

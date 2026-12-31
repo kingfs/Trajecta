@@ -61,13 +61,34 @@ async function mockLive(page) {
             stream_count: 1, session_count: 0, current_rpm: 1, current_tpm: 30,
             avg_rpm: 1, avg_tpm: 30, peak_rpm: 1, peak_tpm: 30,
           },
-          timeline: [],
+          timeline: [
+            {
+              time: "2026-12-10T10:00:00Z",
+              request_count: 1,
+              failed_request: 0,
+              total_tokens: 10,
+              avg_ttft_ms: 150,
+              avg_duration_ms: 800,
+              rpm: 1,
+              tpm: 10,
+            },
+            {
+              time: "2026-12-10T11:00:00Z",
+              request_count: 2,
+              failed_request: 1,
+              total_tokens: 20,
+              avg_ttft_ms: 250,
+              avg_duration_ms: 1200,
+              rpm: 2,
+              tpm: 20,
+            },
+          ],
           breakdown: { models: [], providers: [], endpoints: [], upstreams: [], routing_failure_reasons: [], finding_categories: [] },
           attention: { recent_failures: [], high_risk_findings: [], routing_failures: [], slow_traces: [] },
         } });
       case "/api/traces":
         return route.fulfill({ json: {
-          page: 1, page_size: 100, total: state.items.length, total_pages: 1, refreshed_at: timestamp, items: state.items,
+          page: 1, page_size: 20, total: state.items.length, total_pages: 1, refreshed_at: timestamp, items: state.items,
           stats: {
             total_request: 1, avg_ttft: 200, total_tokens: 30, success_request: 1, failed_request: 0, success_rate: 100,
             current_rpm: 1, current_tpm: 30, avg_rpm: 1, avg_tpm: 30,
@@ -179,7 +200,9 @@ test("live page always reads the trailing 24 hours and strips a legacy window pa
   const stream = state.urls.filter((url) => url.startsWith("/api/traces?"));
   expect(stream.length).toBeGreaterThan(0);
   for (const url of stream) {
-    expect(new URL("https://example.test" + url).searchParams.get("window")).toBe("24h");
+    const search = new URL("https://example.test" + url).searchParams;
+    expect(search.get("window")).toBe("24h");
+    expect(search.get("page_size")).toBe("20");
   }
   const windowed = state.urls.filter((url) => url.startsWith("/api/overview") || url.startsWith("/api/upstreams"));
   expect(windowed.length).toBeGreaterThan(0);
@@ -194,4 +217,37 @@ test("live page always reads the trailing 24 hours and strips a legacy window pa
   await page.getByRole("link", { name: "Back to list", exact: true }).click();
   await expect(page).toHaveURL(/\/live$/);
   await expect(page.getByRole("cell", { name: /model-one/ })).toBeVisible();
+});
+
+test("live page keeps the shared summary strip and the pushed operations view", async ({ page }) => {
+  const state = await mockLive(page);
+  await page.goto("/live");
+
+  const strip = page.locator('[data-slot="stat-strip"]').first();
+  await expect(strip.locator('[data-slot="stat"]')).toHaveCount(4);
+  await expect(strip).toContainText("Requests");
+  await expect(strip).toContainText("100.0% · 1 successful");
+  await expect(strip).toContainText("Avg total request time");
+  await expect(strip).toContainText("Avg TTFT 0.2s");
+  await expect(strip).toContainText("p95 total 1s");
+  await expect(strip).toContainText("RPM (r/m)");
+  await expect(strip).toContainText("window avg 1");
+  await expect(strip).toContainText("TPM (t/m)");
+  await expect(strip).toContainText("Tokens 30");
+  await expect(strip).toContainText("window avg 30");
+  await expect(strip).not.toContainText("Failed");
+  await expect(strip).not.toContainText("peak");
+  // RPM and TPM keep their live sparks, drawn from real timeline buckets.
+  await expect(strip.locator("svg")).toHaveCount(2);
+  await expect(strip.locator("svg path")).toHaveCount(4);
+
+  // The dashboard trends and breakdowns belong to Overview; Live stays the
+  // pushed stream plus the operational readings around it.
+  await expect(page.locator(".recharts-line")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Workspace activity" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Top breakdowns" })).toHaveCount(0);
+  for (const title of ["Request stream", "Channel health", "Analysis queue", "Event mix", "Latency distribution"]) {
+    await expect(page.locator('[data-slot="panel"]').filter({ hasText: title }).first()).toBeVisible();
+  }
+  expect(state.urls.some((url) => url.startsWith("/api/usage/"))).toBe(false);
 });

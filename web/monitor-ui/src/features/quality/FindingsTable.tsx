@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { InlineTag } from "@/components/patterns/badges";
 import { Button } from "@/components/ui/button";
+import { localizedFindingText } from "@/features/quality/findingText";
 import type { Finding } from "@/lib/api/schemas";
 import { formatEvidenceTarget } from "@/lib/conversation";
 import { useI18n } from "@/lib/i18n";
@@ -9,9 +10,10 @@ import { buildTraceLink } from "@/lib/monitor";
 /*
  * The cross-trace findings list, laid out as the new dashboard's table (PR
  * #147): one header row with severity, category, title, trace, detector, node
- * and actions in fixed columns. The old card's evidence link, description,
- * detector version and both trace destinations stay as a full-width second
- * line and action links, so no field or entry point is lost.
+ * and actions in fixed columns. The finding column shows only the localized
+ * title so rows stay compact; the localized description lives in the title
+ * tooltip on that cell. Evidence links, detector version and both trace
+ * destinations stay as a full-width second line and action links.
  *
  * The legacy `.finding-list` / `.finding-card` tokens stay on the root and
  * rows: the smoke suite addresses the rows through them.
@@ -23,7 +25,7 @@ const MUTED = "text-xs leading-relaxed text-muted-foreground";
 const MOBILE_LABEL = `${LABEL} md:hidden`;
 
 export function FindingsTable({ items }: { items: readonly Finding[] }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   return (
     <div data-slot="findings-table" className="finding-list grid overflow-hidden rounded-lg border border-border-subtle bg-card">
       <div className={`hidden border-b border-border-subtle bg-secondary px-4 py-2.5 ${ROW_GRID} md:grid`}>
@@ -37,6 +39,7 @@ export function FindingsTable({ items }: { items: readonly Finding[] }) {
       </div>
       {items.map((finding) => {
         const evidenceTarget = formatEvidenceTarget(finding.evidence_path || finding.node_id || "");
+        const text = localizedFindingText(finding, language);
         return (
           <article
             key={`${finding.trace_id}-${finding.id}`}
@@ -55,9 +58,10 @@ export function FindingsTable({ items }: { items: readonly Finding[] }) {
                   {finding.category || "—"}
                 </span>
               </div>
-              <div className="min-w-0">
-                <strong className="block text-sm font-semibold text-foreground">{finding.title || finding.category}</strong>
-                {finding.description ? <span className={`block ${MUTED}`}>{finding.description}</span> : null}
+              <div className="min-w-0" title={text.description || undefined}>
+                <strong className={`block text-sm font-semibold wrap-anywhere text-foreground${text.description ? " cursor-help" : ""}`}>
+                  {text.title || finding.category}
+                </strong>
               </div>
               <div className="min-w-0">
                 <span className={MOBILE_LABEL}>{t("common.trace")}</span>

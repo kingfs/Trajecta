@@ -1,4 +1,17 @@
-import { CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ReferenceDot,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { useI18n } from "@/lib/i18n";
 import { formatCount, formatTimelineBucketLabel } from "@/lib/monitor";
 
@@ -82,6 +95,12 @@ export type MultiLineChartProps = {
   valueFormatter?: ChartValueFormatter;
   labelFormatter?: ChartLabelFormatter;
   yTickFormatter?: ChartValueFormatter;
+  /**
+   * Mark each series' highest non-zero bucket on the curve. The overview uses
+   * this to keep the peak reading on the larger chart instead of crowding the
+   * KPI strip with a separate peak value.
+   */
+  annotatePeaks?: boolean;
 };
 
 export function MultiLineChart({
@@ -92,16 +111,23 @@ export function MultiLineChart({
   valueFormatter = formatCount,
   labelFormatter = formatTimelineBucketLabel,
   yTickFormatter = valueFormatter,
+  annotatePeaks = false,
 }: MultiLineChartProps) {
   const { t } = useI18n();
   const data = buildChartData(items, series, metric, labelFormatter);
   if (!data.length || !series.length) {
     return <div className="chart-empty grid min-h-[120px] place-items-center text-sm/[inherit] text-faint">{t("common.noTrend")}</div>;
   }
+  const peaks = annotatePeaks ? chartPeaks(data, series) : [];
   return (
     <div className={LINE_CHART_CARD} style={{ height }}>
+      {peaks.length ? (
+        <span className="sr-only">
+          {peaks.map((peak) => `${peak.name}: ${t("overview.peakMarker", { value: valueFormatter(peak.value) })}`).join("; ")}
+        </span>
+      ) : null}
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 10, right: 18, bottom: 0, left: 0 }}>
+        <LineChart data={data} margin={{ top: annotatePeaks ? 24 : 10, right: 18, bottom: 0, left: 0 }}>
           <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
           <XAxis
             dataKey="label"
@@ -129,6 +155,24 @@ export function MultiLineChart({
               dot={false}
               activeDot={{ r: 4 }}
               connectNulls
+            />
+          ))}
+          {peaks.map((peak) => (
+            <ReferenceDot
+              key={`peak-${peak.key}`}
+              x={peak.label}
+              y={peak.value}
+              r={3.5}
+              fill={seriesColor(peak.index)}
+              stroke="var(--card)"
+              strokeWidth={1.5}
+              label={{
+                value: t("overview.peakMarker", { value: valueFormatter(peak.value) }),
+                position: "top",
+                fill: seriesColor(peak.index),
+                fontSize: 11,
+                fontWeight: 600,
+              }}
             />
           ))}
         </LineChart>
@@ -330,6 +374,39 @@ function buildChartData(
     }
     return row;
   });
+}
+
+type ChartPeak = {
+  key: string;
+  index: number;
+  name: string;
+  label: string;
+  value: number;
+};
+
+/**
+ * The highest positive point of every series on the flattened chart rows.
+ * A series with no positive value gets no marker: annotating an all-zero line
+ * would turn an empty window into a row of "Peak 0" labels.
+ */
+function chartPeaks(data: readonly ChartRow[], series: readonly ChartSeries[]): ChartPeak[] {
+  const peaks: ChartPeak[] = [];
+  series.forEach((item, index) => {
+    let peak: ChartPeak | null = null;
+    for (const row of data) {
+      const value = Number(row[item.key] ?? 0);
+      if (!Number.isFinite(value) || value <= 0) {
+        continue;
+      }
+      if (!peak || value > peak.value) {
+        peak = { key: item.key, index, name: item.name || item.key, label: String(row.label), value };
+      }
+    }
+    if (peak) {
+      peaks.push(peak);
+    }
+  });
+  return peaks;
 }
 
 type ChartTooltipProps = {

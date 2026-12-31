@@ -137,6 +137,8 @@ export const findingSchema = z.object({
   confidence: z.number(),
   title: z.string(),
   description: z.string().optional(),
+  title_zh: z.string().optional(),
+  description_zh: z.string().optional(),
   evidence_path: z.string(),
   evidence_excerpt: z.string().optional(),
   node_id: z.string().optional(),

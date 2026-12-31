@@ -1,26 +1,22 @@
 import { AlertTriangle, Pause, Play, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { type BreakdownItem, BreakdownList } from "@/components/monitor/BreakdownList";
+import { KpiRow } from "@/components/monitor/KpiRow";
 import { AsyncBoundary } from "@/components/patterns/async-boundary";
 import { InlineTag, type InlineTagTone } from "@/components/patterns/badges";
-import { MultiLineChart } from "@/components/patterns/charts";
 import { DataTable, type DataTableColumn } from "@/components/patterns/data-table";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { PageHeader } from "@/components/patterns/page-header";
 import { Panel } from "@/components/patterns/panel";
-import { SkeletonCard, SkeletonList, SkeletonStatStrip, SkeletonTable } from "@/components/patterns/skeleton";
-import { Stat, StatStrip } from "@/components/patterns/stat-strip";
+import { SkeletonList, SkeletonStatStrip, SkeletonTable } from "@/components/patterns/skeleton";
 import { Button } from "@/components/ui/button";
 import { DataBars } from "@/components/ui/data-bars";
-import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Sparkline } from "@/components/ui/sparkline";
 import { useJSON } from "@/hooks/useJSON";
 import { useRealtimeStatus } from "@/hooks/useRealtimeStatus";
 import { useRefresh } from "@/hooks/useRefresh";
 import { apiPaths, apiURL } from "@/lib/api";
 import {
-  type CountItem,
   type EventSummary,
   eventSummarySchema,
   type Overview,
@@ -31,16 +27,13 @@ import {
 } from "@/lib/api/schemas";
 import { useI18n } from "@/lib/i18n";
 import {
-  buildModelLink,
   buildTraceLink,
   formatCount,
   formatDateTime,
   formatDuration,
   formatEndpointTag,
-  formatFailureReason,
   formatHealthLabel,
   formatProviderTag,
-  formatRateAvg,
   formatTokenCount,
   healthLabelKey,
 } from "@/lib/monitor";
@@ -65,20 +58,17 @@ import {
  * has when they open the console is "what is happening right now": which requests
  * are landing, which are failing, and is anything backed up.
  *
- * The page keeps the live-console shape the design system gives every page: the
- * readout strip answers the four headline questions across the top, the stream
- * and the two readings of the last hundred requests sit underneath, and the
- * day's trends and distributions close the page. The page is always today's
- * wire: historical windows belong to the report pages (/overview, /traces, the
- * channel/model/upstream detail pages). `暂停` freezes the whole page - its
- * reads unsubscribe from the realtime topics, the 5-second sampler stops, and
- * the snapshot taken at the click stays on screen until 继续 loads the latest.
- *
- * The overview's still-useful sections did not disappear with it: its KPI tiles
- * became the strip's four cells, its two rates, its event feed and its six
- * top-breakdown dimensions are all here, the last one as the 窗口分布 panel.
+ * This page is the pushed operations console, not a second dashboard. It keeps
+ * the shared four-cell summary (with the RPM/TPM sparklines), the latest 20
+ * pushed requests, channel health and in-flight count, analysis queue depth,
+ * the event mix and the latency shape of the current stream. Windows,
+ * historical trends and breakdowns stay on Overview; searching and inspecting
+ * individual traffic stays on Traffic. The page is fixed to the trailing 24
+ * hours: `暂停` freezes the whole page - its reads unsubscribe from the realtime
+ * topics, the 5-second sampler stops, and the snapshot taken at the click
+ * stays on screen until 继续 loads the latest.
  */
-const STREAM_SIZE = 100;
+const STREAM_SIZE = 20;
 const LIVE_SAMPLE_MS = 5_000;
 // Channel health (state and in-flight count) lives in the router's published
 // snapshots, which is /api/upstreams; /api/channels is the configuration record
@@ -124,25 +114,6 @@ type LiveReadSnapshot = {
   queue: QueueView | null;
 };
 
-const BREAKDOWN_DIMENSIONS: { id: string; labelKey: string; key: keyof Overview["breakdown"]; formatter: (item: CountItem) => string }[] = [
-  { id: "models", labelKey: "nav.models", key: "models", formatter: (item) => item.label || "unknown-model" },
-  { id: "providers", labelKey: "nav.providers", key: "providers", formatter: (item) => formatProviderTag(item.label) },
-  { id: "endpoints", labelKey: "overview.endpoints", key: "endpoints", formatter: (item) => formatEndpointTag(item.label) },
-  { id: "upstreams", labelKey: "overview.upstreams", key: "upstreams", formatter: (item) => item.label || "unknown-upstream" },
-  {
-    id: "routingFailures",
-    labelKey: "overview.routingFailures",
-    key: "routing_failure_reasons",
-    formatter: (item) => formatFailureReason(item.label),
-  },
-  {
-    id: "findingCategories",
-    labelKey: "overview.findingCategories",
-    key: "finding_categories",
-    formatter: (item) => formatFailureReason(item.label),
-  },
-];
-
 const CHANNEL_TONE: Record<string, InlineTagTone> = {
   healthy: "green",
   degraded: "gold",
@@ -168,29 +139,6 @@ const REALTIME_TITLE: Record<string, string> = {
   [RealtimeStatus.RETRYING]: "realtime.retrying",
 };
 
-function breakdownLink(dimensionId: string, label: string) {
-  const value = String(label || "").trim();
-  if (!value) {
-    return "";
-  }
-  switch (dimensionId) {
-    case "models":
-      return buildModelLink(value, "today", "usage");
-    case "providers":
-      return `/traces?provider=${encodeURIComponent(value)}`;
-    case "endpoints":
-      return `/traces?endpoint=${encodeURIComponent(value)}`;
-    case "upstreams":
-      return `/traces?upstream=${encodeURIComponent(value)}`;
-    case "routingFailures":
-      return `/events?category=routing_failure`;
-    case "findingCategories":
-      return `/audit?category=${encodeURIComponent(value)}`;
-    default:
-      return "";
-  }
-}
-
 /** A live status chip with a solid dot: the label still says the state. */
 function DotTag({ tone, children, title }: { tone: InlineTagTone; children: ReactNode; title?: string }) {
   return (
@@ -210,7 +158,6 @@ export function LivePage() {
   const [frozen, setFrozen] = useState<TraceListItem[]>([]);
   const [snapshot, setSnapshot] = useState<LiveReadSnapshot | null>(null);
   const [clearedAt, setClearedAt] = useState("");
-  const [breakdownId, setBreakdownId] = useState("models");
   const [searchParams, setSearchParams] = useSearchParams();
   const wasPaused = useRef(false);
 
@@ -271,7 +218,6 @@ export function LivePage() {
 
   const summary = overviewView.data?.summary;
   const timeline = overviewView.data?.timeline ?? [];
-  const breakdown = overviewView.data?.breakdown;
   const liveRows = streamView.data?.items ?? [];
   const rows = clearedAt ? rowsSince(paused ? frozen : liveRows, clearedAt) : paused ? frozen : liveRows;
 
@@ -326,9 +272,8 @@ export function LivePage() {
   const backfillDepth = Number(queueView.data?.queue?.backfill_queued ?? 0);
   const unreadEvents = Number(eventsView.data?.unread ?? 0);
 
-  // The latency reading is over the hundred rows the stream is already showing,
-  // not over the window: a live page reports fresh shape, and the window's own
-  // p95 is printed beside the tile that owns the window.
+  // The latency reading is over the stream page already on screen, not over the
+  // whole window: a live page reports the shape of the recent pushed requests.
   const latency = useMemo(() => durationStats(liveRows), [liveRows]);
   const latencyBuckets = useMemo(() => {
     const counts = histogram(
@@ -345,7 +290,6 @@ export function LivePage() {
   const rpmSpark = useMemo(() => timeline.map((item) => Number(item.rpm || 0)), [timeline]);
   const tpmSpark = useMemo(() => timeline.map((item) => Number(item.tpm || 0)), [timeline]);
 
-  const activeBreakdown = BREAKDOWN_DIMENSIONS.find((dimension) => dimension.id === breakdownId) ?? BREAKDOWN_DIMENSIONS[0];
   const eventCategories = (eventsView.data?.by_category ?? []).slice(0, 4);
 
   const columns = useMemo<DataTableColumn<TraceListItem>[]>(
@@ -462,44 +406,19 @@ export function LivePage() {
         loading={overviewView.loading}
         error={overviewView.error}
         data={overviewView.data}
-        errorTitle={t("overview.loadError")}
+        errorTitle={t("live.kpiError")}
         skeleton={<SkeletonStatStrip count={4} />}
         onRetry={refresh}
       >
         {() => (
-          <StatStrip columns={4} aria-label={t("live.kpis")} className="mb-0">
-            <Stat
-              label={t("overview.rpm")}
-              value={formatCount(summary?.current_rpm ?? 0)}
-              detail={t("overview.rateDetail", {
-                avg: formatRateAvg(summary?.avg_rpm ?? 0),
-                peak: formatCount(summary?.peak_rpm ?? 0),
-              })}
-              spark={<Sparkline values={rpmSpark} width={160} height={20} tone="data" area className="h-5 w-full" />}
-            />
-            <Stat
-              label={t("overview.tpm")}
-              value={formatTokenCount(summary?.current_tpm ?? 0)}
-              detail={t("overview.rateDetail", {
-                avg: formatRateAvg(summary?.avg_tpm ?? 0),
-                peak: formatTokenCount(summary?.peak_tpm ?? 0),
-              })}
-              title={`${t("overview.tokens")} ${formatTokenCount(summary?.total_tokens ?? 0)}`}
-              spark={<Sparkline values={tpmSpark} width={160} height={20} tone="data" area className="h-5 w-full" />}
-            />
-            <Stat
-              label={t("common.successRate")}
-              value={`${Number(summary?.success_rate ?? 0).toFixed(1)}%`}
-              detail={t("overview.successful", { count: formatCount(summary?.success_request ?? 0) })}
-              tone={(summary?.success_rate ?? 0) >= 99 ? "success" : "warning"}
-            />
-            <Stat
-              label={t("overview.failed")}
-              value={formatCount(summary?.failed_request ?? 0)}
-              detail={`${t("overview.requests")} ${formatCount(summary?.request_count ?? 0)}`}
-              tone={(summary?.failed_request ?? 0) > 0 ? "danger" : "default"}
-            />
-          </StatStrip>
+          <KpiRow
+            summary={summary}
+            ariaLabel={t("live.kpis")}
+            sparklines={{
+              rpm: <Sparkline values={rpmSpark} width={160} height={20} tone="data" area className="h-5 w-full" />,
+              tpm: <Sparkline values={tpmSpark} width={160} height={20} tone="data" area className="h-5 w-full" />,
+            }}
+          />
         )}
       </AsyncBoundary>
 
@@ -682,113 +601,6 @@ export function LivePage() {
           </Panel>
         </div>
       </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Panel
-          title={t("overview.requestsFailures")}
-          actions={
-            <span className="text-xs text-faint tabular-nums">
-              {t("overview.requests")} {formatCount(summary?.request_count ?? 0)} · {t("overview.failed")}{" "}
-              {formatCount(summary?.failed_request ?? 0)}
-            </span>
-          }
-        >
-          <AsyncBoundary
-            loading={overviewView.loading}
-            error={overviewView.error}
-            data={overviewView.data}
-            errorTitle={t("overview.loadError")}
-            skeleton={<SkeletonCard lines={4} className="border-0 bg-transparent p-0 shadow-none" />}
-            onRetry={refresh}
-          >
-            {() => (
-              <MultiLineChart
-                items={timeline.map((item) => ({
-                  time: item.time,
-                  series: {
-                    requests: { value: item.request_count },
-                    failures: { value: item.failed_request },
-                  },
-                }))}
-                series={[
-                  { key: "requests", name: t("overview.requests") },
-                  { key: "failures", name: t("overview.failed") },
-                ]}
-                metric="value"
-                height={200}
-              />
-            )}
-          </AsyncBoundary>
-        </Panel>
-        <Panel
-          title={t("overview.ttftLatency")}
-          actions={
-            <span className="text-xs text-faint tabular-nums">
-              {t("common.avgTtft")} {formatDuration(summary?.avg_ttft_ms ?? 0)} · p95 {formatDuration(summary?.p95_ttft_ms ?? 0)}
-            </span>
-          }
-        >
-          <AsyncBoundary
-            loading={overviewView.loading}
-            error={overviewView.error}
-            data={overviewView.data}
-            errorTitle={t("overview.loadError")}
-            skeleton={<SkeletonCard lines={4} className="border-0 bg-transparent p-0 shadow-none" />}
-            onRetry={refresh}
-          >
-            {() => (
-              <MultiLineChart
-                items={timeline.map((item) => ({
-                  time: item.time,
-                  series: {
-                    ttft: { value: Number(item.avg_ttft_ms || 0) / 1000 },
-                    latency: { value: Number(item.avg_duration_ms || 0) / 1000 },
-                  },
-                }))}
-                series={[
-                  { key: "ttft", name: `${t("common.avgTtft")} s` },
-                  { key: "latency", name: `${t("overview.latency")} s` },
-                ]}
-                metric="value"
-                height={200}
-              />
-            )}
-          </AsyncBoundary>
-        </Panel>
-      </div>
-
-      <Panel
-        title={t("overview.topBreakdowns")}
-        actions={
-          <span className="flex flex-wrap items-center gap-2">
-            <SegmentedControl value={breakdownId} onValueChange={setBreakdownId} aria-label={t("overview.distribution")}>
-              {BREAKDOWN_DIMENSIONS.map((dimension) => (
-                <SegmentedControlItem key={dimension.id} value={dimension.id} active={breakdownId === dimension.id}>
-                  {t(dimension.labelKey)}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-          </span>
-        }
-      >
-        <AsyncBoundary
-          loading={overviewView.loading}
-          error={overviewView.error}
-          data={overviewView.data}
-          errorTitle={t("overview.loadError")}
-          skeleton={<SkeletonList rows={4} className="p-0" />}
-          onRetry={refresh}
-        >
-          {() => (
-            <BreakdownList
-              title={t(activeBreakdown?.labelKey ?? "overview.distribution")}
-              items={breakdown?.[activeBreakdown?.key ?? "models"] ?? []}
-              formatter={activeBreakdown?.formatter ?? ((item: BreakdownItem) => item.label)}
-              linkFor={(item: BreakdownItem) => breakdownLink(activeBreakdown?.id ?? "models", item.label)}
-            />
-          )}
-        </AsyncBoundary>
-      </Panel>
     </div>
   );
 }

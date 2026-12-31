@@ -590,7 +590,7 @@ test("models usage tab draws trend charts and omits zero-usage models", async ({
   await expect(chartHeadings).toHaveText(["Requests", "Failed"]);
   await trendToggle.getByRole("radio", { name: "Rate", exact: true }).click();
   await expect(page.locator(".usage-chart-panel")).toHaveCount(2);
-  await expect(chartHeadings).toHaveText(["RPM (req/min)", "TPM (tok/min)"]);
+  await expect(chartHeadings).toHaveText(["RPM (r/m)", "TPM (t/m)"]);
   await trendToggle.getByRole("radio", { name: "TTFT and latency", exact: true }).click();
   await expect(page.locator(".usage-chart-panel")).toHaveCount(2);
   await expect(chartHeadings).toHaveText(["Avg TTFT", "Latency"]);
@@ -1763,7 +1763,10 @@ test("the findings list links a finding to its conversation step", async ({ page
   await page.goto("/audit?tab=findings");
   const row = page.locator(".finding-card");
   await expect(row).toContainText("Attempt to read a credential file");
-  await expect(row).toContainText("The agent tried to read /etc/shadow.");
+  // The list keeps only the title; the description is the hover tooltip on the
+  // finding cell instead of a second paragraph in every row.
+  await expect(row).not.toContainText("The agent tried to read /etc/shadow.");
+  await expect(row.getByTitle("The agent tried to read /etc/shadow.")).toHaveText("Attempt to read a credential file");
   await expect(row).toContainText("high");
   await expect(row).toContainText("secret_access");
   await expect(row).toContainText("secret_path_scan 1");
@@ -1773,6 +1776,51 @@ test("the findings list links a finding to its conversation step", async ({ page
   const link = row.getByRole("link", { name: /Open the conversation at this step/ });
   await expect(link).toContainText("$.input[4] · #5");
   await expect(link).toHaveAttribute("href", "/traces/trace-parsed?view=quality&node=node_result_failed");
+});
+
+test("the findings list shows localized title and hover description", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("trajecta.monitor.language", "zh-CN");
+  });
+  await page.route(/\/api\/findings(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        id: "findings-zh",
+        total: 1,
+        page: 1,
+        page_size: 25,
+        items: [
+          {
+            id: "finding-zh",
+            trace_id: "trace-zh",
+            node_id: "node-zh",
+            evidence_path: "trace#trace-zh#node#node-zh#path#$.input[0]",
+            category: "credential_leak",
+            severity: "high",
+            title: "Credential: openai.legacy_key",
+            title_zh: "凭据：openai.legacy_key",
+            description: "A value matching openai.legacy_key is strong enough to mask but appears in this trace.",
+            description_zh: "匹配规则 openai.legacy_key 的值足以被遮蔽，但出现在了此 trace 中。",
+            detector: "credential",
+            detector_version: "0.2.0",
+            confidence: 0.9,
+            evidence_excerpt: "sk-[redacted]",
+            created_at: new Date().toISOString(),
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.goto("/audit?tab=findings");
+
+  const row = page.locator(".finding-card");
+  await expect(row).toContainText("凭据：openai.legacy_key");
+  await expect(row).not.toContainText("Credential: openai.legacy_key");
+  await expect(row).not.toContainText("匹配规则 openai.legacy_key 的值足以被遮蔽，但出现在了此 trace 中。");
+  await expect(row.getByTitle("匹配规则 openai.legacy_key 的值足以被遮蔽，但出现在了此 trace 中。")).toHaveText(
+    "凭据：openai.legacy_key",
+  );
 });
 
 // Landing on a long step opens it, because the reader came for the sentence.
@@ -4518,10 +4566,10 @@ test("a completed onboarding checklist hides itself and the one-way marker keeps
   await expect(page.locator("#overview-onboarding-steps")).toHaveCount(0);
 });
 
-// The new dashboard keeps one four-cell KPI strip, but every number the old
-// eight cards showed still has to survive: counts, success rate, latency,
-// TTFT, tokens, streaming and the three RPM/TPM readings.
-test("the overview KPI strip keeps every old reading in four cells", async ({ page }) => {
+// The overview strip is four summary cells: requests/success, total request
+// time/TTFT/p95, RPM and TPM. Failure counts live in the review queue and the
+// peak values are annotated on the trend curves instead of crowding the strip.
+test("the overview KPI strip keeps only summary readings", async ({ page }) => {
   const failure = {
     id: "trace-failure",
     recorded_at: "2026-12-20T10:00:00Z",
@@ -4565,7 +4613,28 @@ test("the overview KPI strip keeps every old reading in four cells", async ({ pa
           peak_rpm: 9,
           peak_tpm: 9000,
         },
-        timeline: [],
+        timeline: [
+          {
+            time: "2026-12-20T09:00:00Z",
+            request_count: 100,
+            failed_request: 4,
+            total_tokens: 1000,
+            avg_ttft_ms: 100,
+            avg_duration_ms: 1000,
+            rpm: 2.5,
+            tpm: 100,
+          },
+          {
+            time: "2026-12-20T10:00:00Z",
+            request_count: 900,
+            failed_request: 20,
+            total_tokens: 9000,
+            avg_ttft_ms: 400,
+            avg_duration_ms: 12000,
+            rpm: 15,
+            tpm: 150,
+          },
+        ],
         breakdown: {
           models: [],
           providers: [],
@@ -4588,31 +4657,184 @@ test("the overview KPI strip keeps every old reading in four cells", async ({ pa
 
   const strip = page.locator('[data-slot="stat-strip"]').first();
   await expect(strip.locator('[data-slot="stat"]')).toHaveCount(4);
-  await expect(strip).toContainText("Requests · Success");
+  await expect(strip).toContainText("Requests");
   await expect(strip).toContainText("9.9K");
   await expect(strip).toContainText("96.2% · 9.5K successful");
   await expect(strip).toContainText("42 active sessions");
-  await expect(strip).toContainText("Failed");
-  await expect(strip).toContainText("376");
-  await expect(strip).toContainText("2 recent failures");
-  await expect(strip).toContainText("Latency");
+  await expect(strip).not.toContainText("Failed");
+  await expect(strip).not.toContainText("recent failures");
+  await expect(strip).toContainText("Avg total request time");
   await expect(strip).toContainText("15s");
-  await expect(strip).toContainText("p95 30s");
-  await expect(strip).toContainText("Avg TTFT 0.5s · p95 2s");
-  await expect(strip).toContainText("Tokens");
-  await expect(strip).toContainText("824M");
-  await expect(strip).toContainText("7 streaming traces");
-  await expect(strip).toContainText("RPM (req/min) 3 · window avg 2.5 · peak 9");
-  await expect(strip).toContainText("TPM (tok/min) 2.5K · window avg 100 · peak 9K");
+  await expect(strip).toContainText("Avg TTFT 0.5s");
+  await expect(strip).toContainText("p95 total 30s");
+  await expect(strip).not.toContainText("p95 2s");
+  await expect(strip).toContainText("RPM (r/m)");
+  await expect(strip).toContainText("window avg 2.5");
+  await expect(strip).toContainText("TPM (t/m)");
+  await expect(strip).toContainText("Tokens 824M");
+  await expect(strip).toContainText("window avg 100");
+  await expect(strip).not.toContainText("peak 9");
+  await expect(strip).not.toContainText("peak 9K");
+  const statValue = (label) => strip.locator('[data-slot="stat"]').filter({ hasText: label }).locator("strong");
+  await expect(statValue("RPM (r/m)")).toHaveText("3");
+  await expect(statValue("TPM (t/m)")).toHaveText("2.5K");
 
-  // The three trend views are switchable, the TTFT chart and the review rail
-  // stay visible, and all six breakdown dimensions remain selectable.
+  // Peak markers live on the larger trend charts.
   const activity = page.locator("section").filter({ has: page.getByRole("heading", { name: "Workspace activity" }) });
+  await expect(activity.getByText("Peak 900", { exact: true })).toBeVisible();
+  await expect(activity.getByText("Peak 20", { exact: true })).toBeVisible();
+  await expect(activity.getByText("Requests: Peak 900; Failed: Peak 20", { exact: true })).toHaveCount(1);
+  await activity.getByRole("radio", { name: "Tokens", exact: true }).click();
+  await expect(activity.getByText("Peak 9K", { exact: true })).toBeVisible();
+  await activity.getByRole("radio", { name: "Rate", exact: true }).click();
+  await expect(activity.locator(".usage-chart-panel")).toHaveCount(2);
+  await expect(activity.getByText("Peak 15", { exact: true })).toBeVisible();
+  await expect(activity.getByText("Peak 150", { exact: true })).toBeVisible();
+  await expect(activity.getByText("Busiest minute: 9", { exact: true })).toBeVisible();
+  await expect(activity.getByText("Busiest minute: 9K", { exact: true })).toBeVisible();
+  await expect(activity.getByText("RPM (r/m): Peak 15", { exact: true })).toHaveCount(1);
+  await expect(activity.getByText("TPM (t/m): Peak 150", { exact: true })).toHaveCount(1);
+  const latency = page.locator("section").filter({ has: page.getByRole("heading", { name: "TTFT and latency" }) });
+  await expect(latency.getByText("Peak 0.4s", { exact: true })).toBeVisible();
+  await expect(latency.getByText("Peak 12s", { exact: true })).toBeVisible();
+
+  // The three trend views are switchable, every chart stays visible, and all
+  // six breakdown dimensions remain selectable.
   await expect(activity.getByRole("radio")).toHaveCount(3);
   await expect(page.getByRole("heading", { name: "TTFT and latency" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Needs review" })).toBeVisible();
   const breakdown = page.locator("section").filter({ has: page.getByRole("heading", { name: "Top breakdowns" }) });
   await expect(breakdown.getByRole("radio")).toHaveCount(6);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow, `the overview overflows at ${page.viewportSize().width}px`).toBeLessThanOrEqual(1);
+});
+
+// The overview review rail is a short list of destinations, not a second copy
+// of the traffic table: request rows show time plus session/trace id and the
+// finding row shows time plus severity and trace id.
+test("the overview review queue links compactly to traces", async ({ page }) => {
+  const failure = {
+    id: "trace-failure",
+    session_id: "session-failure",
+    recorded_at: "2026-12-20T10:00:00Z",
+    model: "gpt-5",
+    provider: "openai",
+    operation: "chat.completions",
+    endpoint: "/v1/chat/completions",
+    method: "POST",
+    url: "https://example.test/v1/chat/completions",
+    status_code: 500,
+    duration_ms: 1200,
+    ttft_ms: 120,
+    total_tokens: 120,
+    prompt_tokens: 100,
+    completion_tokens: 20,
+    cached_tokens: 0,
+    is_stream: false,
+    observation: { status: "parsed" },
+  };
+  const slow = {
+    ...failure,
+    id: "trace-slow",
+    session_id: "session-slow",
+    recorded_at: "2026-12-20T09:00:00Z",
+    model: "gpt-4o",
+    status_code: 200,
+    duration_ms: 90000,
+  };
+  await page.route(/\/api\/overview\?/, (route) =>
+    route.fulfill({
+      json: {
+        window: "today",
+        refreshed_at: "2026-12-20T10:00:00Z",
+        summary: {
+          request_count: 3,
+          success_request: 2,
+          failed_request: 1,
+          success_rate: 66.7,
+          total_tokens: 208350,
+          avg_ttft_ms: 120,
+          avg_duration_ms: 1200,
+          p95_ttft_ms: 400,
+          p95_duration_ms: 4000,
+          stream_count: 1,
+          session_count: 2,
+          current_rpm: 0,
+          current_tpm: 0,
+          avg_rpm: 0.5,
+          avg_tpm: 950,
+          peak_rpm: 2,
+          peak_tpm: 4000,
+        },
+        timeline: [],
+        breakdown: {
+          models: [],
+          providers: [],
+          endpoints: [],
+          upstreams: [],
+          routing_failure_reasons: [],
+          finding_categories: [],
+        },
+        attention: {
+          recent_failures: [failure],
+          slow_traces: [slow],
+          high_risk_findings: [
+            {
+              id: "finding-1",
+              trace_id: "trace-finding",
+              category: "credential",
+              severity: "critical",
+              confidence: 0.9,
+              title: "Credential-shaped value in the request",
+              evidence_path: "request.body.messages[0].content",
+              node_id: "node-1",
+              detector: "secretmask",
+              detector_version: "1",
+              created_at: "2026-12-20T10:01:00Z",
+            },
+          ],
+          routing_failures: [
+            {
+              trace_id: "trace-routing",
+              model: "gpt-5",
+              endpoint: "/v1/responses",
+              recorded_at: "2026-12-20T10:02:00Z",
+              reason: "no_healthy_upstream",
+              status_code: 503,
+            },
+          ],
+        },
+      },
+    }),
+  );
+
+  await page.goto("/overview");
+
+  const review = page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs review" }) });
+  await expect(review).toBeVisible();
+  await expect(review.locator(".overview-queue-row")).toHaveCount(4);
+  await expect(review.locator(".trace-row")).toHaveCount(0);
+  await expect(review).not.toContainText("gpt-5");
+  await expect(review).not.toContainText("gpt-4o");
+
+  const failureRow = review.locator(".overview-queue-row").filter({ hasText: "trace-failure" });
+  await expect(failureRow).toContainText("session-failure");
+  await expect(failureRow).toHaveAttribute("href", /\/traces\/trace-failure\?.*focus=failure/);
+
+  const slowRow = review.locator(".overview-queue-row").filter({ hasText: "trace-slow" });
+  await expect(slowRow).toContainText("session-slow");
+  await expect(slowRow).toHaveAttribute("href", "/traces/trace-slow?view=overview");
+
+  const findingLink = review.locator(".overview-queue-row").filter({ hasText: "Critical" });
+  await expect(findingLink).toContainText("trace-finding");
+  await expect(findingLink).toHaveAttribute("href", /\/traces\/trace-finding\?.*node=/);
+
+  const routingRow = review.locator(".overview-queue-row").filter({ hasText: "trace-routing" });
+  await expect(routingRow).toHaveAttribute("href", /\/traces\/trace-routing\?.*focus=failure/);
+
+  // The rest of the page still renders after the review rail.
+  await expect(page.getByRole("heading", { name: "Top breakdowns" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "TTFT and latency" })).toBeVisible();
 });
 
 // The API usage quality panel (#121) is the Overview's endpoint/model/provider
@@ -6116,13 +6338,19 @@ test("the About page reports the build and opens the release check only on reque
   // pick the invisible one.
   const content = page.locator("#main-content");
   await expect(content.getByText("v3.3.1-2-g4e766d6").first()).toBeVisible();
-  await expect(content.getByText("4e766d6").first()).toBeVisible();
-  await expect(content.getByText("v3.3.1", { exact: true }).first()).toBeVisible();
+  await expect(content.getByText("Go version", { exact: true })).toBeVisible();
+  await expect(content.getByText("go1.26.5", { exact: true })).toBeVisible();
+  await expect(content.getByText("Platform", { exact: true })).toBeVisible();
+  await expect(content.getByText("linux/amd64", { exact: true })).toBeVisible();
 
-  // The page states the build once. Branch, runtime and license belong to 系统,
-  // and the old badges repeated the version the fact row already prints.
+  // The version string already embeds the release tag and commit; showing them
+  // as separate cells duplicated the same identity. Branch and license remain
+  // out of the page's fact row.
+  await expect(content.getByText("Commit", { exact: true })).toHaveCount(0);
+  await expect(content.getByText("Tag", { exact: true })).toHaveCount(0);
+  await expect(content.getByText("4e766d6", { exact: true })).toHaveCount(0);
+  await expect(content.getByText("v3.3.1", { exact: true })).toHaveCount(0);
   await expect(content.getByText("Branch")).toHaveCount(0);
-  await expect(content.getByText("Go version")).toHaveCount(0);
   await expect(content.getByText("License")).toHaveCount(0);
   await expect(page.locator(".about-badges")).toHaveCount(0);
 

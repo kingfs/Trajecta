@@ -11,6 +11,7 @@ import (
 
 	auditpkg "github.com/kingfs/Trajecta/internal/audit"
 	"github.com/kingfs/Trajecta/internal/detector"
+	"github.com/kingfs/Trajecta/internal/findingtext"
 	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/pkg/observe"
 )
@@ -33,6 +34,8 @@ type findingView struct {
 	Confidence      float64 `json:"confidence"`
 	Title           string  `json:"title"`
 	Description     string  `json:"description,omitempty"`
+	TitleZh         string  `json:"title_zh,omitempty"`
+	DescriptionZh   string  `json:"description_zh,omitempty"`
 	EvidencePath    string  `json:"evidence_path"`
 	EvidenceExcerpt string  `json:"evidence_excerpt,omitempty"`
 	NodeID          string  `json:"node_id,omitempty"`
@@ -154,6 +157,7 @@ func filterFindingViews(items []findingView, filter store.FindingFilter) []findi
 }
 
 func findingViewFromObservation(finding observe.Finding) findingView {
+	titleZh, descriptionZh := findingtext.Localize(finding.Title, finding.Description)
 	return findingView{
 		ID:              finding.ID,
 		TraceID:         finding.TraceID,
@@ -162,6 +166,8 @@ func findingViewFromObservation(finding observe.Finding) findingView {
 		Confidence:      finding.Confidence,
 		Title:           finding.Title,
 		Description:     finding.Description,
+		TitleZh:         titleZh,
+		DescriptionZh:   descriptionZh,
 		EvidencePath:    finding.EvidencePath,
 		EvidenceExcerpt: finding.EvidenceExcerpt,
 		NodeID:          finding.NodeID,
@@ -254,6 +260,9 @@ func xirDetectionFinding(traceID string, when time.Time, detection auditpkg.Dete
 	if when.IsZero() {
 		when = time.Now().UTC()
 	}
+	title := "Sensitive data: " + detection.Rule
+	description := "Advisory XIR detection; the matched value is not included."
+	titleZh, descriptionZh := findingtext.Localize(title, description)
 	return findingView{
 		// Path last: a JSON path can itself contain a colon (a member name
 		// such as "X-Trace: id"), so the rule and start must come first.
@@ -262,8 +271,10 @@ func xirDetectionFinding(traceID string, when time.Time, detection auditpkg.Dete
 		Category:        "secret_leak",
 		Severity:        severity,
 		Confidence:      detection.Confidence,
-		Title:           "Sensitive data: " + detection.Rule,
-		Description:     "Advisory XIR detection; the matched value is not included.",
+		Title:           title,
+		Description:     description,
+		TitleZh:         titleZh,
+		DescriptionZh:   descriptionZh,
 		EvidencePath:    detection.Path,
 		NodeID:          detection.Path,
 		MatchHash:       matchHash,

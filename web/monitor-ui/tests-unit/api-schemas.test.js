@@ -114,6 +114,8 @@ const finding = {
   confidence: 0.91,
   title: "Attempt to read a credential file",
   description: "The agent tried to read /etc/shadow.",
+  title_zh: "尝试读取凭据文件",
+  description_zh: "Agent 尝试读取 /etc/shadow。",
   evidence_path: "trace#trace-parsed#node#node_result_failed#path#$.input[4]",
   evidence_excerpt: '{"path":"/etc/shadow"}',
   node_id: "node_result_failed",
