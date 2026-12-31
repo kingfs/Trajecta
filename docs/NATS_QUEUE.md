@@ -69,6 +69,27 @@ Trajecta 的解析与重分析任务采用“数据库账本 + 消息队列投�
 
 `stream_prefix` 让多个部署共享同一个 NATS 账号时不会发生 stream/consumer 名称冲突；它不是安全隔离边界（NATS 账号与凭据仍由部署负责）。
 
+### Docker Compose 部署
+
+`docker-compose.yml` 内置可选的 `nats` 服务，使用 Compose profile `nats`：
+
+- **默认（嵌入式）**：`.env` 不启用该 profile，且 `queue.mode` 保持默认 `embedded`。`docker compose -f docker-compose.yml up -d` 只启动 `trajecta` 与 `postgres`，不创建 `nats` 容器或 `nats-data` 卷；NATS 在 `trajecta` 进程内运行。
+- **Compose 托管独立 NATS**：在 `.env` 中启用 profile 并切到外部模式：
+
+  ```dotenv
+  COMPOSE_PROFILES=nats
+  TRAJECTA_QUEUE_MODE=external
+  TRAJECTA_QUEUE_NATS_URL=nats://nats:4222
+  ```
+
+  不需要额外传入 `--profile` 或 `-f` 文件：Compose 自动读取 `.env` 中的 `COMPOSE_PROFILES`，`docker compose -f docker-compose.yml up -d` 会启动 `nats` 服务。该服务使用 `${NATS_IMAGE:-nats:2.11-alpine}`，以 `-js -sd /data -m 8222` 启动，JetStream 数据写入独立的 `nats-data` 卷，健康检查访问容器内 `http://127.0.0.1:8222/healthz`；`trajecta` 的 `depends_on.nats` 带 `required: false`，profile 未启用时不要求该服务存在，启用时等它 healthy 后再启动。生产 base 文件不向宿主发布 NATS 端口，只有容器网络内的 4222 供 `trajecta` 使用。
+- **栈外独立 NATS**：设置 `TRAJECTA_QUEUE_MODE=external` 与 `TRAJECTA_QUEUE_NATS_URL` 指向已有 broker，*不要*把 `nats` 加入 `COMPOSE_PROFILES`。需要 `creds_file`/`tls_ca` 时在挂载的 `config/config.yaml` 中配置，并把文件 bind mount 进容器。
+- 本地开发叠加 `docker-compose.override.yml` 时，启用 `nats` profile 会把 4222 发布到 `127.0.0.1:${TRAJECTA_NATS_PORT:-4222}`，方便宿主上的客户端；生产 base 文件不含该映射。
+
+内置 `nats` 服务未启用鉴权或 TLS，只应留在 Compose 内部网络：生产 base 文件不发布 4222，override 的回环映射只用于本地开发，不要把它暴露到不可信网络。需要认证/TLS 时使用栈外 NATS，并在 `queue.nats.url`（含凭据或 `creds_file`）与 `tls_ca` 中配置。
+
+profile 只控制是否启动 Compose 中的 `nats` 容器，应用侧仍由 `queue.mode` 决定用嵌入式还是外部 NATS；切换模式需要同时修改 `.env` 并重启 `serve`。
+
 ## 队列实现（`internal/queue/nats`）
 
 ### Stream 与 consumer
@@ -268,6 +289,7 @@ analysis 消息携带 `kind: "analysis"` 与 `analysis_job_id`。`id` 非空时�
 - 关闭时先停止接收请求并排空 HTTP 在飞请求，再排空 recorder finalize 队列（其中会入队解析任务），随后取消后台上下文并等待 relay、runner 与其它后台 goroutine 退出；runner 取消时正在执行的 handler 收到取消信号，账本按各自中断路径释放/保留，消息不 ack；之后关闭 broker，最后关闭 store 并冲刷派生队列。嵌入式模式关闭时会等待进程内 NATS server 停止。
 - 未 ack 的消息保留在 JetStream stream 中，下一次启动由 durable consumer 再次投递；账本状态不被队列关闭修改。
 - 若队列存储在停机期间保留，未消费/未 ack 消息继续有效。若丢弃了嵌入式队列存储目录：`queued` 行会在 `serve` 启动后由 relay 重新发布（进程内 seen 初始为空）；但 `running` 行不会由 relay 扫描，可能停留在 `running`，需要通过显式重分析/重新入队处理（解析可用 `analyze reparse --trace-id` 等同步入口结算，分析任务可先取消再重新提交）。
+- Compose 托管的外部 NATS 使用 `nats-data` 卷；删除该卷或执行 `docker compose down -v` 等同于丢弃队列存储，恢复语义同上。从嵌入式切换到外部 NATS（或反向）时，旧 broker 中未 ack 的消息不会迁移；账本仍在 Postgres，`queued` 行由启动后的 relay 重新发布。
 - 应用数据库仍是备份与恢复的主对象；`{{output_dir}}/queue` 是运行时投递状态，不是与 `parse_jobs`/`analysis_jobs` 并列的事实源。存储与备份总览见 [存储与部署](./STORAGE_AND_DEPLOYMENT.md)。
 
 ## 已知边界
