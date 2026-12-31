@@ -76,9 +76,9 @@ func (r *Router) explainProxyEntrypoint(rawPath string, body []byte, entrypoint 
 		return ExplainResult{Error: err.Error()}
 	}
 	// P4 dedup: one feature extraction (one envelope parse) feeds both the
-	// plan's requested model and the conversion annotation; requestModel and a
-	// second extractRequestFeatures call used to re-parse the same body here.
-	features := extractRequestFeatures(rawPath, body)
+	// plan's requested model and the conversion annotation; the request-scoped
+	// cache shares it with the dry-run selection and every probe below.
+	features := requestFeaturesFor(req, rawPath, body)
 	selection, selErr := r.selectTargetsWith(req, body, nil, selectOptions{DryRun: true})
 	result := r.explainResultForSelection(entrypoint, routeplan.ExecutionModeProxyPass, endpoint, features.ModelName, "", selection, selErr)
 	return r.annotateProtocolConversion(result, selection, rawPath, features)
@@ -160,13 +160,13 @@ func upstreamEndpointForProtocol(protocol protocolconvert.Protocol) routeplan.Up
 // dry-runs the entrypoint that decision would take.
 func (r *Router) explainResponses(body []byte, in ExplainRequest) ExplainResult {
 	const rawPath = "/v1/responses"
-	features := extractRequestFeatures(rawPath, body)
-	model := features.ModelName
 	strategy := explainStrategy(in.Strategy)
 	baseReq, err := newExplainRequest(rawPath, body)
 	if err != nil {
 		return ExplainResult{Error: err.Error()}
 	}
+	features := requestFeaturesFor(baseReq, rawPath, body)
+	model := features.ModelName
 
 	nativeAvailable := r.HasSelectableNativeResponsesCandidateWithBody(baseReq, body)
 	nativePresent := r.HasNativeResponsesTargetWithBody(baseReq, body)
@@ -198,12 +198,9 @@ func (r *Router) explainResponses(body []byte, in ExplainRequest) ExplainResult 
 		return r.explainResponsesRejection(features, model, strategy, decision.RejectReason, quotaExhausted, quotaExhausted && !probeNative)
 	default:
 		// Native pass-through: mark the request exactly like the hot path does,
-		// so the dry run applies the same native requirement.
-		req, err := newExplainRequest(rawPath, body)
-		if err != nil {
-			return ExplainResult{Error: err.Error()}
-		}
-		marked := WithNativeResponsesPathRequirement(req)
+		// so the dry run applies the same native requirement. baseReq already
+		// carries the cached envelope parsed above.
+		marked := WithNativeResponsesPathRequirement(baseReq)
 		selection, selErr := r.selectTargetsWith(marked, body, nil, selectOptions{DryRun: true})
 		return r.explainResultForSelection(routeplan.EntrypointResponses, routeplan.ExecutionModeProxyPass, routeplan.UpstreamEndpointResponses, model, strategy, selection, selErr)
 	}
@@ -289,7 +286,11 @@ func explainStrategy(strategy routeplan.ResponsesStrategy) routeplan.ResponsesSt
 }
 
 func newExplainRequest(rawPath string, body []byte) (*http.Request, error) {
-	return http.NewRequest(http.MethodPost, "http://router.invalid"+rawPath, bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, "http://router.invalid"+rawPath, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	return WithRequestParseCache(req), nil
 }
 
 // explainResultForSelection turns a selection (or its failure) into the

@@ -12,9 +12,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/config"
+	"github.com/kingfs/Trajecta/internal/routeplan"
 	"github.com/kingfs/Trajecta/internal/upstream"
 	"github.com/kingfs/Trajecta/pkg/llm"
 	"github.com/kingfs/Trajecta/pkg/protocolconvert"
@@ -136,12 +138,18 @@ type Router struct {
 	strictPriority bool
 	// planEngine selects the final candidate ranking implementation: legacy
 	// (router cost) or route (pkg/route.Plan). Empty is legacy.
-	planEngine  string
-	stopCh      chan struct{}
-	stopOnce    sync.Once
-	refreshMu   sync.Mutex
-	refreshCond *sync.Cond
-	refreshing  bool
+	planEngine string
+	// responsesStrategy is the process-local snapshot of the routing.settings
+	// responses_strategy that decides native versus local Responses execution.
+	// The proxy reads it per request without touching the database; startup and
+	// a successful Monitor PATCH replace it atomically. A nil pointer (router
+	// built outside a handler) reads as the historical auto default.
+	responsesStrategy atomic.Pointer[routeplan.ResponsesStrategy]
+	stopCh            chan struct{}
+	stopOnce          sync.Once
+	refreshMu         sync.Mutex
+	refreshCond       *sync.Cond
+	refreshing        bool
 }
 
 func (r *Router) HealthThresholds() HealthThresholds {
@@ -1187,7 +1195,7 @@ func (r *Router) hasSelectableCandidateWithBody(req *http.Request, body []byte, 
 		return false
 	}
 	rawPath := req.URL.Path
-	features := extractRequestFeatures(rawPath, body)
+	features := requestFeaturesFor(req, rawPath, body)
 	model := features.ModelName
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -1209,7 +1217,7 @@ func (r *Router) HasSelectableNativeResponsesCandidateWithBody(req *http.Request
 		return false
 	}
 	rawPath := req.URL.Path
-	features := extractRequestFeatures(rawPath, body)
+	features := requestFeaturesFor(req, rawPath, body)
 	model := features.ModelName
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -1231,7 +1239,7 @@ func (r *Router) HasNativeResponsesTargetWithBody(req *http.Request, body []byte
 		return false
 	}
 	rawPath := req.URL.Path
-	features := extractRequestFeatures(rawPath, body)
+	features := requestFeaturesFor(req, rawPath, body)
 	if llm.NormalizeEndpoint(rawPath) != "/v1/responses" {
 		return false
 	}
@@ -1274,7 +1282,7 @@ func (r *Router) EarliestAvailabilityFor(req *http.Request, body []byte) (time.T
 		return time.Time{}, false
 	}
 	rawPath := req.URL.Path
-	features := extractRequestFeatures(rawPath, body)
+	features := requestFeaturesFor(req, rawPath, body)
 	model := features.ModelName
 	now := time.Now()
 
@@ -1338,7 +1346,7 @@ func (r *Router) selectTargets(req *http.Request, body []byte, excludeIDs []stri
 // wrapper and Explain is the dry-run wrapper.
 func (r *Router) selectTargetsWith(req *http.Request, body []byte, excludeIDs []string, opts selectOptions) (*Selection, error) {
 	rawPath := req.URL.Path
-	features := extractRequestFeatures(rawPath, body)
+	features := requestFeaturesFor(req, rawPath, body)
 	model := features.ModelName
 	var (
 		stickyKey         string
@@ -1659,6 +1667,42 @@ func (r *Router) SetPlanEngine(engine string) error {
 	return nil
 }
 
+// ResponsesStrategy returns the current responses_strategy snapshot used by the
+// forwarding path. An unset snapshot (a router constructed outside the proxy)
+// keeps the historical auto default.
+func (r *Router) ResponsesStrategy() routeplan.ResponsesStrategy {
+	if r == nil {
+		return routeplan.ResponsesStrategyAuto
+	}
+	if snapshot := r.responsesStrategy.Load(); snapshot != nil {
+		return *snapshot
+	}
+	return routeplan.ResponsesStrategyAuto
+}
+
+// SetResponsesStrategy validates and atomically installs the responses_strategy
+// snapshot. The proxy calls it once at startup and the Monitor calls it after
+// a routing.settings PATCH commits, so requests never read app_settings on the
+// hot path; an empty or unknown value falls back to auto (fail-safe).
+func (r *Router) SetResponsesStrategy(strategy routeplan.ResponsesStrategy) error {
+	if r == nil {
+		return errors.New("router is nil")
+	}
+	normalized := routeplan.ResponsesStrategy(strings.TrimSpace(string(strategy)))
+	switch normalized {
+	case "", routeplan.ResponsesStrategyAuto:
+		normalized = routeplan.ResponsesStrategyAuto
+	case routeplan.ResponsesStrategyPreferNative,
+		routeplan.ResponsesStrategyPreferLocalServer,
+		routeplan.ResponsesStrategyNativeOnly,
+		routeplan.ResponsesStrategyLocalServerOnly:
+	default:
+		return fmt.Errorf("unsupported responses_strategy %q", strategy)
+	}
+	r.responsesStrategy.Store(&normalized)
+	return nil
+}
+
 // normalizePriorityMode maps an empty or unknown value to the historical
 // compat behaviour. Config validation rejects unknown values at load time;
 // this helper keeps programmatic construction safe.
@@ -1852,7 +1896,7 @@ func (r *Router) CredentialQuotaExhaustedError(req *http.Request, body []byte) (
 		return nil, false
 	}
 	rawPath := req.URL.Path
-	features := extractRequestFeatures(rawPath, body)
+	features := requestFeaturesFor(req, rawPath, body)
 	model := features.ModelName
 	requireNativeResponses := requiresNativeResponsesPath(req.Context(), rawPath)
 
@@ -3085,6 +3129,20 @@ type RequestModelResolution struct {
 // the other.
 func ResolveRequestModel(rawPath string, body []byte) RequestModelResolution {
 	env, envErr := xir.ParseEnvelope(body)
+	return resolveModelFromEnvelope(rawPath, body, env, envErr)
+}
+
+// ResolveRequestModelForRequest is ResolveRequestModel with request-scoped
+// envelope reuse: token authorization, route-plan events and recorder model
+// resolution all read the same parse route selection used. It is a no-op
+// wrapper (no cache) for requests that never attached one through
+// WithRequestParseCache.
+func ResolveRequestModelForRequest(req *http.Request, rawPath string, body []byte) RequestModelResolution {
+	env, envErr := requestEnvelope(req, body)
+	return resolveModelFromEnvelope(rawPath, body, env, envErr)
+}
+
+func resolveModelFromEnvelope(rawPath string, body []byte, env xir.Envelope, envErr error) RequestModelResolution {
 	return RequestModelResolution{
 		Model:              modelFromEnvelope(rawPath, body, env, envErr),
 		ModelKeysAmbiguous: envErr == nil && env.ModelKeysAmbiguous,
@@ -3117,7 +3175,20 @@ func modelFromEnvelope(rawPath string, body []byte, env xir.Envelope, envErr err
 	return llm.ModelFromBody(body)
 }
 
+// extractRequestFeatures parses the routing envelope and derives the routing
+// features in one step. The forwarding path goes through requestFeaturesFor so
+// every probe and selection in one request chain shares that single parse.
 func extractRequestFeatures(rawPath string, body []byte) RequestFeatures {
+	env, envErr := xir.ParseEnvelope(body)
+	return featuresFromEnvelope(rawPath, body, env, envErr)
+}
+
+// featuresFromEnvelope derives the routing features from an already-parsed
+// envelope. Path-dependent fields (protocol, Gemini path streaming, path-first
+// model precedence) are recomputed from rawPath on every call so one cached
+// envelope can serve both /v1/responses and its synthesized
+// /v1/chat/completions backend request.
+func featuresFromEnvelope(rawPath string, body []byte, env xir.Envelope, envErr error) RequestFeatures {
 	features := RequestFeatures{
 		RequestBytes:    int64(len(body)),
 		EstPromptTokens: maxFloat(float64(len(body))/4.0, 1),
@@ -3126,11 +3197,8 @@ func extractRequestFeatures(rawPath string, body []byte) RequestFeatures {
 	if protocol, err := protocolconvert.DetectFromPath(rawPath); err == nil {
 		features.Protocol = xir.Protocol(protocol)
 	}
-	// P4 dedup: parse the routing envelope once and share it between the model
-	// resolution and the feature extraction below. requestModel used to parse
-	// the same body a second time on every selection entrypoint, Explain and
-	// retry round.
-	env, envErr := xir.ParseEnvelope(body)
+	// P4 dedup: model resolution and feature extraction below share the envelope
+	// the caller already parsed.
 	features.ModelName = modelFromEnvelope(rawPath, body, env, envErr)
 	if len(body) == 0 {
 		return features

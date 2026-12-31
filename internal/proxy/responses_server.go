@@ -207,7 +207,7 @@ func buildResponsesChatRoutingRequest(ctx context.Context, chatReq runtime.ChatC
 	}
 	routeReq.Header.Set("Content-Type", "application/json")
 	applyCorrelationHeaders(routeReq.Header, ctx)
-	return routeReq, body, nil
+	return router.WithRequestParseCache(routeReq), body, nil
 }
 
 func (a *responsesChatCompletionsAdapter) allCredentialsQuotaError(ctx context.Context, chatReq runtime.ChatCompletionRequest) (*router.SelectionError, bool) {
@@ -365,21 +365,24 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 		completed = true
 		return runtime.ChatCompletionResponse{}, runtime.RecordingPreparationError{Cause: err}
 	}
-	logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
-		Type: "routing.selection",
-		Time: start,
-		Attributes: map[string]interface{}{
-			"upstream_id":       selection.Target.ID,
-			"provider_preset":   selection.Target.Upstream.ProviderPreset,
-			"candidate_count":   selection.CandidateCount,
-			"routing_score":     selection.Score,
-			"routing_policy":    a.routingPolicy,
-			"candidate_targets": selection.Candidates,
-		},
-	})
-	logInfo.Events = append(logInfo.Events, routePlanEventForSelection(routeReq, selection, start, a.routingPolicy, "responses_server"))
-	logInfo.Events = append(logInfo.Events, routingDecisionEvents(selection.Decision, start)...)
-	logInfo.Events = append(logInfo.Events, secretMaskEvents(maskedEvents, start)...)
+	applyDecisionRoutingDetail(&logInfo.Header.Meta, selection.Decision)
+	if logInfo.CollectEvents() {
+		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
+			Type: "routing.selection",
+			Time: start,
+			Attributes: map[string]interface{}{
+				"upstream_id":       selection.Target.ID,
+				"provider_preset":   selection.Target.Upstream.ProviderPreset,
+				"candidate_count":   selection.CandidateCount,
+				"routing_score":     selection.Score,
+				"routing_policy":    a.routingPolicy,
+				"candidate_targets": selection.Candidates,
+			},
+		})
+		logInfo.Events = append(logInfo.Events, routePlanEventForSelection(routeReq, selection, start, a.routingPolicy, "responses_server"))
+		logInfo.Events = append(logInfo.Events, routingDecisionEvents(selection.Decision, start)...)
+		logInfo.Events = append(logInfo.Events, secretMaskEvents(maskedEvents, start)...)
+	}
 	logInfo.MaskAudit = secretMaskAuditRecords(maskedEvents)
 	a.recordModelCallEvent(ctx, logInfo, responsesaudit.ExecutionEvent{
 		EventType: "response.model_call",
@@ -492,7 +495,7 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 		if verdict.Exhausted {
 			quotaExhausted = true
 			quotaUntil, quotaApplied = applyCredentialQuota(a.router, selection.Target, verdict)
-			if quotaApplied {
+			if quotaApplied && logInfo.CollectEvents() {
 				logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
 					Type: "routing.credential_quota",
 					Time: time.Now(),
@@ -513,7 +516,9 @@ func (a *responsesChatCompletionsAdapter) chatCompletionOnce(ctx context.Context
 	logInfo.Header.Meta.StatusCode = statusCode
 	logInfo.Header.Meta.ContentLength = logInfo.Header.Layout.ResBodyLen
 	logInfo.Header.Layout.IsStream = isStream
-	logInfo.Events = append(logInfo.Events, routingOutcomeEvent(selection, statusCode, duration, logInfo.Header.Meta.Error))
+	if logInfo.CollectEvents() {
+		logInfo.Events = append(logInfo.Events, routingOutcomeEvent(selection, statusCode, duration, logInfo.Header.Meta.Error))
+	}
 	if uErr := a.recorder.SubmitLogFile(logInfo); uErr != nil {
 		slog.Error("Failed to update responses chat completion log file", "path", logInfo.Path, "err", uErr)
 	}
@@ -760,21 +765,24 @@ func (h *Handler) prepareLocalResponsesEntryRecording(r *http.Request, body []by
 		ExchangeKind:    "entry",
 		ExchangeRole:    "client_request",
 		MinimalCassette: h.cfg.Trace.MinimalCassette,
+		WireModel:       recordWireModel(recordReq, body),
 	}, body)
 	if err != nil {
 		return nil, err
 	}
-	logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
-		Type:   "responses.entry.target",
-		Time:   startedAt,
-		Method: r.Method,
-		URL:    recordReq.URL.RequestURI(),
-		Attributes: map[string]interface{}{
-			"target_path": targetPath,
-		},
-	})
-	if event, ok := routePlanEventFromContext(r.Context()); ok {
-		logInfo.Events = append(logInfo.Events, event)
+	if logInfo.CollectEvents() {
+		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
+			Type:   "responses.entry.target",
+			Time:   startedAt,
+			Method: r.Method,
+			URL:    recordReq.URL.RequestURI(),
+			Attributes: map[string]interface{}{
+				"target_path": targetPath,
+			},
+		})
+		if event, ok := routePlanEventFromContext(r.Context()); ok {
+			logInfo.Events = append(logInfo.Events, event)
+		}
 	}
 	return &responsesEntryRecorder{
 		recorder:   h.recorder,
@@ -811,7 +819,10 @@ func (r *responsesEntryRecorder) writeHeader(statusCode int, header http.Header)
 	r.logInfo.Header.Meta.StatusCode = statusCode
 	isStream := llm.DetectStreamingResponse(header)
 	r.logInfo.Header.Layout.IsStream = isStream
-	r.pipeline = llm.NewResponsePipeline(r.logInfo.Header.Meta.Provider, r.logInfo.Header.Meta.Endpoint, isStream)
+	r.pipeline = llm.NewResponsePipelineWithOptions(
+		r.logInfo.Header.Meta.Provider, r.logInfo.Header.Meta.Endpoint, isStream,
+		llm.ResponsePipelineOptions{SkipEvents: !r.logInfo.CollectEvents()},
+	)
 	// Headers and the separator are on disk before the asynchronous body writer
 	// starts, so the cassette layout always keeps the header before the body.
 	r.ensureBodyWriter()
@@ -901,7 +912,9 @@ func (r *responsesEntryRecorder) finalize(statusCode int) {
 		if usage, ok := r.pipeline.Usage(); ok {
 			r.logInfo.Header.Usage = recorder.UsageInfo(usage)
 		}
-		r.logInfo.Events = append(r.logInfo.Events, r.pipeline.Events()...)
+		if r.logInfo.CollectEvents() {
+			r.logInfo.Events = append(r.logInfo.Events, r.pipeline.Events()...)
+		}
 	}
 	duration := time.Since(r.startedAt)
 	r.logInfo.Header.Meta.DurationMs = duration.Milliseconds()
@@ -915,17 +928,19 @@ func (r *responsesEntryRecorder) finalize(statusCode int) {
 			r.logInfo.Header.Meta.ExchangeID = "entry:" + responseID
 		}
 	}
-	r.logInfo.Events = append(r.logInfo.Events, recorder.RecordEvent{
-		Type:       "responses.entry.completed",
-		Time:       r.startedAt.Add(duration),
-		Method:     r.logInfo.Header.Meta.Method,
-		URL:        r.logInfo.Header.Meta.URL,
-		StatusCode: r.logInfo.Header.Meta.StatusCode,
-		IsStream:   r.logInfo.Header.Layout.IsStream,
-		Attributes: map[string]interface{}{
-			"target_path": r.targetPath,
-		},
-	})
+	if r.logInfo.CollectEvents() {
+		r.logInfo.Events = append(r.logInfo.Events, recorder.RecordEvent{
+			Type:       "responses.entry.completed",
+			Time:       r.startedAt.Add(duration),
+			Method:     r.logInfo.Header.Meta.Method,
+			URL:        r.logInfo.Header.Meta.URL,
+			StatusCode: r.logInfo.Header.Meta.StatusCode,
+			IsStream:   r.logInfo.Header.Layout.IsStream,
+			Attributes: map[string]interface{}{
+				"target_path": r.targetPath,
+			},
+		})
+	}
 	if err := r.recorder.SubmitLogFile(r.logInfo); err != nil {
 		slog.Error("Failed to update local Responses entry recording", "path", r.logInfo.Path, "err", err)
 	}
@@ -1121,7 +1136,7 @@ func recordResponsesServerChatResponse(rec *recorder.Recorder, logInfo *recorder
 // already happened by then and the trace is more useful with the count than
 // without it.
 func recordSecretRestored(logInfo *recorder.LogInfo, restorer *secretmask.Restorer, at time.Time) {
-	if logInfo == nil || restorer == nil || restorer.Restored() == 0 {
+	if logInfo == nil || restorer == nil || restorer.Restored() == 0 || !logInfo.CollectEvents() {
 		return
 	}
 	logInfo.Events = append(logInfo.Events, secretRestoredEvent(restorer.Restored(), at))
@@ -1181,17 +1196,23 @@ func responsesServerChatResponseSniffer(rec *recorder.Recorder, logInfo *recorde
 		restorer = secretmask.NewRestorer(resp.Body, vault)
 		respBody = restorer
 	}
-	return &gateway.UsageSniffer{
+	sniffer := &gateway.UsageSniffer{
 		Source:      respBody,
 		File:        responseCassetteBody(rec, logInfo, "write chat completion response body"),
 		Count:       &logInfo.Header.Layout.ResBodyLen,
 		Usage:       &logInfo.Usage,
 		RecordUsage: &logInfo.Header.Usage,
-		Pipeline:    llm.NewResponsePipeline(logInfo.Header.Meta.Provider, logInfo.Header.Meta.Endpoint, isStream),
-		Events:      &logInfo.Events,
-		Start:       startedAt,
-		TTFTMs:      &logInfo.Header.Meta.TTFTMs,
-	}, isStream, restorer, nil
+		Pipeline: llm.NewResponsePipelineWithOptions(
+			logInfo.Header.Meta.Provider, logInfo.Header.Meta.Endpoint, isStream,
+			llm.ResponsePipelineOptions{SkipEvents: !logInfo.CollectEvents()},
+		),
+		Start:  startedAt,
+		TTFTMs: &logInfo.Header.Meta.TTFTMs,
+	}
+	if logInfo.CollectEvents() {
+		sniffer.Events = &logInfo.Events
+	}
+	return sniffer, isStream, restorer, nil
 }
 
 func chatCompletionResponseError(statusCode int, status string, body []byte) error {

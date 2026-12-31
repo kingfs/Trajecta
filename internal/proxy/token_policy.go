@@ -198,7 +198,7 @@ func (h *Handler) enforceTokenModelPolicy(w http.ResponseWriter, r *http.Request
 	if h.tokenPolicyExemptModelPath(r) {
 		return false
 	}
-	resolution := router.ResolveRequestModel(tokenPolicyRequestPath(r), bodyBytes)
+	resolution := router.ResolveRequestModelForRequest(r, tokenPolicyRequestPath(r), bodyBytes)
 	if resolution.ModelKeysAmbiguous {
 		writeProxyError(w, r, http.StatusBadRequest, "invalid_request_body",
 			"request body defines multiple model keys; send exactly one model")

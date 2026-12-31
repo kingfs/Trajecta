@@ -125,6 +125,13 @@ func routingSettingsAPIHandler(st *store.Store, rtr *router.Router) http.Handler
 			// fallible, record that outcome before marking handled.
 			opaudit.MarkHandled(r.Context())
 			if rtr != nil {
+				// The proxy reads responses_strategy from this process-local
+				// snapshot instead of querying app_settings per request; refresh
+				// it now that the transaction above committed.
+				if err := rtr.SetResponsesStrategy(routeplan.ResponsesStrategy(saved.ResponsesStrategy)); err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+					return
+				}
 				if err := rtr.SetPriorityMode(saved.PriorityMode); err != nil {
 					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 					return
