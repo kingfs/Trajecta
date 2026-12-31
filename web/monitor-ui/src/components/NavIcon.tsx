@@ -9,6 +9,7 @@ import {
   type LucideIcon,
   Package,
   PanelLeft,
+  Play,
   Plug,
   Puzzle,
   Radio,
@@ -36,6 +37,7 @@ import { cn } from "@/lib/utils";
 export const NAV_ICONS = {
   sidebar: PanelLeft,
   grid: LayoutGrid,
+  play: Play,
   bell: Bell,
   activity: Activity,
   shield: Shield,

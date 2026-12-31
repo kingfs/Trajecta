@@ -68,6 +68,7 @@ export default {
   "nav.quality": "Quality",
   "nav.access": "Access",
   "nav.live": "Live",
+  "nav.playground": "Playground",
   "topbar.detail": "Detail",
   "topbar.breadcrumb": "Breadcrumb",
   "topbar.connected": "Connected",

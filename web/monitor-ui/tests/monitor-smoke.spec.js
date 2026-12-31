@@ -5535,6 +5535,7 @@ test("the migrated selects keep the empty option and its label", async ({ page }
 test("every route and every tab renders without reaching the error boundary", async ({ page }) => {
   const PAGES = [
     ["/overview", []],
+    ["/playground", []],
     ["/traces", ["requests", "sessions"]],
     ["/events", []],
     ["/audit", ["issues", "security", "lineage", "analysis", "xir"]],

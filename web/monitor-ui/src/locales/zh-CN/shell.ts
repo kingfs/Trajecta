@@ -68,6 +68,7 @@ export default {
   "nav.quality": "质量",
   "nav.access": "接入",
   "nav.live": "实时",
+  "nav.playground": "调试台",
   "topbar.detail": "详情",
   "topbar.breadcrumb": "面包屑",
   "topbar.connected": "已连接",

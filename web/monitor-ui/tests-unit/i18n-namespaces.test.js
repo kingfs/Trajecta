@@ -24,6 +24,7 @@ const NAMESPACES = [
   "events",
   "about",
   "system",
+  "playground",
 ];
 
 const LANGUAGES = ["en", "zh-CN"];
@@ -38,7 +39,7 @@ async function load(language) {
 }
 
 describe("locale namespaces", () => {
-  it("ships the same 14 namespaces in both languages", async () => {
+  it("ships the same 15 namespaces in both languages", async () => {
     for (const language of LANGUAGES) {
       const tables = await load(language);
       assert.deepEqual(Object.keys(tables).sort(), [...NAMESPACES].sort(), `${language} namespace set differs`);
@@ -140,7 +141,8 @@ describe("locale namespaces", () => {
       // and hint, four routing states, quota-rest deadline/reason,
       // empty/legacy states, and the add/edit/toggle/reorder/delete labels,
       // confirmations and errors.
-      assert.equal(seen.size, 2740, `${language} flattened key count changed`);
+      // The Browser Playground (#13b) adds 41 playground.* keys plus nav.playground (+42).
+      assert.equal(seen.size, 2782, `${language} flattened key count changed`);
     }
   });
 });
