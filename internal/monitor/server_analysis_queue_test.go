@@ -1,7 +1,9 @@
 package monitor
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,12 +12,14 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/observeworker"
+	"github.com/kingfs/Trajecta/internal/queue"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
-// The queue panel is the only place an operator can pace the two parse lanes.
-// What it writes has to (a) validate, (b) persist for the next restart and
-// (c) reach the running worker immediately.
+// The queue panel is where an operator tunes the historical backfill pace and
+// the parse retry bound. What it writes has to (a) validate, (b) persist for the
+// next restart, (c) reach the running worker immediately, and (d) expose only
+// the settings the queue actually consumes.
 
 func analysisQueueTestStore(t *testing.T) *store.Store {
 	t.Helper()
@@ -38,19 +42,29 @@ func TestAnalysisQueueAPIReadsDefaultsAndAppliesPatch(t *testing.T) {
 		t.Fatalf("GET status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 	var view struct {
-		ParseBatchSize  int  `json:"parse_batch_size"`
-		ParseIntervalMs int  `json:"parse_interval_ms"`
-		BackfillEnabled bool `json:"backfill_enabled"`
-		RuntimeAttached bool `json:"runtime_attached"`
+		ParseMaxAttempts  int  `json:"parse_max_attempts"`
+		BackfillEnabled   bool `json:"backfill_enabled"`
+		BackfillBatchSize int  `json:"backfill_batch_size"`
+		BackfillChunkSize int  `json:"backfill_chunk_size"`
+		RuntimeAttached   bool `json:"runtime_attached"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if view.ParseBatchSize != 10 || view.ParseIntervalMs != 5000 || !view.BackfillEnabled || !view.RuntimeAttached {
+	if view.ParseMaxAttempts != 3 || view.BackfillBatchSize != 2 || view.BackfillChunkSize != 1000 || !view.BackfillEnabled || !view.RuntimeAttached {
 		t.Fatalf("view = %+v, want the defaults with a worker attached", view)
 	}
+	var raw map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("decode raw: %v", err)
+	}
+	for _, removed := range []string{"parse_batch_size", "parse_interval_ms", "analysis_batch_size", "analysis_interval_ms"} {
+		if _, ok := raw[removed]; ok {
+			t.Fatalf("GET payload still exposes removed field %q: %v", removed, raw)
+		}
+	}
 
-	body := `{"parse_batch_size":25,"parse_interval_ms":1000,"backfill_enabled":false,"backfill_chunk_size":10,"backfill_scope":"all","analysis_batch_size":9,"analysis_interval_ms":2000}`
+	body := `{"parse_max_attempts":5,"backfill_enabled":false,"backfill_batch_size":4,"backfill_interval_ms":1500,"backfill_chunk_size":10,"backfill_scope":"all"}`
 	recorder = httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPatch, "/api/settings/analysis-queue", strings.NewReader(body)))
 	if recorder.Code != http.StatusOK {
@@ -59,19 +73,20 @@ func TestAnalysisQueueAPIReadsDefaultsAndAppliesPatch(t *testing.T) {
 	// Runtime first: a control that claims to have taken effect must already be
 	// pacing the loop.
 	active := holder.Get()
-	if active.ParseBatchSize != 25 || active.ParseIntervalMs != 1000 || active.BackfillEnabled {
+	if active.ParseMaxAttempts != 5 || active.BackfillEnabled || active.BackfillBatchSize != 4 ||
+		active.BackfillIntervalMs != 1500 {
 		t.Fatalf("runtime settings = %+v", active)
 	}
 	// And persisted for the next restart.
 	stored := st.LoadAnalysisQueueSettings(t.Context())
-	if stored.ParseBatchSize != 25 || stored.BackfillEnabled {
+	if stored.ParseMaxAttempts != 5 || stored.BackfillEnabled {
 		t.Fatalf("stored settings = %+v", stored)
 	}
 	if stored.BackfillChunkSize != 10 {
 		t.Fatalf("backfill chunk = %d, want the patched value", stored.BackfillChunkSize)
 	}
-	if stored.BackfillScope != store.BackfillScopeAll || stored.AnalysisBatchSize != 9 || stored.AnalysisIntervalMs != 2000 {
-		t.Fatalf("stored = %+v, want scope and analysis pacing patched", stored)
+	if stored.BackfillScope != store.BackfillScopeAll || stored.BackfillBatchSize != 4 || stored.BackfillIntervalMs != 1500 {
+		t.Fatalf("stored = %+v, want scope and backfill pacing patched", stored)
 	}
 }
 
@@ -79,11 +94,11 @@ func TestAnalysisQueueAPIRejectsAnIntervalBelowTheFloor(t *testing.T) {
 	st := analysisQueueTestStore(t)
 	handler := analysisQueueAPIHandler(st, nil)
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPatch, "/api/settings/analysis-queue", strings.NewReader(`{"parse_interval_ms":1}`)))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPatch, "/api/settings/analysis-queue", strings.NewReader(`{"backfill_interval_ms":1}`)))
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if !strings.Contains(recorder.Body.String(), "parse_interval_ms") {
+	if !strings.Contains(recorder.Body.String(), "backfill_interval_ms") {
 		t.Fatalf("body = %s, want the field named", recorder.Body.String())
 	}
 }
@@ -135,8 +150,8 @@ func TestAnalysisQueueAPIConcurrentPatchesBothSurvive(t *testing.T) {
 		}
 		holder.Set(store.DefaultAnalysisQueueSettings())
 		bodies := []string{
-			`{"parse_batch_size":25}`,
-			`{"analysis_batch_size":9}`,
+			`{"parse_max_attempts":5}`,
+			`{"backfill_batch_size":4}`,
 		}
 		recorders := make([]*httptest.ResponseRecorder, len(bodies))
 		start := make(chan struct{})
@@ -158,11 +173,11 @@ func TestAnalysisQueueAPIConcurrentPatchesBothSurvive(t *testing.T) {
 			}
 		}
 		stored := st.LoadAnalysisQueueSettings(t.Context())
-		if stored.ParseBatchSize != 25 || stored.AnalysisBatchSize != 9 {
+		if stored.ParseMaxAttempts != 5 || stored.BackfillBatchSize != 4 {
 			t.Fatalf("round %d: stored = %+v, want both concurrent changes", round, stored)
 		}
 		active := holder.Get()
-		if active.ParseBatchSize != 25 || active.AnalysisBatchSize != 9 {
+		if active.ParseMaxAttempts != 5 || active.BackfillBatchSize != 4 {
 			t.Fatalf("round %d: runtime = %+v, want both concurrent changes published", round, active)
 		}
 	}
@@ -198,9 +213,9 @@ func TestAnalysisQueueAPIScopeChangeResetsBackfillCursorAndCompletion(t *testing
 	if err := st.SaveBackfillState(ctx, finishedState(store.BackfillScopeDeclarers)); err != nil {
 		t.Fatalf("SaveBackfillState() error = %v", err)
 	}
-	// Unrelated pacing change: the completed sweep stays completed.
-	if recorder := patch(`{"parse_batch_size":25}`); recorder.Code != http.StatusOK {
-		t.Fatalf("pacing PATCH status = %d, body = %s", recorder.Code, recorder.Body.String())
+	// Unrelated policy change: the completed sweep stays completed.
+	if recorder := patch(`{"parse_max_attempts":5}`); recorder.Code != http.StatusOK {
+		t.Fatalf("policy PATCH status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 	if state := st.LoadBackfillState(ctx); state.CompletedAt.IsZero() || !state.ProjectThrough.Equal(through) {
 		t.Fatalf("state after pacing PATCH = %+v, want the completed cursor preserved", state)
@@ -237,5 +252,184 @@ func TestAnalysisQueueAPIScopeChangeResetsBackfillCursorAndCompletion(t *testing
 	}
 	if state := st.LoadBackfillState(ctx); !state.CompletedAt.IsZero() || !state.ProjectThrough.IsZero() {
 		t.Fatalf("state after switching back = %+v, want the cursor reset again", state)
+	}
+}
+
+type fakeQueueStatsProvider struct {
+	snapshot queue.BrokerStats
+	err      error
+	calls    int
+}
+
+func (f *fakeQueueStatsProvider) Stats(context.Context) (queue.BrokerStats, error) {
+	f.calls++
+	return f.snapshot, f.err
+}
+
+func TestAnalysisQueueAPIIncludeStatsReturnsTransportAndTopics(t *testing.T) {
+	st := analysisQueueTestStore(t)
+	provider := &fakeQueueStatsProvider{snapshot: queue.BrokerStats{
+		Connected: true,
+		Topics: []queue.TopicStats{{
+			Topic:       "parse.fresh",
+			Stream:      "trajecta_parse_fresh",
+			Subject:     "trajecta.parse.fresh",
+			Messages:    3,
+			Bytes:       256,
+			Consumers:   1,
+			Consumer:    "trajecta_parse_fresh_parse_workers",
+			Pending:     2,
+			AckPending:  1,
+			Redelivered: 4,
+		}},
+	}}
+	handler := analysisQueueAPIHandler(st, nil, analysisQueueOptions{
+		transport: QueueTransport{
+			Mode:         "external",
+			StreamPrefix: "trajecta",
+			ExternalURL:  "nats://user:secret@nats.example:4222?token=topsecret",
+		},
+		stats: provider,
+	})
+
+	// The default read stays light: no broker call and no stats key.
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/settings/analysis-queue", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET without stats status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if provider.calls != 0 {
+		t.Fatalf("GET without include_stats called the broker %d times, want 0", provider.calls)
+	}
+	if strings.Contains(recorder.Body.String(), `"stats"`) {
+		t.Fatalf("GET without include_stats exposed stats: %s", recorder.Body.String())
+	}
+
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/settings/analysis-queue?include_stats=1", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET include_stats status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if provider.calls != 1 {
+		t.Fatalf("GET include_stats called the broker %d times, want 1", provider.calls)
+	}
+	var view struct {
+		RuntimeAttached bool                `json:"runtime_attached"`
+		Stats           *analysisQueueStats `json:"stats"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if view.Stats == nil {
+		t.Fatalf("GET include_stats omitted stats: %s", recorder.Body.String())
+	}
+	if view.Stats.Transport.Mode != "external" || view.Stats.Transport.StreamPrefix != "trajecta" {
+		t.Fatalf("transport = %+v, want external/trajecta", view.Stats.Transport)
+	}
+	if view.Stats.Transport.Connected == nil || !*view.Stats.Transport.Connected {
+		t.Fatalf("connected = %v, want true", view.Stats.Transport.Connected)
+	}
+	if view.Stats.Transport.EmbeddedStoreDir != "" {
+		t.Fatalf("external transport exposed embedded store dir %q", view.Stats.Transport.EmbeddedStoreDir)
+	}
+	if got := view.Stats.Transport.ExternalURL; strings.Contains(got, "secret") || strings.Contains(got, "topsecret") || !strings.Contains(got, "REDACTED") {
+		t.Fatalf("external URL = %q, want credentials redacted", got)
+	}
+	if len(view.Stats.Topics) != 1 {
+		t.Fatalf("topics = %+v, want one", view.Stats.Topics)
+	}
+	topic := view.Stats.Topics[0]
+	if topic.Topic != "parse.fresh" || topic.Stream != "trajecta_parse_fresh" || topic.Subject != "trajecta.parse.fresh" ||
+		topic.Messages != 3 || topic.Bytes != 256 || topic.Consumers != 1 || topic.Pending != 2 ||
+		topic.AckPending != 1 || topic.Redelivered != 4 || topic.Consumer != "trajecta_parse_fresh_parse_workers" {
+		t.Fatalf("topic = %+v, want the broker snapshot carried through", topic)
+	}
+}
+
+func TestAnalysisQueueAPIStatsTransportByMode(t *testing.T) {
+	st := analysisQueueTestStore(t)
+	handler := analysisQueueAPIHandler(st, nil, analysisQueueOptions{
+		transport: QueueTransport{
+			Mode:             "embedded",
+			StreamPrefix:     "trajecta",
+			EmbeddedStoreDir: "/app/data/traces/queue",
+			ExternalURL:      "nats://should-not-leak",
+		},
+		stats: &fakeQueueStatsProvider{snapshot: queue.BrokerStats{Connected: true}},
+	})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/settings/analysis-queue?include_stats=true", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var view struct {
+		Stats *analysisQueueStats `json:"stats"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if view.Stats == nil {
+		t.Fatal("stats missing")
+	}
+	if view.Stats.Transport.Mode != "embedded" || view.Stats.Transport.EmbeddedStoreDir != "/app/data/traces/queue" {
+		t.Fatalf("transport = %+v, want embedded store dir", view.Stats.Transport)
+	}
+	if view.Stats.Transport.ExternalURL != "" {
+		t.Fatalf("embedded transport exposed external URL %q", view.Stats.Transport.ExternalURL)
+	}
+}
+
+func TestAnalysisQueueAPIStatsFailureDegradesWithoutFailingThePage(t *testing.T) {
+	st := analysisQueueTestStore(t)
+	rawURL := "nats://user:secret@nats.example:4222"
+	provider := &fakeQueueStatsProvider{
+		snapshot: queue.BrokerStats{
+			Connected: false,
+			Topics: []queue.TopicStats{{
+				Topic:   "parse.fresh",
+				Stream:  "trajecta_parse_fresh",
+				Subject: "trajecta.parse.fresh",
+				// A differently normalised URL with an '@' inside the password
+				// and a query token: the full token is parsed and redacted.
+				Error: "dial nats://user:p@ss@nats.example:4222/status?token=topsecret: connection refused",
+			}},
+		},
+		err: errors.New("dial " + rawURL + ": connection refused"),
+	}
+	handler := analysisQueueAPIHandler(st, nil, analysisQueueOptions{
+		transport: QueueTransport{
+			Mode:         "external",
+			StreamPrefix: "trajecta",
+			ExternalURL:  rawURL,
+		},
+		stats: provider,
+	})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/settings/analysis-queue?include_stats=1", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	if strings.Contains(body, "secret") || strings.Contains(body, "p@ss") || strings.Contains(body, "topsecret") {
+		t.Fatalf("broker error leaked credentials: %s", body)
+	}
+	var view struct {
+		Stats *analysisQueueStats `json:"stats"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if view.Stats == nil {
+		t.Fatal("stats missing")
+	}
+	if view.Stats.Error == "" || !strings.Contains(view.Stats.Error, "REDACTED") {
+		t.Fatalf("stats.error = %q, want a redacted broker error", view.Stats.Error)
+	}
+	if view.Stats.Transport.Connected == nil || *view.Stats.Transport.Connected {
+		t.Fatalf("connected = %v, want false", view.Stats.Transport.Connected)
+	}
+	if len(view.Stats.Topics) != 1 || view.Stats.Topics[0].Error == "" ||
+		!strings.Contains(view.Stats.Topics[0].Error, "REDACTED") || strings.Contains(view.Stats.Topics[0].Error, "p@ss") {
+		t.Fatalf("topics = %+v, want redacted per-topic error", view.Stats.Topics)
 	}
 }

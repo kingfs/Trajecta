@@ -1,7 +1,9 @@
 package monitor
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/kingfs/Trajecta/internal/auth"
+	"github.com/kingfs/Trajecta/internal/queue"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
@@ -36,6 +39,14 @@ import (
  *             cannot make the server read process and database statistics.
  *
  * The one message the browser sends is {"topics":["traffic","events"]}.
+ *
+ * Where traffic and events come from depends on the deployment. Without an
+ * injected notifier the hub subscribes to the store's in-process change
+ * notifications, which is the single-instance path. With a queue.Notifier the
+ * hub instead subscribes to the shared notification bus while at least one tab
+ * is connected; the serve-time store->notifier bridge is then the only store
+ * subscriber, so a change is pushed once rather than twice. system is never
+ * sourced from the notifier: it is sampled locally while a tab watches it.
  */
 
 // realtimeSocketPath is the console socket. The browser authenticates it with
@@ -117,7 +128,8 @@ func monitorRequestSameOrigin(r *http.Request) bool {
 }
 
 type realtimeHub struct {
-	store *store.Store
+	store    *store.Store
+	notifier queue.Notifier
 
 	// sampleInterval is a field rather than the constant so a test can drive the
 	// one server-side timer without waiting half a minute for it.
@@ -128,11 +140,29 @@ type realtimeHub struct {
 	sampling bool
 	// unsubscribe is non-nil exactly while a forwarding goroutine is reading the
 	// store's change notifications, which is exactly while a tab is connected.
+	// It is used only when no notifier was injected.
 	unsubscribe func()
+	// notifyCancel is non-nil exactly while the hub holds its traffic/events
+	// subscriptions on the injected notifier, which is exactly while a tab is
+	// connected. In this mode the hub never subscribes to the store directly:
+	// the serve-time bridge is the one store->notifier path.
+	notifyCancel context.CancelFunc
 }
 
-func newRealtimeHub(st *store.Store) *realtimeHub {
-	return &realtimeHub{store: st, clients: map[*realtimeClient]struct{}{}, sampleInterval: realtimeSystemSampleInterval}
+// newRealtimeHub builds the hub against a store and an optional shared
+// notifier. The variadic parameter keeps the existing single-argument test
+// callers working; a nil notifier selects the in-process store subscription.
+func newRealtimeHub(st *store.Store, notifiers ...queue.Notifier) *realtimeHub {
+	var notifier queue.Notifier
+	if len(notifiers) > 0 {
+		notifier = notifiers[0]
+	}
+	return &realtimeHub{
+		store:          st,
+		notifier:       notifier,
+		clients:        map[*realtimeClient]struct{}{},
+		sampleInterval: realtimeSystemSampleInterval,
+	}
 }
 
 // publish fans one topic out to every client that subscribed to it.
@@ -171,10 +201,19 @@ func (h *realtimeHub) remove(client *realtimeClient) {
 	h.syncForwardingLocked()
 }
 
-// syncForwardingLocked keeps the store subscription in step with the number of
-// connected tabs. It is only ever called with h.mu held.
+// syncForwardingLocked keeps the change subscription in step with the number of
+// connected tabs: the injected notifier when there is one, otherwise the store's
+// in-process changes. It is only ever called with h.mu held.
 func (h *realtimeHub) syncForwardingLocked() {
-	if len(h.clients) > 0 && h.unsubscribe == nil && h.store != nil {
+	if len(h.clients) == 0 {
+		h.stopForwardingLocked()
+		return
+	}
+	if h.notifier != nil {
+		h.startNotifierForwardingLocked()
+		return
+	}
+	if h.unsubscribe == nil && h.store != nil {
 		changes, unsubscribe := h.store.SubscribeChanges(64)
 		h.unsubscribe = unsubscribe
 		go func() {
@@ -182,9 +221,55 @@ func (h *realtimeHub) syncForwardingLocked() {
 				h.publish(topic)
 			}
 		}()
+	}
+}
+
+// startNotifierForwardingLocked subscribes to the shared notification bus for
+// the two externally produced topics. The subscription runs only while at least
+// one tab is connected: with no subscribers the notifier drops notifications,
+// and the hub keeps no backend subscription alive for nobody.
+func (h *realtimeHub) startNotifierForwardingLocked() {
+	if h.notifyCancel != nil {
 		return
 	}
-	if len(h.clients) == 0 && h.unsubscribe != nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	h.notifyCancel = cancel
+	topics := []struct {
+		notification queue.NotificationTopic
+		realtime     string
+	}{
+		{queue.NotificationTraffic, realtimeTopicTraffic},
+		{queue.NotificationEvents, realtimeTopicEvents},
+	}
+	for _, topic := range topics {
+		topic := topic
+		go h.forwardNotifications(ctx, topic.notification, topic.realtime)
+	}
+}
+
+// forwardNotifications runs one notifier subscription until its context is
+// cancelled. The subscribed topic decides which browser topic is published: a
+// notification payload or envelope cannot widen the externally driven surface,
+// and system is deliberately absent from the subscription list.
+func (h *realtimeHub) forwardNotifications(ctx context.Context, topic queue.NotificationTopic, realtimeTopic string) {
+	err := h.notifier.SubscribeNotify(ctx, topic, func(context.Context, queue.Notification) {
+		h.publish(realtimeTopic)
+	})
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("Monitor realtime notification subscription stopped",
+			"topic", string(topic), "error", err)
+	}
+}
+
+// stopForwardingLocked releases whichever change source the hub is holding.
+func (h *realtimeHub) stopForwardingLocked() {
+	if h.notifyCancel != nil {
+		cancel := h.notifyCancel
+		h.notifyCancel = nil
+		// Cancelling ends SubscribeNotify, which unsubscribes from the backend.
+		cancel()
+	}
+	if h.unsubscribe != nil {
 		unsubscribe := h.unsubscribe
 		h.unsubscribe = nil
 		// Closing the channel ends the forwarding goroutine, so a server with no
@@ -248,8 +333,8 @@ func (h *realtimeHub) sampleLoop() {
 		h.mu.Lock()
 		active := h.hasTopicLocked(realtimeTopicSystem)
 		if !active {
-			// The last tab left the system page, so the timer stops with it; the
-			// next subscription starts a new one.
+			// The last tab stopped reading system samples, so the timer stops with
+			// it; the next subscription starts a new one.
 			h.sampling = false
 			h.mu.Unlock()
 			return

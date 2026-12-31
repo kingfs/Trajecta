@@ -29,3 +29,9 @@ services:
     # file has no port mapping at all.
     ports:
       - "127.0.0.1:${TRAJECTA_POSTGRES_PORT:-5432}:5432"
+
+  nats:
+    # Same loopback-only convenience for the optional standalone NATS service
+    # when the nats profile is active. The production file publishes no port.
+    ports:
+      - "127.0.0.1:${TRAJECTA_NATS_PORT:-4222}:4222"

@@ -3,15 +3,14 @@ package store
 import (
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/kingfs/Trajecta/pkg/observe"
 )
 
 // TestEnqueueDoesNotDemoteRunningParseJob pins the first job-queue invariant:
 // a re-enqueue (the historical sweep, a resource backfill, an import) must not
-// move a row another worker is parsing back to 'queued', because that both
-// resets the retry budget and makes the row claimable a second time.
+// move a row a worker is parsing back to 'queued', because that both resets
+// the retry budget and announces a delivery the worker already owns.
 func TestEnqueueDoesNotDemoteRunningParseJob(t *testing.T) {
 	st, err := newSQLiteTestStore(t.TempDir())
 	if err != nil {
@@ -19,32 +18,48 @@ func TestEnqueueDoesNotDemoteRunningParseJob(t *testing.T) {
 	}
 	defer st.Close()
 
+	dispatcher := &recordingTaskDispatcher{}
+	st.SetTaskDispatcher(dispatcher)
+
 	if err := st.EnqueueParseJob("trace-running"); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	claimed, err := st.ClaimParseJobs(1)
-	if err != nil || len(claimed) != 1 {
-		t.Fatalf("ClaimParseJobs() = %d, %v; want 1", len(claimed), err)
+	queued, err := st.GetParseJobByTraceID("trace-running")
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
-	if claimed[0].Attempts != 1 || claimed[0].Status != "running" {
-		t.Fatalf("claimed = %+v, want running with one attempt", claimed[0])
+	started, err := st.StartParseJob(queued.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob() error = %v", err)
+	}
+	if started.Status != "running" || started.Attempts != 1 {
+		t.Fatalf("started job = %+v, want running with one attempt", started)
+	}
+	if announced := len(dispatcher.parseSnapshot()); announced != 1 {
+		t.Fatalf("parse dispatches after enqueue = %d, want 1", announced)
 	}
 
 	if err := st.EnqueueParseJobInLane("trace-running", ParsePriorityBackfill); err != nil {
 		t.Fatalf("re-enqueue error = %v", err)
 	}
-	job, err := st.getParseJob(claimed[0].ID)
+	job, err := st.GetParseJobByTraceID("trace-running")
 	if err != nil {
-		t.Fatalf("getParseJob() error = %v", err)
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
 	if job.Status != "running" || job.Attempts != 1 {
 		t.Fatalf("job after re-enqueue = %+v, want still running with attempts 1", job)
 	}
-	if queued, err := st.CountParseJobs("queued", ""); err != nil || queued != 0 {
-		t.Fatalf("queued jobs after re-enqueue = %d, %v; want 0", queued, err)
+	if job.Priority != ParsePriorityFresh {
+		t.Fatalf("job priority after re-enqueue = %q, want it kept in the fresh lane", job.Priority)
 	}
-	if extra, err := st.ClaimBackfillParseJobs(1); err != nil || len(extra) != 0 {
-		t.Fatalf("second claim = %d, %v; want 0", len(extra), err)
+	if !job.UpdatedAt.Equal(started.UpdatedAt) {
+		t.Fatalf("running job updated_at changed on re-enqueue: %v -> %v", started.UpdatedAt, job.UpdatedAt)
+	}
+	if announced := len(dispatcher.parseSnapshot()); announced != 1 {
+		t.Fatalf("parse dispatches after re-enqueue of a running row = %d, want 1 (no re-announcement)", announced)
+	}
+	if queuedCount, err := st.CountParseJobs("queued", ""); err != nil || queuedCount != 0 {
+		t.Fatalf("queued jobs after re-enqueue = %d, %v; want 0", queuedCount, err)
 	}
 
 	if err := st.MarkParseJobDone(job.ID, job.Attempts); err != nil {
@@ -52,9 +67,10 @@ func TestEnqueueDoesNotDemoteRunningParseJob(t *testing.T) {
 	}
 }
 
-// TestStaleParseJobTransitionsAreIgnored pins the claim-token invariant: a
-// worker that overran the stale cutoff can finish after another worker claimed
-// the row, and its writes must not be applied to the new claim.
+// TestStaleParseJobTransitionsAreIgnored pins the attempts-token invariant: a
+// redelivery starts the row again with a new token, and the earlier delivery's
+// completion, failure record and degraded marker must not apply to the row the
+// newer delivery owns.
 func TestStaleParseJobTransitionsAreIgnored(t *testing.T) {
 	st, err := newSQLiteTestStore(t.TempDir())
 	if err != nil {
@@ -65,45 +81,51 @@ func TestStaleParseJobTransitionsAreIgnored(t *testing.T) {
 	if err := st.EnqueueParseJob("trace-aba"); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	first, err := st.ClaimParseJobs(1)
-	if err != nil || len(first) != 1 {
-		t.Fatalf("first claim = %d, %v", len(first), err)
+	queued, err := st.GetParseJobByTraceID("trace-aba")
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
-	staleAttempt := first[0].Attempts
+	first, err := st.StartParseJob(queued.ID)
+	if err != nil {
+		t.Fatalf("first StartParseJob() error = %v", err)
+	}
+	staleAttempt := first.Attempts
 
-	if _, err := st.ReclaimStaleParseJobs(time.Now().UTC().Add(time.Second)); err != nil {
-		t.Fatalf("ReclaimStaleParseJobs() error = %v", err)
+	// A redelivery after the first worker died starts the already-running row
+	// again and advances the attempts token.
+	second, err := st.StartParseJob(queued.ID)
+	if err != nil {
+		t.Fatalf("second StartParseJob() error = %v", err)
 	}
-	second, err := st.ClaimParseJobs(1)
-	if err != nil || len(second) != 1 {
-		t.Fatalf("second claim = %d, %v", len(second), err)
-	}
-	if second[0].Attempts != staleAttempt+1 {
-		t.Fatalf("second attempt = %d, want %d", second[0].Attempts, staleAttempt+1)
+	if second.Status != "running" || second.Attempts != staleAttempt+1 {
+		t.Fatalf("second start = %+v, want running with attempts %d", second, staleAttempt+1)
 	}
 
-	// The stale worker finishes now. Neither the completion nor the failure may
-	// touch the row the new claim owns.
-	if err := st.MarkParseJobDone(first[0].ID, staleAttempt); err != nil {
+	// The earlier worker finishes now. Neither its completion, nor its failure
+	// record, nor its degraded marker may touch the row the newer delivery owns.
+	if err := st.MarkParseJobDone(first.ID, staleAttempt); err != nil {
 		t.Fatalf("stale MarkParseJobDone() error = %v", err)
 	}
-	if status, err := st.RequeueOrFailParseJob(first[0].ID, staleAttempt, 2, "stale failure"); err != nil || status != "stale" {
+	if status, err := st.RequeueOrFailParseJob(first.ID, staleAttempt, 2, "stale failure"); err != nil || status != "stale" {
 		t.Fatalf("stale RequeueOrFail = %q, %v; want stale", status, err)
 	}
-	job, err := st.getParseJob(first[0].ID)
-	if err != nil {
-		t.Fatalf("getParseJob() error = %v", err)
+	if err := st.MarkParseJobDegraded(first.ID, staleAttempt, "stale degraded"); err != nil {
+		t.Fatalf("stale MarkParseJobDegraded() error = %v", err)
 	}
-	if job.Status != "running" || job.Attempts != second[0].Attempts {
-		t.Fatalf("job after stale writes = %+v, want the second claim intact", job)
+	job, err := st.GetParseJobByTraceID("trace-aba")
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
+	}
+	if job.Status != "running" || job.Attempts != second.Attempts || job.LastError != "" {
+		t.Fatalf("job after stale writes = %+v, want the newer delivery intact", job)
 	}
 
 	if err := st.MarkParseJobDone(job.ID, job.Attempts); err != nil {
 		t.Fatalf("current MarkParseJobDone() error = %v", err)
 	}
-	done, err := st.getParseJob(job.ID)
+	done, err := st.GetParseJobByTraceID("trace-aba")
 	if err != nil {
-		t.Fatalf("getParseJob() error = %v", err)
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
 	if done.Status != "parsed" {
 		t.Fatalf("job after current completion = %q, want parsed", done.Status)
@@ -112,8 +134,8 @@ func TestStaleParseJobTransitionsAreIgnored(t *testing.T) {
 
 // TestSaveObservationNeverStrandsAJob pins the fourth invariant: the parse job
 // row only ever holds a status the state machine can act on. Observation status
-// "unsupported" used to be copied into parse_jobs.status, where no claim or
-// reclaim transition matched it.
+// "unsupported" used to be copied into parse_jobs.status, where no delivery
+// transition matched it.
 func TestSaveObservationNeverStrandsAJob(t *testing.T) {
 	st, err := newSQLiteTestStore(t.TempDir())
 	if err != nil {
@@ -124,8 +146,12 @@ func TestSaveObservationNeverStrandsAJob(t *testing.T) {
 	if err := st.EnqueueParseJob("trace-unsupported"); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	if _, err := st.ClaimParseJobs(1); err != nil {
-		t.Fatalf("ClaimParseJobs() error = %v", err)
+	queued, err := st.GetParseJobByTraceID("trace-unsupported")
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
+	}
+	if _, err := st.StartParseJob(queued.ID); err != nil {
+		t.Fatalf("StartParseJob() error = %v", err)
 	}
 	if err := st.SaveObservation(observe.TraceObservation{
 		TraceID:       "trace-unsupported",
@@ -138,12 +164,12 @@ func TestSaveObservationNeverStrandsAJob(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveObservation() error = %v", err)
 	}
-	job, err := findParsedParseJob(st, "trace-unsupported")
+	job, err := st.GetParseJobByTraceID("trace-unsupported")
 	if err != nil {
-		t.Fatalf("getParseJobByTraceID() error = %v", err)
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
 	if job.Status != "parsed" {
-		t.Fatalf("parse job status = %q, want parsed (a terminal, claimable vocabulary)", job.Status)
+		t.Fatalf("parse job status = %q, want parsed (a terminal, actionable vocabulary)", job.Status)
 	}
 }
 
@@ -165,15 +191,15 @@ func TestAnalysisJobCancelBeatsCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAnalysisJob() error = %v", err)
 	}
-	if err := st.MarkAnalysisJobRunning(job.ID); err != nil {
-		t.Fatalf("MarkAnalysisJobRunning() error = %v", err)
-	}
-	running, err := st.GetAnalysisJob(job.ID)
+	running, err := st.StartAnalysisJob(job.ID)
 	if err != nil {
-		t.Fatalf("GetAnalysisJob(running) error = %v", err)
+		t.Fatalf("StartAnalysisJob() error = %v", err)
 	}
 	if err := st.MarkAnalysisJobCanceled(job.ID); err != nil {
 		t.Fatalf("MarkAnalysisJobCanceled() error = %v", err)
+	}
+	if _, err := st.StartAnalysisJob(job.ID); !errors.Is(err, ErrAnalysisJobNotRunnable) {
+		t.Fatalf("start after cancel = %v, want ErrAnalysisJobNotRunnable", err)
 	}
 	if err := st.MarkAnalysisJobCompleted(job.ID, running.Attempts, `{"ok":true}`); !errors.Is(err, ErrAnalysisJobNotRunning) {
 		t.Fatalf("completion after cancel = %v, want ErrAnalysisJobNotRunning", err)
@@ -193,10 +219,10 @@ func TestAnalysisJobCancelBeatsCompletion(t *testing.T) {
 	}
 }
 
-// TestStaleAnalysisJobTransitionsAreIgnored pins the analysis claim-token
-// invariant: once a stale running job is reclaimed and claimed again, the old
-// worker's completion, failure and release must not touch the new claim nor
-// write a failure event.
+// TestStaleAnalysisJobTransitionsAreIgnored pins the analysis attempts-token
+// invariant: after a redelivery moves the token forward, the earlier delivery's
+// completion, failure and release must not touch the new owner nor write a
+// failure event.
 func TestStaleAnalysisJobTransitionsAreIgnored(t *testing.T) {
 	st, err := newSQLiteTestStore(t.TempDir())
 	if err != nil {
@@ -213,25 +239,24 @@ func TestStaleAnalysisJobTransitionsAreIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAnalysisJob() error = %v", err)
 	}
-	first, err := st.ClaimAnalysisJobsForWorker(1)
-	if err != nil || len(first) != 1 {
-		t.Fatalf("first claim = %d, %v", len(first), err)
+	first, err := st.StartAnalysisJob(job.ID)
+	if err != nil {
+		t.Fatalf("first StartAnalysisJob() error = %v", err)
 	}
-	staleAttempt := first[0].Attempts
+	staleAttempt := first.Attempts
 
-	if _, err := st.ReclaimStaleAnalysisJobs(time.Now().UTC().Add(time.Second)); err != nil {
-		t.Fatalf("ReclaimStaleAnalysisJobs() error = %v", err)
+	// A redelivery after a worker crash starts the running row again and moves
+	// the attempts token forward.
+	second, err := st.StartAnalysisJob(job.ID)
+	if err != nil {
+		t.Fatalf("second StartAnalysisJob() error = %v", err)
 	}
-	second, err := st.ClaimAnalysisJobsForWorker(1)
-	if err != nil || len(second) != 1 {
-		t.Fatalf("second claim = %d, %v", len(second), err)
-	}
-	if second[0].Attempts != staleAttempt+1 {
-		t.Fatalf("second attempt = %d, want %d", second[0].Attempts, staleAttempt+1)
+	if second.Status != "running" || second.Attempts != staleAttempt+1 {
+		t.Fatalf("second start = %+v, want running with attempts %d", second, staleAttempt+1)
 	}
 
-	// The stale worker finishes now: every transition must report a stale claim
-	// and leave the row the new owner holds untouched.
+	// The stale delivery finishes now: every transition must report a stale
+	// token and leave the row the new owner holds untouched.
 	if err := st.MarkAnalysisJobCompleted(job.ID, staleAttempt, `{"stale":true}`); !errors.Is(err, ErrAnalysisJobStale) {
 		t.Fatalf("stale completion = %v, want ErrAnalysisJobStale", err)
 	}
@@ -245,9 +270,9 @@ func TestStaleAnalysisJobTransitionsAreIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetAnalysisJob() error = %v", err)
 	}
-	if running.Status != "running" || running.Attempts != second[0].Attempts ||
-		running.ResultJSON != second[0].ResultJSON || running.LastError != second[0].LastError || !running.FinishedAt.IsZero() {
-		t.Fatalf("job after stale writes = %+v, want the second claim intact", running)
+	if running.Status != "running" || running.Attempts != second.Attempts ||
+		running.ResultJSON != second.ResultJSON || running.LastError != second.LastError || !running.FinishedAt.IsZero() {
+		t.Fatalf("job after stale writes = %+v, want the second delivery intact", running)
 	}
 	events, err := st.ListSystemEvents(SystemEventFilter{Source: "analyzer", Status: "all", PageSize: 10})
 	if err != nil {
@@ -257,7 +282,7 @@ func TestStaleAnalysisJobTransitionsAreIgnored(t *testing.T) {
 		t.Fatalf("stale failure wrote system events: %+v", events.Items)
 	}
 
-	if err := st.MarkAnalysisJobCompleted(job.ID, second[0].Attempts, `{"ok":true}`); err != nil {
+	if err := st.MarkAnalysisJobCompleted(job.ID, second.Attempts, `{"ok":true}`); err != nil {
 		t.Fatalf("current completion = %v", err)
 	}
 	done, err := st.GetAnalysisJob(job.ID)
@@ -270,8 +295,9 @@ func TestStaleAnalysisJobTransitionsAreIgnored(t *testing.T) {
 }
 
 // TestAnalysisJobReleaseKeepsTheClaimToken pins release semantics: putting a
-// claim back leaves attempts at the claimed value, so the released token can
-// never match a later claim (no ABA) and the current owner can release again.
+// running job back leaves attempts at the started value, so the released token
+// can never match a later delivery (no ABA) and the row is queued again ready
+// for the next start.
 func TestAnalysisJobReleaseKeepsTheClaimToken(t *testing.T) {
 	st, err := newSQLiteTestStore(t.TempDir())
 	if err != nil {
@@ -288,52 +314,52 @@ func TestAnalysisJobReleaseKeepsTheClaimToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAnalysisJob() error = %v", err)
 	}
-	first, err := st.ClaimAnalysisJobsForWorker(1)
-	if err != nil || len(first) != 1 {
-		t.Fatalf("first claim = %d, %v", len(first), err)
+	first, err := st.StartAnalysisJob(job.ID)
+	if err != nil {
+		t.Fatalf("first StartAnalysisJob() error = %v", err)
 	}
-	if err := st.ReleaseAnalysisJob(job.ID, first[0].Attempts); err != nil {
+	if err := st.ReleaseAnalysisJob(job.ID, first.Attempts); err != nil {
 		t.Fatalf("ReleaseAnalysisJob() error = %v", err)
 	}
 	queued, err := st.GetAnalysisJob(job.ID)
 	if err != nil {
 		t.Fatalf("GetAnalysisJob(queued) error = %v", err)
 	}
-	if queued.Status != "queued" || queued.Attempts != first[0].Attempts {
-		t.Fatalf("released job = %+v, want queued with attempts %d", queued, first[0].Attempts)
+	if queued.Status != "queued" || queued.Attempts != first.Attempts {
+		t.Fatalf("released job = %+v, want queued with attempts %d", queued, first.Attempts)
 	}
-	if err := st.MarkAnalysisJobCompleted(job.ID, first[0].Attempts, `{"late":true}`); !errors.Is(err, ErrAnalysisJobNotRunning) {
+	if err := st.MarkAnalysisJobCompleted(job.ID, first.Attempts, `{"late":true}`); !errors.Is(err, ErrAnalysisJobNotRunning) {
 		t.Fatalf("completion while queued = %v, want ErrAnalysisJobNotRunning", err)
 	}
 
-	second, err := st.ClaimAnalysisJobsForWorker(1)
-	if err != nil || len(second) != 1 {
-		t.Fatalf("second claim = %d, %v", len(second), err)
+	second, err := st.StartAnalysisJob(job.ID)
+	if err != nil {
+		t.Fatalf("second StartAnalysisJob() error = %v", err)
 	}
-	if second[0].Attempts != first[0].Attempts+1 {
-		t.Fatalf("re-claim attempts = %d, want %d", second[0].Attempts, first[0].Attempts+1)
+	if second.Attempts != first.Attempts+1 {
+		t.Fatalf("second start attempts = %d, want %d", second.Attempts, first.Attempts+1)
 	}
-	// The released worker's token must not match the new claim.
-	if err := st.MarkAnalysisJobCompleted(job.ID, first[0].Attempts, `{"late":true}`); !errors.Is(err, ErrAnalysisJobStale) {
-		t.Fatalf("late completion after re-claim = %v, want ErrAnalysisJobStale", err)
+	// The released delivery's token must not match the new delivery.
+	if err := st.MarkAnalysisJobCompleted(job.ID, first.Attempts, `{"late":true}`); !errors.Is(err, ErrAnalysisJobStale) {
+		t.Fatalf("late completion after re-start = %v, want ErrAnalysisJobStale", err)
 	}
-	if err := st.MarkAnalysisJobFailed(job.ID, first[0].Attempts, "late failure"); !errors.Is(err, ErrAnalysisJobStale) {
-		t.Fatalf("late failure after re-claim = %v, want ErrAnalysisJobStale", err)
+	if err := st.MarkAnalysisJobFailed(job.ID, first.Attempts, "late failure"); !errors.Is(err, ErrAnalysisJobStale) {
+		t.Fatalf("late failure after re-start = %v, want ErrAnalysisJobStale", err)
 	}
-	if err := st.ReleaseAnalysisJob(job.ID, first[0].Attempts); !errors.Is(err, ErrAnalysisJobStale) {
-		t.Fatalf("late release after re-claim = %v, want ErrAnalysisJobStale", err)
+	if err := st.ReleaseAnalysisJob(job.ID, first.Attempts); !errors.Is(err, ErrAnalysisJobStale) {
+		t.Fatalf("late release after re-start = %v, want ErrAnalysisJobStale", err)
 	}
 
-	// The current owner's release works and still does not rewind the token.
-	if err := st.ReleaseAnalysisJob(job.ID, second[0].Attempts); err != nil {
+	// The current delivery's release works and still does not rewind the token.
+	if err := st.ReleaseAnalysisJob(job.ID, second.Attempts); err != nil {
 		t.Fatalf("current release = %v", err)
 	}
 	queuedAgain, err := st.GetAnalysisJob(job.ID)
 	if err != nil {
 		t.Fatalf("GetAnalysisJob(queued again) error = %v", err)
 	}
-	if queuedAgain.Status != "queued" || queuedAgain.Attempts != second[0].Attempts {
-		t.Fatalf("job after current release = %+v, want queued with attempts %d", queuedAgain, second[0].Attempts)
+	if queuedAgain.Status != "queued" || queuedAgain.Attempts != second.Attempts {
+		t.Fatalf("job after current release = %+v, want queued with attempts %d", queuedAgain, second.Attempts)
 	}
 }
 
@@ -356,11 +382,11 @@ func TestAnalysisJobDuplicateTransitionsAreRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAnalysisJob() error = %v", err)
 	}
-	claimed, err := st.ClaimAnalysisJobsForWorker(1)
-	if err != nil || len(claimed) != 1 {
-		t.Fatalf("claim = %d, %v", len(claimed), err)
+	started, err := st.StartAnalysisJob(job.ID)
+	if err != nil {
+		t.Fatalf("StartAnalysisJob() error = %v", err)
 	}
-	attempts := claimed[0].Attempts
+	attempts := started.Attempts
 	if err := st.MarkAnalysisJobCompleted(job.ID, attempts, `{"first":true}`); err != nil {
 		t.Fatalf("first completion = %v", err)
 	}
@@ -387,45 +413,4 @@ func TestAnalysisJobDuplicateTransitionsAreRejected(t *testing.T) {
 	if len(events.Items) != 0 {
 		t.Fatalf("late failure wrote system events: %+v", events.Items)
 	}
-}
-
-// TestAnalysisJobHasOneOwner pins the inline-vs-worker claim: whichever takes
-// the queued row first, the other must observe a conflict instead of executing
-// the same job.
-func TestAnalysisJobHasOneOwner(t *testing.T) {
-	st, err := newSQLiteTestStore(t.TempDir())
-	if err != nil {
-		t.Fatalf("newSQLiteTestStore() error = %v", err)
-	}
-	defer st.Close()
-
-	job, err := st.CreateAnalysisJob(AnalysisJobRecord{
-		JobType:    "trace_reanalyze",
-		TargetType: "trace",
-		TargetID:   "trace-owner",
-		StepsJSON:  `["scan_findings"]`,
-	})
-	if err != nil {
-		t.Fatalf("CreateAnalysisJob() error = %v", err)
-	}
-	claimed, err := st.ClaimAnalysisJobsForWorker(1)
-	if err != nil || len(claimed) != 1 {
-		t.Fatalf("ClaimAnalysisJobsForWorker() = %d, %v", len(claimed), err)
-	}
-	if err := st.MarkAnalysisJobRunning(job.ID); !errors.Is(err, ErrAnalysisJobNotQueued) {
-		t.Fatalf("inline mark after worker claim = %v, want ErrAnalysisJobNotQueued", err)
-	}
-}
-
-func findParsedParseJob(s *Store, traceID string) (ParseJobRecord, error) {
-	rows, err := s.ListParseJobs("parsed", 50)
-	if err != nil {
-		return ParseJobRecord{}, err
-	}
-	for _, job := range rows {
-		if job.TraceID == traceID {
-			return job, nil
-		}
-	}
-	return ParseJobRecord{}, errors.New("parse job not found")
 }

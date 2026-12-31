@@ -170,12 +170,6 @@ func routingSettingsAuditSummary(before, after routingSettingsView) map[string]a
 
 func analysisQueueAuditSummary(before, after store.AnalysisQueueSettings) map[string]any {
 	summary := map[string]any{}
-	if before.ParseBatchSize != after.ParseBatchSize {
-		summary["parse_batch_size"] = after.ParseBatchSize
-	}
-	if before.ParseIntervalMs != after.ParseIntervalMs {
-		summary["parse_interval_ms"] = after.ParseIntervalMs
-	}
 	if before.ParseMaxAttempts != after.ParseMaxAttempts {
 		summary["parse_max_attempts"] = after.ParseMaxAttempts
 	}
@@ -196,12 +190,6 @@ func analysisQueueAuditSummary(before, after store.AnalysisQueueSettings) map[st
 	}
 	if before.BackfillScope != after.BackfillScope {
 		summary["backfill_scope"] = after.BackfillScope
-	}
-	if before.AnalysisBatchSize != after.AnalysisBatchSize {
-		summary["analysis_batch_size"] = after.AnalysisBatchSize
-	}
-	if before.AnalysisIntervalMs != after.AnalysisIntervalMs {
-		summary["analysis_interval_ms"] = after.AnalysisIntervalMs
 	}
 	return summary
 }

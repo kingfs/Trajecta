@@ -76,7 +76,7 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 
 不导出：
 
-- `trace_observations`、`trace_findings`、`parse_jobs`、`analysis_jobs`、`parser_versions`、`session_summaries`、`resources`、`trace_resources`、`trace_projects`、`session_projects`：都能由 cassette 重建（项目归属由解析时的 prompt 声明推导），目标侧部署后由 `Sync` / `analyze refresh` 重新生成；导入结束后会自动为最近 5000 条 trace 排队一次项目回填，`serve` 启动后由解析 worker 消费；
+- `trace_observations`、`trace_findings`、`parse_jobs`、`analysis_jobs`、`parser_versions`、`session_summaries`、`resources`、`trace_resources`、`trace_projects`、`session_projects`：都能由 cassette 重建（项目归属由解析时的 prompt 声明推导），目标侧由解析事件/任务与 `analyze refresh` 重新生成；导入结束后会自动为最近 5000 条 trace 写入一次项目回填的 `parse_jobs` 账本行，`serve` 启动后由 relay 发布 `cassette.recorded.backfill` 事件、解析消费组消费（`trajecta import` 本身不启动消息后端）；`serve` 不再在启动时跑 `Sync`，索引缺失时另用 `trajecta analyze scan-cassettes --apply` 或 `trajecta cassettes reconcile --apply` 补齐；
 - `semantic_nodes`：已由迁移 `20261111000000_drop_semantic_nodes` 废弃，运行时代码不再读写；旧版本导出的 bundle 若仍携带该表，导入时**容忍跳过**（见下文「冲突与跳过」），不报错也不写库；
 - `datasets`、`dataset_examples`、`eval_runs`、`scores`、`experiment_runs`：eval 功能已整体退役，导出不再产出这五张表；旧版本导出的 bundle 若仍携带它们，导入时**容忍跳过**（见下文「冲突与跳过」），不报错也不写库；
 - `users`、`api_tokens`：每套部署独立鉴权，不做合并；
@@ -176,7 +176,7 @@ cassettes/<相对路径>.http           # 位于最后，流式复制
 3. 导出时间窗必填，除非显式 `--all`；时间窗按 `logs.recorded_at`（UTC 存储、按 `monitor.timezone` 解释输入）。
 4. 导入完成后重启 `serve`：渠道配置在启动时投影成路由快照。
 5. 想知道「某个会话是不是早就导过了」：同一 bundle 重复导入是零写入；报告里的 `skipped_unchanged` 即已存在条数。
-6. 目标侧若从未跑过 `Sync`，首次启动会为导入的 cassette 入队 `parse_jobs`，这是预期行为（派生数据重建），Cassette 文件本身不会被重写。
+6. 导入在结束时会为最近 5000 条 trace 写入项目回填的 `parse_jobs` 账本行（`trajecta import` 本身只写账本，`serve` 启动后由 relay 发布到 `cassette.recorded.backfill` 事件流，解析消费组随后重建观测、发现项、资源与项目归属）；`serve` 不再在启动时运行 `Sync` 为导入的 cassette 建索引，若目标库缺少 `logs` 行，停 `serve` 后执行 `trajecta analyze scan-cassettes --apply`（或 `trajecta cassettes reconcile --apply`）补索引入队。Cassette 文件本身不会被重写。
 
 ## 已知边界
 

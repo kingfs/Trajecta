@@ -4934,7 +4934,9 @@ func TestTraceObservationAPIEndToEndAfterWorkerReparse(t *testing.T) {
 	if err := st.EnqueueParseJob(entry.ID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	observeworker.New(st, observeworker.Options{BatchSize: 1}).RunOnce(context.Background())
+	if err := observeworker.NewParser(st, observeworker.Options{}).HandleTrace(context.Background(), entry.ID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/traces/"+entry.ID+"/observation", nil)
 	rr := httptest.NewRecorder()

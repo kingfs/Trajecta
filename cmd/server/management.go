@@ -15,6 +15,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/mcpserver"
 	"github.com/kingfs/Trajecta/internal/monitor"
 	"github.com/kingfs/Trajecta/internal/observeworker"
+	"github.com/kingfs/Trajecta/internal/queue"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -35,6 +36,43 @@ func newManagementMuxWithSecretMappings(
 	secretSuppressions monitor.SecretSuppressionAdmin,
 	detectorRuntime *detector.Runtime,
 	analysisQueue *observeworker.RuntimeSettings,
+	queueStats queue.StatsProvider,
+	authStore ...*auth.Store,
+) *http.ServeMux {
+	return newManagementMux(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, analysisQueue, queueStats, nil, authStore...)
+}
+
+// newManagementMuxWithNotifications is the serve-time constructor for a
+// deployment whose Monitor realtime socket reads traffic/events from the shared
+// notification bus. The store-to-notifier bridge must also be running; tests
+// and single-instance callers that omit it keep the old store subscription path.
+func newManagementMuxWithNotifications(
+	traceStore *store.Store,
+	rtr *router.Router,
+	cfg *config.Config,
+	functionExecutorManager *functionexec.Manager,
+	secretMappings monitor.SecretMappingAdmin,
+	secretSuppressions monitor.SecretSuppressionAdmin,
+	detectorRuntime *detector.Runtime,
+	analysisQueue *observeworker.RuntimeSettings,
+	queueStats queue.StatsProvider,
+	notifications queue.Notifier,
+	authStore ...*auth.Store,
+) *http.ServeMux {
+	return newManagementMux(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, analysisQueue, queueStats, notifications, authStore...)
+}
+
+func newManagementMux(
+	traceStore *store.Store,
+	rtr *router.Router,
+	cfg *config.Config,
+	functionExecutorManager *functionexec.Manager,
+	secretMappings monitor.SecretMappingAdmin,
+	secretSuppressions monitor.SecretSuppressionAdmin,
+	detectorRuntime *detector.Runtime,
+	analysisQueue *observeworker.RuntimeSettings,
+	queueStats queue.StatsProvider,
+	notifications queue.Notifier,
 	authStore ...*auth.Store,
 ) *http.ServeMux {
 	mux := http.NewServeMux()
@@ -91,6 +129,18 @@ func newManagementMuxWithSecretMappings(
 	// The build identity is injected at link time into this package (see the
 	// Taskfile's LDFLAGS), so it is handed to the Monitor from here rather than
 	// read there.
+	queueTransport := monitor.QueueTransport{Backend: cfg.QueueBackend()}
+	if cfg.QueueBackend() == config.QueueBackendMemory {
+		queueTransport.Mode = "memory"
+	} else {
+		queueTransport.Mode = cfg.QueueMode()
+		queueTransport.StreamPrefix = cfg.QueueStreamPrefix()
+		if cfg.QueueMode() == config.QueueModeEmbedded {
+			queueTransport.EmbeddedStoreDir = cfg.QueueEmbeddedStoreDir()
+		} else {
+			queueTransport.ExternalURL = cfg.Queue.Nats.URL
+		}
+	}
 	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{
 		Router:                           rtr,
 		ParserEngine:                     cfg.Analysis.ParserEngine,
@@ -108,6 +158,9 @@ func newManagementMuxWithSecretMappings(
 		SecretSuppressions:               secretSuppressions,
 		Detectors:                        detectorRuntime,
 		AnalysisQueue:                    analysisQueue,
+		QueueTransport:                   queueTransport,
+		QueueStats:                       queueStats,
+		RealtimeNotifications:            notifications,
 		Location:                         cfg.MonitorLocation(),
 		DebugPprofEnabled:                cfg.DebugPprofEnabled(),
 		About: monitor.AboutOptions{

@@ -1,228 +1,255 @@
 --------------------------- MODULE JobQueue ---------------------------
 (***************************************************************************)
-(* A model of the parse/analysis job state machine in internal/store       *)
-(* (parse_jobs / analysis_jobs) and the two workers that drive it           *)
-(* (internal/observeworker, internal/reanalysis).                          *)
+(* A model of the current parse task ledger (parse_jobs) and its NATS     *)
+(* delivery, as implemented by internal/store/job_store.go,               *)
+(* internal/observeworker and internal/jobqueue.                          *)
 (*                                                                         *)
-(* The audited code (commit 1a8e9bb2) has four independent hazards that     *)
-(* this model makes explicit:                                              *)
+(* The database row is authoritative; a broker message only wakes a       *)
+(* handler, which reads the row, starts an attempt and settles the row.   *)
+(* There is no database claim, lease, heartbeat or stale reclaim anymore. *)
+(* NATS redelivers an unacknowledged message after AckWait; a handler     *)
+(* that is still running is kept in flight by InProgress heartbeats.      *)
 (*                                                                         *)
-(*   1. EnqueueParseJobsInLane's ON CONFLICT resets status to 'queued'      *)
-(*      without a running guard, so a re-enqueue (resource backfill, the    *)
-(*      historical sweep) demotes a row another worker is parsing.          *)
-(*      -> AtomicEnqueue = FALSE                                          *)
-(*                                                                         *)
-(*   2. MarkAnalysisJobRunning is an unguarded `WHERE id = ?` while the     *)
-(*      HTTP handler runs the job inline, and the worker claims from        *)
-(*      'queued'. Two executors can own one job.                           *)
-(*      -> SyncClaimGated = FALSE                                         *)
-(*                                                                         *)
-(*   3. Completion/failure/release are unguarded by the claim token, so a   *)
-(*      worker that overran the stale cutoff can write a row a newer claim *)
-(*      now owns (ABA).                                                    *)
-(*      -> OwnershipChecked = FALSE                                       *)
-(*                                                                         *)
-(*   4. SaveObservation writes trace_observations' status ('parsed' /      *)
-(*      'unsupported') into parse_jobs.status. A crash after it and before  *)
-(*      MarkParseJobDone strands the row in a value no transition claims.   *)
-(*      -> SaveObservationKeepsStatus = FALSE                             *)
-(*                                                                         *)
-(* Fixed configuration turns all four constants on and must satisfy every   *)
-(* invariant. The audited configuration produces a counterexample for each. *)
+(* Scope: one trace and its single broker delivery slot. The deployment   *)
+(* supports one serve process, where keyedMutex serializes deliveries for *)
+(* the same trace; duplicate deliveries are therefore folded into the     *)
+(* single slot and acked, and cross-instance concurrency is out of scope. *)
+(* The model covers crash/redelivery, graceful cancellation, the parse    *)
+(* attempt budget, findings degradation/repair and ownership tokens.      *)
+(* NATS MaxDeliver exhaustion and loss of the queue store are documented  *)
+(* liveness boundaries, not modelled transitions.                         *)
 (***************************************************************************)
 
-EXTENDS Naturals, FiniteSets, TLC
+EXTENDS Naturals
 
-CONSTANTS Workers, MaxAttempts, ClaimLimit,
-          AtomicEnqueue,
-          SyncClaimGated,
-          OwnershipChecked,
-          SaveObservationKeepsStatus,
-          OverrunPossible
+CONSTANTS MaxAttempts
 
 ASSUME MaxAttempts \in Nat /\ MaxAttempts >= 1
-ASSUME ClaimLimit \in Nat /\ ClaimLimit >= MaxAttempts + 1
-ASSUME Cardinality(Workers) >= 2
 
-JobStatuses == {"queued", "running", "parsed", "failed"}
-AuditedExtraStatuses == {"unsupported"}
+ParseStatuses == {"queued", "running", "parsed", "degraded", "failed"}
 
 VARIABLES
-  status, attempts, owner, token, processing, stale,
-  lastCompleteToken, lastFailToken, observationStatus
+  pstatus, pattempts, pdelivery, ptoken,
+  plastCompleteToken, plastFailToken
 
-vars == << status, attempts, owner, token, processing, stale,
-          lastCompleteToken, lastFailToken, observationStatus >>
-
-Init ==
-  /\ status = "queued"
-  /\ attempts = 0
-  /\ owner = "none"
-  /\ token = [w \in Workers |-> 0]
-  /\ processing = [w \in Workers |-> FALSE]
-  /\ stale = FALSE
-  /\ lastCompleteToken = 0
-  /\ lastFailToken = 0
-  /\ observationStatus = "parsed"
+vars == << pstatus, pattempts, pdelivery, ptoken,
+          plastCompleteToken, plastFailToken >>
 
 (***************************************************************************)
-(* Enqueue (fresh trace, historical sweep, resource backfill, import).     *)
-(* The conflict branch resets the whole row in the audited code.           *)
+(* A fresh ledger row is queued with zero attempts. It either already has *)
+(* a broker message (direct publish by the serving process) or waits for  *)
+(* the outbox relay (a row written by the CLI or an import).              *)
+(***************************************************************************)
+Init ==
+  /\ pstatus = "queued"
+  /\ pattempts = 0
+  /\ pdelivery \in {"none", "pending"}
+  /\ ptoken = 0
+  /\ plastCompleteToken = 0
+  /\ plastFailToken = 0
+
+(***************************************************************************)
+(* Enqueue/upsert: a non-running row becomes queued with attempts reset.  *)
+(* A running row is left untouched, including its attempts and timestamp; *)
+(* that row's existing message or redelivery owns the work.               *)
+(* The dispatch branch is either a direct publish or an offline write     *)
+(* that the relay publishes later.                                         *)
 (***************************************************************************)
 Enqueue ==
-  /\ IF AtomicEnqueue /\ status = "running"
-     THEN UNCHANGED <<status, attempts, owner, token>>
-     ELSE /\ status' = "queued"
-          /\ attempts' = 0
-          /\ owner' = "none"
-          /\ token' = [w \in Workers |-> 0]
-  /\ UNCHANGED << processing, stale, lastCompleteToken, lastFailToken, observationStatus >>
+  /\ pstatus # "running"
+  /\ pstatus' = "queued"
+  /\ pattempts' = 0
+  /\ (pdelivery' = "none" \/ pdelivery' = "pending")
+  /\ ptoken' = 0
+  /\ UNCHANGED << plastCompleteToken, plastFailToken >>
 
 (***************************************************************************)
-(* Worker claim: single UPDATE ... RETURNING moves queued -> running and    *)
-(* increments attempts. The claimed attempt number is the ownership token. *)
+(* Outbox relay: a queued row with no message is published as pending.    *)
 (***************************************************************************)
-Claim(w) ==
-  /\ status = "queued"
-  /\ ~processing[w]
-  /\ attempts < ClaimLimit
-  /\ status' = "running"
-  /\ attempts' = attempts + 1
-  /\ owner' = w
-  /\ token' = [token EXCEPT ![w] = attempts + 1]
-  /\ processing' = [processing EXCEPT ![w] = TRUE]
-  /\ UNCHANGED << stale, lastCompleteToken, lastFailToken, observationStatus >>
+RelayPublish ==
+  /\ pstatus = "queued"
+  /\ pdelivery = "none"
+  /\ pdelivery' = "pending"
+  /\ UNCHANGED << pstatus, pattempts, ptoken,
+                  plastCompleteToken, plastFailToken >>
 
 (***************************************************************************)
-(* The inline reanalysis path: createTraceJob writes 'queued', then the     *)
-(* handler calls MarkAnalysisJobRunning and executes. In the audited code   *)
-(* neither step checks the row's current owner.                            *)
+(* StartParseJob: a delivery starts (or resumes a crashed running row)    *)
+(* and increments attempts. The resulting attempts value is the token     *)
+(* held by this delivery.                                                 *)
 (***************************************************************************)
-SyncMarkRunning(w) ==
-  /\ (SyncClaimGated => status = "queued")
-  /\ ~processing[w]
-  /\ attempts < ClaimLimit
-  /\ status' = "running"
-  /\ attempts' = attempts + 1
-  /\ owner' = w
-  /\ token' = [token EXCEPT ![w] = attempts + 1]
-  /\ processing' = [processing EXCEPT ![w] = TRUE]
-  /\ UNCHANGED << stale, lastCompleteToken, lastFailToken, observationStatus >>
-
-Abandon(w) ==
-  /\ processing[w]
-  /\ token[w] # attempts
-  /\ processing' = [processing EXCEPT ![w] = FALSE]
-  /\ UNCHANGED << status, attempts, owner, token, stale,
-                  lastCompleteToken, lastFailToken, observationStatus >>
+Start ==
+  /\ pdelivery = "pending"
+  /\ pstatus \in {"queued", "running"}
+  /\ pattempts < MaxAttempts
+  /\ pstatus' = "running"
+  /\ pattempts' = pattempts + 1
+  /\ pdelivery' = "inflight"
+  /\ ptoken' = pattempts + 1
+  /\ UNCHANGED << plastCompleteToken, plastFailToken >>
 
 (***************************************************************************)
-(* SaveObservation runs inside the worker while the row is 'running'.      *)
-(* The audited upsert copies the observation status into parse_jobs.status.*)
+(* HandleTrace finds that attempts already reached MaxAttempts (a prior   *)
+(* delivery started, consumed the last attempt, then crashed before       *)
+(* settling). It records failed and acknowledges the message.             *)
 (***************************************************************************)
-WriteObservation(w, obsStatus) ==
-  /\ processing[w]
-  /\ status = "running"
-  /\ obsStatus \in {"parsed", "unsupported"}
-  /\ IF SaveObservationKeepsStatus
-     THEN UNCHANGED <<status, observationStatus>>
-     ELSE /\ status' = obsStatus
-          /\ observationStatus' = obsStatus
-  /\ lastCompleteToken' = IF SaveObservationKeepsStatus \/ obsStatus # "parsed"
-                           THEN lastCompleteToken ELSE attempts
-  /\ UNCHANGED << attempts, owner, token, processing, stale, lastFailToken >>
-
-Complete(w) ==
-  /\ processing[w]
-  /\ (OwnershipChecked => token[w] = attempts)
-  /\ status' = "parsed"
-  /\ processing' = [processing EXCEPT ![w] = FALSE]
-  /\ lastCompleteToken' = token[w]
-  /\ owner' = "none"
-  /\ attempts' = attempts
-  /\ UNCHANGED << token, stale, lastFailToken, observationStatus >>
-
-Fail(w) ==
-  /\ processing[w]
-  /\ (OwnershipChecked => token[w] = attempts)
-  /\ IF attempts < MaxAttempts
-     THEN status' = "queued"
-     ELSE status' = "failed"
-  /\ attempts' = attempts
-  /\ lastFailToken' = token[w]
-  /\ processing' = [processing EXCEPT ![w] = FALSE]
-  /\ owner' = "none"
-  /\ UNCHANGED << token, stale, lastCompleteToken, observationStatus >>
+Exhausted ==
+  /\ pdelivery = "pending"
+  /\ pstatus \in {"queued", "running"}
+  /\ pattempts >= MaxAttempts
+  /\ pstatus' = "failed"
+  /\ pdelivery' = "none"
+  /\ ptoken' = 0
+  /\ plastFailToken' = pattempts
+  /\ UNCHANGED << pattempts, plastCompleteToken >>
 
 (***************************************************************************)
-(* A row left 'running' past the stale cutoff goes back to the queue. The   *)
-(* audited code decides this from updated_at alone, so it can fire while    *)
-(* the original worker is still executing (a slow parse, a paused process). *)
+(* SaveObservationAndDerived commits the observation, derived indexes and *)
+(* parse_jobs.status = parsed atomically. The handler is still running,   *)
+(* so the broker delivery stays in flight until it returns.               *)
 (***************************************************************************)
-Reclaim ==
-  /\ status = "running"
-  /\ stale
-  /\ \A w \in Workers: ~processing[w]
-  /\ status' = "queued"
-  /\ stale' = FALSE
-  /\ UNCHANGED << attempts, owner, token, processing,
-                  lastCompleteToken, lastFailToken, observationStatus >>
+WriteObservation ==
+  /\ pdelivery = "inflight"
+  /\ pstatus = "running"
+  /\ ptoken = pattempts
+  /\ pstatus' = "parsed"
+  /\ plastCompleteToken' = pattempts
+  /\ UNCHANGED << pattempts, pdelivery, ptoken, plastFailToken >>
 
 (***************************************************************************)
-(* A live worker that overran the 5 minute cutoff. The code cannot tell it  *)
-(* apart from a dead one, so the row is handed to another worker while the  *)
-(* first is still executing. The claim-token invariant is checked here.     *)
+(* The automatic findings scan failed after the observation committed:    *)
+(* mark degraded and record an operator-visible event; the parse is not   *)
+(* retried and the message is still acknowledged after the handler returns.*)
 (***************************************************************************)
-ReclaimOverrun ==
-  /\ OverrunPossible
-  /\ status = "running"
-  /\ stale
-  /\ \E w \in Workers: processing[w]
-  /\ status' = "queued"
-  /\ stale' = FALSE
-  /\ UNCHANGED << attempts, owner, token, processing,
-                  lastCompleteToken, lastFailToken, observationStatus >>
+FindingsFailure ==
+  /\ pdelivery = "inflight"
+  /\ pstatus = "parsed"
+  /\ ptoken = pattempts
+  /\ pstatus' = "degraded"
+  /\ UNCHANGED << pattempts, pdelivery, ptoken,
+                  plastCompleteToken, plastFailToken >>
 
-Crash(w) ==
-  /\ processing[w]
-  /\ processing' = [processing EXCEPT ![w] = FALSE]
-  /\ UNCHANGED << status, attempts, owner, token, stale,
-                  lastCompleteToken, lastFailToken, observationStatus >>
+(***************************************************************************)
+(* Handler returned nil for a parsed/degraded row, so the message is acked.*)
+(* MarkParseJobDone is an idempotent no-op after WriteObservation already  *)
+(* promoted the row.                                                       *)
+(***************************************************************************)
+Ack ==
+  /\ pdelivery = "inflight"
+  /\ pstatus \in {"parsed", "degraded"}
+  /\ ptoken = pattempts
+  /\ pdelivery' = "none"
+  /\ ptoken' = 0
+  /\ UNCHANGED << pstatus, pattempts,
+                  plastCompleteToken, plastFailToken >>
 
-Tick ==
-  /\ stale' = TRUE
-  /\ UNCHANGED << status, attempts, owner, token, processing,
-                  lastCompleteToken, lastFailToken, observationStatus >>
+(***************************************************************************)
+(* RequeueOrFailParseJob: below the cap the row returns to queued and NATS *)
+(* redelivers the same message after RetryAfter; at the cap the row turns  *)
+(* failed (+ system event) and the message is acknowledged.                *)
+(***************************************************************************)
+Fail ==
+  /\ pdelivery = "inflight"
+  /\ pstatus = "running"
+  /\ ptoken = pattempts
+  /\ (IF pattempts >= MaxAttempts
+      THEN (pstatus' = "failed" /\ pdelivery' = "none")
+      ELSE (pstatus' = "queued" /\ pdelivery' = "pending"))
+  /\ plastFailToken' = pattempts
+  /\ ptoken' = 0
+  /\ UNCHANGED << pattempts, plastCompleteToken >>
+
+(***************************************************************************)
+(* A context cancellation interrupts a running parse: ReleaseParseJob      *)
+(* returns the row to queued, refunds this attempt, and the message is     *)
+(* left unacknowledged for redelivery.                                    *)
+(***************************************************************************)
+Interrupt ==
+  /\ pdelivery = "inflight"
+  /\ pstatus = "running"
+  /\ ptoken = pattempts
+  /\ pstatus' = "queued"
+  /\ pattempts' = pattempts - 1
+  /\ pdelivery' = "pending"
+  /\ ptoken' = 0
+  /\ UNCHANGED << plastCompleteToken, plastFailToken >>
+
+(***************************************************************************)
+(* The handler dies while the message is in flight; NATS redelivers it     *)
+(* after AckWait. The row keeps whatever state it reached (running, parsed *)
+(* or degraded) and the attempts already consumed.                        *)
+(***************************************************************************)
+Crash ==
+  /\ pdelivery = "inflight"
+  /\ pdelivery' = "pending"
+  /\ ptoken' = 0
+  /\ UNCHANGED << pstatus, pattempts,
+                  plastCompleteToken, plastFailToken >>
+
+(***************************************************************************)
+(* A redelivered message for a row that is already terminal (for example  *)
+(* after a crash between the observation commit and the ack, or a stale   *)
+(* duplicate) is acknowledged without changing the ledger.                 *)
+(***************************************************************************)
+DropTerminalDelivery ==
+  /\ pdelivery = "pending"
+  /\ pstatus \in {"parsed", "degraded", "failed"}
+  /\ pdelivery' = "none"
+  /\ UNCHANGED << pstatus, pattempts, ptoken,
+                  plastCompleteToken, plastFailToken >>
+
+(***************************************************************************)
+(* A later successful SaveFindings (for example a manual reanalysis)      *)
+(* repairs degraded to parsed; it does not touch attempts or updated_at.   *)
+(***************************************************************************)
+RepairFindings ==
+  /\ pstatus = "degraded"
+  /\ pstatus' = "parsed"
+  /\ UNCHANGED << pattempts, pdelivery, ptoken,
+                  plastCompleteToken, plastFailToken >>
 
 Next ==
   \/ Enqueue
-  \/ \E w \in Workers: Claim(w)
-  \/ \E w \in Workers: SyncMarkRunning(w)
-  \/ \E w \in Workers: Abandon(w)
-  \/ \E w \in Workers, s \in {"parsed", "unsupported"}: WriteObservation(w, s)
-  \/ \E w \in Workers: Complete(w)
-  \/ \E w \in Workers: Fail(w)
-  \/ Reclaim
-  \/ ReclaimOverrun
-  \/ \E w \in Workers: Crash(w)
-  \/ Tick
+  \/ RelayPublish
+  \/ Start
+  \/ Exhausted
+  \/ WriteObservation
+  \/ FindingsFailure
+  \/ Ack
+  \/ Fail
+  \/ Interrupt
+  \/ Crash
+  \/ DropTerminalDelivery
+  \/ RepairFindings
 
 Spec == Init /\ [][Next]_vars
 
 (***************************************************************************)
-(* The queue promises at most one executor per job, a closed status         *)
-(* vocabulary, and completions attributed to the claim that currently owns  *)
-(* the row.                                                                *)
+(* Safety invariants for the current implementation.                       *)
 (***************************************************************************)
-AtMostOneExecutor ==
-  \A w1 \in Workers, w2 \in Workers:
-    w1 # w2 => ~(processing[w1] /\ processing[w2])
-
 StatusInVocabulary ==
-  status \in JobStatuses
+  pstatus \in ParseStatuses
 
-CompletionFromCurrentClaim ==
-  (status = "parsed" => lastCompleteToken = attempts)
-  /\ (status = "failed" => lastFailToken = attempts)
+AttemptsWithinCap ==
+  pattempts <= MaxAttempts
 
-=======================================================================
+RunningWithinCap ==
+  (pstatus = "running") => (pattempts >= 1 /\ pattempts <= MaxAttempts)
+
+FailedOnlyAtCap ==
+  (pstatus = "failed") => pattempts >= MaxAttempts
+
+QueuedBelowCap ==
+  (pstatus = "queued") => pattempts < MaxAttempts
+
+InflightOwnsAttempt ==
+  (pdelivery = "inflight") => ptoken = pattempts
+
+CompletionFromCurrentAttempt ==
+  /\ ((pstatus \in {"parsed", "degraded"}) => plastCompleteToken = pattempts)
+  /\ ((pstatus = "failed") => plastFailToken = pattempts)
+
+TerminalHasAttempts ==
+  (pstatus \in {"parsed", "degraded", "failed"}) => pattempts >= 1
+
+=============================================================================

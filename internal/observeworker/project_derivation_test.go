@@ -14,7 +14,7 @@ import (
 // A Responses request carrying the DeepSeek Harness runtime-context snapshot
 // must end up attributed to the declared project, both on the trace and on the
 // session rollup, with no extra step: parsing is what extracts it.
-func TestWorkerPersistsProjectDeclaration(t *testing.T) {
+func TestParserPersistsProjectDeclaration(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -26,7 +26,9 @@ func TestWorkerPersistsProjectDeclaration(t *testing.T) {
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	New(st, Options{BatchSize: 5}).RunOnce(context.Background())
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	project, ok, err := st.GetTraceProject(traceID)
 	if err != nil {
@@ -59,7 +61,7 @@ func TestWorkerPersistsProjectDeclaration(t *testing.T) {
 
 // A request that declares nothing must leave no project, and a reparse must not
 // keep an old attribution alive.
-func TestWorkerClearsProjectOnReparseWithoutDeclaration(t *testing.T) {
+func TestParserClearsProjectOnReparseWithoutDeclaration(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -71,7 +73,9 @@ func TestWorkerClearsProjectOnReparseWithoutDeclaration(t *testing.T) {
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	New(st, Options{BatchSize: 5}).RunOnce(context.Background())
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	obs, err := ReparseTrace(context.Background(), st, nil, traceID)
 	if err != nil {

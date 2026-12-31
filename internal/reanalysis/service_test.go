@@ -31,7 +31,7 @@ func TestServiceReanalyzeTraceRebuildsObservationFindingsAndJob(t *testing.T) {
 		t.Fatalf("job = %+v, want completed trace_reanalyze", result.Job)
 	}
 	// A synchronous run marks its own job running, so the attempt count and
-	// started_at are recorded the same way the worker's claim records them.
+	// started_at are recorded the same way a delivery start records them.
 	if result.Job.Attempts != 1 || result.Job.StartedAt.IsZero() {
 		t.Fatalf("job attempts = %d started_at = %v, want one marked attempt", result.Job.Attempts, result.Job.StartedAt)
 	}
@@ -189,7 +189,10 @@ func TestWorkerExecutesQueuedTraceReanalyzeJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnqueueTraceReanalyze() error = %v", err)
 	}
-	NewWorker(st, WorkerOptions{Interval: time.Hour}).RunOnce(context.Background())
+	w := NewWorker(st, WorkerOptions{})
+	if err := w.HandleJob(context.Background(), job.ID); err != nil {
+		t.Fatalf("HandleJob() error = %v", err)
+	}
 
 	got, err := st.GetAnalysisJob(job.ID)
 	if err != nil {

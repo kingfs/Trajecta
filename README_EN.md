@@ -47,7 +47,7 @@ Trajecta is a **local-first record/replay proxy**. Point your SDK or CLI at it d
 | Channel key pool | A channel can hold several API keys of the same kind, used in queue order; provider plugins classify quota/credit exhaustion so the spent key cools down and the next one takes over, and an all-cooling pool answers 429 + Retry-After on both the pass-through and local Responses paths; single-key channels keep their old behaviour |
 | Storage tiers | Postgres in production (with checked-in SQL migrations), SQLite locally, cassettes always authoritative |
 | Operation audit | Append-only `operation_audit_logs` records sensitive management writes (users, tokens, channels, settings, operations; including failures/denials), queryable from the Monitor, CLI and MCP, without storing passwords, tokens, API keys or bodies |
-| Multi-deployment merge | `trajecta export` / `trajecta import` merge another deployment's recordings, channel configuration and analysis results; the bundle is encrypted by default, channels are matched by `base_url` + API key, and re-importing only applies the delta |
+| Multi-deployment merge | `trajecta export` / `trajecta import` merge another deployment's recordings, channel configuration and analysis results; the bundle is encrypted by default, channels are matched by `base_url` + primary API key (extra API keys merge/dedupe by decrypted key), and re-importing only applies the delta |
 
 ## Quick Start
 
@@ -69,6 +69,8 @@ docker compose -f docker-compose.yml exec trajecta /app/bin/trajecta \
 After signing in, configure upstream URLs and API keys on the `Channels` page, then create a personal token on the `Access -> API tokens` tab: use it as the SDK's `api_key` and your requests will be proxied and recorded. The two host ports come from `TRAJECTA_HOST_SERVER_PORT` (LLM proxy, default `8080`) and `TRAJECTA_HOST_MONITOR_PORT` (Monitor, default `8443`, HTTPS) in `.env`.
 
 The commands above use the published images; the explicit `-f docker-compose.yml` keeps the local override out. To build from the checkout instead, run `docker compose up --build -d` (or `task docker:up`) from the repository root: Compose automatically layers `docker-compose.override.yml` and builds `trajecta:local`.
+
+Task delivery uses an embedded NATS server by default and needs no extra container; set `TRAJECTA_QUEUE_BACKEND=memory` to use the non-durable in-process backend instead. To run a standalone NATS broker, enable `COMPOSE_PROFILES=nats`, set `TRAJECTA_QUEUE_BACKEND=nats` and switch to `external` mode in `.env` as described in [Async messaging and task queues](docs/NATS_QUEUE.md).
 
 ### Option 2: From source
 

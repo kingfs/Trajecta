@@ -122,13 +122,25 @@ describe("locale namespaces", () => {
       // link, network endpoint, PII candidate, encoded payload).
       // The trace filter rework adds 10 keys: 8 common.* option/search/clear
       // labels, requests.channel and requests.parseUnsupported.
-      // Lazy merge-target loading adds projects.mergeLoading (+1).
+      // Lazy merge-target loading adds projects.mergeLoading (+1). The queue
+      // panel drops the fresh/reanalysis polling fields and the removed keys
+      // (-8) while naming the NATS dispatch section (+1), so the count is -7.
+      // The System page's service-status tab adds six keys (tab label, three
+      // service descriptions, the non-PostgreSQL note and the host-metrics
+      // warning), removes the old status-summary label and reuses the existing
+      // status labels, so the net count is +5.
+      // The analysis queue redesign adds 35 keys (status/statistics/backfill
+      // headings, transport/topic labels, and the configuration dialog) while
+      // retiring four old inline-form labels, so the net count is +31.
+      // The async messaging rework adds four labels: the in-memory queue mode
+      // plus the three durable event topics (fresh recording, historical
+      // recording and mask audit), so the count is +4.
       // The channel API-key pool adds 45 channelDetail.credential* keys: the
       // panel title/subtitle, singular and plural counts, primary-key label
       // and hint, four routing states, quota-rest deadline/reason,
       // empty/legacy states, and the add/edit/toggle/reorder/delete labels,
       // confirmations and errors.
-      assert.equal(seen.size, 2707, `${language} flattened key count changed`);
+      assert.equal(seen.size, 2740, `${language} flattened key count changed`);
     }
   });
 });

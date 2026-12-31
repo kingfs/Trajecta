@@ -56,7 +56,7 @@ func TestManagementMuxMCPAuditPropagatesPrincipalAndRequestMeta(t *testing.T) {
 		t.Fatalf("CreateToken(viewer) error = %v", err)
 	}
 
-	httpServer := httptest.NewServer(newManagementMuxWithSecretMappings(st, nil, cfg, nil, nil, nil, nil, nil, authStore))
+	httpServer := httptest.NewServer(newManagementMuxWithSecretMappings(st, nil, cfg, nil, nil, nil, nil, nil, nil, authStore))
 	defer httpServer.Close()
 
 	connect := func(token string) *mcp.ClientSession {

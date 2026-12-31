@@ -47,7 +47,7 @@ Trajecta 是一个**本地优先的录制 / 回放代理**。开发时把 SDK �
 | 渠道密钥池 | 一个渠道可配多把同类 API key，按队列顺序接力；供应商插件判定额度/余额耗尽时自动冷却当前 key 并切到下一把，全部 key 冷却时透传与本地 Responses 都返回 429 + Retry-After；单 key 渠道行为不变 |
 | 存储分层 | 生产用 Postgres（含 checked-in SQL 迁移），本地用 SQLite，cassette 始终是事实源 |
 | 管理操作审计 | append-only 的 `operation_audit_logs` 记录用户/Token/渠道/设置/运维等敏感管理写操作（含失败/拒绝），支持 Monitor 系统页、CLI 与 MCP 查询；不记录密码/Token/API key/请求体 |
-| 多部署合并 | `trajecta export` / `trajecta import` 把另一套部署的录制、渠道配置与分析结果合并进来；bundle 默认加密，渠道按 `base_url` + API key 识别，可重复导入只应用增量 |
+| 多部署合并 | `trajecta export` / `trajecta import` 把另一套部署的录制、渠道配置与分析结果合并进来；bundle 默认加密，渠道按 `base_url` + 主 API key 识别、额外 API key 按解密后的 key 去重合并，可重复导入只应用增量 |
 
 ## 快速开始
 
@@ -69,6 +69,8 @@ docker compose -f docker-compose.yml exec trajecta /app/bin/trajecta \
 登录后在 `渠道` 页面配置上游地址与 API key，在 `接入 → API 令牌` 标签页生成个人 token：SDK 的 `api_key` 填这个 token，请求就会被代理并录制。两个宿主端口由 `.env` 里的 `TRAJECTA_HOST_SERVER_PORT`（LLM 代理，默认 `8080`）与 `TRAJECTA_HOST_MONITOR_PORT`（Monitor，默认 `8443`，HTTPS）控制。
 
 上面的命令使用已发布镜像，显式 `-f docker-compose.yml` 是为了不叠加本地 override。修改代码后要本地构建时，在仓库根目录直接跑 `docker compose up --build -d`（或 `task docker:up`）：Compose 会自动叠加 `docker-compose.override.yml`，从当前 checkout 构建 `trajecta:local`。
+
+异步消息默认使用进程内嵌入式 NATS，不需要额外容器；设置 `TRAJECTA_QUEUE_BACKEND=memory` 可改用进程内、非持久的内存后端。需要独立 NATS 服务时，按[异步消息与任务队列](docs/NATS_QUEUE.md)在 `.env` 中启用 `COMPOSE_PROFILES=nats`、设置 `TRAJECTA_QUEUE_BACKEND=nats` 并切到 `external` 模式即可。
 
 ### 方式二：从源码运行
 

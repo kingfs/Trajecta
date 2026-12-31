@@ -94,7 +94,7 @@ trace 列表、trace 详情、会话详情与上游详情上的指标统一渲�
 
 #### 实时 `/live`
 
-实时页固定展示**最近 24 小时**：最近 100 条已录制请求、最近 24 小时窗口统计、渠道健康与在途请求数、fresh/backfill 解析队列深度。时间窗口选择只在概览、流量、渠道、模型、上游、事件等报告/配置页保留，`/live` 没有窗口控件；旧链接携带的 `?window=` 会被移除并按最近 24 小时读取（请求流经 `/api/traces` 显式传 `window=24h`，不跟随流量报表页的今日自然日口径）。事件分布仍是全局事件收件箱摘要（`window=all`，与侧边栏角标同源），不是流量时间窗口。请求列表和队列通过 WebSocket 的 `traffic` 主题更新；渠道状态与队列还在页面可见时每 5 秒采样一次，因此长请求尚未完成录制、或任务刚被领取时也能更新读数。离开实时页后停止采样。
+实时页固定展示**最近 24 小时**：最近 100 条已录制请求、最近 24 小时窗口统计、渠道健康与在途请求数、fresh/backfill 解析队列深度。时间窗口选择只在概览、流量、渠道、模型、上游、事件等报告/配置页保留，`/live` 没有窗口控件；旧链接携带的 `?window=` 会被移除并按最近 24 小时读取（请求流经 `/api/traces` 显式传 `window=24h`，不跟随流量报表页的今日自然日口径）。事件分布仍是全局事件收件箱摘要（`window=all`，与侧边栏角标同源），不是流量时间窗口。请求列表和队列通过 WebSocket 的 `traffic` 主题更新；渠道状态与队列还在页面可见时每 5 秒采样一次，因此长请求尚未完成录制、或解析任务刚进入运行状态时也能更新读数。离开实时页后停止采样。
 
 「暂停」冻结整页实时更新：暂停后本页的读取退订实时主题、停止 5 秒采样，并保留暂停时刻的 KPI、趋势、渠道健康、队列、事件分布与请求列表读数；点「继续」会重新订阅并加载最新数据。「清空列表」只隐藏当前列表里已经显示的请求，之后新到的请求照常出现；它不删除数据、不暂停接收，也不影响指标和队列。从请求行进入详情，返回按钮回到实时页。
 
@@ -226,7 +226,7 @@ Trajecta 自身的事件收件箱：
 
 `trace_id` 必须是完整 UUID；`q` 仍支持 UUID 前缀用于发现，前缀命中多条 trace 时按规则取最近一条。`credential_masked` 的「忽略」在 UI 中显示为「忽略本次」，只作用于当前 `(trace, rule)` occurrence；同一规则在另一条 trace 的 occurrence 默认仍是未读，同一 trace 内新增的值仍属于同一 occurrence，保持已处理状态。其他来源的忽略仍是规则级永久静音。升级到本版本时，服务启动会先一次性把历史上被忽略的 `credential_masked` 事件改回未读，再把旧的规则级 `read`/`resolved`/`ignored` 状态迁到该规则**最近一次** occurrence（`app_settings` 记录两次修复已执行；更早的 occurrence 没有旧状态可继承，按未读处理；重启不会重复撤销之后的人工忽略）。
 
-这条通知与审计行在同一事务里写入，写入由录制收尾的旁路队列完成并支持重试，因此不会占用 LLM 转发或 cassette finalize；提交后立即通过 `events` 主题推送。服务启动时和每 5 分钟还会按 `rule` 对账一次，为已有审计行补上缺失的事件（只插入、不累加、不覆盖状态），所以升级或异常退出留下的历史缺口会在打开事件页或页面保持连接时自动出现。
+这条通知与审计行在同一事务里写入：配置了消息后端时，录制收尾在 cassette 已建立 trace id 后发布 `mask.audit` 事件，`serve` 的 `mask-audit-writers` 消费组解密并调用 `UpsertCredentialMaskAudits` 一次写入审计行与通知；发布失败或没有事件总线时回退录制进程内的遮蔽审计旁路队列，不会占用 LLM 转发或 cassette finalize。提交后立即通过 `events` 主题推送。`serve` 启动时只运行一次凭据事件对账，为已有审计行补缺失的事件（只插入、不累加、不覆盖状态），不再每 5 分钟重扫；升级或异常退出留下的历史缺口会在启动后（或打开事件页/页面保持连接时）出现。`mask.audit` 事件本身没有账本，若在队列层丢失或过期则不会自动补写审计行，见 [异步消息与任务队列](./NATS_QUEUE.md)。
 
 #### 质量 `/audit`
 
@@ -337,11 +337,11 @@ Trajecta 自身的事件收件箱：
 
 #### 实时推送
 
-Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET /api/events/ws`），页面告诉服务端自己正在显示哪些主题，服务端在某主题的数据变化时推一条只带主题名的消息，浏览器据此只重新获取自己注册在这个主题下的请求：
+Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET /api/events/ws`），页面告诉服务端自己正在显示哪些主题，服务端在某主题的数据变化时推一条只带主题名的消息，浏览器据此只重新获取自己注册在这个主题下的请求。`serve` 中 store 的变更通过通知桥接（`RunStoreNotificationBridge`）发布到共享通知总线（NATS 后端为 Core NATS，内存后端为进程内通知），WebSocket hub 只在至少一个标签页连接期间订阅 `traffic`/`events`；没有标签页时通知直接丢弃，重连后由 HTTP 拉取当前状态：
 
 - `traffic`：有请求被索引、解析或重分析——trace / 会话列表、概览聚合、端点使用质量聚合（`/api/usage/*`）、发现项、凭据替换对（`GET /api/secret-masks` 与 trace 索引在同一收尾步骤写入）、分析队列、路由与上游视图都归它；
 - `events`：运行时事件收据变化（侧边栏未读角标与事件页）；
-- `system`：主机、进程与数据库采样到期，这是唯一真正周期性的读数，由服务端定时器产生，且只在有标签页停在系统页时采样，多个标签页共用一份。
+- `system`：主机、进程与数据库采样到期，这是唯一真正周期性的读数，由服务端定时器产生，且只在有标签页读取这些快照时采样（`运行时`、`服务状态`、`数据库`），多个标签页共用一份。
 
 单条记录的详情读不注册主题：启用 `trace.minimal_cassette` 后 cassette prelude 不写 event；trace 详情仍从 raw 请求/响应生成 request/response 两段时间线，但没有其他 event。routing/usage 仍来自数据库索引，raw 字节完整。
 
@@ -355,12 +355,13 @@ Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET 
 
 #### 系统 `/system`
 
-管理员专属页面：导航项只对 `role=admin` 的登录用户显示；生产运行始终启用认证；后端对未认证请求返回 401、对已认证的非管理员返回 403。`auth init-user --role viewer` 创建只读用户，`auth set-role` 修改现有用户角色；角色变化在下一个请求生效。开启 `debug.pprof_enabled` 时 `/debug/pprof/*` 也走同一 admin gate（未认证 401、非管理员 403）。页面分六个标签页，各标签页只读取自己需要的接口；`运行时` 同时显示主机指标和服务端进程两个独立面板——主机指标来自 `/proc`，在没有 `/proc` 的平台上会失败，Go 运行时与连接池来自进程本身、不会失败，两者各保留自己的请求与失败提示；主机与进程的旧 `host` / `server`、数据库与慢查询的旧 `database` / `slow` 深链继续映射到合并后的标签页。这一页是唯一由服务端定时的数据：只要还有一个标签页停在系统页，服务端就每 5 秒推送一次 `system` 主题（见「实时推送」一节），主机、进程、数据库与慢查询共用这一份采样：
+管理员专属页面：导航项只对 `role=admin` 的登录用户显示；生产运行始终启用认证；后端对未认证请求返回 401、对已认证的非管理员返回 403。`auth init-user --role viewer` 创建只读用户，`auth set-role` 修改现有用户角色；角色变化在下一个请求生效。开启 `debug.pprof_enabled` 时 `/debug/pprof/*` 也走同一 admin gate（未认证 401、非管理员 403）。页面分七个标签页，各标签页只读取自己需要的接口；`运行时` 仍为默认标签页，同时显示主机指标和服务端进程两个独立面板——主机指标来自 `/proc`，在没有 `/proc` 的平台上会失败，Go 运行时与连接池来自进程本身、不会失败，两者各保留自己的请求与失败提示；主机与进程的旧 `host` / `server`、数据库与慢查询的旧 `database` / `slow` 深链继续映射到合并后的标签页。进程/数据库/队列状态摘要不再挂在每个标签页下方，而是集中在独立的 `服务状态` 标签页（`/system?tab=services`）：它汇总 Trajecta 主进程、应用数据库与分析队列的状态与关键读数，并给出跳转到 `运行时`、`数据库`、`分析队列` 详情页的入口；状态判定保持原语义——只有响应确实证明服务正常才显示「运行中」，缺少关键字段或读取失败显示「未知」，非 PostgreSQL 数据库显示「不适用」，本进程没有队列 worker 时显示「仅保存（本进程无 worker）」。这一页是唯一由服务端定时的数据：只要有一个打开的标签页正在读取主机、进程或数据库快照（`运行时`、`服务状态`、`数据库`），服务端就每 5 秒推送一次 `system` 主题（见「实时推送」一节），主机、进程、数据库与慢查询共用这一份采样：
 
 - **运行时**：`GET /api/system/host` 与 `GET /api/system/runtime`；主机和进程仍是两个独立面板。
+- **服务状态**：`GET /api/system/host`、`GET /api/system/runtime`、`GET /api/system/db` 与 `GET /api/settings/analysis-queue`；进程、数据库、队列三个独立状态面板，分别展示 PID/启动时间/运行时长/内存/CPU/Go 版本、数据库驱动/版本/大小/连接与连接池、队列待解析/进行中/失败/已归属数量及回填进度。
 - **网络代理**：`GET`/`PATCH /api/settings/network-proxy`。
 - **数据库**：`GET /api/system/db` 与 `GET /api/system/slow-queries`；PostgreSQL 统计与慢查询仍是两个独立面板。
-- **队列**：`GET`/`PATCH /api/settings/analysis-queue` 与 `POST /api/settings/analysis-queue/reset-backfill`。
+- **队列**：`GET /api/settings/analysis-queue?include_stats=1`（返回队列模式/连接与各 topic 的 JetStream 统计）、`PATCH /api/settings/analysis-queue` 与 `POST /api/settings/analysis-queue/reset-backfill`；详见下文。
 - **服务端工具**：`GET /api/responses/function-executors`。
 - **操作审计**：`GET /api/operation-audits`，只读；支持来源、结果、操作者、动作、目标类型/ID、关键词、UTC 日期范围与 limit 过滤，Apply/Reset，keyset `cursor`「加载更多」追加分页，显示 total/`has_more`/刷新时间；安全字段包括时间、来源、操作者、动作、目标、结果+`error_code`、方法与路由、请求 ID、客户端 IP、User-Agent 与白名单变更摘要；页面没有修改、删除、导出或清理入口。
 
@@ -387,29 +388,38 @@ pprof 只在 `debug.pprof_enabled`（`TRAJECTA_DEBUG_PPROF_ENABLED`，默认 fal
 
 #### 分析队列 `/system?tab=queue`
 
-解析队列分两条车道，各自限速，互不阻塞：
+解析与重分析由异步消息层派发（NATS JetStream 或内存后端）；历史回填是一条独立的限速车道：
 
-- **新流量车道**：代理刚录制的 trace。它们是读者马上会打开的东西，先解析。
-- **历史回填车道**：重读旧 cassette 派生出的数据（目前是项目归属）。量大且不紧急，按更低的速率持续处理。
+- **新流量解析**和**异步提交的按需重分析**由账本写入后发布的事件/任务直接触发，没有批量或轮询间隔配置。解析由 `cassette.recorded.fresh` 事件驱动（消费后从账本读取 trace 并解析）；重分析由 `analysis` 任务消息驱动（消费后按 analysis job id 执行）。同步执行的重分析在请求内联运行，不经过消息层。
+- **历史回填车道**负责重读旧 cassette 派生项目归属等数据，量大且不紧急，按 `analysis.queue` 的批量、间隔与水位持续运行。`cassette.recorded.backfill` 是独立事件流与消费组，不占用新流量解析的消费能力；planner 只向 `parse_jobs` 写 `backfill` 候选。`serve` 不再周期性遍历 cassette 目录；遗留的未索引/未解析录制用 `trajecta analyze scan-cassettes --apply` 恢复。
 
-车道参数存于应用数据库的 `app_settings`（键 `analysis.queue`），保存后**立即作用于运行中的 worker**，不需要重启；缺省值与改动前硬编码的值一致（新流量 10 条 / 5000 毫秒），所以未动过这项的部署行为不变。页面字段：
+页面是队列状态视图，分三块：
 
-| 字段 | 含义 | 缺省 |
+- **队列状态**：后端（NATS 或内存）与队列模式（内置队列 / 外部队列 / 内存队列）、连接状态（界面字段标签仍为「NATS 连接」，内存后端显示内存 broker 的连接状态）、Stream 前缀（内存后端为空）、外部 NATS 地址（userinfo 与敏感 query 参数脱敏）或嵌入式 JetStream 存储目录，以及本进程是否有 worker 附加（「正在生效」/「仅保存（本进程无 worker）」）。内存后端显示「内存队列」，不显示外部地址或存储目录。
+- **排队与 Topic 统计**：账本计数（待解析新流量/历史及各自运行中数量、进行中总数、失败数 `parse_jobs.status='failed'`、已归属 trace 数）来自应用数据库；Topic 表来自消息后端的 `Stats`。NATS 后端同时列出任务与持久事件 stream（`analysis`、`cassette.recorded.fresh`、`cassette.recorded.backfill`、`mask.audit`），事件 topic 显示「新录制解析事件 / 历史回填解析事件 / 遮蔽审计事件」标签；内存后端同样列出内置任务与事件 topic（空时为零值）。逐 topic 展示 stream、subject、消息数、字节数、待投递（pending）、待确认（ack pending）与重投（redelivered）数量。broker 统计失败不会使设置读取失败，页面会显示「队列统计不可用」并保留其余读数。
+- **历史回填**：当前启用状态、回填范围、批量/间隔/入队条数/水位、回填游标或完成标记，以及「重新回填历史」按钮。
+
+面板右上角的「修改配置」按钮打开对话框编辑运行时策略；对话框同时只读展示部署级队列接入（后端、模式、连接、NATS 地址或存储目录）和 Docker Compose 接入片段（`COMPOSE_PROFILES=nats`、`TRAJECTA_QUEUE_BACKEND=nats`、`TRAJECTA_QUEUE_MODE=external`、`TRAJECTA_QUEUE_NATS_URL=nats://nats:4222`）。部署级 `queue.*` 不在此处写入，修改需要重启 `serve`。运行时策略存于应用数据库的 `app_settings`（键 `analysis.queue`），保存后**立即作用于运行中的解析 handler（最大尝试次数）、回填消费组与 planner**，不需要重启；字段如下：
+
+| 字段 | 含义 | 缺省 / 范围 |
 |---|---|---|
-| 每轮批量 | 一次 claim 取多少条 | 10（新流量）/ 2（历史） |
-| 轮询间隔（毫秒） | 两条车道各自的调度间隔 | 5000 / 5000 |
-| 最大尝试次数 | 失败后重试几次才记为 failed | 3 |
-| 启用历史回填 | 暂停历史车道而不影响新流量 | 开 |
-| 每批入队条数 | 水位不足时一次补充多少条 | 1000 |
-| 队列水位 | 待处理历史任务少于该值就补一批（1 = 只在队列为空时补） | 200 |
+| 最大尝试次数 | 解析失败后重试几次才记为 failed；达到上限后写系统事件 | 3（1–20） |
+| 启用历史回填 | 暂停历史回填车道；不影响新流量解析与按需重分析 | 开 |
+| 回填每批条数 | 历史回填消费者一次拉取并处理多少条消息 | 2（1–200） |
+| 回填间隔（毫秒） | 历史回填消费者批与批之间的停顿时长 | 5000（200–3600000） |
+| 每批入队条数 | 水位不足时 planner 一次补充多少条历史候选 | 1000（1–5000） |
+| 队列水位 | 待解析历史任务（queued + running）少于该值就补一批；1 表示只在队列为空时补 | 200（1–10000） |
 | 回填范围 | `只扫可声明目录的客户端`（DSH / Claude Code / Codex）或 `全部 trace` | 只扫声明者 |
-| 重分析每轮批量 / 间隔 | `analysis_jobs` 队列（用户触发的重分析）的批量与间隔 | 5 条 / 5000 毫秒 |
+
+页面读取 `GET /api/settings/analysis-queue?include_stats=1`（带 `include_stats` 时才查询 broker 并返回 `stats`）；`GET /api/settings/analysis-queue` 不带参数时仍只返回设置、账本计数、回填游标与 `runtime_attached`，供 Live 页等轻量读取使用。`PATCH` 与 `POST /api/settings/analysis-queue/reset-backfill` 的契约保持不变。
+
+旧的 `parse_batch_size`、`parse_interval_ms`、`analysis_batch_size`、`analysis_interval_ms` 已从界面、API 与存储字段中移除：新流量解析和重分析没有轮询间隔可调。旧版本写入的 `analysis.queue` 行若仍带这些字段，读取时被忽略，保留字段继续生效，下一次保存只写现有字段。`analysis.queue` 的完整字段与 API 契约见 [异步消息与任务队列](./NATS_QUEUE.md)。
 
 回填范围决定历史回填的成本：参考部署上 90% 的 cassette 是普通 SDK 调用，它们不可能声明工作目录，只扫声明者可省掉约九成 IO；`全部 trace` 用于覆盖尚未被 harness 分类器识别的客户端。
 
-历史回填不是一个一次性任务：planner 在水位不足时补一批，并按 `recorded_at` **从新到旧**推进，走到最旧的 trace 后自动标记完成。**游标**（`analysis.backfill` 的 `project_through`）是它能停下来的原因——没有游标的「缺项目行就回填」会让一条从不声明工作目录的 trace 每轮都被重新排队。游标是**终结水位**：只有本代开始后已经解析完成（`parsed`/`degraded`，或达到最大尝试次数后显式 `failed`）的 trace 才会被越过；仍在排队/运行或刚失败的 trace 会挡住水位并按预算重试，不会被静默跳过。切换「回填范围」会同时清空完成标记和游标，让新范围从最新的 trace 重新扫描（只清完成标记会留着旧水位而立即再次完成）；「重新回填历史」按钮同样清空游标后从最新的 trace 重新走一遍，只排队解析，不改动已归属的数据。没有 `scope`/`generation_started_at` 的旧格式游标在升级后首次运行时会被自动作废一次，并从最新 trace 重新扫描历史（已归属 trace 跳过），因此升级后的首次回填可能需要较长时间；有大量历史或使用 `全部 trace` 的部署应安排在低峰。
+历史回填不是一个一次性任务：planner 每 30 秒检查一次（启动后立即执行一次），在水位不足时补一批，并按 `recorded_at` **从新到旧**推进，走到最旧的 trace 后自动标记完成。**游标**（`analysis.backfill` 的 `project_through`）是它能停下来的原因——没有游标的「缺项目行就回填」会让一条从不声明工作目录的 trace 每轮都被重新排队。游标是**终结水位**：只有本代开始后已经解析完成（`parsed`/`degraded`，或达到最大尝试次数后显式 `failed`）的 trace 才会被越过；仍在排队/运行或刚失败的 trace 会挡住水位并按预算重试，不会被静默跳过。切换「回填范围」会同时清空完成标记和游标，让新范围从最新的 trace 重新扫描（只清完成标记会留着旧水位而立即再次完成）；「重新回填历史」按钮同样清空游标后从最新的 trace 重新走一遍，只排队解析，不改动已归属的数据。没有 `scope`/`generation_started_at` 的旧格式游标在升级后首次运行时会被自动作废一次，并从最新 trace 重新扫描历史（已归属 trace 跳过），因此升级后的首次回填可能需要较长时间；有大量历史或使用 `全部 trace` 的部署应安排在低峰。
 
-可靠性：超过 5 分钟未被更新仍处于 `running` 的任务在 worker 启动时（以及运行中每分钟）回到队列（解析期间每 60 秒刷新一次租约，因此仍在正常解析的任务不会被回收），进程被杀不会把 trace 永久卡住；解析失败会按「最大尝试次数」重试，超过才记为 failed；关停时被打断的解析会把任务归还队列并**回退这次尝试**，因此发布不会消耗 trace 的重试次数。页面顶部显示两条车道各自的待处理数与运行中数量、失败数、已归属 trace 数，以及历史回填的推进位置。
+可靠性：任务消息与事件是 at-least-once 的，未 ack 的消息/事件在 NATS `AckWait` 到期后重投；处理期间由 JetStream 在途心跳保活，没有数据库租约、数据库 reclaim 或每 60 秒刷新 `updated_at` 的心跳。解析失败会按「最大尝试次数」重试（延迟重投），超过才记为 failed；关停时被打断的解析会归还账本队列并**回退这次尝试**，因此部署/关停不会消耗 trace 的重试次数。进程被强杀后，未 ack 的解析/重分析消息/事件由 JetStream 重投；但若已达到消费组的最大投递次数、队列存储丢失或事件超过 7 天保留期，`running` 行可能不会自动恢复，`mask.audit` 事件丢失也不会自动补写审计行，需按 [异步消息与任务队列](./NATS_QUEUE.md) 的恢复说明处理。当前只支持单实例；内存后端不持久，重启丢弃未消费状态；任务账本、消息流程与恢复边界详见该文档。
 
 #### 关于 `/about`
 

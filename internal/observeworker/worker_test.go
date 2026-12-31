@@ -13,7 +13,7 @@ import (
 	"github.com/kingfs/Trajecta/pkg/recordfile"
 )
 
-func TestWorkerRunOnceParsesQueuedJob(t *testing.T) {
+func TestParserHandleTraceParsesQueuedJob(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -26,8 +26,9 @@ func TestWorkerRunOnceParsesQueuedJob(t *testing.T) {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
 
-	worker := New(st, Options{BatchSize: 5})
-	worker.RunOnce(context.Background())
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	summary, err := st.GetObservationSummary(traceID)
 	if err != nil {
@@ -48,7 +49,7 @@ func TestWorkerRunOnceParsesQueuedJob(t *testing.T) {
 	}
 }
 
-func TestWorkerRunOnceParsesEntryExchangeWithEntryObservation(t *testing.T) {
+func TestParserHandleTraceParsesEntryExchange(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -61,8 +62,9 @@ func TestWorkerRunOnceParsesEntryExchangeWithEntryObservation(t *testing.T) {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
 
-	worker := New(st, Options{BatchSize: 5})
-	worker.RunOnce(context.Background())
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	summary, err := st.GetObservationSummary(traceID)
 	if err != nil {
@@ -83,7 +85,7 @@ func TestWorkerRunOnceParsesEntryExchangeWithEntryObservation(t *testing.T) {
 	}
 }
 
-func TestWorkerRunOnceRecordsPlainTextProxyErrorAsObservation(t *testing.T) {
+func TestParserHandleTraceRecordsPlainTextProxyError(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -96,8 +98,9 @@ func TestWorkerRunOnceRecordsPlainTextProxyErrorAsObservation(t *testing.T) {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
 
-	worker := New(st, Options{BatchSize: 5})
-	worker.RunOnce(context.Background())
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	jobs, err := st.ListParseJobs("failed", 10)
 	if err != nil {
@@ -132,7 +135,7 @@ func TestWorkerRunOnceRecordsPlainTextProxyErrorAsObservation(t *testing.T) {
 	}
 }
 
-func TestWorkerRunOnceParsesAnthropicQueuedJob(t *testing.T) {
+func TestParserHandleTraceParsesAnthropicTrace(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -145,8 +148,9 @@ func TestWorkerRunOnceParsesAnthropicQueuedJob(t *testing.T) {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
 
-	worker := New(st, Options{BatchSize: 5})
-	worker.RunOnce(context.Background())
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	summary, err := st.GetObservationSummary(traceID)
 	if err != nil {
@@ -157,7 +161,7 @@ func TestWorkerRunOnceParsesAnthropicQueuedJob(t *testing.T) {
 	}
 }
 
-func TestWorkerRunOnceParsesGeminiQueuedJob(t *testing.T) {
+func TestParserHandleTraceParsesGeminiTrace(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -170,8 +174,9 @@ func TestWorkerRunOnceParsesGeminiQueuedJob(t *testing.T) {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
 
-	worker := New(st, Options{BatchSize: 5})
-	worker.RunOnce(context.Background())
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	summary, err := st.GetObservationSummary(traceID)
 	if err != nil {
@@ -486,7 +491,7 @@ func writeIndexedEmbeddingsTrace(t *testing.T, st *store.Store, dir string) stri
 	return entry.ID
 }
 
-// TestWorkerRecordsExchangeWithoutAParserAsUnsupported pins that an operation
+// TestParserRecordsExchangeWithoutAParserAsUnsupported pins that an operation
 // the parser set does not cover is parsed into a successful, non-failed
 // observation.
 //
@@ -496,7 +501,7 @@ func writeIndexedEmbeddingsTrace(t *testing.T, st *store.Store, dir string) stri
 // failed traces could never succeed while such a trace existed. Recorded as
 // unsupported, the trace is visibly "not parsed" instead of broken, and
 // reanalysis completes.
-func TestWorkerRecordsExchangeWithoutAParserAsUnsupported(t *testing.T) {
+func TestParserRecordsExchangeWithoutAParserAsUnsupported(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -509,8 +514,9 @@ func TestWorkerRecordsExchangeWithoutAParserAsUnsupported(t *testing.T) {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
 
-	worker := New(st, Options{BatchSize: 5})
-	worker.RunOnce(context.Background())
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	failed, err := st.ListParseJobs("failed", 10)
 	if err != nil {
@@ -559,10 +565,10 @@ func reparseForTest(t *testing.T, st *store.Store, traceID string) observe.Trace
 	return obs
 }
 
-// TestWorkerIndexesTraceResources pins the automatic half of the resource
+// TestParserIndexesTraceResources pins the automatic half of the resource
 // index: a normally recorded and parsed trace already has its paths and URLs in
 // the database, with no analyze scan in the path.
-func TestWorkerIndexesTraceResources(t *testing.T) {
+func TestParserIndexesTraceResources(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -620,7 +626,9 @@ func TestWorkerIndexesTraceResources(t *testing.T) {
 	if err := st.EnqueueParseJob(entry.ID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	New(st, Options{BatchSize: 5}).RunOnce(context.Background())
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), entry.ID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	items, err := st.ListTraceResources(entry.ID)
 	if err != nil {
@@ -644,7 +652,7 @@ func TestWorkerIndexesTraceResources(t *testing.T) {
 // A freshly parsed trace runs the enabled observation detectors and stores
 // their findings without a manual reanalysis; switching AutoScan off keeps the
 // old on-demand behaviour.
-func TestWorkerAutoScanPersistsFindings(t *testing.T) {
+func TestParserAutoScanPersistsFindings(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
 	if err != nil {
@@ -660,8 +668,9 @@ func TestWorkerAutoScanPersistsFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker := New(st, Options{BatchSize: 5, Detectors: rt, AutoScan: true})
-	worker.RunOnce(context.Background())
+	if err := NewParser(st, Options{Detectors: rt, AutoScan: true}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 
 	findings, err := st.ListFindings(traceID, store.FindingFilter{})
 	if err != nil {
@@ -682,8 +691,9 @@ func TestWorkerAutoScanPersistsFindings(t *testing.T) {
 	if err := otherStore.EnqueueParseJob(offID); err != nil {
 		t.Fatal(err)
 	}
-	off := New(otherStore, Options{BatchSize: 5, Detectors: rt, AutoScan: false})
-	off.RunOnce(context.Background())
+	if err := NewParser(otherStore, Options{Detectors: rt, AutoScan: false}).HandleTrace(context.Background(), offID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
 	offFindings, err := otherStore.ListFindings(offID, store.FindingFilter{})
 	if err != nil {
 		t.Fatal(err)

@@ -214,17 +214,6 @@ func placeholders(count int) string {
 	return strings.TrimRight(strings.Repeat("?,", count), ",")
 }
 
-// claimRowLockSQL is the locking clause of a task claim's row-selecting subquery.
-// Postgres takes the selected rows with FOR UPDATE SKIP LOCKED, which is what
-// makes two claimers pick disjoint jobs; SQLite has no row locks, so its claim
-// relies on the database write lock and the status predicate in the outer UPDATE.
-func (s *Store) claimRowLockSQL() string {
-	if s != nil && s.driver == "postgres" {
-		return "\n\t\t\tFOR UPDATE SKIP LOCKED"
-	}
-	return ""
-}
-
 func scanCountItems(rows *sql.Rows) ([]CountItem, error) {
 	var out []CountItem
 	for rows.Next() {

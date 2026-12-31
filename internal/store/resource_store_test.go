@@ -175,12 +175,12 @@ func TestResourceBackfillQueuesOnlyUnindexedTraces(t *testing.T) {
 	if queued != 1 {
 		t.Fatalf("queued = %d, want 1 (only the unindexed trace)", queued)
 	}
-	jobs, err := st.ClaimParseJobs(10)
+	jobs, err := st.ListParseJobs("queued", 10)
 	if err != nil {
-		t.Fatalf("claim parse jobs: %v", err)
+		t.Fatalf("list queued parse jobs: %v", err)
 	}
 	if len(jobs) != 1 || jobs[0].TraceID != missing.ID {
-		t.Fatalf("claimed jobs = %+v, want the unindexed trace", jobs)
+		t.Fatalf("queued jobs = %+v, want the unindexed trace", jobs)
 	}
 }
 
@@ -202,11 +202,11 @@ func TestResourceBackfillSkipsMissingCassettes(t *testing.T) {
 	if queued != 0 {
 		t.Fatalf("queued = %d, want 0 for a missing cassette", queued)
 	}
-	jobs, err := st.ClaimParseJobs(10)
+	jobs, err := st.ListParseJobs("queued", 10)
 	if err != nil {
-		t.Fatalf("claim parse jobs: %v", err)
+		t.Fatalf("list queued parse jobs: %v", err)
 	}
 	if len(jobs) != 0 {
-		t.Fatalf("claimed jobs = %+v, want none", jobs)
+		t.Fatalf("queued jobs = %+v, want none", jobs)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/kingfs/Trajecta/internal/observeworker"
 	"github.com/kingfs/Trajecta/internal/opaudit"
 	"github.com/kingfs/Trajecta/internal/platform/httpx"
+	"github.com/kingfs/Trajecta/internal/queue"
 	"github.com/kingfs/Trajecta/internal/responses/functionexec"
 	"github.com/kingfs/Trajecta/internal/router"
 	"github.com/kingfs/Trajecta/internal/store"
@@ -59,6 +60,23 @@ type RouteOptions struct {
 	// nil means no worker is attached in this process (tests, CLI) and the panel
 	// reports that.
 	AnalysisQueue *observeworker.RuntimeSettings
+	// QueueTransport describes the deployment-level queue transport (embedded
+	// or external). It is read-only in the Monitor; the analysis queue page
+	// renders it next to the live broker statistics.
+	QueueTransport QueueTransport
+	// QueueStats is the live broker snapshot for the analysis queue page. It is
+	// optional: route tests and callers without a broker omit it, and the page
+	// then shows the transport facts without topic statistics.
+	QueueStats queue.StatsProvider
+	// RealtimeNotifications drives the console WebSocket's traffic and events
+	// topics from the shared notification bus. It is optional: when nil the
+	// realtime hub subscribes to the store's in-process changes directly, which
+	// is the single-instance behaviour. When set, serve must also run
+	// StartStoreNotificationBridge (or RunStoreNotificationBridge) so local store
+	// writes reach the notifier; the hub then stops subscribing to the store
+	// itself, so one change is pushed once. System samples stay local to the
+	// WebSocket hub and are never published or subscribed through this bus.
+	RealtimeNotifications queue.Notifier
 	// Location anchors the day-based windows and the calendar buckets. A nil
 	// value keeps whatever SetDisplayLocation was last given, which defaults to
 	// Asia/Shanghai.
@@ -224,7 +242,7 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	routes.HandleFunc("/api/events/stream", monitorAuthRequired(systemEventStreamAPIHandler(st), monitorVerifier))
 	// The console reads the realtime socket; /api/events/stream stays for
 	// integrations that already speak SSE.
-	realtime := newRealtimeHub(st)
+	realtime := newRealtimeHub(st, opt.RealtimeNotifications)
 	routes.HandleFunc("/api/events/ws", monitorAuthRequired(realtimeSocketAPIHandler(realtime), monitorVerifier))
 	routes.HandleFunc("/api/events", monitorAuthRequired(systemEventListAPIHandler(st), monitorVerifier))
 	routes.HandleFunc("/api/events/", monitorAuthRequired(systemEventDetailAPIHandler(st), monitorVerifier))
@@ -238,7 +256,10 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	routes.HandleFunc("/api/settings/routing", monitorAdminRequired(routingSettingsAPIHandler(st, opt.Router), monitorVerifier))
 	// Both routes share one handler so the PATCH publication mutex and the
 	// reset path serialize against each other too, not only against themselves.
-	analysisQueueHandler := analysisQueueAPIHandler(st, opt.AnalysisQueue)
+	analysisQueueHandler := analysisQueueAPIHandler(st, opt.AnalysisQueue, analysisQueueOptions{
+		transport: opt.QueueTransport,
+		stats:     opt.QueueStats,
+	})
 	routes.HandleFunc("/api/settings/analysis-queue", monitorAdminRequired(analysisQueueHandler, monitorVerifier))
 	routes.HandleFunc("/api/settings/analysis-queue/reset-backfill", monitorAdminRequired(analysisQueueHandler, monitorVerifier))
 	routes.HandleFunc("/api/settings/channels", monitorAuthRequired(channelBootstrapSettingsAPIHandler(st, opt.ChannelService), monitorVerifier))

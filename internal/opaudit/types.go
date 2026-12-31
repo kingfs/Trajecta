@@ -62,6 +62,7 @@ const (
 	ActionAnalysisRefresh           = "analysis.refresh"
 	ActionAnalysisRegroupFindings   = "analysis.regroup_findings"
 	ActionAnalysisBackfillExchanges = "analysis.backfill_exchanges"
+	ActionAnalysisScanCassettes     = "analysis.scan_cassettes"
 	ActionProviderProbeApply        = "provider.probe_apply"
 	ActionProviderModelDetect       = "provider.model_detect"
 	ActionBundleExport              = "bundle.export"

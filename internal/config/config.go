@@ -126,6 +126,11 @@ type Config struct {
 		ReadStatementTimeout time.Duration `yaml:"read_statement_timeout"`
 	} `yaml:"database"`
 
+	// Queue selects the task queue transport (embedded NATS by default, or an
+	// external NATS deployment). The task ledger itself stays in the
+	// application database; this only changes how workers are notified.
+	Queue QueueConfig `yaml:"queue"`
+
 	Trace struct {
 		OutputDir string `yaml:"output_dir"`
 		// MinimalCassette writes only the raw HTTP exchange plus the layout and
@@ -133,11 +138,6 @@ type Config struct {
 		// harness labels, usage and timeline events stay in the application
 		// database; the cassette remains the byte-level evidence.
 		MinimalCassette bool `yaml:"minimal_cassette"`
-		// SyncInterval is how often the trace index is reconciled against the
-		// cassette tree. The startup sweep is what recovers recordings whose
-		// finalisation was lost, so this only bounds how long an out-of-band
-		// cassette change stays invisible. Zero means DefaultSyncInterval.
-		SyncInterval time.Duration `yaml:"sync_interval"`
 		// RetentionDays is the operator's retention window in days. Zero keeps
 		// recordings forever (the historical behaviour). A positive value is
 		// only the default cutoff for the manual `trajecta db cleanup retention`
@@ -586,6 +586,12 @@ func Load(path string) (*Config, error) {
 	// `mask_key: false` (or TRAJECTA_MASK_KEY=false) authoritative while an omitted key now
 	// means the documented default.
 	cfg := Config{}
+	// The queue is embedded by default so a single binary needs no broker
+	// process. An explicit `queue.mode: external` and a NATS URL switch every
+	// producer and subscriber to the shared deployment.
+	cfg.Queue.Mode = QueueModeEmbedded
+	cfg.Queue.Backend = QueueBackendNATS
+	cfg.Queue.Nats.StreamPrefix = defaultQueueStreamPrefix
 	cfg.Debug.MaskKey = true
 	// The release check is on by default for the same reason: the zero value is
 	// false, so a configuration that omitted the key would take the button away
@@ -634,6 +640,9 @@ func Load(path string) (*Config, error) {
 	}
 	warnLegacyChannelEnv()
 	if err := expandEnvRefs(&cfg); err != nil {
+		return nil, err
+	}
+	if err := ValidateQueue(&cfg); err != nil {
 		return nil, err
 	}
 	if err := validateLimits(&cfg); err != nil {
@@ -1014,7 +1023,13 @@ func applyEnvOverrides(cfg *Config) {
 	envInt(&cfg.Database.ReadMaxOpenConns, "TRAJECTA_DATABASE_READ_MAX_OPEN_CONNS")
 	envInt(&cfg.Database.ReadMaxIdleConns, "TRAJECTA_DATABASE_READ_MAX_IDLE_CONNS")
 	envDuration(&cfg.Database.ReadStatementTimeout, "TRAJECTA_DATABASE_READ_STATEMENT_TIMEOUT")
-	envDuration(&cfg.Trace.SyncInterval, "TRAJECTA_TRACE_SYNC_INTERVAL")
+	envString(&cfg.Queue.Mode, "TRAJECTA_QUEUE_MODE")
+	envString(&cfg.Queue.Backend, "TRAJECTA_QUEUE_BACKEND")
+	envString(&cfg.Queue.Embedded.StoreDir, "TRAJECTA_QUEUE_EMBEDDED_STORE_DIR")
+	envString(&cfg.Queue.Nats.URL, "TRAJECTA_QUEUE_NATS_URL")
+	envString(&cfg.Queue.Nats.CredsFile, "TRAJECTA_QUEUE_NATS_CREDS_FILE")
+	envString(&cfg.Queue.Nats.TLSCA, "TRAJECTA_QUEUE_NATS_TLS_CA")
+	envString(&cfg.Queue.Nats.StreamPrefix, "TRAJECTA_QUEUE_NATS_STREAM_PREFIX")
 	envInt(&cfg.Trace.RetentionDays, "TRAJECTA_TRACE_RETENTION_DAYS")
 	envInt64(&cfg.Trace.ResponseBodyLimitBytes, "TRAJECTA_TRACE_RESPONSE_BODY_LIMIT_BYTES")
 	envInt64(&cfg.Trace.MinFreeBytes, "TRAJECTA_TRACE_MIN_FREE_BYTES")
@@ -1589,19 +1604,6 @@ func (c Config) DatabaseReadStatementTimeout() time.Duration {
 		return c.Database.ReadStatementTimeout
 	}
 	return 0
-}
-
-// DefaultSyncInterval is how long the trace index may stay behind the cassette
-// tree before the periodic reconcile runs. The startup sweep recovers lost
-// finalisations, so the periodic pass only bounds out-of-band cassette changes.
-const DefaultSyncInterval = 30 * time.Minute
-
-// TraceSyncInterval returns the configured index reconcile interval.
-func (c Config) TraceSyncInterval() time.Duration {
-	if c.Trace.SyncInterval > 0 {
-		return c.Trace.SyncInterval
-	}
-	return DefaultSyncInterval
 }
 
 // DefaultMonitorTimezone is the zone the deployment operates in. The database
