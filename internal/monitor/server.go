@@ -86,6 +86,10 @@ type RouteOptions struct {
 	// page renders. A zero value is a valid, quiet answer - a version-less dev
 	// build with the release check off.
 	About AboutOptions
+	// PlaygroundRunner forwards POST /api/playground/run through the proxy
+	// handler in-process. It is nil in tests and CLI callers that do not mount a
+	// proxy; the endpoint then answers 503 instead of pretending to run.
+	PlaygroundRunner PlaygroundRunner
 }
 
 // reparseTrace is the shared on-demand reparse used by the trace detail,
@@ -205,6 +209,10 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	routes.HandleFunc("/api/usage/models", monitorAuthRequired(usageAPIHandler(st, store.UsageDimensionModel), monitorVerifier))
 	routes.HandleFunc("/api/usage/providers", monitorAuthRequired(usageAPIHandler(st, store.UsageDimensionProvider), monitorVerifier))
 	routes.HandleFunc("/api/onboarding", monitorAuthRequired(onboardingAPIHandler(st, opt.AuthStore), monitorVerifier))
+	// Browser Playground (#13b): forwards one synthesized request through the
+	// in-process proxy handler so it is routed, masked and recorded like any
+	// data-plane call. The route is authenticated like every other /api write.
+	routes.HandleFunc("/api/playground/run", monitorAuthRequired(playgroundRunAPIHandler(opt.PlaygroundRunner), monitorVerifier))
 	// The About page is the one page every signed-in role may open: it reports
 	// which build is running and where the project lives, and nothing about the
 	// deployment. The release lookup behind it is user-initiated and cached; see

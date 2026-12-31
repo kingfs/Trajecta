@@ -18,6 +18,7 @@ import common from "./en/common.ts";
 import events from "./en/events.ts";
 import live from "./en/live.ts";
 import models from "./en/models.ts";
+import playground from "./en/playground.ts";
 import plugins from "./en/plugins.ts";
 import quality from "./en/quality.ts";
 import sessions from "./en/sessions.ts";
@@ -42,4 +43,5 @@ export default Object.assign(
   events,
   about,
   system,
+  playground,
 );

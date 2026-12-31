@@ -28,6 +28,8 @@ export const NAV_GROUPS = [
       { to: "/overview", labelKey: "nav.overview", icon: "grid" },
       // 实时 keeps its URL; it is the "watch it land" face of the overview.
       { to: "/live", labelKey: "live.title", icon: "radio" },
+      // 调试台 sends one real request through the proxy and links to its trace.
+      { to: "/playground", labelKey: "nav.playground", icon: "play" },
     ],
   },
   {

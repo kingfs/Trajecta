@@ -39,14 +39,13 @@ func newManagementMuxWithSecretMappings(
 	queueStats queue.StatsProvider,
 	authStore ...*auth.Store,
 ) *http.ServeMux {
-	return newManagementMux(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, analysisQueue, queueStats, nil, authStore...)
+	return newManagementMux(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, analysisQueue, queueStats, nil, nil, authStore...)
 }
 
-// newManagementMuxWithNotifications is the serve-time constructor for a
-// deployment whose Monitor realtime socket reads traffic/events from the shared
-// notification bus. The store-to-notifier bridge must also be running; tests
-// and single-instance callers that omit it keep the old store subscription path.
-func newManagementMuxWithNotifications(
+// newManagementMuxWithPlayground is the serve-time constructor that also hands
+// the Monitor the proxy handler used by POST /api/playground/run. Test callers
+// that do not mount a proxy keep the nil runner and the endpoint answers 503.
+func newManagementMuxWithPlayground(
 	traceStore *store.Store,
 	rtr *router.Router,
 	cfg *config.Config,
@@ -57,9 +56,10 @@ func newManagementMuxWithNotifications(
 	analysisQueue *observeworker.RuntimeSettings,
 	queueStats queue.StatsProvider,
 	notifications queue.Notifier,
+	playground monitor.PlaygroundRunner,
 	authStore ...*auth.Store,
 ) *http.ServeMux {
-	return newManagementMux(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, analysisQueue, queueStats, notifications, authStore...)
+	return newManagementMux(traceStore, rtr, cfg, functionExecutorManager, secretMappings, secretSuppressions, detectorRuntime, analysisQueue, queueStats, notifications, playground, authStore...)
 }
 
 func newManagementMux(
@@ -73,6 +73,7 @@ func newManagementMux(
 	analysisQueue *observeworker.RuntimeSettings,
 	queueStats queue.StatsProvider,
 	notifications queue.Notifier,
+	playground monitor.PlaygroundRunner,
 	authStore ...*auth.Store,
 ) *http.ServeMux {
 	mux := http.NewServeMux()
@@ -161,6 +162,7 @@ func newManagementMux(
 		RealtimeNotifications:            notifications,
 		Location:                         cfg.MonitorLocation(),
 		DebugPprofEnabled:                cfg.DebugPprofEnabled(),
+		PlaygroundRunner:                 playground,
 		About: monitor.AboutOptions{
 			Build: monitor.BuildInfo{
 				Name:    "Trajecta",

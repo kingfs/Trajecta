@@ -792,6 +792,28 @@ func NewHandlerWithAuth(cfg *config.Config, st *store.Store, rtr *router.Router,
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, false)
+}
+
+// ServeTrusted runs one request through the proxy on behalf of an in-process
+// caller that has already authenticated the principal (the Monitor playground).
+// It skips bearer-token verification but otherwise follows the exact same
+// routing, forwarding and recording path as ServeHTTP, so a playground request
+// lands as a normal trace in the vault.
+func (h *Handler) ServeTrusted(w http.ResponseWriter, r *http.Request, principal auth.Principal) {
+	if h == nil || r == nil {
+		writeProxyError(w, r, http.StatusServiceUnavailable, "proxy_not_configured", "proxy handler is not configured")
+		return
+	}
+	if strings.TrimSpace(principal.Username) == "" && principal.TokenID <= 0 {
+		writeProxyError(w, r, http.StatusUnauthorized, "invalid_api_key", "Unauthorized")
+		return
+	}
+	r = r.WithContext(auth.WithPrincipal(r.Context(), principal))
+	h.serve(w, r, true)
+}
+
+func (h *Handler) serve(w http.ResponseWriter, r *http.Request, trusted bool) {
 	start := time.Now()
 	normalizeClientEntrypoint(r)
 
@@ -819,7 +841,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Authenticate once and keep the full principal on the request context: the
 	// token policy (RPMLimit, AllowedModels) is derived from it.
 	var authenticated bool
-	r, authenticated = h.authenticateProxyRequest(w, r)
+	if trusted {
+		_, authenticated = auth.PrincipalFromContext(r.Context())
+	} else {
+		r, authenticated = h.authenticateProxyRequest(w, r)
+	}
 	if !authenticated {
 		return
 	}

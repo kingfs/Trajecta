@@ -24,6 +24,7 @@ const NAMESPACES = [
   "events",
   "about",
   "system",
+  "playground",
 ];
 
 const LANGUAGES = ["en", "zh-CN"];
@@ -38,7 +39,7 @@ async function load(language) {
 }
 
 describe("locale namespaces", () => {
-  it("ships the same 14 namespaces in both languages", async () => {
+  it("ships the same 15 namespaces in both languages", async () => {
     for (const language of LANGUAGES) {
       const tables = await load(language);
       assert.deepEqual(Object.keys(tables).sort(), [...NAMESPACES].sort(), `${language} namespace set differs`);
@@ -152,7 +153,9 @@ describe("locale namespaces", () => {
       // The Live operations cleanup adds live.kpiError (+1) for the shared KPI
       // strip's own error title, and removes the now-unused overview.rateDetail
       // (-1) as both rate cells share the summary definition.
-      assert.equal(seen.size, 2743, `${language} flattened key count changed`);
+      // The Browser Playground (#13b) adds 40 playground.* keys plus
+      // nav.playground (+41).
+      assert.equal(seen.size, 2784, `${language} flattened key count changed`);
     }
   });
 });

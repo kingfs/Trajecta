@@ -20,6 +20,7 @@ const LivePage = lazy(() => import("@/routes/LivePage").then((m) => ({ default: 
 const ModelDetailPage = lazy(() => import("@/routes/ModelDetailPage").then((m) => ({ default: m.ModelDetailPage })));
 const ModelsPage = lazy(() => import("@/routes/ModelsPage").then((m) => ({ default: m.ModelsPage })));
 const OverviewPage = lazy(() => import("@/routes/OverviewPage").then((m) => ({ default: m.OverviewPage })));
+const PlaygroundPage = lazy(() => import("@/routes/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
 const QualityPage = lazy(() => import("@/routes/QualityPage").then((m) => ({ default: m.QualityPage })));
 const SessionDetailPage = lazy(() => import("@/routes/SessionDetailPage").then((m) => ({ default: m.SessionDetailPage })));
 const SystemPage = lazy(() => import("@/routes/SystemPage").then((m) => ({ default: m.SystemPage })));
@@ -48,6 +49,7 @@ export default function App() {
               <Route path="/" element={<Navigate to="/overview" replace />} />
               <Route path="/overview" element={<OverviewPage />} />
               <Route path="/live" element={<LivePage />} />
+              <Route path="/playground" element={<PlaygroundPage />} />
 
               <Route path="/traces" element={<TrafficPage />} />
               <Route path="/traces/:traceID" element={<TraceDetailPage />} />

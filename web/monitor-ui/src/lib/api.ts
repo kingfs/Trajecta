@@ -42,6 +42,9 @@ export const apiPaths = {
   usageModels: "/api/usage/models",
   usageProviders: "/api/usage/providers",
   onboarding: "/api/onboarding",
+  // Browser Playground (#13b): one POST runs a synthesized request through the
+  // in-process proxy handler and answers with output + trace metadata.
+  playgroundRun: "/api/playground/run",
   // The build identity and the About page's two switches. Readable by every
   // signed-in role, unlike the /api/system/* reads below.
   about: "/api/about",

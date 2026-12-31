@@ -63,6 +63,11 @@ type LogInfo struct {
 	// a re-index of the same file from disk - which sees the prelude and not the
 	// pair - cannot duplicate or invent a row.
 	MaskAudit []store.CredentialMaskAuditRecord
+
+	// finalizeObserver is the optional in-process observer attached to the
+	// request context when this cassette was prepared; see finalize_observer.go.
+	finalizeObserver *FinalizeObserver
+	finalizeNotified bool
 }
 
 // CollectEvents reports whether this recording should build prelude events.
@@ -417,12 +422,26 @@ func (r *Recorder) PrepareLogFileWithOptionsAndBody(req *http.Request, opts Prep
 		header.Meta.ClientHarnessTags = detection.Tags
 	}
 
+	observer, hasObserver := finalizeObserverFromRequest(req)
+	var observerPtr *FinalizeObserver
+	if hasObserver {
+		observerPtr = &observer
+		if opts.ExchangeKind == "model" {
+			if observer.ModelPrepared != nil {
+				observer.ModelPrepared()
+			}
+		} else if observer.Prepared != nil {
+			observer.Prepared()
+		}
+	}
+
 	return &LogInfo{
-		File:            f,
-		Path:            logPath,
-		Header:          header,
-		Events:          events,
-		MinimalCassette: opts.MinimalCassette,
+		File:             f,
+		Path:             logPath,
+		Header:           header,
+		Events:           events,
+		MinimalCassette:  opts.MinimalCassette,
+		finalizeObserver: observerPtr,
 	}, nil
 }
 
@@ -631,6 +650,7 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 		// A recording without an open file is abandoned: never leave its body
 		// writer running after the file is gone.
 		r.AbortBodyWriter(info)
+		r.notifyFinalized(info, "")
 		return nil
 	}
 	// The response body may still be draining in its dedicated writer
@@ -707,6 +727,9 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 		if err != nil {
 			return err
 		}
+		// The index row exists now, so the in-process observer can report the
+		// trace id before the best-effort audit and parse enqueue work below.
+		r.notifyFinalized(info, traceID)
 		// The credential mask audit is handed off here rather than while the request
 		// is in flight because the trace id does not exist until the row above is
 		// indexed, and the audit list has to be able to join a replacement back to
@@ -726,6 +749,8 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 			slog.Warn("Trace parse job enqueue failed", "trace_id", traceID, "path", info.Path, "error", err)
 			r.recordParseEnqueueFailure(traceID, info, err)
 		}
+	} else {
+		r.notifyFinalized(info, "")
 	}
 
 	return nil

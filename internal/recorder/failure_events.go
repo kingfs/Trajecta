@@ -101,6 +101,16 @@ func (r *Recorder) RecordPrepareFailure(req *http.Request, stage string, cause e
 func (r *Recorder) finalizeWithEvents(info *LogInfo) error {
 	err := r.UpdateLogFile(info)
 	if err != nil {
+		if info != nil && info.Header.Meta.Error == "" {
+			// A capacity or finalization failure has no client-visible error
+			// text otherwise; surface the redacted cause to the in-process
+			// observer so a caller can tell "no trace" apart from "no error".
+			info.Header.Meta.Error = redaction.MetadataText(err.Error())
+		}
+		// A failed finalization still answers an observer waiting on this
+		// recording; the trace id is absent and the notification's Error carries
+		// whatever the recording had at that point.
+		r.notifyFinalized(info, info.Header.Meta.TraceID)
 		// A failed async body write is owned by AbortIncompleteRecording, which
 		// already wrote the single capacity or recording_write_failed event;
 		// adding recording_finalize_failed here would double-report it.

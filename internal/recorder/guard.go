@@ -590,6 +590,17 @@ func (r *Recorder) AbortIncompleteRecording(info *LogInfo, op string, cause erro
 	}
 	abort := r.abortRecordingFile(info.Header.Meta.TraceID, info.Path, info.File, op, cause)
 	info.File = nil
+	if info.Header.Meta.Error == "" {
+		prefix := op
+		if prefix == "" {
+			prefix = "record"
+		}
+		info.Header.Meta.Error = prefix + ": " + cause.Error()
+	}
+	// The recording was abandoned, so no UpdateLogFile will run for it. Answer
+	// any attached in-process observer now; otherwise a caller that was told a
+	// recording was prepared would wait for its full finalize timeout.
+	r.notifyFinalized(info, "")
 	if abort.capacity == nil || abort.cleanupErr != nil {
 		r.recordRecordingWriteFailure(info, op, cause, abort)
 	}
