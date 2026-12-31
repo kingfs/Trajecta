@@ -88,7 +88,10 @@ type derivedPendingRow struct {
 // markDerivedPendingTx writes the pending marks for the given sessions inside
 // the caller's transaction. A new write resets attempts/next_attempt_at, so a
 // session that was backing off is retried promptly; the revision increments on
-// every mark so a rebuild can tell whether a newer write arrived.
+// every mark so a rebuild can tell whether a newer write arrived. The existing
+// revision is table-qualified in the ON CONFLICT DO UPDATE expression because
+// Postgres resolves an unqualified column against both the target and the
+// excluded row and reports it as ambiguous; SQLite accepts either form.
 func (s *Store) markDerivedPendingTx(tx *sql.Tx, kind string, sessionIDs []string) (int, error) {
 	keys := dedupeNonEmptyStrings(sessionIDs)
 	if len(keys) == 0 {
@@ -106,7 +109,7 @@ func (s *Store) markDerivedPendingTx(tx *sql.Tx, kind string, sessionIDs []strin
 			)
 			VALUES (?, ?, 1, 0, ?, '', ?)
 			ON CONFLICT (kind, target_key) DO UPDATE SET
-				revision = revision + 1,
+				revision = derived_refresh_pending.revision + 1,
 				attempts = 0,
 				next_attempt_at = excluded.next_attempt_at,
 				last_error = '',
