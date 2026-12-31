@@ -97,6 +97,47 @@ func TestParserClearsProjectOnReparseWithoutDeclaration(t *testing.T) {
 	}
 }
 
+// With the background derived-refresh worker running (the serve path), the
+// parser only writes the project fact and its pending mark in the observation
+// transaction. The session rollup appears from the worker, not from the read.
+// GetSessionProject does not flush while async mode is latched, so a successful
+// read below proves the worker applied the durable mark.
+func TestParserProjectRollupReachesAsyncWorker(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newTestStore(dir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	defer st.Close()
+	st.StartDerivedRefresh()
+
+	traceID := writeIndexedProjectTrace(t, st, dir)
+	if err := st.EnqueueParseJob(traceID); err != nil {
+		t.Fatalf("EnqueueParseJob() error = %v", err)
+	}
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
+		t.Fatalf("HandleTrace() error = %v", err)
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		rollup, ok, err := st.GetSessionProject("sess-project")
+		if err != nil {
+			t.Fatalf("GetSessionProject() error = %v", err)
+		}
+		if ok {
+			if rollup.Root != "/data/src/github.com/kingfs/Trajecta" {
+				t.Fatalf("session project root = %q, want the parsed declaration", rollup.Root)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("background derived-refresh worker did not apply the parser's project mark")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func writeIndexedProjectTrace(t *testing.T, st *store.Store, dir string) string {
 	t.Helper()
 	reqHead := "POST /v1/responses HTTP/1.1\r\nHost: example.com\r\n\r\n"

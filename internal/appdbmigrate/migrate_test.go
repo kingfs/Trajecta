@@ -60,6 +60,7 @@ func TestCheckStatusSQLiteReportsApplicationSchemaMarker(t *testing.T) {
 		`CREATE TABLE upstream_exchanges (id TEXT PRIMARY KEY)`,
 		`CREATE TABLE tool_call_audits (id TEXT PRIMARY KEY)`,
 		`CREATE TABLE session_summaries (session_id TEXT PRIMARY KEY)`,
+		`CREATE TABLE derived_refresh_pending (kind TEXT NOT NULL, target_key TEXT NOT NULL, PRIMARY KEY (kind, target_key))`,
 		`CREATE TABLE app_schema_status (
 			namespace TEXT PRIMARY KEY,
 			version INTEGER NOT NULL,

@@ -101,18 +101,17 @@ type storeShared struct {
 	taskDispatcherMu sync.RWMutex
 	taskDispatcher   TaskDispatcher
 
-	// derivedMu guards the deferred derived-table queues; derivedFlushMu
-	// serializes the flushes themselves. See markSessionSummariesRefresh.
-	derivedMu       sync.Mutex
-	derivedFlushMu  sync.Mutex
-	derivedTraces   map[string]struct{}
-	derivedSessions map[string]struct{}
-	// derivedAsync is set by StartDerivedRefresh and moves the queue off the read
-	// path: while it is set a background goroutine is the only consumer, and a
-	// reader answers from whatever the read model already holds instead of paying
-	// for a whole-session rebuild. Until it is set - the default, and what every
-	// test and CLI command keeps - a reader applies the queue itself, so a read is
-	// immediately consistent with the write that preceded it.
+	// derivedMu guards the derived-refresh tuning fields below; derivedFlushMu
+	// serializes drains of the durable pending table (derived_refresh_pending).
+	// See derived_queue_store.go.
+	derivedMu      sync.Mutex
+	derivedFlushMu sync.Mutex
+	// derivedAsync is set by StartDerivedRefresh and moves the pending marks off
+	// the read path: while it is set a background goroutine is the only consumer,
+	// and a reader answers from whatever the read model already holds instead of
+	// paying for a whole-session rebuild. Until it is set - the default, and what
+	// every test and CLI command keeps - a reader drains the pending table itself,
+	// so a read is immediately consistent with the write that preceded it.
 	derivedAsync  atomic.Bool
 	derivedSignal chan struct{}
 	derivedLifeMu sync.Mutex
@@ -120,8 +119,20 @@ type storeShared struct {
 	derivedStop   chan struct{}
 	derivedDone   chan struct{}
 	// derivedLimit overrides derivedQueueLimit when positive; tests use it to
-	// observe the bound without writing the default number of recordings.
+	// observe the batch/backpressure bound without writing the default number of
+	// recordings.
 	derivedLimit int
+	// derivedRetryBase overrides the initial retry delay when positive; tests use
+	// it to observe retries without waiting for the production schedule.
+	derivedRetryBase time.Duration
+	// derivedPendingHint approximates how many pending marks were committed since
+	// the last drain. It is only a backpressure hint that triggers a synchronous
+	// drain at the bound; derived_refresh_pending is the source of truth.
+	derivedPendingHint atomic.Int64
+	// Test observability counters for whole-session rebuilds performed by a drain.
+	// Production code never reads them.
+	derivedSummaryRebuilds atomic.Int64
+	derivedProjectRebuilds atomic.Int64
 
 	// statsMu guards the one-entry request-statistics cache. The monitor list
 	// page asks for the same aggregate on every page it renders, and a log write

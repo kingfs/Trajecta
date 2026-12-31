@@ -82,6 +82,7 @@ var sqliteApplicationRequiredTables = []string{
 	"upstream_exchanges",
 	"tool_call_audits",
 	"session_summaries",
+	"derived_refresh_pending",
 }
 
 func MigrateUp(driver string, dsn string, steps int) error {
