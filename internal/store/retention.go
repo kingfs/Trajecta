@@ -17,6 +17,12 @@ type RetentionOptions struct {
 	DryRun bool
 	// BatchSize bounds one cleanup transaction; zero means 200.
 	BatchSize int
+	// BeforeBatchDelete, when set, runs after a batch's delete plan is computed
+	// and before that batch's database rows are deleted. It is the retention
+	// sweep's hook for unlinking the batch's cassettes first: returning an error
+	// stops the sweep without deleting the batch, so its rows remain selectable
+	// for a rerun. It is not called for a dry run.
+	BeforeBatchDelete func(plan RequestCleanupPlan) error
 }
 
 // RetentionTrace is one expired recording the sweep will remove.
@@ -111,15 +117,25 @@ func (s *Store) ApplyRetention(ctx context.Context, options RetentionOptions) (R
 
 	traceSet := map[string]struct{}{}
 	pathSet := map[string]struct{}{}
-	addPlan := func(plan RequestCleanupPlan) {
+	addPlan := func(plan RequestCleanupPlan, stats map[string]cassetteFileStat) {
 		for _, id := range plan.TraceIDs {
 			if id != "" {
 				traceSet[id] = struct{}{}
 			}
 		}
 		for _, path := range plan.CassettePaths {
-			if path != "" {
-				pathSet[path] = struct{}{}
+			if path == "" {
+				continue
+			}
+			if _, ok := pathSet[path]; ok {
+				continue
+			}
+			pathSet[path] = struct{}{}
+			stat := stats[path]
+			report.Cassettes++
+			report.Bytes += stat.bytes
+			if stat.missing {
+				report.MissingCassettes++
 			}
 		}
 	}
@@ -141,7 +157,7 @@ func (s *Store) ApplyRetention(ctx context.Context, options RetentionOptions) (R
 			if err != nil {
 				return report, err
 			}
-			addPlan(plan)
+			addPlan(plan, statRetentionCassettes(plan.CassettePaths))
 		}
 		finishRetentionReport(&report, traceSet, pathSet)
 		return report, nil
@@ -149,10 +165,12 @@ func (s *Store) ApplyRetention(ctx context.Context, options RetentionOptions) (R
 
 	for {
 		if err := ctx.Err(); err != nil {
+			finishRetentionReport(&report, traceSet, pathSet)
 			return report, err
 		}
 		candidates, err := s.RetentionCandidates(ctx, options.Cutoff, batchSize)
 		if err != nil {
+			finishRetentionReport(&report, traceSet, pathSet)
 			return report, err
 		}
 		if len(candidates) == 0 {
@@ -166,18 +184,34 @@ func (s *Store) ApplyRetention(ctx context.Context, options RetentionOptions) (R
 		if len(ids) == 0 {
 			break
 		}
-		applied, err := s.ApplyRequestCleanup(RequestCleanupFilter{TraceIDs: ids}, RequestCleanupApplyOptions{})
+		plan, err := s.PlanRequestCleanup(RequestCleanupFilter{TraceIDs: ids})
 		if err != nil {
+			finishRetentionReport(&report, traceSet, pathSet)
 			return report, err
 		}
 		// Defensive: the candidate query excludes empty trace ids and every
 		// candidate still exists, so a batch that removes nothing means the
 		// selection and the write disagreed. Stop instead of re-selecting it
 		// forever.
-		if applied.Plan.TotalLogRows == 0 {
+		if plan.TotalLogRows == 0 {
+			finishRetentionReport(&report, traceSet, pathSet)
 			return report, fmt.Errorf("retention selected %d expired trace(s) but removed none", len(ids))
 		}
-		addPlan(applied.Plan)
+		// Measure the cassette set while it still exists: the caller's hook
+		// removes the files before the batch's rows are deleted.
+		stats := statRetentionCassettes(plan.CassettePaths)
+		if options.BeforeBatchDelete != nil {
+			if err := options.BeforeBatchDelete(plan); err != nil {
+				finishRetentionReport(&report, traceSet, pathSet)
+				return report, err
+			}
+		}
+		applied, err := s.applyRequestCleanupPlan(plan, RequestCleanupApplyOptions{})
+		if err != nil {
+			finishRetentionReport(&report, traceSet, pathSet)
+			return report, err
+		}
+		addPlan(applied.Plan, stats)
 		report.DeletedLogs += applied.DeletedLogs
 		report.DeletedUpstreamExchanges += applied.DeletedUpstreamExchanges
 		report.DeletedAnalysisJobs += applied.DeletedAnalysisJobs
@@ -192,6 +226,31 @@ func (s *Store) ApplyRetention(ctx context.Context, options RetentionOptions) (R
 	return report, nil
 }
 
+type cassetteFileStat struct {
+	bytes   int64
+	missing bool
+}
+
+// statRetentionCassettes records the cassette sizes while the files still
+// exist. The retention sweep unlinks a batch's files before deleting its rows,
+// so statting the paths at report time would count already-removed files as
+// missing.
+func statRetentionCassettes(paths []string) map[string]cassetteFileStat {
+	stats := make(map[string]cassetteFileStat, len(paths))
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil || info.IsDir() {
+			stats[path] = cassetteFileStat{missing: true}
+			continue
+		}
+		stats[path] = cassetteFileStat{bytes: info.Size()}
+	}
+	return stats
+}
+
 func finishRetentionReport(report *RetentionReport, traceSet map[string]struct{}, pathSet map[string]struct{}) {
 	paths := make([]string, 0, len(pathSet))
 	for path := range pathSet {
@@ -199,6 +258,5 @@ func finishRetentionReport(report *RetentionReport, traceSet map[string]struct{}
 	}
 	sort.Strings(paths)
 	report.Traces = len(traceSet)
-	report.Cassettes, report.Bytes, report.MissingCassettes = cleanupCassetteStats(paths)
 	report.CassettePaths = paths
 }
