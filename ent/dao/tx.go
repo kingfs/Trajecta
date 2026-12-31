@@ -36,8 +36,6 @@ type Tx struct {
 	OperationAuditLog *OperationAuditLogClient
 	// ParseJob is the client for interacting with the ParseJob builders.
 	ParseJob *ParseJobClient
-	// ParserVersion is the client for interacting with the ParserVersion builders.
-	ParserVersion *ParserVersionClient
 	// RequestAudit is the client for interacting with the RequestAudit builders.
 	RequestAudit *RequestAuditClient
 	// Response is the client for interacting with the Response builders.
@@ -56,10 +54,6 @@ type Tx struct {
 	TraceObservation *TraceObservationClient
 	// UpstreamExchange is the client for interacting with the UpstreamExchange builders.
 	UpstreamExchange *UpstreamExchangeClient
-	// UpstreamModel is the client for interacting with the UpstreamModel builders.
-	UpstreamModel *UpstreamModelClient
-	// UpstreamTarget is the client for interacting with the UpstreamTarget builders.
-	UpstreamTarget *UpstreamTargetClient
 	// User is the client for interacting with the User builders.
 	User *UserClient
 
@@ -204,7 +198,6 @@ func (tx *Tx) init() {
 	tx.ModelCatalog = NewModelCatalogClient(tx.config)
 	tx.OperationAuditLog = NewOperationAuditLogClient(tx.config)
 	tx.ParseJob = NewParseJobClient(tx.config)
-	tx.ParserVersion = NewParserVersionClient(tx.config)
 	tx.RequestAudit = NewRequestAuditClient(tx.config)
 	tx.Response = NewResponseClient(tx.config)
 	tx.ResponseItem = NewResponseItemClient(tx.config)
@@ -214,8 +207,6 @@ func (tx *Tx) init() {
 	tx.TraceLog = NewTraceLogClient(tx.config)
 	tx.TraceObservation = NewTraceObservationClient(tx.config)
 	tx.UpstreamExchange = NewUpstreamExchangeClient(tx.config)
-	tx.UpstreamModel = NewUpstreamModelClient(tx.config)
-	tx.UpstreamTarget = NewUpstreamTargetClient(tx.config)
 	tx.User = NewUserClient(tx.config)
 }
 

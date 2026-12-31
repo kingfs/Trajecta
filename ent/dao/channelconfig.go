@@ -67,8 +67,6 @@ type ChannelConfig struct {
 	CapacityHint float64 `json:"capacity_hint,omitempty"`
 	// ModelDiscovery holds the value of the "model_discovery" field.
 	ModelDiscovery string `json:"model_discovery,omitempty"`
-	// AllowUnknownModels holds the value of the "allow_unknown_models" field.
-	AllowUnknownModels bool `json:"allow_unknown_models,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
@@ -89,7 +87,7 @@ func (*ChannelConfig) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case channelconfig.FieldAPIKeyCiphertext:
 			values[i] = new([]byte)
-		case channelconfig.FieldEnabled, channelconfig.FieldAllowUnknownModels:
+		case channelconfig.FieldEnabled:
 			values[i] = new(sql.NullBool)
 		case channelconfig.FieldWeight, channelconfig.FieldCapacityHint:
 			values[i] = new(sql.NullFloat64)
@@ -270,12 +268,6 @@ func (_m *ChannelConfig) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.ModelDiscovery = value.String
 			}
-		case channelconfig.FieldAllowUnknownModels:
-			if value, ok := values[i].(*sql.NullBool); !ok {
-				return fmt.Errorf("unexpected type %T for field allow_unknown_models", values[i])
-			} else if value.Valid {
-				_m.AllowUnknownModels = value.Bool
-			}
 		case channelconfig.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
@@ -419,9 +411,6 @@ func (_m *ChannelConfig) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("model_discovery=")
 	builder.WriteString(_m.ModelDiscovery)
-	builder.WriteString(", ")
-	builder.WriteString("allow_unknown_models=")
-	builder.WriteString(fmt.Sprintf("%v", _m.AllowUnknownModels))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

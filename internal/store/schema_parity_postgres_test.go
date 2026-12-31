@@ -45,10 +45,6 @@ func TestSchemaParity(t *testing.T) {
 		// schema_migrations is created by the migration runner, not by an
 		// *.up.sql file; SQLite records its own version in app_schema_status.
 		"schema_migrations": "created by the migration runner; SQLite records its version in app_schema_status",
-		// Postgres keys parser_versions on a surrogate id plus a unique index
-		// on (parser, version); SQLite keys it on PRIMARY KEY(parser, version).
-		// Equivalent uniqueness, and the application never reads the surrogate.
-		"parser_versions": "Postgres has a surrogate id plus unique (parser, version); SQLite has PRIMARY KEY(parser, version)",
 	}
 	skip := map[string]bool{}
 	for table := range postgresOnlyTables {

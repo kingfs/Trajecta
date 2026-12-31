@@ -4,12 +4,11 @@ package dao
 
 import (
 	"context"
+	stdsql "database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"reflect"
-
-	"github.com/kingfs/Trajecta/ent/dao/migrate"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
@@ -23,10 +22,11 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/channelproberun"
 	"github.com/kingfs/Trajecta/ent/dao/credentialmaskaudit"
 	"github.com/kingfs/Trajecta/ent/dao/executionevent"
+	"github.com/kingfs/Trajecta/ent/dao/internal"
+	"github.com/kingfs/Trajecta/ent/dao/migrate"
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
 	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
-	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/requestaudit"
 	"github.com/kingfs/Trajecta/ent/dao/response"
 	"github.com/kingfs/Trajecta/ent/dao/responseitem"
@@ -36,13 +36,7 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/tracelog"
 	"github.com/kingfs/Trajecta/ent/dao/traceobservation"
 	"github.com/kingfs/Trajecta/ent/dao/upstreamexchange"
-	"github.com/kingfs/Trajecta/ent/dao/upstreammodel"
-	"github.com/kingfs/Trajecta/ent/dao/upstreamtarget"
 	"github.com/kingfs/Trajecta/ent/dao/user"
-
-	stdsql "database/sql"
-
-	"github.com/kingfs/Trajecta/ent/dao/internal"
 )
 
 // Client is the client that holds all ent builders.
@@ -72,8 +66,6 @@ type Client struct {
 	OperationAuditLog *OperationAuditLogClient
 	// ParseJob is the client for interacting with the ParseJob builders.
 	ParseJob *ParseJobClient
-	// ParserVersion is the client for interacting with the ParserVersion builders.
-	ParserVersion *ParserVersionClient
 	// RequestAudit is the client for interacting with the RequestAudit builders.
 	RequestAudit *RequestAuditClient
 	// Response is the client for interacting with the Response builders.
@@ -92,10 +84,6 @@ type Client struct {
 	TraceObservation *TraceObservationClient
 	// UpstreamExchange is the client for interacting with the UpstreamExchange builders.
 	UpstreamExchange *UpstreamExchangeClient
-	// UpstreamModel is the client for interacting with the UpstreamModel builders.
-	UpstreamModel *UpstreamModelClient
-	// UpstreamTarget is the client for interacting with the UpstreamTarget builders.
-	UpstreamTarget *UpstreamTargetClient
 	// User is the client for interacting with the User builders.
 	User *UserClient
 }
@@ -120,7 +108,6 @@ func (c *Client) init() {
 	c.ModelCatalog = NewModelCatalogClient(c.config)
 	c.OperationAuditLog = NewOperationAuditLogClient(c.config)
 	c.ParseJob = NewParseJobClient(c.config)
-	c.ParserVersion = NewParserVersionClient(c.config)
 	c.RequestAudit = NewRequestAuditClient(c.config)
 	c.Response = NewResponseClient(c.config)
 	c.ResponseItem = NewResponseItemClient(c.config)
@@ -130,8 +117,6 @@ func (c *Client) init() {
 	c.TraceLog = NewTraceLogClient(c.config)
 	c.TraceObservation = NewTraceObservationClient(c.config)
 	c.UpstreamExchange = NewUpstreamExchangeClient(c.config)
-	c.UpstreamModel = NewUpstreamModelClient(c.config)
-	c.UpstreamTarget = NewUpstreamTargetClient(c.config)
 	c.User = NewUserClient(c.config)
 }
 
@@ -238,7 +223,6 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		ModelCatalog:        NewModelCatalogClient(cfg),
 		OperationAuditLog:   NewOperationAuditLogClient(cfg),
 		ParseJob:            NewParseJobClient(cfg),
-		ParserVersion:       NewParserVersionClient(cfg),
 		RequestAudit:        NewRequestAuditClient(cfg),
 		Response:            NewResponseClient(cfg),
 		ResponseItem:        NewResponseItemClient(cfg),
@@ -248,8 +232,6 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		TraceLog:            NewTraceLogClient(cfg),
 		TraceObservation:    NewTraceObservationClient(cfg),
 		UpstreamExchange:    NewUpstreamExchangeClient(cfg),
-		UpstreamModel:       NewUpstreamModelClient(cfg),
-		UpstreamTarget:      NewUpstreamTargetClient(cfg),
 		User:                NewUserClient(cfg),
 	}, nil
 }
@@ -281,7 +263,6 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		ModelCatalog:        NewModelCatalogClient(cfg),
 		OperationAuditLog:   NewOperationAuditLogClient(cfg),
 		ParseJob:            NewParseJobClient(cfg),
-		ParserVersion:       NewParserVersionClient(cfg),
 		RequestAudit:        NewRequestAuditClient(cfg),
 		Response:            NewResponseClient(cfg),
 		ResponseItem:        NewResponseItemClient(cfg),
@@ -291,8 +272,6 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		TraceLog:            NewTraceLogClient(cfg),
 		TraceObservation:    NewTraceObservationClient(cfg),
 		UpstreamExchange:    NewUpstreamExchangeClient(cfg),
-		UpstreamModel:       NewUpstreamModelClient(cfg),
-		UpstreamTarget:      NewUpstreamTargetClient(cfg),
 		User:                NewUserClient(cfg),
 	}, nil
 }
@@ -325,10 +304,9 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.APIToken, c.AnalysisJob, c.AnalysisRun, c.ChannelConfig, c.ChannelModel,
 		c.ChannelProbeRun, c.CredentialMaskAudit, c.ExecutionEvent, c.ModelCatalog,
-		c.OperationAuditLog, c.ParseJob, c.ParserVersion, c.RequestAudit, c.Response,
-		c.ResponseItem, c.SystemEvent, c.ToolCallAudit, c.TraceFinding, c.TraceLog,
-		c.TraceObservation, c.UpstreamExchange, c.UpstreamModel, c.UpstreamTarget,
-		c.User,
+		c.OperationAuditLog, c.ParseJob, c.RequestAudit, c.Response, c.ResponseItem,
+		c.SystemEvent, c.ToolCallAudit, c.TraceFinding, c.TraceLog, c.TraceObservation,
+		c.UpstreamExchange, c.User,
 	} {
 		n.Use(hooks...)
 	}
@@ -340,10 +318,9 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.APIToken, c.AnalysisJob, c.AnalysisRun, c.ChannelConfig, c.ChannelModel,
 		c.ChannelProbeRun, c.CredentialMaskAudit, c.ExecutionEvent, c.ModelCatalog,
-		c.OperationAuditLog, c.ParseJob, c.ParserVersion, c.RequestAudit, c.Response,
-		c.ResponseItem, c.SystemEvent, c.ToolCallAudit, c.TraceFinding, c.TraceLog,
-		c.TraceObservation, c.UpstreamExchange, c.UpstreamModel, c.UpstreamTarget,
-		c.User,
+		c.OperationAuditLog, c.ParseJob, c.RequestAudit, c.Response, c.ResponseItem,
+		c.SystemEvent, c.ToolCallAudit, c.TraceFinding, c.TraceLog, c.TraceObservation,
+		c.UpstreamExchange, c.User,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -374,8 +351,6 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.OperationAuditLog.mutate(ctx, m)
 	case *ParseJobMutation:
 		return c.ParseJob.mutate(ctx, m)
-	case *ParserVersionMutation:
-		return c.ParserVersion.mutate(ctx, m)
 	case *RequestAuditMutation:
 		return c.RequestAudit.mutate(ctx, m)
 	case *ResponseMutation:
@@ -394,10 +369,6 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.TraceObservation.mutate(ctx, m)
 	case *UpstreamExchangeMutation:
 		return c.UpstreamExchange.mutate(ctx, m)
-	case *UpstreamModelMutation:
-		return c.UpstreamModel.mutate(ctx, m)
-	case *UpstreamTargetMutation:
-		return c.UpstreamTarget.mutate(ctx, m)
 	case *UserMutation:
 		return c.User.mutate(ctx, m)
 	default:
@@ -1887,139 +1858,6 @@ func (c *ParseJobClient) mutate(ctx context.Context, m *ParseJobMutation) (Value
 	}
 }
 
-// ParserVersionClient is a client for the ParserVersion schema.
-type ParserVersionClient struct {
-	config
-}
-
-// NewParserVersionClient returns a client for the ParserVersion from the given config.
-func NewParserVersionClient(c config) *ParserVersionClient {
-	return &ParserVersionClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `parserversion.Hooks(f(g(h())))`.
-func (c *ParserVersionClient) Use(hooks ...Hook) {
-	c.hooks.ParserVersion = append(c.hooks.ParserVersion, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `parserversion.Intercept(f(g(h())))`.
-func (c *ParserVersionClient) Intercept(interceptors ...Interceptor) {
-	c.inters.ParserVersion = append(c.inters.ParserVersion, interceptors...)
-}
-
-// Create returns a builder for creating a ParserVersion entity.
-func (c *ParserVersionClient) Create() *ParserVersionCreate {
-	mutation := newParserVersionMutation(c.config, OpCreate)
-	return &ParserVersionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of ParserVersion entities.
-func (c *ParserVersionClient) CreateBulk(builders ...*ParserVersionCreate) *ParserVersionCreateBulk {
-	return &ParserVersionCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *ParserVersionClient) MapCreateBulk(slice any, setFunc func(*ParserVersionCreate, int)) *ParserVersionCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &ParserVersionCreateBulk{err: fmt.Errorf("calling to ParserVersionClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*ParserVersionCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &ParserVersionCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for ParserVersion.
-func (c *ParserVersionClient) Update() *ParserVersionUpdate {
-	mutation := newParserVersionMutation(c.config, OpUpdate)
-	return &ParserVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *ParserVersionClient) UpdateOne(_m *ParserVersion) *ParserVersionUpdateOne {
-	mutation := newParserVersionMutation(c.config, OpUpdateOne, withParserVersion(_m))
-	return &ParserVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *ParserVersionClient) UpdateOneID(id int) *ParserVersionUpdateOne {
-	mutation := newParserVersionMutation(c.config, OpUpdateOne, withParserVersionID(id))
-	return &ParserVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for ParserVersion.
-func (c *ParserVersionClient) Delete() *ParserVersionDelete {
-	mutation := newParserVersionMutation(c.config, OpDelete)
-	return &ParserVersionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *ParserVersionClient) DeleteOne(_m *ParserVersion) *ParserVersionDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *ParserVersionClient) DeleteOneID(id int) *ParserVersionDeleteOne {
-	builder := c.Delete().Where(parserversion.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &ParserVersionDeleteOne{builder}
-}
-
-// Query returns a query builder for ParserVersion.
-func (c *ParserVersionClient) Query() *ParserVersionQuery {
-	return &ParserVersionQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeParserVersion},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a ParserVersion entity by its id.
-func (c *ParserVersionClient) Get(ctx context.Context, id int) (*ParserVersion, error) {
-	return c.Query().Where(parserversion.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *ParserVersionClient) GetX(ctx context.Context, id int) *ParserVersion {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *ParserVersionClient) Hooks() []Hook {
-	return c.hooks.ParserVersion
-}
-
-// Interceptors returns the client interceptors.
-func (c *ParserVersionClient) Interceptors() []Interceptor {
-	return c.inters.ParserVersion
-}
-
-func (c *ParserVersionClient) mutate(ctx context.Context, m *ParserVersionMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&ParserVersionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&ParserVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&ParserVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&ParserVersionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("dao: unknown ParserVersion mutation op: %q", m.Op())
-	}
-}
-
 // RequestAuditClient is a client for the RequestAudit schema.
 type RequestAuditClient struct {
 	config
@@ -3217,272 +3055,6 @@ func (c *UpstreamExchangeClient) mutate(ctx context.Context, m *UpstreamExchange
 	}
 }
 
-// UpstreamModelClient is a client for the UpstreamModel schema.
-type UpstreamModelClient struct {
-	config
-}
-
-// NewUpstreamModelClient returns a client for the UpstreamModel from the given config.
-func NewUpstreamModelClient(c config) *UpstreamModelClient {
-	return &UpstreamModelClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `upstreammodel.Hooks(f(g(h())))`.
-func (c *UpstreamModelClient) Use(hooks ...Hook) {
-	c.hooks.UpstreamModel = append(c.hooks.UpstreamModel, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `upstreammodel.Intercept(f(g(h())))`.
-func (c *UpstreamModelClient) Intercept(interceptors ...Interceptor) {
-	c.inters.UpstreamModel = append(c.inters.UpstreamModel, interceptors...)
-}
-
-// Create returns a builder for creating a UpstreamModel entity.
-func (c *UpstreamModelClient) Create() *UpstreamModelCreate {
-	mutation := newUpstreamModelMutation(c.config, OpCreate)
-	return &UpstreamModelCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of UpstreamModel entities.
-func (c *UpstreamModelClient) CreateBulk(builders ...*UpstreamModelCreate) *UpstreamModelCreateBulk {
-	return &UpstreamModelCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *UpstreamModelClient) MapCreateBulk(slice any, setFunc func(*UpstreamModelCreate, int)) *UpstreamModelCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &UpstreamModelCreateBulk{err: fmt.Errorf("calling to UpstreamModelClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*UpstreamModelCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &UpstreamModelCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for UpstreamModel.
-func (c *UpstreamModelClient) Update() *UpstreamModelUpdate {
-	mutation := newUpstreamModelMutation(c.config, OpUpdate)
-	return &UpstreamModelUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *UpstreamModelClient) UpdateOne(_m *UpstreamModel) *UpstreamModelUpdateOne {
-	mutation := newUpstreamModelMutation(c.config, OpUpdateOne, withUpstreamModel(_m))
-	return &UpstreamModelUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *UpstreamModelClient) UpdateOneID(id int) *UpstreamModelUpdateOne {
-	mutation := newUpstreamModelMutation(c.config, OpUpdateOne, withUpstreamModelID(id))
-	return &UpstreamModelUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for UpstreamModel.
-func (c *UpstreamModelClient) Delete() *UpstreamModelDelete {
-	mutation := newUpstreamModelMutation(c.config, OpDelete)
-	return &UpstreamModelDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *UpstreamModelClient) DeleteOne(_m *UpstreamModel) *UpstreamModelDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *UpstreamModelClient) DeleteOneID(id int) *UpstreamModelDeleteOne {
-	builder := c.Delete().Where(upstreammodel.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &UpstreamModelDeleteOne{builder}
-}
-
-// Query returns a query builder for UpstreamModel.
-func (c *UpstreamModelClient) Query() *UpstreamModelQuery {
-	return &UpstreamModelQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeUpstreamModel},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a UpstreamModel entity by its id.
-func (c *UpstreamModelClient) Get(ctx context.Context, id int) (*UpstreamModel, error) {
-	return c.Query().Where(upstreammodel.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *UpstreamModelClient) GetX(ctx context.Context, id int) *UpstreamModel {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *UpstreamModelClient) Hooks() []Hook {
-	return c.hooks.UpstreamModel
-}
-
-// Interceptors returns the client interceptors.
-func (c *UpstreamModelClient) Interceptors() []Interceptor {
-	return c.inters.UpstreamModel
-}
-
-func (c *UpstreamModelClient) mutate(ctx context.Context, m *UpstreamModelMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&UpstreamModelCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&UpstreamModelUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&UpstreamModelUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&UpstreamModelDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("dao: unknown UpstreamModel mutation op: %q", m.Op())
-	}
-}
-
-// UpstreamTargetClient is a client for the UpstreamTarget schema.
-type UpstreamTargetClient struct {
-	config
-}
-
-// NewUpstreamTargetClient returns a client for the UpstreamTarget from the given config.
-func NewUpstreamTargetClient(c config) *UpstreamTargetClient {
-	return &UpstreamTargetClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `upstreamtarget.Hooks(f(g(h())))`.
-func (c *UpstreamTargetClient) Use(hooks ...Hook) {
-	c.hooks.UpstreamTarget = append(c.hooks.UpstreamTarget, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `upstreamtarget.Intercept(f(g(h())))`.
-func (c *UpstreamTargetClient) Intercept(interceptors ...Interceptor) {
-	c.inters.UpstreamTarget = append(c.inters.UpstreamTarget, interceptors...)
-}
-
-// Create returns a builder for creating a UpstreamTarget entity.
-func (c *UpstreamTargetClient) Create() *UpstreamTargetCreate {
-	mutation := newUpstreamTargetMutation(c.config, OpCreate)
-	return &UpstreamTargetCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of UpstreamTarget entities.
-func (c *UpstreamTargetClient) CreateBulk(builders ...*UpstreamTargetCreate) *UpstreamTargetCreateBulk {
-	return &UpstreamTargetCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *UpstreamTargetClient) MapCreateBulk(slice any, setFunc func(*UpstreamTargetCreate, int)) *UpstreamTargetCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &UpstreamTargetCreateBulk{err: fmt.Errorf("calling to UpstreamTargetClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*UpstreamTargetCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &UpstreamTargetCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for UpstreamTarget.
-func (c *UpstreamTargetClient) Update() *UpstreamTargetUpdate {
-	mutation := newUpstreamTargetMutation(c.config, OpUpdate)
-	return &UpstreamTargetUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *UpstreamTargetClient) UpdateOne(_m *UpstreamTarget) *UpstreamTargetUpdateOne {
-	mutation := newUpstreamTargetMutation(c.config, OpUpdateOne, withUpstreamTarget(_m))
-	return &UpstreamTargetUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *UpstreamTargetClient) UpdateOneID(id string) *UpstreamTargetUpdateOne {
-	mutation := newUpstreamTargetMutation(c.config, OpUpdateOne, withUpstreamTargetID(id))
-	return &UpstreamTargetUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for UpstreamTarget.
-func (c *UpstreamTargetClient) Delete() *UpstreamTargetDelete {
-	mutation := newUpstreamTargetMutation(c.config, OpDelete)
-	return &UpstreamTargetDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *UpstreamTargetClient) DeleteOne(_m *UpstreamTarget) *UpstreamTargetDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *UpstreamTargetClient) DeleteOneID(id string) *UpstreamTargetDeleteOne {
-	builder := c.Delete().Where(upstreamtarget.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &UpstreamTargetDeleteOne{builder}
-}
-
-// Query returns a query builder for UpstreamTarget.
-func (c *UpstreamTargetClient) Query() *UpstreamTargetQuery {
-	return &UpstreamTargetQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeUpstreamTarget},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a UpstreamTarget entity by its id.
-func (c *UpstreamTargetClient) Get(ctx context.Context, id string) (*UpstreamTarget, error) {
-	return c.Query().Where(upstreamtarget.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *UpstreamTargetClient) GetX(ctx context.Context, id string) *UpstreamTarget {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *UpstreamTargetClient) Hooks() []Hook {
-	return c.hooks.UpstreamTarget
-}
-
-// Interceptors returns the client interceptors.
-func (c *UpstreamTargetClient) Interceptors() []Interceptor {
-	return c.inters.UpstreamTarget
-}
-
-func (c *UpstreamTargetClient) mutate(ctx context.Context, m *UpstreamTargetMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&UpstreamTargetCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&UpstreamTargetUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&UpstreamTargetUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&UpstreamTargetDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("dao: unknown UpstreamTarget mutation op: %q", m.Op())
-	}
-}
-
 // UserClient is a client for the User schema.
 type UserClient struct {
 	config
@@ -3640,17 +3212,15 @@ type (
 	hooks struct {
 		APIToken, AnalysisJob, AnalysisRun, ChannelConfig, ChannelModel,
 		ChannelProbeRun, CredentialMaskAudit, ExecutionEvent, ModelCatalog,
-		OperationAuditLog, ParseJob, ParserVersion, RequestAudit, Response,
-		ResponseItem, SystemEvent, ToolCallAudit, TraceFinding, TraceLog,
-		TraceObservation, UpstreamExchange, UpstreamModel, UpstreamTarget,
+		OperationAuditLog, ParseJob, RequestAudit, Response, ResponseItem, SystemEvent,
+		ToolCallAudit, TraceFinding, TraceLog, TraceObservation, UpstreamExchange,
 		User []ent.Hook
 	}
 	inters struct {
 		APIToken, AnalysisJob, AnalysisRun, ChannelConfig, ChannelModel,
 		ChannelProbeRun, CredentialMaskAudit, ExecutionEvent, ModelCatalog,
-		OperationAuditLog, ParseJob, ParserVersion, RequestAudit, Response,
-		ResponseItem, SystemEvent, ToolCallAudit, TraceFinding, TraceLog,
-		TraceObservation, UpstreamExchange, UpstreamModel, UpstreamTarget,
+		OperationAuditLog, ParseJob, RequestAudit, Response, ResponseItem, SystemEvent,
+		ToolCallAudit, TraceFinding, TraceLog, TraceObservation, UpstreamExchange,
 		User []ent.Interceptor
 	}
 )

@@ -144,29 +144,9 @@ var sqliteSchemaStatements = []string{
 			client_harness_confidence TEXT NOT NULL DEFAULT '',
 			client_harness_tags_json TEXT NOT NULL DEFAULT '[]'
 		);`,
-	`CREATE TABLE IF NOT EXISTS upstream_targets (
-			id TEXT PRIMARY KEY,
-			base_url TEXT NOT NULL,
-			provider_preset TEXT NOT NULL,
-			protocol_family TEXT NOT NULL,
-			routing_profile TEXT NOT NULL,
-			enabled bool NOT NULL DEFAULT true,
-			priority INTEGER NOT NULL,
-			weight REAL NOT NULL,
-			capacity_hint REAL NOT NULL,
-			last_refresh_at datetime NULL,
-			last_refresh_status TEXT NOT NULL DEFAULT '',
-			last_refresh_error TEXT NOT NULL DEFAULT ''
-		);`,
-	`CREATE TABLE IF NOT EXISTS upstream_models (
-			id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-			upstream_id TEXT NOT NULL,
-			model TEXT NOT NULL,
-			source TEXT NOT NULL,
-			seen_at datetime NOT NULL
-		);`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS upstreammodel_upstream_id_model ON upstream_models(upstream_id, model);`,
-	`CREATE INDEX IF NOT EXISTS idx_upstream_models_model ON upstream_models(model);`,
+	// upstream_targets / upstream_models were retired legacy projections and
+	// are no longer created; pruneRetiredSchema drops them from databases that
+	// still have them.
 	`CREATE TABLE IF NOT EXISTS channel_configs (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL,
@@ -194,8 +174,6 @@ var sqliteSchemaStatements = []string{
 			weight REAL NOT NULL DEFAULT 1,
 			capacity_hint REAL NOT NULL DEFAULT 1,
 			model_discovery TEXT NOT NULL DEFAULT 'list_models',
-			-- deprecated: the unknown-model switch was removed; kept for compatibility
-			allow_unknown_models bool NOT NULL DEFAULT false,
 			created_at datetime NOT NULL,
 			updated_at datetime NOT NULL,
 			last_probe_at datetime NULL,
@@ -292,9 +270,10 @@ var sqliteSchemaStatements = []string{
 	`CREATE INDEX IF NOT EXISTS channelproberun_status_started_at ON channel_probe_runs(status, started_at);`,
 	// The evaluation tables (datasets, dataset_examples, eval_runs, scores,
 	// experiment_runs) are retired: the eval feature is gone, so a new SQLite
-	// database no longer creates them. An existing database keeps whatever it
-	// already had; the Postgres migration history still creates them for old
-	// deployments, the same deliberate asymmetry semantic_nodes established.
+	// database no longer creates them. Postgres history still creates them in
+	// the initial migration and 20261231235900_drop_retired_schema drops them
+	// when all five are empty. Existing SQLite tables are pruned by
+	// pruneRetiredSchema under the same safety rule: any row keeps all five.
 	`CREATE TABLE IF NOT EXISTS trace_observations (
 			trace_id TEXT PRIMARY KEY,
 			parser TEXT NOT NULL,
@@ -390,13 +369,8 @@ var sqliteSchemaStatements = []string{
 	`CREATE INDEX IF NOT EXISTS idx_parse_jobs_priority_status ON parse_jobs(priority, status, updated_at ASC);`,
 	`DELETE FROM parse_jobs WHERE id NOT IN (SELECT MAX(id) FROM parse_jobs GROUP BY trace_id);`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_parse_jobs_trace_id ON parse_jobs(trace_id);`,
-	`CREATE TABLE IF NOT EXISTS parser_versions (
-			parser TEXT NOT NULL,
-			version TEXT NOT NULL,
-			description TEXT NOT NULL DEFAULT '',
-			created_at datetime NOT NULL,
-			PRIMARY KEY(parser, version)
-		);`,
+	// parser_versions was derived metadata that nothing read; observation writes
+	// stopped and pruneRetiredSchema drops it only when it is empty.
 	`CREATE TABLE IF NOT EXISTS system_events (
 			id TEXT PRIMARY KEY,
 			fingerprint TEXT NOT NULL,
@@ -871,7 +845,7 @@ func (s *Store) applySQLiteSchemaUpgrades() error {
 			return err
 		}
 	}
-	if err := s.ensureEntCompatibleTables(); err != nil {
+	if err := s.pruneRetiredSchema(); err != nil {
 		return err
 	}
 	if err := s.backfillSemantics(); err != nil {

@@ -109,88 +109,85 @@ func (s *Store) ensureSessionSummariesSchema() error {
 	return nil
 }
 
-func (s *Store) ensureEntCompatibleTables() error {
-	if err := s.ensureUpstreamTargetsEntTable(); err != nil {
+// sqliteEvalTables are the five retired evaluation tables. A database that
+// still has any row in one of them keeps all five; only an empty set is
+// dropped. Postgres applies the same rule in the drop-retired-schema
+// migration.
+var sqliteEvalTables = []string{"datasets", "dataset_examples", "eval_runs", "experiment_runs", "scores"}
+
+// pruneRetiredSchema removes the structures retired from the application
+// schema from an existing SQLite database:
+//
+//   - upstream_targets / upstream_models are retired projections with no
+//     readers or writers, so they are dropped unconditionally.
+//   - channel_configs.allow_unknown_models is a dropped switch; old bundles
+//     still decode and ignore the field in the transfer layer.
+//   - parser_versions is dropped only when it is empty or absent. A database
+//     with historical rows keeps the table untouched and stops writing it.
+//   - the five eval tables are dropped only when every one is empty or
+//     absent. If any has rows, all existing tables and rows are kept so a
+//     possibly user-owned dataset or score is never deleted by a startup.
+//
+// New databases never create these structures, so this is a no-op for them.
+func (s *Store) pruneRetiredSchema() error {
+	for _, table := range []string{"upstream_models", "upstream_targets"} {
+		if _, err := s.db.Exec(`DROP TABLE IF EXISTS ` + table); err != nil {
+			return fmt.Errorf("drop retired projection table %s: %w", table, err)
+		}
+	}
+	hasAllowUnknownModels, err := s.hasColumn("channel_configs", "allow_unknown_models")
+	if err != nil {
 		return err
 	}
-	if err := s.ensureAutoIDTable(
-		"upstream_models",
-		`CREATE TABLE upstream_models (
-			id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-			upstream_id TEXT NOT NULL,
-			model TEXT NOT NULL,
-			source TEXT NOT NULL,
-			seen_at datetime NOT NULL
-		)`,
-		`INSERT INTO upstream_models (upstream_id, model, source, seen_at)
-		 SELECT upstream_id, model, source, seen_at FROM upstream_models_old`,
-		[]string{
-			`CREATE UNIQUE INDEX IF NOT EXISTS upstreammodel_upstream_id_model ON upstream_models(upstream_id, model)`,
-			`CREATE INDEX IF NOT EXISTS idx_upstream_models_model ON upstream_models(model)`,
-		},
-	); err != nil {
+	if hasAllowUnknownModels {
+		if _, err := s.db.Exec(`ALTER TABLE channel_configs DROP COLUMN allow_unknown_models`); err != nil {
+			return fmt.Errorf("drop retired column channel_configs.allow_unknown_models: %w", err)
+		}
+	}
+	parserRows, err := s.retiredTableHasRows("parser_versions")
+	if err != nil {
 		return err
 	}
-	// dataset_examples used to get the same auto-id rebuild here. The eval
-	// tables are retired and a new database no longer creates them, so the
-	// rebuild is gone; an old database keeps its existing table untouched.
+	if !parserRows {
+		if _, err := s.db.Exec(`DROP TABLE IF EXISTS parser_versions`); err != nil {
+			return fmt.Errorf("drop empty retired parser_versions table: %w", err)
+		}
+	}
+	evalHasRows := false
+	for _, table := range sqliteEvalTables {
+		rows, err := s.retiredTableHasRows(table)
+		if err != nil {
+			return err
+		}
+		if rows {
+			evalHasRows = true
+		}
+	}
+	if !evalHasRows {
+		for _, table := range sqliteEvalTables {
+			if _, err := s.db.Exec(`DROP TABLE IF EXISTS ` + table); err != nil {
+				return fmt.Errorf("drop empty retired eval table %s: %w", table, err)
+			}
+		}
+	}
 	return nil
 }
 
-func (s *Store) ensureUpstreamTargetsEntTable() error {
-	enabledType, err := s.columnType("upstream_targets", "enabled")
-	if err != nil {
-		return err
+// retiredTableHasRows reports whether an existing table holds at least one
+// row. A missing table has no rows to protect and counts as empty.
+func (s *Store) retiredTableHasRows(table string) (bool, error) {
+	var exists int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&exists); err != nil {
+		return false, fmt.Errorf("check retired table %s exists: %w", table, err)
 	}
-	lastRefreshAtType, err := s.columnType("upstream_targets", "last_refresh_at")
-	if err != nil {
-		return err
+	if exists == 0 {
+		return false, nil
 	}
-	if strings.EqualFold(enabledType, "bool") && strings.EqualFold(lastRefreshAtType, "datetime") {
-		return nil
+	var hasRows bool
+	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM ` + table + `)`).Scan(&hasRows); err != nil {
+		return false, fmt.Errorf("check retired table %s rows: %w", table, err)
 	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`ALTER TABLE upstream_targets RENAME TO upstream_targets_old`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`CREATE TABLE upstream_targets (
-		id TEXT PRIMARY KEY,
-		base_url TEXT NOT NULL DEFAULT '',
-		provider_preset TEXT NOT NULL DEFAULT '',
-		protocol_family TEXT NOT NULL DEFAULT '',
-		routing_profile TEXT NOT NULL DEFAULT '',
-		enabled bool NOT NULL DEFAULT true,
-		priority INTEGER NOT NULL DEFAULT 0,
-		weight REAL NOT NULL DEFAULT 0,
-		capacity_hint REAL NOT NULL DEFAULT 0,
-		last_refresh_at datetime NULL,
-		last_refresh_status TEXT NOT NULL DEFAULT '',
-		last_refresh_error TEXT NOT NULL DEFAULT ''
-	)`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`INSERT INTO upstream_targets (
-		id, base_url, provider_preset, protocol_family, routing_profile, enabled,
-		priority, weight, capacity_hint, last_refresh_at, last_refresh_status, last_refresh_error
-	)
-	SELECT
-		id, base_url, provider_preset, protocol_family, routing_profile,
-		CASE WHEN enabled IN (1, '1', 'true', 'TRUE') THEN true ELSE false END,
-		priority, weight, capacity_hint,
-		CASE WHEN last_refresh_at IS NULL OR TRIM(CAST(last_refresh_at AS text)) = '' THEN NULL ELSE last_refresh_at END,
-		last_refresh_status, last_refresh_error
-	FROM upstream_targets_old`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DROP TABLE upstream_targets_old`); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return hasRows, nil
 }
 
 func (s *Store) ensureLogsDatetimeTable() error {
@@ -325,40 +322,6 @@ func (s *Store) ensureLogsDatetimeTable() error {
 	}
 	if _, err := tx.Exec(`DROP TABLE logs_old`); err != nil {
 		return err
-	}
-	return tx.Commit()
-}
-
-func (s *Store) ensureAutoIDTable(table string, createSQL string, copySQL string, indexes []string) error {
-	hasID, err := s.hasColumn(table, "id")
-	if err != nil {
-		return err
-	}
-	if hasID {
-		return nil
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`ALTER TABLE ` + table + ` RENAME TO ` + table + `_old`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(createSQL); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(copySQL); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DROP TABLE ` + table + `_old`); err != nil {
-		return err
-	}
-	for _, stmt := range indexes {
-		if _, err := tx.Exec(stmt); err != nil {
-			return err
-		}
 	}
 	return tx.Commit()
 }
