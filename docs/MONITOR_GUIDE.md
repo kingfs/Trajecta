@@ -371,7 +371,7 @@ Monitor 不再有前端定时刷新。整个控制台开一条 WebSocket（`GET 
 - **数据库**：`GET /api/system/db` 与 `GET /api/system/slow-queries`；PostgreSQL 统计与慢查询仍是两个独立面板。
 - **队列**：`GET /api/settings/analysis-queue?include_stats=1`（返回队列模式/连接与各 topic 的 JetStream 统计）、`PATCH /api/settings/analysis-queue` 与 `POST /api/settings/analysis-queue/reset-backfill`；详见下文。
 - **服务端工具**：`GET /api/responses/function-executors`。
-- **操作审计**：`GET /api/operation-audits`，只读；支持来源、结果、操作者、动作、目标类型/ID、关键词、UTC 日期范围与 limit 过滤，Apply/Reset，keyset `cursor`「加载更多」追加分页，显示 total/`has_more`/刷新时间；安全字段包括时间、来源、操作者、动作、目标、结果+`error_code`、方法与路由、请求 ID、客户端 IP、User-Agent 与白名单变更摘要；页面没有修改、删除、导出或清理入口。
+- **操作审计**：`GET /api/operation-audits`，只读；支持来源、结果、操作者、动作、目标类型/ID、关键词、UTC 日期范围与 limit 过滤，Apply/Reset，keyset `cursor`「加载更多」追加分页，显示 total/`has_more`/刷新时间；安全字段包括时间、来源、操作者、动作、目标、结果+`error_code`、方法与路由、请求 ID、客户端 IP、User-Agent 与白名单变更摘要；页面没有修改、删除、导出或清理入口。列表与流量/质量页共用 `DataTable` 的圆角外框、带底色的表头和密度/列显隐工具条；可排序列的表头是样式重置后的排序按钮（未排序仅显示低透明度箭头，升/降序显示方向与品牌色，第三次点击恢复服务端顺序），排序只作用于当前已加载的行。
 
 网络代理是出站请求的服务端策略，保存在 application database 的 `app_settings` 键 `network.proxy`，默认关闭。它按 Linux 的 `http_proxy` / `https_proxy` / `no_proxy` 语义解释三个字段：`http_proxy` 用于 HTTP 目标，`https_proxy` 用于 HTTPS 目标且留空时等于 `http_proxy`，`no_proxy` 是逗号分隔的例外列表。`no_proxy` 支持精确主机名、域名后缀（`example.com` 与 `.example.com` 都匹配自身及子域）、IP、CIDR（`10.0.0.0/8`、`fd00::/8`）、可选的 `host:port`，以及表示全部直连的 `*`；回环地址（`localhost`、`127.0.0.0/8`、`::1`）始终直连。代理地址接受裸 `host:port`，也接受 `http://`、`https://`、`socks5://`（含 `user:pass@` 认证）；写入时统一规范化为带 scheme 与端口的形式。关闭开关后所有出站请求直连，**不读取进程环境变量**，因此内网上游不会因为启动 shell 里的 `HTTP_PROXY` 而意外绕行；需要环境变量行为时把同样的值填进这一页即可。策略在每个请求上读取，保存后立即生效、无需重启。
 
@@ -438,7 +438,7 @@ pprof 只在 `debug.pprof_enabled`（`TRAJECTA_DEBUG_PPROF_ENABLED`，默认 fal
 - `GET /api/about`：只读构建信息与配置摘要，**不发起任何外部请求**。字段包括 `name`、`version`（完整版本串，例如 `v3.3.1-2-g4e766d6`）、`base_version`（去掉 git-describe 后缀的标签，例如 `v3.3.1`）、`commits_since_tag`、`commit`、`build_date`、`branch`、`go_version`、`goos`、`goarch`、`repository`、`issues_url`、`releases_url`、`docs_url`、`license`、`license_url`、`update_check_enabled`，以及数据库可用时的 `install_id`。这些值在编译期由 ldflags 注入（见 `cmd/server/version.go` 与 Taskfile 的 `git describe --tags --always --dirty`），不是运行期探测出来的。页头右上角的 GitHub 按钮、页面里的仓库 / 发布记录 / 问题反馈 / 文档四个链接、以及侧边栏底部的版本号都取自同一个响应，改一处不会各说各话。
 - `GET /api/version/latest`：只在读者按下「检查新版本」时请求，没有任何后台轮询，进程启动也不外联。它读取项目固定的 releases Atom feed `https://github.com/kingfs/Trajecta/releases.atom` 并比较版本。
 
-页面本身只渲染 `name` 与标语、四项构建事实（`version`、`commit`、`build_date`、`base_version`）以及项目链接；`branch`、`go_version`、`goos`/`goarch` 和许可证不在这一页重复，运行时的 Go 版本与平台由系统页报告。按下「检查新版本」打开一个弹窗，弹窗里只给当前版本与最新版本（以及一行状态），不再在页面上另起一个节重复构建信息。
+页面本身只渲染 `name` 与标语、四项构建事实（`version`、`build_date`、`go_version`、`goos/goarch`）以及项目链接。`version` 已经包含发布标签与 commit（例如 `v3.3.1-2-g4e766d6`），因此不再把 `base_version` 与 `commit` 单独铺成两格；`branch` 和许可证也不在这一页重复。按下「检查新版本」打开一个弹窗，弹窗里只给当前版本与最新版本（以及一行状态），不再在页面上另起一个节重复构建信息。
 
 发布检查配置：
 

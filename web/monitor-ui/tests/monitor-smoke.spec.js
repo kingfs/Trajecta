@@ -6339,13 +6339,19 @@ test("the About page reports the build and opens the release check only on reque
   // pick the invisible one.
   const content = page.locator("#main-content");
   await expect(content.getByText("v3.3.1-2-g4e766d6").first()).toBeVisible();
-  await expect(content.getByText("4e766d6").first()).toBeVisible();
-  await expect(content.getByText("v3.3.1", { exact: true }).first()).toBeVisible();
+  await expect(content.getByText("Go version", { exact: true })).toBeVisible();
+  await expect(content.getByText("go1.26.5", { exact: true })).toBeVisible();
+  await expect(content.getByText("Platform", { exact: true })).toBeVisible();
+  await expect(content.getByText("linux/amd64", { exact: true })).toBeVisible();
 
-  // The page states the build once. Branch, runtime and license belong to 系统,
-  // and the old badges repeated the version the fact row already prints.
+  // The version string already embeds the release tag and commit; showing them
+  // as separate cells duplicated the same identity. Branch and license remain
+  // out of the page's fact row.
+  await expect(content.getByText("Commit", { exact: true })).toHaveCount(0);
+  await expect(content.getByText("Tag", { exact: true })).toHaveCount(0);
+  await expect(content.getByText("4e766d6", { exact: true })).toHaveCount(0);
+  await expect(content.getByText("v3.3.1", { exact: true })).toHaveCount(0);
   await expect(content.getByText("Branch")).toHaveCount(0);
-  await expect(content.getByText("Go version")).toHaveCount(0);
   await expect(content.getByText("License")).toHaveCount(0);
   await expect(page.locator(".about-badges")).toHaveCount(0);
 

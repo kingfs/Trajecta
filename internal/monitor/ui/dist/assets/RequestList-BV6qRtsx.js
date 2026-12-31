@@ -1,0 +1,1 @@
+import{r as e}from"./markdown-B3U9TcMl.js";import{t}from"./RequestsTable-Bof0-hwh.js";var n=e();function r(e){return(0,n.jsx)(t,{...e})}export{r as t};

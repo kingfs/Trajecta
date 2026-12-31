@@ -558,7 +558,7 @@ export function OperationAuditsPanel() {
             </>
           }
         >
-          <FilterField label={t("system.auditFilterQ")} visible>
+          <FilterField label={t("system.auditFilterQ")}>
             {({ id }) => (
               <Input
                 id={id}
@@ -570,7 +570,7 @@ export function OperationAuditsPanel() {
               />
             )}
           </FilterField>
-          <FilterField label={t("system.auditFilterSource")} visible>
+          <FilterField label={t("system.auditFilterSource")}>
             {({ id }) => (
               <select
                 id={id}
@@ -590,7 +590,7 @@ export function OperationAuditsPanel() {
               </select>
             )}
           </FilterField>
-          <FilterField label={t("system.auditFilterOutcome")} visible>
+          <FilterField label={t("system.auditFilterOutcome")}>
             {({ id }) => (
               <select
                 id={id}
@@ -610,7 +610,7 @@ export function OperationAuditsPanel() {
               </select>
             )}
           </FilterField>
-          <FilterField label={t("system.auditFilterActor")} visible>
+          <FilterField label={t("system.auditFilterActor")}>
             {({ id }) => (
               <Input
                 id={id}
@@ -622,7 +622,7 @@ export function OperationAuditsPanel() {
               />
             )}
           </FilterField>
-          <FilterField label={t("system.auditFilterAction")} visible>
+          <FilterField label={t("system.auditFilterAction")}>
             {({ id }) => (
               <Input
                 id={id}
@@ -634,7 +634,7 @@ export function OperationAuditsPanel() {
               />
             )}
           </FilterField>
-          <FilterField label={t("system.auditFilterTargetType")} visible>
+          <FilterField label={t("system.auditFilterTargetType")}>
             {({ id }) => (
               <Input
                 id={id}
@@ -646,7 +646,7 @@ export function OperationAuditsPanel() {
               />
             )}
           </FilterField>
-          <FilterField label={t("system.auditFilterTargetId")} visible>
+          <FilterField label={t("system.auditFilterTargetId")}>
             {({ id }) => (
               <Input
                 id={id}
@@ -658,31 +658,31 @@ export function OperationAuditsPanel() {
               />
             )}
           </FilterField>
-          <FilterField label={t("system.auditFilterSince")} visible>
+          <FilterField label={t("system.auditFilterSince")}>
             {({ id }) => (
               <Input
                 id={id}
                 className="w-[200px]"
                 type="text"
-                placeholder="YYYY-MM-DD"
+                placeholder={`${t("system.auditFilterSince")} · YYYY-MM-DD`}
                 value={draft.since}
                 onChange={(event) => setDraft((current) => ({ ...current, since: event.target.value }))}
               />
             )}
           </FilterField>
-          <FilterField label={t("system.auditFilterUntil")} visible>
+          <FilterField label={t("system.auditFilterUntil")}>
             {({ id }) => (
               <Input
                 id={id}
                 className="w-[200px]"
                 type="text"
-                placeholder="YYYY-MM-DD"
+                placeholder={`${t("system.auditFilterUntil")} · YYYY-MM-DD`}
                 value={draft.until}
                 onChange={(event) => setDraft((current) => ({ ...current, until: event.target.value }))}
               />
             )}
           </FilterField>
-          <FilterField label={t("system.auditFilterLimit")} visible>
+          <FilterField label={t("system.auditFilterLimit")}>
             {({ id }) => (
               <Input
                 id={id}
@@ -691,6 +691,7 @@ export function OperationAuditsPanel() {
                 min="1"
                 max="200"
                 step="1"
+                placeholder={t("system.auditFilterLimit")}
                 value={draft.limit}
                 onChange={(event) => setDraft((current) => ({ ...current, limit: event.target.value }))}
               />
@@ -726,6 +727,7 @@ export function OperationAuditsPanel() {
               columns={columns}
               getRowId={getRowId}
               label={t("system.auditTitle")}
+              framed
               empty={emptyState}
               pagination={pagination}
             />
