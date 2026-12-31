@@ -21,7 +21,6 @@ export default {
   "playground.run": "发送请求",
   "playground.running": "发送中…",
   "playground.output": "模型输出",
-  "playground.outputPlaceholder": "响应内容会显示在这里。",
   "playground.metadata": "Trace 元数据",
   "playground.traceId": "Trace ID",
   "playground.upstream": "命中上游",

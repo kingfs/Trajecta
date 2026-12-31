@@ -36,7 +36,7 @@ export type PlaygroundMetadata = {
   ttft_ms?: number;
   usage?: PlaygroundUsage;
   secret_masking?: PlaygroundSecretMasking;
-  recording_error?: string;
+  trace_error?: string;
 };
 
 export type PlaygroundEnvelope = PlaygroundMetadata & {

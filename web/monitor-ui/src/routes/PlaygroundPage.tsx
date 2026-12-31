@@ -119,7 +119,7 @@ export function PlaygroundPage() {
         throw new Error(message);
       }
       const contentType = response.headers.get("Content-Type") || "";
-      if (stream && contentType.includes("text/event-stream") && response.body) {
+      if (contentType.includes("text/event-stream") && response.body) {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";

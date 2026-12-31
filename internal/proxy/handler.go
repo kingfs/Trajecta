@@ -799,6 +799,10 @@ func (h *Handler) ServeTrusted(w http.ResponseWriter, r *http.Request, principal
 		http.Error(w, "proxy handler is not configured", http.StatusServiceUnavailable)
 		return
 	}
+	if strings.TrimSpace(principal.Username) == "" && principal.TokenID <= 0 {
+		http.Error(w, "trusted proxy call requires a principal", http.StatusUnauthorized)
+		return
+	}
 	r = r.WithContext(auth.WithPrincipal(r.Context(), principal))
 	h.serve(w, r, true)
 }

@@ -142,7 +142,7 @@ describe("locale namespaces", () => {
       // empty/legacy states, and the add/edit/toggle/reorder/delete labels,
       // confirmations and errors.
       // The Browser Playground (#13b) adds 41 playground.* keys plus nav.playground (+42).
-      assert.equal(seen.size, 2782, `${language} flattened key count changed`);
+      assert.equal(seen.size, 2781, `${language} flattened key count changed`);
     }
   });
 });

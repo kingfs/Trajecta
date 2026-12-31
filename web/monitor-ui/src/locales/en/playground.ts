@@ -21,7 +21,6 @@ export default {
   "playground.run": "Send request",
   "playground.running": "Sending…",
   "playground.output": "Model output",
-  "playground.outputPlaceholder": "The response will appear here.",
   "playground.metadata": "Trace metadata",
   "playground.traceId": "Trace ID",
   "playground.upstream": "Selected upstream",

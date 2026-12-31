@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/auth"
+	"github.com/kingfs/Trajecta/internal/platform/httpx"
 	"github.com/kingfs/Trajecta/internal/recorder"
 	"github.com/kingfs/Trajecta/pkg/usage"
 )
@@ -80,7 +81,7 @@ type playgroundMetadata struct {
 	TTFTMs             int64                    `json:"ttft_ms"`
 	Usage              usage.Usage              `json:"usage"`
 	SecretMasking      playgroundMaskingSummary `json:"secret_masking"`
-	RecordingError     string                   `json:"recording_error,omitempty"`
+	TraceError         string                   `json:"trace_error,omitempty"`
 }
 
 // playgroundRunAPIHandler answers POST /api/playground/run.
@@ -101,16 +102,9 @@ func playgroundRunAPIHandler(runner PlaygroundRunner) http.HandlerFunc {
 			return
 		}
 
-		r.Body = http.MaxBytesReader(w, r.Body, playgroundMaxBodyBytes)
 		var req playgroundRunRequest
-		decoder := json.NewDecoder(r.Body)
-		if err := decoder.Decode(&req); err != nil {
-			status := http.StatusBadRequest
-			var maxErr *http.MaxBytesError
-			if errors.As(err, &maxErr) {
-				status = http.StatusRequestEntityTooLarge
-			}
-			writeJSON(w, status, map[string]string{"error": "invalid request body: " + err.Error()})
+		if err := httpx.DecodeJSON(w, r, &req, playgroundMaxBodyBytes); err != nil {
+			writeJSON(w, httpx.StatusForError(err), map[string]string{"error": "invalid request body: " + err.Error()})
 			return
 		}
 
@@ -408,7 +402,7 @@ func collectPlaygroundMetadata(ch <-chan recorder.FinalizeNotification, prepared
 		metadata.DurationMs = primary.DurationMs
 		metadata.TTFTMs = primary.TTFTMs
 		metadata.Usage = primary.Usage
-		metadata.RecordingError = primary.Error
+		metadata.TraceError = primary.Error
 	}
 	for _, note := range notes {
 		if metadata.SelectedUpstreamID == "" && note.SelectedUpstreamID != "" {
@@ -509,8 +503,8 @@ func writePlaygroundEnvelope(w http.ResponseWriter, pw *playgroundResponseWriter
 		"secret_masking":       metadata.SecretMasking,
 		"response":             response,
 	}
-	if metadata.RecordingError != "" {
-		envelope["recording_error"] = metadata.RecordingError
+	if metadata.TraceError != "" {
+		envelope["trace_error"] = metadata.TraceError
 	}
 	if status >= 400 {
 		if message := playgroundErrorMessage(response, body); message != "" {
