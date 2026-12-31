@@ -40,21 +40,41 @@ const (
 type Dispatcher struct {
 	backend queue.Backend
 
-	mu   sync.Mutex
-	seen map[string]time.Time
+	mu sync.Mutex
+	// analysisSeen is keyed by analysis job id and records the ledger's
+	// updated_at generation. A row released or requeued after an interrupted
+	// delivery advances updated_at, so the relay announces the new generation
+	// instead of waiting for the seen TTL to expire.
+	analysisSeen map[string]seenEntry
 	// parseSeen is keyed by trace id and also records the ledger's updated_at
 	// generation. A trace can be re-enqueued (a backfill or a manual reparse)
 	// while this process is running; re-enqueueing resets attempts to zero and
 	// advances updated_at, so that is the difference between a new generation
 	// and a retry of the same delivery (whose attempts are non-zero).
-	parseSeen map[string]parseSeenEntry
+	parseSeen map[string]seenEntry
 	ttl       time.Duration
 	now       func() time.Time
+
+	// relayMu serializes PublishPending calls so the two keyset cursors below
+	// advance in order. It is separate from mu so publishing does not block a
+	// direct dispatch's seen-map updates.
+	relayMu        sync.Mutex
+	parseCursor    relayCursor
+	analysisCursor relayCursor
 }
 
-type parseSeenEntry struct {
+type seenEntry struct {
 	at      time.Time
 	updated time.Time
+}
+
+// relayCursor is the last (updated_at, id) row a relay tick visited for one
+// ledger. The next tick resumes strictly after it; a tick that reaches the
+// tail (fewer than limit rows) resets the cursor so the following tick starts
+// a new sweep from the oldest queued row.
+type relayCursor struct {
+	updated time.Time
+	id      int64
 }
 
 // NewDispatcher wraps one started queue backend. A nil backend is accepted so
@@ -62,11 +82,11 @@ type parseSeenEntry struct {
 // then fails until a backend is wired, and the relay is a no-op.
 func NewDispatcher(backend queue.Backend) *Dispatcher {
 	return &Dispatcher{
-		backend:   backend,
-		seen:      make(map[string]time.Time),
-		parseSeen: make(map[string]parseSeenEntry),
-		ttl:       defaultSeenTTL,
-		now:       time.Now,
+		backend:      backend,
+		analysisSeen: make(map[string]seenEntry),
+		parseSeen:    make(map[string]seenEntry),
+		ttl:          defaultSeenTTL,
+		now:          time.Now,
 	}
 }
 
@@ -99,11 +119,11 @@ func (d *Dispatcher) DispatchAnalysis(ctx context.Context, job store.AnalysisJob
 		return errors.New("analysis job has no id")
 	}
 	key := analysisSeenKey(job.ID)
-	d.forget(key)
+	d.forgetAnalysis(key)
 	if err := d.publishAnalysis(ctx, job); err != nil {
 		return err
 	}
-	d.remember(key)
+	d.rememberAnalysis(key, job)
 	return nil
 }
 
@@ -146,24 +166,24 @@ func analysisSeenKey(id int64) string {
 	return fmt.Sprintf("analysis:%d", id)
 }
 
-func (d *Dispatcher) remember(key string) {
+func (d *Dispatcher) rememberAnalysis(key string, job store.AnalysisJobRecord) {
 	if d == nil {
 		return
 	}
 	d.mu.Lock()
-	if d.seen == nil {
-		d.seen = make(map[string]time.Time)
+	if d.analysisSeen == nil {
+		d.analysisSeen = make(map[string]seenEntry)
 	}
-	d.seen[key] = d.now()
+	d.analysisSeen[key] = seenEntry{at: d.now(), updated: job.UpdatedAt}
 	d.mu.Unlock()
 }
 
-func (d *Dispatcher) forget(key string) {
+func (d *Dispatcher) forgetAnalysis(key string) {
 	if d == nil {
 		return
 	}
 	d.mu.Lock()
-	delete(d.seen, key)
+	delete(d.analysisSeen, key)
 	d.mu.Unlock()
 }
 
@@ -173,9 +193,9 @@ func (d *Dispatcher) rememberParse(key string, job store.ParseJobRecord) {
 	}
 	d.mu.Lock()
 	if d.parseSeen == nil {
-		d.parseSeen = make(map[string]parseSeenEntry)
+		d.parseSeen = make(map[string]seenEntry)
 	}
-	d.parseSeen[key] = parseSeenEntry{at: d.now(), updated: job.UpdatedAt}
+	d.parseSeen[key] = seenEntry{at: d.now(), updated: job.UpdatedAt}
 	d.mu.Unlock()
 }
 
@@ -212,18 +232,27 @@ func (d *Dispatcher) recentlySeenParse(key string, job store.ParseJobRecord) boo
 	return true
 }
 
-func (d *Dispatcher) recentlySeen(key string) bool {
+// recentlySeenAnalysis reports whether this generation of the analysis job
+// has already been announced. A newer updated_at is a new generation: either
+// the operator requeued a stuck row or a worker released an interrupted
+// delivery back to queued, and the relay must announce it again even inside
+// the TTL. Ordinary queued rows keep their original updated_at and stay
+// deduplicated until the TTL expires.
+func (d *Dispatcher) recentlySeenAnalysis(key string, job store.AnalysisJobRecord) bool {
 	if d == nil {
 		return false
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	at, ok := d.seen[key]
+	entry, ok := d.analysisSeen[key]
 	if !ok {
 		return false
 	}
-	if d.ttl > 0 && d.now().Sub(at) > d.ttl {
-		delete(d.seen, key)
+	if d.ttl > 0 && d.now().Sub(entry.at) > d.ttl {
+		delete(d.analysisSeen, key)
+		return false
+	}
+	if job.UpdatedAt.After(entry.updated) {
 		return false
 	}
 	return true
@@ -235,9 +264,9 @@ func (d *Dispatcher) pruneSeen() {
 	}
 	cutoff := d.now().Add(-d.ttl)
 	d.mu.Lock()
-	for key, at := range d.seen {
-		if at.Before(cutoff) {
-			delete(d.seen, key)
+	for key, entry := range d.analysisSeen {
+		if entry.at.Before(cutoff) {
+			delete(d.analysisSeen, key)
 		}
 	}
 	for key, entry := range d.parseSeen {
@@ -253,6 +282,15 @@ func (d *Dispatcher) pruneSeen() {
 // a failed publish, or a restart that cleared the in-memory seen set). It never
 // executes a task and it never changes task status; workers consume the message
 // and update the ledger themselves.
+//
+// Each ledger is scanned by keyset cursor in (updated_at, id) order. limit is
+// the batch size for one tick, not a permanent window: successive ticks walk
+// the whole queued set and wrap back to the oldest row once the tail is
+// reached, so an old queued row that sits beyond limit from the newest rows is
+// still visited. The cursor advances over every row the tick visited, even
+// when publishing failed, so one unreachable row cannot pin the relay; a
+// failed row is retried on the next sweep (seen entries are only recorded on
+// success).
 func (d *Dispatcher) PublishPending(ctx context.Context, st *store.Store, limit int) (int, error) {
 	if d == nil || d.backend == nil || st == nil {
 		return 0, nil
@@ -260,6 +298,9 @@ func (d *Dispatcher) PublishPending(ctx context.Context, st *store.Store, limit 
 	if limit <= 0 {
 		limit = defaultRelayLimit
 	}
+	d.relayMu.Lock()
+	defer d.relayMu.Unlock()
+
 	published := 0
 	var firstErr error
 	rememberErr := func(err error) {
@@ -268,14 +309,17 @@ func (d *Dispatcher) PublishPending(ctx context.Context, st *store.Store, limit 
 		}
 	}
 
-	parseJobs, err := st.ListRecentParseJobs("queued", limit)
+	parseJobs, err := st.ListQueuedParseJobsAfter(d.parseCursor.updated, d.parseCursor.id, limit)
 	if err != nil {
 		return 0, err
 	}
+	parseProcessed := 0
 	for _, job := range parseJobs {
 		if ctx.Err() != nil {
 			break
 		}
+		parseProcessed++
+		d.parseCursor = relayCursor{updated: job.UpdatedAt, id: job.ID}
 		if d.recentlySeenParse(parseSeenKey(job.TraceID), job) {
 			continue
 		}
@@ -286,24 +330,35 @@ func (d *Dispatcher) PublishPending(ctx context.Context, st *store.Store, limit 
 		d.rememberParse(parseSeenKey(job.TraceID), job)
 		published++
 	}
+	if parseProcessed == len(parseJobs) && len(parseJobs) < limit {
+		// This tick reached the tail of queued parse rows; start the next
+		// sweep from the oldest row again.
+		d.parseCursor = relayCursor{}
+	}
 
-	analysisJobs, err := st.ListAnalysisJobs(store.AnalysisJobStatusQueued, "", "", limit)
+	analysisJobs, err := st.ListQueuedAnalysisJobsAfter(d.analysisCursor.updated, d.analysisCursor.id, limit)
 	if err != nil {
 		return published, err
 	}
+	analysisProcessed := 0
 	for _, job := range analysisJobs {
 		if ctx.Err() != nil {
 			break
 		}
-		if d.recentlySeen(analysisSeenKey(job.ID)) {
+		analysisProcessed++
+		d.analysisCursor = relayCursor{updated: job.UpdatedAt, id: job.ID}
+		if d.recentlySeenAnalysis(analysisSeenKey(job.ID), job) {
 			continue
 		}
 		if err := d.publishAnalysis(ctx, job); err != nil {
 			rememberErr(err)
 			continue
 		}
-		d.remember(analysisSeenKey(job.ID))
+		d.rememberAnalysis(analysisSeenKey(job.ID), job)
 		published++
+	}
+	if analysisProcessed == len(analysisJobs) && len(analysisJobs) < limit {
+		d.analysisCursor = relayCursor{}
 	}
 	d.pruneSeen()
 	return published, firstErr

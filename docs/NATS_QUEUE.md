@@ -42,7 +42,7 @@ Trajecta 的异步机制按语义分成三类彼此隔离的消息：**任务**�
 
 以下后台循环仍然存在，但都不领取数据库任务、也不按轮询消费消息：
 
-- `jobqueue.Runner.RunRelay` 只扫描账本里 `queued` 的行并重新发布事件/消息（发布兜底），不执行任务、不改状态。
+- `jobqueue.Runner.RunRelay` 只按 `(updated_at, id)` keyset 轮转扫描账本里 `queued` 的行并重新发布事件/消息（发布兜底），不执行任务、不改状态。
 - `observeworker.BackfillPlanner` 是历史回填的业务调度：每 30 秒按水位向 `parse_jobs` 写入 `backfill` 候选项，由消息投递后解析。
 - `store.StartDerivedRefresh` 用进程内队列合并 `session_summaries` 的刷新，2 秒 ticker 只是漏唤醒与失败重试的兜底，直接写库、不经消息总线。
 - `router.StartBackgroundRefresh` 周期性重新发现模型清单并重建目录；与任务队列无关。
@@ -213,16 +213,18 @@ profile 只控制是否启动 Compose 中的 `nats` 容器，应用侧仍由 `qu
 - `TransactionScoped()` 为真时不直接发布，等事务提交后由后续写入或补发器处理；store 用 5 秒超时上下文调用 dispatcher，发布失败只记 warn，不让账本写入失败。
 - 没有 dispatcher（CLI、离线测试）是合法状态：账本行照常写入，等待 `serve` 的补发器发布。
 
-`Dispatcher` 在进程内保存已经发布过的键（解析按 trace id 并记录 `updated_at` 代次；analysis 按 job id），默认 TTL 30 分钟。直接 `DispatchParse`/`DispatchAnalysis` 每次都会主动发布并刷新记录；同一 trace 重新入队（attempts 归零且 `updated_at` 前进）会被视为新代次。
+`Dispatcher` 在进程内保存已经发布过的键（解析按 trace id，analysis 按 job id），两者都记录账本行的 `updated_at` 代次，默认 TTL 30 分钟。直接 `DispatchParse`/`DispatchAnalysis` 每次都会主动发布并刷新记录；同一 trace 重新入队（attempts 归零且 `updated_at` 前进）会被视为新代次。analysis 行被释放或手动恢复重新入队时 `updated_at` 也会前进，relay 把它识别为新代次并再次发布；普通 `queued` 行的 `updated_at` 不变，仍在 TTL 内去重。
 
 ### Relay：只补发 `queued` 行
 
 `Dispatcher.PublishPending(ctx, st, limit)`（`RunRelay` 在 `serve` 中默认每秒运行一次，limit 默认 500）：
 
-- 读取最近更新的 `queued` 解析行（`ListRecentParseJobs("queued", limit)`，按 `updated_at DESC, id DESC`）与 `queued` 的分析任务（`ListAnalysisJobs(queued, "", "", limit)`，按创建时间倒序），跳过进程内 seen 集合已记录、且仍在 TTL 内的行后重新发布；发布成功后记入 seen。
-- 跳过 seen 的 TTL 为 30 分钟；进程重启后 seen 为空，补发器从最新的 `queued` 行开始重新发布（每次每类至多 limit 条，默认 500）。随着已发布的行进入运行/终态或被消费，更早的 `queued` 行进入后续扫描范围。TTL 过期或发布失败的行也会再次发布。
+- **keyset 轮转，不是固定窗口**：解析账本用 `ListQueuedParseJobsAfter(afterUpdatedAt, afterID, limit)`、分析账本用 `ListQueuedAnalysisJobsAfter(...)`，都按 `(updated_at ASC, id ASC)` 顺序从游标之后取至多 `limit` 行；首次（或游标归零后）从最老的 `queued` 行开始。游标跨 tick 保留，每轮推进到本轮最后访问的行；一轮返回少于 `limit` 行说明已到队尾，下一轮从最老行重新开始。因此 `limit` 只是每轮批量，不是永久窗口：超过 500 行的积压会在后续轮次全部被访问，新写入的 `queued` 行具有更新的 `updated_at`，会在当前或下一轮进入扫描。
+- 游标对每一行访问都推进（包括 seen 跳过和发布失败的行）。发布失败不记入 seen，因此不会阻塞游标，并会在下一轮（绕回队尾后）重试；broker 长时间不可用时 relay 会持续轮转并返回首个发布错误，恢复后积压行仍能被全部补发。发布成功后记入 seen。
+- 跳过 seen 的 TTL 为 30 分钟；进程重启后 seen 为空，补发器从最老的 `queued` 行开始重新扫。TTL 过期的行会再次发布（这是消息可能丢失时的兜底重投）。同一代次在 TTL 内最多发布一次，行进入运行/终态后不再出现在 `queued` 扫描中，因此不会因为轮转引入重复发布风暴。
 - 补发器**不**领取、不执行、不修改任务状态；它只扫描 `queued` 行并发布事件/消息。worker 更新账本状态。
 - 因此，CLI 命令写入的 `parse_jobs`/`analysis_jobs`、bundle import 排队的任务、服务启动前已存在但尚未投递的行，以及发布时 broker 不可用的行，会在 `serve` 启动或恢复后由 relay 补发。已处于 `running` 的行不在补发扫描范围内（见「已知边界」）。
+- 手动把卡住的 `running` 行重新入队会推进 `updated_at`（解析行还归零 `attempts`），relay 将其识别为新代次并在 TTL 内重新发布；见下文「手动恢复」。
 - relay 的失败日志每 30 秒最多告警一次，不中断循环。
 
 重入队（`EnqueueParseJobsInLane` 对非 `running` 行）会把行重置为 `queued` 并把 `attempts` 归零，下一轮发布产生新的解析事件；直接发布路径在提交后立即发布，relay 的 seen 记录配合 `attempts == 0` 且 `updated_at` 前进识别为新代次。对 `running` 行的重入队保持该行不变，不发布新事件。
@@ -323,6 +325,27 @@ trajecta analyze scan-cassettes [--apply] [--limit N] [--window today|24h|7d|30d
 - **审计**：`--apply` 的成功记 `analysis.scan_cassettes` 操作审计行（`source=cli`）；发布失败记 failure；dry-run 不记。该命令与 `trajecta cassettes reconcile`（见 [存储与部署](./STORAGE_AND_DEPLOYMENT.md)）互补：后者对比 vault 与索引并报告 missing/orphan，`--apply` 走 `Sync` 恢复路径并以 `fresh` 车道入队新索引的解析；`scan-cassettes` 专注把未索引/未解析的 cassette 补齐到 `backfill` 车道。
 - 相关测试：`internal/cli/analyze_scan_cassettes_test.go`、`internal/store/cassette_reconcile_test.go`。
 
+### 手动恢复卡死任务：`trajecta analyze recover-stuck`
+
+`running` 行没有租约、心跳或后台回收；消息丢失、进程被强杀、broker 达到 `MaxDeliver` 或队列存储丢失后，行会停留在 `running`。显式的人工恢复出口是 `trajecta analyze recover-stuck`（同时覆盖 `parse_jobs` 与 `analysis_jobs`），它不会自动运行，也不会抢占正常的长任务：
+
+```text
+trajecta analyze recover-stuck [--older-than 30m] [--action requeue|fail] [--kind all|parse|analysis] [--limit 100] [--apply]
+```
+
+- **默认 dry-run**：不带 `--apply` 时只打印队列快照、候选行与将要执行的动作，不写库、不写审计；`--apply` 与 `--dry-run` 互斥。`--older-than` 必须为正数，默认 `30m`（与可见性阈值一致）；`--limit` 是每个账本选择的上限（默认 100，`0` 表示全部）。`--action` 默认为 `requeue`，可选 `fail`；`--kind` 默认为 `all`。
+- **选择条件与并发守卫**：候选为 `status='running' AND updated_at < now - --older-than`（按 `updated_at ASC, id ASC`）。`updated_at` 是当前 running 状态的开始/最后状态迁移时间；执行更新时再次检查同一条件，因此列出候选后已经完成、取消或被重启的行不会被改写，只计入 `skipped`。
+- **`--action requeue`**：
+  - `parse_jobs`：置为 `queued`、`attempts=0`、清空 `last_error`、推进 `updated_at`（与重新入队相同的新代次，恢复重试预算）；`priority` 车道保持不变。
+  - `analysis_jobs`：置为 `queued`、清空 `finished_at`、推进 `updated_at`；**不重置 `attempts`**，因为它是完成/失败/释放迁移校验的所有权令牌，下一轮 `StartAnalysisJob` 会递增它，旧投递的令牌随之失效。
+- **`--action fail`**：对应行置为 `failed`，写入 `last_error` 操作员原因并推进 `updated_at`（analysis 同时写 `finished_at`），同时点写与 worker 失败路径相同的系统事件（解析 `parse_failure` / 分析 `analysis_job_failure`）；迟到的旧投递不能覆盖终态。
+- **发布**：命令只改账本，不启动任何队列后端、不删除数据。`requeue` 后的 `queued` 行由运行中的 `serve` relay 在下一轮扫描时发布（新 `updated_at` 代次可在 seen TTL 内重新发布）；若 `serve` 未运行，则行留在账本中，等下次 `serve` 启动后由 relay 发布。`--action fail` 无需发布。
+- **审计**：`--apply` 成功记 `analysis.recover_stuck`（`source=cli`）操作审计行，摘要只含白名单字段 `mode=apply`、`action_note`、`scope`、`older_than_seconds`、`limit`、`count`、`queued`、`failed`、`skipped`；dry-run 与用法错误不记。任一行更新失败时命令返回非零、在警告中列出失败行（不含任意错误文本），并记 failure（`recover_stuck_failed`）。
+- **输出**：JSON/text 结果包含 `mode`、`action`、`kind`、`older_than`、`cutoff`、`limit`、队列快照（`parse_queued`/`parse_running`、`analysis_queued`/`analysis_running`、`oldest_queued_age_seconds` 及按账本的等待秒数、`stuck_running` 及按账本的超时 running 数量）、`selected`/按账本计数、`requeued`/`marked_failed`/`skipped`、候选列表（安全标识、running 秒数、attempts 与 outcome）。
+- **可见性**：`--older-than` 决定恢复候选；结果里的队列快照与 `GET /api/settings/analysis-queue`、Monitor 队列页一样，使用固定 30 分钟可见性阈值（`store.DefaultStuckRunningThreshold`）统计 `stuck_*`。因此可以把 `--older-than` 设得比 30 分钟更短或更长来只恢复一部分行，而页面的“超时运行中”仍按 30 分钟显示。
+- **与其他入口的关系**：`analyze reparse --trace-id` 等同步重分析入口仍可用于单条 trace 的观察重建，但它们不提供按阈值批量处理两类 `running` 账本行的统一出口；卡住的 `running` 行请用本命令重新入队或标记失败。命令只改账本，不自动抢占仍存活的 worker；对可能仍在运行的长任务，应由操作员先确认再执行。
+- 相关测试：`internal/store/job_recovery_test.go`、`internal/cli/analyze_recover_stuck_test.go`、`internal/jobqueue/dispatcher_test.go`。
+
 ## 重分析账本与投递
 
 ### 同步服务 API 与入队
@@ -373,19 +396,19 @@ trajecta analyze scan-cassettes [--apply] [--limit N] [--window today|24h|7d|30d
 - 旧版写入的 JSON 中多余字段在读取时被忽略，保留字段仍生效；下一次保存只写上述字段。
 - 设置 PATCH 在 `ConfigurationTransaction` 内读改写并校验，提交后立即更新进程内 `RuntimeSettings`；解析 handler 每次投递读取 `parse_max_attempts`，回填消费组与 planner 每次读取最新的回填快照，无需重启。运行中无 worker 时（例如仅 CLI 进程）只保存设置，响应中的 `runtime_attached` 为 `false`。
 - 切换 `backfill_scope` 会在同一事务内清空回填游标与完成标记；`POST /api/settings/analysis-queue/reset-backfill` 同样清空游标（只排队解析，不改动已归属数据）。
-- Monitor 的「系统 → 分析队列」页是状态视图，分三块：**队列状态**（后端 `nats`/`memory`、NATS 模式 embedded/external 及连接状态、stream 前缀、外部 URL 或嵌入式存储目录、`runtime_attached`；内存后端显示「内存队列」，连接状态来自内存 broker 统计，`stream_prefix` 为空）；**排队与 Topic 统计**（来自应用数据库账本的待解析/进行中/失败/已归属计数，以及每个 topic 的 stream、subject、messages、bytes、pending、ack_pending、redelivered 与可选 topic `error`）；**历史回填**（启用状态、范围、批量/间隔/入队条数/水位、游标或完成标记与「重新回填历史」）。
+- Monitor 的「系统 → 分析队列」页是状态视图，分三块：**队列状态**（后端 `nats`/`memory`、NATS 模式 embedded/external 及连接状态、stream 前缀、外部 URL 或嵌入式存储目录、`runtime_attached`；内存后端显示「内存队列」，连接状态来自内存 broker 统计，`stream_prefix` 为空）；**排队与 Topic 统计**（来自应用数据库账本的待解析/进行中/失败/已归属计数、重分析排队/运行中计数、最老 `queued` 等待时长（总计及按账本），以及超过 30 分钟仍 `running` 的解析/分析任务数量，另有每个 topic 的 stream、subject、messages、bytes、pending、ack_pending、redelivered 与可选 topic `error`）；**历史回填**（启用状态、范围、批量/间隔/入队条数/水位、游标或完成标记与「重新回填历史」）。
 - Topic 表内容取决于后端：NATS 后端同时列出任务与持久事件 stream（`analysis`、`cassette.recorded.fresh`、`cassette.recorded.backfill`、`mask.audit`），页面为事件 topic 显示「新录制解析事件 / 历史回填解析事件 / 遮蔽审计事件」标签；内存后端同样列出内置任务与事件 topic（以及已见 topic，空时为零值）。表格每行展示 topic、`description · stream · subject` 副标题与消息数/字节数/待投递/待确认/重投；`Stats` 返回的 `consumers`/`consumer` 字段当前不在队列表单独渲染。NATS 后端显示 `NATS 连接` 状态；内存后端不显示外部地址或嵌入式存储目录。
-- 页面读取 `GET /api/settings/analysis-queue?include_stats=1`：不带 `include_stats` 的 GET 仍只返回设置、账本计数、回填游标与 `runtime_attached`（Live 页与其它轻量读取不触发统计查询）；带 `include_stats=1` 时附加 `stats` 对象：`stats.transport`（`backend`、`mode`、`stream_prefix`、`connected`、`external_url` 或 `embedded_store_dir`）、`stats.topics[]` 与 `stats.error`。`stats.transport.external_url` 的 userinfo 与敏感 query 参数在响应前脱敏；内存后端的 `embedded_store_dir`/`external_url`/`stream_prefix` 被清空。
+- 页面读取 `GET /api/settings/analysis-queue?include_stats=1`：不带 `include_stats` 的 GET 仍只返回设置、账本计数、回填游标、`runtime_attached` 与 `queue` 可见性字段（Live 页与其它轻量读取不触发统计查询）；带 `include_stats=1` 时附加 `stats` 对象：`stats.transport`（`backend`、`mode`、`stream_prefix`、`connected`、`external_url` 或 `embedded_store_dir`）、`stats.topics[]` 与 `stats.error`。`stats.transport.external_url` 的 userinfo 与敏感 query 参数在响应前脱敏；内存后端的 `embedded_store_dir`/`external_url`/`stream_prefix` 被清空。`queue` 对象包含 `fresh_queued`/`fresh_running`/`backfill_queued`/`backfill_running`/`running`/`failed`/`attributed`（解析账本，`running` 是解析任务 running 总数）、`analysis_queued`/`analysis_running`（分析账本）、`oldest_queued_age_seconds` 与 `oldest_parse_queued_age_seconds`/`oldest_analysis_queued_age_seconds`（最老 `queued` 已等待秒数，空队列或不足 1 秒为 0）、`stuck_running_threshold_seconds`（固定 30 分钟可见性阈值）、`stuck_running`/`stuck_parse_running`/`stuck_analysis_running`（`updated_at` 早于阈值仍为 `running` 的行数）。**这些计数只是只读提示**：统计不改变任务状态，也不触发任何自动回收；手动恢复见 `trajecta analyze recover-stuck`。
 - 统计来自 `queue.StatsProvider.Stats(ctx)`（NATS 与内存后端都实现）；整次快照在 NATS 上受 2 秒超时约束，单个 topic 读取失败写入该 topic 的 `error`，broker 连接失败写入 `stats.error`。统计失败不会让设置/账本读取失败，页面仍显示配置并标注「队列统计不可用」。
 - 运行时策略（上表字段）在「修改配置」对话框中编辑，保存仍走 `PATCH /api/settings/analysis-queue`；对话框同时只读展示部署级 `queue.*` 接入与 Docker Compose 的 `.env` 片段（`COMPOSE_PROFILES=nats`、`TRAJECTA_QUEUE_BACKEND=nats`、`TRAJECTA_QUEUE_MODE=external`、`TRAJECTA_QUEUE_NATS_URL=nats://nats:4222`，以及可选的 stream 前缀/凭据/TLS 路径）。`queue.*` 仍需修改 `config/config.yaml` 或 `.env` 并重启 `serve`，页面不写入部署级配置。`POST /api/settings/analysis-queue/reset-backfill` 保留在「历史回填」面板。
-- 实时页的解析队列深度仍按 `parse_jobs` 的 `fresh`/`backfill` 计数展示，由 `traffic` 实时主题更新，页面可见时另有 5 秒采样兜底。
+- 实时页的解析队列深度仍按 `parse_jobs` 的 `fresh`/`backfill` 计数展示，由 `traffic` 实时主题更新，页面可见时另有 5 秒采样兜底。新增的重分析/最老等待/超时运行指标只在「系统 → 分析队列」页展示，不改变实时页字段。
 
 ## 启动、关闭与恢复
 
 - `serve` 在打开 store 后、代理与 worker 之前通过 `factory.FromConfig` 打开消息后端（失败则退出码 1），安装 dispatcher，并启动 relay、runner、遮蔽审计事件消费者、store→notifier 桥接与一次性凭据事件对账；`config/config.yaml` 的默认 NATS `embedded` 模式无需外部进程，`memory` 后端也不打开网络或磁盘队列。
 - 关闭时先停止接收请求并排空 HTTP 在飞请求，再排空 recorder finalize 队列（其中会入队解析任务与发布遮蔽审计事件），随后取消后台上下文并等待 relay、runner（含三个消费车道与 planner）、遮蔽审计消费者、通知桥接与其它后台 goroutine 退出；runner 取消时正在执行的 handler 收到取消信号，账本按各自中断路径释放/保留，消息/事件不 ack；之后关闭后端，最后关闭 store 并冲刷派生队列。NATS 嵌入式模式关闭时会等待进程内 NATS server 停止；内存后端关闭时丢弃队列，并唤醒等待中的消费者。
 - 未 ack 的任务消息与事件保留在 JetStream stream 中，下一次启动由 durable consumer 再次投递；账本状态不被后端关闭修改。事件 stream 的保留上限是 7 天。
-- 若 NATS 队列存储在停机期间保留，未消费/未 ack 消息与事件继续有效。若丢弃了嵌入式队列存储目录：`queued` 账本行会在 `serve` 启动后由 relay 重新发布（进程内 seen 初始为空）；但 `running` 行不会由 relay 扫描，可能停留在 `running`，需要通过显式重分析/重新入队处理（解析可用 `analyze reparse --trace-id` 等同步入口结算，分析任务可先取消再重新提交）。`memory` 后端重启等同丢弃全部未消费内存状态。
+- 若 NATS 队列存储在停机期间保留，未消费/未 ack 消息与事件继续有效。若丢弃了嵌入式队列存储目录：`queued` 账本行会在 `serve` 启动后由 relay 从最老行开始 keyset 轮转重新发布（进程内 seen 初始为空）；但 `running` 行不会由 relay 扫描，可能停留在 `running`，需要用 `trajecta analyze recover-stuck` 显式重新入队或标记失败（单条解析也可用 `analyze reparse --trace-id` 等同步入口结算，分析任务也可先取消再重新提交）。`memory` 后端重启等同丢弃全部未消费内存状态。
 - Compose 托管的外部 NATS 使用 `nats-data` 卷；删除该卷或执行 `docker compose down -v` 等同于丢弃队列存储，恢复语义同上。切换后端（`nats` ↔ `memory`）、切换 NATS 模式（嵌入式 ↔ 外部）或更换 stream 前缀时，旧 broker 中未 ack 的消息/事件不会迁移；账本仍在应用数据库，`queued` 行由启动后的 relay 重新发布。
 - `serve` 不再执行启动时或周期性的 cassette 目录遍历；录制在写路径完成索引，未索引或未解析的遗留文件用 `trajecta analyze scan-cassettes --apply` 补齐（或 `trajecta cassettes reconcile --apply` 做索引对账并按 fresh 车道入队），见「一次性扫描」与 [存储与部署](./STORAGE_AND_DEPLOYMENT.md)。
 - 应用数据库仍是备份与恢复的主对象；`{{output_dir}}/queue` 是运行时投递状态，不是与 `parse_jobs`/`analysis_jobs` 并列的事实源。存储与备份总览见 [存储与部署](./STORAGE_AND_DEPLOYMENT.md)。
@@ -397,9 +420,9 @@ trajecta analyze scan-cassettes [--apply] [--limit N] [--window today|24h|7d|30d
 - **投递语义为 at-least-once**：任务消息与事件可能在未 ack、超时、重投、补发或消费组重连时重复到达；业务 handler 依靠账本状态、attempts 令牌与进程内锁保证幂等/不覆盖。通知是 at-most-once 且丢弃不补。
 - **事件不重放超过保留期**：NATS 事件 stream 的 `MaxAge` 固定 7 天；超过保留期或 stream 淘汰的事件无法恢复。解析事件丢了可由 relay 从 `queued` 账本行补发；`mask.audit` 没有账本，事件过期或达到 `MaxDeliver` 被丢弃后不会自动补写审计行（启动对账只由已有审计行补系统事件，不会反向补审计行）。
 - **内存后端不持久**：任务/事件/通知随进程退出丢失；事件在无订阅组时被丢弃、积压满时丢弃就绪事件；不按 ID 去重。解析/分析账本行仍会被 relay 补发，但启动瞬间或背压丢事件后的重新发布可能要等 seen TTL（30 分钟）到期或 `serve` 重启；`mask.audit` 丢失后无法恢复。
-- **没有数据库 claim/lease/reclaim/heartbeat**：`parse_jobs.updated_at` 不再是租约；`attempts` 是结算令牌和解析重试计数；`running` 行只由消息投递驱动继续，不会由后台数据库任务回收。
-- **重投次数有 broker 上限**：解析事件消费组 `MaxDeliver=100`、遮蔽审计消费组 `MaxDeliver=10`、分析消费者 `MaxDeliver=10`；达到上限后不再投递且不会改写账本行。消息/事件在 `running` 状态被丢弃或队列存储丢失时，该行可能保持 `running`，需要显式修复/重新提交（见「启动、关闭与恢复」）。
-- **内联任务无队列消息**：同步重分析（包括 HTTP 同步执行路径和 session 子任务）直接在请求内执行；若进程在运行中断，没有未 ack 消息可供重投，行可能保持 `running`，可先取消再重新提交。
+- **没有数据库 claim/lease/reclaim/heartbeat**：`parse_jobs.updated_at` 不再是租约；`attempts` 是结算令牌和解析重试计数；`running` 行只由消息投递驱动继续，不会由后台数据库任务回收。卡死的 `running` 行只能通过 `trajecta analyze recover-stuck --apply` 手动重新入队或标记失败；该命令只做显式账本改写，不是租约。
+- **重投次数有 broker 上限**：解析事件消费组 `MaxDeliver=100`、遮蔽审计消费组 `MaxDeliver=10`、分析消费者 `MaxDeliver=10`；达到上限后不再投递且不会改写账本行。消息/事件在 `running` 状态被丢弃或队列存储丢失时，该行可能保持 `running`，需要用 `trajecta analyze recover-stuck` 显式重新入队/标记失败（见「手动恢复卡死任务」与「启动、关闭与恢复」）。
+- **内联任务无队列消息**：同步重分析（包括 HTTP 同步执行路径和 session 子任务）直接在请求内执行；若进程在运行中断，没有未 ack 消息可供重投，行可能保持 `running`，可先取消再重新提交；也可以 `recover-stuck --action requeue` 把行重新入队，由 relay 发布 `analysis` 消息交给 worker。
 - **队列配置是部署级**：`queue.*` 改动需要重启 `serve`；`analysis.queue` 中的重试上限与回填节奏是运行时可热更新的。`queue.backend`/`queue.mode` 与后端连接失败会使 `serve` 退出。
 - **`analysis.queue` 旧字段兼容**：存储行中的旧批量/轮询字段会被忽略并在下次保存时移除；旧行的保留字段仍按当前范围校验/归一。
 
@@ -409,12 +432,12 @@ trajecta analyze scan-cassettes [--apply] [--limit N] [--window today|24h|7d|30d
 - NATS 后端：`internal/queue/nats/broker_test.go`（嵌入式不监听 TCP、存储目录 `0700`、work-queue stream 与 explicit-ack consumer、发布/消费/ack、错误/panic/取消、批量暂停与间隔、重启持久化与去重、心跳与默认值、`Stats` 含任务与事件 stream）；`events_test.go`（事件 Limits stream、多消费组 fan-out、保留期、重复投递）；`notify_test.go`（Core NATS 通知扇出、无订阅丢弃、缓冲背压）。
 - 内存后端：`internal/queue/memory/broker_test.go`、`task_test.go`、`event_test.go`、`notification_test.go`、`stats_test.go`（非持久、队列上限、事件无组丢弃、AckWait 无效、通知丢弃、统计）。
 - 后端选择：`internal/queue/factory/factory_test.go`。
-- 发布器与补发：`internal/jobqueue/dispatcher_test.go`（写入即发布事件/消息、补发器只扫 queued、发布失败可恢复、解析事件代次）；`internal/jobqueue/runner_test.go`（三条消费车道路由、回填策略、planner）。
+- 发布器与补发：`internal/jobqueue/dispatcher_test.go`（写入即发布事件/消息、补发器只扫 queued、keyset 轮转覆盖超过 limit 的解析/分析积压、broker 不可用跨轮重试、seen 代次与 TTL 去重、解析/分析重新入队代次）；`internal/jobqueue/runner_test.go`（三条消费车道路由、回填策略、planner）。
 - 遮蔽审计事件：`internal/recorder/mask_audit_events_test.go`（事件发布/回退、消费与幂等、坏 payload Terminal）。
 - 通知桥接：`internal/monitor/realtime_notify_test.go`（store→notifier→WS 主题、system 本地、无 notifier 回退）。
-- 解析/重分析账本：`internal/store/job_ledger_test.go`、`internal/store/job_invariants_test.go`、`internal/store/observation_tx_test.go`、`internal/reanalysis/worker_test.go`、`internal/reanalysis/backfill_consistency_test.go`。
+- 解析/重分析账本：`internal/store/job_ledger_test.go`、`internal/store/job_invariants_test.go`、`internal/store/job_recovery_test.go`（keyset 查询顺序、最老 queued/卡死计数、手动 requeue/fail 的守卫与 attempts 令牌）、`internal/store/observation_tx_test.go`、`internal/reanalysis/worker_test.go`、`internal/reanalysis/backfill_consistency_test.go`。
 - 解析 worker 与回填：`internal/observeworker/handle_trace_test.go`、`worker_test.go`、`atomic_worker_test.go`、`queue_lane_test.go`。
 - 一次性扫描：`internal/cli/analyze_scan_cassettes_test.go`；索引对账：`internal/store/cassette_reconcile_test.go`。
-- 设置、API 与 UI：`internal/store/analysis_queue_test.go`、`internal/monitor/server_analysis_queue_test.go`、`web/monitor-ui/tests/system-queue.spec.js`。
+- 设置、API 与 UI：`internal/store/analysis_queue_test.go`、`internal/monitor/server_analysis_queue_test.go`、`internal/cli/analyze_recover_stuck_test.go`、`web/monitor-ui/tests/system-queue.spec.js`。
 - 配置校验：`internal/config/queue_test.go`。
 - 状态机模型：`formal/tla/JobQueue.tla`（解析账本与事件投递）、`formal/tla/AnalysisQueue.tla`（重分析账本与任务投递）；运行方式见 [formal/README.md](../formal/README.md)。

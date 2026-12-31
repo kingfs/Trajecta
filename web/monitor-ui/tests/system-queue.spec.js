@@ -18,7 +18,24 @@ const queueFixture = () => ({
   backfill_chunk_size: 1000,
   backfill_low_watermark: 200,
   backfill_scope: "declarers",
-  queue: { fresh_queued: 4, fresh_running: 1, backfill_queued: 120, backfill_running: 0, running: 1, failed: 7, attributed: 315 },
+  queue: {
+    fresh_queued: 4,
+    fresh_running: 1,
+    backfill_queued: 120,
+    backfill_running: 0,
+    running: 1,
+    failed: 7,
+    attributed: 315,
+    analysis_queued: 3,
+    analysis_running: 2,
+    oldest_queued_age_seconds: 420,
+    oldest_parse_queued_age_seconds: 420,
+    oldest_analysis_queued_age_seconds: 95,
+    stuck_running_threshold_seconds: 1800,
+    stuck_running: 2,
+    stuck_parse_running: 1,
+    stuck_analysis_running: 1,
+  },
   backfill: { project_through: "2026-11-20T10:00:00Z", completed_at: null },
   runtime_attached: true,
   stats: {
@@ -121,6 +138,13 @@ test("the queue page shows transport state, topic statistics and opens the confi
   await expect(statusPanel.getByRole("button", { name: "Edit configuration" })).toBeVisible();
 
   await expect(page.getByRole("heading", { name: "Queue and topic statistics" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backlog and stuck running" })).toBeVisible();
+  await expect(page.getByText("Oldest queued wait", { exact: true })).toBeVisible();
+  await expect(page.getByText("7m", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Stuck running", { exact: true })).toBeVisible();
+  await expect(page.getByText("parse 1 · analysis 1 · over 30m")).toBeVisible();
+  await expect(page.getByText("parse 7m · analysis 1m 35s")).toBeVisible();
+  await expect(page.getByText(/trajecta analyze recover-stuck/)).toBeVisible();
   const topicRows = page.locator(".system-table-row--topic");
   await expect(topicRows).toHaveCount(3);
   await expect(topicRows.nth(0)).toContainText("parse.fresh");

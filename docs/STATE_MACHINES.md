@@ -71,7 +71,7 @@
 - 事件：入队/重入队（fresh 录制、历史回填 planner、资源/项目 backfill、导入、CLI `analyze scan-cassettes`）、直接发布 `cassette.recorded` 事件或 relay 补发、事件投递/重投、`StartParseJob`、observation+派生事务提交、findings 失败/修复、成功/失败/中断释放、进程崩溃与 NATS 重投。
 - 迁移与不变式：
   - 入队不得把 `running` 行打回 `queued`，也不得清零 attempts、改写 `last_error` 或刷新 `updated_at`；非 `running` 行重入队为 `queued`、`attempts=0`、`last_error=''` 并推进 `updated_at`；已 `queued` 的 fresh 行不会被 backfill 降级。
-  - 只有 `queued` 行入队/重入队会发布事件；`running` 行的重入队是账本 no-op，不产生新事件。发布失败不改变账本，`jobqueue` relay 之后只扫描 `queued` 行补发；已 `running` 的行依赖未 ack 事件的 NATS 重投或显式重分析，不由 relay 补发。
+  - 只有 `queued` 行入队/重入队会发布事件；`running` 行的重入队是账本 no-op，不产生新事件。发布失败不改变账本，`jobqueue` relay 按 `(updated_at, id)` keyset 轮转扫描全部 `queued` 行补发（`limit` 只是每轮批量，积压超过 500 行也会在后续轮次被访问；发布失败的行下一轮重试）；已 `running` 的行依赖未 ack 事件的 NATS 重投或显式手动恢复（`trajecta analyze recover-stuck`），不由 relay 补发。
   - observation、资源、`trace_projects` 与 `parse_jobs.status='parsed'` 由 `SaveObservationAndDerived` 在同一事务提交：任一派生写入失败或 ctx 取消会整体回滚，任务仍是 `running`，随后按失败路径处理；session 项目 rollup 在提交后重建，失败只告警。
   - 解析 worker 与 reanalysis 写回 observation 时走 `SaveObservationAndDerived`（reanalysis 经 `observeworker.PersistObservationAndDerived` 复用）；单独 `SaveObservation` 只写摘要和 `parse_jobs`、不写派生索引，不得用于需要归因的路径；这些写入只写 `parsed`，绝不写 `unsupported`；rescan 不写 observation 与 `parse_jobs`。`MarkParseJobDone` 在 observation 事务已把行提升为 `parsed` 后是幂等兜底。
   - `MarkParseJobDone`/`RequeueOrFailParseJob`/`ReleaseParseJob` 都要求 `status='running' AND attempts=本次投递令牌`；陈旧投递的写入被忽略（重入队或新投递接管后 `RequeueOrFailParseJob` 返回 `stale`，worker ack 当前消息）。开始前已耗尽 attempts 的强制失败走 `MarkParseJobFailed`（见下）。
@@ -82,8 +82,9 @@
   - 解析期间没有数据库心跳；NATS broker 在 handler 执行期间按 `AckWait/3` 调用 JetStream `InProgress` 保持事件在途，`AckWait=2m`；它不写 `parse_jobs.updated_at`，也不触发任何账本转换。内存后端不接受 `AckWait` 超时重投。
   - 进程内 `keyedMutex` 按 trace id 串行化同一进程内的并发投递：拿不到锁的重复消息直接 ack，由持有者结算；跨实例的严格单飞不是当前支持的部署形态。
   - `parse_jobs.updated_at` 只作为时间戳/排序/回填代次依据，不再是租约；不存在 `ReclaimStaleParseJobs`、`HeartbeatParseJob` 或数据库轮询领取。
+  - 显式手动恢复（`RequeueStuckParseJob`/`FailStuckParseJob`）只处理 `status='running' AND updated_at < cutoff` 的行，并在更新语句中再次校验该条件：`requeue` 把行置为 `queued`、`attempts=0`、清空 `last_error` 并推进 `updated_at`（新代次，恢复重试预算）；`fail` 置为 `failed`、写 `last_error` 与失败系统事件。恢复命令不会自动运行，后台不抢占 `running` 行。
 - 已知边界：
-  - `parse` 事件消费组的 `MaxDeliver=100` 是 NATS 投递次数上限；达到后事件不再投递且账本不被自动修改。若 `running` 行的事件在重投耗尽或队列存储丢失时未结算，行可能停留在 `running`，需要显式重分析/重新入队（例如 `analyze reparse --trace-id` 同步写回 observation 与 `parsed` 终态）。事件 stream 中的事件在 7 天 `MaxAge` 后也会过期，但 `queued` 账本行仍由 relay 重新发布。
+  - `parse` 事件消费组的 `MaxDeliver=100` 是 NATS 投递次数上限；达到后事件不再投递且账本不被自动修改。若 `running` 行的事件在重投耗尽或队列存储丢失时未结算，行可能停留在 `running`，需要用 `trajecta analyze recover-stuck` 显式重新入队或标记失败（单条解析也可用 `analyze reparse --trace-id` 同步写回 observation 与 `parsed` 终态）。事件 stream 中的事件在 7 天 `MaxAge` 后也会过期，但 `queued` 账本行仍由 relay 重新发布。
   - 当前只支持单实例；`keyedMutex` 不是跨进程锁，external NATS 模式也不改变这一边界。详见 [异步消息与任务队列](./NATS_QUEUE.md) 的「已知边界」。
   - 单次解析没有超时；handler 永久挂起时 JetStream 心跳会持续保活事件、事件不会被重投，回填水位会被该 trace 阻塞。
 - 验证：`formal/tla/JobQueue.tla`；`internal/store/job_invariants_test.go`、`internal/store/job_ledger_test.go`、`internal/store/observation_tx_test.go`、`internal/observeworker/handle_trace_test.go`、`internal/observeworker/atomic_worker_test.go`、`internal/jobqueue/dispatcher_test.go`、`internal/jobqueue/runner_test.go`、`internal/queue/nats/events_test.go`、`internal/queue/nats/broker_test.go`、`internal/queue/memory/event_test.go`、`internal/reanalysis/backfill_consistency_test.go`。
@@ -99,7 +100,7 @@
 
 - 已移除 `trace.sync_interval`（`TRAJECTA_TRACE_SYNC_INTERVAL`）与 `serve` 的周期性/启动时 cassette 目录遍历（`startTraceStoreBackgroundSync` 已删除）。未索引或未入队解析的遗留 cassette 由显式命令 `trajecta analyze scan-cassettes --apply`（索引并写 `backfill` 解析账本）或 `trajecta cassettes reconcile --apply`（索引对账，走 `Sync` 恢复路径并以 `fresh` 车道入队）处理；`serve` 不再在启动时调用 `Store.Sync()`。
 - 已移除周期性凭据遮蔽事件对账：`serve` 以间隔 0 调用 `startCredentialMaskEventReconciliation`，只做启动时一次性对账（修复旧可见性 + 为已有审计行补缺失的 `credential_masked` 事件）；实时写入由 `mask.audit` 消费组在 `UpsertCredentialMaskAudits` 中原子完成。
-- 保留的后台循环都不是消息消费轮询：`RunRelay`（每秒扫描 `queued` 账本行补发事件/任务）、`BackfillPlanner`（30 秒业务调度写回填候选）、`store.StartDerivedRefresh`（2 秒兜底刷新 `session_summaries`）、`router.StartBackgroundRefresh`（模型清单刷新）、Monitor `system` 采样（有标签页时 5 秒）。详见 [异步消息与任务队列](./NATS_QUEUE.md)。
+- 保留的后台循环都不是消息消费轮询：`RunRelay`（每秒按 keyset 轮转扫描 `queued` 账本行补发事件/任务）、`BackfillPlanner`（30 秒业务调度写回填候选）、`store.StartDerivedRefresh`（2 秒兜底刷新 `session_summaries`）、`router.StartBackgroundRefresh`（模型清单刷新）、Monitor `system` 采样（有标签页时 5 秒）。详见 [异步消息与任务队列](./NATS_QUEUE.md)。
 
 ## 7. 分析任务账本与任务投递（`analysis_jobs`、`internal/reanalysis`、`internal/jobqueue`）
 
@@ -113,9 +114,10 @@
   - 非 ctx 失败由 `reanalysis.Service` 直接 `MarkAnalysisJobFailed` 并写 `system_events`（仅更新命中时写），不会自动业务重试；worker 重新读取到终态后 ack。若失败状态未能落库（行仍非终态），worker 返回错误让消息重投。
   - `ctx` 取消：service 在 defer 中 `ReleaseAnalysisJob` 把行退回 `queued`（attempts 不变），worker 返回 `ctx.Err()` 使消息保持未 ack；NATS 之后重投。
   - 进程内 `jobLocks` 按 job id 串行化单进程内投递；重复投递直接 ack。跨实例严格单飞不受支持。
-  - 内联任务没有队列消息：正常完成/失败直接落终态；若进程在运行中退出，行可能保持 `running`，只能通过取消后重新提交处理（没有 NATS 重投）。
+  - 显式手动恢复（`RequeueStuckAnalysisJob`/`FailStuckAnalysisJob`）只处理 `status='running' AND updated_at < cutoff` 的行：`requeue` 把行置为 `queued`、清空 `finished_at`、推进 `updated_at` 且**保留 `attempts`**（所有权令牌不复用，下一次 `StartAnalysisJob` 递增后旧令牌失效）；`fail` 置为 `failed`、写 `last_error`/`finished_at` 与失败系统事件。恢复后的 `queued` 行由 relay 补发 `analysis` 消息。
+  - 内联任务没有队列消息：正常完成/失败直接落终态；若进程在运行中退出，行可能保持 `running`，可通过取消后重新提交处理，或用 `trajecta analyze recover-stuck --action requeue` 重新入队（没有 NATS 重投）。
 - 已知边界：
-  - durable consumer 的 `MaxDeliver=10` 是 NATS 投递次数上限；达到后消息不再投递且账本不自动修改，`running` 行可能需要显式取消/重提。
+  - durable consumer 的 `MaxDeliver=10` 是 NATS 投递次数上限；达到后消息不再投递且账本不自动修改，`running` 行可能需要显式取消/重提，或用 `trajecta analyze recover-stuck` 重新入队/标记失败。
   - 分析任务没有业务重试上限，`attempts` 只增不减；只有 NATS 重投/恢复会再次启动任务。
   - 单实例限制与 [异步消息与任务队列](./NATS_QUEUE.md) 一致。
 - 验证：`internal/store/job_invariants_test.go`（`TestStaleAnalysisJobTransitionsAreIgnored`、`TestAnalysisJobReleaseKeepsTheClaimToken`、`TestAnalysisJobDuplicateTransitionsAreRejected`、`TestAnalysisJobCancelBeatsCompletion`）、`internal/store/job_ledger_test.go`（`TestStartAnalysisJobAcceptsQueuedAndRedeliveredRows`、`TestStartAnalysisJobRejectsTerminalRows`、`TestReleaseAnalysisJobKeepsAttemptsAndRedispatches`）、`internal/reanalysis/worker_test.go`（`TestWorkerHandleJob*`）、`internal/jobqueue/runner_test.go`、`internal/queue/nats/broker_test.go`、`internal/queue/memory/task_test.go`、`formal/tla/AnalysisQueue.tla`。
@@ -137,7 +139,7 @@
 - 已知边界：
   - 解析失败重试期间水位停在该 trace；NATS 延迟重投/崩溃重投消耗 attempts（见 §6），坏 cassette 会在有限次尝试后显式 `failed` 并被水位越过，不会无限重试；关停中断通过 `ReleaseParseJob` 退还本次 attempt。
   - `declarers ↔ all` 切换会按新 scope 重扫历史（已归属 trace 跳过，未归属的按新一代重新解析）；切换时已在队列中的旧 scope job 不会取消。
-  - 永久挂起的 `running` job 在 handler 存活期间由 JetStream `InProgress` 心跳保活，没有数据库 reclaim 会回收它，终结水位会被阻塞在它前面；当前单次解析没有超时，这是解析层边界，会被水位机制放大为整条回填车道的队头阻塞。若消息因达到 `MaxDeliver` 或队列存储丢失而被丢弃，行仍保持 `running`，同样阻塞水位，需要显式重分析/重新入队。
+  - 永久挂起的 `running` job 在 handler 存活期间由 JetStream `InProgress` 心跳保活，没有数据库 reclaim 会回收它，终结水位会被阻塞在它前面；当前单次解析没有超时，这是解析层边界，会被水位机制放大为整条回填车道的队头阻塞。若消息因达到 `MaxDeliver` 或队列存储丢失而被丢弃，行仍保持 `running`，同样阻塞水位，需要用 `trajecta analyze recover-stuck` 显式重新入队或标记失败（单条解析也可用 `analyze reparse --trace-id`）。
   - 旧格式状态升级会触发一次全量重扫，`all` scope 或大历史部署应安排在低峰。
 - 验证：`internal/observeworker/queue_lane_test.go`（失败重试/耗尽显式失败/共享时间戳/scope 切换/旧格式升级/planner 锁）、`internal/store/analysis_queue_test.go`（generation/scope 持久化、旧格式 JSON/IsLegacy、reset 与 planner 锁）、`internal/store/observation_tx_test.go`（派生失败回滚 parse job、degraded 修复不推进时间戳并触发重排）、`internal/reanalysis/backfill_consistency_test.go`（reanalysis 原子提交、RegroupFindings 不改时间戳）、`internal/monitor/server_analysis_queue_test.go`（并发 PATCH、scope 重置游标与完成标记）。
 

@@ -143,7 +143,10 @@ describe("locale namespaces", () => {
       // T5 removes nine dead keys: the retired TLS page's eight leftovers
       // (upload action, three states, three labels and the day formatter) and
       // routing.selectionPolicy, whose control is gone from the Routing page.
-      assert.equal(seen.size, 2731, `${language} flattened key count changed`);
+      // T1 adds eight queue-health keys (section heading, reanalysis
+      // queued/running, oldest queued wait and detail, stuck running, its
+      // detail and the manual-recovery hint).
+      assert.equal(seen.size, 2739, `${language} flattened key count changed`);
     }
   });
 });

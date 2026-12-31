@@ -396,7 +396,7 @@ pprof 只在 `debug.pprof_enabled`（`TRAJECTA_DEBUG_PPROF_ENABLED`，默认 fal
 页面是队列状态视图，分三块：
 
 - **队列状态**：后端（NATS 或内存）与队列模式（内置队列 / 外部队列 / 内存队列）、连接状态（界面字段标签仍为「NATS 连接」，内存后端显示内存 broker 的连接状态）、Stream 前缀（内存后端为空）、外部 NATS 地址（userinfo 与敏感 query 参数脱敏）或嵌入式 JetStream 存储目录，以及本进程是否有 worker 附加（「正在生效」/「仅保存（本进程无 worker）」）。内存后端显示「内存队列」，不显示外部地址或存储目录。
-- **排队与 Topic 统计**：账本计数（待解析新流量/历史及各自运行中数量、进行中总数、失败数 `parse_jobs.status='failed'`、已归属 trace 数）来自应用数据库；Topic 表来自消息后端的 `Stats`。NATS 后端同时列出任务与持久事件 stream（`analysis`、`cassette.recorded.fresh`、`cassette.recorded.backfill`、`mask.audit`），事件 topic 显示「新录制解析事件 / 历史回填解析事件 / 遮蔽审计事件」标签；内存后端同样列出内置任务与事件 topic（空时为零值）。逐 topic 展示 stream、subject、消息数、字节数、待投递（pending）、待确认（ack pending）与重投（redelivered）数量。broker 统计失败不会使设置读取失败，页面会显示「队列统计不可用」并保留其余读数。
+- **排队与 Topic 统计**：账本计数（待解析新流量/历史及各自运行中数量、进行中总数、失败数 `parse_jobs.status='failed'`、已归属 trace 数）来自应用数据库；其下「积压与卡死」展示待重分析与重分析运行中数量、最老 `queued` 已等待多久（总计与按解析/分析拆分），以及超过 30 分钟仍 `running` 的解析/分析任务数量（按解析/分析拆分）。这些卡死计数只是只读提示，不会自动回收任务；提示行说明用 `trajecta analyze recover-stuck` 预览、再加 `--apply` 手动重新入队或标记失败。Topic 表来自消息后端的 `Stats`。NATS 后端同时列出任务与持久事件 stream（`analysis`、`cassette.recorded.fresh`、`cassette.recorded.backfill`、`mask.audit`），事件 topic 显示「新录制解析事件 / 历史回填解析事件 / 遮蔽审计事件」标签；内存后端同样列出内置任务与事件 topic（空时为零值）。逐 topic 展示 stream、subject、消息数、字节数、待投递（pending）、待确认（ack pending）与重投（redelivered）数量。broker 统计失败不会使设置读取失败，页面会显示「队列统计不可用」并保留其余读数。
 - **历史回填**：当前启用状态、回填范围、批量/间隔/入队条数/水位、回填游标或完成标记，以及「重新回填历史」按钮。
 
 面板右上角的「修改配置」按钮打开对话框编辑运行时策略；对话框同时只读展示部署级队列接入（后端、模式、连接、NATS 地址或存储目录）和 Docker Compose 接入片段（`COMPOSE_PROFILES=nats`、`TRAJECTA_QUEUE_BACKEND=nats`、`TRAJECTA_QUEUE_MODE=external`、`TRAJECTA_QUEUE_NATS_URL=nats://nats:4222`）。部署级 `queue.*` 不在此处写入，修改需要重启 `serve`。运行时策略存于应用数据库的 `app_settings`（键 `analysis.queue`），保存后**立即作用于运行中的解析 handler（最大尝试次数）、回填消费组与 planner**，不需要重启；字段如下：
@@ -411,7 +411,7 @@ pprof 只在 `debug.pprof_enabled`（`TRAJECTA_DEBUG_PPROF_ENABLED`，默认 fal
 | 队列水位 | 待解析历史任务（queued + running）少于该值就补一批；1 表示只在队列为空时补 | 200（1–10000） |
 | 回填范围 | `只扫可声明目录的客户端`（DSH / Claude Code / Codex）或 `全部 trace` | 只扫声明者 |
 
-页面读取 `GET /api/settings/analysis-queue?include_stats=1`（带 `include_stats` 时才查询 broker 并返回 `stats`）；`GET /api/settings/analysis-queue` 不带参数时仍只返回设置、账本计数、回填游标与 `runtime_attached`，供 Live 页等轻量读取使用。`PATCH` 与 `POST /api/settings/analysis-queue/reset-backfill` 的契约保持不变。
+页面读取 `GET /api/settings/analysis-queue?include_stats=1`（带 `include_stats` 时才查询 broker 并返回 `stats`）；`GET /api/settings/analysis-queue` 不带参数时仍只返回设置、账本计数（含新增的 `analysis_queued`/`analysis_running`、最老 `queued` 等待秒数与 `stuck_*` 超时运行计数）、回填游标与 `runtime_attached`，供 Live 页等轻量读取使用。`PATCH` 与 `POST /api/settings/analysis-queue/reset-backfill` 的契约保持不变；可见性阈值固定为 30 分钟（响应中的 `stuck_running_threshold_seconds`），恢复命令的 `--older-than` 可单独指定候选年龄。
 
 旧的 `parse_batch_size`、`parse_interval_ms`、`analysis_batch_size`、`analysis_interval_ms` 已从界面、API 与存储字段中移除：新流量解析和重分析没有轮询间隔可调。旧版本写入的 `analysis.queue` 行若仍带这些字段，读取时被忽略，保留字段继续生效，下一次保存只写现有字段。`analysis.queue` 的完整字段与 API 契约见 [异步消息与任务队列](./NATS_QUEUE.md)。
 
@@ -419,7 +419,7 @@ pprof 只在 `debug.pprof_enabled`（`TRAJECTA_DEBUG_PPROF_ENABLED`，默认 fal
 
 历史回填不是一个一次性任务：planner 每 30 秒检查一次（启动后立即执行一次），在水位不足时补一批，并按 `recorded_at` **从新到旧**推进，走到最旧的 trace 后自动标记完成。**游标**（`analysis.backfill` 的 `project_through`）是它能停下来的原因——没有游标的「缺项目行就回填」会让一条从不声明工作目录的 trace 每轮都被重新排队。游标是**终结水位**：只有本代开始后已经解析完成（`parsed`/`degraded`，或达到最大尝试次数后显式 `failed`）的 trace 才会被越过；仍在排队/运行或刚失败的 trace 会挡住水位并按预算重试，不会被静默跳过。切换「回填范围」会同时清空完成标记和游标，让新范围从最新的 trace 重新扫描（只清完成标记会留着旧水位而立即再次完成）；「重新回填历史」按钮同样清空游标后从最新的 trace 重新走一遍，只排队解析，不改动已归属的数据。没有 `scope`/`generation_started_at` 的旧格式游标在升级后首次运行时会被自动作废一次，并从最新 trace 重新扫描历史（已归属 trace 跳过），因此升级后的首次回填可能需要较长时间；有大量历史或使用 `全部 trace` 的部署应安排在低峰。
 
-可靠性：任务消息与事件是 at-least-once 的，未 ack 的消息/事件在 NATS `AckWait` 到期后重投；处理期间由 JetStream 在途心跳保活，没有数据库租约、数据库 reclaim 或每 60 秒刷新 `updated_at` 的心跳。解析失败会按「最大尝试次数」重试（延迟重投），超过才记为 failed；关停时被打断的解析会归还账本队列并**回退这次尝试**，因此部署/关停不会消耗 trace 的重试次数。进程被强杀后，未 ack 的解析/重分析消息/事件由 JetStream 重投；但若已达到消费组的最大投递次数、队列存储丢失或事件超过 7 天保留期，`running` 行可能不会自动恢复，`mask.audit` 事件丢失也不会自动补写审计行，需按 [异步消息与任务队列](./NATS_QUEUE.md) 的恢复说明处理。当前只支持单实例；内存后端不持久，重启丢弃未消费状态；任务账本、消息流程与恢复边界详见该文档。
+可靠性：任务消息与事件是 at-least-once 的，未 ack 的消息/事件在 NATS `AckWait` 到期后重投；处理期间由 JetStream 在途心跳保活，没有数据库租约、数据库 reclaim 或每 60 秒刷新 `updated_at` 的心跳。解析失败会按「最大尝试次数」重试（延迟重投），超过才记为 failed；关停时被打断的解析会归还账本队列并**回退这次尝试**，因此部署/关停不会消耗 trace 的重试次数。relay 以 `(updated_at, id)` keyset 按轮转方式扫描全部 `queued` 行（`limit` 只是每轮批量），所以历史积压不会因为超出 500 行窗口而永远漏发。进程被强杀后，未 ack 的解析/重分析消息/事件由 JetStream 重投；但若已达到消费组的最大投递次数、队列存储丢失或事件超过 7 天保留期，`running` 行可能不会自动恢复，`mask.audit` 事件丢失也不会自动补写审计行。卡住的 `running` 行用 `trajecta analyze recover-stuck` 显式重新入队或标记失败（默认 dry-run，`--apply` 才写账本与操作审计，覆盖解析与分析两类任务）；该命令不会自动运行，系统也不会自动抢占正常长任务。其余恢复边界见 [异步消息与任务队列](./NATS_QUEUE.md)。当前只支持单实例；内存后端不持久，重启丢弃未消费状态；任务账本、消息流程与恢复边界详见该文档。
 
 #### 关于 `/about`
 

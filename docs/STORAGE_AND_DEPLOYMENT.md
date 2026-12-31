@@ -246,7 +246,7 @@ analysis_jobs -> detectors / reparse / usage repair -> trace_findings / 结果
 | 可由 cassette 回填的索引字段 | `upstream_exchanges` 的 exchange metadata | `analyze backfill-exchanges` 只回填 DB 索引，不重写 cassette；`logs` 只作为推断输入被读取，不会被写入 |
 | 跨部署迁移 | 上述「持久化状态（非 cassette 可推导）」与原始 cassette | `trajecta export` 打包、`trajecta import --apply` 合并；见 [导入与导出](./IMPORT_EXPORT.md) |
 
-重算命令（均为当前可用子命令；`analyze reparse` / `scan` / `repair-usage` / `reanalyze` / `batch` 在 cobra 里是 `Hidden`，`--help` 列出 `backfill-exchanges`、`refresh`、`regroup-findings`、`scan-cassettes` 与 `session`）：
+重算命令（均为当前可用子命令；`analyze reparse` / `scan` / `repair-usage` / `reanalyze` / `batch` 在 cobra 里是 `Hidden`，`--help` 列出 `backfill-exchanges`、`recover-stuck`、`refresh`、`regroup-findings`、`scan-cassettes` 与 `session`）：
 
 ```bash
 trajecta analyze reparse --trace-id <id>
@@ -258,9 +258,12 @@ trajecta analyze session --session-id <id>
 trajecta analyze batch --all --limit 1000    # 或 --trace-id/--request-id/--session-id/过滤器
 trajecta analyze refresh --all
 trajecta analyze regroup-findings [--apply] [--limit 200] [--sleep 50ms] [--trace-id <id>]
+trajecta analyze recover-stuck [--older-than 30m] [--action requeue|fail] [--kind all|parse|analysis] [--limit 100] [--apply]
 trajecta db summary rebuild sessions [--session-id <id>]
 trajecta db cleanup requests --status 404 [--apply] [--keep-cassettes]
 ```
+
+`analyze recover-stuck` 是 `running` 卡死行的显式手动恢复出口：默认 dry-run 报告队列快照（最老 `queued` 等待与超过默认 30 分钟阈值仍 `running` 的解析/分析数量）和候选行；`--apply` 才把超过 `--older-than` 的候选重新入队（`parse_jobs` 重置 attempts 与 `last_error`；`analysis_jobs` 保留 attempts 所有权令牌）或标记失败（`--action fail`），并写 `analysis.recover_stuck` 操作审计。命令只写账本，不启动消息后端，也不删除数据；重新入队的行由 `serve` 的 relay 补发。系统不会自动抢占或回收 `running` 行。详细语义见 [异步消息与任务队列](./NATS_QUEUE.md) 的「手动恢复卡死任务」。
 
 `db summary rebuild` 当前只有 `sessions` 一个子命令（从 `logs` 重建 `session_summaries`，支持 `--session-id` 与 `--dry-run`）；`overview` 子命令已移除，`overview_metric_*` 两张表也不再被读写（Postgres 由迁移 `20261009120000_drop_overview_metric_tables` 正式 DROP，新库不会建表；SQLite 启动 schema 早已不再创建）。
 
