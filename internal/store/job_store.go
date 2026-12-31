@@ -1,16 +1,31 @@
-// The two worker queues behind those results: the parse jobs that turn a cassette into
-// Observation IR rows, and the analysis jobs that run the detectors over them. Both are
-// claimed, marked running and finished by their worker, so the claim path and the state
-// transitions live together here.
+// The two task ledgers behind those results: the parse jobs that turn a cassette
+// into Observation IR rows, and the analysis jobs that run the detectors over
+// them. The database records what happened and who may finish a delivery; the
+// queue transports only carry the small wake-up messages.
 
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 )
+
+// TaskDispatcher is the queue-facing half of a task write. The store keeps the
+// task ledger (status, attempts, results, errors) in the application database;
+// the dispatcher publishes a small message so a NATS subscriber can process the
+// task. Both operations are separate on purpose: publishing is best-effort and
+// a failure leaves the ledger row recoverable by the server's outbox relay.
+//
+// A nil dispatcher is valid. Tests and CLI commands that do not start a queue
+// still create ledger rows; when a server later starts it publishes the rows.
+type TaskDispatcher interface {
+	DispatchParse(ctx context.Context, job ParseJobRecord) error
+	DispatchAnalysis(ctx context.Context, job AnalysisJobRecord) error
+}
 
 type AnalysisJobRecord struct {
 	ID          int64
@@ -51,6 +66,70 @@ const (
 	AnalysisJobStatusCanceled  = "canceled"
 )
 
+// SetTaskDispatcher installs the queue publisher used by task writes. It is
+// called once by the server after the queue backend has started. Passing nil
+// disables direct publication, which is the CLI/test mode.
+func (s *Store) SetTaskDispatcher(dispatcher TaskDispatcher) {
+	if s == nil || s.shared == nil {
+		return
+	}
+	s.shared.taskDispatcherMu.Lock()
+	s.shared.taskDispatcher = dispatcher
+	s.shared.taskDispatcherMu.Unlock()
+}
+
+func (s *Store) taskDispatcher() TaskDispatcher {
+	if s == nil || s.shared == nil {
+		return nil
+	}
+	s.shared.taskDispatcherMu.RLock()
+	defer s.shared.taskDispatcherMu.RUnlock()
+	return s.shared.taskDispatcher
+}
+
+// dispatchParseJobs announces queued parse rows after their ledger write.
+//
+// The row is already durable, so a publish failure must not turn the enqueue
+// into a lost task. The warning is enough: the queue relay scans queued rows
+// and republishes any row whose publish did not succeed.
+func (s *Store) dispatchParseJobs(jobs []ParseJobRecord) {
+	if len(jobs) == 0 {
+		return
+	}
+	dispatcher := s.taskDispatcher()
+	if dispatcher == nil || s.TransactionScoped() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, job := range jobs {
+		if job.Status != "queued" {
+			continue
+		}
+		if err := dispatcher.DispatchParse(ctx, job); err != nil {
+			slog.Warn("Publish parse task failed; queue relay will retry",
+				"trace_id", job.TraceID, "lane", job.Priority, "error", err)
+			return
+		}
+	}
+}
+
+func (s *Store) dispatchAnalysisJob(job AnalysisJobRecord) {
+	if job.Status != AnalysisJobStatusQueued {
+		return
+	}
+	dispatcher := s.taskDispatcher()
+	if dispatcher == nil || s.TransactionScoped() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := dispatcher.DispatchAnalysis(ctx, job); err != nil {
+		slog.Warn("Publish analysis task failed; queue relay will retry",
+			"job_id", job.ID, "job_type", job.JobType, "error", err)
+	}
+}
+
 func (s *Store) EnqueueParseJob(traceID string) error {
 	return s.EnqueueParseJobInLane(traceID, ParsePriorityFresh)
 }
@@ -81,6 +160,7 @@ func (s *Store) EnqueueParseJobsInLane(traceIDs []string, lane string) (int, err
 	lane = ParseJobLane(lane)
 	now := time.Now().UTC()
 	queued := 0
+	var toDispatch []ParseJobRecord
 	for start := 0; start < len(traceIDs); start += enqueueParseJobBatchSize {
 		end := start + enqueueParseJobBatchSize
 		if end > len(traceIDs) {
@@ -99,7 +179,7 @@ func (s *Store) EnqueueParseJobsInLane(traceIDs []string, lane string) (int, err
 		if len(values) == 0 {
 			continue
 		}
-		result, err := s.db.Exec(`
+		rows, err := s.db.Query(`
 			INSERT INTO parse_jobs (trace_id, status, priority, attempts, created_at, updated_at)
 			VALUES `+strings.Join(values, ",")+`
 			ON CONFLICT (trace_id) DO UPDATE
@@ -115,9 +195,9 @@ func (s *Store) EnqueueParseJobsInLane(traceIDs []string, lane string) (int, err
 			        WHEN parse_jobs.status = 'running' THEN parse_jobs.last_error
 			        ELSE ''
 			    END,
-			    -- A running row keeps its updated_at too: the timestamp is the
-			    -- stale-claim lease, and refreshing it here would make an
-			    -- abandoned parse unreclaimable. Only a queued row is re-laned.
+			    -- A running row keeps its updated_at too: a duplicate enqueue
+			    -- must not rewrite the timestamp of the delivery already in flight.
+			    -- Only a queued row is re-laned.
 			    updated_at = CASE
 			        WHEN parse_jobs.status = 'running' THEN parse_jobs.updated_at
 			        ELSE excluded.updated_at
@@ -132,22 +212,33 @@ func (s *Store) EnqueueParseJobsInLane(traceIDs []string, lane string) (int, err
 			        WHEN parse_jobs.priority = 'fresh' AND parse_jobs.status = 'queued' THEN 'fresh'
 			        ELSE excluded.priority
 			    END
+			RETURNING id, trace_id, status, priority, attempts, last_error, created_at, updated_at
 		`, args...)
 		if err != nil {
 			return queued, err
 		}
-		if count, err := result.RowsAffected(); err == nil {
-			queued += int(count)
-		} else {
-			queued += len(values)
+		jobs, err := scanParseJobs(rows)
+		rows.Close()
+		if err != nil {
+			return queued, err
+		}
+		queued += len(jobs)
+		for _, job := range jobs {
+			if job.Status == "queued" {
+				toDispatch = append(toDispatch, job)
+			}
 		}
 	}
+	// Publishing after every row is committed keeps the message from racing a
+	// transaction rollback. A publish failure is not fatal: the relay scans
+	// queued ledger rows and re-announces anything that did not reach the
+	// broker.
+	s.dispatchParseJobs(toDispatch)
 	return queued, nil
 }
 
-// ListParseJobs is a test seam: the production worker claims jobs through
-// ClaimParseJobs, and tests use this read-only query to assert queue states
-// (for example failed jobs) without mutating them.
+// ListParseJobs is a read-only query for the outbox relay and tests. It returns
+// ledger rows in one state; it never claims or mutates them.
 func (s *Store) ListParseJobs(status string, limit int) ([]ParseJobRecord, error) {
 	if limit <= 0 {
 		limit = 50
@@ -164,6 +255,28 @@ func (s *Store) ListParseJobs(status string, limit int) ([]ParseJobRecord, error
 	}
 	defer rows.Close()
 
+	return scanParseJobs(rows)
+}
+
+// ListRecentParseJobs returns the newest rows in one state. The outbox relay
+// uses it so a row written by another process (a CLI enqueue or an import) is
+// announced promptly even when the ledger holds a large historical queue; the
+// oldest-first ListParseJobs remains the natural order for tests and scans.
+func (s *Store) ListRecentParseJobs(status string, limit int) ([]ParseJobRecord, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.db.Query(`
+		SELECT id, trace_id, status, priority, attempts, last_error, created_at, updated_at
+		FROM parse_jobs
+		WHERE status = ?
+		ORDER BY updated_at DESC, id DESC
+		LIMIT ?
+	`, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	return scanParseJobs(rows)
 }
 
@@ -188,49 +301,62 @@ func (s *Store) getParseJob(id int64) (ParseJobRecord, error) {
 	return job, nil
 }
 
-// ClaimParseJobs moves up to limit queued parse jobs to running in one statement
-// and returns them. The worker used to list queued jobs and then mark each one
-// running, which let a second process (another `trajecta serve`, or a CLI run)
-// pick up the same job in between. The claim is a single UPDATE with RETURNING:
-// Postgres takes the oldest queued rows with FOR UPDATE SKIP LOCKED so concurrent
-// claimers step over each other's rows, SQLite has no row locks so its statement
-// relies on the database write lock plus claimMu and gives up the row when the
-// outer status predicate no longer matches.
-func (s *Store) ClaimParseJobs(limit int) ([]ParseJobRecord, error) {
-	return s.claimParseJobsInLane(ParsePriorityFresh, limit)
-}
+// ErrParseJobNotFound reports that a trace has no parse ledger row.
+var ErrParseJobNotFound = errors.New("parse job not found")
 
-// ClaimBackfillParseJobs claims from the historical lane. The two lanes are
-// claimed separately so a long historical queue can never delay a trace the
-// proxy recorded a moment ago.
-func (s *Store) ClaimBackfillParseJobs(limit int) ([]ParseJobRecord, error) {
-	return s.claimParseJobsInLane(ParsePriorityBackfill, limit)
-}
+// ErrParseJobNotRunnable reports that a delivery arrived for a parse row that
+// is already terminal.
+var ErrParseJobNotRunnable = errors.New("parse job is not queued or running")
 
-func (s *Store) claimParseJobsInLane(lane string, limit int) ([]ParseJobRecord, error) {
-	if limit <= 0 {
-		limit = 10
+// GetParseJobByTraceID reads the per-trace parse ledger row. The queue message
+// only carries the trace id; the subscriber resolves the row here before doing
+// the work.
+func (s *Store) GetParseJobByTraceID(traceID string) (ParseJobRecord, error) {
+	row := s.db.QueryRow(`
+		SELECT id, trace_id, status, priority, attempts, last_error, created_at, updated_at
+		FROM parse_jobs
+		WHERE trace_id = ?
+	`, strings.TrimSpace(traceID))
+	var job ParseJobRecord
+	var createdAt, updatedAt any
+	if err := row.Scan(&job.ID, &job.TraceID, &job.Status, &job.Priority, &job.Attempts, &job.LastError, &createdAt, &updatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ParseJobRecord{}, ErrParseJobNotFound
+		}
+		return ParseJobRecord{}, err
 	}
-	lane = ParseJobLane(lane)
+	var err error
+	if job.CreatedAt, err = timeParseValue(createdAt); err != nil {
+		return ParseJobRecord{}, err
+	}
+	if job.UpdatedAt, err = timeParseValue(updatedAt); err != nil {
+		return ParseJobRecord{}, err
+	}
+	return job, nil
+}
+
+// StartParseJob marks one delivery as an attempt. A message can arrive after a
+// worker died, so a row left in running is runnable again; a terminal row is
+// not. The returned attempts value is the token the handler passes to
+// RequeueOrFailParseJob and MarkParseJobDegraded.
+func (s *Store) StartParseJob(id int64) (ParseJobRecord, error) {
 	now := time.Now().UTC()
-	s.shared.claimMu.Lock()
-	defer s.shared.claimMu.Unlock()
-	rows, err := s.db.Query(`
+	result, err := s.db.Exec(`
 		UPDATE parse_jobs
 		SET status = 'running', attempts = attempts + 1, updated_at = ?
-		WHERE status = 'queued' AND priority = ? AND id IN (
-			SELECT id FROM parse_jobs
-			WHERE status = 'queued' AND priority = ?
-			ORDER BY updated_at ASC, id ASC
-			LIMIT ?`+s.claimRowLockSQL()+`
-		)
-		RETURNING id, trace_id, status, priority, attempts, last_error, created_at, updated_at
-	`, now, lane, lane, limit)
+		WHERE id = ? AND status IN ('queued', 'running')
+	`, now, id)
 	if err != nil {
-		return nil, err
+		return ParseJobRecord{}, err
 	}
-	defer rows.Close()
-	return scanParseJobs(rows)
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return ParseJobRecord{}, err
+	}
+	if affected == 0 {
+		return ParseJobRecord{}, ErrParseJobNotRunnable
+	}
+	return s.getParseJob(id)
 }
 
 // CountParseJobs reports how many jobs sit in one state (optionally one lane).
@@ -250,14 +376,14 @@ func (s *Store) CountParseJobs(status string, lane string) (int, error) {
 	return count, nil
 }
 
-// ReleaseParseJob returns a claimed job to the queue without counting the
+// ReleaseParseJob returns an in-flight row to queued without counting the
 // attempt.
 //
-// The claim increments attempts, and that is right for a parse that failed on
-// its own. A parse interrupted by shutdown is not the trace's fault, though: if
-// it were recorded as an attempt, three redeploys during active parses would
-// bury a healthy trace as failed. This un-counts the attempt the claim just
-// added.
+// Starting a delivery increments attempts, and that is right for a parse that
+// failed on its own. A parse interrupted by shutdown is not the trace's fault,
+// though: three redeploys during active parses must not bury a healthy trace as
+// failed. The queue message is left unacknowledged, so NATS redelivers it; this
+// method only keeps the ledger honest in the meantime.
 func (s *Store) ReleaseParseJob(id int64, attempts int) error {
 	_, err := s.db.Exec(`
 		UPDATE parse_jobs
@@ -276,9 +402,9 @@ func (s *Store) ReleaseParseJob(id int64, attempts int) error {
 // RequeueOrFailParseJob records a failed attempt.
 //
 // A parse error is usually permanent (a corrupt cassette) but a database hiccup
-// is not, so a trace gets ParseMaxAttempts claims before it is buried. A requeued
-// job keeps its lane and goes to the back of that lane (ordering is by
-// updated_at), which spaces retries out without a separate backoff column.
+// is not, so a trace gets ParseMaxAttempts deliveries before it is buried. A
+// requeued row stays queued while the subscriber returns RetryAfter to NATS;
+// the broker redelivers the same message. Reaching the cap is terminal.
 func (s *Store) RequeueOrFailParseJob(id int64, attempts int, maxAttempts int, lastError string) (string, error) {
 	if maxAttempts <= 0 {
 		maxAttempts = 1
@@ -298,8 +424,8 @@ func (s *Store) RequeueOrFailParseJob(id int64, attempts int, maxAttempts int, l
 	}
 	affected, err := result.RowsAffected()
 	if err == nil && affected == 0 {
-		// This worker no longer owns the row: it overran the stale cutoff and a
-		// newer claim (or a fresh re-enqueue) now owns it. Do not rewrite it.
+		// This worker no longer owns the row: a re-enqueue or a newer delivery
+		// changed it. Do not rewrite it.
 		return "stale", nil
 	}
 	s.notifyChange(ChangeTraffic)
@@ -313,75 +439,6 @@ func (s *Store) RequeueOrFailParseJob(id int64, attempts int, maxAttempts int, l
 		}
 	}
 	return nextStatus, nil
-}
-
-// ReclaimStaleParseJobs returns jobs whose worker died mid-run to the queue.
-//
-// The claim moves a row to running and nothing moves it back: a process killed
-// while parsing (a redeploy, an OOM) left its job running forever, so that trace
-// was never re-parsed and never got an observation, a finding, a resource index
-// or a project attribution. 734 such rows had accumulated on the reference
-// deployment, and they are what kept a project backfill from doing anything.
-//
-// The cutoff is what makes this safe next to a live worker: no parse takes
-// minutes, so a row that has been running past the cutoff belongs to a process
-// that is gone. Re-parsing is idempotent (every write is an upsert by trace).
-func (s *Store) ReclaimStaleParseJobs(olderThan time.Time) (int64, error) {
-	if olderThan.IsZero() {
-		return 0, nil
-	}
-	result, err := s.db.Exec(`
-		UPDATE parse_jobs
-		SET status = 'queued', last_error = ?, updated_at = ?
-		WHERE status = 'running' AND updated_at < ?
-	`, "reclaimed after an interrupted run", time.Now().UTC(), olderThan.UTC())
-	if err != nil {
-		return 0, err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return 0, nil
-	}
-	if count > 0 {
-		s.notifyChange(ChangeTraffic)
-	}
-	return count, nil
-}
-
-// ReclaimStaleAnalysisJobs is the analysis-job counterpart of
-// ReclaimStaleParseJobs, with the same cutoff reasoning.
-func (s *Store) ReclaimStaleAnalysisJobs(olderThan time.Time) (int64, error) {
-	if olderThan.IsZero() {
-		return 0, nil
-	}
-	result, err := s.db.Exec(`
-		UPDATE analysis_jobs
-		SET status = 'queued', last_error = ?, updated_at = ?
-		WHERE status = 'running' AND updated_at < ?
-	`, "reclaimed after an interrupted run", time.Now().UTC(), olderThan.UTC())
-	if err != nil {
-		return 0, err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return 0, nil
-	}
-	if count > 0 {
-		s.notifyChange(ChangeTraffic)
-	}
-	return count, nil
-}
-
-// HeartbeatParseJob refreshes the claim timestamp of a job that is still being
-// parsed. The stale-job reclaimer compares updated_at, so without this a parse
-// longer than staleJobAfter would be reclaimed and run twice.
-func (s *Store) HeartbeatParseJob(id int64, attempts int) error {
-	_, err := s.db.Exec(`
-		UPDATE parse_jobs
-		SET updated_at = ?
-		WHERE id = ? AND status = 'running' AND attempts = ?
-	`, time.Now().UTC(), id, attempts)
-	return err
 }
 
 func (s *Store) MarkParseJobDone(id int64, attempts int) error {
@@ -403,7 +460,7 @@ func (s *Store) MarkParseJobDone(id int64, attempts int) error {
 // upserts parse_jobs inside its own transaction), so this also accepts a parsed
 // row: matching only 'running' here would silently drop the degraded marker on
 // every real parse. The attempts check keeps a stale worker from rewriting a
-// row that a newer claim owns.
+// row that a newer delivery owns.
 func (s *Store) MarkParseJobDegraded(id int64, attempts int, lastError string) error {
 	s.notifyChange(ChangeTraffic)
 	_, err := s.db.Exec(`
@@ -475,6 +532,7 @@ func (s *Store) CreateAnalysisJob(job AnalysisJobRecord) (AnalysisJobRecord, err
 		if err != nil {
 			return AnalysisJobRecord{}, err
 		}
+		s.dispatchAnalysisJob(job)
 		return job, nil
 	}
 	result, err := s.db.Exec(`
@@ -493,6 +551,7 @@ func (s *Store) CreateAnalysisJob(job AnalysisJobRecord) (AnalysisJobRecord, err
 		return AnalysisJobRecord{}, err
 	}
 	job.ID = id
+	s.dispatchAnalysisJob(job)
 	return job, nil
 }
 
@@ -540,15 +599,45 @@ func (s *Store) ListAnalysisJobs(status string, targetType string, targetID stri
 	return scanAnalysisJobs(rows)
 }
 
-// ErrAnalysisJobNotQueued reports that a job was claimed by another executor
-// (or already finished) before this caller could take it.
+// ErrAnalysisJobNotQueued reports that a job is no longer queued; it may already
+// be running or finished.
 var ErrAnalysisJobNotQueued = errors.New("analysis job is no longer queued")
 
-// MarkAnalysisJobRunning moves a queued job to running and increments attempts
-// for callers that drive the transition themselves and can read the row back
-// before finishing it. Workers claim through ClaimAnalysisJobsForWorker, which
-// returns the row (including the attempts token) in one statement, and inline
-// jobs are created already running with attempts=1.
+// ErrAnalysisJobNotRunnable reports that a delivery arrived for a job that was
+// already terminal (completed, failed, or canceled).
+var ErrAnalysisJobNotRunnable = errors.New("analysis job is not queued or running")
+
+// StartAnalysisJob starts one NATS delivery. A redelivery after a worker crash
+// sees status=running and is allowed to continue; a canceled or completed job is
+// not. The incrementing attempts value is the token every completion/failure/
+// release transition checks, so a late writer from an earlier delivery cannot
+// overwrite a newer one.
+func (s *Store) StartAnalysisJob(id int64) (AnalysisJobRecord, error) {
+	now := time.Now().UTC()
+	result, err := s.db.Exec(`
+		UPDATE analysis_jobs
+		SET status = 'running', attempts = attempts + 1,
+			started_at = COALESCE(started_at, ?), updated_at = ?
+		WHERE id = ? AND status IN ('queued', 'running')
+	`, now, now, id)
+	if err != nil {
+		return AnalysisJobRecord{}, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return AnalysisJobRecord{}, err
+	}
+	if affected == 0 {
+		return AnalysisJobRecord{}, ErrAnalysisJobNotRunnable
+	}
+	s.notifyChange(ChangeTraffic)
+	return s.GetAnalysisJob(id)
+}
+
+// MarkAnalysisJobRunning moves a queued job to running. It remains as the
+// explicit start transition for callers that drive a job outside a delivery;
+// the NATS subscriber uses StartAnalysisJob, which also accepts a redelivery of
+// a running row after a worker crash.
 func (s *Store) MarkAnalysisJobRunning(id int64) error {
 	s.notifyChange(ChangeTraffic)
 	now := time.Now().UTC()
@@ -567,51 +656,18 @@ func (s *Store) MarkAnalysisJobRunning(id int64) error {
 	return nil
 }
 
-// ClaimAnalysisJobsForWorker is the analysis-job counterpart of ClaimParseJobs:
-// it flips up to limit queued jobs to running in one UPDATE ... RETURNING so the
-// server worker and a second process cannot execute the same job twice. The
-// reanalysis service no longer marks a job running itself; the claim already
-// incremented attempts and stamped started_at.
-func (s *Store) ClaimAnalysisJobsForWorker(limit int) ([]AnalysisJobRecord, error) {
-	if limit <= 0 {
-		limit = 10
-	}
-	now := time.Now().UTC()
-	s.shared.claimMu.Lock()
-	defer s.shared.claimMu.Unlock()
-	rows, err := s.db.Query(`
-		UPDATE analysis_jobs
-		SET status = 'running', attempts = attempts + 1,
-			started_at = COALESCE(started_at, ?), updated_at = ?
-		WHERE status = 'queued' AND id IN (
-			SELECT id FROM analysis_jobs
-			WHERE status = 'queued'
-			ORDER BY updated_at ASC, id ASC
-			LIMIT ?`+s.claimRowLockSQL()+`
-		)
-		RETURNING id, job_type, target_type, target_id, status, steps_json, request_json, result_json, last_error,
-			attempts, created_at, updated_at, started_at, finished_at
-	`, now, now, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return scanAnalysisJobs(rows)
-}
-
 // ErrAnalysisJobNotRunning reports that a completion, failure or release
-// arrived for a job that is no longer running: it was cancelled, already
-// finished, or reclaimed back to the queue.
+// arrived for a job that is no longer running: it was cancelled or already
+// finished.
 var ErrAnalysisJobNotRunning = errors.New("analysis job is no longer running")
 
-// ErrAnalysisJobStale reports that a transition carried a claim token from an
-// attempt that no longer owns the job. The row is still running, but under a
-// newer claim (the worker overran the stale cutoff, or released its claim and
-// the job was picked up again), so the transition must not be applied.
-var ErrAnalysisJobStale = errors.New("analysis job claim is stale")
+// ErrAnalysisJobStale reports that a transition carried an attempts token from
+// an earlier delivery. The row is still running, but under a newer delivery, so
+// the transition must not be applied.
+var ErrAnalysisJobStale = errors.New("analysis job attempt is stale")
 
 // analysisJobTransitionMiss classifies a transition whose UPDATE matched no
-// row: a job still running under another attempt is a stale claim, anything
+// row: a job still running under another attempt is a stale delivery, anything
 // else is no longer running.
 func (s *Store) analysisJobTransitionMiss(id int64) error {
 	job, err := s.GetAnalysisJob(id)
@@ -627,15 +683,15 @@ func (s *Store) analysisJobTransitionMiss(id int64) error {
 	return ErrAnalysisJobNotRunning
 }
 
-// ReleaseAnalysisJob returns a claimed job to the queue, for shutdown and other
-// interruptions that are not the job's fault. The claim token must match the
-// running row; a worker whose claim was reclaimed or cancelled cannot release
-// the newer owner's row.
+// ReleaseAnalysisJob returns an in-flight job to queued, for shutdown and other
+// interruptions that are not the job's fault. The attempts token must match the
+// running row so a late writer from an earlier delivery cannot release a newer
+// one.
 //
 // Unlike parse jobs, analysis attempts have no retry cap to refund, so attempts
-// is left untouched. It is the claim token: decrementing it would let the
-// released claim's token match the next worker's claim (an ABA a late write
-// from the old worker could use to overwrite the new claim).
+// is left untouched. It is the ownership token: decrementing it would let a
+// released delivery's token match the next delivery (an ABA a late write from
+// the old worker could use to overwrite the new one).
 func (s *Store) ReleaseAnalysisJob(id int64, attempts int) error {
 	result, err := s.db.Exec(`
 		UPDATE analysis_jobs
@@ -654,6 +710,13 @@ func (s *Store) ReleaseAnalysisJob(id int64, attempts int) error {
 		return s.analysisJobTransitionMiss(id)
 	}
 	s.notifyChange(ChangeTraffic)
+	// An inline job released before it ever reached the broker has no NATS
+	// message to redeliver. Publishing the queued row here covers that case; a
+	// NATS-delivered job is also redelivered by its unacknowledged message, and
+	// the subscriber's per-job guard absorbs the duplicate.
+	if job, getErr := s.GetAnalysisJob(id); getErr == nil {
+		s.dispatchAnalysisJob(job)
+	}
 	return nil
 }
 
@@ -699,7 +762,7 @@ func (s *Store) MarkAnalysisJobFailed(id int64, attempts int, lastError string) 
 	if affected == 0 {
 		return s.analysisJobTransitionMiss(id)
 	}
-	// Only the claim that actually won the row writes the failure event; a
+	// Only the delivery that actually won the row writes the failure event; a
 	// stale worker must not add an event for a failure that was never recorded.
 	job, err := s.GetAnalysisJob(id)
 	if err != nil {

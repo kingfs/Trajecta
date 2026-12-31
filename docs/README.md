@@ -12,6 +12,7 @@
 - 要看 Monitor 界面：读 [Monitor 使用指南](./MONITOR_GUIDE.md)。
 - 要用 MCP：读 [MCP 使用指南](./MCP_GUIDE.md)。
 - 要参与开发：读 [开发与测试](./DEVELOPMENT.md) 与 [架构与代码地图](./ARCHITECTURE.md)。
+- 要理解任务账本、NATS 投递与回填队列：读 [任务队列与 NATS 投递](./NATS_QUEUE.md)。
 - 要部署与运维：读 [存储与部署](./STORAGE_AND_DEPLOYMENT.md) 与 [PostgreSQL 运维手册](./POSTGRES_OPERATIONS.md)。
 - 要把改名前的 `llm-tracelab` 部署迁到 Postgres：读 [从 llm-tracelab 迁移](./LEGACY_MIGRATION.md)。
 - 要把另一套部署的录制与配置合并进来：读 [导入与导出](./IMPORT_EXPORT.md)。
@@ -32,6 +33,7 @@
 | [本地 Responses Runtime](./RESPONSES_RUNTIME.md) | `/v1/responses` 怎么处理、Codex 兼容面、hosted tools |
 | [协议转换](./PROTOCOL_CONVERSION.md) | 直通优先与协议转换怎么决策、转换 API 与 IR 边界 |
 | [语义解析、Observation IR 与审计](./OBSERVATION_AND_AUDIT.md) | 录制怎么变成 Observation IR、findings 与重分析怎么工作 |
+| [任务队列与 NATS 投递](./NATS_QUEUE.md) | 解析与重分析任务如何写入账本、经 NATS work queue 投递、重试与补发 |
 | [存储与部署](./STORAGE_AND_DEPLOYMENT.md) | 数据放在哪、怎么迁移、怎么部署 |
 | [导入与导出](./IMPORT_EXPORT.md) | 怎么把另一套部署的数据合并进来、bundle 里有什么、冲突怎么处理 |
 | [隐式状态机清单](./STATE_MACHINES.md) | 代码里有哪些隐藏的状态机、迁移与不变式是什么、并发/崩溃边界是什么 |

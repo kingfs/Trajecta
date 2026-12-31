@@ -81,6 +81,21 @@ database:
   # always stay on the log path, because a summary row only holds the last model.
   use_session_summary_read: true
 
+# Task queue transport. The task ledger (parse_jobs / analysis_jobs) remains in
+# the application database; the queue only wakes workers and dispatches work.
+# Embedded starts a NATS server inside serve and connects in process, with no
+# listening port. External uses a standalone NATS deployment at `url`. Both use
+# the same queue names and message shapes, so switching is configuration only.
+queue:
+  mode: embedded                 # embedded (default) | external
+  embedded:
+    store_dir: ""                # default: {{trace.output_dir}}/queue
+  nats:
+    url: ""                      # required when mode is external
+    creds_file: ""               # optional NATS .creds file
+    tls_ca: ""                   # optional CA bundle for TLS
+    stream_prefix: trajecta      # namespaces streams/consumers in a shared account
+
 trace:
   output_dir: "./data/traces"
   # 0 = keep forever. A positive value is only the default cutoff for the

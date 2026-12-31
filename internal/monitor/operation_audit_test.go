@@ -225,7 +225,7 @@ func TestOperationAuditRecordsSettingsPluginsAndDetectors(t *testing.T) {
 	}{
 		{http.MethodPatch, "/api/settings/routing", `{"responses_strategy":"native_only"}`, "settings.routing.update"},
 		{http.MethodPatch, "/api/settings/network-proxy", `{"enabled":true,"http_proxy":"http://proxy-user:supersecret@127.0.0.1:8080","no_proxy":"localhost"}`, "settings.network_proxy.update"},
-		{http.MethodPatch, "/api/settings/analysis-queue", `{"parse_batch_size":7}`, "settings.analysis_queue.update"},
+		{http.MethodPatch, "/api/settings/analysis-queue", `{"parse_max_attempts":7}`, "settings.analysis_queue.update"},
 		{http.MethodPost, "/api/settings/analysis-queue/reset-backfill", "", "settings.analysis_queue.reset_backfill"},
 		{http.MethodPatch, "/api/settings/rates-alerts", `{"enabled":true,"max_rpm":10,"max_tpm":0,"severity":"warning"}`, "settings.rates_alerts.update"},
 		{http.MethodPatch, "/api/plugins/alibaba", `{"enabled":true}`, "plugin.channel.toggle"},
@@ -259,6 +259,9 @@ func TestOperationAuditRecordsSettingsPluginsAndDetectors(t *testing.T) {
 	detectorAudit := findOperationAudit(t, st, "plugin.detector.update")
 	if detectorAudit.TargetType != "plugin" || detectorAudit.TargetID != detector.PluginIndicators {
 		t.Fatalf("detector plugin audit = %+v", detectorAudit)
+	}
+	if queueAudit := findOperationAudit(t, st, "settings.analysis_queue.update"); queueAudit.ChangeSummaryJSON != `{"parse_max_attempts":7}` {
+		t.Fatalf("analysis queue summary = %s, want only the retained field", queueAudit.ChangeSummaryJSON)
 	}
 }
 

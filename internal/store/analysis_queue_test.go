@@ -8,10 +8,10 @@ import (
 
 // The queue has two lanes so a historical sweep of a hundred thousand traces
 // cannot delay the trace the proxy recorded a second ago. These tests pin the
-// isolation and the retry policy, which are the two properties the worker relies
+// isolation and the retry policy, which are the two properties the queue relies
 // on.
 
-func TestParseJobLanesAreClaimedSeparately(t *testing.T) {
+func TestParseJobLanesAreRecordedSeparately(t *testing.T) {
 	st, err := newSQLiteTestStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("newSQLiteTestStore() error = %v", err)
@@ -28,23 +28,31 @@ func TestParseJobLanesAreClaimedSeparately(t *testing.T) {
 		t.Fatalf("enqueue fresh: %v", err)
 	}
 
-	fresh, err := st.ClaimParseJobs(10)
+	fresh, err := st.CountParseJobs("queued", ParsePriorityFresh)
 	if err != nil {
-		t.Fatalf("ClaimParseJobs() error = %v", err)
+		t.Fatalf("CountParseJobs(fresh) error = %v", err)
 	}
-	if len(fresh) != 1 || fresh[0].TraceID != "fresh-1" {
-		t.Fatalf("fresh claim = %+v, want only the fresh trace", fresh)
+	if fresh != 1 {
+		t.Fatalf("fresh queued = %d, want only the fresh trace", fresh)
 	}
-	backfill, err := st.ClaimBackfillParseJobs(10)
+	backfill, err := st.CountParseJobs("queued", ParsePriorityBackfill)
 	if err != nil {
-		t.Fatalf("ClaimBackfillParseJobs() error = %v", err)
+		t.Fatalf("CountParseJobs(backfill) error = %v", err)
 	}
-	if len(backfill) != 2 {
-		t.Fatalf("backfill claim = %+v, want both historical traces", backfill)
+	if backfill != 2 {
+		t.Fatalf("backfill queued = %d, want both historical traces", backfill)
 	}
-	for _, job := range backfill {
-		if job.Priority != ParsePriorityBackfill {
-			t.Fatalf("job %s priority = %q", job.TraceID, job.Priority)
+	for _, traceID := range []string{"backfill-1", "backfill-2", "fresh-1"} {
+		job, err := st.GetParseJobByTraceID(traceID)
+		if err != nil {
+			t.Fatalf("GetParseJobByTraceID(%q) error = %v", traceID, err)
+		}
+		want := ParsePriorityBackfill
+		if traceID == "fresh-1" {
+			want = ParsePriorityFresh
+		}
+		if job.Priority != want {
+			t.Fatalf("job %s priority = %q, want %q", traceID, job.Priority, want)
 		}
 	}
 }
@@ -63,12 +71,12 @@ func TestEnqueuePromotesABackfillTraceToFresh(t *testing.T) {
 	if err := st.EnqueueParseJob("t1"); err != nil {
 		t.Fatalf("enqueue fresh: %v", err)
 	}
-	fresh, err := st.ClaimParseJobs(10)
+	promoted, err := st.GetParseJobByTraceID("t1")
 	if err != nil {
-		t.Fatalf("ClaimParseJobs() error = %v", err)
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
-	if len(fresh) != 1 || fresh[0].TraceID != "t1" {
-		t.Fatalf("fresh claim = %+v, want the promoted trace", fresh)
+	if promoted.Priority != ParsePriorityFresh {
+		t.Fatalf("promoted priority = %q, want fresh", promoted.Priority)
 	}
 	// The reverse must not happen: a historical sweep that sees a queued fresh
 	// trace leaves it in the fresh lane.
@@ -78,12 +86,12 @@ func TestEnqueuePromotesABackfillTraceToFresh(t *testing.T) {
 	if err := st.EnqueueParseJobInLane("t2", ParsePriorityBackfill); err != nil {
 		t.Fatalf("enqueue backfill: %v", err)
 	}
-	fresh, err = st.ClaimParseJobs(10)
+	kept, err := st.GetParseJobByTraceID("t2")
 	if err != nil {
-		t.Fatalf("ClaimParseJobs() error = %v", err)
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
-	if len(fresh) != 1 || fresh[0].TraceID != "t2" {
-		t.Fatalf("fresh claim = %+v, want the fresh trace kept in its lane", fresh)
+	if kept.Priority != ParsePriorityFresh {
+		t.Fatalf("fresh trace priority = %q, want it kept in its lane", kept.Priority)
 	}
 }
 
@@ -100,11 +108,15 @@ func TestSweepMovesAFinishedFreshJobToTheBackfillLane(t *testing.T) {
 	if err := st.EnqueueParseJob("t1"); err != nil {
 		t.Fatalf("enqueue fresh: %v", err)
 	}
-	jobs, err := st.ClaimParseJobs(1)
+	job, err := st.GetParseJobByTraceID("t1")
 	if err != nil {
-		t.Fatalf("ClaimParseJobs() error = %v", err)
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
-	if err := st.MarkParseJobDone(jobs[0].ID, jobs[0].Attempts); err != nil {
+	started, err := st.StartParseJob(job.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob() error = %v", err)
+	}
+	if err := st.MarkParseJobDone(started.ID, started.Attempts); err != nil {
 		t.Fatalf("MarkParseJobDone() error = %v", err)
 	}
 	if err := st.EnqueueParseJobInLane("t1", ParsePriorityBackfill); err != nil {
@@ -116,6 +128,9 @@ func TestSweepMovesAFinishedFreshJobToTheBackfillLane(t *testing.T) {
 	}
 	if queuedBackfill != 1 {
 		t.Fatalf("backfill queued = %d, want the finished fresh job moved to the sweep", queuedBackfill)
+	}
+	if moved, err := st.GetParseJobByTraceID("t1"); err != nil || moved.Priority != ParsePriorityBackfill {
+		t.Fatalf("re-laned job = %+v, %v; want priority backfill", moved, err)
 	}
 	// A trace still waiting in the fresh lane must stay there.
 	if err := st.EnqueueParseJob("t2"); err != nil {
@@ -131,6 +146,9 @@ func TestSweepMovesAFinishedFreshJobToTheBackfillLane(t *testing.T) {
 	if queuedFresh != 1 {
 		t.Fatalf("fresh queued = %d, want the waiting trace kept in its lane", queuedFresh)
 	}
+	if kept, err := st.GetParseJobByTraceID("t2"); err != nil || kept.Priority != ParsePriorityFresh {
+		t.Fatalf("waiting fresh job = %+v, %v; want priority fresh", kept, err)
+	}
 }
 
 func TestRequeueOrFailParseJobRespectsAttempts(t *testing.T) {
@@ -145,14 +163,15 @@ func TestRequeueOrFailParseJobRespectsAttempts(t *testing.T) {
 	}
 	claimed := func() ParseJobRecord {
 		t.Helper()
-		jobs, err := st.ClaimParseJobs(1)
+		job, err := st.GetParseJobByTraceID("t1")
 		if err != nil {
-			t.Fatalf("ClaimParseJobs() error = %v", err)
+			t.Fatalf("GetParseJobByTraceID() error = %v", err)
 		}
-		if len(jobs) != 1 {
-			t.Fatalf("claimed = %d, want 1", len(jobs))
+		started, err := st.StartParseJob(job.ID)
+		if err != nil {
+			t.Fatalf("StartParseJob() error = %v", err)
 		}
-		return jobs[0]
+		return started
 	}
 
 	job := claimed()
@@ -177,33 +196,33 @@ func TestRequeueOrFailParseJobRespectsAttempts(t *testing.T) {
 
 func TestAnalysisQueueSettingsDefaultsAndBounds(t *testing.T) {
 	defaults := DefaultAnalysisQueueSettings()
-	if defaults.ParseBatchSize != 10 || defaults.ParseIntervalMs != 5000 {
-		t.Fatalf("defaults = %+v, want the pre-existing 10/5s", defaults)
+	if defaults.ParseMaxAttempts != 3 {
+		t.Fatalf("default max attempts = %d, want the pre-existing 3", defaults.ParseMaxAttempts)
 	}
-	if !defaults.BackfillEnabled || defaults.BackfillBatchSize != 2 {
+	if !defaults.BackfillEnabled || defaults.BackfillBatchSize != 2 || defaults.BackfillIntervalMs != 5000 {
 		t.Fatalf("defaults = %+v, want a slow historical lane that is on", defaults)
+	}
+	if defaults.BackfillChunkSize != 1000 || defaults.BackfillLowWatermark != 200 {
+		t.Fatalf("defaults = %+v, want the pre-existing backfill planning thresholds", defaults)
 	}
 	if defaults.BackfillScope != BackfillScopeDeclarers {
 		t.Fatalf("default scope = %q, want declarers", defaults.BackfillScope)
-	}
-	if defaults.AnalysisBatchSize != 5 || defaults.AnalysisIntervalMs != 5000 {
-		t.Fatalf("analysis defaults = %d/%d, want the old hardcoded 5/5000", defaults.AnalysisBatchSize, defaults.AnalysisIntervalMs)
 	}
 	if message := ValidateAnalysisQueueSettings(defaults); message != "" {
 		t.Fatalf("defaults rejected: %s", message)
 	}
 
 	// A stored row written by an older build (zero fields) must normalize back to
-	// a usable policy rather than spinning the worker.
-	normalized := NormalizeAnalysisQueueSettings(AnalysisQueueSettings{ParseIntervalMs: 0, ParseBatchSize: 0})
-	if normalized.ParseIntervalMs != defaults.ParseIntervalMs || normalized.ParseBatchSize != defaults.ParseBatchSize {
+	// a usable policy rather than spinning the backfill consumer.
+	normalized := NormalizeAnalysisQueueSettings(AnalysisQueueSettings{})
+	if normalized.ParseMaxAttempts != defaults.ParseMaxAttempts || normalized.BackfillIntervalMs != defaults.BackfillIntervalMs {
 		t.Fatalf("normalized = %+v", normalized)
 	}
 	if normalized.BackfillIntervalMs < 200 {
 		t.Fatalf("backfill interval = %d, want a floor", normalized.BackfillIntervalMs)
 	}
-	if normalized.BackfillScope != BackfillScopeDeclarers || normalized.AnalysisBatchSize != 5 {
-		t.Fatalf("normalized = %+v, want scope and analysis defaults filled", normalized)
+	if normalized.BackfillScope != BackfillScopeDeclarers {
+		t.Fatalf("normalized = %+v, want scope filled", normalized)
 	}
 	if got := NormalizeAnalysisQueueSettings(AnalysisQueueSettings{BackfillScope: "bogus"}); got.BackfillScope != BackfillScopeDeclarers {
 		t.Fatalf("scope = %q, want an unknown scope normalized to declarers", got.BackfillScope)
@@ -213,12 +232,12 @@ func TestAnalysisQueueSettingsDefaultsAndBounds(t *testing.T) {
 	if message := ValidateAnalysisQueueSettings(invalidScope); message == "" {
 		t.Fatal("an unknown backfill scope was accepted")
 	}
-	invalidAnalysis := defaults
-	invalidAnalysis.AnalysisIntervalMs = 1
-	if message := ValidateAnalysisQueueSettings(invalidAnalysis); message == "" {
-		t.Fatal("an analysis interval below the floor was accepted")
+	invalidInterval := defaults
+	invalidInterval.BackfillIntervalMs = 1
+	if message := ValidateAnalysisQueueSettings(invalidInterval); message == "" {
+		t.Fatal("a backfill interval below the floor was accepted")
 	}
-	if message := ValidateAnalysisQueueSettings(AnalysisQueueSettings{ParseIntervalMs: 1, ParseBatchSize: 10, ParseMaxAttempts: 3, BackfillBatchSize: 2, BackfillIntervalMs: 5000, BackfillChunkSize: 1000, BackfillLowWatermark: 200}); message == "" {
+	if message := ValidateAnalysisQueueSettings(AnalysisQueueSettings{ParseMaxAttempts: 3, BackfillBatchSize: 2, BackfillIntervalMs: 1, BackfillChunkSize: 1000, BackfillLowWatermark: 200}); message == "" {
 		t.Fatal("an interval below the floor was accepted")
 	}
 }
@@ -231,21 +250,74 @@ func TestAnalysisQueueSettingsRoundTrip(t *testing.T) {
 	defer st.Close()
 	ctx := t.Context()
 
-	if got := st.LoadAnalysisQueueSettings(ctx); got.ParseBatchSize != DefaultAnalysisQueueSettings().ParseBatchSize {
+	if got := st.LoadAnalysisQueueSettings(ctx); got.ParseMaxAttempts != DefaultAnalysisQueueSettings().ParseMaxAttempts {
 		t.Fatalf("unset settings = %+v, want the defaults", got)
 	}
 	settings := DefaultAnalysisQueueSettings()
-	settings.ParseBatchSize = 40
+	settings.ParseMaxAttempts = 7
 	settings.BackfillEnabled = false
+	settings.BackfillChunkSize = 25
 	if err := st.SaveAnalysisQueueSettings(ctx, settings); err != nil {
 		t.Fatalf("SaveAnalysisQueueSettings() error = %v", err)
 	}
 	loaded := st.LoadAnalysisQueueSettings(ctx)
-	if loaded.ParseBatchSize != 40 || loaded.BackfillEnabled {
+	if loaded.ParseMaxAttempts != 7 || loaded.BackfillEnabled || loaded.BackfillChunkSize != 25 {
 		t.Fatalf("loaded = %+v", loaded)
 	}
 	if loaded.UpdatedAt.IsZero() {
 		t.Fatal("UpdatedAt is zero, want the save time")
+	}
+}
+
+// Rows written before the fresh/analysis polling fields were removed must keep
+// working: JSON decoding ignores the obsolete keys, the retained fields still
+// load, and the next save writes only the retained shape.
+func TestAnalysisQueueSettingsIgnoresRemovedLegacyFields(t *testing.T) {
+	st, err := newSQLiteTestStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("newSQLiteTestStore() error = %v", err)
+	}
+	defer st.Close()
+	ctx := t.Context()
+
+	legacy := map[string]any{
+		"parse_batch_size":       40,
+		"parse_interval_ms":      1000,
+		"parse_max_attempts":     6,
+		"backfill_enabled":       true,
+		"backfill_batch_size":    4,
+		"backfill_interval_ms":   2500,
+		"backfill_chunk_size":    500,
+		"backfill_low_watermark": 50,
+		"backfill_scope":         BackfillScopeAll,
+		"analysis_batch_size":    9,
+		"analysis_interval_ms":   2000,
+	}
+	if err := st.SaveAppSettingJSON(ctx, AnalysisQueueSettingsKey, legacy); err != nil {
+		t.Fatalf("SaveAppSettingJSON(legacy) error = %v", err)
+	}
+
+	loaded := st.LoadAnalysisQueueSettings(ctx)
+	if loaded.ParseMaxAttempts != 6 || !loaded.BackfillEnabled || loaded.BackfillBatchSize != 4 ||
+		loaded.BackfillIntervalMs != 2500 || loaded.BackfillChunkSize != 500 ||
+		loaded.BackfillLowWatermark != 50 || loaded.BackfillScope != BackfillScopeAll {
+		t.Fatalf("loaded = %+v, want the retained legacy fields preserved", loaded)
+	}
+
+	if err := st.SaveAnalysisQueueSettings(ctx, loaded); err != nil {
+		t.Fatalf("SaveAnalysisQueueSettings() error = %v", err)
+	}
+	var raw map[string]any
+	if found, err := st.LoadAppSettingJSON(ctx, AnalysisQueueSettingsKey, &raw); err != nil || !found {
+		t.Fatalf("LoadAppSettingJSON() = found %v, err %v", found, err)
+	}
+	for _, removed := range []string{"parse_batch_size", "parse_interval_ms", "analysis_batch_size", "analysis_interval_ms"} {
+		if _, ok := raw[removed]; ok {
+			t.Fatalf("saved row still carries removed field %q: %v", removed, raw)
+		}
+	}
+	if raw["parse_max_attempts"] != float64(6) || raw["backfill_scope"] != BackfillScopeAll {
+		t.Fatalf("saved row = %v, want the retained fields", raw)
 	}
 }
 
@@ -475,7 +547,7 @@ func TestConfigurationTransactionResetBackfillWaitsForPlannerWrite(t *testing.T)
 			if err := tx.ResetBackfillStateLocked(ctx); err != nil {
 				return err
 			}
-			current.ParseBatchSize = 25
+			current.ParseMaxAttempts = 5
 			if err := tx.SaveAnalysisQueueSettings(ctx, current); err != nil {
 				return err
 			}
@@ -512,8 +584,8 @@ func TestConfigurationTransactionResetBackfillWaitsForPlannerWrite(t *testing.T)
 	if state := st.LoadBackfillState(ctx); !state.ProjectThrough.IsZero() || state.Scope != "" || !state.GenerationStartedAt.IsZero() {
 		t.Fatalf("state after scope reset = %+v, want the planner's cursor cleared", state)
 	}
-	if settings := st.LoadAnalysisQueueSettings(ctx); settings.ParseBatchSize != 25 {
-		t.Fatalf("settings after scope change = %+v, want pacing saved with the reset", settings)
+	if settings := st.LoadAnalysisQueueSettings(ctx); settings.ParseMaxAttempts != 5 {
+		t.Fatalf("settings after scope change = %+v, want policy saved with the reset", settings)
 	}
 }
 
@@ -527,14 +599,18 @@ func TestReleaseParseJobReturnsTheClaimWithoutCountingAnAttempt(t *testing.T) {
 	if err := st.EnqueueParseJob("t1"); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	jobs, err := st.ClaimParseJobs(1)
+	job, err := st.GetParseJobByTraceID("t1")
 	if err != nil {
-		t.Fatalf("ClaimParseJobs() error = %v", err)
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
-	if jobs[0].Attempts != 1 {
-		t.Fatalf("attempts after claim = %d, want 1", jobs[0].Attempts)
+	started, err := st.StartParseJob(job.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob() error = %v", err)
 	}
-	if err := st.ReleaseParseJob(jobs[0].ID, jobs[0].Attempts); err != nil {
+	if started.Attempts != 1 {
+		t.Fatalf("attempts after start = %d, want 1", started.Attempts)
+	}
+	if err := st.ReleaseParseJob(started.ID, started.Attempts); err != nil {
 		t.Fatalf("ReleaseParseJob() error = %v", err)
 	}
 	queued, err := st.ListParseJobs("queued", 10)

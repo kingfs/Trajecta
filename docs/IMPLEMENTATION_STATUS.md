@@ -63,6 +63,8 @@ provider detection 属于部分实现：手动 `provider probe`、只读 `provid
 - eval 与实验（已退役）：`internal/evals` 包、store 的 eval 方法簇与 `datasets`、`dataset_examples`、`eval_runs`、`scores`、`experiment_runs` 五张表的运行时代码已整体删除，UI/CLI/MCP 均无入口。新 SQLite 库不再建这五张表；Postgres 历史迁移仍会建表（迁移历史不重写），旧库数据原样保留。`trajecta export` 不再导出 eval 表，`trajecta import` 对旧 bundle 携带的 eval 表容忍跳过（按表记 `skipped_legacy`，不报错）；`db cleanup requests --purge-references` 保留对旧库 eval 引用行的清理能力，表不存在时自动跳过。
 - 其他：`app_settings`、`session_summaries`、`users`、`api_tokens`（含 `allowed_models` 与 `rpm_limit`，见 [路由、渠道与凭据](./ROUTING_AND_CREDENTIALS.md)）。
 
+任务投递由应用数据库账本（`parse_jobs`/`analysis_jobs`）与 NATS JetStream work queue 组成：`serve` 默认在进程内启动不监听 TCP 的嵌入式 NATS（JetStream 文件存储默认 `{{trace.output_dir}}/queue`），`queue.mode: external` 可连接外部 NATS；Compose 部署在 `.env` 启用 `COMPOSE_PROFILES=nats` 时自动启动可选的独立 `nats` 服务，默认不启用仍使用嵌入式。任务账本仍是事实源，`internal/jobqueue.Dispatcher` 在写入后发布消息，`RunRelay` 补发 `queued` 行，`Runner` 用三个消费者驱动解析与重分析 worker。当前只支持单实例与 work-queue 语义，没有数据库 claim/lease/reclaim/heartbeat，也没有广播/HA。配置、消息流程与恢复边界见 [任务队列与 NATS 投递](./NATS_QUEUE.md)。
+
 `semantic_nodes` 与 `overview_metric_buckets` / `overview_metric_bucket_members` 已不再被写入或读取：SQLite 启动 schema 不再建这三张表，必需表检查（`internal/appdbmigrate`、`internal/store`）也不再要求它们；语义节点树改由 Protocol/详情视图按需从 cassette 重解析（`Store.SaveObservation` 只写 `trace_observations` 的紧凑摘要），Overview 直接聚合 `logs`，路由事实则落到 `logs` 新增的 `route_target_id` / `channel_id` / `credential_id` / `sticky_status` / `sticky_previous_upstream_id` 五列上。这三张表都已由 Postgres 迁移正式 DROP：`overview_metric_buckets` / `overview_metric_bucket_members` 由 `20261009120000_drop_overview_metric_tables`，`semantic_nodes` 由 `20261111000000_drop_semantic_nodes`；新库不会建表，旧库升级时数据随表删除，down 迁移只重建空表、不恢复数据（详见 [存储与部署](./STORAGE_AND_DEPLOYMENT.md)）。派生汇总命令当前只有 `trajecta db summary rebuild sessions`，`trajecta db summary rebuild overview` 已随派生表一起移除。
 
 跨部署合并已实现：`trajecta export` / `trajecta import` 在 `serve` 停止时把另一套部署的录制索引、cassette、渠道/模型配置、分析结果与审计数据合并进来。导入是可重复执行的增量合并（同一 bundle 第二次导入零写入），渠道按 `base_url` + 解密后的 API key 识别，`session_summaries` 在合并后重建，因此导入的会话在 Monitor 历史里可查。详见 [导入与导出](./IMPORT_EXPORT.md)。
@@ -197,6 +199,7 @@ MCP 通过 management server 的 streamable HTTP 暴露，定位是以只读排�
 语义解析与派生分析层已实现：
 
 - `pkg/observe` 的 parser registry，含 OpenAI、Anthropic、Gemini/Vertex parser；`trace_observations` 持久化紧凑摘要（parser、status、usage、warnings 等）并可在 trace detail 展示；节点树不落库，Protocol/详情视图打开单条 trace 时用 `observeworker.ReparseTrace` 从 cassette 重解析；parser 失败写入 system events。
+- 解析与异步入队的重分析任务经 NATS work queue 投递：`internal/jobqueue.Runner` 消费 `parse.fresh`、`parse.backfill`、`analysis`；`observeworker.Parser.HandleTrace` 与 `reanalysis.Worker.HandleJob` 从账本读取任务并结算（同步/内联重分析直接在请求内执行，不发队列消息）。`analysis.queue` 只保留 `parse_max_attempts` 与回填字段（`backfill_enabled`/`backfill_batch_size`/`backfill_interval_ms`/`backfill_chunk_size`/`backfill_low_watermark`/`backfill_scope`），旧的解析/重分析批量与轮询间隔字段已删除；历史回填 planner 仍是 30 秒常量间隔。
 - 资源索引：`internal/resources` 在解析 worker 每次成功解析后，从模型自己产生的工具调用（响应侧、请求侧 assistant 历史、entry 的原始请求/响应）的参数、shell 操作数与 patch 头部提取本地路径与 URL（消息正文、工具结果与代码内容不参与），路径 key 与 shell 操作数里的相对目录没有扩展名也算（`/dev/null` 等设备 sink 不计），按值去重后写入 `resources`（全局目录，`(kind, value_hash)` 唯一）与 `trace_resources`（trace 关系，含首次出现顺序与出现步骤数）；只记录访问对象，不保存文件内容，也不写 `secret_mask_mappings.db`。计数读取时从关系聚合，重解析替换该 trace 的关系；trace 详情的 资源 tab 通过 `GET /api/traces/{id}/resources` 读取，详情页「解析资源」按钮触发一次 reparse 写入索引。全局「质量 → 资源」页已移除（质量页现有 5 个 tab：问题、安全、请求链路、分析、XIR 结构（安全内含遮蔽映射与抑制名单，分析内含分析任务与数据健康））；后端 `GET /api/resources` 与 `POST /api/resources/backfill` 仍保留，但没有 UI 入口，历史 trace 也可直接用 backfill 端点排队重解析。
 - deterministic audit detectors（经 `internal/detector` 以观测插件暴露，runner 由插件快照提供）：危险 shell/命令、凭据与敏感信息、provider safety signal、tool error，复用 `pkg/secretmask` 的个人数据检测（`pii`，只报可改写档的身份证号、手机号与有上下文的银行卡号，evidence 里的命中值替换为 `[redacted]`），以及 `pkg/contentguard` 的内容安全检测（隐形/控制字符与 ASCII 走私、ANSI 转义、伪造模型分隔符、Canary、危险链接/Markdown 图片、内网/元数据端点、邮箱/公网 IP 候选、Base64 解码复扫与无前缀高熵候选）；结果写入 `trace_findings`，可通过 Monitor 和 MCP 查询。审计 XIR 投影的检测引擎由插件快照按 Point 提供（`Inspector.Detectors`，缺省回退内置 secretmask 扫描器）。
 - 重分析 job 类型：`trace_reparse`、`trace_rescan`、`trace_repair_usage`、`trace_reanalyze`、`session_reanalyze`、`batch_reanalyze`，状态持久化在 `analysis_jobs`。
@@ -230,6 +233,7 @@ Responses audit 属于部分实现，职责边界如下：
 - 更完整的批量 provider onboarding 与自动修复策略。
 - 更深层的 analytics 查询，以及独立 auth namespace 之外的额外迁移能力。
 - 管理面访问统计（Monitor HTTP、MCP 与 CLI 各路由的调用计数/成功率/延迟）未实现，留待后续设计；概览的「API 使用质量」面板与 `GET /api/usage/*` 只覆盖数据面客户端可见调用。按 Token 归因（`logs.token_id`）与成本统计同样未实现；请求体大小分布不在 `GET /api/usage/*` 中，由只读报表 `trajecta stats body-sizes` 单独提供（见上文与 `docs/STORAGE_AND_DEPLOYMENT.md`）。
+- 多实例 `serve`、跨实例单飞与队列高可用：未实现；队列只有单实例 work-queue 语义，没有广播/事件总线的 fan-in/fan-out 实现、leader 选举或队列镜像，`external` NATS 模式不改变这一边界。详见 [任务队列与 NATS 投递](./NATS_QUEUE.md)。
 
 ## Trajecta 2.0 能力包与接入点
 

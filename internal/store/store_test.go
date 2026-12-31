@@ -14,7 +14,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -1156,32 +1155,40 @@ func TestPostgresObservationReadModelsRoundTrip(t *testing.T) {
 	if err := st.EnqueueParseJob(failedTraceID); err != nil {
 		t.Fatalf("EnqueueParseJob(failed) error = %v", err)
 	}
-	// The worker picks jobs up through the atomic claim, which flips them to
-	// running and increments attempts in one statement.
-	claimedJobs, err := st.ClaimParseJobs(10000)
+	// The worker starts each delivery through the ledger: the transition to
+	// running increments attempts, and a redelivery may start a running row.
+	runningQueued, err := st.GetParseJobByTraceID(runningTraceID)
 	if err != nil {
-		t.Fatalf("ClaimParseJobs(postgres) error = %v", err)
+		t.Fatalf("GetParseJobByTraceID(running postgres) error = %v", err)
 	}
-	runningJob, ok := findParseJob(claimedJobs, runningTraceID)
-	if !ok {
-		t.Fatalf("claimed parse jobs = %+v, want trace %s", claimedJobs, runningTraceID)
+	runningJob, err := st.StartParseJob(runningQueued.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob(running postgres) error = %v", err)
 	}
 	if runningJob.Status != "running" || runningJob.Attempts != 1 {
-		t.Fatalf("claimed job = %+v, want running with one attempt", runningJob)
+		t.Fatalf("started job = %+v, want running with one attempt", runningJob)
 	}
-	failedJob, ok := findParseJob(claimedJobs, failedTraceID)
-	if !ok {
-		t.Fatalf("claimed parse jobs = %+v, want trace %s before failure", claimedJobs, failedTraceID)
+	failedQueued, err := st.GetParseJobByTraceID(failedTraceID)
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(failed postgres) error = %v", err)
+	}
+	failedJob, err := st.StartParseJob(failedQueued.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob(failed postgres) error = %v", err)
 	}
 	if err := st.MarkParseJobFailed(failedJob.ID, "postgres readmodel parse failure"); err != nil {
 		t.Fatalf("MarkParseJobFailed(postgres) error = %v", err)
 	}
-	// The claim also picked up the queued trace. Re-enqueue deliberately leaves
-	// a running row with its worker, so release the claim instead: that returns
-	// the job to queued without counting the interrupted attempt.
-	queuedJob, ok := findParseJob(claimedJobs, queuedTraceID)
-	if !ok {
-		t.Fatalf("claimed parse jobs = %+v, want trace %s to release", claimedJobs, queuedTraceID)
+	// The queued trace was started too. Re-enqueue deliberately leaves a
+	// running row with its worker, so release it instead: that returns the job
+	// to queued without counting the interrupted attempt.
+	queuedQueued, err := st.GetParseJobByTraceID(queuedTraceID)
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(queued postgres) error = %v", err)
+	}
+	queuedJob, err := st.StartParseJob(queuedQueued.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob(queued postgres) error = %v", err)
 	}
 	if err := st.ReleaseParseJob(queuedJob.ID, queuedJob.Attempts); err != nil {
 		t.Fatalf("ReleaseParseJob(queued) error = %v", err)
@@ -1274,15 +1281,6 @@ func TestPostgresObservationReadModelsRoundTrip(t *testing.T) {
 	if !countItemsContain(dashboard.Breakdown.FindingCategories, "postgres_readmodel") {
 		t.Fatalf("overview finding categories = %+v, want postgres_readmodel category", dashboard.Breakdown.FindingCategories)
 	}
-}
-
-func findParseJob(jobs []ParseJobRecord, traceID string) (ParseJobRecord, bool) {
-	for _, job := range jobs {
-		if job.TraceID == traceID {
-			return job, true
-		}
-	}
-	return ParseJobRecord{}, false
 }
 
 func parseJobListContains(jobs []ParseJobRecord, traceID string, status string) bool {
@@ -1444,7 +1442,7 @@ func TestPostgresAnalysisJobReadModelsRoundTrip(t *testing.T) {
 	}
 
 	// A failure is a transition from a running job, not from a queued one:
-	// the worker owns a job only after it is marked running or claimed.
+	// the worker owns a job only after it has been started.
 	if err := st.MarkAnalysisJobRunning(failedJob.ID); err != nil {
 		t.Fatalf("MarkAnalysisJobRunning(failed postgres) error = %v", err)
 	}
@@ -1483,10 +1481,13 @@ func analysisJobListContains(jobs []AnalysisJobRecord, id int64, status string) 
 	return false
 }
 
-// TestPostgresClaimSkipsLockedRows pins the Postgres half of the atomic claim: a
-// queued row another transaction already locked is skipped instead of blocking
-// the claim. Without FOR UPDATE SKIP LOCKED the claim would wait for that lock.
-func TestPostgresClaimSkipsLockedRows(t *testing.T) {
+// TestPostgresParseJobLedgerEnqueueAndStart covers the Postgres half of the
+// task ledger: the multi-row INSERT ... ON CONFLICT ... RETURNING upsert (both
+// new rows and re-enqueued rows), Start on queued and running rows, Release,
+// and the retry cap with its failure event. There is no claim lease any more,
+// so a redelivery may observe a running row; these are the writes the ledger
+// still relies on in Postgres.
+func TestPostgresParseJobLedgerEnqueueAndStart(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("TRAJECTA_TEST_POSTGRES_DSN"))
 	if dsn == "" {
 		t.Skip("set TRAJECTA_TEST_POSTGRES_DSN to a disposable Postgres test database DSN")
@@ -1505,85 +1506,141 @@ func TestPostgresClaimSkipsLockedRows(t *testing.T) {
 			t.Logf("Close(postgres store) error = %v", err)
 		}
 	})
-	if st.driver != "postgres" || !strings.Contains(st.claimRowLockSQL(), "SKIP LOCKED") {
-		t.Fatalf("postgres claim lock clause = %q, want SKIP LOCKED", st.claimRowLockSQL())
-	}
 
 	suffix := strings.ReplaceAll(t.Name(), "/", "_") + "_" + time.Now().UTC().Format("20060102150405.000000000")
-	// The claim is database-wide, so drop queued rows other Postgres tests left
-	// behind; this test only asserts about the three jobs it enqueues.
-	if _, err := st.db.Exec(`DELETE FROM parse_jobs WHERE status = 'queued'`); err != nil {
-		t.Fatalf("clear queued parse jobs error = %v", err)
-	}
-	traceIDs := make([]string, 0, 3)
-	for i := 0; i < 3; i++ {
-		traceID := fmt.Sprintf("trace-pg-claim-%s-%02d", suffix, i)
-		traceIDs = append(traceIDs, traceID)
-		if err := st.EnqueueParseJob(traceID); err != nil {
-			t.Fatalf("EnqueueParseJob() error = %v", err)
-		}
+	traceIDs := []string{
+		"trace-pg-ledger-running-" + suffix,
+		"trace-pg-ledger-parsed-" + suffix,
+		"trace-pg-ledger-retry-" + suffix,
 	}
 	t.Cleanup(func() {
-		if _, err := st.db.Exec(`DELETE FROM parse_jobs WHERE trace_id IN (?, ?, ?)`, traceIDs[0], traceIDs[1], traceIDs[2]); err != nil {
-			t.Logf("cleanup postgres parse jobs error = %v", err)
+		for _, query := range []string{
+			`DELETE FROM system_events WHERE trace_id IN (?, ?, ?)`,
+			`DELETE FROM parse_jobs WHERE trace_id IN (?, ?, ?)`,
+		} {
+			if _, err := st.db.Exec(query, traceIDs[0], traceIDs[1], traceIDs[2]); err != nil {
+				t.Logf("cleanup %q error = %v", query, err)
+			}
 		}
 	})
 
-	// Lock the first job from a second connection and keep the lock while the
-	// claim runs.
-	lockTx, err := st.db.DB.Begin()
+	// A multi-row upsert inserts every row and returns each one.
+	inserted, err := st.EnqueueParseJobsInLane(traceIDs, ParsePriorityBackfill)
 	if err != nil {
-		t.Fatalf("Begin(lock) error = %v", err)
+		t.Fatalf("EnqueueParseJobsInLane(postgres) error = %v", err)
 	}
-	unlocked := false
-	defer func() {
-		if !unlocked {
-			_ = lockTx.Rollback()
-		}
-	}()
-	var lockedID int64
-	if err := lockTx.QueryRow(`SELECT id FROM parse_jobs WHERE trace_id = $1 FOR UPDATE`, traceIDs[0]).Scan(&lockedID); err != nil {
-		t.Fatalf("lock parse job error = %v", err)
+	if inserted != len(traceIDs) {
+		t.Fatalf("EnqueueParseJobsInLane(postgres) = %d, want %d", inserted, len(traceIDs))
 	}
 
-	type claimResult struct {
-		jobs []ParseJobRecord
-		err  error
-	}
-	done := make(chan claimResult, 1)
-	go func() {
-		jobs, err := st.ClaimParseJobs(3)
-		done <- claimResult{jobs: jobs, err: err}
-	}()
-	var result claimResult
-	select {
-	case result = <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("ClaimParseJobs blocked on the locked row; SKIP LOCKED is missing")
-	}
-	if result.err != nil {
-		t.Fatalf("ClaimParseJobs() error = %v", result.err)
-	}
-	if len(result.jobs) != 2 {
-		t.Fatalf("claimed %d jobs, want the 2 unlocked ones", len(result.jobs))
-	}
-	for _, job := range result.jobs {
-		if job.ID == lockedID {
-			t.Fatalf("claimed the locked job %d", lockedID)
-		}
-	}
-
-	if err := lockTx.Rollback(); err != nil {
-		t.Fatalf("Rollback(lock) error = %v", err)
-	}
-	unlocked = true
-
-	remaining, err := st.ClaimParseJobs(3)
+	// Start leaves a running row running and increments attempts, which is what
+	// a redelivery after a worker crash needs. A re-enqueue must not demote the
+	// running row or reset attempts.
+	runningQueued, err := st.GetParseJobByTraceID(traceIDs[0])
 	if err != nil {
-		t.Fatalf("ClaimParseJobs(after unlock) error = %v", err)
+		t.Fatalf("GetParseJobByTraceID(running) error = %v", err)
 	}
-	if len(remaining) != 1 || remaining[0].ID != lockedID {
-		t.Fatalf("claimed after unlock = %+v, want job %d", remaining, lockedID)
+	running, err := st.StartParseJob(runningQueued.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob(running) error = %v", err)
+	}
+	if running.Status != "running" || running.Attempts != 1 {
+		t.Fatalf("started running job = %+v, want running with one attempt", running)
+	}
+	if err := st.EnqueueParseJobInLane(traceIDs[0], ParsePriorityFresh); err != nil {
+		t.Fatalf("re-enqueue running postgres job error = %v", err)
+	}
+	kept, err := st.GetParseJobByTraceID(traceIDs[0])
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(kept) error = %v", err)
+	}
+	if kept.Status != "running" || kept.Attempts != 1 || kept.Priority != ParsePriorityBackfill {
+		t.Fatalf("running job after re-enqueue = %+v, want running with attempts 1 in the backfill lane", kept)
+	}
+	redelivered, err := st.StartParseJob(kept.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob(redelivery) error = %v", err)
+	}
+	if redelivered.Status != "running" || redelivered.Attempts != 2 {
+		t.Fatalf("redelivered job = %+v, want running with two attempts", redelivered)
+	}
+
+	// Release returns the row to queued and refunds the attempt.
+	if err := st.ReleaseParseJob(redelivered.ID, redelivered.Attempts); err != nil {
+		t.Fatalf("ReleaseParseJob(postgres) error = %v", err)
+	}
+	released, err := st.GetParseJobByTraceID(traceIDs[0])
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(released) error = %v", err)
+	}
+	if released.Status != "queued" || released.Attempts != 1 {
+		t.Fatalf("released job = %+v, want queued with attempts 1", released)
+	}
+
+	// The parsed row finishes, then a re-enqueue resets it to queued with zero
+	// attempts and no previous error.
+	parsedQueued, err := st.GetParseJobByTraceID(traceIDs[1])
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(parsed) error = %v", err)
+	}
+	parsedStarted, err := st.StartParseJob(parsedQueued.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob(parsed) error = %v", err)
+	}
+	if err := st.MarkParseJobDone(parsedStarted.ID, parsedStarted.Attempts); err != nil {
+		t.Fatalf("MarkParseJobDone(postgres) error = %v", err)
+	}
+	parsedDone, err := st.GetParseJobByTraceID(traceIDs[1])
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(parsed done) error = %v", err)
+	}
+	if parsedDone.Status != "parsed" {
+		t.Fatalf("parsed job = %+v, want parsed", parsedDone)
+	}
+	if err := st.EnqueueParseJobInLane(traceIDs[1], ParsePriorityFresh); err != nil {
+		t.Fatalf("re-enqueue parsed postgres job error = %v", err)
+	}
+	requeued, err := st.GetParseJobByTraceID(traceIDs[1])
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(requeued) error = %v", err)
+	}
+	if requeued.Status != "queued" || requeued.Attempts != 0 || requeued.LastError != "" || requeued.Priority != ParsePriorityFresh {
+		t.Fatalf("re-enqueued parsed job = %+v, want queued fresh with reset attempts and error", requeued)
+	}
+
+	// The retry row reaches the cap, becomes failed, and writes its event.
+	retryQueued, err := st.GetParseJobByTraceID(traceIDs[2])
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(retry) error = %v", err)
+	}
+	retried, err := st.StartParseJob(retryQueued.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob(retry) error = %v", err)
+	}
+	const retryError = "postgres ledger parse failure"
+	status, err := st.RequeueOrFailParseJob(retried.ID, retried.Attempts, 1, retryError)
+	if err != nil || status != "failed" {
+		t.Fatalf("RequeueOrFailParseJob(postgres) = %q, %v; want failed", status, err)
+	}
+	failed, err := st.GetParseJobByTraceID(traceIDs[2])
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(failed) error = %v", err)
+	}
+	if failed.Status != "failed" || failed.LastError != retryError {
+		t.Fatalf("failed job = %+v, want failed with persisted error", failed)
+	}
+	events, err := st.ListSystemEvents(SystemEventFilter{
+		Source:   "parser",
+		Category: "parse_failure",
+		Query:    traceIDs[2],
+		Page:     1,
+		PageSize: 10,
+	})
+	if err != nil {
+		t.Fatalf("ListSystemEvents(parse failure postgres) error = %v", err)
+	}
+	if events.Total == 0 || len(events.Items) == 0 || events.Items[0].JobID != strconv.FormatInt(retried.ID, 10) {
+		t.Fatalf("parse failure events = %+v, want job %d", events, retried.ID)
 	}
 }
 
@@ -5356,16 +5413,16 @@ func TestMarkParseJobFailedCreatesSystemEvent(t *testing.T) {
 	if err := st.EnqueueParseJob("trace-parse-failed"); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	jobs, err := st.ClaimParseJobs(10)
+	job, err := st.GetParseJobByTraceID("trace-parse-failed")
 	if err != nil {
-		t.Fatalf("ClaimParseJobs() error = %v", err)
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
-	if len(jobs) != 1 {
-		t.Fatalf("jobs = %+v, want one claimed job", jobs)
+	if _, err := st.StartParseJob(job.ID); err != nil {
+		t.Fatalf("StartParseJob() error = %v", err)
 	}
 
 	const parseError = "constraint failed: UNIQUE constraint failed: semantic_nodes.trace_id, semantic_nodes.node_id (2067)"
-	if err := st.MarkParseJobFailed(jobs[0].ID, parseError); err != nil {
+	if err := st.MarkParseJobFailed(job.ID, parseError); err != nil {
 		t.Fatalf("MarkParseJobFailed() error = %v", err)
 	}
 
@@ -5730,120 +5787,6 @@ func TestFlattenObservationNodesFoldsRepeatedIDs(t *testing.T) {
 	}
 	if byID["node-007"] != "node text 007" {
 		t.Fatalf("node-007 text = %q, want the first occurrence kept by the fold", byID["node-007"])
-	}
-}
-
-// TestClaimParseJobsIsExclusive checks the single-statement claim hands each
-// queued job to exactly one caller and moves it to running with one attempt.
-func TestClaimParseJobsIsExclusive(t *testing.T) {
-	st, err := newSQLiteTestStore(t.TempDir())
-	if err != nil {
-		t.Fatalf("newSQLiteTestStore() error = %v", err)
-	}
-	defer st.Close()
-
-	const total = 40
-	for i := 0; i < total; i++ {
-		if err := st.EnqueueParseJob(fmt.Sprintf("trace-claim-%02d", i)); err != nil {
-			t.Fatalf("EnqueueParseJob() error = %v", err)
-		}
-	}
-
-	var mu sync.Mutex
-	seen := make(map[int64]int, total)
-	var wg sync.WaitGroup
-	for worker := 0; worker < 4; worker++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				jobs, err := st.ClaimParseJobs(7)
-				if err != nil {
-					t.Errorf("ClaimParseJobs() error = %v", err)
-					return
-				}
-				if len(jobs) == 0 {
-					return
-				}
-				mu.Lock()
-				for _, job := range jobs {
-					seen[job.ID]++
-					if job.Status != "running" {
-						t.Errorf("claimed job %d status = %q, want running", job.ID, job.Status)
-					}
-					if job.Attempts != 1 {
-						t.Errorf("claimed job %d attempts = %d, want 1", job.ID, job.Attempts)
-					}
-				}
-				mu.Unlock()
-			}
-		}()
-	}
-	wg.Wait()
-
-	if len(seen) != total {
-		t.Fatalf("claimed %d distinct jobs, want %d", len(seen), total)
-	}
-	for id, count := range seen {
-		if count != 1 {
-			t.Fatalf("job %d claimed %d times, want 1", id, count)
-		}
-	}
-	more, err := st.ClaimParseJobs(10)
-	if err != nil {
-		t.Fatalf("ClaimParseJobs(after drain) error = %v", err)
-	}
-	if len(more) != 0 {
-		t.Fatalf("claimed %d jobs after drain, want 0", len(more))
-	}
-}
-
-func TestClaimAnalysisJobsForWorkerIsExclusive(t *testing.T) {
-	st, err := newSQLiteTestStore(t.TempDir())
-	if err != nil {
-		t.Fatalf("newSQLiteTestStore() error = %v", err)
-	}
-	defer st.Close()
-
-	const total = 12
-	for i := 0; i < total; i++ {
-		if _, err := st.CreateAnalysisJob(AnalysisJobRecord{
-			JobType:     "trace_reanalyze",
-			TargetType:  "trace",
-			TargetID:    fmt.Sprintf("trace-claim-analysis-%02d", i),
-			Status:      "queued",
-			StepsJSON:   "[]",
-			RequestJSON: "{}",
-			ResultJSON:  "{}",
-		}); err != nil {
-			t.Fatalf("CreateAnalysisJob() error = %v", err)
-		}
-	}
-
-	claimed, err := st.ClaimAnalysisJobsForWorker(total)
-	if err != nil {
-		t.Fatalf("ClaimAnalysisJobsForWorker() error = %v", err)
-	}
-	if len(claimed) != total {
-		t.Fatalf("claimed = %d, want %d", len(claimed), total)
-	}
-	for _, job := range claimed {
-		if job.Status != "running" {
-			t.Fatalf("job %d status = %q, want running", job.ID, job.Status)
-		}
-		if job.Attempts != 1 {
-			t.Fatalf("job %d attempts = %d, want 1", job.ID, job.Attempts)
-		}
-		if job.StartedAt.IsZero() {
-			t.Fatalf("job %d started_at is zero", job.ID)
-		}
-	}
-	more, err := st.ClaimAnalysisJobsForWorker(total)
-	if err != nil {
-		t.Fatalf("ClaimAnalysisJobsForWorker(after drain) error = %v", err)
-	}
-	if len(more) != 0 {
-		t.Fatalf("claimed %d jobs after drain, want 0", len(more))
 	}
 }
 

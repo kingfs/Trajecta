@@ -2,146 +2,151 @@ package reanalysis
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"log/slog"
-	"time"
+	"sync"
 
 	"github.com/kingfs/Trajecta/internal/detector"
 	"github.com/kingfs/Trajecta/internal/store"
 )
 
+// Worker runs analysis jobs delivered by the queue. It owns no polling loop:
+// the analysis_jobs ledger stays authoritative and the broker only hands this
+// handler a job id. HandleJob starts the row, executes it through the Service
+// and reports whether the delivery may be acknowledged.
 type Worker struct {
-	store     *store.Store
-	service   *Service
-	interval  time.Duration
-	batchSize int
-	// settings, when set, overrides interval and batchSize with the live queue
-	// policy shared with the Monitor. The reanalysis queue used to be the one
-	// queue nobody could tune while the parse queue next to it was tunable.
-	settings func() (time.Duration, int)
+	store   *store.Store
+	service *Service
+	locks   *jobLocks
 }
 
 type WorkerOptions struct {
-	Interval  time.Duration
-	BatchSize int
-	Service   *Service
+	// Service, when set, is used as-is instead of building one from the
+	// detector runtime and parser engine below.
+	Service *Service
 	// DetectorRuntime supplies the plugin-driven observation runner when no
 	// explicit Service is given.
 	DetectorRuntime *detector.Runtime
 	// ParserEngine is forwarded to the service built from these options.
 	ParserEngine string
-	// Settings, when set, supplies the live interval and batch size. It is read
-	// before every pass, so a change applies without a restart.
-	Settings func() (time.Duration, int)
 }
 
 func NewWorker(st *store.Store, opts WorkerOptions) *Worker {
-	interval := opts.Interval
-	if interval <= 0 {
-		interval = 5 * time.Second
-	}
-	batchSize := opts.BatchSize
-	if batchSize <= 0 {
-		batchSize = 5
-	}
 	service := opts.Service
 	if service == nil {
 		service = New(st, Options{DetectorRuntime: opts.DetectorRuntime, ParserEngine: opts.ParserEngine})
 	}
 	return &Worker{
-		store:     st,
-		service:   service,
-		interval:  interval,
-		batchSize: batchSize,
-		settings:  opts.Settings,
+		store:   st,
+		service: service,
+		locks:   newJobLocks(),
 	}
 }
 
-// pacing returns the live interval and batch size.
-func (w *Worker) pacing() (time.Duration, int) {
-	interval, batchSize := w.interval, w.batchSize
-	if w.settings != nil {
-		if liveInterval, liveBatch := w.settings(); liveInterval > 0 && liveBatch > 0 {
-			return liveInterval, liveBatch
-		}
-	}
-	return interval, batchSize
-}
-
-// staleJobAfter matches the parse worker: a job running past it belongs to a
-// process that died, and a reanalysis is safe to repeat.
-const staleJobAfter = 5 * time.Minute
-
-func (w *Worker) Run(ctx context.Context) {
+// HandleJob runs one delivered analysis job.
+//
+// It returns nil when the message must be acknowledged: the job completed, was
+// already terminal, is already running in this process, or failed in a way the
+// service recorded as a terminal failure. It returns a non-nil error to leave
+// the message unacknowledged for redelivery: the row could not be started, a
+// failure could not be recorded, or the delivery context was canceled. On
+// cancellation the service has already returned the row to queued in its defer.
+func (w *Worker) HandleJob(ctx context.Context, jobID int64) error {
 	if w == nil || w.store == nil || w.service == nil {
-		return
+		return errors.New("reanalysis worker is not configured")
 	}
-	w.reclaimStale()
-	w.runOnce(ctx)
-	// The tick is short and the pass is due-time driven, so a policy change is
-	// honoured on the next tick instead of at the next full interval.
-	lastRun := time.Now()
-	lastReclaim := time.Now()
-	const tick = 250 * time.Millisecond
-	const reclaimInterval = time.Minute
-	ticker := time.NewTicker(tick)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-ticker.C:
-			// Reclaiming only at startup stranded every job whose worker died
-			// after this process started: the row stayed 'running' with a fresh
-			// updated_at, so the startup cutoff never matched it again.
-			if now.Sub(lastReclaim) >= reclaimInterval {
-				w.reclaimStale()
-				lastReclaim = now
-			}
-			interval, _ := w.pacing()
-			if now.Sub(lastRun) < interval {
-				continue
-			}
-			w.runOnce(ctx)
-			lastRun = now
-		}
-	}
-}
-
-func (w *Worker) reclaimStale() {
-	if count, err := w.store.ReclaimStaleAnalysisJobs(time.Now().UTC().Add(-staleJobAfter)); err != nil {
-		slog.Warn("Reclaim interrupted analysis jobs failed", "error", err)
-	} else if count > 0 {
-		slog.Info("Reclaimed interrupted analysis jobs", "count", count)
-	}
-}
-
-func (w *Worker) RunOnce(ctx context.Context) {
-	w.runOnce(ctx)
-}
-
-func (w *Worker) runOnce(ctx context.Context) {
-	_, batchSize := w.pacing()
-	jobs, err := w.store.ClaimAnalysisJobsForWorker(batchSize)
+	job, err := w.store.GetAnalysisJob(jobID)
 	if err != nil {
-		slog.Warn("Claim analysis jobs failed", "error", err)
-		return
-	}
-	for i, job := range jobs {
-		select {
-		case <-ctx.Done():
-			for _, pending := range jobs[i:] {
-				_ = w.store.ReleaseAnalysisJob(pending.ID, pending.Attempts)
-			}
-			return
-		default:
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
 		}
-		if _, err := w.service.ExecuteJob(ctx, job); err != nil {
-			slog.Warn("Analysis job failed", "job_id", job.ID, "job_type", job.JobType, "target_id", job.TargetID, "error", err)
-			if ctx.Err() != nil {
-				// Shutdown, not a job failure: put the claim back so a restart
-				// does not wait out the stale cutoff.
-				_ = w.store.ReleaseAnalysisJob(job.ID, job.Attempts)
+		return err
+	}
+	if terminalAnalysisJobStatus(job.Status) {
+		return nil
+	}
+	// In-process per-job guard: a duplicate delivery for a job this worker is
+	// already running is acknowledged without touching the row it does not own.
+	if !w.locks.tryLock(jobID) {
+		return nil
+	}
+	defer w.locks.unlock(jobID)
+
+	started, err := w.store.StartAnalysisJob(jobID)
+	if err != nil {
+		if errors.Is(err, store.ErrAnalysisJobNotRunnable) {
+			latest, getErr := w.store.GetAnalysisJob(jobID)
+			if getErr != nil {
+				if errors.Is(getErr, sql.ErrNoRows) {
+					return nil
+				}
+				return getErr
+			}
+			if terminalAnalysisJobStatus(latest.Status) {
+				return nil
 			}
 		}
+		return err
 	}
+
+	_, execErr := w.service.ExecuteJob(ctx, started)
+	if execErr == nil {
+		return nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		// The service defer returned the row to queued; without an ack the
+		// queue redelivers the message (and the relay republishes queued rows).
+		return ctxErr
+	}
+	latest, getErr := w.store.GetAnalysisJob(jobID)
+	if getErr != nil {
+		slog.Warn("Reload analysis job after failure failed", "job_id", jobID, "error", getErr)
+		return execErr
+	}
+	if terminalAnalysisJobStatus(latest.Status) {
+		slog.Warn("Analysis job failed", "job_id", jobID, "job_type", latest.JobType, "target_id", latest.TargetID, "status", latest.Status, "error", execErr)
+		return nil
+	}
+	// The service failed but could not record a terminal state (for example,
+	// marking the row failed itself failed): retry the delivery.
+	return execErr
+}
+
+func terminalAnalysisJobStatus(status string) bool {
+	switch status {
+	case store.AnalysisJobStatusCompleted, store.AnalysisJobStatusFailed, store.AnalysisJobStatusCanceled:
+		return true
+	default:
+		return false
+	}
+}
+
+// jobLocks is a keyed mutex for jobs executing in this process. It is a set
+// rather than a map of mutexes because the caller only needs try-lock
+// semantics: a second delivery for an already-running job is acknowledged, not
+// queued behind the first.
+type jobLocks struct {
+	mu   sync.Mutex
+	held map[int64]struct{}
+}
+
+func newJobLocks() *jobLocks {
+	return &jobLocks{held: make(map[int64]struct{})}
+}
+
+func (l *jobLocks) tryLock(id int64) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, ok := l.held[id]; ok {
+		return false
+	}
+	l.held[id] = struct{}{}
+	return true
+}
+
+func (l *jobLocks) unlock(id int64) {
+	l.mu.Lock()
+	delete(l.held, id)
+	l.mu.Unlock()
 }

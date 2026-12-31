@@ -20,6 +20,10 @@
 #   postgres  application/auth database. Not published to the host: operators
 #             reach it through `docker compose exec postgres psql` or the
 #             scripts under scripts/postgres.
+#   nats      optional standalone NATS JetStream broker (profile "nats").
+#             Enable it with COMPOSE_PROFILES=nats in .env and set
+#             TRAJECTA_QUEUE_MODE=external; otherwise Trajecta uses its
+#             in-process embedded queue and no broker container starts.
 #   tools     optional overlay (docker-compose.tools.yml) for SearXNG/web_search.
 
 x-logging: &default-logging
@@ -35,12 +39,23 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # Only active when the nats profile is enabled (standalone NATS mode).
+      # With the embedded queue the nats service is not part of this stack.
+      nats:
+        condition: service_healthy
+        required: false
     environment:
       # Only deployment wiring and per-host patches belong here. The image's
       # ENV already carries the config path and the trace output directory, and
       # config/config.yaml carries every other default.
       TRAJECTA_DATABASE_DRIVER: postgres
       TRAJECTA_DATABASE_DSN: ${TRAJECTA_DATABASE_DSN:-postgres://${POSTGRES_USER:-trajecta}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-trajecta}?sslmode=disable}
+      # Task queue transport. Empty keeps the config/config.yaml default
+      # (embedded). Set TRAJECTA_QUEUE_MODE=external and TRAJECTA_QUEUE_NATS_URL
+      # to use standalone NATS; enable the nats profile as well when that
+      # broker is the bundled Compose service.
+      TRAJECTA_QUEUE_MODE: ${TRAJECTA_QUEUE_MODE:-}
+      TRAJECTA_QUEUE_NATS_URL: ${TRAJECTA_QUEUE_NATS_URL:-}
 
       # The Monitor terminates TLS itself from the pair mounted at /certs. The
       # listener re-reads the files, so replacing them takes effect on the next
@@ -128,6 +143,26 @@ services:
       start_period: 10s
     logging: *default-logging
 
+  nats:
+    # Standalone NATS JetStream broker for external queue mode. It lives on
+    # the Compose network only: no host port is published in production, and
+    # the local override publishes 4222 on loopback for development. The
+    # monitoring endpoint is internal and used by the healthcheck.
+    image: ${NATS_IMAGE:-nats:2.11-alpine}
+    profiles: ["nats"]
+    restart: unless-stopped
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes:
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8222/healthz || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    logging: *default-logging
+
 volumes:
   trajecta-data:
   postgres-data:
+  nats-data:

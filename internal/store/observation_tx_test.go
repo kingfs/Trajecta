@@ -130,11 +130,14 @@ func TestSaveFindingsRepairsOnlyDegradedJob(t *testing.T) {
 	if err := st.EnqueueParseJob("trace-repair"); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	claimed, err := st.ClaimParseJobs(1)
-	if err != nil || len(claimed) != 1 {
-		t.Fatalf("ClaimParseJobs() = %v, %v", claimed, err)
+	repairQueued, err := st.GetParseJobByTraceID("trace-repair")
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(repair) error = %v", err)
 	}
-	degraded := claimed[0]
+	degraded, err := st.StartParseJob(repairQueued.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob(repair) error = %v", err)
+	}
 	if err := st.MarkParseJobDegraded(degraded.ID, degraded.Attempts, "detector failed"); err != nil {
 		t.Fatalf("MarkParseJobDegraded() error = %v", err)
 	}
@@ -142,9 +145,13 @@ func TestSaveFindingsRepairsOnlyDegradedJob(t *testing.T) {
 	if err := st.EnqueueParseJob("trace-running"); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	running, err := st.ClaimParseJobs(1)
-	if err != nil || len(running) != 1 {
-		t.Fatalf("ClaimParseJobs() = %v, %v", running, err)
+	runningQueued, err := st.GetParseJobByTraceID("trace-running")
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(running) error = %v", err)
+	}
+	running, err := st.StartParseJob(runningQueued.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob(running) error = %v", err)
 	}
 
 	if err := st.SaveFindings("trace-repair", nil); err != nil {
@@ -172,8 +179,8 @@ func TestSaveFindingsRepairsOnlyDegradedJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListParseJobs(running) error = %v", err)
 	}
-	if len(stillRunning) != 1 || stillRunning[0].ID != running[0].ID {
-		t.Fatalf("running jobs = %+v, want only job %d", stillRunning, running[0].ID)
+	if len(stillRunning) != 1 || stillRunning[0].ID != running.ID {
+		t.Fatalf("running jobs = %+v, want only job %d", stillRunning, running.ID)
 	}
 }
 
@@ -245,11 +252,14 @@ func TestSaveFindingsDegradedRepairKeepsTerminalTimestampForSweep(t *testing.T) 
 	if err := st.EnqueueParseJob(entry.ID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	claimed, err := st.ClaimParseJobs(1)
-	if err != nil || len(claimed) != 1 {
-		t.Fatalf("ClaimParseJobs() = %+v, %v", claimed, err)
+	queuedJob, err := st.GetParseJobByTraceID(entry.ID)
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
-	job := claimed[0]
+	job, err := st.StartParseJob(queuedJob.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob() error = %v", err)
+	}
 	if err := st.MarkParseJobDegraded(job.ID, job.Attempts, "detector failed"); err != nil {
 		t.Fatalf("MarkParseJobDegraded() error = %v", err)
 	}

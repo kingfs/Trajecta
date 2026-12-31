@@ -241,7 +241,7 @@ func TestOperationAuditRejectsNonCanonicalWritePaths(t *testing.T) {
 		{name: "routing update encoded collapse", method: http.MethodPatch, path: "/api/settings/routing/x/%2e%2e", body: `{"responses_strategy":"native_only"}`},
 		{name: "routing update trailing slash", method: http.MethodPatch, path: "/api/settings/routing/", body: `{"responses_strategy":"native_only"}`},
 		{name: "network proxy encoded collapse", method: http.MethodPatch, path: "/api/settings/network-proxy/x/%2e%2e", body: `{"enabled":true,"http_proxy":"http://127.0.0.1:9999"}`},
-		{name: "analysis queue trailing slash", method: http.MethodPatch, path: "/api/settings/analysis-queue/", body: `{"parse_batch_size":7}`},
+		{name: "analysis queue trailing slash", method: http.MethodPatch, path: "/api/settings/analysis-queue/", body: `{"parse_max_attempts":7}`},
 		{name: "analysis queue reset trailing slash", method: http.MethodPost, path: "/api/settings/analysis-queue/reset-backfill/"},
 		{name: "rates alerts trailing slash", method: http.MethodPatch, path: "/api/settings/rates-alerts/", body: `{"enabled":true,"max_rpm":10,"max_tpm":0,"severity":"warning"}`},
 		{name: "channels reset trailing slash", method: http.MethodDelete, path: "/api/settings/channels/"},

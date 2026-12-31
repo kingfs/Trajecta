@@ -177,9 +177,9 @@ func (s *Service) ReparseTrace(ctx context.Context, traceID string, opts TraceOp
 	if err != nil {
 		return Result{}, err
 	}
-	// This call runs the job inline instead of handing it to the worker, which
-	// would have claimed it as running; mark it here so attempts and started_at
-	// are recorded exactly once.
+	// This call runs the job inline instead of handing it to a background
+	// delivery, which would have started it; mark it here so attempts and
+	// started_at are recorded exactly once.
 	result, err := s.runTraceJob(ctx, job, opts)
 	if err != nil {
 		return Result{}, err
@@ -317,15 +317,15 @@ func (s *Service) ExecuteJob(ctx context.Context, job store.AnalysisJobRecord) (
 }
 
 func (s *Service) runRepairUsageJob(ctx context.Context, job store.AnalysisJobRecord, opts RepairUsageOptions) (Result, error) {
-	// The caller already owns the job: the worker claimed it, or an inline
+	// The caller already owns the job: a delivery started it, or an inline
 	// wrapper created it in the running state.
 	var err error
 	defer func() {
 		if err != nil {
 			if ctx.Err() != nil {
-				// Interrupted, not failed: put the claim back so a restart does
-				// not wait out the stale cutoff, and never mark a canceled job
-				// failed.
+				// Interrupted, not failed: return the row to queued without
+				// touching the attempts token, and never mark a canceled job
+				// failed. The delivery stays unacknowledged for redelivery.
 				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
@@ -432,8 +432,9 @@ func (s *Service) createTraceJob(jobType string, traceID string, steps []string)
 }
 
 // createTraceJobRunning creates a job that this call executes inline. Creating
-// it already running is what keeps the background worker from claiming the same
-// row between the insert and the inline run: the worker only claims 'queued'.
+// it already running keeps a delivery from starting the same row between the
+// insert and the inline run: only queued rows are announced to the queue, so a
+// running inline row has no message to race with.
 func (s *Service) createTraceJobRunning(jobType string, traceID string, steps []string) (store.AnalysisJobRecord, error) {
 	return s.createTraceJobWithStatus(jobType, traceID, steps, store.AnalysisJobStatusRunning)
 }
@@ -558,7 +559,7 @@ func (s *Service) createBatchJobWithStatus(opts BatchOptions, status string) (st
 	return s.store.CreateAnalysisJob(job)
 }
 
-// markInlineJobRunning stamps the fields the worker's claim would have set, so
+// markInlineJobRunning stamps the fields a delivery start would have set, so
 // attempts and started_at are recorded exactly once for an inline execution.
 func markInlineJobRunning(job *store.AnalysisJobRecord, status string, now time.Time) {
 	if job == nil || status != store.AnalysisJobStatusRunning {
@@ -569,16 +570,16 @@ func markInlineJobRunning(job *store.AnalysisJobRecord, status string, now time.
 }
 
 func (s *Service) runTraceJob(ctx context.Context, job store.AnalysisJobRecord, opts TraceOptions) (Result, error) {
-	// The caller already owns the job: the worker claimed it, or an inline
+	// The caller already owns the job: a delivery started it, or an inline
 	// wrapper created it in the running state.
 	result := Result{Job: job}
 	var err error
 	defer func() {
 		if err != nil {
 			if ctx.Err() != nil {
-				// Interrupted, not failed: put the claim back so a restart does
-				// not wait out the stale cutoff, and never mark a canceled job
-				// failed.
+				// Interrupted, not failed: return the row to queued without
+				// touching the attempts token, and never mark a canceled job
+				// failed. The delivery stays unacknowledged for redelivery.
 				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
@@ -657,16 +658,16 @@ func (s *Service) runTraceJob(ctx context.Context, job store.AnalysisJobRecord, 
 }
 
 func (s *Service) runSessionJob(ctx context.Context, job store.AnalysisJobRecord, opts SessionOptions) (Result, error) {
-	// The caller already owns the job: the worker claimed it, or an inline
+	// The caller already owns the job: a delivery started it, or an inline
 	// wrapper created it in the running state.
 	result := Result{Job: job}
 	var err error
 	defer func() {
 		if err != nil {
 			if ctx.Err() != nil {
-				// Interrupted, not failed: put the claim back so a restart does
-				// not wait out the stale cutoff, and never mark a canceled job
-				// failed.
+				// Interrupted, not failed: return the row to queued without
+				// touching the attempts token, and never mark a canceled job
+				// failed. The delivery stays unacknowledged for redelivery.
 				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}
@@ -769,16 +770,16 @@ func (s *Service) runSessionJob(ctx context.Context, job store.AnalysisJobRecord
 }
 
 func (s *Service) runBatchJob(ctx context.Context, job store.AnalysisJobRecord, opts BatchOptions) (Result, error) {
-	// The caller already owns the job: the worker claimed it, or an inline
+	// The caller already owns the job: a delivery started it, or an inline
 	// wrapper created it in the running state.
 	result := Result{Job: job}
 	var err error
 	defer func() {
 		if err != nil {
 			if ctx.Err() != nil {
-				// Interrupted, not failed: put the claim back so a restart does
-				// not wait out the stale cutoff, and never mark a canceled job
-				// failed.
+				// Interrupted, not failed: return the row to queued without
+				// touching the attempts token, and never mark a canceled job
+				// failed. The delivery stays unacknowledged for redelivery.
 				_ = s.store.ReleaseAnalysisJob(job.ID, job.Attempts)
 				return
 			}

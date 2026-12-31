@@ -63,12 +63,11 @@ expect_violation RouterHealth RouterHealth.model.buggy ModelProbationAdmission
 expect_pass      RouterHealth RouterHealth.channel.fixed
 expect_pass      RouterHealth RouterHealth.model.fixed
 
-echo "JobQueue: the parse/analysis job machine..."
-expect_violation JobQueue JobQueue.buggy AtMostOneExecutor
-expect_violation JobQueue JobQueue.buggy.status StatusInVocabulary
-expect_violation JobQueue JobQueue.buggy.completion CompletionFromCurrentClaim
+echo "JobQueue: the parse ledger and NATS delivery..."
 expect_pass      JobQueue JobQueue.fixed
-expect_pass      JobQueue JobQueue.fixed-noleak
+
+echo "AnalysisQueue: the analysis ledger and NATS delivery..."
+expect_pass      AnalysisQueue AnalysisQueue.fixed
 
 echo "KeyRotation: the crash window around the local secret..."
 expect_violation KeyRotation KeyRotation.buggy EveryRowDecryptable

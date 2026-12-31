@@ -128,12 +128,15 @@ func TestRegroupFindingsDoesNotAdvanceDegradedJobTimestamp(t *testing.T) {
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	claimed, err := st.ClaimParseJobs(1)
-	if err != nil || len(claimed) != 1 {
-		t.Fatalf("ClaimParseJobs() = %+v, %v", claimed, err)
+	job, err := st.GetParseJobByTraceID(traceID)
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID() error = %v", err)
 	}
-	job := claimed[0]
-	if err := st.MarkParseJobDegraded(job.ID, job.Attempts, "detector failed"); err != nil {
+	started, err := st.StartParseJob(job.ID)
+	if err != nil {
+		t.Fatalf("StartParseJob() error = %v", err)
+	}
+	if err := st.MarkParseJobDegraded(started.ID, started.Attempts, "detector failed"); err != nil {
 		t.Fatalf("MarkParseJobDegraded() error = %v", err)
 	}
 	degraded, err := st.ListParseJobs("degraded", 10)

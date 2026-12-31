@@ -47,9 +47,12 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 - `internal/detector`：检测算法插件层，复用渠道插件范式（编译期目录 + `app_settings` 键 `plugins.detectors` 启用名单 + admin API + Monitor tab）。一个插件是一个算法族；两种执行契约——`scanner`（`pkg/detect.Scanner`，喂审计投影与热车道遮蔽）与 `observation`（`internal/analyzer.Detector`，喂重分析 runner）。八个内容安全插件（`content.hidden_text` 等，见 [内容安全 DFA](./CONTENT_SECURITY_DFA.md)）为 `observation` 契约、仅报告、不声明热车道；只依赖 `Points` 的字段级作用域由 `internal/analyzer/points.go` 在 observation 节点上执行。`Runtime` 持原子快照，启动构建、Monitor PATCH 后 `Republish`。热车道 `Masker` 收集启用插件命中交 `secretmask.Vault.MaskCandidates` 集中渲染——替换不可插拔，保形/ opaque/幂等/抑制/还原仍由 Vault 强制。规则级开关走插件 `Settings`。详见 [敏感凭据与个人数据遮蔽](./SECRET_MASKING.md) 的检测插件化一节。
 - `internal/resources`：从 Observation IR 的模型工具调用中提取本地路径与 URL（不含文件内容），由解析 worker 写入 `resources` / `trace_resources` 资源索引；工具结果、消息正文与代码内容不参与。
 - `internal/projectid`：从请求 prompt 里提取客户端**声明**的项目目录（DeepSeek Harness 运行时上下文的 `Current working directory:`、Claude Code 的 `<env>` 块、Codex 的 `<environment_context>`），不读工具调用路径、不做推断。被拒收的候选会带原因返回（占位符/相对路径/系统目录/`~/`/声明块无可读值），用于「识别健康」的格式漂移告警。解析 worker 与重分析路径把它写入 `trace_projects`（每 trace 一条，含 `declared`/`rejected` 状态与拒收原因）与 `session_projects`（会话回滚：首个声明为主项目，另记最新声明与切换次数）；操作员可用 `project_aliases` 把多个路径合并成一个项目，合并只影响读取。详见 [Monitor 使用指南](MONITOR_GUIDE.md) 的流量 → 项目一节。
-- `internal/observeworker`：从 cassette 解析 Observation IR 并落库的后台 worker。
+- `internal/observeworker`：从 cassette 解析 Observation IR 并落库的解析 handler（`Parser.HandleTrace`）与历史回填 planner（`BackfillPlanner`）。消息由队列投递，handler 负责读取 `parse_jobs`、执行解析、提交观测与派生索引；planner 只按水位向 `parse_jobs` 写入 `backfill` 候选，不领取或执行任务。
+- `internal/queue`：后端无关的 task work-queue 契约（`Topic`、`Message`、`Broker`、`ConsumeOptions`、`RetryAfter`/`Terminal` 错误语义）；当前只有 work-queue 语义，不是广播/事件总线。
+- `internal/queue/nats`：基于 NATS JetStream 的实现。每个 topic 一个 `WorkQueuePolicy` + `FileStorage` stream、durable explicit-ack pull consumer；默认在 `serve` 内启动不监听 TCP 的嵌入式 nats-server（`DontListen` + `InProcessServer`），也支持连接外部 NATS；两种模式共用 stream/consumer 命名与消费逻辑。
+- `internal/jobqueue`：账本与队列之间的适配层。`Dispatcher` 在 store 提交任务账本后直接发布消息，并带进程内 seen/TTL 供 `PublishPending`/`RunRelay` 补发 `queued` 行（不领取、不执行任务）；`Runner` 运行 `parse.fresh`、`parse.backfill`、`analysis` 三个消费者与回填 planner。详见 [任务队列与 NATS 投递](./NATS_QUEUE.md)。
 - `internal/tlsutil`：两个监听器的原生 TLS 支撑。`Reloader` 在每次握手前比较证书/私钥的 mtime，文件替换后自动重载；`EnsureSelfSigned` 只在证书目录已存在且 cert/key 都缺失时生成一份自签名占位。Monitor 与代理分别读 `monitor.tls_*` 与 `server.tls_*`，没有反向代理。
-- `internal/reanalysis`：trace/session/batch 重分析任务（service 与 worker）。
+- `internal/reanalysis`：trace/session/batch 重分析任务；`Service` 提供同步/异步入队 API，`Worker.HandleJob` 消费 analysis 队列消息并执行对应账本任务。
 - `internal/audit`：按需从 cassette 构造 XIR 并调用 `pkg/xir/audit` 生成审计投影，供 `GET /api/traces/<id>/xir` 使用；节点文本再经 `pkg/detect` 输出不含明文值的 `detections`，检测引擎由 `internal/detector` 快照提供（`Inspector.Detectors`，缺省回退内置 secretmask 扫描器）。不写 DB、不替代 `pkg/observe` 的详情视图。
 - `internal/sessionanalysis`：session 级聚合分析。
 - `internal/trajectory`：从客户端可见的 Responses cassette 重建 ATIF-v1.8 会话轨迹（不调用模型、不修改 cassette）；`scripts/validate_atif.py` 与 `scripts/atif_tests` 用固定版本官方模型做离线格式校验。
@@ -91,8 +94,8 @@ Trajecta 是本地优先（local-first）的 LLM API record/replay 代理，覆�
 5. 请求转发到上游，响应以流式或非流式返回 client。若某次 `/v1/responses` 请求被判定为原生直通，则该请求只会在「自己实现 Responses API」的目标里选择：只能靠本地 runtime 翻译的 Chat Completions 目标在这一请求上不可选（重试重新选择时同样不可选），否则原样转发会把 Responses 请求发给不实现该协议的上游。转发路径自己写响应体（不经 `httputil.ReverseProxy` 的拷贝），所以「流式响应逐次 flush」这条契约由它承担：流式（或长度未知）的响应每写一次就 flush 一次，否则小于服务端输出缓冲的写入会被攒着，client 在 handler 返回前收不到任何东西——连响应头都收不到，`stream: true` 就退化成「最后一个 token 之后一次性收到完整回答」，首字节时间等于总时长。
 6. recorder 把原始 HTTP 请求/响应写入 `.http` cassette，并在 prelude 追加 meta 与 event；写 prelude 前，它只从请求头与 URL 识别客户端 harness（不读 body），把结论写入 meta 的 `client_harness*` 字段与一条 `harness.detected` 事件，再由索引列镜像到 `logs`。
 7. `pkg/llm.ResponsePipeline` 从响应流中抽取 usage 与 `llm.*` timeline 事件。
-8. application DB 写入 trace、路由、usage、session、upstream 等索引字段；生产部署使用 Postgres。代理请求路径只把完成的录制投入有界后台 finalize 队列（`internal/recorder/finalize_queue.go`：2 个 worker、深度 256），worker 负责补 prelude、写 `logs`（含 routing 列）并入队 parse_job；队列满时回退到请求内联完成，进程正常关闭时排空队列。
-9. observeworker 与 reanalysis 从 raw cassette 解析 Observation IR、findings、资源索引和分析任务结果。
+8. application DB 写入 trace、路由、usage、session、upstream 等索引字段；生产部署使用 Postgres。代理请求路径只把完成的录制投入有界后台 finalize 队列（`internal/recorder/finalize_queue.go`：2 个 worker、深度 256），worker 负责补 prelude、写 `logs`（含 routing 列）并写入 `parse_jobs` 账本；队列满时回退到请求内联完成，进程正常关闭时排空队列。账本提交后由 `jobqueue.Dispatcher` 发布到 NATS；发布失败或由 CLI/import 写入的 `queued` 行由 `RunRelay` 补发。
+9. `jobqueue.Runner` 的三个消费者分别从 `parse.fresh`、`parse.backfill`、`analysis` 接收消息：解析消息唤起 `observeworker.Parser.HandleTrace`，异步入队的重分析消息唤起 `reanalysis.Worker.HandleJob`（同步执行的重分析在请求内联运行）；两者都从 raw cassette 解析 Observation IR、findings、资源索引或分析结果，并把状态写回各自账本。`BackfillPlanner` 按 30 秒常量间隔维护历史回填队列。
 10. Monitor 与 MCP 从 application DB 查询列表/聚合，从 cassette 读取详情。
 11. Monitor 的会话轨迹导出用 `internal/trajectory` 从该会话的客户端可见 cassette 重建 ATIF-v1.8 JSONL（不调用模型、不修改 cassette）。
 12. 单元测试通过 `pkg/replay.Transport` 从 cassette 回放响应。
@@ -158,6 +161,8 @@ application DB 是结构化查询源：
   - **查询**：`GET /api/operation-audits` 仅 admin，支持 `since`/`until`（RFC3339 或 UTC 日期，`until` 按日期给到时日终）、`actor`（用户名或数字 user id）、`action`、`target_type`、`target_id`、`outcome`、`source`、`q`（只搜索动作、操作者、目标、route pattern、错误码、request id、client ip 等安全列，不搜索摘要）与 `limit`（默认 50、上限 200）、`cursor` keyset 翻页；除 GET/HEAD 外的请求返回 405。按 `occurred_at DESC, id DESC` 返回 `items`/`total`/`limit`/`next_cursor`/`has_more`，响应中的 `change_summary` 是解析后的对象。查询参数只用于过滤，不写回审计行。CLI 通过 `trajecta audit operation-audits`（别名 `operations` / `op-audits`）离线读取同一过滤/分页字段并以标准 envelope 输出；MCP 通过 admin-only `query_operation_audits` 工具复用同一 Monitor 路由；Monitor 系统页新增「操作审计」标签（`/system?tab=operation-audits`）只读渲染安全字段并支持游标「加载更多」。查询本身只读、不写审计行。`q` 对多个安全列做前后通配 `LIKE` 并每页执行 `COUNT(*)`，仍是全表扫描，应优先用 `since`/`until`/`action`/`outcome` 过滤；显式清理使用 `trajecta db cleanup operation-audits --before|--days [--apply]`（默认 dry-run，不自动运行）。
 - 凭据遮蔽映射（`{{output_dir}}/secret_mask_mappings.db`）：bbolt 文件，按真值去重只保存 `real -> fake`，启动时默认加载全部且不淘汰（`secret_masking.mapping_store.load_limit: 0`；正数只加载最新 N 条，超过余量后淘汰最旧），新映射异步批量写入。它是 Vault 的恢复索引而不是审计表：没有 trace、偏移与命中次数，删掉只影响后续重启能否复用旧假值。同一 `output_dir` 只能被一个进程打开（bbolt 排他锁），并且用 `trace_index.secret` 加密、用同一把密钥做去重索引的 HMAC。
 
+任务投递：`parse_jobs`/`analysis_jobs` 仍在应用数据库，NATS/JetStream 只承载唤醒 worker 的消息。默认 `queue.mode: embedded` 在 `serve` 进程内启动 nats-server（不监听 TCP，JetStream 文件存储默认 `{{trace.output_dir}}/queue`）；`external` 连接配置的 NATS。当前仅支持单实例与 work-queue 语义，无 DB claim/lease/reclaim/heartbeat，无 HA，也没有广播/事件总线的 fan-in/fan-out 实现；配置、消息流程与恢复边界见 [任务队列与 NATS 投递](./NATS_QUEUE.md)，状态迁移见 [隐式状态机清单](./STATE_MACHINES.md)。
+
 生产必须使用 Postgres，checked-in migrations 位于 `ent/postgres-migrations`（`db migrate up`）。未配置 `database.driver` 时驱动为 Postgres（缺 DSN 直接报错，不会新建本地文件）；SQLite 必须显式选择，用于本地/开发/测试，默认文件为 `{{output_dir}}/trajecta.sqlite3`，其 schema 在启动时应用而非版本化迁移。列表页不得依赖扫描文件系统；replay 不得依赖 SQLite 或网络。
 
 会话汇总（`session_summaries`）是唯一仍由写入路径增量维护的派生表。录制路径只把待重建的 session 记进进程内队列，不自己做整会话聚合；`serve` 通过 `Store.StartDerivedRefresh()` 让后台 goroutine 成为唯一消费者（写入直接唤醒，2 秒 ticker 兜底），因此派生重建不再由读取请求买单，读取端最多观察到亚秒级滞后。未启动 flusher 的调用方保持同步语义（读取端先 flush）。
@@ -181,7 +186,7 @@ Monitor 的会话轨迹导出在 `{{output_dir}}/trajectory-cache/` 维护一个
 
 管理操作审计与配置写入的事务边界：一期配置写入（渠道/模型/别名/插件/分析队列/路由/网络代理/速率告警/`function-executors` 持久化/渠道探测与初始标记）与 120b 的 `provider-probe/report/apply`、`provider-model-detect` 在各自的 `ConfigurationTransaction` 提交前插入成功审计行，因此业务提交必然带着审计行、业务回滚必然丢弃该行；只有事务成功返回后请求才被标记为已审计，失败/拒绝由外层中间件的短写补记录失败/拒绝行。`function-executors` 的运行时 registry 更新与路由/网络代理的运行期发布在提交后、`MarkHandled` 之后（成功审计记录的是已提交的配置事实）。120b 的非事务写入——Monitor 的 secret mapping/suppression（bbolt）、project aliases、backfill、reparse/repair-usage/reanalyze、batch reanalyze——由外层中间件在响应后按 2xx/错误补写成功/失败行；MCP 写工具在工具内追加 `source=mcp` 行；CLI 运维/迁移/分析/布局写命令在操作完成后用独立连接追加 `source=cli` 行。这些路径与业务变更之间存在“业务成功、审计短写失败”的非原子窗口：业务结果保留并记录 warning（不返回成功假象），CLI 也不因审计写失败改变结果/退出码；auth store 的独立连接同样如此；统一事务属于后续工作。
 
-并发正确性还依赖几组没有集中声明的状态机：路由健康/熔断与 probation 名额（`Target.tryStart` 在同一次加锁内重验并占用名额）、sticky 绑定、限流器、解析/分析任务队列（claim 用 `UPDATE ... RETURNING`，完成/失败要求 `status='running'` 且 claim token 匹配，worker 运行中周期 reclaim）、历史回填游标、流式还原链、配置发布、渠道探测、TLS 与登录限流。完整的状态、事件、不变式与残余风险见 [隐式状态机清单](./STATE_MACHINES.md)；其中并发/崩溃交错部分另有 TLA+ 模型与 TLC 反例（`formal/`，从仓库根执行 `./formal/run.sh`）。修改这些状态转换时应先改模型与清单，再改代码。
+并发正确性还依赖几组没有集中声明的状态机：路由健康/熔断与 probation 名额（`Target.tryStart` 在同一次加锁内重验并占用名额）、sticky 绑定、限流器、解析/分析任务账本与队列投递（账本 `attempts` 是解析重试计数和所有完成/失败/释放写入的 CAS 令牌；任务由 NATS 消息驱动，`queued` 行由补发器重发；进程内 `keyedMutex`/`jobLocks` 只串行化单实例的同一 trace/任务，跨实例单飞不受支持）、历史回填游标、流式还原链、配置发布、渠道探测、TLS 与登录限流。完整的状态、事件、不变式与残余风险见 [隐式状态机清单](./STATE_MACHINES.md)；其中崩溃/重投与消息交错部分另有 TLA+ 模型（`formal/`，从仓库根执行 `./formal/run.sh`）。修改这些状态转换时应先改模型与清单，再改代码。
 
 渠道配置只来自应用数据库：YAML 的 `upstream` / `upstreams` 已移除，`config.Load` 遇到这两个键会报错并提示在 Monitor 配置。`GET /api/settings/channels` 返回 `channel.Service.HasConfiguration()`：`channels.initialized` 标记为真，或 DB 中已存在任意渠道行，都报告 `{"initialized": true}`；`DELETE /api/settings/channels` 只清除标记，不再触发任何重新导入。不存在 YAML 只读模式，Monitor 的渠道/模型/别名写操作始终走 `ConfigurationTransaction`。
 
@@ -254,6 +259,7 @@ Trajecta 是 local-first 单操作员系统，不是多租户 relay。安全目�
 
 - `pkg/recordfile`、`pkg/replay`、`pkg/llm`、`pkg/observe`：格式、回放、协议归一化与 Observation IR 的单元基线。
 - `internal/proxy`、`internal/router`、`internal/store`、`internal/monitor`：转发、路由、存储与 API 的集成基线。
+- `internal/queue`、`internal/queue/nats`、`internal/jobqueue`：队列契约、JetStream 投递语义、发布/补发与 lane 路由基线。
 - `web/monitor-ui`：`node --test tests-unit/` 单元基线（含调色板对比度）与 Playwright mock 套件、真实服务套件。
 - `unittest/` 与 `tests/fixtures/`：cassette 回放与跨协议矩阵 fixture。
 

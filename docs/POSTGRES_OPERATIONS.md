@@ -316,7 +316,7 @@ Trajecta 常见优化方向：
 - Filter options：解析状态 facet 在有限窗口先按 `trace_observations`/`parse_jobs` 的 `(status, updated_at)` 索引取窗口内更新过的观测/解析任务，再与窗口日志相交；`全部` 窗口用精确反连接去重，避免对每条窗口日志随机回查两张大表。
 - Overview：先分析当前 `logs` 等表的聚合计划和窗口；当前实现不维护派生 bucket 表。
 - Audit trace：按 `response_id`、`request_audit_id`、`conversation_id`、`trace_id` 走窄索引，避免在 audit 表上做模糊搜索。
-- Analysis jobs：worker 取任务稳定使用 `(status, updated_at)` 或等价索引，并限制批量大小。
+- Analysis jobs：任务由 NATS 消息唤醒后按主键读取，worker 不再通过 `(status, updated_at)` 轮询领取，也不限制数据库批量大小；Monitor/MCP 按状态或目标查询 `analysis_jobs` 时仍应走 `(status, updated_at)` / `(target_type, target_id, created_at)` 索引。`parse_jobs` 的 `updated_at` 也不再是租约，不再存在按过期时间批量 reclaim 的查询。
 - JSONB：除非界面稳定需要，不要把 raw payload JSON 查询放到热路径。
 
 Trace list 最新页：

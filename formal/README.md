@@ -1,6 +1,6 @@
 # formal/ — 隐式状态机的 TLA+ 模型
 
-本目录用 TLA+（Leslie Lamport 提出的时序逻辑规范语言）给 Trajecta 内部那些**没有写在类型系统里、却真实存在**的状态机建模，并用 TLC 模型检查器做穷举搜索。目标不是证明业务正确，而是把“并发交错 / 崩溃恢复 / 重入”这类人工 code review 容易漏掉的路径展开成显式反例。
+本目录用 TLA+（Leslie Lamport 提出的时序逻辑规范语言）给 Trajecta 内部那些**没有写在类型系统里、却真实存在**的状态机建模，并用 TLC 模型检查器做穷举搜索。目标不是证明业务正确，而是把“并发交错 / 崩溃恢复 / 重入”这类人工 code review 容易漏掉的路径展开成显式状态空间、反例或不变式。
 
 ## 运行
 
@@ -13,7 +13,7 @@ curl -sSLo .tla/tla2tools.jar \
 ./formal/run.sh            # WORKERS=4 ./formal/run.sh 可并行
 ```
 
-`run.sh` 对每个模型断言预期结果：缺陷配置必须找到预期反例，受保护配置必须通过有界检查。反例日志落在 `formal/out/`（已 gitignore）。当前共 6 个规范、11 个反例配置：`RouterHealth`、`JobQueue`、`KeyRotation`、`PluginConfig`、`OutputIndices`、`LocalRetry`。
+`run.sh` 对每个模型断言预期结果：缺陷配置必须找到预期反例，当前实现的固定配置必须通过有界检查。日志落在 `formal/out/`（已 gitignore）。当前共 7 个规范；`run.sh` 断言 16 个检查配置（其中 8 个用于复现缺陷，其余为固定配置）：`RouterHealth`、`JobQueue`、`AnalysisQueue`、`KeyRotation`、`PluginConfig`、`OutputIndices`、`LocalRetry`。
 
 ## 模型一览
 
@@ -37,27 +37,40 @@ curl -sSLo .tla/tla2tools.jar \
 2. **通道级探测失败被当成健康**：`Select → Start → RefreshFailure(open) → RefreshSuccess(probation) → Complete(FALSE)` 的终态是 `healthy`，而模型级同一事件是 `open`。修复：`Target.onFinish` 增加 `probation && healthFailure → open` 分支。
 3. **准入循环的规范化**：窗口到期用 `now >= openUntil`，与 `canSelect` 的 `now < openUntil` 判定对齐，避免“状态 open 但可选中”的决策轨迹。
 
-### `tla/JobQueue.tla` — 解析/分析任务队列
+### `tla/JobQueue.tla` — 解析任务账本与 NATS 投递
 
-| 常量 | 含义 |
-|---|---|
-| `AtomicEnqueue` | `FALSE` 复现 `ON CONFLICT ... SET status='queued'` 把 running 行打回队列；`TRUE` 是带 running 守卫的 upsert |
-| `SyncClaimGated` | `FALSE` 复现 HTTP 同步执行路径的 `MarkAnalysisJobRunning` 无守卫；`TRUE` 是“创建即 running” |
-| `OwnershipChecked` | `FALSE` 复现按 id 无条件写完成/失败；`TRUE` 是 claim token（attempts）CAS |
-| `SaveObservationKeepsStatus` | `FALSE` 复现把 observe 的 `unsupported` 状态写进 `parse_jobs.status`；`TRUE` 是仅写 `parsed` |
-| `OverrunPossible` | 是否允许一个仍存活的 worker 被 stale reclaim 抢走；用于分别检查“重复执行”和“陈旧写入” |
+建模对象：`parse_jobs` 单条 trace 的账本状态（`queued`、`running`、`parsed`、`degraded`、`failed`；`attempts`、`last_error`、`priority` 中模型只保留 `attempts` 与状态）以及一个 broker 投递槽（无消息 / 待投递 / 处理中）；`MaxAttempts` 对应 `analysis.queue.parse_max_attempts`。当前只支持单实例：`keyedMutex` 串行化同一 trace 的投递，模型据此把重复消息折叠为一个投递槽，不建模跨实例并发。
+
+迁移：入队/重入队（非 `running` 行重置为 `queued`、`attempts=0`；`running` 行保持不变，包括 attempts）、relay 补发 `queued` 行、投递开始（`StartParseJob`，`attempts+1` 并成为本次投递令牌）、开始前发现 attempts 已耗尽（`MarkParseJobFailed`）、`SaveObservationAndDerived` 原子写入 `parsed`、findings 失败转 `degraded` 与成功 `SaveFindings` 修复回 `parsed`、成功 ack、失败在 cap 内回到 `queued` 并延迟重投、失败达到 cap 转 `failed`、`ctx` 中断调用 `ReleaseParseJob` 回到 `queued` 并回退本次 attempt、handler 崩溃后重投（保留已消耗 attempts）、终态行的消息被 ack 丢弃。
 
 被检查的不变式：
 
-- `AtMostOneExecutor`：同一行最多一个执行者；
 - `StatusInVocabulary`：`parse_jobs.status` 只出现状态机认识的取值；
-- `CompletionFromCurrentClaim`：`parsed`/`failed` 必须由当前 claim 写入。
+- `AttemptsWithinCap` / `RunningWithinCap`：attempts 不超过上限，`running` 至少有一次 attempt；
+- `FailedOnlyAtCap`：只有 attempts 达到上限才会进入 `failed`；
+- `QueuedBelowCap`：`queued` 行 attempts 始终低于上限（可被下一次投递启动）；
+- `InflightOwnsAttempt`：处理中投递持有的令牌等于当前 attempts；
+- `CompletionFromCurrentAttempt`：`parsed`/`degraded` 的最后完成令牌与 `failed` 的最后失败令牌都等于当前 attempts；
+- `TerminalHasAttempts`：终态至少消耗过一次 attempt。
 
-TLC 反例：
+模型只检查当前单实例实现的账本与重投交错，**不**建模 NATS `MaxDeliver` 耗尽、队列存储丢失、数据库错误注入、inline reanalysis 对 `parse_jobs` 的旁路写，也不对跨实例并发作保证；这些边界由 `docs/NATS_QUEUE.md` 与 `docs/STATE_MACHINES.md` 说明，失败/取消/重投路径由 Go 测试覆盖。
 
-1. `Enqueue → Claim(w1) → Enqueue(backfill) → Claim(w2)`：w1、w2 同时执行同一行；根因是 re-enqueue 把 running 重置为 queued 并清零 attempts。
-2. `Claim(w1) → SaveObservation("unsupported")`：行进入既不可 claim、也不可 reclaim 的 `unsupported`（进程在 upsert 与 `MarkParseJobDone` 之间崩溃即触发）。修复后该列只写 `parsed`。
-3. `Claim(w1) → SyncMarkRunning(w2) → Complete(w1)`：w2 已把 attempts 推进到 2，w1 仍按 id 把行写成 `parsed`。修复：`MarkParseJobDone` / `RequeueOrFailParseJob` / `ReleaseParseJob` 都要求 `status='running' AND attempts=claim.attempts`。
+### `tla/AnalysisQueue.tla` — 重分析任务账本与 NATS 投递
+
+建模对象：`analysis_jobs` 单任务（`queued`、`running`、`completed`、`failed`、`canceled`；`attempts`）与投递阶段（`idle`、`pending`、`inflight`、`inline`）。`AttemptLimit` 只是有界模型检查的尝试次数上界，**不是**实现中的重试上限——分析任务没有业务重试上限。
+
+迁移：三条创建路径（排队已发布、排队待 relay 补发、inline 创建即 `running`/`attempts=1`）、relay 发布、`StartAnalysisJob`（`queued`/`running` → `running`、`attempts+1`）、完成、非 ctx 失败、`ctx` 中断释放回 `queued`（attempts 不变）、失败状态未能落库时的重投、broker handler 崩溃后重投、inline handler 崩溃（没有消息可重投，行保持 `running`）、操作员取消（`queued`/`running` → `canceled`）以及取消后消息/处理者的收尾。
+
+被检查的不变式：
+
+- `StatusInVocabulary`：`analysis_jobs.status` 只出现状态机认识的取值；
+- `ExecutingTokenMatches`：处理中或 inline 执行持有的令牌等于当前 attempts；
+- `CompletionFromCurrentToken`：`completed`/`failed` 由当前 attempts 令牌写入；
+- `TerminalIsIdle`：完成/失败后没有消息或处理者仍在占用；
+- `CanceledHasNoCompletion`：取消前从未完成或失败；
+- `RunningHasAttempts`：`running` 行至少启动过一次。
+
+边界与 `JobQueue.tla` 相同：不建模 `MaxDeliver` 耗尽、队列存储丢失、数据库写入失败注入与跨实例并发；`AttemptLimit` 仅用于有限状态搜索，inline 崩溃后的 `running` 残留是模型保留的已知状态，不对活性作断言。
 
 ### `tla/KeyRotation.tla` — 本地密钥轮换的崩溃窗口
 
@@ -99,6 +112,6 @@ TLC 反例：
 
 TLA+ 模型是**有界抽象**：真实时间被离散成 `Tick`，数据库隔离级别、HTTP 字节流、磁盘写入顺序都被抽象掉。它证明的是“在这组交错下不变式是否可能被破坏”，不是“Go 代码逐行等价”。因此：
 
-- 本目录的反例都先在 Go 代码里复核（见 [状态机说明](../docs/STATE_MACHINES.md) 的实现与验证入口）；
+- 本目录保留的缺陷配置都先在 Go 代码里复核（见 [状态机说明](../docs/STATE_MACHINES.md) 的实现与验证入口）；`JobQueue`/`AnalysisQueue` 只保留当前实现的固定配置，其余并发/失败边界由 Go 测试覆盖；
 - 修复后仍可能有模型未覆盖的缺陷，模型不替代 race test 与集成测试；
 - 新增状态转换时，先改模型再改代码，避免模型与实现悄悄分叉。

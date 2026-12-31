@@ -23,8 +23,11 @@ jobs:
       run: |
         export POSTGRES_PASSWORD=ci-validation-only
         docker compose -f docker-compose.yml config --quiet
+        COMPOSE_PROFILES=nats docker compose -f docker-compose.yml config --quiet
         docker compose -f docker-compose.yml -f docker-compose.override.yml config --quiet
+        COMPOSE_PROFILES=nats docker compose -f docker-compose.yml -f docker-compose.override.yml config --quiet
         docker compose -f docker-compose.yml -f docker-compose.tools.yml config --quiet
+        COMPOSE_PROFILES=nats docker compose -f docker-compose.yml -f docker-compose.tools.yml config --quiet
         if docker compose -f docker-compose.yml config | grep -qE '^[[:space:]]+build:'; then
           echo "::error::docker-compose.yml must not contain a build section; keep local builds in docker-compose.override.yml."
           exit 1

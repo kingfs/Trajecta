@@ -10,8 +10,6 @@ import { expect, test } from "@playwright/test";
  */
 
 const queue = {
-  parse_batch_size: 10,
-  parse_interval_ms: 5000,
   parse_max_attempts: 3,
   backfill_enabled: true,
   backfill_batch_size: 2,
@@ -19,8 +17,6 @@ const queue = {
   backfill_chunk_size: 1000,
   backfill_low_watermark: 200,
   backfill_scope: "declarers",
-  analysis_batch_size: 5,
-  analysis_interval_ms: 5000,
   queue: { fresh_queued: 4, backfill_queued: 120, running: 1, failed: 7, attributed: 315 },
   backfill: { project_through: "2026-11-20T10:00:00Z", completed_at: null },
   runtime_attached: true,

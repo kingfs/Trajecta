@@ -69,6 +69,8 @@ docker compose -f docker-compose.yml exec trajecta /app/bin/trajecta \
 
 上面的命令使用已发布镜像，显式 `-f docker-compose.yml` 是为了不叠加本地 override。修改代码后要本地构建时，在仓库根目录直接跑 `docker compose up --build -d`（或 `task docker:up`）：Compose 会自动叠加 `docker-compose.override.yml`，从当前 checkout 构建 `trajecta:local`。
 
+任务队列默认使用进程内嵌入式 NATS，不需要额外容器。需要独立 NATS 服务时，按[任务队列与 NATS 投递](docs/NATS_QUEUE.md)在 `.env` 中启用 `COMPOSE_PROFILES=nats` 并切到 `external` 模式即可。
+
 ### 方式二：从源码运行
 
 需要 Go 1.27+，[Task](https://taskfile.dev) 可选但推荐。

@@ -15,13 +15,14 @@ import { useWriteMutation } from "@/lib/mutations";
 import { SystemPanel } from "./format";
 
 /**
- * The parse queue: two lanes, one policy.
+ * Parsing and historical backfill: NATS dispatch plus a paced sweep.
  *
- * Fresh traffic (the trace the proxy just recorded) and the historical sweep
- * (re-deriving project attribution for old cassettes) have different urgency
- * and different volume, so they are claimed separately and paced separately.
- * Nothing here is a one-shot job: the sweep tops its own queue up while it walks
- * backwards through recorded_at, and stops on its own at the oldest trace.
+ * Fresh traces and on-demand reanalysis are dispatched through queue
+ * subscriptions, so there is no polling cadence to tune here. What remains is
+ * the parse retry bound and the historical sweep's pacing: the sweep re-derives
+ * project attribution for old cassettes and runs continuously in the
+ * background. It tops its own queue up while it walks backwards through
+ * recorded_at, and stops on its own at the oldest trace.
  *
  * The values are stored in `app_settings`, not YAML, because the right rate
  * depends on the deployment's disk and database headroom right now. A save
@@ -45,8 +46,6 @@ type QueueBackfill = {
 
 type QueueView = {
   runtime_attached?: boolean;
-  parse_batch_size?: number;
-  parse_interval_ms?: number;
   parse_max_attempts?: number;
   backfill_enabled?: boolean;
   backfill_batch_size?: number;
@@ -54,15 +53,11 @@ type QueueView = {
   backfill_chunk_size?: number;
   backfill_low_watermark?: number;
   backfill_scope?: string;
-  analysis_batch_size?: number;
-  analysis_interval_ms?: number;
   queue?: QueueDepth;
   backfill?: QueueBackfill;
 };
 
 type QueueForm = {
-  parse_batch_size: number | string;
-  parse_interval_ms: number | string;
   parse_max_attempts: number | string;
   backfill_enabled: boolean;
   backfill_batch_size: number | string;
@@ -70,8 +65,6 @@ type QueueForm = {
   backfill_chunk_size: number | string;
   backfill_low_watermark: number | string;
   backfill_scope: "all" | "declarers";
-  analysis_batch_size: number | string;
-  analysis_interval_ms: number | string;
 };
 
 // The policy form is two columns from the small breakpoint up; a section
@@ -201,33 +194,7 @@ export function AnalysisQueuePanel() {
           save.mutate(payloadFromForm(form as QueueForm));
         }}
       >
-        <h3 className={SECTION}>{t("system.queueFreshSection")}</h3>
-        <label className={FIELD} htmlFor="queue-parse-batch">
-          {t("system.queueBatchSize")}
-          <Input
-            id="queue-parse-batch"
-            type="number"
-            min="1"
-            max="500"
-            value={form.parse_batch_size}
-            onChange={(event) => update("parse_batch_size", event.target.value)}
-            disabled={save.isPending}
-          />
-          <span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.queueBatchSizeHint")}</span>
-        </label>
-        <label className={FIELD} htmlFor="queue-parse-interval">
-          {t("system.queueInterval")}
-          <Input
-            id="queue-parse-interval"
-            type="number"
-            min="200"
-            step="100"
-            value={form.parse_interval_ms}
-            onChange={(event) => update("parse_interval_ms", event.target.value)}
-            disabled={save.isPending}
-          />
-          <span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.queueIntervalHint")}</span>
-        </label>
+        <h3 className={SECTION}>{t("system.queueDispatchSection")}</h3>
         <label className={FIELD} htmlFor="queue-parse-max-attempts">
           {t("system.queueMaxAttempts")}
           <Input
@@ -319,32 +286,6 @@ export function AnalysisQueuePanel() {
           <span className="system-note text-xs leading-relaxed text-muted-foreground">{t("system.queueBackfillScopeHint")}</span>
         </label>
 
-        <h3 className={SECTION}>{t("system.queueAnalysisSection")}</h3>
-        <label className={FIELD} htmlFor="queue-analysis-batch">
-          {t("system.queueAnalysisBatchSize")}
-          <Input
-            id="queue-analysis-batch"
-            type="number"
-            min="1"
-            max="500"
-            value={form.analysis_batch_size}
-            onChange={(event) => update("analysis_batch_size", event.target.value)}
-            disabled={save.isPending}
-          />
-        </label>
-        <label className={FIELD} htmlFor="queue-analysis-interval">
-          {t("system.queueAnalysisInterval")}
-          <Input
-            id="queue-analysis-interval"
-            type="number"
-            min="200"
-            step="100"
-            value={form.analysis_interval_ms}
-            onChange={(event) => update("analysis_interval_ms", event.target.value)}
-            disabled={save.isPending}
-          />
-        </label>
-
         <div className={ACTIONS}>
           <Button variant="primary" type="submit" disabled={save.isPending}>
             {t("common.save")}
@@ -375,8 +316,6 @@ export function AnalysisQueuePanel() {
 
 function formFromPayload(payload: QueueView | null | undefined): QueueForm {
   return {
-    parse_batch_size: payload?.parse_batch_size ?? 10,
-    parse_interval_ms: payload?.parse_interval_ms ?? 5000,
     parse_max_attempts: payload?.parse_max_attempts ?? 3,
     backfill_enabled: Boolean(payload?.backfill_enabled),
     backfill_batch_size: payload?.backfill_batch_size ?? 2,
@@ -384,15 +323,11 @@ function formFromPayload(payload: QueueView | null | undefined): QueueForm {
     backfill_chunk_size: payload?.backfill_chunk_size ?? 1000,
     backfill_low_watermark: payload?.backfill_low_watermark ?? 200,
     backfill_scope: payload?.backfill_scope === "all" ? "all" : "declarers",
-    analysis_batch_size: payload?.analysis_batch_size ?? 5,
-    analysis_interval_ms: payload?.analysis_interval_ms ?? 5000,
   };
 }
 
 function payloadFromForm(form: QueueForm) {
   return {
-    parse_batch_size: Number(form.parse_batch_size),
-    parse_interval_ms: Number(form.parse_interval_ms),
     parse_max_attempts: Number(form.parse_max_attempts),
     backfill_enabled: form.backfill_enabled,
     backfill_batch_size: Number(form.backfill_batch_size),
@@ -400,7 +335,5 @@ function payloadFromForm(form: QueueForm) {
     backfill_chunk_size: Number(form.backfill_chunk_size),
     backfill_low_watermark: Number(form.backfill_low_watermark),
     backfill_scope: form.backfill_scope === "all" ? "all" : "declarers",
-    analysis_batch_size: Number(form.analysis_batch_size),
-    analysis_interval_ms: Number(form.analysis_interval_ms),
   };
 }
