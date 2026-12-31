@@ -56,16 +56,15 @@ type doctorSummary struct {
 }
 
 type doctorConfigSummary struct {
-	ConfigPath      string                     `json:"config_path"`
-	Server          configInspectServer        `json:"server"`
-	Monitor         configInspectMonitor       `json:"monitor"`
-	MCP             configInspectMCP           `json:"mcp"`
-	Database        configInspectDatabase      `json:"database"`
-	Trace           configInspectTrace         `json:"trace"`
-	ResponsesServer configInspectResponses     `json:"responses_server"`
-	Tools           configInspectTools         `json:"tools"`
-	ProviderProbe   configInspectProviderProbe `json:"provider_probe"`
-	Upstreams       doctorUpstreamsSummary     `json:"upstreams"`
+	ConfigPath      string                 `json:"config_path"`
+	Server          configInspectServer    `json:"server"`
+	Monitor         configInspectMonitor   `json:"monitor"`
+	MCP             configInspectMCP       `json:"mcp"`
+	Database        configInspectDatabase  `json:"database"`
+	Trace           configInspectTrace     `json:"trace"`
+	ResponsesServer configInspectResponses `json:"responses_server"`
+	Tools           configInspectTools     `json:"tools"`
+	Upstreams       doctorUpstreamsSummary `json:"upstreams"`
 }
 
 type doctorUpstreamsSummary struct {
@@ -197,7 +196,6 @@ func buildDoctorConfigSummary(configPath string, cfg *appconfig.Config) doctorCo
 		Trace:           inspect.Trace,
 		ResponsesServer: inspect.ResponsesServer,
 		Tools:           inspect.Tools,
-		ProviderProbe:   inspect.ProviderProbe,
 	}
 	return summary
 }

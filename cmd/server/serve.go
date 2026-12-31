@@ -217,15 +217,13 @@ func runServeWithConfig(configPath string) int {
 	// cadence to tune.
 	analysisQueueSettings := observeworker.NewRuntimeSettings(traceStore.LoadAnalysisQueueSettings(context.Background()))
 	parseWorker := observeworker.NewParser(traceStore, observeworker.Options{
-		Settings:     analysisQueueSettings,
-		Detectors:    detectorRuntime,
-		AutoScan:     cfg.Analysis.AutoScanFindings,
-		ParserEngine: cfg.Analysis.ParserEngine,
+		Settings:  analysisQueueSettings,
+		Detectors: detectorRuntime,
+		AutoScan:  cfg.Analysis.AutoScanFindings,
 	})
 	backfillPlanner := observeworker.NewBackfillPlanner(traceStore, analysisQueueSettings)
 	analysisWorker := reanalysis.NewWorker(traceStore, reanalysis.WorkerOptions{
 		DetectorRuntime: detectorRuntime,
-		ParserEngine:    cfg.Analysis.ParserEngine,
 	})
 	runner := jobqueue.NewRunner(jobqueue.RunnerOptions{
 		Backend:  queueBroker,

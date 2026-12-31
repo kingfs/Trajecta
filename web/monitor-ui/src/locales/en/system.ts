@@ -1,4 +1,4 @@
-/* The system page and its tabs: TLS, network, host, database, queue, tools and operation audits. */
+/* The system page and its tabs: network, host, database, queue, tools and operation audits. */
 export default {
   "system.tabQueue": "Analysis queue",
   "system.queueStatusTitle": "Queue status",
@@ -264,7 +264,6 @@ export default {
   "system.actionDatabase": "Open database statistics",
   "system.actionSlow": "Open slow queries",
   "system.actionQueue": "Adjust queue policy",
-  "system.actionTLS": "Upload certificate",
   "system.actionProxy": "Configure proxy",
   "system.actionTools": "Configure server tools",
   "system.partialUnknown": "Partly unknown",
@@ -279,17 +278,10 @@ export default {
   "system.stateDirect": "Direct",
   "system.stateFailing": "Failures",
   "system.stateRecording": "Recording",
-  "system.stateExpiring": "Expiring soon",
-  "system.stateExpired": "Expired",
-  "system.stateReloadFailed": "Reload failed",
   "system.unsupportedState": "Not applicable",
   "system.toolsDegraded": "Misconfigured",
   "system.retry": "Retry",
   "system.regionFailed": "Read failed",
-  "system.tlsDaysLeft": "Days left",
-  "system.tlsValidUntil": "Valid until",
-  "system.tlsExpiringDetail": "The certificate expires in {count} days; replace it now.",
-  "system.daysValue": "{count} d",
   "system.proxyEffective": "Effective HTTPS proxy",
   "system.proxyEffectiveShort": "Effective proxy",
   "system.proxyExceptions": "NO_PROXY entries",

@@ -40,7 +40,7 @@ func seedKeysetListTrace(t *testing.T, st *store.Store, dir, name string, record
 func getTraceList(t *testing.T, st *store.Store, query string) (listResponse, int) {
 	t.Helper()
 	rr := httptest.NewRecorder()
-	listAPIHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/traces?"+query, nil))
+	traceListReadHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/traces?"+query, nil))
 	var payload listResponse
 	if rr.Code == http.StatusOK {
 		if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {

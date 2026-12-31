@@ -278,10 +278,10 @@ func TestEmptyListReadModelsMatchMonitorHandlers(t *testing.T) {
 	assertParityJSON(t, modelHandler, modelList)
 }
 
-// TestTransportListRoutesMatchLegacyFallback is the P-16b gate: the mounted
-// transport route (the default) and the ?legacy=1 fallback must answer the
-// same JSON for every list, filter, keyset page and paging error.
-func TestTransportListRoutesMatchLegacyFallback(t *testing.T) {
+// TestTransportListRoutesIgnoreLegacyQuery guards the retired ?legacy=1 read
+// fallback: the query parameter is ordinary and ignored, so a GET carrying it
+// still reaches the read model and returns the same JSON as the plain request.
+func TestTransportListRoutesIgnoreLegacyQuery(t *testing.T) {
 	st := seedListParityStore(t)
 	mux := newParityMonitorMux(t, st, time.UTC)
 
@@ -290,8 +290,6 @@ func TestTransportListRoutesMatchLegacyFallback(t *testing.T) {
 		{"sessions project filter", "/api/sessions?window=all&page=1&page_size=10&project=%2Frepo%2Falpha"},
 		{"traces", "/api/traces?window=all&page_size=10"},
 		{"traces filter", "/api/traces?window=all&page_size=10&model=gpt-4o&status=200"},
-		{"traces multi filter", "/api/traces?window=all&page_size=10&model=gpt-4o,claude-3-5-sonnet&channel=alpha,beta&provider=openai,anthropic"},
-		{"sessions multi filter", "/api/sessions?window=all&page=1&page_size=10&model=gpt-4o,claude-3-5-sonnet&channel=alpha,beta&provider=openai,anthropic"},
 		{"channels", "/api/channels?window=all"},
 		{"channels without usage", "/api/channels?window=all&include_usage=0"},
 		{"models", "/api/models?window=all"},
@@ -299,120 +297,13 @@ func TestTransportListRoutesMatchLegacyFallback(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			transportStatus, transportBody := parityRequest(t, mux, http.MethodGet, tc.path)
-			legacyStatus, legacyBody := parityRequest(t, mux, http.MethodGet, legacyListPath(t, tc.path))
-			if transportStatus != http.StatusOK || legacyStatus != http.StatusOK {
-				t.Fatalf("statuses = transport %d, legacy %d, want 200/200\nlegacy: %s", transportStatus, legacyStatus, legacyBody)
+			plainStatus, plainBody := parityRequest(t, mux, http.MethodGet, tc.path)
+			legacyStatus, legacyBody := parityRequest(t, mux, http.MethodGet, tc.path+"&legacy=1")
+			if plainStatus != http.StatusOK || legacyStatus != http.StatusOK {
+				t.Fatalf("statuses = plain %d, legacy query %d, want 200/200\nlegacy: %s", plainStatus, legacyStatus, legacyBody)
 			}
-			assertJSONBodiesEquivalent(t, transportBody, legacyBody)
+			assertJSONBodiesEquivalent(t, plainBody, legacyBody)
 		})
-	}
-
-	t.Run("traces keyset pages", func(t *testing.T) {
-		cursor := ""
-		seen := 0
-		for page := 0; page < 5; page++ {
-			path := "/api/traces?window=all&page_size=1"
-			if cursor != "" {
-				path += "&cursor=" + url.QueryEscape(cursor)
-			}
-			transportStatus, transportBody := parityRequest(t, mux, http.MethodGet, path)
-			legacyStatus, legacyBody := parityRequest(t, mux, http.MethodGet, legacyListPath(t, path))
-			if transportStatus != http.StatusOK || legacyStatus != http.StatusOK {
-				t.Fatalf("page %d statuses = transport %d, legacy %d, want 200/200", page, transportStatus, legacyStatus)
-			}
-			assertJSONBodiesEquivalent(t, transportBody, legacyBody)
-			if page == 0 && parseNextCursor(t, transportBody) == "" {
-				t.Fatalf("keyset fixture did not produce a next_cursor: %s", transportBody)
-			}
-			seen++
-			cursor = parseNextCursor(t, transportBody)
-			if cursor == "" {
-				return
-			}
-		}
-		t.Fatalf("keyset pagination did not terminate after %d pages", seen)
-	})
-
-	t.Run("traces invalid cursor", func(t *testing.T) {
-		path := "/api/traces?window=all&page_size=10&cursor=" + url.QueryEscape("not-a-cursor")
-		transportStatus, transportBody := parityRequest(t, mux, http.MethodGet, path)
-		legacyStatus, legacyBody := parityRequest(t, mux, http.MethodGet, legacyListPath(t, path))
-		if transportStatus != http.StatusBadRequest || legacyStatus != http.StatusBadRequest {
-			t.Fatalf("invalid cursor statuses = transport %d, legacy %d, want 400/400", transportStatus, legacyStatus)
-		}
-		assertJSONBodiesEquivalent(t, transportBody, legacyBody)
-	})
-
-	t.Run("traces cursor and page conflict", func(t *testing.T) {
-		_, firstBody := parityRequest(t, mux, http.MethodGet, "/api/traces?window=all&page_size=1")
-		cursor := parseNextCursor(t, firstBody)
-		if cursor == "" {
-			t.Fatalf("keyset fixture did not produce a cursor: %s", firstBody)
-		}
-		path := "/api/traces?window=all&page=2&page_size=1&cursor=" + url.QueryEscape(cursor)
-		transportStatus, transportBody := parityRequest(t, mux, http.MethodGet, path)
-		legacyStatus, legacyBody := parityRequest(t, mux, http.MethodGet, legacyListPath(t, path))
-		if transportStatus != http.StatusBadRequest || legacyStatus != http.StatusBadRequest {
-			t.Fatalf("cursor+page statuses = transport %d, legacy %d, want 400/400", transportStatus, legacyStatus)
-		}
-		assertJSONBodiesEquivalent(t, transportBody, legacyBody)
-	})
-}
-
-// TestTransportListRoutesMatchLegacyOnEmptyStore covers the four lists with no
-// rows so the empty-items encoding cannot drift between the two paths.
-func TestTransportListRoutesMatchLegacyOnEmptyStore(t *testing.T) {
-	dir := t.TempDir()
-	st, err := store.NewWithDatabase(dir, "sqlite", filepath.Join(dir, "trace_index.sqlite3"), 4, 4)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	mux := newParityMonitorMux(t, st, time.UTC)
-
-	for _, path := range []string{
-		"/api/sessions?window=all",
-		"/api/traces?window=all",
-		"/api/channels?window=all",
-		"/api/models?window=all",
-	} {
-		transportStatus, transportBody := parityRequest(t, mux, http.MethodGet, path)
-		legacyStatus, legacyBody := parityRequest(t, mux, http.MethodGet, legacyListPath(t, path))
-		if transportStatus != http.StatusOK || legacyStatus != http.StatusOK {
-			t.Fatalf("GET %s statuses = transport %d, legacy %d, want 200/200", path, transportStatus, legacyStatus)
-		}
-		assertJSONBodiesEquivalent(t, transportBody, legacyBody)
-	}
-}
-
-// TestTransportListRoutesMatchLegacyOnDatabaseError pins the 500 body for a
-// failing store: the transport must keep the Monitor's stage prefixes
-// ("query error: ...", "stats error: ...", ...) instead of adding or dropping
-// one of its own.
-func TestTransportListRoutesMatchLegacyOnDatabaseError(t *testing.T) {
-	dir := t.TempDir()
-	st, err := store.NewWithDatabase(dir, "sqlite", filepath.Join(dir, "trace_index.sqlite3"), 4, 4)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close store: %v", err)
-	}
-	mux := newParityMonitorMux(t, st, time.UTC)
-
-	for _, path := range []string{
-		"/api/sessions?window=all",
-		"/api/traces?window=all",
-		"/api/channels?window=all",
-		"/api/models?window=all",
-	} {
-		transportStatus, transportBody := parityRequest(t, mux, http.MethodGet, path)
-		legacyStatus, legacyBody := parityRequest(t, mux, http.MethodGet, legacyListPath(t, path))
-		if transportStatus != http.StatusInternalServerError || legacyStatus != http.StatusInternalServerError {
-			t.Fatalf("GET %s statuses = transport %d, legacy %d, want 500/500", path, transportStatus, legacyStatus)
-		}
-		assertJSONBodiesEquivalent(t, transportBody, legacyBody)
 	}
 }
 
@@ -422,18 +313,6 @@ func parityRequest(t *testing.T, mux *http.ServeMux, method, path string) (int, 
 	recorder := httptest.NewRecorder()
 	mux.ServeHTTP(recorder, request)
 	return recorder.Code, recorder.Body.Bytes()
-}
-
-func legacyListPath(t *testing.T, path string) string {
-	t.Helper()
-	parsed, err := url.Parse(path)
-	if err != nil {
-		t.Fatalf("parse %s: %v", path, err)
-	}
-	values := parsed.Query()
-	values.Set("legacy", "1")
-	parsed.RawQuery = values.Encode()
-	return parsed.String()
 }
 
 func parseNextCursor(t *testing.T, body []byte) string {

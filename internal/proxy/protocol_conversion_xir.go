@@ -9,9 +9,8 @@ import (
 	xirconvert "github.com/kingfs/Trajecta/pkg/xir/convert"
 )
 
-// convertRequestBodyXIR converts a request through the Exchange IR hub. It is
-// the opt-in `protocol_conversion_engine: xir` path; the legacy pkg/llm path
-// remains the default while the two engines are compared.
+// convertRequestBodyXIR converts a request through the Exchange IR hub. XIR is
+// the only conversion engine; the old pkg/llm adapter path was removed.
 func (c *protocolConversion) convertRequestBodyXIR(body []byte) ([]byte, []protocolconvert.Warning, error) {
 	from, to, err := xirProtocols(c.clientProtocol, c.upstreamProtocol)
 	if err != nil {

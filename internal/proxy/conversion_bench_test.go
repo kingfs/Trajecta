@@ -2,8 +2,8 @@ package proxy
 
 // End-to-end proxy benchmarks for the conversion hot path: the same client
 // request through the whole handler (auth, routing, conversion, recording) with
-// a local stub upstream, once per conversion engine, plus a native passthrough
-// baseline that runs the same handler without conversion.
+// a local stub upstream, plus a native passthrough baseline that runs the same
+// handler without conversion. XIR is the only conversion engine.
 //
 //	go test -run '^$' -bench 'BenchmarkHandlerConversion' -benchmem -count 6 ./internal/proxy
 
@@ -24,7 +24,7 @@ import (
 
 // conversionBenchHandler builds a handler whose only upstream serves one wire
 // protocol. A chat entrypoint then has to be converted to it.
-func conversionBenchHandler(b *testing.B, engine, upstreamAPIType, upstreamBody string) *httptest.Server {
+func conversionBenchHandler(b *testing.B, upstreamAPIType, upstreamBody string) *httptest.Server {
 	b.Helper()
 	oldLogger := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -67,7 +67,6 @@ func conversionBenchHandler(b *testing.B, engine, upstreamAPIType, upstreamBody 
 		},
 	}
 	cfg.Router.Selection.ProtocolConversion = true
-	cfg.Router.Selection.ProtocolConversionEngine = engine
 	cfg.Debug.OutputDir = outputDir
 	cfg.Debug.MaskKey = true
 
@@ -114,23 +113,19 @@ func runBenchRequests(b *testing.B, server *httptest.Server, path, body string) 
 }
 
 // BenchmarkHandlerConversion measures the whole request path when the client
-// speaks chat and the only upstream speaks Messages, so both engines convert
-// the request and the response.
+// speaks chat and the only upstream speaks Messages, so XIR converts the
+// request and the response.
 func BenchmarkHandlerConversion(b *testing.B) {
-	for _, engine := range []string{"legacy", "xir"} {
-		b.Run(engine, func(b *testing.B) {
-			server := conversionBenchHandler(b, engine, "messages", benchMessagesBody)
-			b.ReportAllocs()
-			b.ResetTimer()
-			runBenchRequests(b, server, "/v1/chat/completions", benchChatBody)
-		})
-	}
+	server := conversionBenchHandler(b, "messages", benchMessagesBody)
+	b.ReportAllocs()
+	b.ResetTimer()
+	runBenchRequests(b, server, "/v1/chat/completions", benchChatBody)
 }
 
 // BenchmarkHandlerNativePassthrough is the no-conversion baseline for the same
 // handler shape: the upstream serves Chat Completions natively.
 func BenchmarkHandlerNativePassthrough(b *testing.B) {
-	server := conversionBenchHandler(b, "xir", "chat_completions", benchChatUpstream)
+	server := conversionBenchHandler(b, "chat_completions", benchChatUpstream)
 	b.ReportAllocs()
 	b.ResetTimer()
 	runBenchRequests(b, server, "/v1/chat/completions", benchChatBody)
@@ -141,14 +136,10 @@ func BenchmarkHandlerNativePassthrough(b *testing.B) {
 // the handler bookkeeping.
 func BenchmarkHandlerConversionLargeBody(b *testing.B) {
 	large := fmt.Sprintf(`{"model":"bench-model","max_tokens":512,"messages":[{"role":"user","content":%q}]}`, benchLongPrompt())
-	for _, engine := range []string{"legacy", "xir"} {
-		b.Run(engine, func(b *testing.B) {
-			server := conversionBenchHandler(b, engine, "messages", benchMessagesBody)
-			b.ReportAllocs()
-			b.ResetTimer()
-			runBenchRequests(b, server, "/v1/chat/completions", large)
-		})
-	}
+	server := conversionBenchHandler(b, "messages", benchMessagesBody)
+	b.ReportAllocs()
+	b.ResetTimer()
+	runBenchRequests(b, server, "/v1/chat/completions", large)
 }
 
 func benchLongPrompt() string {
@@ -158,19 +149,15 @@ func benchLongPrompt() string {
 
 // BenchmarkHandlerAgentTrajectory256K drives a 256 KiB multi-step agent request
 // through the whole handler (auth, routing, chat -> Messages conversion,
-// recording) for both engines. This is the deployment-shape cost a converted
-// long-context request pays; the library benchmarks isolate the conversion part.
+// recording). This is the deployment-shape cost a converted long-context
+// request pays; the library benchmarks isolate the conversion part.
 func BenchmarkHandlerAgentTrajectory256K(b *testing.B) {
 	trajectory := benchcorpus.Agent(benchcorpus.Agent256KBytes, benchcorpus.Options{Secrets: true})
 	trajectory.Model = "bench-model" // the benchmark channel's declared model
 	body := string(benchcorpus.EncodeChat(trajectory))
-	for _, engine := range []string{"legacy", "xir"} {
-		b.Run(engine, func(b *testing.B) {
-			server := conversionBenchHandler(b, engine, "messages", benchMessagesBody)
-			b.ReportAllocs()
-			b.SetBytes(int64(len(body)))
-			b.ResetTimer()
-			runBenchRequests(b, server, "/v1/chat/completions", body)
-		})
-	}
+	server := conversionBenchHandler(b, "messages", benchMessagesBody)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(body)))
+	b.ResetTimer()
+	runBenchRequests(b, server, "/v1/chat/completions", body)
 }

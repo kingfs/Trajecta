@@ -32,8 +32,6 @@ const (
 
 type Options struct {
 	Router *router.Router
-	// ParserEngine mirrors analysis.parser_engine for the MCP reanalysis tools.
-	ParserEngine string
 	// TokenPrefix resolves an API token id to its display prefix for MCP
 	// operation-audit rows. Optional: a nil lookup leaves actor_token_prefix
 	// blank. It must never return a raw token or hash.
@@ -379,14 +377,13 @@ type systemEventSummaryOutput struct {
 type serverAPI struct {
 	handler       http.Handler
 	store         *store.Store
-	parserEngine  string
 	tokenPrefix   func(ctx context.Context, username string, tokenID int) string
 	auditRecorder *opaudit.Recorder
 }
 
 func New(traceStore *store.Store, opts Options) *mcp.Server {
 	mux := http.NewServeMux()
-	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{Router: opts.Router, ParserEngine: opts.ParserEngine})
+	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{Router: opts.Router})
 
 	auditRecorder := opts.auditRecorder
 	if auditRecorder == nil && traceStore != nil {
@@ -395,7 +392,6 @@ func New(traceStore *store.Store, opts Options) *mcp.Server {
 	api := &serverAPI{
 		handler:       mux,
 		store:         traceStore,
-		parserEngine:  opts.ParserEngine,
 		tokenPrefix:   opts.TokenPrefix,
 		auditRecorder: auditRecorder,
 	}
@@ -1065,7 +1061,7 @@ func (a *serverAPI) reanalyzeTrace(ctx context.Context, req *mcp.CallToolRequest
 	if err := a.requireStoreSync(); err != nil {
 		return fail("unavailable", err)
 	}
-	svc := reanalysis.New(a.store, reanalysis.Options{ParserEngine: a.parserEngine})
+	svc := reanalysis.New(a.store, reanalysis.Options{})
 	if in.Async {
 		var job store.AnalysisJobRecord
 		var err error
@@ -1125,7 +1121,7 @@ func (a *serverAPI) reanalyzeSession(ctx context.Context, req *mcp.CallToolReque
 	if err := a.requireStoreSync(); err != nil {
 		return fail("unavailable", err)
 	}
-	svc := reanalysis.New(a.store, reanalysis.Options{ParserEngine: a.parserEngine})
+	svc := reanalysis.New(a.store, reanalysis.Options{})
 	if in.Async {
 		job, err := svc.EnqueueSessionReanalyze(sessionID, reanalysis.SessionOptions{Reparse: reparse, Scan: scan})
 		if err != nil {

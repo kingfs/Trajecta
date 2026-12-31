@@ -328,7 +328,6 @@ export default {
   "routing.strategyPreferLocalServer": "prefer_local_server — 优先本地 Responses 服务，回退原生",
   "routing.strategyNativeOnly": "native_only — 仅使用原生 Responses 上游",
   "routing.strategyLocalServerOnly": "local_server_only — 仅使用本地 Responses 服务（需要 Chat Completions 上游）",
-  "routing.selectionPolicy": "选择策略",
   "routing.priorityMode": "优先级模式",
   "routing.planEngine": "规划引擎",
   "routing.planLegacy": "Legacy 成本",

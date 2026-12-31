@@ -2980,7 +2980,7 @@ function longSystemPrompt() {
 }
 
 function routingSettingsPayload() {
-  return { responses_strategy: "auto", selection_policy: "p2c" };
+  return { responses_strategy: "auto", priority_mode: "compat", plan_engine: "legacy" };
 }
 
 function routeInspectPayload(request) {

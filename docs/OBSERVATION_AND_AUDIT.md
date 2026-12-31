@@ -12,7 +12,7 @@ Trajecta 的观测层把记录下来的原始 HTTP 交换解析成语义结构�
 
 ## 解析管道
 
-`.http cassette → XIR 解析/Observation 投影 → SaveObservationAndDerived（observation + 资源 + 项目，单事务） → observation 检测器 → SaveFindings`。`analysis.parser_engine` 默认 `xir`，可选 `observe` 回退；无 XIR codec 的客户端入口交换回退 observe。
+`.http cassette → XIR 解析/Observation 投影 → SaveObservationAndDerived（observation + 资源 + 项目，单事务） → observation 检测器 → SaveFindings`。`analysis.parser_engine` 仅支持 `xir`（默认）；无 XIR codec 的客户端入口交换在内部回退 observe。旧 `observe` 可选回退值已移除（不再支持），旧配置加载时直接报错。
 
 - recorder/finalize、历史回填 planner、资源/项目 backfill、导入与 `trajecta analyze scan-cassettes` 通过写 `parse_jobs` 账本入队；解析经持久事件流 `cassette.recorded.fresh`（新流量）与 `cassette.recorded.backfill`（历史）投递给 `observeworker.Parser.HandleTrace`（消费组 `parse-workers`），不再是 work-queue topic。`app_settings.analysis.queue` 只保留解析最大尝试数与历史回填节奏/范围，热应用不需重启；配置与消息流程见 [异步消息与任务队列](./NATS_QUEUE.md)。
 - worker 从账本读取行并用 `StartParseJob` 原子开始一次投递（`attempts+1`）；完成/失败/释放都按 `attempts` 令牌校验，避免陈旧投递覆盖新状态。没有数据库租约或 reclaim：未 ack 的事件由 JetStream 在 `AckWait` 后重投，执行期间由 `InProgress` 心跳保活；解析失败按 `parse_max_attempts` 重试，达到上限后记为 `failed`。`memory` 后端不持久、`AckWait` 不生效且不重放订阅前的事件，仅用于单进程/测试或明确接受尽力投递的部署。
@@ -344,7 +344,7 @@ analyzer 的 finding 是“每个节点、每个规则一条”，因为每条�
 
 ## 观测解析引擎选择
 
-`analysis.parser_engine` 选择把 cassette 解析成持久化 observation IR 的实现：`xir`（默认，`internal/xirobserve`：XIR codec 解码 + 投影到同一份 `observe.TraceObservation` 形状）或 `observe`（回退，`pkg/observe` 的四协议解析器 + entry parser，保留一个发布周期）。
+`analysis.parser_engine` 选择把 cassette 解析成持久化 observation IR 的实现：现在只有 `xir`（默认，`internal/xirobserve`：XIR codec 解码 + 投影到同一份 `observe.TraceObservation` 形状）。旧的 `observe` 用户可选项已移除（不再支持），`parser_engine: observe` 在 `config.Load` 时被拒绝并提示使用 `xir`；XIR 对无 codec 的客户端入口交换（entry exchange）仍在内部回退 `pkg/observe` 的四协议解析器 + entry parser，这条内部 fallback 不属于用户可选引擎。
 
 - `xir` 覆盖四协议的非流式与流式响应（SSE 折叠成对应协议的完整响应体后交给 codec）；entry exchange 没有 xir codec，返回 `ErrUnsupported` 由 observe 承接。切换默认前必须先通过 findings / tools / usage / 资源对账（`internal/xirobserve/parity_test.go`）。
 - 两种引擎写出的 observation 存储形状一致，Monitor/MCP/检测器不需要分支；`parser` 字段记录实际引擎（`xir` 或 `openai`/`anthropic`/`gemini`/`entry`）。

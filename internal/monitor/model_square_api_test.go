@@ -369,7 +369,7 @@ func TestModelListTrendsAndRollingToday(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/models?window=today", nil)
 	rr := httptest.NewRecorder()
-	modelListAPIHandler(st).ServeHTTP(rr, req)
+	modelListReadHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("model list status = %d, body=%s", rr.Code, rr.Body.String())
 	}
@@ -418,7 +418,7 @@ func TestModelListTrendsAndRollingToday(t *testing.T) {
 	// configured channels (including a channel with no rows).
 	req = httptest.NewRequest(http.MethodGet, "/api/models?window=all", nil)
 	rr = httptest.NewRecorder()
-	modelListAPIHandler(st).ServeHTTP(rr, req)
+	modelListReadHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("model list(all) status = %d, body=%s", rr.Code, rr.Body.String())
 	}
@@ -446,7 +446,7 @@ func TestModelListTrendsAndRollingToday(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodGet, "/api/channels?window=all", nil)
 	rr = httptest.NewRecorder()
-	channelListCreateAPIHandler(st, nil, nil).ServeHTTP(rr, req)
+	channelListReadHandler(st).ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("channel list(all) status = %d, body=%s", rr.Code, rr.Body.String())
 	}
