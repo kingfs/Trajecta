@@ -424,6 +424,11 @@ func newHandler(cfg *config.Config, st *store.Store, functionExecutorManager *fu
 			return nil, fmt.Errorf("initialize router: %w", err)
 		}
 	}
+	// One startup read of routing.settings feeds the process-local strategy
+	// snapshot every request reads; a failed or missing read stays on auto.
+	if err := rtr.SetResponsesStrategy(loadStoredResponsesStrategy(context.Background(), st)); err != nil {
+		return nil, fmt.Errorf("apply routing settings: %w", err)
+	}
 
 	// Build the vault before the recorder: opening the mapping store can fail
 	// (locked file, unwritable path), and the recorder starts background
@@ -832,6 +837,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeRequestBodyError(w, r, err)
 		return
 	}
+	// The body is final from here on: stream_options injection and every body
+	// rewrite return a new slice rather than mutating this one. Attach one
+	// request-scoped envelope cache so token policy, the /v1/responses probes,
+	// route selection, route-plan resolution and recorder model extraction share
+	// a single wire-tree parse; a rewritten body (alias rewrite, conversion)
+	// starts a new version and re-parses on demand.
+	r = router.WithRequestParseCache(r)
 	// Token policy runs after authentication (and the per-token RPM check) and
 	// before target selection or recording, so a denied model never reaches an
 	// upstream and never creates a cassette.
@@ -905,7 +917,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if router.SelectionFailureReason(selErr) == router.SelectionFailureAllTargetsOpen && time.Now().Before(retryDeadline) {
 				if !waitSlotHeld {
 					if !tryAcquireRetryWaitSlot() {
-						retryEvents = append(retryEvents, retryEvent("routing.retry_queue_saturated", retryAttempt, 0, "", 0, "all_targets_open", false))
+						retryEvents = h.appendRetryEvent(retryEvents, "routing.retry_queue_saturated", retryAttempt, 0, "", 0, "all_targets_open", false)
 						slog.Warn("Upstream retry wait queue saturated")
 						h.recordSelectionFailureWithBody(r, start, http.StatusServiceUnavailable, selErr, bodyBytes, retryEvents)
 						writeProxyError(w, r, http.StatusServiceUnavailable, "retry_queue_saturated", "Proxy overloaded: upstream retry wait queue saturated")
@@ -914,7 +926,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					waitSlotHeld = true
 				}
 				delay := retryDelay(retryAttempt, nil, retryDeadline)
-				retryEvents = append(retryEvents, retryEvent("routing.retry_wait", retryAttempt, delay, "", 0, "all_targets_open", true))
+				retryEvents = h.appendRetryEvent(retryEvents, "routing.retry_wait", retryAttempt, delay, "", 0, "all_targets_open", true)
 				if !sleepBeforeRetry(r.Context(), delay) {
 					if r.Context().Err() != nil {
 						return
@@ -923,7 +935,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					retryAttempt++
 					round.reset()
 					_, _ = h.router.RefreshDiscoveryNow()
-					retryEvents = append(retryEvents, retryEvent("routing.refresh", retryAttempt, 0, "", 0, "all_targets_open", true))
+					retryEvents = h.appendRetryEvent(retryEvents, "routing.refresh", retryAttempt, 0, "", 0, "all_targets_open", true)
 					continue
 				}
 			}
@@ -1023,7 +1035,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// lossy field), not an upstream health signal: release the slot
 			// without touching the target's error rate or circuit breaker.
 			h.router.Release(selection)
-			retryEvents = append(retryEvents, retryEvent("routing.retry_candidate", retryAttempt, 0, selection.Target.ID, 0, convErr.Error(), false))
+			retryEvents = h.appendRetryEvent(retryEvents, "routing.retry_candidate", retryAttempt, 0, selection.Target.ID, 0, convErr.Error(), false)
 			if round.exhausted() {
 				break // exhausted this round: report now, do not start a new round
 			}
@@ -1059,24 +1071,27 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.failRecordingPrepare(w, r, "proxy_pass", err)
 			return
 		}
-		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
-			Type: "routing.selection",
-			Time: start,
-			Attributes: map[string]interface{}{
-				"upstream_id":       selection.Target.ID,
-				"provider_preset":   selection.Target.Upstream.ProviderPreset,
-				"candidate_count":   selection.CandidateCount,
-				"routing_score":     selection.Score,
-				"routing_policy":    h.routerPolicy(),
-				"candidate_targets": selection.Candidates,
-			},
-		})
-		logInfo.Events = append(logInfo.Events, routePlanEventForSelection(r, selection, start, h.routerPolicy(), h.routePlanStrategy(r)))
-		logInfo.Events = append(logInfo.Events, routingDecisionEvents(selection.Decision, start)...)
-		if conversion != nil {
-			logInfo.Events = append(logInfo.Events, protocolConversionEvent(conversion, start))
+		applyDecisionRoutingDetail(&logInfo.Header.Meta, selection.Decision)
+		if logInfo.CollectEvents() {
+			logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
+				Type: "routing.selection",
+				Time: start,
+				Attributes: map[string]interface{}{
+					"upstream_id":       selection.Target.ID,
+					"provider_preset":   selection.Target.Upstream.ProviderPreset,
+					"candidate_count":   selection.CandidateCount,
+					"routing_score":     selection.Score,
+					"routing_policy":    h.routerPolicy(),
+					"candidate_targets": selection.Candidates,
+				},
+			})
+			logInfo.Events = append(logInfo.Events, routePlanEventForSelection(r, selection, start, h.routerPolicy(), h.routePlanStrategy(r)))
+			logInfo.Events = append(logInfo.Events, routingDecisionEvents(selection.Decision, start)...)
+			if conversion != nil {
+				logInfo.Events = append(logInfo.Events, protocolConversionEvent(conversion, start))
+			}
+			logInfo.Events = append(logInfo.Events, secretMaskEvents(maskedEvents, start)...)
 		}
-		logInfo.Events = append(logInfo.Events, secretMaskEvents(maskedEvents, start)...)
 		logInfo.MaskAudit = secretMaskAuditRecords(maskedEvents)
 
 		// Chaos. The rule is evaluated and its delay waited at most once per
@@ -1100,7 +1115,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// the exchange is still recorded and the failure is visible in
 			// the trace list, instead of silently passing through.
 			logInfo.Header.Meta.Error = redaction.MetadataText(chaosRes.Message)
-			logInfo.Events = append(logInfo.Events, chaosInjectedEvent(chaosRes, start))
+			logInfo.AddEvents(chaosInjectedEvent(chaosRes, start))
 			slog.Warn("Chaos error injected",
 				"model", selection.Request.ModelName,
 				"status", chaosRes.StatusCode,
@@ -1126,12 +1141,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				StatusCode: 0,
 				Stream:     selection.Request.Stream,
 			})
-			retryEvents = append(retryEvents, retryEvent("routing.retry_candidate", retryAttempt, 0, selection.Target.ID, 0, reqErr.Error(), false))
+			retryEvents = h.appendRetryEvent(retryEvents, "routing.retry_candidate", retryAttempt, 0, selection.Target.ID, 0, reqErr.Error(), false)
 			round.markTransientFailure()
 			h.closeLogFile(logInfo)
 			if round.exhausted() {
 				delay := retryDelay(retryAttempt, nil, retryDeadline)
-				retryEvents = append(retryEvents, retryEvent("routing.retry_wait", retryAttempt, delay, selection.Target.ID, 0, reqErr.Error(), true))
+				retryEvents = h.appendRetryEvent(retryEvents, "routing.retry_wait", retryAttempt, delay, selection.Target.ID, 0, reqErr.Error(), true)
 				if !sleepBeforeRetry(r.Context(), delay) {
 					if r.Context().Err() != nil {
 						return
@@ -1141,7 +1156,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				h.router.ProbeAfterRetry(round.tried)
 				retryAttempt++
 				round.reset()
-				retryEvents = append(retryEvents, retryEvent("routing.refresh", retryAttempt, 0, selection.Target.ID, 0, reqErr.Error(), true))
+				retryEvents = h.appendRetryEvent(retryEvents, "routing.refresh", retryAttempt, 0, selection.Target.ID, 0, reqErr.Error(), true)
 			}
 			continue
 		}
@@ -1194,7 +1209,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					DurationMs: float64(time.Since(start).Milliseconds()),
 					Stream:     selection.Request.Stream,
 				})
-				retryEvents = append(retryEvents, retryEvent("routing.retry_candidate", retryAttempt, 0, selection.Target.ID, resp.StatusCode, "upstream returned status 404", false))
+				retryEvents = h.appendRetryEvent(retryEvents, "routing.retry_candidate", retryAttempt, 0, selection.Target.ID, resp.StatusCode, "upstream returned status 404", false)
 				h.closeLogFile(logInfo)
 				h.writeSyntheticAnthropicCountTokens(irw, r, start, bodyBytes, selection, nil, retryEvents)
 				return
@@ -1215,16 +1230,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				DurationMs: float64(time.Since(start).Milliseconds()),
 				Stream:     selection.Request.Stream,
 			})
-			event := retryEvent("routing.retry_candidate", retryAttempt, 0, selection.Target.ID, resp.StatusCode, failure.summary, false)
-			failure.decorate(event.Attributes)
-			if quotaApplied {
-				event.Attributes["credential_quota_exhausted"] = true
-				event.Attributes["credential_quota_until"] = quotaUntil.UTC().Format(time.RFC3339)
-				event.Attributes["credential_quota_kind"] = string(quotaVerdict.Kind)
-				event.Attributes["credential_quota_reason"] = quotaVerdict.Reason
-				event.Attributes["credential_id"] = selection.Target.CredentialID
+			if h.collectEvents() {
+				event := retryEvent("routing.retry_candidate", retryAttempt, 0, selection.Target.ID, resp.StatusCode, failure.summary, false)
+				failure.decorate(event.Attributes)
+				if quotaApplied {
+					event.Attributes["credential_quota_exhausted"] = true
+					event.Attributes["credential_quota_until"] = quotaUntil.UTC().Format(time.RFC3339)
+					event.Attributes["credential_quota_kind"] = string(quotaVerdict.Kind)
+					event.Attributes["credential_quota_reason"] = quotaVerdict.Reason
+					event.Attributes["credential_id"] = selection.Target.CredentialID
+				}
+				retryEvents = append(retryEvents, event)
 			}
-			retryEvents = append(retryEvents, event)
 			retryAfter := quotaRetryDelay(resp.Header, quotaVerdict, time.Now())
 			// A 429 classified as quota exhaustion describes a key that is now
 			// cooling; it is not a transient failure of the remaining candidates.
@@ -1257,7 +1274,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					delayHint = nil
 				}
 				delay := retryDelay(retryAttempt, delayHint, retryDeadline)
-				retryEvents = append(retryEvents, retryEvent("routing.retry_wait", retryAttempt, delay, selection.Target.ID, resp.StatusCode, logInfo.Header.Meta.Error, true))
+				retryEvents = h.appendRetryEvent(retryEvents, "routing.retry_wait", retryAttempt, delay, selection.Target.ID, resp.StatusCode, logInfo.Header.Meta.Error, true)
 				if !sleepBeforeRetry(r.Context(), delay) {
 					if r.Context().Err() != nil {
 						return
@@ -1267,7 +1284,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				h.router.ProbeAfterRetry(round.tried)
 				retryAttempt++
 				round.reset()
-				retryEvents = append(retryEvents, retryEvent("routing.refresh", retryAttempt, 0, selection.Target.ID, resp.StatusCode, logInfo.Header.Meta.Error, true))
+				retryEvents = h.appendRetryEvent(retryEvents, "routing.refresh", retryAttempt, 0, selection.Target.ID, resp.StatusCode, logInfo.Header.Meta.Error, true)
 			}
 			continue
 		}
@@ -1296,7 +1313,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					DurationMs: float64(time.Since(start).Milliseconds()),
 					Stream:     selection.Request.Stream,
 				})
-				retryEvents = append(retryEvents, retryEvent("routing.retry_candidate", retryAttempt, 0, selection.Target.ID, resp.StatusCode, convErr.Error(), false))
+				retryEvents = h.appendRetryEvent(retryEvents, "routing.retry_candidate", retryAttempt, 0, selection.Target.ID, resp.StatusCode, convErr.Error(), false)
 				h.closeLogFile(logInfo)
 				logInfo = nil
 				if round.exhausted() {
@@ -1305,7 +1322,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			resp = convertedResp
-			if len(conversion.responseWarnings) > 0 {
+			if len(conversion.responseWarnings) > 0 && logInfo.CollectEvents() {
 				logInfo.Events = append(logInfo.Events, responseConversionEvent(conversion, start))
 			}
 		}
@@ -1424,7 +1441,9 @@ func (h *Handler) serveLocalResponsesWhenChosen(w http.ResponseWriter, r *http.R
 			writeProxyError(w, r, http.StatusBadGateway, "local_responses_unavailable", localResponsesUnavailableMessage)
 			return r, true
 		}
-		r = requestWithRoutePlanEvent(r, routePlanEventForLocalResponsesEntry(r, bodyBytes, decision, h.routerPolicy(), start))
+		if h.collectEvents() {
+			r = requestWithRoutePlanEvent(r, routePlanEventForLocalResponsesEntry(r, bodyBytes, decision, h.routerPolicy(), start))
+		}
 		// The local runtime orchestrates internal Chat Completions calls; keep
 		// the client's entry model beside the token identity so those calls can
 		// apply the same allow-list semantics.
@@ -1439,9 +1458,13 @@ func (h *Handler) serveLocalResponsesWhenChosen(w http.ResponseWriter, r *http.R
 		}
 		applyTransientAvailabilityHeaders(w, decision.retryAfter, decision.blockedByHealth)
 		status := selectionFailureStatus(selectErr)
-		h.recordSelectionFailureWithBody(r, start, status, selectErr, bodyBytes, []recorder.RecordEvent{
-			routePlanEventForLocalResponsesEntry(r, bodyBytes, decision, h.routerPolicy(), start),
-		})
+		var rejectEvents []recorder.RecordEvent
+		if h.collectEvents() {
+			rejectEvents = []recorder.RecordEvent{
+				routePlanEventForLocalResponsesEntry(r, bodyBytes, decision, h.routerPolicy(), start),
+			}
+		}
+		h.recordSelectionFailureWithBody(r, start, status, selectErr, bodyBytes, rejectEvents)
 		writeProxyError(w, r, status, router.SelectionFailureReason(selectErr), selectErr.Error())
 		return r, true
 	}
@@ -1571,7 +1594,7 @@ func (h *Handler) responsesRoutingDecision(r *http.Request, bodyBytes []byte) re
 // the runtime assumed buildable, because a runtime construction failure is not
 // knowable from configuration alone.
 func (h *Handler) responsesRoutingDecisionWithLocalAvailability(r *http.Request, bodyBytes []byte, localAvailable bool) responsesRouteDecision {
-	strategy := h.responsesStrategy(r.Context())
+	strategy := h.responsesStrategy()
 	nativeAvailable := h.router != nil && h.router.HasSelectableNativeResponsesCandidateWithBody(r, bodyBytes)
 	nativePresent := h.router != nil && h.router.HasNativeResponsesTargetWithBody(r, bodyBytes)
 	decision := responsesRouteDecision{strategy: strategy, nativeAvailable: nativeAvailable, nativePresent: nativePresent, localAvailable: localAvailable}
@@ -1658,21 +1681,36 @@ func (h *Handler) decorateWithHealthHint(r *http.Request, bodyBytes []byte, reas
 	)
 }
 
-func (h *Handler) responsesStrategy(ctx context.Context) routeplan.ResponsesStrategy {
-	strategy := routeplan.ResponsesStrategyAuto
-	if h == nil || h.store == nil {
-		return strategy
+// responsesStrategy reads the process-local routing.settings snapshot the proxy
+// installed at startup and the Monitor refreshes after a committed PATCH.
+// Reading app_settings per request put a database round trip (twice) on every
+// /v1/responses request; a nil handler/router keeps the historical auto
+// default, and a failed startup read leaves the snapshot at that same default.
+func (h *Handler) responsesStrategy() routeplan.ResponsesStrategy {
+	if h == nil || h.router == nil {
+		return routeplan.ResponsesStrategyAuto
+	}
+	return h.router.ResponsesStrategy()
+}
+
+// loadStoredResponsesStrategy is the startup/PATCH read that feeds the router
+// snapshot. It preserves the old per-request reader's fail-safe contract: a
+// missing row, a read error, or an unrecognized value all yield auto.
+func loadStoredResponsesStrategy(ctx context.Context, st *store.Store) routeplan.ResponsesStrategy {
+	if st == nil {
+		return routeplan.ResponsesStrategyAuto
 	}
 	var settings proxyRoutingSettings
-	found, err := h.store.LoadAppSettingJSON(ctx, proxyRoutingSettingsKey, &settings)
+	found, err := st.LoadAppSettingJSON(ctx, proxyRoutingSettingsKey, &settings)
 	if err != nil || !found {
-		return strategy
+		return routeplan.ResponsesStrategyAuto
 	}
-	switch routeplan.ResponsesStrategy(strings.TrimSpace(settings.ResponsesStrategy)) {
+	raw := strings.TrimSpace(settings.ResponsesStrategy)
+	switch routeplan.ResponsesStrategy(raw) {
 	case routeplan.ResponsesStrategyAuto, routeplan.ResponsesStrategyPreferNative, routeplan.ResponsesStrategyPreferLocalServer, routeplan.ResponsesStrategyNativeOnly, routeplan.ResponsesStrategyLocalServerOnly:
-		return routeplan.ResponsesStrategy(strings.TrimSpace(settings.ResponsesStrategy))
+		return routeplan.ResponsesStrategy(raw)
 	default:
-		return strategy
+		return routeplan.ResponsesStrategyAuto
 	}
 }
 
@@ -1680,11 +1718,7 @@ func (h *Handler) routePlanStrategy(r *http.Request) string {
 	if clientEntrypoint(r) != "/v1/responses" {
 		return ""
 	}
-	ctx := context.Background()
-	if r != nil {
-		ctx = r.Context()
-	}
-	return string(h.responsesStrategy(ctx))
+	return string(h.responsesStrategy())
 }
 
 func (h *Handler) responsesChatBackendAvailable(r *http.Request, bodyBytes []byte) bool {
@@ -2118,6 +2152,55 @@ func routingDecisionEvents(decision *router.DecisionTrace, eventTime time.Time) 
 	return events
 }
 
+// routingDetailFromDecision mirrors the routing facts routingDecisionEvents
+// would have emitted for this decision: the selected identity first, then each
+// non-empty sticky decision in order. It feeds ApplyRoutingDetail directly so a
+// minimal cassette - which builds no events - still indexes the same
+// route_target_id/channel_id/credential_id/sticky columns as a full prelude.
+func routingDetailFromDecision(decision *router.DecisionTrace) recorder.RoutingDetail {
+	var detail recorder.RoutingDetail
+	if decision == nil {
+		return detail
+	}
+	if decision.SelectedID != "" {
+		detail.SelectedUpstreamID = decision.SelectedID
+		detail.RouteTargetID = decision.SelectedRouteTargetID
+		detail.ChannelID = decision.SelectedChannelID
+		detail.CredentialID = decision.SelectedCredentialID
+	}
+	for _, sticky := range decision.StickyEvents {
+		if sticky.Status == "" {
+			continue
+		}
+		detail.StickyStatus = sticky.Status
+		if sticky.BreakID != "" {
+			detail.StickyPreviousUpstreamID = sticky.BreakID
+		}
+		if sticky.RouteTargetID != "" {
+			detail.RouteTargetID = sticky.RouteTargetID
+		}
+		if sticky.ChannelID != "" {
+			detail.ChannelID = sticky.ChannelID
+		}
+		if sticky.CredentialID != "" {
+			detail.CredentialID = sticky.CredentialID
+		}
+	}
+	detail.FailureReason = decision.FailureReason
+	return detail
+}
+
+// applyDecisionRoutingDetail writes the routing facts the prelude events would
+// have mirrored onto the cassette header. It runs for full and minimal
+// cassettes alike, so the index row does not depend on which prelude shape was
+// recorded; the full-prelude event mirror then agrees with what is already set.
+func applyDecisionRoutingDetail(meta *recorder.MetaData, decision *router.DecisionTrace) {
+	if meta == nil || decision == nil {
+		return
+	}
+	recorder.ApplyRoutingDetail(meta, routingDetailFromDecision(decision))
+}
+
 type routePlanEventContextKey struct{}
 
 func requestWithRoutePlanEvent(r *http.Request, event recorder.RecordEvent) *http.Request {
@@ -2274,7 +2357,24 @@ func requestModelFromBody(r *http.Request, bodyBytes []byte) string {
 	if r != nil && r.URL != nil {
 		path = r.URL.Path
 	}
-	return strings.TrimSpace(router.ResolveRequestModel(path, bodyBytes).Model)
+	return strings.TrimSpace(router.ResolveRequestModelForRequest(r, path, bodyBytes).Model)
+}
+
+// recordWireModel resolves the model a recording should name without making the
+// recorder decode the request body again. It reuses the request-scoped envelope
+// parse; a body with duplicate/case-variant model keys is left empty so the
+// recorder keeps its historical adapter fallback (the same body would otherwise
+// name a different model on the success and failure paths).
+func recordWireModel(r *http.Request, bodyBytes []byte) string {
+	path := ""
+	if r != nil && r.URL != nil {
+		path = r.URL.Path
+	}
+	resolution := router.ResolveRequestModelForRequest(r, path, bodyBytes)
+	if resolution.ModelKeysAmbiguous {
+		return ""
+	}
+	return strings.TrimSpace(resolution.Model)
 }
 
 func hasRoutePlanEvent(events []recorder.RecordEvent) bool {
@@ -2514,7 +2614,7 @@ func (h *Handler) writeUpstreamResponse(
 	retryEvents []recorder.RecordEvent,
 	requestError bool,
 ) {
-	logInfo.Events = append(logInfo.Events, retryEvents...)
+	logInfo.AddEvents(retryEvents...)
 
 	isStream := llm.DetectStreamingResponse(resp.Header)
 
@@ -2548,6 +2648,10 @@ func (h *Handler) writeUpstreamResponse(
 	if requestError {
 		vault = nil
 	}
+	pipelineEvents := &logInfo.Events
+	if !logInfo.CollectEvents() {
+		pipelineEvents = nil
+	}
 	responsePipeline := gateway.NewResponsePipeline(gateway.ResponsePipelineOptions{
 		Upstream:    resp.Body,
 		Vault:       vault,
@@ -2555,8 +2659,11 @@ func (h *Handler) writeUpstreamResponse(
 		Count:       &logInfo.Header.Layout.ResBodyLen,
 		Usage:       &logInfo.Usage,
 		RecordUsage: &logInfo.Header.Usage,
-		Pipeline:    llm.NewResponsePipeline(logInfo.Header.Meta.Provider, logInfo.Header.Meta.Endpoint, isStream),
-		Events:      &logInfo.Events,
+		Pipeline: llm.NewResponsePipelineWithOptions(
+			logInfo.Header.Meta.Provider, logInfo.Header.Meta.Endpoint, isStream,
+			llm.ResponsePipelineOptions{SkipEvents: !logInfo.CollectEvents()},
+		),
+		Events: pipelineEvents,
 	})
 	resp.Body = responsePipeline.Reader()
 
@@ -2605,14 +2712,16 @@ func (h *Handler) writeUpstreamResponse(
 		}
 		abortRecordingWrite(h.recorder, logInfo, "write response body to cassette", bodyWriteErr)
 	}
-	if restored := responsePipeline.Restored(); restored > 0 {
+	if restored := responsePipeline.Restored(); restored > 0 && logInfo.CollectEvents() {
 		logInfo.Events = append(logInfo.Events, secretRestoredEvent(restored, start))
 	}
 
 	// Finalize metrics and log (equivalent to old defer block).
 	duration := time.Since(start)
 	code, written, ttft := irw.GetMetrics()
-	logInfo.Events = append(logInfo.Events, routingOutcomeEvent(selection, code, duration, logInfo.Header.Meta.Error))
+	if logInfo.CollectEvents() {
+		logInfo.Events = append(logInfo.Events, routingOutcomeEvent(selection, code, duration, logInfo.Header.Meta.Error))
+	}
 
 	logInfo.Header.Meta.DurationMs = duration.Milliseconds()
 	logInfo.Header.Meta.StatusCode = code
@@ -2683,6 +2792,7 @@ func (h *Handler) writeSyntheticAnthropicCountTokens(
 	opts := recorder.PrepareOptions{
 		RoutingPolicy:   h.routerPolicy(),
 		MinimalCassette: h.cfg.Trace.MinimalCassette,
+		WireModel:       recordWireModel(r, bodyBytes),
 	}
 	if selection != nil && selection.Target != nil {
 		opts.SiteURL = selection.Target.Upstream.BaseURL
@@ -2740,26 +2850,34 @@ func (h *Handler) writeSyntheticAnthropicCountTokens(
 	logInfo.Header.Layout.ResBodyLen = int64(nBody)
 	logInfo.Header.Usage.PromptTokens = inputTokens
 	logInfo.Header.Usage.TotalTokens = inputTokens
-	logInfo.Events = append(logInfo.Events, retryEvents...)
-	if selection != nil && selection.Decision != nil {
-		logInfo.Events = append(logInfo.Events, routingDecisionEvents(selection.Decision, start)...)
+	if selection != nil {
+		applyDecisionRoutingDetail(&logInfo.Header.Meta, selection.Decision)
 	}
 	if selectErr != nil {
-		if decision := router.SelectionDecision(selectErr); decision != nil {
-			logInfo.Events = append(logInfo.Events, routingDecisionEvents(decision, start)...)
-		}
+		applyDecisionRoutingDetail(&logInfo.Header.Meta, router.SelectionDecision(selectErr))
 	}
-	logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
-		Type:    "count_tokens.synthetic",
-		Time:    time.Now().UTC(),
-		Message: "synthetic Anthropic count_tokens response",
-		Attributes: map[string]interface{}{
-			"input_tokens": inputTokens,
-			"reason":       syntheticCountTokensReason(selectErr, retryEvents),
-		},
-	})
-	if selection != nil {
-		logInfo.Events = append(logInfo.Events, routingOutcomeEvent(selection, code, duration, ""))
+	if logInfo.CollectEvents() {
+		logInfo.Events = append(logInfo.Events, retryEvents...)
+		if selection != nil && selection.Decision != nil {
+			logInfo.Events = append(logInfo.Events, routingDecisionEvents(selection.Decision, start)...)
+		}
+		if selectErr != nil {
+			if decision := router.SelectionDecision(selectErr); decision != nil {
+				logInfo.Events = append(logInfo.Events, routingDecisionEvents(decision, start)...)
+			}
+		}
+		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
+			Type:    "count_tokens.synthetic",
+			Time:    time.Now().UTC(),
+			Message: "synthetic Anthropic count_tokens response",
+			Attributes: map[string]interface{}{
+				"input_tokens": inputTokens,
+				"reason":       syntheticCountTokensReason(selectErr, retryEvents),
+			},
+		})
+		if selection != nil {
+			logInfo.Events = append(logInfo.Events, routingOutcomeEvent(selection, code, duration, ""))
+		}
 	}
 
 	if err := h.recorder.SubmitLogFile(logInfo); err != nil {
@@ -3073,16 +3191,18 @@ func (h *Handler) serveOpenAIModelDetail(w http.ResponseWriter, r *http.Request,
 		writeProxyError(w, r, http.StatusInternalServerError, "internal_error", "failed to marshal model detail")
 		return
 	}
-	h.serveSyntheticModelJSON(w, r, start, body, "/v1/models", nil, []recorder.RecordEvent{
-		{
+	var events []recorder.RecordEvent
+	if h.collectEvents() {
+		events = []recorder.RecordEvent{{
 			Type: "routing.model_detail",
 			Time: start,
 			Attributes: map[string]interface{}{
 				"endpoint": "/v1/models",
 				"model":    model,
 			},
-		},
-	})
+		}}
+	}
+	h.serveSyntheticModelJSON(w, r, start, body, "/v1/models", nil, events)
 }
 
 func (h *Handler) serveOllamaShow(w http.ResponseWriter, r *http.Request, start time.Time) {
@@ -3125,16 +3245,18 @@ func (h *Handler) serveOllamaShow(w http.ResponseWriter, r *http.Request, start 
 		writeProxyError(w, r, http.StatusInternalServerError, "internal_error", "failed to marshal model detail")
 		return
 	}
-	h.serveSyntheticModelJSON(w, r, start, body, "/api/show", bodyBytes, []recorder.RecordEvent{
-		{
+	var events []recorder.RecordEvent
+	if h.collectEvents() {
+		events = []recorder.RecordEvent{{
 			Type: "routing.model_show",
 			Time: start,
 			Attributes: map[string]interface{}{
 				"endpoint": "/api/show",
 				"model":    model,
 			},
-		},
-	})
+		}}
+	}
+	h.serveSyntheticModelJSON(w, r, start, body, "/api/show", bodyBytes, events)
 }
 
 func (h *Handler) serveAggregatedModelList(w http.ResponseWriter, r *http.Request, start time.Time) {
@@ -3166,16 +3288,18 @@ func (h *Handler) serveAggregatedModelList(w http.ResponseWriter, r *http.Reques
 		writeProxyError(w, r, http.StatusInternalServerError, "internal_error", "failed to marshal model list")
 		return
 	}
-	h.serveSyntheticModelJSON(w, r, start, body, "/v1/models", nil, []recorder.RecordEvent{
-		{
+	var events []recorder.RecordEvent
+	if h.collectEvents() {
+		events = []recorder.RecordEvent{{
 			Type: "routing.aggregate",
 			Time: start,
 			Attributes: map[string]interface{}{
 				"endpoint":    "/v1/models",
 				"model_count": len(models),
 			},
-		},
-	})
+		}}
+	}
+	h.serveSyntheticModelJSON(w, r, start, body, "/v1/models", nil, events)
 }
 
 func (h *Handler) serveSyntheticModelJSON(w http.ResponseWriter, r *http.Request, start time.Time, body []byte, endpoint string, requestBody []byte, events []recorder.RecordEvent) {
@@ -3187,6 +3311,7 @@ func (h *Handler) serveSyntheticModelJSON(w http.ResponseWriter, r *http.Request
 	logInfo, err := h.recorder.PrepareLogFileWithOptionsAndBody(r, recorder.PrepareOptions{
 		RoutingPolicy:   h.routerPolicy(),
 		MinimalCassette: h.cfg.Trace.MinimalCassette,
+		WireModel:       recordWireModel(r, requestBody),
 	}, requestBody)
 	if err != nil {
 		slog.Error("Failed to prepare synthetic model-info log file", "err", err)
@@ -3194,7 +3319,7 @@ func (h *Handler) serveSyntheticModelJSON(w http.ResponseWriter, r *http.Request
 		writeProxyError(w, r, http.StatusInternalServerError, "internal_error", "Internal Logging Error")
 		return
 	}
-	logInfo.Events = append(logInfo.Events, events...)
+	logInfo.AddEvents(events...)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -3241,6 +3366,23 @@ func (h *Handler) routerPolicy() string {
 	return routerPolicy(h.router)
 }
 
+// collectEvents reports whether prelude events for this handler's recordings are
+// serialized. Minimal cassettes discard every event, so callers skip building
+// them and mirror the index-relevant routing fields into the header directly.
+func (h *Handler) collectEvents() bool {
+	return h == nil || h.cfg == nil || !h.cfg.Trace.MinimalCassette
+}
+
+// appendRetryEvent appends a retry-pipeline event only when prelude events are
+// being recorded. Minimal cassettes discard every event, so the map-heavy event
+// builder is skipped rather than built and thrown away.
+func (h *Handler) appendRetryEvent(events []recorder.RecordEvent, typ string, attempt int, delay time.Duration, upstreamID string, status int, reason string, wait bool) []recorder.RecordEvent {
+	if !h.collectEvents() {
+		return events
+	}
+	return append(events, retryEvent(typ, attempt, delay, upstreamID, status, reason, wait))
+}
+
 func routerPolicy(rtr *router.Router) string {
 	if rtr == nil {
 		return ""
@@ -3269,6 +3411,7 @@ func (h *Handler) recordSelectionFailure(r *http.Request, start time.Time, statu
 	options := recorder.PrepareOptions{
 		RoutingPolicy:        h.routerPolicy(),
 		RoutingFailureReason: reason,
+		WireModel:            recordWireModel(r, bodyBytes),
 	}
 	var attempted *router.Target
 	if selection != nil {
@@ -3320,7 +3463,6 @@ func (h *Handler) recordSelectionFailure(r *http.Request, start time.Time, statu
 	logInfo.Header.Meta.ContentLength = int64(len(body))
 	logInfo.Header.Layout.ResHeaderLen = int64(nHead)
 	logInfo.Header.Layout.ResBodyLen = int64(nBody)
-	logInfo.Events = append(logInfo.Events, retryEvents...)
 	// Prefer the re-selection failure's decision; when the failure is an upstream
 	// answer rather than a selection answer (an exhausted target), fall back to
 	// the attempted selection's decision. Its routing.selected event is what
@@ -3330,26 +3472,33 @@ func (h *Handler) recordSelectionFailure(r *http.Request, start time.Time, statu
 	if decision == nil && selection != nil {
 		decision = selection.Decision
 	}
-	if decision != nil {
-		if !hasRoutePlanEvent(logInfo.Events) {
-			logInfo.Events = append(logInfo.Events, routePlanEventForDecision(r, bodyBytes, decision, start, h.routerPolicy(), reason))
+	// Minimal cassettes build no events, so mirror the same routing identity
+	// straight into the header before submitting. Full cassettes also agree with
+	// this via the event mirror in UpdateLogFile.
+	applyDecisionRoutingDetail(&logInfo.Header.Meta, decision)
+	if logInfo.CollectEvents() {
+		logInfo.Events = append(logInfo.Events, retryEvents...)
+		if decision != nil {
+			if !hasRoutePlanEvent(logInfo.Events) {
+				logInfo.Events = append(logInfo.Events, routePlanEventForDecision(r, bodyBytes, decision, start, h.routerPolicy(), reason))
+			}
+			logInfo.Events = append(logInfo.Events, routingDecisionEvents(decision, start)...)
+		} else if !hasRoutePlanEvent(logInfo.Events) {
+			logInfo.Events = append(logInfo.Events, routePlanEventForDecision(r, bodyBytes, nil, start, h.routerPolicy(), reason))
 		}
-		logInfo.Events = append(logInfo.Events, routingDecisionEvents(decision, start)...)
-	} else if !hasRoutePlanEvent(logInfo.Events) {
-		logInfo.Events = append(logInfo.Events, routePlanEventForDecision(r, bodyBytes, nil, start, h.routerPolicy(), reason))
+		failureAttrs := map[string]interface{}{
+			"routing_policy":         h.routerPolicy(),
+			"routing_failure_reason": reason,
+			"http_status":            statusCode,
+		}
+		addAttemptedTargetAttrs(failureAttrs, selection)
+		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
+			Type:       "routing.failure",
+			Time:       time.Now().UTC(),
+			Message:    redaction.MetadataText(selectErr.Error()),
+			Attributes: failureAttrs,
+		})
 	}
-	failureAttrs := map[string]interface{}{
-		"routing_policy":         h.routerPolicy(),
-		"routing_failure_reason": reason,
-		"http_status":            statusCode,
-	}
-	addAttemptedTargetAttrs(failureAttrs, selection)
-	logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
-		Type:       "routing.failure",
-		Time:       time.Now().UTC(),
-		Message:    redaction.MetadataText(selectErr.Error()),
-		Attributes: failureAttrs,
-	})
 
 	if err := h.recorder.SubmitLogFile(logInfo); err != nil {
 		slog.Error("Failed to update selection-failure log file", "path", logInfo.Path, "err", err)
@@ -3437,7 +3586,7 @@ func (h *Handler) writeLocalResponsesChaosError(w http.ResponseWriter, r *http.R
 		return
 	}
 	entryRecorder.logInfo.Header.Meta.Error = redaction.MetadataText(res.Message)
-	entryRecorder.logInfo.Events = append(entryRecorder.logInfo.Events, chaosInjectedEvent(res, start))
+	entryRecorder.logInfo.AddEvents(chaosInjectedEvent(res, start))
 	tee := newResponsesEntryRecordingResponseWriter(w, entryRecorder)
 	defer tee.finalize()
 	writeLocalChaosErrorResponse(tee, r, res)
@@ -3550,6 +3699,7 @@ func (h *Handler) recordLimitRejectionWithBody(r *http.Request, start time.Time,
 	logInfo, err := h.recorder.PrepareLogFileWithOptionsAndBody(r, recorder.PrepareOptions{
 		RoutingPolicy:   h.routerPolicy(),
 		MinimalCassette: h.cfg.Trace.MinimalCassette,
+		WireModel:       recordWireModel(r, bodyBytes),
 	}, bodyBytes)
 	if err != nil {
 		slog.Error("Failed to prepare limit-rejection log file", "err", err)
@@ -3585,12 +3735,14 @@ func (h *Handler) recordLimitRejectionWithBody(r *http.Request, start time.Time,
 	logInfo.Header.Meta.ContentLength = int64(len(body))
 	logInfo.Header.Layout.ResHeaderLen = int64(nHead)
 	logInfo.Header.Layout.ResBodyLen = int64(nBody)
-	logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
-		Type:       eventType,
-		Time:       time.Now().UTC(),
-		Message:    string(reason),
-		Attributes: limitEventAttributes(h.cfg.Limits, statusCode, decision),
-	})
+	if logInfo.CollectEvents() {
+		logInfo.Events = append(logInfo.Events, recorder.RecordEvent{
+			Type:       eventType,
+			Time:       time.Now().UTC(),
+			Message:    string(reason),
+			Attributes: limitEventAttributes(h.cfg.Limits, statusCode, decision),
+		})
+	}
 
 	if err := h.recorder.SubmitLogFile(logInfo); err != nil {
 		slog.Error("Failed to update limit-rejection log file", "path", logInfo.Path, "err", err)

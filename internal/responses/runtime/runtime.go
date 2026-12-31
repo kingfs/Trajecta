@@ -655,7 +655,6 @@ type messageTextStreamState struct {
 	outputIndex  int
 	alloc        *outputIndexAllocator
 	itemID       string
-	text         strings.Builder
 	started      bool
 	doneSent     bool
 }
@@ -814,7 +813,6 @@ func (s *messageTextStreamState) delta(delta string) error {
 	if err := s.start(); err != nil {
 		return err
 	}
-	s.text.WriteString(delta)
 	return s.sink.OutputTextDelta(ResponseTextDelta{
 		OutputIndex:  s.outputIndex,
 		ItemID:       s.itemID,

@@ -24,14 +24,29 @@ type ResponsePipeline struct {
 	usage         UsageSummary
 	hasUsage      bool
 	events        []recordfile.RecordEvent
+	// collectEvents builds the llm.* timeline events for the cassette prelude.
+	// Minimal cassettes drop every event, so they use a usage-only pipeline: one
+	// decode per SSE frame, no event allocation and no error-payload probe.
+	collectEvents bool
+}
+
+// ResponsePipelineOptions tunes event collection. The zero value keeps the
+// historical behaviour (usage plus llm.* event extraction).
+type ResponsePipelineOptions struct {
+	SkipEvents bool
 }
 
 func NewResponsePipeline(provider string, endpoint string, isStream bool) *ResponsePipeline {
+	return NewResponsePipelineWithOptions(provider, endpoint, isStream, ResponsePipelineOptions{})
+}
+
+func NewResponsePipelineWithOptions(provider string, endpoint string, isStream bool, opts ResponsePipelineOptions) *ResponsePipeline {
 	return &ResponsePipeline{
-		provider:  provider,
-		endpoint:  endpoint,
-		isStream:  isStream,
-		startedAt: time.Now(),
+		provider:      provider,
+		endpoint:      endpoint,
+		isStream:      isStream,
+		startedAt:     time.Now(),
+		collectEvents: !opts.SkipEvents,
 	}
 }
 
@@ -107,20 +122,14 @@ func (p *ResponsePipeline) feedStream(chunk []byte) {
 		}
 		line := p.lineBuf[:idx]
 		p.lineBuf = p.lineBuf[idx+1:]
-		lineStr := string(line)
-		if !strings.HasPrefix(lineStr, "data:") {
+		if !bytes.HasPrefix(line, []byte("data:")) {
 			continue
 		}
-		jsonStr := strings.TrimSpace(strings.TrimPrefix(lineStr, "data:"))
-		if jsonStr == "" || jsonStr == "[DONE]" {
+		data := bytes.TrimSpace(line[len("data:"):])
+		if len(data) == 0 || bytes.Equal(data, []byte("[DONE]")) {
 			continue
 		}
-		if usage, ok := ExtractUsageFromJSON([]byte(jsonStr)); ok {
-			p.usage = usage
-			p.hasUsage = true
-			p.appendUsageEvent(usage)
-		}
-		p.appendProviderEvent(jsonStr)
+		p.consumeStreamData(data)
 	}
 }
 
@@ -163,218 +172,56 @@ func (p *ResponsePipeline) appendProviderEvent(jsonStr string) {
 
 func (p *ResponsePipeline) appendOpenAIChatEvent(jsonStr string) {
 	if payload, ok := parseOpenAIStreamError(jsonStr); ok {
-		p.appendEvent("llm.output_block", marshalCompactString(payload), map[string]interface{}{"kind": "provider_error"})
+		p.appendProviderErrorEvent(payload)
 		return
 	}
-	var chunk struct {
-		Choices []struct {
-			Delta struct {
-				Content          *string `json:"content"`
-				ReasoningContent *string `json:"reasoning_content"`
-				Reasoning        *string `json:"reasoning"`
-				ToolCalls        []struct {
-					ID       string `json:"id"`
-					Type     string `json:"type"`
-					Function struct {
-						Name      string `json:"name"`
-						Arguments string `json:"arguments"`
-					} `json:"function"`
-				} `json:"tool_calls"`
-			} `json:"delta"`
-		} `json:"choices"`
-	}
+	var chunk streamChatEvent
 	if err := json.Unmarshal([]byte(jsonStr), &chunk); err != nil {
 		return
 	}
-	for _, choice := range chunk.Choices {
-		if choice.Delta.Content != nil && *choice.Delta.Content != "" {
-			p.appendEvent("llm.output_text.delta", *choice.Delta.Content, nil)
-		}
-		// `reasoning_content` is the DeepSeek/vLLM spelling and `reasoning` the OpenRouter one; the
-		// observation parser (pkg/observe) already accepts both, so recording only one of them left
-		// the cassette events disagreeing with the observation derived from the same bytes.
-		if reasoning := firstNonEmpty(derefString(choice.Delta.ReasoningContent), derefString(choice.Delta.Reasoning)); reasoning != "" {
-			p.appendEvent("llm.reasoning.delta", reasoning, nil)
-		}
-		for _, tc := range choice.Delta.ToolCalls {
-			p.appendEvent("llm.tool_call.delta", "", map[string]interface{}{
-				"id":        tc.ID,
-				"type":      firstNonEmpty(tc.Type, "function"),
-				"name":      tc.Function.Name,
-				"arguments": tc.Function.Arguments,
-			})
-		}
-	}
+	p.emitChatEvent(&chunk)
 }
 
 func (p *ResponsePipeline) appendResponsesEvent(jsonStr string) {
 	if payload, ok := parseOpenAIStreamError(jsonStr); ok {
-		p.appendEvent("llm.output_block", marshalCompactString(payload), map[string]interface{}{"kind": "provider_error"})
+		p.appendProviderErrorEvent(payload)
 		return
 	}
-	var env struct {
-		Type      string `json:"type"`
-		Delta     string `json:"delta"`
-		Arguments string `json:"arguments"`
-		ItemID    string `json:"item_id"`
-		Item      struct {
-			ID        string `json:"id"`
-			Type      string `json:"type"`
-			CallID    string `json:"call_id"`
-			Name      string `json:"name"`
-			Arguments string `json:"arguments"`
-		} `json:"item"`
-	}
+	var env streamResponsesEvent
 	if err := json.Unmarshal([]byte(jsonStr), &env); err != nil {
 		return
 	}
-	switch env.Type {
-	case "response.output_text.delta":
-		p.appendEvent("llm.output_text.delta", env.Delta, nil)
-	case "response.refusal.delta":
-		p.appendEvent("llm.output_text.delta", env.Delta, map[string]interface{}{"kind": "refusal"})
-	case "response.reasoning_text.delta":
-		p.appendEvent("llm.reasoning.delta", env.Delta, nil)
-	case "response.reasoning_summary_text.delta":
-		p.appendEvent("llm.reasoning.delta", env.Delta, nil)
-	case "response.function_call_arguments.delta":
-		p.appendEvent("llm.tool_call.delta", "", map[string]interface{}{
-			"id":        env.ItemID,
-			"arguments": env.Delta,
-		})
-	case "response.output_item.added", "response.output_item.done":
-		if env.Item.Type == "function_call" || strings.HasSuffix(env.Item.Type, "_call") {
-			attrs := map[string]interface{}{
-				"id":   firstNonEmpty(env.Item.CallID, env.Item.ID),
-				"name": firstNonEmpty(env.Item.Name, env.Item.Type),
-				"type": env.Item.Type,
-			}
-			if env.Item.Arguments != "" {
-				attrs["arguments"] = env.Item.Arguments
-			}
-			p.appendEvent("llm.tool_call", "", attrs)
-		}
-	}
+	p.emitResponsesEvent(&env)
 }
 
 func (p *ResponsePipeline) appendAnthropicEvent(jsonStr string) {
 	if payload, ok := parseAnthropicStreamError(jsonStr); ok {
-		p.appendEvent("llm.output_block", marshalCompactString(payload), map[string]interface{}{"kind": "provider_error"})
+		p.appendProviderErrorEvent(payload)
 		return
 	}
-	var chunk struct {
-		Type  string `json:"type"`
-		Index int    `json:"index"`
-		Delta struct {
-			Type        string `json:"type"`
-			Text        string `json:"text"`
-			Thinking    string `json:"thinking"`
-			PartialJSON string `json:"partial_json"`
-		} `json:"delta"`
-		ContentBlock struct {
-			Type string `json:"type"`
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"content_block"`
-	}
+	var chunk streamAnthropicEvent
 	if err := json.Unmarshal([]byte(jsonStr), &chunk); err != nil {
 		return
 	}
-	switch chunk.Type {
-	case "content_block_delta":
-		switch chunk.Delta.Type {
-		case "text_delta":
-			p.appendEvent("llm.output_text.delta", chunk.Delta.Text, nil)
-		case "thinking_delta":
-			p.appendEvent("llm.reasoning.delta", firstNonEmpty(chunk.Delta.Thinking, chunk.Delta.Text), nil)
-		case "input_json_delta":
-			p.appendEvent("llm.tool_call.delta", "", map[string]interface{}{
-				"index":     chunk.Index,
-				"arguments": chunk.Delta.PartialJSON,
-			})
-		}
-	case "content_block_start":
-		if chunk.ContentBlock.Type == "tool_use" {
-			p.appendEvent("llm.tool_call", "", map[string]interface{}{
-				"id":   chunk.ContentBlock.ID,
-				"name": chunk.ContentBlock.Name,
-			})
-		}
-	}
+	p.emitAnthropicEvent(&chunk)
 }
 
 func (p *ResponsePipeline) appendGenerateContentEvent(jsonStr string, parseStreamError func(string) (map[string]any, bool)) {
 	if payload, ok := parseStreamError(jsonStr); ok {
-		p.appendEvent("llm.output_block", marshalCompactString(payload), map[string]interface{}{"kind": "provider_error"})
+		p.appendProviderErrorEvent(payload)
 		return
 	}
-	var chunk struct {
-		PromptFeedback map[string]any `json:"promptFeedback"`
-		Candidates     []struct {
-			FinishReason  string               `json:"finishReason"`
-			SafetyRatings []GeminiSafetyRating `json:"safetyRatings,omitempty"`
-			Content       struct {
-				Role  string `json:"role"`
-				Parts []struct {
-					Text         string              `json:"text"`
-					Thought      bool                `json:"thought"`
-					FunctionCall *GeminiFunctionCall `json:"functionCall"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
-	}
+	var chunk streamGeminiEvent
 	if err := json.Unmarshal([]byte(jsonStr), &chunk); err != nil {
 		return
 	}
-	if len(chunk.PromptFeedback) > 0 {
-		p.appendEvent("llm.output_block", marshalCompactString(chunk.PromptFeedback), map[string]interface{}{
-			"kind": "prompt_feedback",
-		})
-	}
-	for _, candidate := range chunk.Candidates {
-		for _, part := range candidate.Content.Parts {
-			role := firstNonEmpty(candidate.Content.Role, "model")
-			switch {
-			case part.FunctionCall != nil:
-				// The observation parser records these as tool-call nodes; the recorder used to drop
-				// them because the part only carried `text`.
-				p.appendEvent("llm.tool_call.delta", "", map[string]interface{}{
-					"id":        "",
-					"type":      "function",
-					"name":      part.FunctionCall.Name,
-					"arguments": part.FunctionCall.argsText(),
-					"role":      role,
-				})
-			case part.Thought:
-				// `thought: true` is the Gemini spelling of a reasoning delta.
-				if part.Text != "" {
-					p.appendEvent("llm.reasoning.delta", part.Text, map[string]interface{}{"role": role})
-				}
-			case part.Text != "":
-				p.appendEvent("llm.output_text.delta", part.Text, map[string]interface{}{
-					"role": role,
-				})
-			}
-		}
-		for _, rating := range candidate.SafetyRatings {
-			if !rating.Blocked {
-				continue
-			}
-			p.appendEvent("llm.output_block", marshalCompactString(rating), map[string]interface{}{
-				"kind":        "safety",
-				"category":    rating.Category,
-				"probability": rating.Probability,
-			})
-		}
-		if candidate.FinishReason != "" && candidate.FinishReason != "STOP" {
-			p.appendEvent("llm.output_block", candidate.FinishReason, map[string]interface{}{
-				"kind": "finish_reason",
-			})
-		}
-	}
+	p.emitGeminiEvent(&chunk)
 }
 
 func (p *ResponsePipeline) appendEvent(eventType string, message string, attrs map[string]interface{}) {
+	if !p.collectEvents {
+		return
+	}
 	p.events = append(p.events, recordfile.RecordEvent{
 		Type:       eventType,
 		Time:       time.Now(),

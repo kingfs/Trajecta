@@ -65,6 +65,22 @@ type LogInfo struct {
 	MaskAudit []store.CredentialMaskAuditRecord
 }
 
+// CollectEvents reports whether this recording should build prelude events.
+// A minimal cassette drops every event from its prelude, so the proxy skips
+// constructing them and writes the index-relevant routing fields straight into
+// the header instead.
+func (info *LogInfo) CollectEvents() bool {
+	return info != nil && !info.MinimalCassette
+}
+
+// AddEvents appends events only for a recording that will serialize them.
+func (info *LogInfo) AddEvents(events ...RecordEvent) {
+	if info == nil || info.MinimalCassette || len(events) == 0 {
+		return
+	}
+	info.Events = append(info.Events, events...)
+}
+
 type PrepareOptions struct {
 	SiteURL                        string
 	SelectedUpstreamID             string
@@ -385,7 +401,9 @@ func (r *Recorder) PrepareLogFileWithOptionsAndBody(req *http.Request, opts Prep
 		header.Meta.ClientHarnessKind = detection.Kind
 		header.Meta.ClientHarnessConfidence = detection.Confidence
 		header.Meta.ClientHarnessTags = detection.Tags
-		events = append(events, harnessDetectedEvent(detection, now))
+		if !opts.MinimalCassette {
+			events = append(events, harnessDetectedEvent(detection, now))
+		}
 	} else if len(detection.Tags) > 0 {
 		// The SDK/capability labels survive even when no product signature
 		// matched, so a plain SDK trace still says what shape of request it was.
@@ -447,6 +465,37 @@ func requestAuditIDFromRequest(req *http.Request) string {
 	}
 	id, _ := responsesaudit.RequestAuditIDFromContext(req.Context())
 	return id
+}
+
+// RoutingDetail carries the routing facts that ApplyRoutingDetailFromEvents
+// mirrors from prelude events. The proxy fills it directly from the selection
+// and its decision so a minimal cassette - which builds and serializes no events
+// at all - indexes the same routing columns as a full-prelude cassette.
+type RoutingDetail struct {
+	SelectedUpstreamID       string
+	RouteTargetID            string
+	ChannelID                string
+	CredentialID             string
+	StickyStatus             string
+	StickyPreviousUpstreamID string
+	FailureReason            string
+}
+
+// ApplyRoutingDetail writes one selection/decision's routing facts onto the
+// meta header with the same precedence the event mirror uses: the selected
+// target fills empty columns, the last non-empty value wins for the routing
+// identity and sticky state, and the failure reason only fills an empty column.
+func ApplyRoutingDetail(meta *MetaData, detail RoutingDetail) {
+	if meta == nil {
+		return
+	}
+	setIfEmpty(&meta.SelectedUpstreamID, detail.SelectedUpstreamID)
+	setLastNonEmpty(&meta.RouteTargetID, detail.RouteTargetID)
+	setLastNonEmpty(&meta.ChannelID, detail.ChannelID)
+	setLastNonEmpty(&meta.CredentialID, detail.CredentialID)
+	setLastNonEmpty(&meta.StickyStatus, detail.StickyStatus)
+	setLastNonEmpty(&meta.StickyPreviousUpstreamID, detail.StickyPreviousUpstreamID)
+	setIfEmpty(&meta.RoutingFailureReason, detail.FailureReason)
 }
 
 // ApplyRoutingDetailFromEvents mirrors the routing facts the Monitor's routing
@@ -596,15 +645,22 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 	}
 	defer info.File.Close()
 
-	events := recordfile.BuildEvents(info.Header)
-	if len(info.Events) > 0 {
-		events = append(events, info.Events...)
+	var events []RecordEvent
+	if !info.MinimalCassette {
+		events = recordfile.BuildEvents(info.Header)
+		if len(info.Events) > 0 {
+			events = append(events, info.Events...)
+		}
+		// Mirror the aggregated routing facts into the meta header before it is
+		// marshalled: the header is what the index row and the cassette prelude are
+		// both built from, so deriving it here keeps the write path and the
+		// `Sync` re-index of the same file in agreement without a second parser.
+		// A minimal cassette builds no events; its proxy already wrote the same
+		// routing fields straight into Header.Meta (ApplyRoutingDetail) before
+		// submitting the recording, and here only the stripped prelude copy is
+		// serialized.
+		ApplyRoutingDetailFromEvents(events, &info.Header.Meta)
 	}
-	// Mirror the aggregated routing facts into the meta header before it is
-	// marshalled: the header is what the index row and the cassette prelude are
-	// both built from, so deriving it here keeps the write path and the
-	// `Sync` re-index of the same file in agreement without a second parser.
-	ApplyRoutingDetailFromEvents(events, &info.Header.Meta)
 	preludeHeader := info.Header
 	preludeEvents := events
 	if info.MinimalCassette {
