@@ -415,5 +415,59 @@ func (s *Store) reencryptMaskAuditsTx(tx *sql.Tx, previous, next *secretBox) err
 			return err
 		}
 	}
+	return s.reencryptMaskAuditPendingTx(tx, previous, next)
+}
+
+// reencryptMaskAuditPendingTx opens and re-seals the pending rows of the
+// credential mask audit ledger in the same rotation transaction. A pending row
+// that survived a crash before rotation must stay readable once the worker (or
+// the event consumer) finally writes the final row.
+func (s *Store) reencryptMaskAuditPendingTx(tx *sql.Tx, previous, next *secretBox) error {
+	rows, err := tx.Query(`SELECT trace_id, event_index, original_value, stand_in_value FROM credential_mask_audit_pending WHERE storage_mode = 'encrypted-local'`)
+	if err != nil {
+		return err
+	}
+	type pendingRow struct {
+		traceID    string
+		eventIndex int
+		original   string
+		standIn    string
+	}
+	var pending []pendingRow
+	for rows.Next() {
+		var row pendingRow
+		if err := rows.Scan(&row.traceID, &row.eventIndex, &row.original, &row.standIn); err != nil {
+			rows.Close()
+			return err
+		}
+		pending = append(pending, row)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, row := range pending {
+		original, err := previous.decryptSecretBytes([]byte(row.original))
+		if err != nil {
+			return fmt.Errorf("decrypt pending mask audit %s/%d original: %w", row.traceID, row.eventIndex, err)
+		}
+		standIn, err := previous.decryptSecretBytes([]byte(row.standIn))
+		if err != nil {
+			return fmt.Errorf("decrypt pending mask audit %s/%d stand-in: %w", row.traceID, row.eventIndex, err)
+		}
+		sealedOriginal, err := next.encryptSecretBytes(original)
+		if err != nil {
+			return err
+		}
+		sealedStandIn, err := next.encryptSecretBytes(standIn)
+		if err != nil {
+			return err
+		}
+		if _, err := s.execTx(tx, `UPDATE credential_mask_audit_pending SET original_value = ?, stand_in_value = ? WHERE trace_id = ? AND event_index = ?`,
+			string(sealedOriginal), string(sealedStandIn), row.traceID, row.eventIndex); err != nil {
+			return err
+		}
+	}
 	return nil
 }

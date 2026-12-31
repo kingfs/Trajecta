@@ -33,7 +33,7 @@
   `channel_id` 非空时表示该别名只允许在该渠道展开；别名只支持一跳：写入时拒绝会形成链的别名（目标本身已是别名，或该别名已是其他别名的目标），只比较可在同一渠道生效的启用行，禁用别名不参与；同一 `alias + channel` 重复激活目标返回 `model alias conflict`。旧库或导入中已存在的链保持原样：不迁移、不重写、不删除；读取仍按存入时的映射进行，每个请求只做一次别名展开，不跟随第二跳；服务启动或配置重载发现链时记录告警，管理员在 Monitor 中主动编辑别名时才受单跳写入校验约束。
 - `model_catalog`：按模型保存展示元信息（`display_name`、`family`、`vendor`、`description`、标签、首末出现时间），它不是路由事实来源；可路由性由 `channel_models.enabled` 与 router 内存快照决定。
 - `channel_probe_runs`：探测历史（状态、耗时、发现/启用数量、endpoint、`status_code`、错误文本、`request_meta_json`、`response_sample_json`）。
-- `upstream_targets` / `upstream_models`：旧的运行时快照与兼容投影。配置事务与后台 refresh **不再写入**（router 只维护内存快照）；保留这两张表是为了兼容旧库、旧页面回退读与 `trajecta upgrade` 的漂移校验，新代码不再以它们作为路由或授权输入。
+- `upstream_targets` / `upstream_models`：旧的运行时快照与兼容投影，已退役：配置事务与后台 refresh 不写入，router 只维护内存快照，Postgres 迁移 `20261231235900_drop_retired_schema` 会无条件 DROP 这两张表，新 SQLite 库也不再创建；旧 SQLite 里残留的投影行只在归档的 `*.sqlite3.migrated` 或尚未运行该迁移的旧目标库中存在，新代码不再以它们作为路由或授权输入。
 - `channel_credentials`（渠道的额外 API Key）：主 API key 仍保存在 `channel_configs.api_key_ciphertext`；额外 key 保存于 `channel_credentials`，字段为 `id`（API 创建时使用 UUID；导入可保留合法源 ID）、`channel_id`、`name`、`api_key_ciphertext`、`api_key_hint`、`enabled`、`position`、`created_at`、`updated_at`，主键 `(channel_id, id)`，索引 `(channel_id, position)`；SQLite 启动 schema 与 Postgres 迁移 `20261230090000_add_channel_credentials` 同步建表。`id` 必须通过 `ValidateChannelCredentialID`：非空、无空白/控制字符、不含 `/`、`\`、`:`，不能是保留值 `default` / `order`，也不能是 `.`/`..`；API 创建时为空则生成 UUID，导入时非法/冲突 ID 改配 UUID。`position` 决定池内配置顺序（排序键为 `(position, created_at, id)`）；创建时 `-1` 表示追加到当前最大值 +1，小于 `-1` 校验失败；删除后剩余行压缩为 `0..N-1`。Store 另提供不解密的 `ListChannelCredentialMetadata` / `GetChannelCredentialMetadata`；列表/展示、PATCH、DELETE 与 order 不依赖解密旧 key（`UpdateChannelCredentialProfile` 返回的 record 不含旧明文）。Monitor/API 把主 key 呈现为 `id=default`、`primary=true`、`position=0` 的第一项，额外 key 按排序后的连续展示序号从 `1` 递增（数据库位置缺口不影响展示）；没有额外 key 的渠道不写该表，保持单 key 行为。没有 YAML credentials 列表：`RuntimeTargets` 从渠道主 key 与 `channel_credentials` 行构造 `config.UpstreamTargetConfig.Credentials`。API key 明文只在内存中使用，Monitor 只显示 hint。
 
 SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` 中的版本化迁移（例如 `20260629192000_add_model_aliases.up.sql` 与配对的 `.down.sql`；`model_aliases` 没有 ent schema，只存在于 SQL 迁移里）。
@@ -117,7 +117,7 @@ SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` �
 
 - 新发现模型的默认启用状态由 `enable_discovered` 决定，缺省为 `false`；重复探测只刷新 `last_seen_at` / `last_probe_at`，不会覆盖操作者的启用状态或已采纳的模型 profile。
 - 探测期间网络 I/O 不持有配置事务锁；写回前复核渠道 `updated_at` 与快照一致，若期间渠道被修改则返回 409、被删除则返回 404，均不写回（跨进程没有分布式 fence，只有进程内按 channel 串行化 + `updated_at` 比较）。
-- `upstream_models` 是旧兼容投影，当前探测配置以 `channel_models` 与 `model_catalog` 为准。
+- `upstream_models` 已退役并由迁移 `20261231235900_drop_retired_schema` 移除；当前探测配置以 `channel_models` 与 `model_catalog` 为准。
 - 探测结果会返回 `added_count` / `removed_count`：新增是本次首次出现的模型，移除是非操作者声明（`manual` 或 `static`）且本次未再返回的 `discovered` 行；失败探测不改变快照。
 - 探测失败不会自动禁用渠道；失败会写入 `channel_probe_runs`，并在 `request_meta_json` 中记录分类与重试建议：`auth_error`、`not_found`、`invalid_json`、`network_error`、`rate_limited`、`upstream_error`、`configuration_error`、`probe_error`。
 - `POST /api/provider-probe/report/apply` 先在配置事务外完成 route probe，再用一个短 `ConfigurationTransaction` 写入；只对 `detected` 的结果生效，且只填补缺失字段（`no missing fields to apply`）。报告携带每个探测渠道的 `channel_configs.updated_at` 快照，事务内发现渠道已变化时跳过该渠道（`skipped_reason` 为 `channel changed while the probe was running`），不把旧建议写到已编辑的渠道上，其余渠道继续应用；应用了字段才在提交前发布路由快照。
@@ -143,7 +143,7 @@ SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` �
 - 上游失败的重试与健康判定按状态码分类：`404`（该渠道没有这个模型）、`402`（渠道余额/额度不足）、`429` 与 `5xx` 会在本轮剩余候选上继续尝试（`invalid_encrypted_content` 这类由 relay 以 502 形式返回的确定性请求/会话拒绝通过 `router.Outcome.RequestError` 标记，不计入模型/渠道健康，否则一次坏历史会打开熔断，修复后的重试也选不中同一渠道）。单 key 渠道沿用旧语义：`429`/`5xx` 在 30s 重试预算内退避重试，`404`/`402` 只尝试本轮候选就结束（模型是否存在、账户是否有余额都不会在退避窗口内恢复）。`402` 同时计入模型级健康失败（`router.countsAsUpstreamHealthFailure`），所以「渠道 × 模型」会按 `selection.failure_threshold` / `selection.open_window` 熔断，sticky 绑定在该目标不可选后记录 `break` 并改绑到仍可用的渠道；否则一个已欠费的渠道会一直显示 healthy，每次请求都先打它一次。全部候选都以可重试状态失败、且并非所有候选都处于额度冷却时，客户端收到 `502 upstream_error`，错误文本里保留最后一次上游状态、渠道与 provider 的原文片段。
 - 多 key 渠道的 402/403/429 先由供应商插件判定额度（透传与本地 Responses 内部 Chat Completions 调用一致）：命中额度/余额耗尽时该 key 进入冷却、移到队尾（清除 sticky 绑定），本轮继续尝试同渠道下一把 key；未命中的 403 仍按原样透传，未判定为耗尽的 429 与 5xx 按普通瞬时失败处理。重试循环用 `candidateRound` 固定本轮候选预算（轮首的 `CandidateCount` 包含池内全部就绪 key，不只队首），因此同一轮会依次尝试所有就绪 key；本地 Responses 的 3 把及以上 key 也在同一轮尝试，不会在第二个失败后提前 sleep。一轮内会记录瞬时失败（5xx、未判定额度耗尽的普通 429、传输/协议错误，以及插件判定为 `Transient` 的瞬态预算）；轮末若全部候选都已额度冷却，立即返回 `429 all_credentials_quota_exhausted` 与 `Retry-After`（最早冷却结束的秒数，向上取整且至少 1 秒），不再等待退避或耗尽预算；否则若本轮还有瞬时失败，则在 30s 预算内按退避重试健康候选，且已额度冷却 key 的 `Retry-After` 不会用于延迟重试其他候选。额度冷却独立于健康状态，但 402/429 等仍按既有规则计入健康失败。单 key 渠道不进入该判定。
 - `400`/`401`/`403` 不重试、也不计健康失败：它们按原样透传给客户端。`401`/`403` 通常是该渠道的凭据、权限或请求级拒绝（后者与渠道无关），把它们改写成 502 会掩盖真正的错误；这类问题需要操作者修复渠道配置。多 key 渠道上被供应商插件判定为额度耗尽的 403（如 OpenRouter `403 + openrouter_credits`）是例外：它按上述额度接力处理（标记该 key 冷却并在本轮换 key），不直接透传。
-- 模型授权是严格的：路由只使用 `channel_models` 中**已启用**且**当前可路由**的行，加上该行的 `upstream_model` 线上名。没有任何「允许未知模型」开关。
+- 模型授权是严格的：路由只使用 `channel_models` 中**已启用**且**当前可路由**的行，加上该行的 `upstream_model` 线上名。没有任何「允许未知模型」开关；旧的 `channel_configs.allow_unknown_models` 列已由迁移 `20261231235900_drop_retired_schema` 移除，旧导入包中的同名字段只做容忍忽略。
   - 模型状态（`internal/channel/service.go` 的 `ModelAvailability`）：`enabled`（已启用且最近一次成功同步仍返回它）、`disabled`（操作者关闭）、`removed`（最近一次成功同步不再返回它，操作者的开关保留但不参与路由）、`unverified`（操作者声明的模型——手动添加的 `static` 行——或渠道从未成功同步过；可路由但标记未验证）。`channel.last_probe_at` 只在成功探测时推进，失败的同步不会把任何模型标成 `removed`，也不会把已判定的模型翻成 `unverified`，上一次成功快照继续生效。升级注意：旧版本把失败探测的时间也写进 `channel_configs.last_probe_at`，这类库里的 `discovered` 模型可能暂时被判成 `removed`，直到一次成功同步重新锚定（重启不会修复，Monitor 的 探测/同步模型 可以）；`manual`/`static` 模型不受影响。
   - 未开启或未声明的模型由代理直接回答 **404**：`model_not_enabled`（在某个渠道声明过但不可路由，提示去供应商页开启/重新同步）或 `model_unknown`（没有渠道声明过，提示同步模型）；不会发往任何上游，也不会被包装成 502 `upstream_error`。
   - `/v1/models` 聚合列表只包含 `enabled` 与 `unverified` 的模型；`upstream_model` 线上名可路由但不出现在列表里。
@@ -172,7 +172,7 @@ SQLite 走启动期 schema 初始化，Postgres 走 `ent/postgres-migrations/` �
 - **单 key 渠道**（`channel_credentials` 无行）：`RuntimeTargets` 不写 `credentials`，router 仍只生成一个 target，`target.ID` 为渠道 ID（`selected_upstream_id` 仍记录渠道 ID），`route_target_id` 为 `<channel_id>:default`，`credential_id` 为 `default`。其选择、重试、健康与失败语义与历史版本完全一致，额度判定不作用于它。
 - **多 key 渠道**（至少有一行额外 key，无论该额外 key 是否启用）：`RuntimeTargets` 写入 `credentials`，第一项恒为主 key（`id=default`、`enabled=true`），其余按 `position` 来自 `channel_credentials`；router 为每个**启用**的 credential 生成一个 target，`target.ID` 与 `route_target_id` 都为 `<channel_id>:<credential_id>`（主 key 为 `<channel_id>:default`），`credential_id` 即该项 ID。禁用某个额外 key 会把它从候选集移除；主 key 没有独立的停用开关，只有渠道整体停用才会让整个渠道退出路由。
 - route target 身份仍是 `<channel_id>:<credential_id>`，没有显式凭据时为 `<channel_id>:default`。`router.selection.policy` 的 p2c/first_available 只在**渠道之间**竞争；同一渠道的多个 credential 不参与 p2c 互相竞争（见下节）。
-- `concurrency_limit` 不是渠道字段；并发限制由下方 limit scope 统一处理（`credential` scope 的键为 channel + credential，天然按 key 分桶）。
+- 渠道和额外 API Key 都没有独立的并发上限字段；并发限制由下方 limit scope 统一处理（`credential` scope 的键为 channel + credential，天然按 key 分桶）。
 
 ### 路由池策略（Key pool）
 
@@ -278,12 +278,12 @@ CLI 侧的管理入口包括 `trajecta provider probe` / `probe-report` / `probe
 ## 非目标与未实现
 
 - 不做多租户计费、团队权限、集中式云管理与订阅转售。
-- 协议转换默认开启（`router.selection.protocol_conversion: true`），默认引擎为 XIR，原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
+- 协议转换默认开启（`router.selection.protocol_conversion: true`），引擎为 XIR（唯一支持值），原生候选始终优先；仅当没有可选原生候选时，对非流式 chat/messages/gemini 请求兜底转换。`/v1/responses` 不走转发转换，可原生直通或由本地运行时处理；流式转换不支持。旧 `legacy` 引擎已移除（不再支持）。具体能力与限制见 [协议转换](./PROTOCOL_CONVERSION.md)。
 - 没有 `POST /api/router/reload`，也无需手动 reload：管理写成功即自动发布新快照。
 - 没有 `POST /api/channels/{id}/enable`、`/disable` 与 `models:bulk-update`；启停走 `PATCH`，批量启停走 `PATCH /api/channels/{id}/models/batch`。
 - 没有 `GET /api/models/{model}/channels`、`GET /api/models/{model}/trends`、`GET /api/channels/{id}/trends`；覆盖与趋势在模型详情与渠道详情响应内返回。
-- `selection_policy`、`route_plan_log_level` 会持久化与校验，但不作用于运行中的 router。运行时策略来自 `routing.settings`；`priority_mode` 默认 `compat`，YAML 提供启动值，管理 PATCH 可持久化并热应用。`missing_model_policy` 已移除。
-- 额外 API Key 不提供独立的权重、优先级或并发上限字段：`config.CredentialConfig.concurrency_limit` 没有运行时消费者，池内顺序由 `position` 与运行时队列决定，并发限制统一由 limit scope 处理。
+- `routing.settings` 只持久化 `responses_strategy`、`priority_mode` 与 `plan_engine`；`selection_policy`、`route_plan_log_level` 已从 Routing UI 与 PATCH 中移除（旧版本写入的 JSON 字段读取时仍被忽略，不再显示或返回）。`priority_mode` 默认 `compat`，YAML 提供启动值，管理 PATCH 可持久化并热应用。`missing_model_policy` 已移除。
+- 额外 API Key 不提供独立的权重、优先级或并发上限字段：配置结构中的 `concurrency_limit` 已删除，无运行时消费者；池内顺序由 `position` 与运行时队列决定，并发限制统一由 limit scope 处理。
 - 不做主动余额/额度查询、自动充值或定时重置探测：额度耗尽只来自上游错误响应经供应商插件判定，冷却到期后也不会把该 key 抢回队首。
 - 额度队列与冷却不持久化、不跨实例共享，进程重启归零；多实例部署各自维护自己的 key 轮转与冷却状态。
 - 额外 API Key 只参与转发选路；渠道探测、模型发现与按模型连通性/接口测试仍使用渠道主 key。

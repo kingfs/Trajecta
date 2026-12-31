@@ -71,6 +71,20 @@ var sqliteSchemaStatements = []string{
 			updated_at datetime NOT NULL
 		);`,
 	`CREATE INDEX IF NOT EXISTS idx_session_projects_root_key ON session_projects(root_key, last_declared_at DESC);`,
+	// Durable dirty marks for the whole-session read models above. Each business
+	// write upserts the mark in its own transaction, so a crash cannot lose the
+	// debt; derived_refresh.go's worker drains the rows in batches.
+	`CREATE TABLE IF NOT EXISTS derived_refresh_pending (
+			kind TEXT NOT NULL,
+			target_key TEXT NOT NULL,
+			revision INTEGER NOT NULL DEFAULT 1,
+			attempts INTEGER NOT NULL DEFAULT 0,
+			next_attempt_at datetime NOT NULL,
+			last_error TEXT NOT NULL DEFAULT '',
+			updated_at datetime NOT NULL,
+			PRIMARY KEY (kind, target_key)
+		);`,
+	`CREATE INDEX IF NOT EXISTS idx_derived_refresh_pending_due ON derived_refresh_pending(next_attempt_at, target_key);`,
 	// Operator-maintained path equivalence: one raw root key mapped onto the
 	// project it really belongs to. Applied when reading, so a merge does not
 	// rewrite any derived row and can be undone by deleting the alias.
@@ -144,29 +158,9 @@ var sqliteSchemaStatements = []string{
 			client_harness_confidence TEXT NOT NULL DEFAULT '',
 			client_harness_tags_json TEXT NOT NULL DEFAULT '[]'
 		);`,
-	`CREATE TABLE IF NOT EXISTS upstream_targets (
-			id TEXT PRIMARY KEY,
-			base_url TEXT NOT NULL,
-			provider_preset TEXT NOT NULL,
-			protocol_family TEXT NOT NULL,
-			routing_profile TEXT NOT NULL,
-			enabled bool NOT NULL DEFAULT true,
-			priority INTEGER NOT NULL,
-			weight REAL NOT NULL,
-			capacity_hint REAL NOT NULL,
-			last_refresh_at datetime NULL,
-			last_refresh_status TEXT NOT NULL DEFAULT '',
-			last_refresh_error TEXT NOT NULL DEFAULT ''
-		);`,
-	`CREATE TABLE IF NOT EXISTS upstream_models (
-			id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-			upstream_id TEXT NOT NULL,
-			model TEXT NOT NULL,
-			source TEXT NOT NULL,
-			seen_at datetime NOT NULL
-		);`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS upstreammodel_upstream_id_model ON upstream_models(upstream_id, model);`,
-	`CREATE INDEX IF NOT EXISTS idx_upstream_models_model ON upstream_models(model);`,
+	// upstream_targets / upstream_models were retired legacy projections and
+	// are no longer created; pruneRetiredSchema drops them from databases that
+	// still have them.
 	`CREATE TABLE IF NOT EXISTS channel_configs (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL,
@@ -194,8 +188,6 @@ var sqliteSchemaStatements = []string{
 			weight REAL NOT NULL DEFAULT 1,
 			capacity_hint REAL NOT NULL DEFAULT 1,
 			model_discovery TEXT NOT NULL DEFAULT 'list_models',
-			-- deprecated: the unknown-model switch was removed; kept for compatibility
-			allow_unknown_models bool NOT NULL DEFAULT false,
 			created_at datetime NOT NULL,
 			updated_at datetime NOT NULL,
 			last_probe_at datetime NULL,
@@ -292,9 +284,10 @@ var sqliteSchemaStatements = []string{
 	`CREATE INDEX IF NOT EXISTS channelproberun_status_started_at ON channel_probe_runs(status, started_at);`,
 	// The evaluation tables (datasets, dataset_examples, eval_runs, scores,
 	// experiment_runs) are retired: the eval feature is gone, so a new SQLite
-	// database no longer creates them. An existing database keeps whatever it
-	// already had; the Postgres migration history still creates them for old
-	// deployments, the same deliberate asymmetry semantic_nodes established.
+	// database no longer creates them. Postgres history still creates them in
+	// the initial migration and 20261231235900_drop_retired_schema drops them
+	// when all five are empty. Existing SQLite tables are pruned by
+	// pruneRetiredSchema under the same safety rule: any row keeps all five.
 	`CREATE TABLE IF NOT EXISTS trace_observations (
 			trace_id TEXT PRIMARY KEY,
 			parser TEXT NOT NULL,
@@ -390,13 +383,8 @@ var sqliteSchemaStatements = []string{
 	`CREATE INDEX IF NOT EXISTS idx_parse_jobs_priority_status ON parse_jobs(priority, status, updated_at ASC);`,
 	`DELETE FROM parse_jobs WHERE id NOT IN (SELECT MAX(id) FROM parse_jobs GROUP BY trace_id);`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_parse_jobs_trace_id ON parse_jobs(trace_id);`,
-	`CREATE TABLE IF NOT EXISTS parser_versions (
-			parser TEXT NOT NULL,
-			version TEXT NOT NULL,
-			description TEXT NOT NULL DEFAULT '',
-			created_at datetime NOT NULL,
-			PRIMARY KEY(parser, version)
-		);`,
+	// parser_versions was derived metadata that nothing read; observation writes
+	// stopped and pruneRetiredSchema drops it only when it is empty.
 	`CREATE TABLE IF NOT EXISTS system_events (
 			id TEXT PRIMARY KEY,
 			fingerprint TEXT NOT NULL,
@@ -451,6 +439,35 @@ var sqliteSchemaStatements = []string{
 	`CREATE UNIQUE INDEX IF NOT EXISTS credentialmaskaudit_trace_id_event_index ON credential_mask_audits(trace_id, event_index);`,
 	`CREATE INDEX IF NOT EXISTS credentialmaskaudit_detected_at_id ON credential_mask_audits(detected_at DESC, id DESC);`,
 	`CREATE INDEX IF NOT EXISTS credentialmaskaudit_rule_detected_at ON credential_mask_audits(rule, detected_at DESC);`,
+	// The durable pending ledger for credential mask audit rows. A trace index
+	// write and the "this trace has audit rows to write" marker commit in one
+	// transaction; the final credential_mask_audits row is written later by the
+	// mask-audit worker (or the event consumer) and the pending row is deleted
+	// in that same transaction. Values stay sealed exactly like the final table
+	// until the worker opens and re-seals them; metadata stays readable.
+	`CREATE TABLE IF NOT EXISTS credential_mask_audit_pending (
+			trace_id TEXT NOT NULL DEFAULT '',
+			event_index INTEGER NOT NULL DEFAULT 0,
+			rule TEXT NOT NULL DEFAULT '',
+			vendor TEXT NOT NULL DEFAULT '',
+			kind TEXT NOT NULL DEFAULT '',
+			confidence TEXT NOT NULL DEFAULT '',
+			score INTEGER NOT NULL DEFAULT 0,
+			reasons TEXT NOT NULL DEFAULT '',
+			start_offset INTEGER NOT NULL DEFAULT 0,
+			end_offset INTEGER NOT NULL DEFAULT 0,
+			value_length INTEGER NOT NULL DEFAULT 0,
+			original_value TEXT NOT NULL DEFAULT '',
+			stand_in_value TEXT NOT NULL DEFAULT '',
+			storage_mode TEXT NOT NULL DEFAULT '',
+			detected_at datetime NOT NULL,
+			created_at datetime NOT NULL,
+			attempts INTEGER NOT NULL DEFAULT 0,
+			next_attempt_at datetime NULL,
+			last_error TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (trace_id, event_index)
+		);`,
+	`CREATE INDEX IF NOT EXISTS credentialmaskauditpending_created_at ON credential_mask_audit_pending(created_at, trace_id, event_index);`,
 	`CREATE TABLE IF NOT EXISTS credential_mask_event_states (
 			trace_id TEXT NOT NULL DEFAULT '',
 			rule TEXT NOT NULL DEFAULT '',
@@ -871,7 +888,7 @@ func (s *Store) applySQLiteSchemaUpgrades() error {
 			return err
 		}
 	}
-	if err := s.ensureEntCompatibleTables(); err != nil {
+	if err := s.pruneRetiredSchema(); err != nil {
 		return err
 	}
 	if err := s.backfillSemantics(); err != nil {

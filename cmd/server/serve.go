@@ -217,15 +217,13 @@ func runServeWithConfig(configPath string) int {
 	// cadence to tune.
 	analysisQueueSettings := observeworker.NewRuntimeSettings(traceStore.LoadAnalysisQueueSettings(context.Background()))
 	parseWorker := observeworker.NewParser(traceStore, observeworker.Options{
-		Settings:     analysisQueueSettings,
-		Detectors:    detectorRuntime,
-		AutoScan:     cfg.Analysis.AutoScanFindings,
-		ParserEngine: cfg.Analysis.ParserEngine,
+		Settings:  analysisQueueSettings,
+		Detectors: detectorRuntime,
+		AutoScan:  cfg.Analysis.AutoScanFindings,
 	})
 	backfillPlanner := observeworker.NewBackfillPlanner(traceStore, analysisQueueSettings)
 	analysisWorker := reanalysis.NewWorker(traceStore, reanalysis.WorkerOptions{
 		DetectorRuntime: detectorRuntime,
-		ParserEngine:    cfg.Analysis.ParserEngine,
 	})
 	runner := jobqueue.NewRunner(jobqueue.RunnerOptions{
 		Backend:  queueBroker,
@@ -303,8 +301,11 @@ func runServeWithConfig(configPath string) int {
 	}
 	handler.SetDetectorRuntime(detectorRuntime)
 	// The recorder publishes mask.audit events once a trace has its final id.
-	// The matching consumer runs in this process and writes the audit rows; a
-	// publish failure falls back to the recorder's in-process audit queue.
+	// The matching consumer runs in this process and writes the audit rows; the
+	// trace index transaction also committed the durable pending rows, so the
+	// pending worker below repairs any event that is lost, expires or exhausts
+	// its delivery budget, and a publish failure still falls back to the
+	// recorder's in-process audit queue.
 	handler.SetEventBus(queueBroker)
 	background.Add(1)
 	go func() {
@@ -312,6 +313,11 @@ func runServeWithConfig(configPath string) int {
 		if err := handler.ConsumeMaskAuditEvents(syncCtx, slog.Default()); err != nil && syncCtx.Err() == nil {
 			slog.Error("Mask audit event consumer stopped", "error", err)
 		}
+	}()
+	background.Add(1)
+	go func() {
+		defer background.Done()
+		handler.RunMaskAuditPendingWorker(syncCtx, slog.Default())
 	}()
 	// Registered after the trace store's cleanup, so it runs first: the mapping
 	// append queue must be flushed while its file is still open, and the trace
@@ -417,11 +423,15 @@ func runServeWithConfig(configPath string) int {
 	if err := handler.FinalizeRecordings(finalizeCtx); err != nil {
 		slog.Warn("Recorder finalize queue did not drain cleanly", "error", err)
 	}
-	if stats := handler.FinalizeStats(); stats.Queued > 0 || stats.Inline > 0 || stats.AuditQueued > 0 || stats.AuditInline > 0 {
+	if stats := handler.FinalizeStats(); stats.Queued > 0 || stats.Inline > 0 || stats.AuditQueued > 0 || stats.AuditInline > 0 ||
+		stats.MaskAuditBatches > 0 || stats.MaskAuditFailures > 0 || stats.MaskAuditPending > 0 {
 		slog.Info("Recorder queues drained",
 			"queued", stats.Queued, "inline", stats.Inline, "still_queued", stats.Depth,
 			"audit_queued", stats.AuditQueued, "audit_inline", stats.AuditInline,
-			"audit_retried", stats.AuditRetried, "audit_still_queued", stats.AuditDepth)
+			"audit_retried", stats.AuditRetried, "audit_still_queued", stats.AuditDepth,
+			"mask_audit_batches", stats.MaskAuditBatches, "mask_audit_records", stats.MaskAuditRecords,
+			"mask_audit_failures", stats.MaskAuditFailures, "mask_audit_retries", stats.MaskAuditRetries,
+			"mask_audit_pending", stats.MaskAuditPending)
 	}
 	return 0
 }

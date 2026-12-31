@@ -23,7 +23,6 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
 	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
-	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/requestaudit"
 	"github.com/kingfs/Trajecta/ent/dao/response"
 	"github.com/kingfs/Trajecta/ent/dao/responseitem"
@@ -33,8 +32,6 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/tracelog"
 	"github.com/kingfs/Trajecta/ent/dao/traceobservation"
 	"github.com/kingfs/Trajecta/ent/dao/upstreamexchange"
-	"github.com/kingfs/Trajecta/ent/dao/upstreammodel"
-	"github.com/kingfs/Trajecta/ent/dao/upstreamtarget"
 	"github.com/kingfs/Trajecta/ent/dao/user"
 )
 
@@ -107,7 +104,6 @@ func checkColumn(t, c string) error {
 			modelcatalog.Table:        modelcatalog.ValidColumn,
 			operationauditlog.Table:   operationauditlog.ValidColumn,
 			parsejob.Table:            parsejob.ValidColumn,
-			parserversion.Table:       parserversion.ValidColumn,
 			requestaudit.Table:        requestaudit.ValidColumn,
 			response.Table:            response.ValidColumn,
 			responseitem.Table:        responseitem.ValidColumn,
@@ -117,8 +113,6 @@ func checkColumn(t, c string) error {
 			tracelog.Table:            tracelog.ValidColumn,
 			traceobservation.Table:    traceobservation.ValidColumn,
 			upstreamexchange.Table:    upstreamexchange.ValidColumn,
-			upstreammodel.Table:       upstreammodel.ValidColumn,
-			upstreamtarget.Table:      upstreamtarget.ValidColumn,
 			user.Table:                user.ValidColumn,
 		})
 	})

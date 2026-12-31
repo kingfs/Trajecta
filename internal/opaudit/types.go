@@ -63,6 +63,7 @@ const (
 	ActionAnalysisRegroupFindings   = "analysis.regroup_findings"
 	ActionAnalysisBackfillExchanges = "analysis.backfill_exchanges"
 	ActionAnalysisScanCassettes     = "analysis.scan_cassettes"
+	ActionAnalysisRecoverStuck      = "analysis.recover_stuck"
 	ActionProviderProbeApply        = "provider.probe_apply"
 	ActionProviderModelDetect       = "provider.model_detect"
 	ActionBundleExport              = "bundle.export"
@@ -280,6 +281,7 @@ var changeSummaryKeyWhitelist = map[string]struct{}{
 	"models_removed":             {},
 	"name":                       {},
 	"no_proxy_set":               {},
+	"older_than_seconds":         {},
 	"overwrite":                  {},
 	"parse_batch_size":           {},
 	"parse_interval_ms":          {},
@@ -307,14 +309,12 @@ var changeSummaryKeyWhitelist = map[string]struct{}{
 	"rewrite_cassette":           {},
 	"role":                       {},
 	"rotated":                    {},
-	"route_plan_log_level":       {},
 	"routing_profile":            {},
 	"rows":                       {},
 	"rpm_limit":                  {},
 	"rule":                       {},
 	"scan":                       {},
 	"scope":                      {},
-	"selection_policy":           {},
 	"settings_updated":           {},
 	"severity":                   {},
 	"skipped":                    {},

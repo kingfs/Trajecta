@@ -122,6 +122,7 @@ func newAnalyzeCommand(runtime *Runtime) *cobra.Command {
 	cmd.AddCommand(newAnalyzeRegroupFindingsCommand(runtime))
 	cmd.AddCommand(newAnalyzeSessionCommand(runtime))
 	cmd.AddCommand(newAnalyzeScanCassettesCommand(runtime))
+	cmd.AddCommand(newAnalyzeRecoverStuckCommand(runtime))
 	return cmd
 }
 
@@ -416,7 +417,7 @@ func runAnalyzeReparse(opts analyzeReparseOptions) int {
 	}
 	defer traceStore.Close()
 
-	reanalysisResult, err := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine}).ReparseTrace(context.Background(), opts.traceID, reanalysis.TraceOptions{})
+	reanalysisResult, err := reanalysis.New(traceStore, reanalysis.Options{}).ReparseTrace(context.Background(), opts.traceID, reanalysis.TraceOptions{})
 	if err != nil {
 		slog.Error("Failed to reparse trace", "trace_id", opts.traceID, "error", err)
 		recordMaintenanceAuditFailure(traceStore, opaudit.ActionTraceReparse, "trace", opts.traceID, "", "reparse_failed", map[string]any{"mode": "sync", "scan": false})
@@ -478,7 +479,7 @@ func runAnalyzeRepairUsage(opts analyzeRepairUsageOptions) int {
 	}
 	defer traceStore.Close()
 
-	result, err := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine}).RepairTraceUsage(context.Background(), opts.traceID, reanalysis.RepairUsageOptions{
+	result, err := reanalysis.New(traceStore, reanalysis.Options{}).RepairTraceUsage(context.Background(), opts.traceID, reanalysis.RepairUsageOptions{
 		RewriteCassette: opts.rewriteCassette,
 	})
 	if err != nil {
@@ -561,7 +562,7 @@ func runAnalyzeReanalyze(opts analyzeReanalyzeOptions) int {
 	}
 	defer traceStore.Close()
 
-	svc := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine})
+	svc := reanalysis.New(traceStore, reanalysis.Options{})
 	if opts.traceID != "" {
 		var result reanalysis.Result
 		summary := analyzeReanalyzeAuditSummary(opts)
@@ -680,7 +681,7 @@ func runAnalyzeBatch(opts analyzeBatchOptions) int {
 		return 1
 	}
 	summary["count"] = len(traceIDs)
-	svc := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine})
+	svc := reanalysis.New(traceStore, reanalysis.Options{})
 	results, completed, enqueued, failed := runAnalyzeBatchTraces(context.Background(), svc, traceIDs, opts, normalizeAnalyzeWorkers(opts.workers, cfg.DatabaseMaxOpenConns()))
 	summary["queued"] = enqueued
 	summary["failed"] = failed
@@ -842,7 +843,7 @@ func runAnalyzeRefresh(opts analyzeBatchOptions) int {
 		summary["repair_usage"] = opts.repairUsage
 		summary["rewrite_cassette"] = opts.repairUsage && opts.rewriteCassette
 	}
-	svc := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine})
+	svc := reanalysis.New(traceStore, reanalysis.Options{})
 	if opts.enqueue {
 		job, err := svc.EnqueueSessionReanalyze(opts.sessionID, reanalysis.SessionOptions{Reparse: true, Scan: true})
 		if err != nil {
@@ -1154,7 +1155,7 @@ func runAnalyzeScan(opts analyzeScanOptions) int {
 	}
 	defer traceStore.Close()
 
-	result, err := reanalysis.New(traceStore, reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine}).RescanTrace(context.Background(), opts.traceID)
+	result, err := reanalysis.New(traceStore, reanalysis.Options{}).RescanTrace(context.Background(), opts.traceID)
 	if err != nil {
 		slog.Error("Failed to scan trace", "trace_id", opts.traceID, "error", err)
 		recordMaintenanceAuditFailure(traceStore, opaudit.ActionTraceScan, "trace", opts.traceID, "", "scan_failed", map[string]any{"scan": true})
@@ -1262,7 +1263,7 @@ func runAnalyzeRegroupFindings(opts analyzeRegroupOptions) int {
 	// The detector snapshot carries the operator's plugin switches; a broken
 	// snapshot must not stop a maintenance read, so fall back to the builtin set
 	// the rest of the CLI already uses.
-	optsForService := reanalysis.Options{ParserEngine: cfg.Analysis.ParserEngine}
+	optsForService := reanalysis.Options{}
 	if det, err := detector.NewRuntime(context.Background(), traceStore); err != nil {
 		slog.Warn("Detector plugin settings are unusable; regrouping with the builtin detectors", "error", err)
 	} else {

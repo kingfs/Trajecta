@@ -33,7 +33,7 @@ export function TableFooter({ className, ...props }: React.ComponentProps<"tfoot
 export function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
   return (
     <tr
-      className={cn("border-b border-border-subtle transition-colors hover:bg-muted/50 data-[state=selected]:bg-brand-soft", className)}
+      className={cn("border-b border-border-subtle transition-colors hover:bg-accent/40 data-[state=selected]:bg-brand-soft", className)}
       {...props}
     />
   );
@@ -43,7 +43,7 @@ export function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   return (
     <th
       className={cn(
-        "h-9 px-3 text-left align-middle font-sans text-xs font-medium whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0",
+        "h-10 px-3 text-left align-middle font-sans text-label font-semibold tracking-[0.08em] whitespace-nowrap text-faint uppercase [&:has([role=checkbox])]:pr-0",
         className,
       )}
       {...props}

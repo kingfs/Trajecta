@@ -70,6 +70,22 @@ type LogInfo struct {
 	finalizeNotified bool
 }
 
+// CollectEvents reports whether this recording should build prelude events.
+// A minimal cassette drops every event from its prelude, so the proxy skips
+// constructing them and writes the index-relevant routing fields straight into
+// the header instead.
+func (info *LogInfo) CollectEvents() bool {
+	return info != nil && !info.MinimalCassette
+}
+
+// AddEvents appends events only for a recording that will serialize them.
+func (info *LogInfo) AddEvents(events ...RecordEvent) {
+	if info == nil || info.MinimalCassette || len(events) == 0 {
+		return
+	}
+	info.Events = append(info.Events, events...)
+}
+
 type PrepareOptions struct {
 	SiteURL                        string
 	SelectedUpstreamID             string
@@ -106,6 +122,9 @@ type Recorder struct {
 	// fallback for publish failures and for deployments without a bus.
 	eventBusMu sync.RWMutex
 	eventBus   queue.EventBus
+	// pendingAudit holds the counters of the durable mask-audit pending worker
+	// (batches, records, failures, retries and the last observed queue depth).
+	pendingAudit maskAuditPendingCounters
 	// bodyMu guards the set of async body writers created for this recorder so
 	// Close can stop any writer a caller forgot to wait on or abort.
 	bodyMu      sync.Mutex
@@ -181,7 +200,11 @@ func (r *Recorder) persistMaskAudit(records []store.CredentialMaskAuditRecord) e
 	if r == nil || r.store == nil {
 		return nil
 	}
-	return r.store.UpsertCredentialMaskAudits(records)
+	// The pending-aware writer claims the durable pending rows and skips a
+	// duplicate whose final row already exists, so the in-process fallback can
+	// race the event consumer safely.
+	_, err := r.store.ApplyCredentialMaskAuditRecords(records)
+	return err
 }
 
 // tracePathSegment turns an untrusted value into a path below the trace root.
@@ -390,7 +413,9 @@ func (r *Recorder) PrepareLogFileWithOptionsAndBody(req *http.Request, opts Prep
 		header.Meta.ClientHarnessKind = detection.Kind
 		header.Meta.ClientHarnessConfidence = detection.Confidence
 		header.Meta.ClientHarnessTags = detection.Tags
-		events = append(events, harnessDetectedEvent(detection, now))
+		if !opts.MinimalCassette {
+			events = append(events, harnessDetectedEvent(detection, now))
+		}
 	} else if len(detection.Tags) > 0 {
 		// The SDK/capability labels survive even when no product signature
 		// matched, so a plain SDK trace still says what shape of request it was.
@@ -466,6 +491,37 @@ func requestAuditIDFromRequest(req *http.Request) string {
 	}
 	id, _ := responsesaudit.RequestAuditIDFromContext(req.Context())
 	return id
+}
+
+// RoutingDetail carries the routing facts that ApplyRoutingDetailFromEvents
+// mirrors from prelude events. The proxy fills it directly from the selection
+// and its decision so a minimal cassette - which builds and serializes no events
+// at all - indexes the same routing columns as a full-prelude cassette.
+type RoutingDetail struct {
+	SelectedUpstreamID       string
+	RouteTargetID            string
+	ChannelID                string
+	CredentialID             string
+	StickyStatus             string
+	StickyPreviousUpstreamID string
+	FailureReason            string
+}
+
+// ApplyRoutingDetail writes one selection/decision's routing facts onto the
+// meta header with the same precedence the event mirror uses: the selected
+// target fills empty columns, the last non-empty value wins for the routing
+// identity and sticky state, and the failure reason only fills an empty column.
+func ApplyRoutingDetail(meta *MetaData, detail RoutingDetail) {
+	if meta == nil {
+		return
+	}
+	setIfEmpty(&meta.SelectedUpstreamID, detail.SelectedUpstreamID)
+	setLastNonEmpty(&meta.RouteTargetID, detail.RouteTargetID)
+	setLastNonEmpty(&meta.ChannelID, detail.ChannelID)
+	setLastNonEmpty(&meta.CredentialID, detail.CredentialID)
+	setLastNonEmpty(&meta.StickyStatus, detail.StickyStatus)
+	setLastNonEmpty(&meta.StickyPreviousUpstreamID, detail.StickyPreviousUpstreamID)
+	setIfEmpty(&meta.RoutingFailureReason, detail.FailureReason)
 }
 
 // ApplyRoutingDetailFromEvents mirrors the routing facts the Monitor's routing
@@ -616,15 +672,22 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 	}
 	defer info.File.Close()
 
-	events := recordfile.BuildEvents(info.Header)
-	if len(info.Events) > 0 {
-		events = append(events, info.Events...)
+	var events []RecordEvent
+	if !info.MinimalCassette {
+		events = recordfile.BuildEvents(info.Header)
+		if len(info.Events) > 0 {
+			events = append(events, info.Events...)
+		}
+		// Mirror the aggregated routing facts into the meta header before it is
+		// marshalled: the header is what the index row and the cassette prelude are
+		// both built from, so deriving it here keeps the write path and the
+		// `Sync` re-index of the same file in agreement without a second parser.
+		// A minimal cassette builds no events; its proxy already wrote the same
+		// routing fields straight into Header.Meta (ApplyRoutingDetail) before
+		// submitting the recording, and here only the stripped prelude copy is
+		// serialized.
+		ApplyRoutingDetailFromEvents(events, &info.Header.Meta)
 	}
-	// Mirror the aggregated routing facts into the meta header before it is
-	// marshalled: the header is what the index row and the cassette prelude are
-	// both built from, so deriving it here keeps the write path and the
-	// `Sync` re-index of the same file in agreement without a second parser.
-	ApplyRoutingDetailFromEvents(events, &info.Header.Meta)
 	preludeHeader := info.Header
 	preludeEvents := events
 	if info.MinimalCassette {
@@ -654,7 +717,13 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 		if err != nil {
 			return err
 		}
-		traceID, err := r.store.UpsertLogWithGroupingAndTraceID(info.Path, info.Header, grouping)
+		// The trace index row and the durable "this trace has mask audit rows to
+		// write" pending rows commit together. Everything after this point (event
+		// publish, in-process audit queue, pending worker) is only a way to drain
+		// that ledger; losing a broker event can delay the audit rows, not lose
+		// them.
+		maskAuditRecords := r.credentialMaskAuditRecords(info)
+		traceID, err := r.store.UpsertLogWithGroupingAndTraceIDAndPendingMaskAudits(info.Path, info.Header, grouping, maskAuditRecords)
 		if err != nil {
 			return err
 		}
@@ -672,9 +741,10 @@ func (r *Recorder) UpdateLogFile(info *LogInfo) error {
 		// recording's) behind them.
 		//
 		// Best effort, like the parse job: the trace is already recorded and
-		// indexed, so a failure to write the audit must not turn a completed
-		// exchange into an error. The next request re-records its own rows.
-		r.writeCredentialMaskAudit(traceID, info)
+		// indexed, and its pending audit rows are durable, so a failure to publish
+		// or drain the audit must not turn a completed exchange into an error. The
+		// pending worker keeps retrying the same rows.
+		r.writeCredentialMaskAudit(traceID, maskAuditRecords)
 		if err := r.store.EnqueueParseJob(traceID); err != nil {
 			slog.Warn("Trace parse job enqueue failed", "trace_id", traceID, "path", info.Path, "error", err)
 			r.recordParseEnqueueFailure(traceID, info, err)
@@ -711,27 +781,41 @@ func (r *Recorder) abortPendingBodyFailure(info *LogInfo, stage string, cause er
 	return &bodyWriteAbortError{err: abortErr}
 }
 
-// writeCredentialMaskAudit hands the credential replacements of one exchange to
-// the durable mask.audit event stream, or to the audit side queue when no event
-// bus is configured.
-//
-// It fills in the two fields the request path cannot know: the trace id, which
-// only exists once the cassette is indexed, and the detection time, which is the
-// moment the value was rewritten. Nothing is submitted when the exchange masked
-// nothing, which is the common case.
-func (r *Recorder) writeCredentialMaskAudit(traceID string, info *LogInfo) {
-	if len(info.MaskAudit) == 0 {
-		return
+// credentialMaskAuditRecords prepares the per-exchange audit records with the
+// detection time the final rows and the pending ledger both keep. The trace id
+// is filled by the store once the cassette has been indexed.
+func (r *Recorder) credentialMaskAuditRecords(info *LogInfo) []store.CredentialMaskAuditRecord {
+	if info == nil || len(info.MaskAudit) == 0 {
+		return nil
 	}
 	records := make([]store.CredentialMaskAuditRecord, 0, len(info.MaskAudit))
 	for _, record := range info.MaskAudit {
-		record.TraceID = traceID
 		if record.DetectedAt.IsZero() {
 			record.DetectedAt = info.Header.Meta.Time
 		}
 		if record.DetectedAt.IsZero() {
 			record.DetectedAt = time.Now().UTC()
 		}
+		records = append(records, record)
+	}
+	return records
+}
+
+// writeCredentialMaskAudit hands the credential replacements of one exchange to
+// the durable mask.audit event stream, or to the audit side queue when no event
+// bus is configured. The pending rows were already committed with the trace
+// index, so both paths are drains of that ledger rather than the source of truth.
+//
+// It fills in the trace id, which only exists once the cassette is indexed; the
+// detection time was captured with the pending rows. Nothing is submitted when
+// the exchange masked nothing, which is the common case.
+func (r *Recorder) writeCredentialMaskAudit(traceID string, prepared []store.CredentialMaskAuditRecord) {
+	if len(prepared) == 0 {
+		return
+	}
+	records := make([]store.CredentialMaskAuditRecord, 0, len(prepared))
+	for _, record := range prepared {
+		record.TraceID = traceID
 		records = append(records, record)
 	}
 	if bus := r.getEventBus(); bus != nil {

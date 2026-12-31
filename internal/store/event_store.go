@@ -699,19 +699,25 @@ func (s *Store) systemEventCountBy(column string, whereSQL string, args []any, l
 	return scanCountItems(rows)
 }
 
-func (s *Store) upsertSystemEventsForLog(traceID string, header recordfile.RecordHeader, grouping GroupingInfo) error {
+// upsertSystemEventsForLogTx writes the notification rows the trace index
+// raises in the same transaction as the index row itself. The caller announces
+// the returned events after commit so subscribers only refetch committed rows.
+func (s *Store) upsertSystemEventsForLogTx(tx *sql.Tx, traceID string, header recordfile.RecordHeader, grouping GroupingInfo) ([]SystemEvent, error) {
 	if reason := strings.TrimSpace(header.Meta.RoutingFailureReason); reason != "" {
-		if _, err := s.UpsertSystemEvent(systemEventForRoutingFailure(traceID, header, grouping, reason)); err != nil {
-			return err
+		event, err := s.persistSystemEvent(systemEventForRoutingFailure(traceID, header, grouping, reason), tx)
+		if err != nil {
+			return nil, err
 		}
-		return nil
+		return []SystemEvent{event}, nil
 	}
 	if errorText := strings.TrimSpace(header.Meta.Error); errorText != "" {
-		if _, err := s.UpsertSystemEvent(systemEventForTransportError(traceID, header, grouping, errorText)); err != nil {
-			return err
+		event, err := s.persistSystemEvent(systemEventForTransportError(traceID, header, grouping, errorText), tx)
+		if err != nil {
+			return nil, err
 		}
+		return []SystemEvent{event}, nil
 	}
-	return nil
+	return nil, nil
 }
 
 func (s *Store) notifySystemEventIDChanged(id string) {

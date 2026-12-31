@@ -14,6 +14,7 @@ import (
 
 	appconfig "github.com/kingfs/Trajecta/internal/config"
 	"github.com/kingfs/Trajecta/internal/opaudit"
+	"github.com/kingfs/Trajecta/internal/store"
 	"github.com/kingfs/Trajecta/internal/transfer"
 )
 
@@ -146,6 +147,24 @@ func runExportWithOptions(opts exportOptions, version string) int {
 		slog.Error("--allow-plaintext cannot be combined with --password", "error", fmt.Errorf("choose one"))
 		auditFailure(bundlePath)
 		return 1
+	}
+
+	// credential_mask_audit_pending is the durable buffer between the trace
+	// index and the exported credential_mask_audits table. Normally the mask
+	// audit worker drained it before the server stopped; settle any rows left by
+	// a crash or a database outage before taking the export snapshot so the
+	// bundle carries the complete audit. Failures only warn: the export still
+	// contains every row already in the final table and the pending rows remain
+	// in the source database.
+	for batch := 0; batch < 8; batch++ {
+		pending, drainErr := st.ProcessMaskAuditPending(time.Now().UTC(), store.DefaultMaskAuditPendingBatchSize)
+		if drainErr != nil {
+			slog.Warn("Failed to drain pending credential mask audits before export", "error", drainErr)
+			break
+		}
+		if pending.Selected == 0 {
+			break
+		}
 	}
 
 	result, err := transfer.Export(context.Background(), st, cfg.TraceOutputDir(), transfer.ExportOptions{

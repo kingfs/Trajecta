@@ -368,6 +368,65 @@ func TestRejectedProjectRecordIsReportedWithoutAttribution(t *testing.T) {
 	}
 }
 
+// The detection report's Since filter must compare against the timestamp
+// format the log index actually stores. SQLite keeps recorded_at as the
+// canonical timeLayout string, so binding a time.Time directly compared
+// unrelated string shapes and could drop or keep the wrong rows; the bound
+// value has to be formatted the same way the write path formats it.
+func TestProjectDetectionReportSinceComparesStoredTimestampFormat(t *testing.T) {
+	st := configTransactionTestStore(t)
+	base := time.Date(2026, 11, 23, 15, 0, 0, 0, time.UTC)
+	old := cleanupInsertLog(t, st, cleanupLogSpec{
+		requestID: "project-since-old", sessionID: "s-since-old", recordedAt: base, statusCode: 200,
+	})
+	boundary := cleanupInsertLog(t, st, cleanupLogSpec{
+		requestID: "project-since-boundary", sessionID: "s-since-boundary", recordedAt: base.Add(time.Hour), statusCode: 200,
+	})
+	recent := cleanupInsertLog(t, st, cleanupLogSpec{
+		requestID: "project-since-recent", sessionID: "s-since-recent", recordedAt: base.Add(2 * time.Hour), statusCode: 200,
+	})
+	if err := st.SaveTraceProject(old.ID, "s-since-old", &ProjectRecord{
+		Rejected: true, Source: "codex_env", Reason: "outside_window", Evidence: "old",
+	}); err != nil {
+		t.Fatalf("save old rejected: %v", err)
+	}
+	if err := st.SaveTraceProject(boundary.ID, "s-since-boundary", projectTestDeclaration("/repo/boundary", "dsh_runtime_context")); err != nil {
+		t.Fatalf("save boundary declared: %v", err)
+	}
+	if err := st.SaveTraceProject(recent.ID, "s-since-recent", &ProjectRecord{
+		Rejected: true, Source: "codex_env", Reason: "unreadable", Evidence: "recent",
+	}); err != nil {
+		t.Fatalf("save recent rejected: %v", err)
+	}
+
+	// A non-UTC Since must match the UTC instant stored by the write path.
+	report, err := st.ProjectDetectionReport(ProjectDetectionFilter{Since: base.Add(time.Hour).In(time.FixedZone("UTC+8", 8*60*60))})
+	if err != nil {
+		t.Fatalf("ProjectDetectionReport(): %v", err)
+	}
+	if report.Declared != 1 || report.Rejected != 1 {
+		t.Fatalf("report = %+v, want the boundary declared row and the recent rejected row only", report)
+	}
+	if len(report.ByReason) != 1 || report.ByReason[0].Label != "unreadable" || report.ByReason[0].Count != 1 {
+		t.Fatalf("by reason = %+v, want unreadable=1 (outside_window was before Since)", report.ByReason)
+	}
+	if len(report.Recent) != 1 || report.Recent[0].TraceID != recent.ID {
+		t.Fatalf("recent = %+v, want only %q", report.Recent, recent.ID)
+	}
+	if len(report.ByHarness) != 1 || report.ByHarness[0].Declared != 1 || report.ByHarness[0].Rejected != 1 {
+		t.Fatalf("by harness = %+v, want one harness with 1 declared / 1 rejected", report.ByHarness)
+	}
+
+	// Rows strictly before Since are excluded in every branch of the report.
+	empty, err := st.ProjectDetectionReport(ProjectDetectionFilter{Since: base.Add(3 * time.Hour)})
+	if err != nil {
+		t.Fatalf("ProjectDetectionReport(empty): %v", err)
+	}
+	if empty.Declared != 0 || empty.Rejected != 0 || len(empty.ByReason) != 0 || len(empty.ByHarness) != 0 || len(empty.Recent) != 0 {
+		t.Fatalf("empty report = %+v, want all zero", empty)
+	}
+}
+
 // A merge is a read-time view: the alias folds the two paths into one project
 // row and one session set, and deleting it restores both.
 func TestProjectAliasesMergeReads(t *testing.T) {

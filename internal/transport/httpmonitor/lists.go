@@ -28,8 +28,8 @@ type ListReader interface {
 }
 
 // NewTraceListHandler serves GET /api/traces. legacy, when non-nil, handles
-// ?legacy=1 and every non-GET method so the pre-transport implementation stays
-// reachable unchanged.
+// every non-GET method; GET always goes through the read model, and a stale
+// ?legacy=1 query parameter is just an ignored filter.
 func NewTraceListHandler(reads ListReader, legacy http.HandlerFunc) http.HandlerFunc {
 	return listRouteHandler(reads, legacy, func(w http.ResponseWriter, r *http.Request, reads ListReader) {
 		page := parseIntListQuery(r.URL.Query().Get("page"), 1)
@@ -43,8 +43,8 @@ func NewTraceListHandler(reads ListReader, legacy http.HandlerFunc) http.Handler
 	})
 }
 
-// NewSessionListHandler serves GET /api/sessions; legacy keeps ?legacy=1 and
-// non-GET methods on the old Monitor handler.
+// NewSessionListHandler serves GET /api/sessions; legacy keeps non-GET methods
+// on the old Monitor handler.
 func NewSessionListHandler(reads ListReader, legacy http.HandlerFunc) http.HandlerFunc {
 	return listRouteHandler(reads, legacy, func(w http.ResponseWriter, r *http.Request, reads ListReader) {
 		page := parseIntListQuery(r.URL.Query().Get("page"), 1)
@@ -59,7 +59,7 @@ func NewSessionListHandler(reads ListReader, legacy http.HandlerFunc) http.Handl
 }
 
 // NewChannelListHandler serves the GET side of /api/channels. Writes stay on
-// the Monitor's legacy handler, which also answers ?legacy=1.
+// the Monitor's legacy handler.
 func NewChannelListHandler(reads ListReader, legacy http.HandlerFunc) http.HandlerFunc {
 	return listRouteHandler(reads, legacy, func(w http.ResponseWriter, r *http.Request, reads ListReader) {
 		payload, err := reads.ChannelList(r.Context(), r.URL.Query().Get("window"), query.ParseIncludeUsage(r.URL.Query()))
@@ -85,11 +85,13 @@ func NewModelListHandler(reads ListReader, legacy http.HandlerFunc) http.Handler
 }
 
 // listRouteHandler claims only the GET list request. Any other method (such as
-// the POST that creates a channel) and ?legacy=1 go to the fallback, which is
-// the old handler with its original status/JSON contract.
+// the POST that creates a channel) goes to the fallback, which is the old
+// handler with its original status/JSON contract. The retired ?legacy=1 read
+// fallback is deliberately not honoured: a GET carrying it is answered by the
+// read model like any other list request.
 func listRouteHandler(reads ListReader, legacy http.HandlerFunc, handle func(http.ResponseWriter, *http.Request, ListReader)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if reads == nil || r.Method != http.MethodGet || r.URL.Query().Get("legacy") == "1" {
+		if reads == nil || r.Method != http.MethodGet {
 			if legacy != nil {
 				legacy(w, r)
 				return

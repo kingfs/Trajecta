@@ -20,6 +20,7 @@ import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
+import { localizedFindingText } from "../features/quality/findingText";
 import { TraceActions } from "../features/traces/TraceActions";
 import { TraceSummary } from "../features/traces/TraceSummary";
 import {
@@ -2116,6 +2117,7 @@ function AuditPanel({
   CodeBlock: CodeBlockComponent;
   t: Translate;
 }) {
+  const { language } = useI18n();
   const [locatingID, setLocatingID] = useState("");
   if (findings.error) {
     return <EmptyState title={t("audit.loadFindingsError")} detail={findings.error} tone="danger" />;
@@ -2163,6 +2165,7 @@ function AuditPanel({
             const locations = Array.isArray(group.locations) ? group.locations : [];
             const single = locations.length <= 1;
             const only = locations[0] || null;
+            const text = localizedFindingText(group, language);
             return (
               <article
                 key={group.key || group.id}
@@ -2170,8 +2173,8 @@ function AuditPanel({
               >
                 <div className="flex flex-wrap items-start justify-between gap-3.5 finding-card-head">
                   <div>
-                    <strong className="block text-base font-semibold">{group.title || group.category}</strong>
-                    <span className="block text-sm text-muted-foreground">{group.description || group.category}</span>
+                    <strong className="block text-base font-semibold">{text.title}</strong>
+                    <span className="block text-sm text-muted-foreground">{text.description || group.category}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 trace-tag-group">
                     <InlineTag tone={group.severity === "high" || group.severity === "critical" ? "danger" : "gold"}>

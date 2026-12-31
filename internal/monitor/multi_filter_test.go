@@ -118,7 +118,7 @@ func TestTrafficAndSessionListsApplyMultiValueFilters(t *testing.T) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/api/traces?window=all&page=1&page_size=50&"+query, nil)
 		rr := httptest.NewRecorder()
-		listAPIHandler(st).ServeHTTP(rr, req)
+		traceListReadHandler(st).ServeHTTP(rr, req)
 		if rr.Code != http.StatusOK {
 			t.Fatalf("GET /api/traces?%s status = %d, body=%s", query, rr.Code, rr.Body.String())
 		}
@@ -132,7 +132,7 @@ func TestTrafficAndSessionListsApplyMultiValueFilters(t *testing.T) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/api/sessions?window=all&page=1&page_size=50&"+query, nil)
 		rr := httptest.NewRecorder()
-		sessionListAPIHandler(st).ServeHTTP(rr, req)
+		sessionListReadHandler(st).ServeHTTP(rr, req)
 		if rr.Code != http.StatusOK {
 			t.Fatalf("GET /api/sessions?%s status = %d, body=%s", query, rr.Code, rr.Body.String())
 		}

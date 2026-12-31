@@ -151,3 +151,71 @@ func TestApplyRoutingDetailFromEventsSurvivesRoundTrip(t *testing.T) {
 		t.Fatalf("round-tripped routing detail = %+v", parsed.Header.Meta)
 	}
 }
+
+// TestApplyRoutingDetailMatchesEventMirror pins the direct header write used by
+// minimal cassettes (which build no prelude events) to the same precedence the
+// event mirror applies. The proxy builds the RoutingDetail from the selection
+// decision; this test fixes the recorder half of that contract.
+func TestApplyRoutingDetailMatchesEventMirror(t *testing.T) {
+	t.Parallel()
+
+	events := []RecordEvent{
+		{Type: "routing.selection", Attributes: map[string]interface{}{"upstream_id": "primary"}},
+		{Type: "routing.selected", Attributes: map[string]interface{}{
+			"upstream_id": "primary", "route_target_id": "primary:cred-a",
+			"channel_id": "primary", "credential_id": "cred-a",
+		}},
+		{Type: "routing.sticky.hit", Attributes: map[string]interface{}{
+			"sticky_status": "hit", "previous_upstream_id": "fallback:cred-b",
+			"route_target_id": "primary:cred-b", "channel_id": "primary", "credential_id": "cred-b",
+		}},
+		{Type: "routing.filtered", Attributes: map[string]interface{}{"routing_failure_reason": "model_circuit_open"}},
+	}
+	fromEvents := MetaData{}
+	ApplyRoutingDetailFromEvents(events, &fromEvents)
+
+	detail := RoutingDetail{
+		SelectedUpstreamID:       "primary",
+		RouteTargetID:            "primary:cred-b",
+		ChannelID:                "primary",
+		CredentialID:             "cred-b",
+		StickyStatus:             "hit",
+		StickyPreviousUpstreamID: "fallback:cred-b",
+		FailureReason:            "model_circuit_open",
+	}
+	direct := MetaData{}
+	ApplyRoutingDetail(&direct, detail)
+
+	if direct.RouteTargetID != fromEvents.RouteTargetID ||
+		direct.ChannelID != fromEvents.ChannelID ||
+		direct.CredentialID != fromEvents.CredentialID ||
+		direct.StickyStatus != fromEvents.StickyStatus ||
+		direct.StickyPreviousUpstreamID != fromEvents.StickyPreviousUpstreamID ||
+		direct.SelectedUpstreamID != fromEvents.SelectedUpstreamID ||
+		direct.RoutingFailureReason != fromEvents.RoutingFailureReason {
+		t.Fatalf("direct routing detail = %+v, event mirror = %+v", direct, fromEvents)
+	}
+}
+
+func TestApplyRoutingDetailDoesNotOverrideProxyOwnedValues(t *testing.T) {
+	t.Parallel()
+
+	meta := MetaData{
+		SelectedUpstreamID:   "written-by-proxy",
+		RoutingFailureReason: "written-by-proxy",
+	}
+	ApplyRoutingDetail(&meta, RoutingDetail{
+		SelectedUpstreamID: "from-decision",
+		RouteTargetID:      "primary:cred",
+		ChannelID:          "primary",
+		CredentialID:       "cred",
+		StickyStatus:       "hit",
+		FailureReason:      "from-decision",
+	})
+	if meta.SelectedUpstreamID != "written-by-proxy" || meta.RoutingFailureReason != "written-by-proxy" {
+		t.Fatalf("proxy-owned values overwritten: %+v", meta)
+	}
+	if meta.RouteTargetID != "primary:cred" || meta.ChannelID != "primary" || meta.CredentialID != "cred" || meta.StickyStatus != "hit" {
+		t.Fatalf("routing identity not applied: %+v", meta)
+	}
+}

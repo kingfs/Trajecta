@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// TestParserXirEngineParsesNonStreamingTrace pins the opt-in engine wiring:
-// the worker parses through the XIR projection when analysis.parser_engine is
-// xir, and the stored summary records the xir parser.
+// TestParserXirEngineParsesNonStreamingTrace pins that XIR is the only
+// observation engine: the worker parses through the XIR projection and the
+// stored summary records the xir parser.
 func TestParserXirEngineParsesNonStreamingTrace(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newTestStore(dir)
@@ -20,7 +20,7 @@ func TestParserXirEngineParsesNonStreamingTrace(t *testing.T) {
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	if err := NewParser(st, Options{ParserEngine: "xir"}).HandleTrace(context.Background(), traceID); err != nil {
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
 		t.Fatalf("HandleTrace() error = %v", err)
 	}
 
@@ -48,7 +48,7 @@ func TestParserXirEngineFallsBackForEntryExchange(t *testing.T) {
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
-	if err := NewParser(st, Options{ParserEngine: "xir"}).HandleTrace(context.Background(), traceID); err != nil {
+	if err := NewParser(st, Options{}).HandleTrace(context.Background(), traceID); err != nil {
 		t.Fatalf("HandleTrace() error = %v", err)
 	}
 

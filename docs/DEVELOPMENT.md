@@ -237,7 +237,7 @@ trajecta -c config/config.yaml --format json db secret status
 ```
 
 - `status` 只输出路径、可读性与 fingerprint，不打印密钥；`export --out` 以 `0600` 权限写备份文件，不带 `--out` 时把 key 写到 stdout。
-- `rotate --yes` 缺少 `--yes` 会拒绝执行。轮换只在运维手动执行时发生，没有自动调度；确认后先把新旧两把 key 原子写入 `{{output_dir}}/trace_index.keys.json`，再备份并更新 `trace_index.secret`，然后重加密渠道主 API key（`channel_configs`）、额外 API key（`channel_credentials`）、敏感 header 与 `credential_mask_audits`。旧 key 保留在 keyring 中，因此中途崩溃或运行中执行都不会让旧密文不可读；密文写成 `tlsec:v2:<key-id>:`，旧的 `tlsec:v1:` 仍可读。同一事务里还会清空 `trace_findings.match_hash`：该列是按本地密钥做的 HMAC 指纹，换 key 后旧值不再与重算值相等，留着会把同一个值拆成两张卡；清空后审计读退回按位置归并，重分析会写入新指纹。轮换结果里的 `credential_key_count`（文本输出 `credential_keys`）是本次重加密的额外 API key 数，主 key 数仍在 `api_keys`。
+- `rotate --yes` 缺少 `--yes` 会拒绝执行。轮换只在运维手动执行时发生，没有自动调度；确认后先把新旧两把 key 原子写入 `{{output_dir}}/trace_index.keys.json`，再备份并更新 `trace_index.secret`，然后重加密渠道主 API key（`channel_configs`）、额外 API key（`channel_credentials`）、敏感 header、`credential_mask_audits` 与尚未结算的 `credential_mask_audit_pending`。旧 key 保留在 keyring 中，因此中途崩溃或运行中执行都不会让旧密文不可读；密文写成 `tlsec:v2:<key-id>:`，旧的 `tlsec:v1:` 仍可读。同一事务里还会清空 `trace_findings.match_hash`：该列是按本地密钥做的 HMAC 指纹，换 key 后旧值不再与重算值相等，留着会把同一个值拆成两张卡；清空后审计读退回按位置归并，重分析会写入新指纹。轮换结果里的 `credential_key_count`（文本输出 `credential_keys`）是本次重加密的额外 API key 数，主 key 数仍在 `api_keys`。
 
 ## 集成测试分层
 

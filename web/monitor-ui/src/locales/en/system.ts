@@ -1,4 +1,4 @@
-/* The system page and its tabs: TLS, network, host, database, queue, tools and operation audits. */
+/* The system page and its tabs: network, host, database, queue, tools and operation audits. */
 export default {
   "system.tabQueue": "Analysis queue",
   "system.queueStatusTitle": "Queue status",
@@ -16,6 +16,15 @@ export default {
   "system.queueRunning": "Running",
   "system.queueFailed": "Failed",
   "system.queueAttributed": "Attributed traces",
+  "system.queueHealthTitle": "Backlog and stuck running",
+  "system.queueAnalysisQueued": "Queued (reanalysis)",
+  "system.queueAnalysisRunning": "Running (reanalysis)",
+  "system.queueOldestQueued": "Oldest queued wait",
+  "system.queueOldestQueuedDetail": "parse {parse} · analysis {analysis}",
+  "system.queueStuckRunning": "Stuck running",
+  "system.queueStuckRunningDetail": "parse {parse} · analysis {analysis} · over {threshold}",
+  "system.queueStuckHint":
+    "Stuck counts rows that are still running well past their expected runtime; nothing is reclaimed automatically. Preview with `trajecta analyze recover-stuck`, then add `--apply` to requeue or fail them manually.",
   "system.queueMaxAttempts": "Max attempts",
   "system.queueMaxAttemptsHint":
     "How many deliveries a trace gets before it is recorded as failed. A corrupt cassette is permanent, a database hiccup is not.",
@@ -264,7 +273,6 @@ export default {
   "system.actionDatabase": "Open database statistics",
   "system.actionSlow": "Open slow queries",
   "system.actionQueue": "Adjust queue policy",
-  "system.actionTLS": "Upload certificate",
   "system.actionProxy": "Configure proxy",
   "system.actionTools": "Configure server tools",
   "system.partialUnknown": "Partly unknown",
@@ -279,17 +287,10 @@ export default {
   "system.stateDirect": "Direct",
   "system.stateFailing": "Failures",
   "system.stateRecording": "Recording",
-  "system.stateExpiring": "Expiring soon",
-  "system.stateExpired": "Expired",
-  "system.stateReloadFailed": "Reload failed",
   "system.unsupportedState": "Not applicable",
   "system.toolsDegraded": "Misconfigured",
   "system.retry": "Retry",
   "system.regionFailed": "Read failed",
-  "system.tlsDaysLeft": "Days left",
-  "system.tlsValidUntil": "Valid until",
-  "system.tlsExpiringDetail": "The certificate expires in {count} days; replace it now.",
-  "system.daysValue": "{count} d",
   "system.proxyEffective": "Effective HTTPS proxy",
   "system.proxyEffectiveShort": "Effective proxy",
   "system.proxyExceptions": "NO_PROXY entries",

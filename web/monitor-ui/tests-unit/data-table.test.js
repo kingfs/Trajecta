@@ -33,6 +33,20 @@ describe("DataTable contract", () => {
     assert.match(source, /aria-sort/);
   });
 
+  it("renders sort headers as reset controls with a tooltip and a visible active state", () => {
+    assert.match(source, /title=\{t\("common\.sortPageHint"\)\}/);
+    assert.match(source, /appearance-none/);
+    assert.match(source, /border-0 bg-transparent/);
+    assert.match(source, /ArrowUp/);
+    assert.match(source, /ArrowDown/);
+    assert.match(source, /ArrowUpDown/);
+  });
+
+  it("can draw its own card frame inside a panel body", () => {
+    assert.match(source, /framed\?: boolean/);
+    assert.match(source, /overflow-hidden rounded-xl border border-border-subtle bg-card/);
+  });
+
   it("keeps column visibility in local storage under a stable prefix", () => {
     assert.match(source, /trajecta\.monitor\.table\./);
     assert.match(source, /localStorage/);

@@ -155,7 +155,6 @@ var (
 		{Name: "weight", Type: field.TypeFloat64, Default: 1},
 		{Name: "capacity_hint", Type: field.TypeFloat64, Default: 1},
 		{Name: "model_discovery", Type: field.TypeString, Default: "list_models"},
-		{Name: "allow_unknown_models", Type: field.TypeBool, Default: false},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "last_probe_at", Type: field.TypeTime, Nullable: true},
@@ -463,27 +462,6 @@ var (
 				Name:    "parsejob_trace_id_status",
 				Unique:  false,
 				Columns: []*schema.Column{ParseJobsColumns[1], ParseJobsColumns[2]},
-			},
-		},
-	}
-	// ParserVersionsColumns holds the columns for the "parser_versions" table.
-	ParserVersionsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "parser", Type: field.TypeString},
-		{Name: "version", Type: field.TypeString},
-		{Name: "description", Type: field.TypeString, Default: ""},
-		{Name: "created_at", Type: field.TypeTime},
-	}
-	// ParserVersionsTable holds the schema information for the "parser_versions" table.
-	ParserVersionsTable = &schema.Table{
-		Name:       "parser_versions",
-		Columns:    ParserVersionsColumns,
-		PrimaryKey: []*schema.Column{ParserVersionsColumns[0]},
-		Indexes: []*schema.Index{
-			{
-				Name:    "parserversion_parser_version",
-				Unique:  true,
-				Columns: []*schema.Column{ParserVersionsColumns[1], ParserVersionsColumns[2]},
 			},
 		},
 	}
@@ -970,53 +948,6 @@ var (
 			},
 		},
 	}
-	// UpstreamModelsColumns holds the columns for the "upstream_models" table.
-	UpstreamModelsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "upstream_id", Type: field.TypeString},
-		{Name: "model", Type: field.TypeString},
-		{Name: "source", Type: field.TypeString, Default: ""},
-		{Name: "seen_at", Type: field.TypeTime},
-	}
-	// UpstreamModelsTable holds the schema information for the "upstream_models" table.
-	UpstreamModelsTable = &schema.Table{
-		Name:       "upstream_models",
-		Columns:    UpstreamModelsColumns,
-		PrimaryKey: []*schema.Column{UpstreamModelsColumns[0]},
-		Indexes: []*schema.Index{
-			{
-				Name:    "upstreammodel_upstream_id_model",
-				Unique:  true,
-				Columns: []*schema.Column{UpstreamModelsColumns[1], UpstreamModelsColumns[2]},
-			},
-			{
-				Name:    "upstreammodel_model",
-				Unique:  false,
-				Columns: []*schema.Column{UpstreamModelsColumns[2]},
-			},
-		},
-	}
-	// UpstreamTargetsColumns holds the columns for the "upstream_targets" table.
-	UpstreamTargetsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeString},
-		{Name: "base_url", Type: field.TypeString, Default: ""},
-		{Name: "provider_preset", Type: field.TypeString, Default: ""},
-		{Name: "protocol_family", Type: field.TypeString, Default: ""},
-		{Name: "routing_profile", Type: field.TypeString, Default: ""},
-		{Name: "enabled", Type: field.TypeBool, Default: true},
-		{Name: "priority", Type: field.TypeInt, Default: 0},
-		{Name: "weight", Type: field.TypeFloat64, Default: 0},
-		{Name: "capacity_hint", Type: field.TypeFloat64, Default: 0},
-		{Name: "last_refresh_at", Type: field.TypeTime, Nullable: true},
-		{Name: "last_refresh_status", Type: field.TypeString, Default: ""},
-		{Name: "last_refresh_error", Type: field.TypeString, Default: ""},
-	}
-	// UpstreamTargetsTable holds the schema information for the "upstream_targets" table.
-	UpstreamTargetsTable = &schema.Table{
-		Name:       "upstream_targets",
-		Columns:    UpstreamTargetsColumns,
-		PrimaryKey: []*schema.Column{UpstreamTargetsColumns[0]},
-	}
 	// UsersColumns holds the columns for the "users" table.
 	UsersColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -1047,7 +978,6 @@ var (
 		ModelCatalogTable,
 		OperationAuditLogsTable,
 		ParseJobsTable,
-		ParserVersionsTable,
 		RequestAuditsTable,
 		ResponsesTable,
 		ResponseItemsTable,
@@ -1057,8 +987,6 @@ var (
 		LogsTable,
 		TraceObservationsTable,
 		UpstreamExchangesTable,
-		UpstreamModelsTable,
-		UpstreamTargetsTable,
 		UsersTable,
 	}
 )
@@ -1108,10 +1036,6 @@ func init() {
 		Table:          "parse_jobs",
 		IncrementStart: func(i int) *int { return &i }(90194313216),
 	}
-	ParserVersionsTable.Annotation = &entsql.Annotation{
-		Table:          "parser_versions",
-		IncrementStart: func(i int) *int { return &i }(94489280512),
-	}
 	RequestAuditsTable.Annotation = &entsql.Annotation{
 		Table:          "request_audits",
 		IncrementStart: func(i int) *int { return &i }(73014444032),
@@ -1147,14 +1071,6 @@ func init() {
 	UpstreamExchangesTable.Annotation = &entsql.Annotation{
 		Table:          "upstream_exchanges",
 		IncrementStart: func(i int) *int { return &i }(77309411328),
-	}
-	UpstreamModelsTable.Annotation = &entsql.Annotation{
-		Table:          "upstream_models",
-		IncrementStart: func(i int) *int { return &i }(34359738368),
-	}
-	UpstreamTargetsTable.Annotation = &entsql.Annotation{
-		Table:          "upstream_targets",
-		IncrementStart: func(i int) *int { return &i }(38654705664),
 	}
 	UsersTable.Annotation = &entsql.Annotation{
 		IncrementStart: func(i int) *int { return &i }(4294967296),

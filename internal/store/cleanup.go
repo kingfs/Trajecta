@@ -329,6 +329,14 @@ func (s *Store) ApplyRequestCleanup(filter RequestCleanupFilter, opts RequestCle
 	if err != nil {
 		return RequestCleanupApplyResult{}, err
 	}
+	return s.applyRequestCleanupPlan(plan, opts)
+}
+
+// applyRequestCleanupPlan deletes a plan that was already selected, in one
+// transaction. ApplyRequestCleanup is the public plan+apply entry; retention
+// calls this helper after giving its caller a chance to remove the batch's
+// cassettes first, so both paths commit exactly the plan they reported.
+func (s *Store) applyRequestCleanupPlan(plan RequestCleanupPlan, opts RequestCleanupApplyOptions) (RequestCleanupApplyResult, error) {
 	result := RequestCleanupApplyResult{
 		Plan:           plan,
 		DeletedDerived: map[string]int{},

@@ -99,6 +99,8 @@ export type DataTableProps<T> = {
   renderMobileRow?: (row: T) => ReactNode;
   /** Footer pagination, composed by the page (`DataPagination`); the table owns the slot. */
   pagination?: ReactNode;
+  /** Draw the table's own rounded card frame (for tables placed inside a panel body). */
+  framed?: boolean;
   className?: string;
 };
 
@@ -195,6 +197,7 @@ export function DataTable<T extends RowData>({
   empty,
   renderMobileRow,
   pagination,
+  framed = false,
   className,
 }: DataTableProps<T>) {
   const { t } = useI18n();
@@ -315,9 +318,12 @@ export function DataTable<T extends RowData>({
   const someSelected = table.getIsSomeRowsSelected();
 
   return (
-    <div data-slot="data-table" className={cn("grid gap-0", className)}>
+    <div
+      data-slot="data-table"
+      className={cn("grid gap-0", framed && "overflow-hidden rounded-xl border border-border-subtle bg-card", className)}
+    >
       {error ? <ErrorState message={error} onRetry={onRetry} className="m-3" /> : null}
-      <div className="flex flex-wrap items-center justify-end gap-2 px-3 py-2">
+      <div className={cn("flex flex-wrap items-center justify-end gap-2 px-3 py-2", framed && "border-b border-border-subtle")}>
         {selectedCount > 0 ? (
           <span className="mr-auto text-xs text-muted-foreground">{t("common.selectedCount", { count: selectedCount })}</span>
         ) : null}
@@ -377,7 +383,7 @@ export function DataTable<T extends RowData>({
         aria-label={label}
         className={cn(prefs.density === "compact" && "[&_td]:py-1.5 [&_th]:h-8", renderMobileRow && "hidden min-[901px]:table")}
       >
-        <TableHeader>
+        <TableHeader className="bg-secondary [&_tr]:hover:bg-transparent">
           <TableRow>
             {selection ? (
               <TableHead className="w-9">
@@ -403,15 +409,18 @@ export function DataTable<T extends RowData>({
                       type="button"
                       onClick={() => toggleSort(column.id)}
                       title={t("common.sortPageHint")}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      className={cn(
+                        "group -my-1 inline-flex cursor-pointer appearance-none items-center gap-1 rounded-sm border-0 bg-transparent p-1 font-sans text-inherit outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                        direction && "text-foreground",
+                      )}
                     >
                       {column.header}
                       {direction === "asc" ? (
-                        <ArrowUp className="size-3" aria-hidden="true" />
+                        <ArrowUp className="size-3 text-brand-strong" aria-hidden="true" />
                       ) : direction === "desc" ? (
-                        <ArrowDown className="size-3" aria-hidden="true" />
+                        <ArrowDown className="size-3 text-brand-strong" aria-hidden="true" />
                       ) : (
-                        <ArrowUpDown className="size-3 opacity-60" aria-hidden="true" />
+                        <ArrowUpDown className="size-3 opacity-45 transition-opacity group-hover:opacity-100" aria-hidden="true" />
                       )}
                     </button>
                   ) : (
@@ -452,7 +461,11 @@ export function DataTable<T extends RowData>({
           ))}
         </TableBody>
       </Table>
-      {pagination ? <div data-slot="data-table-pagination">{pagination}</div> : null}
+      {pagination ? (
+        <div data-slot="data-table-pagination" className={cn(framed && "border-t border-border-subtle")}>
+          {pagination}
+        </div>
+      ) : null}
     </div>
   );
 }

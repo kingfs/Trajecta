@@ -39,9 +39,6 @@ type OperationAuditLog func(*sql.Selector)
 // ParseJob is the predicate function for parsejob builders.
 type ParseJob func(*sql.Selector)
 
-// ParserVersion is the predicate function for parserversion builders.
-type ParserVersion func(*sql.Selector)
-
 // RequestAudit is the predicate function for requestaudit builders.
 type RequestAudit func(*sql.Selector)
 
@@ -68,12 +65,6 @@ type TraceObservation func(*sql.Selector)
 
 // UpstreamExchange is the predicate function for upstreamexchange builders.
 type UpstreamExchange func(*sql.Selector)
-
-// UpstreamModel is the predicate function for upstreammodel builders.
-type UpstreamModel func(*sql.Selector)
-
-// UpstreamTarget is the predicate function for upstreamtarget builders.
-type UpstreamTarget func(*sql.Selector)
 
 // User is the predicate function for user builders.
 type User func(*sql.Selector)

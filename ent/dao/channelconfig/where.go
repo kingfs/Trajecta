@@ -189,11 +189,6 @@ func ModelDiscovery(v string) predicate.ChannelConfig {
 	return predicate.ChannelConfig(sql.FieldEQ(FieldModelDiscovery, v))
 }
 
-// AllowUnknownModels applies equality check predicate on the "allow_unknown_models" field. It's identical to AllowUnknownModelsEQ.
-func AllowUnknownModels(v bool) predicate.ChannelConfig {
-	return predicate.ChannelConfig(sql.FieldEQ(FieldAllowUnknownModels, v))
-}
-
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.ChannelConfig {
 	return predicate.ChannelConfig(sql.FieldEQ(FieldCreatedAt, v))
@@ -1697,16 +1692,6 @@ func ModelDiscoveryEqualFold(v string) predicate.ChannelConfig {
 // ModelDiscoveryContainsFold applies the ContainsFold predicate on the "model_discovery" field.
 func ModelDiscoveryContainsFold(v string) predicate.ChannelConfig {
 	return predicate.ChannelConfig(sql.FieldContainsFold(FieldModelDiscovery, v))
-}
-
-// AllowUnknownModelsEQ applies the EQ predicate on the "allow_unknown_models" field.
-func AllowUnknownModelsEQ(v bool) predicate.ChannelConfig {
-	return predicate.ChannelConfig(sql.FieldEQ(FieldAllowUnknownModels, v))
-}
-
-// AllowUnknownModelsNEQ applies the NEQ predicate on the "allow_unknown_models" field.
-func AllowUnknownModelsNEQ(v bool) predicate.ChannelConfig {
-	return predicate.ChannelConfig(sql.FieldNEQ(FieldAllowUnknownModels, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

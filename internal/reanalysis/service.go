@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -45,18 +44,11 @@ type Service struct {
 	runner    *analyzer.Runner
 	detectors *detector.Runtime
 	now       func() time.Time
-	// parserEngine is the selected observation parser; empty defaults to
-	// observe.
-	parserEngine string
 }
 
 type Options struct {
 	Registry *observe.Registry
 	Runner   *analyzer.Runner
-	// ParserEngine selects the observation parser ("xir" default, "observe"
-	// rollback); the XIR engine falls back to observe for unsupported
-	// exchanges.
-	ParserEngine string
 	// DetectorRuntime, when set, supplies the observation runner from the
 	// published detection-plugin snapshot, so enabling/disabling a detector
 	// plugin takes effect on the next job without a restart. An explicit Runner
@@ -148,11 +140,7 @@ func New(st *store.Store, opts Options) *Service {
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	parserEngine := "xir"
-	if strings.EqualFold(strings.TrimSpace(opts.ParserEngine), "observe") {
-		parserEngine = "observe"
-	}
-	return &Service{store: st, registry: registry, runner: runner, detectors: opts.DetectorRuntime, now: now, parserEngine: parserEngine}
+	return &Service{store: st, registry: registry, runner: runner, detectors: opts.DetectorRuntime, now: now}
 }
 
 // currentRunner resolves the observation runner for one job. An explicit Runner
@@ -196,7 +184,7 @@ func (s *Service) ReparseTrace(ctx context.Context, traceID string, opts TraceOp
 // fingerprint and a container/child duplicate folds into the precise node, while
 // the command stays cheap enough to run next to a live server.
 func (s *Service) RegroupFindings(ctx context.Context, traceID string) (FindingsResult, error) {
-	obs, err := observeworker.ReparseTraceWithEngine(ctx, s.store, s.registry, s.parserEngine, traceID)
+	obs, err := observeworker.ReparseTrace(ctx, s.store, s.registry, traceID)
 	if err != nil {
 		return FindingsResult{}, err
 	}
@@ -373,6 +361,12 @@ func (s *Service) repairUsage(traceID string, opts RepairUsageOptions) (UsageRep
 	if parsed == nil {
 		return UsageRepairResult{}, errors.New("cassette prelude is missing")
 	}
+	// Validate the rewrite format before reading the response body or writing
+	// anything: a legacy V2 cassette cannot carry a rewritten prelude, and must
+	// fail without touching the logs index.
+	if opts.RewriteCassette && parsed.Header.Version != "LLM_PROXY_V3" {
+		return UsageRepairResult{}, fmt.Errorf("cassette usage rewrite requires LLM_PROXY_V3, got %q", parsed.Header.Version)
+	}
 	resBody, err := source.ReadSection(context.Background(), cassette.SectionResponseBody)
 	if err != nil {
 		return UsageRepairResult{}, err
@@ -387,43 +381,43 @@ func (s *Service) repairUsage(traceID string, opts RepairUsageOptions) (UsageRep
 	after := recordfile.UsageInfo(usage)
 	before := parsed.Header.Usage
 	changed := !usageEqual(before, after)
-	if err := s.store.UpdateLogUsage(traceID, after); err != nil {
-		return UsageRepairResult{}, err
-	}
 	repair := UsageRepairResult{
 		TraceID:         traceID,
 		Before:          before,
 		After:           after,
 		Changed:         changed,
-		IndexUpdated:    true,
+		IndexUpdated:    false,
 		CassetteRewrote: false,
 	}
+	var rewrite *cassetteUsageRewrite
 	if opts.RewriteCassette {
-		if parsed.Header.Version != "LLM_PROXY_V3" {
-			return UsageRepairResult{}, fmt.Errorf("cassette usage rewrite requires LLM_PROXY_V3, got %q", parsed.Header.Version)
-		}
-		content, err := os.ReadFile(entry.LogPath)
+		rewrite, err = prepareCassetteUsageRewrite(entry.LogPath, parsed, after)
 		if err != nil {
 			return UsageRepairResult{}, err
 		}
-		header := parsed.Header
-		header.Usage = after
-		prelude, err := recordfile.MarshalPrelude(header, parsed.Events)
-		if err != nil {
-			return UsageRepairResult{}, err
-		}
-		payload := content[parsed.PayloadOffset:]
-		updated := make([]byte, 0, len(prelude)+len(payload))
-		updated = append(updated, prelude...)
-		updated = append(updated, payload...)
-		if err := os.WriteFile(entry.LogPath, updated, 0o644); err != nil {
+		// Write the complete new cassette atomically before touching the index.
+		// A write error leaves both the old cassette and the old logs row.
+		if err := rewrite.apply(); err != nil {
 			return UsageRepairResult{}, err
 		}
 		repair.CassetteRewrote = true
-		if !bytes.Equal(content, updated) {
+		if !bytes.Equal(rewrite.original, rewrite.updated) {
 			repair.Changed = true
 		}
 	}
+	if err := s.store.UpdateLogUsage(traceID, after); err != nil {
+		if rewrite != nil {
+			// The file already holds the new usage; put the complete original
+			// back so a reported failure leaves the index and the cassette in
+			// their old consistent state. If the process dies between the two
+			// steps, a rerun recomputes the same usage and updates the index.
+			if restoreErr := rewrite.restore(); restoreErr != nil {
+				return UsageRepairResult{}, fmt.Errorf("update log usage: %w; restore cassette: %v", err, restoreErr)
+			}
+		}
+		return UsageRepairResult{}, err
+	}
+	repair.IndexUpdated = true
 	return repair, nil
 }
 
@@ -591,7 +585,7 @@ func (s *Service) runTraceJob(ctx context.Context, job store.AnalysisJobRecord, 
 	// Both job types parse the cassette. A rescan only differs in that it does not
 	// write the observation back, so it is the same read either way; the semantic
 	// nodes are no longer stored, which is why reading them back is not an option.
-	obs, err = observeworker.ReparseTraceWithEngine(ctx, s.store, s.registry, s.parserEngine, job.TargetID)
+	obs, err = observeworker.ReparseTrace(ctx, s.store, s.registry, job.TargetID)
 	if err != nil {
 		return Result{}, err
 	}

@@ -63,7 +63,7 @@ func handleTraceFindingLocate(w http.ResponseWriter, r *http.Request, st *store.
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "finding not found"})
 		return
 	}
-	observation, err := reparseTraceWithConfiguredEngine(r.Context(), st, entry.ID)
+	observation, err := reparseTrace(r.Context(), st, entry.ID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "trace cassette not found"})
@@ -118,7 +118,7 @@ func locateXIRFinding(ctx context.Context, st *store.Store, entry store.LogEntry
 	if path == "" {
 		return findingLocateResponse{}, false
 	}
-	observation, err := reparseTraceWithConfiguredEngine(ctx, st, entry.ID)
+	observation, err := reparseTrace(ctx, st, entry.ID)
 	if err != nil {
 		return findingLocateResponse{}, false
 	}

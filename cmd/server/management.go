@@ -98,9 +98,8 @@ func newManagementMux(
 	}
 	if cfg.MCP.Enabled {
 		server := mcpserver.New(traceStore, mcpserver.Options{
-			Router:       rtr,
-			ParserEngine: cfg.Analysis.ParserEngine,
-			TokenPrefix:  mcpTokenPrefixLookup(authStorePtr),
+			Router:      rtr,
+			TokenPrefix: mcpTokenPrefixLookup(authStorePtr),
 		})
 		mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 			return server
@@ -144,7 +143,6 @@ func newManagementMux(
 	}
 	monitor.RegisterRoutes(mux, traceStore, monitor.RouteOptions{
 		Router:                           rtr,
-		ParserEngine:                     cfg.Analysis.ParserEngine,
 		ChannelService:                   channel.NewService(traceStore),
 		AuthVerifier:                     verifier,
 		MonitorAuthVerifier:              monitorVerifier,

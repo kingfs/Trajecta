@@ -12,7 +12,7 @@ import { useJSON } from "@/hooks/useJSON";
 import { apiPaths, apiURL, patchJSON, postJSON } from "@/lib/api";
 import { type SettingsWriteInput, settingsWriteInputSchema } from "@/lib/api/writeSchemas";
 import { useI18n } from "@/lib/i18n";
-import { formatDateTime, formatRawNumber } from "@/lib/monitor";
+import { formatDateTime, formatDuration, formatRawNumber } from "@/lib/monitor";
 import { useWriteMutation } from "@/lib/mutations";
 import { formatBytes, SystemFact, SystemFacts, SystemPanel, SystemSubhead } from "./format";
 
@@ -37,6 +37,15 @@ type QueueDepth = {
   running?: number;
   failed?: number;
   attributed?: number;
+  analysis_queued?: number;
+  analysis_running?: number;
+  oldest_queued_age_seconds?: number;
+  oldest_parse_queued_age_seconds?: number;
+  oldest_analysis_queued_age_seconds?: number;
+  stuck_running_threshold_seconds?: number;
+  stuck_running?: number;
+  stuck_parse_running?: number;
+  stuck_analysis_running?: number;
 };
 
 type QueueBackfill = {
@@ -197,6 +206,21 @@ export function AnalysisQueuePanel() {
     data.backfill_enabled === true ? t("system.stateEnabled") : data.backfill_enabled === false ? t("system.stateDisabled") : "—";
   const scopeLabel =
     data.backfill_scope === "all" ? t("system.queueScopeAll") : data.backfill_scope === "declarers" ? t("system.queueScopeDeclarers") : "—";
+  const secondsDuration = (value: number | undefined) => formatDuration((value || 0) * 1000);
+  const queuedTotal = (depth.fresh_queued || 0) + (depth.backfill_queued || 0) + (depth.analysis_queued || 0);
+  const oldestQueuedValue = queuedTotal > 0 ? secondsDuration(depth.oldest_queued_age_seconds) : "—";
+  const oldestQueuedDetail =
+    queuedTotal > 0
+      ? t("system.queueOldestQueuedDetail", {
+          parse: secondsDuration(depth.oldest_parse_queued_age_seconds),
+          analysis: secondsDuration(depth.oldest_analysis_queued_age_seconds),
+        })
+      : undefined;
+  const stuckDetail = t("system.queueStuckRunningDetail", {
+    parse: formatRawNumber(depth.stuck_parse_running || 0),
+    analysis: formatRawNumber(depth.stuck_analysis_running || 0),
+    threshold: secondsDuration(depth.stuck_running_threshold_seconds),
+  });
   const topicLabel = (topic: string | undefined) => {
     switch (topic) {
       case "parse.fresh":
@@ -271,6 +295,24 @@ export function AnalysisQueuePanel() {
           />
           <Stat label={t("system.queueAttributed")} value={formatRawNumber(depth.attributed || 0)} />
         </StatStrip>
+
+        <SystemSubhead title={t("system.queueHealthTitle")} />
+        <StatStrip columns={4}>
+          <Stat
+            label={t("system.queueAnalysisQueued")}
+            value={formatRawNumber(depth.analysis_queued || 0)}
+            detail={t("system.queueRunningDetail", { count: formatRawNumber(depth.analysis_running || 0) })}
+          />
+          <Stat label={t("system.queueAnalysisRunning")} value={formatRawNumber(depth.analysis_running || 0)} />
+          <Stat label={t("system.queueOldestQueued")} value={oldestQueuedValue} detail={oldestQueuedDetail} />
+          <Stat
+            label={t("system.queueStuckRunning")}
+            value={formatRawNumber(depth.stuck_running || 0)}
+            detail={stuckDetail}
+            tone={(depth.stuck_running || 0) > 0 ? "danger" : "default"}
+          />
+        </StatStrip>
+        <p className="system-note m-0 text-xs leading-relaxed text-muted-foreground">{t("system.queueStuckHint")}</p>
 
         <SystemSubhead title={t("system.queueTopicsTitle")} note={stats ? formatRawNumber(topics.length) : undefined} />
         <p className="system-note m-0 text-xs leading-relaxed text-muted-foreground">{t("system.queueTopicsHint")}</p>

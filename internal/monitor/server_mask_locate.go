@@ -50,7 +50,7 @@ func handleTraceMaskLocate(w http.ResponseWriter, r *http.Request, st *store.Sto
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "credential mask original value is unavailable"})
 		return
 	}
-	observation, err := reparseTraceWithConfiguredEngine(r.Context(), st, entry.ID)
+	observation, err := reparseTrace(r.Context(), st, entry.ID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "trace cassette not found"})

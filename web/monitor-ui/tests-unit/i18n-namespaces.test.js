@@ -141,8 +141,21 @@ describe("locale namespaces", () => {
       // and hint, four routing states, quota-rest deadline/reason,
       // empty/legacy states, and the add/edit/toggle/reorder/delete labels,
       // confirmations and errors.
-      // The Browser Playground (#13b) adds 41 playground.* keys plus nav.playground (+42).
-      assert.equal(seen.size, 2781, `${language} flattened key count changed`);
+      // T5 removes nine dead keys: the retired TLS page's eight leftovers
+      // (upload action, three states, three labels and the day formatter) and
+      // routing.selectionPolicy, whose control is gone from the Routing page.
+      // T1 adds eight queue-health keys (section heading, reanalysis
+      // queued/running, oldest queued wait and detail, stuck running, its
+      // detail and the manual-recovery hint).
+      // The Overview summary cleanup adds overview.totalRequestTime,
+      // overview.p95Total, overview.peakMarker and overview.peakMinute (+4)
+      // for the latency cell, curve markers and the rate chart's minute peak.
+      // The Live operations cleanup adds live.kpiError (+1) for the shared KPI
+      // strip's own error title, and removes the now-unused overview.rateDetail
+      // (-1) as both rate cells share the summary definition.
+      // The Browser Playground (#13b) adds 40 playground.* keys plus
+      // nav.playground (+41).
+      assert.equal(seen.size, 2784, `${language} flattened key count changed`);
     }
   });
 });

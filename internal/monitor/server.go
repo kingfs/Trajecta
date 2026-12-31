@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/kingfs/Trajecta/internal/app/query"
@@ -26,11 +25,7 @@ import (
 )
 
 type RouteOptions struct {
-	Router *router.Router
-	// ParserEngine selects the observation parser used by the on-demand
-	// reparse/locate paths ("xir" default, "observe" rollback). It mirrors
-	// analysis.parser_engine; empty means xir.
-	ParserEngine        string
+	Router              *router.Router
 	ChannelService      *channel.Service
 	AuthVerifier        auth.TokenVerifier
 	MonitorAuthVerifier auth.TokenVerifier
@@ -97,31 +92,11 @@ type RouteOptions struct {
 	PlaygroundRunner PlaygroundRunner
 }
 
-// observationParserEngine is the process-wide parser engine for on-demand
-// reparse/locate paths. It is set once by RegisterRoutes from
-// analysis.parser_engine; a zero value means xir.
-var observationParserEngine atomic.Value
-
-func setObservationParserEngine(engine string) {
-	if strings.EqualFold(strings.TrimSpace(engine), "observe") {
-		observationParserEngine.Store("observe")
-		return
-	}
-	observationParserEngine.Store("xir")
-}
-
-func currentObservationParserEngine() string {
-	if value, ok := observationParserEngine.Load().(string); ok && value != "" {
-		return value
-	}
-	return "xir"
-}
-
-// reparseTraceWithConfiguredEngine is the shared on-demand reparse used by the
-// trace detail, locate and resource handlers, so they agree with the stored
-// observation instead of always re-parsing with observe.
-func reparseTraceWithConfiguredEngine(ctx context.Context, st *store.Store, traceID string) (observe.TraceObservation, error) {
-	return observeworker.ReparseTraceWithEngine(ctx, st, nil, currentObservationParserEngine(), traceID)
+// reparseTrace is the shared on-demand reparse used by the trace detail,
+// locate and resource handlers. XIR is the only observation engine and keeps
+// its internal pkg/observe fallback for client entry exchanges.
+func reparseTrace(ctx context.Context, st *store.Store, traceID string) (observe.TraceObservation, error) {
+	return observeworker.ReparseTrace(ctx, st, nil, traceID)
 }
 
 // SecretMappingAdmin is the live administrative surface of the proxy's secret
@@ -180,7 +155,6 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 		opt = opts[0]
 	}
 	SetDisplayLocation(opt.Location)
-	setObservationParserEngine(opt.ParserEngine)
 	monitorVerifier := opt.MonitorAuthVerifier
 	if monitorVerifier == nil {
 		monitorVerifier = opt.AuthVerifier
@@ -283,9 +257,11 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 		return modelAliasDetailAPIHandler(st)
 	}), monitorVerifier))
 	// P-16b: the four list read routes go through the transport and the P-16a
-	// read models; each pre-transport handler stays reachable via ?legacy=1.
+	// read models. GET is always claimed by the transport; the retired
+	// pre-transport read handlers are gone. Only non-GET methods (the channel
+	// POST and channel subroutes) stay on the Monitor handlers.
 	listReads := query.NewListReadService(query.ListReadOptions{Store: st, Location: DisplayLocation})
-	routes.HandleFunc("/api/traces", monitorAuthRequired(httpmonitor.NewTraceListHandler(listReads, listAPIHandler(st)), monitorVerifier))
+	routes.HandleFunc("/api/traces", monitorAuthRequired(httpmonitor.NewTraceListHandler(listReads, nil), monitorVerifier))
 	// The window-scoped filter menu of the traffic lists. Registered before the
 	// /api/traces/ subtree so the exact path is served by its own handler rather
 	// than parsed as a trace id.
@@ -299,14 +275,14 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, opts ...RouteOptions) {
 	routes.HandleFunc("/api/projects/detection", monitorAuthRequired(projectDetectionAPIHandler(st), monitorVerifier))
 	routes.HandleFunc("/api/project-aliases", monitorAdminRequired(projectAliasesAPIHandler(st), monitorVerifier))
 	routes.HandleFunc("/api/projects/backfill", monitorAdminRequired(projectBackfillAPIHandler(st), monitorVerifier))
-	routes.HandleFunc("/api/sessions", monitorAuthRequired(httpmonitor.NewSessionListHandler(listReads, sessionListAPIHandler(st)), monitorVerifier))
+	routes.HandleFunc("/api/sessions", monitorAuthRequired(httpmonitor.NewSessionListHandler(listReads, nil), monitorVerifier))
 	routes.HandleFunc("/api/sessions/", monitorAuthRequired(sessionDetailAPIHandler(st), monitorVerifier))
 	routes.HandleFunc("/api/findings", monitorAuthRequired(findingListAPIHandler(st), monitorVerifier))
 	routes.HandleFunc("/api/analysis/batch/reanalyze", monitorAdminRequired(analysisBatchReanalyzeAPIHandler(st), monitorVerifier))
 	routes.HandleFunc("/api/analysis/jobs", monitorAuthRequired(analysisJobListAPIHandler(st), monitorVerifier))
 	routes.HandleFunc("/api/analysis/jobs/", monitorAuthRequired(analysisJobDetailAPIHandler(st), monitorVerifier))
 	routes.HandleFunc("/api/analysis", monitorAuthRequired(analysisListAPIHandler(st), monitorVerifier))
-	routes.HandleFunc("/api/models", monitorAuthRequired(httpmonitor.NewModelListHandler(listReads, modelListAPIHandler(st)), monitorVerifier))
+	routes.HandleFunc("/api/models", monitorAuthRequired(httpmonitor.NewModelListHandler(listReads, nil), monitorVerifier))
 	routes.HandleFunc("/api/models/", monitorAuthRequired(modelDetailAPIHandler(st), monitorVerifier))
 	// The model square is the configuration-facing list: every model an enabled
 	// channel exposes, with its catalogue card. /api/models above stays the

@@ -16,7 +16,6 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/modelcatalog"
 	"github.com/kingfs/Trajecta/ent/dao/operationauditlog"
 	"github.com/kingfs/Trajecta/ent/dao/parsejob"
-	"github.com/kingfs/Trajecta/ent/dao/parserversion"
 	"github.com/kingfs/Trajecta/ent/dao/requestaudit"
 	"github.com/kingfs/Trajecta/ent/dao/response"
 	"github.com/kingfs/Trajecta/ent/dao/responseitem"
@@ -26,8 +25,6 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao/tracelog"
 	"github.com/kingfs/Trajecta/ent/dao/traceobservation"
 	"github.com/kingfs/Trajecta/ent/dao/upstreamexchange"
-	"github.com/kingfs/Trajecta/ent/dao/upstreammodel"
-	"github.com/kingfs/Trajecta/ent/dao/upstreamtarget"
 	"github.com/kingfs/Trajecta/ent/dao/user"
 	"github.com/kingfs/Trajecta/ent/schema"
 )
@@ -252,24 +249,20 @@ func init() {
 	channelconfigDescModelDiscovery := channelconfigFields[25].Descriptor()
 	// channelconfig.DefaultModelDiscovery holds the default value on creation for the model_discovery field.
 	channelconfig.DefaultModelDiscovery = channelconfigDescModelDiscovery.Default.(string)
-	// channelconfigDescAllowUnknownModels is the schema descriptor for allow_unknown_models field.
-	channelconfigDescAllowUnknownModels := channelconfigFields[26].Descriptor()
-	// channelconfig.DefaultAllowUnknownModels holds the default value on creation for the allow_unknown_models field.
-	channelconfig.DefaultAllowUnknownModels = channelconfigDescAllowUnknownModels.Default.(bool)
 	// channelconfigDescCreatedAt is the schema descriptor for created_at field.
-	channelconfigDescCreatedAt := channelconfigFields[27].Descriptor()
+	channelconfigDescCreatedAt := channelconfigFields[26].Descriptor()
 	// channelconfig.DefaultCreatedAt holds the default value on creation for the created_at field.
 	channelconfig.DefaultCreatedAt = channelconfigDescCreatedAt.Default.(func() time.Time)
 	// channelconfigDescUpdatedAt is the schema descriptor for updated_at field.
-	channelconfigDescUpdatedAt := channelconfigFields[28].Descriptor()
+	channelconfigDescUpdatedAt := channelconfigFields[27].Descriptor()
 	// channelconfig.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	channelconfig.DefaultUpdatedAt = channelconfigDescUpdatedAt.Default.(func() time.Time)
 	// channelconfigDescLastProbeStatus is the schema descriptor for last_probe_status field.
-	channelconfigDescLastProbeStatus := channelconfigFields[30].Descriptor()
+	channelconfigDescLastProbeStatus := channelconfigFields[29].Descriptor()
 	// channelconfig.DefaultLastProbeStatus holds the default value on creation for the last_probe_status field.
 	channelconfig.DefaultLastProbeStatus = channelconfigDescLastProbeStatus.Default.(string)
 	// channelconfigDescLastProbeError is the schema descriptor for last_probe_error field.
-	channelconfigDescLastProbeError := channelconfigFields[31].Descriptor()
+	channelconfigDescLastProbeError := channelconfigFields[30].Descriptor()
 	// channelconfig.DefaultLastProbeError holds the default value on creation for the last_probe_error field.
 	channelconfig.DefaultLastProbeError = channelconfigDescLastProbeError.Default.(string)
 	// channelconfigDescID is the schema descriptor for id field.
@@ -618,24 +611,6 @@ func init() {
 	parsejobDescUpdatedAt := parsejobFields[6].Descriptor()
 	// parsejob.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	parsejob.DefaultUpdatedAt = parsejobDescUpdatedAt.Default.(func() time.Time)
-	parserversionFields := schema.ParserVersion{}.Fields()
-	_ = parserversionFields
-	// parserversionDescParser is the schema descriptor for parser field.
-	parserversionDescParser := parserversionFields[0].Descriptor()
-	// parserversion.ParserValidator is a validator for the "parser" field. It is called by the builders before save.
-	parserversion.ParserValidator = parserversionDescParser.Validators[0].(func(string) error)
-	// parserversionDescVersion is the schema descriptor for version field.
-	parserversionDescVersion := parserversionFields[1].Descriptor()
-	// parserversion.VersionValidator is a validator for the "version" field. It is called by the builders before save.
-	parserversion.VersionValidator = parserversionDescVersion.Validators[0].(func(string) error)
-	// parserversionDescDescription is the schema descriptor for description field.
-	parserversionDescDescription := parserversionFields[2].Descriptor()
-	// parserversion.DefaultDescription holds the default value on creation for the description field.
-	parserversion.DefaultDescription = parserversionDescDescription.Default.(string)
-	// parserversionDescCreatedAt is the schema descriptor for created_at field.
-	parserversionDescCreatedAt := parserversionFields[3].Descriptor()
-	// parserversion.DefaultCreatedAt holds the default value on creation for the created_at field.
-	parserversion.DefaultCreatedAt = parserversionDescCreatedAt.Default.(func() time.Time)
 	requestauditFields := schema.RequestAudit{}.Fields()
 	_ = requestauditFields
 	// requestauditDescMethod is the schema descriptor for method field.
@@ -1170,70 +1145,6 @@ func init() {
 	upstreamexchangeDescID := upstreamexchangeFields[0].Descriptor()
 	// upstreamexchange.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	upstreamexchange.IDValidator = upstreamexchangeDescID.Validators[0].(func(string) error)
-	upstreammodelFields := schema.UpstreamModel{}.Fields()
-	_ = upstreammodelFields
-	// upstreammodelDescUpstreamID is the schema descriptor for upstream_id field.
-	upstreammodelDescUpstreamID := upstreammodelFields[0].Descriptor()
-	// upstreammodel.UpstreamIDValidator is a validator for the "upstream_id" field. It is called by the builders before save.
-	upstreammodel.UpstreamIDValidator = upstreammodelDescUpstreamID.Validators[0].(func(string) error)
-	// upstreammodelDescModel is the schema descriptor for model field.
-	upstreammodelDescModel := upstreammodelFields[1].Descriptor()
-	// upstreammodel.ModelValidator is a validator for the "model" field. It is called by the builders before save.
-	upstreammodel.ModelValidator = upstreammodelDescModel.Validators[0].(func(string) error)
-	// upstreammodelDescSource is the schema descriptor for source field.
-	upstreammodelDescSource := upstreammodelFields[2].Descriptor()
-	// upstreammodel.DefaultSource holds the default value on creation for the source field.
-	upstreammodel.DefaultSource = upstreammodelDescSource.Default.(string)
-	// upstreammodelDescSeenAt is the schema descriptor for seen_at field.
-	upstreammodelDescSeenAt := upstreammodelFields[3].Descriptor()
-	// upstreammodel.DefaultSeenAt holds the default value on creation for the seen_at field.
-	upstreammodel.DefaultSeenAt = upstreammodelDescSeenAt.Default.(func() time.Time)
-	upstreamtargetFields := schema.UpstreamTarget{}.Fields()
-	_ = upstreamtargetFields
-	// upstreamtargetDescBaseURL is the schema descriptor for base_url field.
-	upstreamtargetDescBaseURL := upstreamtargetFields[1].Descriptor()
-	// upstreamtarget.DefaultBaseURL holds the default value on creation for the base_url field.
-	upstreamtarget.DefaultBaseURL = upstreamtargetDescBaseURL.Default.(string)
-	// upstreamtargetDescProviderPreset is the schema descriptor for provider_preset field.
-	upstreamtargetDescProviderPreset := upstreamtargetFields[2].Descriptor()
-	// upstreamtarget.DefaultProviderPreset holds the default value on creation for the provider_preset field.
-	upstreamtarget.DefaultProviderPreset = upstreamtargetDescProviderPreset.Default.(string)
-	// upstreamtargetDescProtocolFamily is the schema descriptor for protocol_family field.
-	upstreamtargetDescProtocolFamily := upstreamtargetFields[3].Descriptor()
-	// upstreamtarget.DefaultProtocolFamily holds the default value on creation for the protocol_family field.
-	upstreamtarget.DefaultProtocolFamily = upstreamtargetDescProtocolFamily.Default.(string)
-	// upstreamtargetDescRoutingProfile is the schema descriptor for routing_profile field.
-	upstreamtargetDescRoutingProfile := upstreamtargetFields[4].Descriptor()
-	// upstreamtarget.DefaultRoutingProfile holds the default value on creation for the routing_profile field.
-	upstreamtarget.DefaultRoutingProfile = upstreamtargetDescRoutingProfile.Default.(string)
-	// upstreamtargetDescEnabled is the schema descriptor for enabled field.
-	upstreamtargetDescEnabled := upstreamtargetFields[5].Descriptor()
-	// upstreamtarget.DefaultEnabled holds the default value on creation for the enabled field.
-	upstreamtarget.DefaultEnabled = upstreamtargetDescEnabled.Default.(bool)
-	// upstreamtargetDescPriority is the schema descriptor for priority field.
-	upstreamtargetDescPriority := upstreamtargetFields[6].Descriptor()
-	// upstreamtarget.DefaultPriority holds the default value on creation for the priority field.
-	upstreamtarget.DefaultPriority = upstreamtargetDescPriority.Default.(int)
-	// upstreamtargetDescWeight is the schema descriptor for weight field.
-	upstreamtargetDescWeight := upstreamtargetFields[7].Descriptor()
-	// upstreamtarget.DefaultWeight holds the default value on creation for the weight field.
-	upstreamtarget.DefaultWeight = upstreamtargetDescWeight.Default.(float64)
-	// upstreamtargetDescCapacityHint is the schema descriptor for capacity_hint field.
-	upstreamtargetDescCapacityHint := upstreamtargetFields[8].Descriptor()
-	// upstreamtarget.DefaultCapacityHint holds the default value on creation for the capacity_hint field.
-	upstreamtarget.DefaultCapacityHint = upstreamtargetDescCapacityHint.Default.(float64)
-	// upstreamtargetDescLastRefreshStatus is the schema descriptor for last_refresh_status field.
-	upstreamtargetDescLastRefreshStatus := upstreamtargetFields[10].Descriptor()
-	// upstreamtarget.DefaultLastRefreshStatus holds the default value on creation for the last_refresh_status field.
-	upstreamtarget.DefaultLastRefreshStatus = upstreamtargetDescLastRefreshStatus.Default.(string)
-	// upstreamtargetDescLastRefreshError is the schema descriptor for last_refresh_error field.
-	upstreamtargetDescLastRefreshError := upstreamtargetFields[11].Descriptor()
-	// upstreamtarget.DefaultLastRefreshError holds the default value on creation for the last_refresh_error field.
-	upstreamtarget.DefaultLastRefreshError = upstreamtargetDescLastRefreshError.Default.(string)
-	// upstreamtargetDescID is the schema descriptor for id field.
-	upstreamtargetDescID := upstreamtargetFields[0].Descriptor()
-	// upstreamtarget.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	upstreamtarget.IDValidator = upstreamtargetDescID.Validators[0].(func(string) error)
 	userFields := schema.User{}.Fields()
 	_ = userFields
 	// userDescUsername is the schema descriptor for username field.

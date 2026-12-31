@@ -142,6 +142,7 @@ Trajecta 热表优先级：
 
 - `logs`：trace list、session list、overview、model/provider/time filters。
 - `request_audits`、`execution_events`、`upstream_exchanges`、`tool_call_audits`：Responses audit 与 exchange correlation。
+- `credential_mask_audit_pending`：遮蔽审计待办账本（与 trace 索引同事务写入，待办 worker 每 2 秒按 `next_attempt_at`/`created_at` 扫描并随终表结算删除；索引 `credentialmaskauditpending_created_at`）。
 - `analysis_jobs`、`analysis_runs`、`trace_observations`、`trace_findings`、`system_events`：重分析、findings、Monitor summary。
 - `channel_configs`、`channel_credentials`、`channel_models`、`model_catalog`、`model_aliases`：routing/model 管理读路径（`channel_credentials` 在运行时投影与渠道详情读取）。
 
@@ -427,9 +428,9 @@ ORDER BY last_seen_at DESC, id DESC
 LIMIT 51;
 ```
 
-## Session Summary 维护
+## Session Summary / Session Project 维护
 
-`session_summaries` 是已上线的派生 read model（不是待建表），由 `logs` 重建，可删除重建，也可按 session 局部回填。真实列（以 `ent/postgres-migrations/20260703090000_add_session_summaries.up.sql` 为准）：
+`session_summaries` 与 `session_projects` 是已上线的整会话派生 read model（不是待建表），分别由 `logs` 与 `trace_projects`/`logs` 重建，可删除重建，也可按 session 局部回填。`session_summaries` 真实列（以 `ent/postgres-migrations/20260703090000_add_session_summaries.up.sql` 为准）：
 
 ```text
 session_summaries
@@ -454,9 +455,9 @@ session_summaries
 
 重建入口是 `db summary rebuild sessions`（`--session-id` 局部回填、`--dry-run` 只读统计不写库、不带 `--session-id` 时全量删除并重建），命令语义见 [存储与部署](./STORAGE_AND_DEPLOYMENT.md)。这是当前唯一的派生汇总重建命令：`overview_metric_buckets` / `overview_metric_bucket_members` 已随 Overview 改为直接聚合 `logs` 一并停止维护，`Store.RebuildOverviewMetricBuckets` 与 `db summary rebuild overview` 都不存在了；这两张表不会被代码读取或写入（新建 Postgres 库经 `db migrate up` 不会建表：迁移 `20261009120000_drop_overview_metric_tables` 已 DROP；SQLite 启动 schema 不再创建）。
 
-这条队列只服务于 `session_summaries`：写入路径只把受影响的 trace 与 session 记进一个进程内队列（`Store.markSessionSummariesRefresh` / `markDerivedRefreshForTrace`），队列达到上限（256 条）或调用 `Store.FlushDerivedRefresh()` 时才真正落库。**谁消费这个队列取决于是否调用了 `Store.StartDerivedRefresh()`**：`serve` 会调用，此后后台 goroutine 是唯一消费者，写入直接唤醒它（通常毫秒级），2 秒的 ticker（`store.DerivedRefreshInterval`）只是漏唤醒与失败重试的兜底；此时读 `session_summaries` 的两个入口（`ListSessionPage`、`GetSession`）**不再**自己冲刷，因此一次页面渲染不会为整会话重建买单，代价是读取端最多看到亚秒级的滞后。没有启动 flusher 的调用方（测试与无服务器的 CLI 命令）保持同步语义：这两个入口在查询之前先冲刷队列，读与它之前的写立即一致。`db summary rebuild sessions --dry-run` 用的 `SessionSummaryRebuildStats` 在两种模式下都故意不冲刷，它要报告表里现存的漂移而不是先把漂移修好。冲刷按 session 去重重建一次 `session_summaries`。`Sync`/`Rebuild` 在遍历结束后冲刷一次，所以 N 个同 session 的 cassette 只汇总一次而不是 N 次；遍历中途失败时索引行已经提交，派生刷新照常执行，失败只打印到 stderr。
+这条队列同时服务于 `session_summaries` 与 `session_projects`：写入路径在业务事务内把受影响的 `(kind, session_id)` 记进持久表 `derived_refresh_pending`（Postgres 迁移 `20261230120000_add_derived_refresh_pending`，主键 `(kind, target_key)`，列 `revision`/`attempts`/`next_attempt_at`/`last_error`/`updated_at`），不再使用进程内 map。重复写入合并为一行并递增 `revision`；`serve` 调 `Store.StartDerivedRefresh()` 后后台 worker 批量消费，写入直接唤醒（通常毫秒级），2 秒的 `store.DerivedRefreshInterval` 只是漏唤醒与重试兜底。同批按 session 合并，同一 session 每种 kind 只重建一次；失败保留标记，按 `attempts` 指数退避（上限 30 秒）重试；重建先锁定标记行、读事实、按捕获的 `revision` 条件删除，因此旧结果不会覆盖并发新写入，新写入的标记也不会被旧删除吞掉。**谁消费取决于是否调用了 `Store.StartDerivedRefresh()`**：`serve` 会调用，此后读取 `session_summaries`（`ListSessionPage`、`GetSession`）与 `session_projects`（`GetSessionProject`、`ListSessionProjects`、`ListProjects`）的入口**不再**自己 drain，页面渲染不会为整会话重建买单，代价是读取端最多看到亚秒级滞后。没有启动 worker 的调用方（测试与无服务器的 CLI 命令）保持同步语义：这些入口查询前先 drain 持久表，读与之前写立即一致。`db summary rebuild sessions --dry-run` 用的 `SessionSummaryRebuildStats` 在两种模式下都故意不 drain，它要报告表里现存的漂移。`Sync`/`Rebuild` 在遍历结束后 drain 一次，所以 N 个同 session 的 cassette 只汇总一次而不是 N 次；遍历中途失败时索引行已经提交，派生刷新照常执行。
 
-队列只存在于进程内，不落盘：进程被强杀时最多丢掉 256 条待刷新记录。丢掉的 session 汇总会一直滞后，直到该 session 下次写入或执行 `db summary rebuild sessions` 才恢复。启动 flusher 之后重试不再依赖有人来读：失败与漏唤醒都由 ticker 兜底，所以一段无人访问的 session 也不会永久停在滞后状态。`Store.Close()` 先停 flusher 再做最后一次冲刷（避免冲刷与关闭后的连接池竞争、把 work 重新塞回没有消费者的队列），正常停机不会把待刷新记录留给下一次启动；`serve` 在后台同步停止之后、关闭数据库之前也会显式冲刷一次。
+待刷新记录是持久行而不是进程内状态：进程被强杀后，下次 `serve` 启动时 worker 会立即扫描并补做未完成的刷新；同步读取也会在查询前 drain。`Store.Close()` 先停 worker 再同步 drain 全部标记，正常停机不会留下可完成的刷新；drain 失败的标记仍留在表里（`attempts` 与 `next_attempt_at` 已记录），由下一次启动或读取重试，不会永久丢失。`derived_refresh_pending` 已加入 Postgres 启动必需表检查（`requirePostgresApplicationMigrations`），`initSchema` 的 Postgres 分支由 `ensureDerivedRefreshSchema` 建表与 `derivedrefreshpending_due` 索引（与迁移同形）。
 
 语义要点（用于一致性对比）：
 
@@ -531,10 +532,10 @@ LIMIT 1000;
 
 当前事实：`ent/postgres-migrations/*.up.sql` 里没有任何 `PARTITION` 语句，`logs`、`trace_observations`、`request_audits`、`execution_events`、`upstream_exchanges`、`tool_call_audits`、`system_events` 等都是普通表；`internal/appdbmigrate` 实现了 up/down 与并发索引优化，但 CLI 的 `db migrate down` 明确拒绝执行（包内 `MigrateDown` 目前没有 CLI 调用者），也不包含分区或归档逻辑。
 
-代码里没有按时间搬迁或导出历史行的 archive job，也没有自动 retention：按时间的清理只能由运维手动执行 `trajecta db cleanup retention --apply`（默认 dry-run）。该命令按 `logs.recorded_at` 复用 request-cleanup 级联删除 `logs`、派生表与 `upstream_exchanges`，再只删除 `output_dir` 内 `.http` 路径对应的 cassette；`system_events` 等 operator 数据默认保留。`internal/store` 本身不删除 raw `.http` cassette：retention 的 store 阶段只删除数据库行并返回 cassette 路径，由 `internal/retention` 在路径校验后删除。`internal/store` 中其余可验证的删除路径如下：
+代码里没有按时间搬迁或导出历史行的 archive job，也没有自动 retention：按时间的清理只能由运维手动执行 `trajecta db cleanup retention --apply`（默认 dry-run）。该命令按 `logs.recorded_at` 分批清理：每批先由 `internal/retention` 按路径校验删除 `output_dir` 内 `.http` 路径对应的 cassette，再由 `internal/store` 在同一事务里复用 request-cleanup 级联删除 `logs`、派生表与 `upstream_exchanges`；文件删除失败或中断时该批数据库行保留，重跑可继续；`system_events` 等 operator 数据默认保留。`internal/store` 本身不删除 raw `.http` cassette：retention 的 store 阶段只在每批删除数据库行之前回调调用方完成文件删除，再提交该批数据库行。`internal/store` 中其余可验证的删除路径如下：
 
 - `RebuildSessionSummaries` / `RebuildSessionSummary`：删除并按 `logs` 重建 `session_summaries`。
-- `SaveObservation` / `SaveObservationAndDerived`：按 `trace_id` upsert `trace_observations` 的紧凑摘要（并维护 `parser_versions` 与 `parse_jobs`）；后者把资源与项目派生索引并入同一事务。两者都不再触碰已移除的 `semantic_nodes`；`SaveFindings`：按 `trace_id` 删除并重写 `trace_findings`，并在同一事务里把该 trace 的 `parse_jobs.status='degraded'` 恢复为 `parsed`。
+- `SaveObservation` / `SaveObservationAndDerived`：按 `trace_id` upsert `trace_observations` 的紧凑摘要（并维护 `parse_jobs`；不再写已退役的 `parser_versions`）；后者把资源与项目派生索引并入同一事务。两者都不再触碰已移除的 `semantic_nodes`；`SaveFindings`：按 `trace_id` 删除并重写 `trace_findings`，并在同一事务里把该 trace 的 `parse_jobs.status='degraded'` 恢复为 `parsed`。
 - `Store.Reset` + `Store.Rebuild`（顶层 `migrate --rebuild-index`）：清空并重新扫描重建 `logs` 索引。
 
 因此表分区与归档 job 在本仓库代码中未实现。若确需分区，属于 DBA 侧手工操作（自行建分区表、迁移数据并调整查询），应用侧没有配套的分区维护或归档代码；任何此类操作都必须自行保证 `.http` cassette 仍是 replay 的事实源。

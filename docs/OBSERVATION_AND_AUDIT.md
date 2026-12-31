@@ -12,7 +12,7 @@ Trajecta 的观测层把记录下来的原始 HTTP 交换解析成语义结构�
 
 ## 解析管道
 
-`.http cassette → XIR 解析/Observation 投影 → SaveObservationAndDerived（observation + 资源 + 项目，单事务） → observation 检测器 → SaveFindings`。`analysis.parser_engine` 默认 `xir`，可选 `observe` 回退；无 XIR codec 的客户端入口交换回退 observe。
+`.http cassette → XIR 解析/Observation 投影 → SaveObservationAndDerived（observation + 资源 + 项目，单事务） → observation 检测器 → SaveFindings`。`analysis.parser_engine` 仅支持 `xir`（默认）；无 XIR codec 的客户端入口交换在内部回退 observe。旧 `observe` 可选回退值已移除（不再支持），旧配置加载时直接报错。
 
 - recorder/finalize、历史回填 planner、资源/项目 backfill、导入与 `trajecta analyze scan-cassettes` 通过写 `parse_jobs` 账本入队；解析经持久事件流 `cassette.recorded.fresh`（新流量）与 `cassette.recorded.backfill`（历史）投递给 `observeworker.Parser.HandleTrace`（消费组 `parse-workers`），不再是 work-queue topic。`app_settings.analysis.queue` 只保留解析最大尝试数与历史回填节奏/范围，热应用不需重启；配置与消息流程见 [异步消息与任务队列](./NATS_QUEUE.md)。
 - worker 从账本读取行并用 `StartParseJob` 原子开始一次投递（`attempts+1`）；完成/失败/释放都按 `attempts` 令牌校验，避免陈旧投递覆盖新状态。没有数据库租约或 reclaim：未 ack 的事件由 JetStream 在 `AckWait` 后重投，执行期间由 `InProgress` 心跳保活；解析失败按 `parse_max_attempts` 重试，达到上限后记为 `failed`。`memory` 后端不持久、`AckWait` 不生效且不重放订阅前的事件，仅用于单进程/测试或明确接受尽力投递的部署。
@@ -220,7 +220,8 @@ TraceID          string `json:"trace_id,omitempty"`
 - `trace_observations`：观测 IR 索引，带 `exchange_kind`、`exchange_role`、`parent_exchange_id`、`sequence_index`；**没有** `exchange_id` 列（`ent/schema/trace_observation.go`、`ent/postgres-migrations/20260625123000_add_trace_observation_exchange_fields.up.sql`）。
 - `upstream_exchanges`：Responses server-mode 的 model exchange 明细，带 `exchange_id`、`exchange_kind`、`exchange_role`、`parent_exchange_id`、`sequence_index` 这些同名 nullable 列（`ent/schema/upstream_exchange.go`）。行内 `request_id` 与 `trace_id` 同值（recorder prelude `meta.request_id` = `logs.request_id`）；`trace_id` 是历史命名，按名连接 `logs.trace_id`（UUID）会静默返回 0 行，可靠连接键是 `cassette_path = logs.path` 或 `request_id = logs.request_id`。
 - `request_audits`：entry/client_request 的根；读模型用 `syntheticEntryExchange` 合成 `exchange_id="entry:"+request_audit_id`、`exchange_kind=entry`、`exchange_role=client_request`、`sequence_index=0`。
-- `execution_events` 与 `tool_call_audits`：生命周期事件与工具调用审计。
+- `execution_events` 与 `tool_call_audits`：生命周期事件与工具调用审计。本地 Responses 的这两类记录在 HTTP 请求内由 `internal/responses/audit.BatchRecorder` 缓冲（同一请求的 handler、runtime 与内部 Chat Completions 适配器共享同一个 context 缓冲）：每条记录在入缓冲时补齐 `request_audit_id`（来自请求 context，handler 自身的请求级事件仍沿用详情 JSON 携带该值、列留空的历史形状）、`occurred_at`/`created_at`；达到小批量阈值（默认 16 条）或请求结束时通过 `EntAuditor.RecordExecutionEvents` 在**一个事务**里批量写入，`request_audit_id` 关联、每张表内的顺序、字段与 JSON 形状与原逐条写入一致。请求结束/错误/取消路径都通过 detached context 冲刷缓冲（客户端取消不丢审计），失败批次按 3 次、25ms 起退避重试且保持原子（不产生半批行），仍失败则保留在缓冲并由下一次冲刷重试并记录 error。`request_audits` 的入站 accepted 记录与 Completed/Rejected 状态更新、`upstream_exchanges` 的 model exchange 记录仍同步写，以保持关联 id 立即可用与 `Completed` 的回填语义。`BatchRecorder.Stats()` 提供批次数、写入的事件/工具行数、重试与失败批次计数。实现见 `internal/responses/audit/batch.go`。
+- `credential_mask_audit_pending`：遮蔽审计的持久待办账本，与 `logs` 行在同一事务写入；`credential_mask_audits` 与 `credential_masked` 系统事件由事件消费者或待办 worker 在另一事务里结算并删除对应待办行。表结构、重试与幂等语义见 [敏感凭据与个人数据遮蔽](./SECRET_MASKING.md) 与 [异步消息与任务队列](./NATS_QUEUE.md)。
 
 读取回退分布在多处，职责不同：`normalizeExchangeView`（`internal/responses/audit/query.go`）与 `observeworker.applyExchangeFallbacks`（`internal/observeworker/worker.go`）只处理 kind 与 role——缺失 kind 时按元数据与路径提示推断，且 `applyExchangeFallbacks` 只在 kind 非空时补 role（entry→`client_request`、model→`primary_model_call`），两者都无法判定时保持空值；kind 与 role 成对兜底为 `model` / `primary_model_call` 发生在 MCP 的 cassette loader（`internal/mcpserver/responses_audit.go` 的 `responsesModelExchangeFromAudit`）与索引回填（`internal/store/exchange_backfill.go`，按 kind 推断 role：entry→`client_request`、model→`primary_model_call`）里。Monitor 只补 kind：model 交换兜底为 `model`（`internal/monitor/server_responses.go` 的 `responsesModelExchangeFromUpstream`、`responsesApplyCassetteMetadata`），entry 交换兜底为 `entry`、role 兜底为 `client_request`（同文件的 `responsesEntryExchangeFromAudit`），role 为空的 model 交换保持空值，不会补成 `primary_model_call`。这些路径都不碰 `trace_id`；缺失 `trace_id` 时回退到 V3 `meta.request_id` 的行为在 Monitor 与 MCP 的 cassette loader 里（`internal/monitor/server_responses.go` 的 `responsesEntryExchangeFromAudit`、`internal/mcpserver/responses_audit.go` 的 `responsesModelExchangeFromAudit`）。
 
@@ -304,10 +305,10 @@ type Detector interface {
 
 - 步骤常量：`reparse_observation`、`scan_findings`、`repair_usage`、`session_analysis`。
 - 同步 `Service` API（trace/session/batch、同步/异步入队、inline 任务、batch 子任务经队列）保持不变；`reanalysis.Worker.HandleJob` 消费 `analysis` 任务队列的消息并按 job id 结算账本，不再轮询数据库；batch 子任务通过 `Enqueue*` 写成 `queued` 行后由任务队列投递。
-- `ReparseTrace` 重建 Observation IR 并保存；`RescanTrace` 只读已存观测重跑检测器；`RepairTraceUsage` 用 `llm.ResponsePipeline` 从响应体重抽 usage 并更新索引（仅 `RewriteCassette` 时重写 V3 prelude，不改变 raw payload）。
+- `ReparseTrace` 重建 Observation IR 并保存；`RescanTrace` 只读已存观测重跑检测器；`RepairTraceUsage` 用 `llm.ResponsePipeline` 从响应体重抽 usage 并更新索引（仅 `RewriteCassette` 时重写 V3 prelude，不改变 raw payload）。重写先在内存校验并生成完整新内容，以临时文件 + rename 原子替换（保留原权限）成功后才更新 `logs`；写库失败会原子恢复原 cassette；V2 拒绝重写时 `logs` 保持原值。
 - 结果携带 `RequestNodes`、`ResponseNodes`、`StreamEvents`、`FindingCount`、`CriticalFindings`、`HighFindings`，并写入 `analysis_jobs`。
 
-CLI 入口（`internal/cli/analyze.go`）：`analyze reparse`、`analyze scan`、`analyze repair-usage`、`analyze reanalyze`、`analyze batch` 是 `Hidden: true` 的隐藏内部子命令（`analyze refresh`、`analyze session`、`analyze regroup-findings`、`analyze backfill-exchanges`、`analyze scan-cassettes` 与 `audit query`、`audit tool-calls` 不隐藏）。完整命令清单由 [STORAGE_AND_DEPLOYMENT.md](./STORAGE_AND_DEPLOYMENT.md) 维护，这里只保留重分析相关入口。
+CLI 入口（`internal/cli/analyze.go`）：`analyze reparse`、`analyze scan`、`analyze repair-usage`、`analyze reanalyze`、`analyze batch` 是 `Hidden: true` 的隐藏内部子命令（`analyze refresh`、`analyze session`、`analyze regroup-findings`、`analyze backfill-exchanges`、`analyze scan-cassettes`、`analyze recover-stuck` 与 `audit query`、`audit tool-calls` 不隐藏）。完整命令清单由 [STORAGE_AND_DEPLOYMENT.md](./STORAGE_AND_DEPLOYMENT.md) 维护，这里只保留重分析相关入口。
 
 `analyze backfill-exchanges` 调用 `store.BackfillExchangeMetadata`，只更新 DB 索引、不重写 cassette，返回 `scanned`、`updated_model`、`updated_entry`、`legacy_or_unknown`、`missing_cassette`、`conflicts`、`dry_run`，并支持 `--dry-run`。
 
@@ -322,7 +323,7 @@ CLI 入口（`internal/cli/analyze.go`）：`analyze reparse`、`analyze scan`�
 - 敏感信息只有 observe 模式，`redact_at_rest` 与 `inline_redact` 未实现。
 - 通用 `exchanges` 图表现未引入，exchange 关系仍由现有索引表的同名字段表达：`logs` 与 `trace_observations` 用 `NOT NULL DEFAULT ''`（`sequence_index` 为 `NOT NULL DEFAULT 0`），`upstream_exchanges` 用 nullable 列。
 - `pkg/replay` 只回放单个 `.http`，不读取数据库，也不编排 entry 与多个 model cassette。
-- 重分析链路不改写 V2 cassette；legacy V2→V3 的格式升级由 `migrate` / `trajecta upgrade cassettes` 单独完成。V3 cassette 只在 `analyze repair-usage --rewrite-cassette`（或 `analyze batch --repair-usage --rewrite-cassette`）下重写 prelude 的 usage，raw payload 不变。缺失 taxonomy 只在读取与查询时推断。
+- 重分析链路不改写 V2 cassette；legacy V2→V3 的格式升级由 `migrate` / `trajecta upgrade cassettes` 单独完成。V3 cassette 只在 `analyze repair-usage --rewrite-cassette`（或 `analyze batch --repair-usage --rewrite-cassette`）下重写 prelude 的 usage，raw payload 不变；重写先原子落盘成功后再更新 `logs`，写库失败恢复原 cassette，V2 拒绝重写且不改库。缺失 taxonomy 只在读取与查询时推断。
 - auth 失败发生在入口 handler 外层时不产生 entry cassette。
 
 
@@ -344,7 +345,7 @@ analyzer 的 finding 是“每个节点、每个规则一条”，因为每条�
 
 ## 观测解析引擎选择
 
-`analysis.parser_engine` 选择把 cassette 解析成持久化 observation IR 的实现：`xir`（默认，`internal/xirobserve`：XIR codec 解码 + 投影到同一份 `observe.TraceObservation` 形状）或 `observe`（回退，`pkg/observe` 的四协议解析器 + entry parser，保留一个发布周期）。
+`analysis.parser_engine` 选择把 cassette 解析成持久化 observation IR 的实现：现在只有 `xir`（默认，`internal/xirobserve`：XIR codec 解码 + 投影到同一份 `observe.TraceObservation` 形状）。旧的 `observe` 用户可选项已移除（不再支持），`parser_engine: observe` 在 `config.Load` 时被拒绝并提示使用 `xir`；XIR 对无 codec 的客户端入口交换（entry exchange）仍在内部回退 `pkg/observe` 的四协议解析器 + entry parser，这条内部 fallback 不属于用户可选引擎。
 
 - `xir` 覆盖四协议的非流式与流式响应（SSE 折叠成对应协议的完整响应体后交给 codec）；entry exchange 没有 xir codec，返回 `ErrUnsupported` 由 observe 承接。切换默认前必须先通过 findings / tools / usage / 资源对账（`internal/xirobserve/parity_test.go`）。
 - 两种引擎写出的 observation 存储形状一致，Monitor/MCP/检测器不需要分支；`parser` 字段记录实际引擎（`xir` 或 `openai`/`anthropic`/`gemini`/`entry`）。

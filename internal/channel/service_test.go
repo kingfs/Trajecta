@@ -70,15 +70,6 @@ func TestProbeDiscoversModelsAndUpdatesCatalogs(t *testing.T) {
 	if len(models) != 2 {
 		t.Fatalf("len(channel models) = %d, want 2", len(models))
 	}
-	// The probe no longer writes the retired upstream_models projection table:
-	// a successful discovery must leave it untouched (empty on a fresh store).
-	upstreamModels, err := st.EntClient().UpstreamModel.Query().Count(context.Background())
-	if err != nil {
-		t.Fatalf("count upstream_models error = %v", err)
-	}
-	if upstreamModels != 0 {
-		t.Fatalf("len(upstream models) = %d, want 0: the probe must not write the legacy projection", upstreamModels)
-	}
 	runs, err := st.ListChannelProbeRuns("probe-channel", 10)
 	if err != nil {
 		t.Fatalf("ListChannelProbeRuns() error = %v", err)

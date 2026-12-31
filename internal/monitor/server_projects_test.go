@@ -109,7 +109,7 @@ func TestProjectsAPIAndSessionFilter(t *testing.T) {
 
 	// The session list filters by project and carries the project of each row.
 	rr = httptest.NewRecorder()
-	sessionListAPIHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/sessions?window=all&project=%2Frepo%2Falpha", nil))
+	sessionListReadHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/sessions?window=all&project=%2Frepo%2Falpha", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("sessions status = %d, body=%s", rr.Code, rr.Body.String())
 	}
@@ -127,7 +127,7 @@ func TestProjectsAPIAndSessionFilter(t *testing.T) {
 	// Unfiltered, both sessions are listed and only the attributed one has a
 	// project.
 	rr = httptest.NewRecorder()
-	sessionListAPIHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/sessions?window=all", nil))
+	sessionListReadHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/sessions?window=all", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("unfiltered sessions status = %d", rr.Code)
 	}
@@ -312,7 +312,7 @@ func TestProjectAliasAPI(t *testing.T) {
 	// Both the canonical key and the merged path list the whole project.
 	for _, key := range []string{"/data/src/app", "/app"} {
 		rr = httptest.NewRecorder()
-		sessionListAPIHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/sessions?window=all&project="+url.QueryEscape(key), nil))
+		sessionListReadHandler(st).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/sessions?window=all&project="+url.QueryEscape(key), nil))
 		var sessions sessionListResponse
 		if err := json.Unmarshal(rr.Body.Bytes(), &sessions); err != nil {
 			t.Fatalf("decode sessions for %q: %v", key, err)

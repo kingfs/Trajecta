@@ -31,8 +31,9 @@ import (
 // recording a parse failure.
 var ErrUnsupported = errors.New("xirobserve: exchange is not supported by the XIR observation engine")
 
-// ParserName and ParserVersion identify the engine in parser_versions and the
-// observation JSON.
+// ParserName and ParserVersion identify the engine in trace_observations and
+// the observation JSON. (The retired parser_versions registry table is no
+// longer written.)
 const (
 	ParserName    = "xir"
 	ParserVersion = "0.1.0"

@@ -22,8 +22,8 @@ type ChannelRow = { inflight?: unknown };
 
 /*
  * A nearest-rank percentile over the non-negative samples, in the units the
- * callers pass (milliseconds here). The list handlers cap a page at 100 rows, so
- * the sample is the page, not the window - callers label it that way.
+ * callers pass (milliseconds here). The live page asks for the latest 20 rows,
+ * so the sample is that page, not the window - callers label it that way.
  */
 export function percentile(values: readonly unknown[] | null | undefined, ratio: number): number {
   const clean = (values ?? [])

@@ -35,33 +35,29 @@ var (
 )
 
 // TraceReadOptions wires the read model to the process's store and runtime
-// services. ParserEngine is a function so the parser engine selected at route
-// registration keeps behaving like the process-wide setting it replaced.
+// services.
 type TraceReadOptions struct {
-	Store        *store.Store
-	Router       *router.Router
-	Suppressed   func(rule string, value []byte) bool
-	Detectors    *detector.Runtime
-	ParserEngine func() string
+	Store      *store.Store
+	Router     *router.Router
+	Suppressed func(rule string, value []byte) bool
+	Detectors  *detector.Runtime
 }
 
 // TraceReadService assembles the trace detail, raw, observation and XIR views.
 type TraceReadService struct {
-	store        *store.Store
-	router       *router.Router
-	suppressed   func(rule string, value []byte) bool
-	detectors    *detector.Runtime
-	parserEngine func() string
+	store      *store.Store
+	router     *router.Router
+	suppressed func(rule string, value []byte) bool
+	detectors  *detector.Runtime
 }
 
 // NewTraceReadService builds the trace read model with the given dependencies.
 func NewTraceReadService(opts TraceReadOptions) *TraceReadService {
 	return &TraceReadService{
-		store:        opts.Store,
-		router:       opts.Router,
-		suppressed:   opts.Suppressed,
-		detectors:    opts.Detectors,
-		parserEngine: opts.ParserEngine,
+		store:      opts.Store,
+		router:     opts.Router,
+		suppressed: opts.Suppressed,
+		detectors:  opts.Detectors,
 	}
 }
 

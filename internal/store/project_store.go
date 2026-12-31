@@ -151,7 +151,9 @@ type ProjectPage struct {
 
 // SaveTraceProject replaces the project record of one trace. record == nil
 // removes any previous row, which is what a reparse that no longer finds a
-// declaration must do.
+// declaration must do. The session-project pending mark is written in the same
+// transaction, so a crash before the rollup rebuild still leaves the dirty
+// session recorded.
 func (s *Store) SaveTraceProject(traceID string, sessionID string, record *ProjectRecord) error {
 	if s == nil || s.db == nil {
 		return errors.New("save trace project: database is not configured")
@@ -161,25 +163,36 @@ func (s *Store) SaveTraceProject(traceID string, sessionID string, record *Proje
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := s.saveTraceProjectTx(tx, traceID, sessionID, record); err != nil {
+	marked, err := s.saveTraceProjectTx(tx, traceID, sessionID, record)
+	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.afterDerivedPendingCommitted(marked)
+	return nil
 }
 
 // saveTraceProjectTx is the body of SaveTraceProject without its own
-// transaction, so it can join the observation transaction.
-func (s *Store) saveTraceProjectTx(tx *sql.Tx, traceID string, sessionID string, record *ProjectRecord) error {
+// transaction, so it can join the observation transaction. It also marks the
+// old and new session's project rollup pending in that same transaction and
+// returns how many marks were written.
+func (s *Store) saveTraceProjectTx(tx *sql.Tx, traceID string, sessionID string, record *ProjectRecord) (int, error) {
 	traceID = strings.TrimSpace(traceID)
 	if traceID == "" {
-		return errors.New("save trace project: trace id is required")
+		return 0, errors.New("save trace project: trace id is required")
 	}
 	if s == nil || s.db == nil {
-		return errors.New("save trace project: database is not configured")
+		return 0, errors.New("save trace project: database is not configured")
 	}
 
+	var previousSessionID string
+	if err := s.queryRowTx(tx, `SELECT session_id FROM trace_projects WHERE trace_id = ?`, traceID).Scan(&previousSessionID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
 	if _, err := s.execTx(tx, `DELETE FROM trace_projects WHERE trace_id = ?`, traceID); err != nil {
-		return err
+		return 0, err
 	}
 	if record != nil {
 		root := strings.TrimSpace(record.Root)
@@ -187,10 +200,10 @@ func (s *Store) saveTraceProjectTx(tx *sql.Tx, traceID string, sessionID string,
 		reason := strings.TrimSpace(record.Reason)
 		status := record.Status()
 		if status == ProjectDeclared && (root == "" || rootKey == "") {
-			return errors.New("save trace project: root and root key are required")
+			return 0, errors.New("save trace project: root and root key are required")
 		}
 		if status == ProjectRejected && reason == "" {
-			return errors.New("save trace project: a rejected record requires a reason")
+			return 0, errors.New("save trace project: a rejected record requires a reason")
 		}
 		if _, err := s.execTx(tx, `
 			INSERT INTO trace_projects (
@@ -200,11 +213,11 @@ func (s *Store) saveTraceProjectTx(tx *sql.Tx, traceID string, sessionID string,
 		`, traceID, strings.TrimSpace(sessionID), string(status), root, rootKey,
 			strings.TrimSpace(record.Source), reason, strings.TrimSpace(record.Evidence),
 			record.MultipleRoots, time.Now().UTC()); err != nil {
-			return err
+			return 0, err
 		}
 	}
 
-	return nil
+	return s.markDerivedPendingTx(tx, derivedKindSessionProjects, []string{previousSessionID, sessionID})
 }
 
 // GetTraceProject returns the project declaration of one trace, if any.
@@ -363,6 +376,9 @@ func (s *Store) upsertSessionProjectTx(tx *sql.Tx, sessionID string, facts []pro
 
 // GetSessionProject returns the project rollup of one session, if any.
 func (s *Store) GetSessionProject(sessionID string) (SessionProject, bool, error) {
+	// session_projects is a derived read model: when no background worker owns
+	// the pending marks, apply them first so the read matches preceding writes.
+	s.flushDerivedBeforeRead()
 	var (
 		item           SessionProject
 		firstSeen      any
@@ -400,6 +416,7 @@ func (s *Store) GetSessionProject(sessionID string) (SessionProject, bool, error
 // ListSessionProjects returns the rollups of the given sessions, keyed by
 // session id. Sessions without a declaration are absent from the map.
 func (s *Store) ListSessionProjects(sessionIDs []string) (map[string]SessionProject, error) {
+	s.flushDerivedBeforeRead()
 	out := make(map[string]SessionProject, len(sessionIDs))
 	cleaned := make([]string, 0, len(sessionIDs))
 	seen := make(map[string]struct{}, len(sessionIDs))
@@ -490,11 +507,14 @@ func (s *Store) ListSessionProjects(sessionIDs []string) (map[string]SessionProj
 // rather than re-evaluating the session set for a separate count.
 func (s *Store) ListProjects(filter ProjectFilter) (ProjectPage, error) {
 	page, pageSize := normalizePage(filter.Page, filter.PageSize)
+	// Both read paths below consult session_projects, which is a derived read
+	// model refreshed through derived_refresh_pending. Apply pending marks before
+	// either path answers unless a background worker owns them.
+	s.flushDerivedBeforeRead()
 	if s.useSessionSummaryRead {
 		// The summary read model is derived: apply deferred refreshes before
-		// reading it, mirroring ListSessionPage. The logs fallback below stays
+		// reading it, mirroring ListSessionPage. The logs fallback below is
 		// independent of session_summaries.
-		s.flushDerivedBeforeRead()
 		result, ok, err := s.listProjectsFromSummaries(page, pageSize, filter)
 		if err == nil && ok {
 			return result, nil
@@ -1191,7 +1211,10 @@ func (s *Store) ProjectDetectionReport(filter ProjectDetectionFilter) (ProjectDe
 	args := []any{}
 	if !filter.Since.IsZero() {
 		window = append(window, "l.recorded_at >= ?")
-		args = append(args, filter.Since.UTC())
+		// recorded_at is written as the canonical timeLayout string; SQLite
+		// compares text, and binding a time.Time directly formats it as a
+		// different shape. Format the UTC instant exactly like the write path.
+		args = append(args, filter.Since.UTC().Format(timeLayout))
 	}
 	windowSQL := strings.Join(window, " AND ")
 	report := ProjectDetection{}

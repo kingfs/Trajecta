@@ -333,17 +333,14 @@ func (s *Store) markSessionSummariesOnly(t *testing.T, sessionID string) {
 	}
 }
 
-// derivedQueueDepth reports how many refreshes are waiting. Tests use it to
-// assert that the background flusher drains the queue; nothing on a request path
-// reads it.
+// derivedQueueDepth reports how many durable refresh marks are waiting. Tests
+// use it to assert that the background worker drains them; nothing on a request
+// path reads it.
 func (s *Store) derivedQueueDepth() int {
 	if s == nil || s.shared == nil {
 		return 0
 	}
-	shared := s.shared
-	shared.derivedMu.Lock()
-	defer shared.derivedMu.Unlock()
-	return shared.derivedQueueSizeLocked()
+	return s.derivedPendingCount()
 }
 
 // derivedLifecycleState reads the flusher lifecycle under its lock; tests use

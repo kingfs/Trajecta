@@ -44,10 +44,8 @@ type routingFailureBucketItem struct {
 
 type routingSettingsView struct {
 	ResponsesStrategy string    `json:"responses_strategy"`
-	SelectionPolicy   string    `json:"selection_policy"`
 	PriorityMode      string    `json:"priority_mode"`
 	PlanEngine        string    `json:"plan_engine"`
-	RoutePlanLogLevel string    `json:"route_plan_log_level,omitempty"`
 	UpdatedAt         time.Time `json:"updated_at,omitempty"`
 }
 
@@ -127,6 +125,13 @@ func routingSettingsAPIHandler(st *store.Store, rtr *router.Router) http.Handler
 			// fallible, record that outcome before marking handled.
 			opaudit.MarkHandled(r.Context())
 			if rtr != nil {
+				// The proxy reads responses_strategy from this process-local
+				// snapshot instead of querying app_settings per request; refresh
+				// it now that the transaction above committed.
+				if err := rtr.SetResponsesStrategy(routeplan.ResponsesStrategy(saved.ResponsesStrategy)); err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+					return
+				}
 				if err := rtr.SetPriorityMode(saved.PriorityMode); err != nil {
 					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 					return
@@ -241,10 +246,8 @@ func defaultRoutingSettings() routingSettingsView {
 		// as-is, while one served only by Chat Completions goes through the
 		// local server. See docs/RESPONSES_RUNTIME.md.
 		ResponsesStrategy: "auto",
-		SelectionPolicy:   router.PolicyP2C,
 		PriorityMode:      "compat",
 		PlanEngine:        "legacy",
-		RoutePlanLogLevel: "normal",
 	}
 }
 
@@ -271,17 +274,11 @@ func mergeRoutingSettings(base routingSettingsView, patch routingSettingsView) r
 	if strings.TrimSpace(patch.ResponsesStrategy) != "" {
 		base.ResponsesStrategy = strings.TrimSpace(patch.ResponsesStrategy)
 	}
-	if strings.TrimSpace(patch.SelectionPolicy) != "" {
-		base.SelectionPolicy = strings.TrimSpace(patch.SelectionPolicy)
-	}
 	if strings.TrimSpace(patch.PriorityMode) != "" {
 		base.PriorityMode = strings.TrimSpace(patch.PriorityMode)
 	}
 	if strings.TrimSpace(patch.PlanEngine) != "" {
 		base.PlanEngine = strings.TrimSpace(patch.PlanEngine)
-	}
-	if strings.TrimSpace(patch.RoutePlanLogLevel) != "" {
-		base.RoutePlanLogLevel = strings.TrimSpace(patch.RoutePlanLogLevel)
 	}
 	if !patch.UpdatedAt.IsZero() {
 		base.UpdatedAt = patch.UpdatedAt
@@ -295,11 +292,6 @@ func validateRoutingSettings(settings routingSettingsView) error {
 	default:
 		return fmt.Errorf("unsupported responses_strategy %q", settings.ResponsesStrategy)
 	}
-	switch settings.SelectionPolicy {
-	case router.PolicyP2C, router.PolicyFirstAvailable:
-	default:
-		return fmt.Errorf("unsupported selection_policy %q", settings.SelectionPolicy)
-	}
 	switch settings.PriorityMode {
 	case "", "compat", "strict":
 	default:
@@ -309,11 +301,6 @@ func validateRoutingSettings(settings routingSettingsView) error {
 	case "", "legacy", "route":
 	default:
 		return fmt.Errorf("unsupported plan_engine %q", settings.PlanEngine)
-	}
-	switch settings.RoutePlanLogLevel {
-	case "", "normal", "verbose":
-	default:
-		return fmt.Errorf("unsupported route_plan_log_level %q", settings.RoutePlanLogLevel)
 	}
 	return nil
 }

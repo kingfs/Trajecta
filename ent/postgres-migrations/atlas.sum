@@ -1,4 +1,4 @@
-h1:JJc7PEvJyMUJwzFk5BL7E59usuGje4AWaT3QCsWFmT4=
+h1:oIX2ibyDkX2bwEM1QNXPNyMy/H7kCgjk1fi19mcwY7Y=
 20260622122251_init_postgres_schema.up.sql h1:7lbLKcBmjAOx39ZaBSxhO1vStgVir8vtGkw0J8OFbaU=
 20260622130545_add_runtime_store_tables.up.sql h1:KMW/0oh0mGqxIeNgomZLBMusEM2GyIx4HGj+pI/Ni0w=
 20260622163432_add_channel_api_surface.up.sql h1:NLf8JWve8TTnzlswQtHlbyuRWeTnS/Wrg7STSN2hYFM=
@@ -42,3 +42,6 @@ h1:JJc7PEvJyMUJwzFk5BL7E59usuGje4AWaT3QCsWFmT4=
 20261229120000_add_trace_project_status_index.up.sql h1:Iubu//9zjirAmq2p4M5yRmwSGlykn0o4KeYcqYkoSPw=
 20261230090000_add_channel_credentials.up.sql h1:aZD8N2XBL7Q1mQgxTsl9VxUjpUpvyM5Xe5/d2TCExrk=
 20261230100000_add_log_channel_usage_index.up.sql h1:IbW529jFrvSxGHvGJ+0Ds3BovE2pb/yHEkQovSdrpbI=
+20261230120000_add_derived_refresh_pending.up.sql h1:Beax5a9GZdPcP8ppUynRxiTmjlR+tkNpk6VKE8zWFWo=
+20261231134500_add_credential_mask_audit_pending.up.sql h1:jnFH8WB6x6V8Wp1al/Pdl4EXpBhYvSBY2FH/hytwx1I=
+20261231235900_drop_retired_schema.up.sql h1:lvcyvv10aFFHFbc09hCXrHYi34EaMU1P+5LJWHrJKMU=

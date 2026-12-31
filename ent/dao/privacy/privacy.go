@@ -375,30 +375,6 @@ func (f ParseJobMutationRuleFunc) EvalMutation(ctx context.Context, m dao.Mutati
 	return Denyf("dao/privacy: unexpected mutation type %T, expect *dao.ParseJobMutation", m)
 }
 
-// The ParserVersionQueryRuleFunc type is an adapter to allow the use of ordinary
-// functions as a query rule.
-type ParserVersionQueryRuleFunc func(context.Context, *dao.ParserVersionQuery) error
-
-// EvalQuery return f(ctx, q).
-func (f ParserVersionQueryRuleFunc) EvalQuery(ctx context.Context, q dao.Query) error {
-	if q, ok := q.(*dao.ParserVersionQuery); ok {
-		return f(ctx, q)
-	}
-	return Denyf("dao/privacy: unexpected query type %T, expect *dao.ParserVersionQuery", q)
-}
-
-// The ParserVersionMutationRuleFunc type is an adapter to allow the use of ordinary
-// functions as a mutation rule.
-type ParserVersionMutationRuleFunc func(context.Context, *dao.ParserVersionMutation) error
-
-// EvalMutation calls f(ctx, m).
-func (f ParserVersionMutationRuleFunc) EvalMutation(ctx context.Context, m dao.Mutation) error {
-	if m, ok := m.(*dao.ParserVersionMutation); ok {
-		return f(ctx, m)
-	}
-	return Denyf("dao/privacy: unexpected mutation type %T, expect *dao.ParserVersionMutation", m)
-}
-
 // The RequestAuditQueryRuleFunc type is an adapter to allow the use of ordinary
 // functions as a query rule.
 type RequestAuditQueryRuleFunc func(context.Context, *dao.RequestAuditQuery) error
@@ -615,54 +591,6 @@ func (f UpstreamExchangeMutationRuleFunc) EvalMutation(ctx context.Context, m da
 	return Denyf("dao/privacy: unexpected mutation type %T, expect *dao.UpstreamExchangeMutation", m)
 }
 
-// The UpstreamModelQueryRuleFunc type is an adapter to allow the use of ordinary
-// functions as a query rule.
-type UpstreamModelQueryRuleFunc func(context.Context, *dao.UpstreamModelQuery) error
-
-// EvalQuery return f(ctx, q).
-func (f UpstreamModelQueryRuleFunc) EvalQuery(ctx context.Context, q dao.Query) error {
-	if q, ok := q.(*dao.UpstreamModelQuery); ok {
-		return f(ctx, q)
-	}
-	return Denyf("dao/privacy: unexpected query type %T, expect *dao.UpstreamModelQuery", q)
-}
-
-// The UpstreamModelMutationRuleFunc type is an adapter to allow the use of ordinary
-// functions as a mutation rule.
-type UpstreamModelMutationRuleFunc func(context.Context, *dao.UpstreamModelMutation) error
-
-// EvalMutation calls f(ctx, m).
-func (f UpstreamModelMutationRuleFunc) EvalMutation(ctx context.Context, m dao.Mutation) error {
-	if m, ok := m.(*dao.UpstreamModelMutation); ok {
-		return f(ctx, m)
-	}
-	return Denyf("dao/privacy: unexpected mutation type %T, expect *dao.UpstreamModelMutation", m)
-}
-
-// The UpstreamTargetQueryRuleFunc type is an adapter to allow the use of ordinary
-// functions as a query rule.
-type UpstreamTargetQueryRuleFunc func(context.Context, *dao.UpstreamTargetQuery) error
-
-// EvalQuery return f(ctx, q).
-func (f UpstreamTargetQueryRuleFunc) EvalQuery(ctx context.Context, q dao.Query) error {
-	if q, ok := q.(*dao.UpstreamTargetQuery); ok {
-		return f(ctx, q)
-	}
-	return Denyf("dao/privacy: unexpected query type %T, expect *dao.UpstreamTargetQuery", q)
-}
-
-// The UpstreamTargetMutationRuleFunc type is an adapter to allow the use of ordinary
-// functions as a mutation rule.
-type UpstreamTargetMutationRuleFunc func(context.Context, *dao.UpstreamTargetMutation) error
-
-// EvalMutation calls f(ctx, m).
-func (f UpstreamTargetMutationRuleFunc) EvalMutation(ctx context.Context, m dao.Mutation) error {
-	if m, ok := m.(*dao.UpstreamTargetMutation); ok {
-		return f(ctx, m)
-	}
-	return Denyf("dao/privacy: unexpected mutation type %T, expect *dao.UpstreamTargetMutation", m)
-}
-
 // The UserQueryRuleFunc type is an adapter to allow the use of ordinary
 // functions as a query rule.
 type UserQueryRuleFunc func(context.Context, *dao.UserQuery) error
@@ -744,8 +672,6 @@ func queryFilter(q dao.Query) (Filter, error) {
 		return q.Filter(), nil
 	case *dao.ParseJobQuery:
 		return q.Filter(), nil
-	case *dao.ParserVersionQuery:
-		return q.Filter(), nil
 	case *dao.RequestAuditQuery:
 		return q.Filter(), nil
 	case *dao.ResponseQuery:
@@ -763,10 +689,6 @@ func queryFilter(q dao.Query) (Filter, error) {
 	case *dao.TraceObservationQuery:
 		return q.Filter(), nil
 	case *dao.UpstreamExchangeQuery:
-		return q.Filter(), nil
-	case *dao.UpstreamModelQuery:
-		return q.Filter(), nil
-	case *dao.UpstreamTargetQuery:
 		return q.Filter(), nil
 	case *dao.UserQuery:
 		return q.Filter(), nil
@@ -799,8 +721,6 @@ func mutationFilter(m dao.Mutation) (Filter, error) {
 		return m.Filter(), nil
 	case *dao.ParseJobMutation:
 		return m.Filter(), nil
-	case *dao.ParserVersionMutation:
-		return m.Filter(), nil
 	case *dao.RequestAuditMutation:
 		return m.Filter(), nil
 	case *dao.ResponseMutation:
@@ -818,10 +738,6 @@ func mutationFilter(m dao.Mutation) (Filter, error) {
 	case *dao.TraceObservationMutation:
 		return m.Filter(), nil
 	case *dao.UpstreamExchangeMutation:
-		return m.Filter(), nil
-	case *dao.UpstreamModelMutation:
-		return m.Filter(), nil
-	case *dao.UpstreamTargetMutation:
 		return m.Filter(), nil
 	case *dao.UserMutation:
 		return m.Filter(), nil

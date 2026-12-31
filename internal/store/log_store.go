@@ -5,6 +5,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,8 +96,9 @@ func (s *Store) backfillSemantics() error {
 	return nil
 }
 
-// UpsertLogWithGrouping indexes one cassette. The only derived read model left,
-// session_summaries, is deferred; see markSessionSummariesRefresh.
+// UpsertLogWithGrouping indexes one cassette. The affected sessions' summary
+// refresh mark is written in the same transaction (see derived_queue_store.go);
+// the actual whole-session rebuild is batched off the write path.
 func (s *Store) UpsertLogWithGrouping(path string, header recordfile.RecordHeader, grouping GroupingInfo) error {
 	return s.upsertLogWithGrouping(path, header, grouping)
 }
@@ -114,7 +116,16 @@ func (s *Store) UpsertLogWithGroupingAndTraceID(path string, header recordfile.R
 // belongs to, so a caller that discovers a cassette the write path never saw can
 // enqueue the parse job that the write path would have enqueued.
 func (s *Store) upsertLogWithGroupingTraceID(path string, header recordfile.RecordHeader, grouping GroupingInfo) (string, error) {
-	return s.upsertLogFromFile(path, path, header, grouping)
+	return s.upsertLogFromFile(path, path, header, grouping, nil)
+}
+
+// UpsertLogWithGroupingAndTraceIDAndPendingMaskAudits indexes one cassette and
+// records its credential-mask audit pending rows in the same database
+// transaction. The recorder uses it so "the trace exists" and "this trace has
+// mask audit rows to write" become visible together: a process that dies before
+// the audit worker finishes leaves the pending rows behind for the next start.
+func (s *Store) UpsertLogWithGroupingAndTraceIDAndPendingMaskAudits(path string, header recordfile.RecordHeader, grouping GroupingInfo, records []CredentialMaskAuditRecord) (string, error) {
+	return s.upsertLogFromFile(path, path, header, grouping, records)
 }
 
 // upsertLogFromFile indexes the cassette at filePath under indexPath. They
@@ -122,7 +133,7 @@ func (s *Store) upsertLogWithGroupingTraceID(path string, header recordfile.Reco
 // output directory: the walk finds the file by its absolute path, but updating
 // the existing row must keep its original key instead of inserting a second
 // row for the same cassette.
-func (s *Store) upsertLogFromFile(filePath, indexPath string, header recordfile.RecordHeader, grouping GroupingInfo) (string, error) {
+func (s *Store) upsertLogFromFile(filePath, indexPath string, header recordfile.RecordHeader, grouping GroupingInfo, pendingMaskAudits []CredentialMaskAuditRecord) (string, error) {
 	s.notifyChange(ChangeTraffic)
 	info, err := os.Stat(filePath)
 	if err != nil {
@@ -133,7 +144,6 @@ func (s *Store) upsertLogFromFile(filePath, indexPath string, header recordfile.
 	if err != nil {
 		return "", err
 	}
-	previousSessionID := s.sessionIDForPath(indexPath)
 
 	cachedTokens := 0
 	if header.Usage.PromptTokenDetails != nil {
@@ -152,7 +162,22 @@ func (s *Store) upsertLogFromFile(filePath, indexPath string, header recordfile.
 		}
 	}
 
-	_, err = s.db.Exec(`
+	tx, owned, err := s.beginWriteTx()
+	if err != nil {
+		return "", err
+	}
+	committed := false
+	defer func() {
+		if owned && !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	var previousSessionID string
+	if err := s.queryRowTx(tx, `SELECT session_id FROM logs WHERE path = ?`, indexPath).Scan(&previousSessionID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+
+	_, err = s.execTx(tx, `
 		INSERT INTO logs (
 			path, trace_id, mod_time_ns, file_size, version, request_id, recorded_at, model, provider, operation, endpoint, url, method,
 			status_code, duration_ms, ttft_ms, client_ip, content_length, error_text,
@@ -287,10 +312,31 @@ func (s *Store) upsertLogFromFile(filePath, indexPath string, header recordfile.
 	if err != nil {
 		return "", err
 	}
-	s.invalidateStatsCache()
-	s.markSessionSummariesRefresh(previousSessionID, grouping.SessionID)
-	if err := s.upsertSystemEventsForLog(traceID, header, grouping); err != nil {
+	// The pending refresh mark is part of the same transaction as the log row:
+	// a crash after this commit still has the dirty session on disk.
+	marked, err := s.markDerivedPendingTx(tx, derivedKindSessionSummaries, []string{previousSessionID, grouping.SessionID})
+	if err != nil {
 		return "", err
+	}
+	savedEvents, err := s.upsertSystemEventsForLogTx(tx, traceID, header, grouping)
+	if err != nil {
+		return "", err
+	}
+	if err := s.insertMaskAuditPendingTx(tx, traceID, header.Meta.Time, pendingMaskAudits); err != nil {
+		return "", err
+	}
+	if owned {
+		if err := tx.Commit(); err != nil {
+			return "", err
+		}
+		committed = true
+	}
+	s.invalidateStatsCache()
+	if owned {
+		s.afterDerivedPendingCommitted(marked)
+	}
+	for _, event := range savedEvents {
+		s.notifySystemEventChanged(event)
 	}
 	return traceID, nil
 }
@@ -311,15 +357,40 @@ func (s *Store) UpdateLogUsage(traceID string, usage recordfile.UsageInfo) error
 	if usage.PromptTokenDetails != nil {
 		cachedTokens = usage.PromptTokenDetails.CachedTokens
 	}
-	_, err := s.db.Exec(`
-		UPDATE logs
-		SET prompt_tokens = ?, completion_tokens = ?, total_tokens = ?, cached_tokens = ?
-		WHERE trace_id = ?
-	`, usage.PromptTokens, usage.CompletionTokens, usage.TotalTokens, cachedTokens, traceID)
+	tx, owned, err := s.beginWriteTx()
 	if err != nil {
 		return err
 	}
-	s.markDerivedRefreshForTrace(traceID)
+	committed := false
+	defer func() {
+		if owned && !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	if _, err := s.execTx(tx, `
+		UPDATE logs
+		SET prompt_tokens = ?, completion_tokens = ?, total_tokens = ?, cached_tokens = ?
+		WHERE trace_id = ?
+	`, usage.PromptTokens, usage.CompletionTokens, usage.TotalTokens, cachedTokens, traceID); err != nil {
+		return err
+	}
+	var sessionID string
+	if err := s.queryRowTx(tx, `SELECT session_id FROM logs WHERE trace_id = ? LIMIT 1`, traceID).Scan(&sessionID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	marked, err := s.markDerivedPendingTx(tx, derivedKindSessionSummaries, []string{sessionID})
+	if err != nil {
+		return err
+	}
+	if owned {
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		committed = true
+	}
+	if owned {
+		s.afterDerivedPendingCommitted(marked)
+	}
 	return nil
 }
 
@@ -394,7 +465,7 @@ func (s *Store) syncVault(filter syncVaultFilter) error {
 			return fmt.Errorf("index %s: %w", path, err)
 		}
 
-		traceID, err := s.upsertLogFromFile(path, indexPath, inputs.Parsed.Header, inputs.Grouping)
+		traceID, err := s.upsertLogFromFile(path, indexPath, inputs.Parsed.Header, inputs.Grouping, nil)
 		if err != nil {
 			return err
 		}

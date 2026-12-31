@@ -6,6 +6,7 @@ Usage:
 
 Available Commands:
   backfill-exchanges Backfill exchange metadata in the DB index without rewriting cassettes
+  recover-stuck      Requeue or fail parse/analysis jobs left running beyond a threshold
   refresh            Refresh derived analysis for traces, sessions, or filtered request sets
   regroup-findings   Give historical findings their value fingerprint and fold duplicate node rows
   scan-cassettes     Index unrecorded cassettes and queue backfill parses for unparsed traces

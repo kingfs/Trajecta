@@ -60,6 +60,8 @@ func TestCheckStatusSQLiteReportsApplicationSchemaMarker(t *testing.T) {
 		`CREATE TABLE upstream_exchanges (id TEXT PRIMARY KEY)`,
 		`CREATE TABLE tool_call_audits (id TEXT PRIMARY KEY)`,
 		`CREATE TABLE session_summaries (session_id TEXT PRIMARY KEY)`,
+		`CREATE TABLE derived_refresh_pending (kind TEXT NOT NULL, target_key TEXT NOT NULL, PRIMARY KEY (kind, target_key))`,
+		`CREATE TABLE credential_mask_audit_pending (trace_id TEXT NOT NULL, event_index INTEGER NOT NULL, PRIMARY KEY (trace_id, event_index))`,
 		`CREATE TABLE app_schema_status (
 			namespace TEXT PRIMARY KEY,
 			version INTEGER NOT NULL,
@@ -210,27 +212,19 @@ func TestMigrateUpPostgresIntegration(t *testing.T) {
 		"channel_configs",
 		"channel_models",
 		"channel_probe_runs",
-		"dataset_examples",
-		"datasets",
-		"eval_runs",
 		"execution_events",
-		"experiment_runs",
 		"logs",
 		"model_catalog",
 		"model_aliases",
 		"parse_jobs",
-		"parser_versions",
 		"request_audits",
 		"response_items",
 		"responses",
-		"scores",
 		"system_events",
 		"tool_call_audits",
 		"trace_findings",
 		"trace_observations",
 		"upstream_exchanges",
-		"upstream_models",
-		"upstream_targets",
 	} {
 		t.Run(table, func(t *testing.T) {
 			var exists bool
@@ -245,6 +239,87 @@ func TestMigrateUpPostgresIntegration(t *testing.T) {
 				t.Fatalf("table %q does not exist", table)
 			}
 		})
+	}
+
+	// The retired projection tables and the dropped channel switch are removed
+	// unconditionally by 20261231235900_drop_retired_schema.
+	for _, table := range []string{"upstream_targets", "upstream_models"} {
+		var exists bool
+		if err := db.QueryRow(`SELECT EXISTS (
+			SELECT 1
+			FROM information_schema.tables
+			WHERE table_schema = 'public' AND table_name = $1
+		)`, table).Scan(&exists); err != nil {
+			t.Fatalf("query table %q error = %v", table, err)
+		}
+		if exists {
+			t.Fatalf("retired table %q still exists after migrations", table)
+		}
+	}
+	var allowUnknownModelsExists bool
+	if err := db.QueryRow(`SELECT EXISTS (
+		SELECT 1
+		FROM information_schema.columns
+		WHERE table_schema = 'public'
+		  AND table_name = 'channel_configs'
+		  AND column_name = 'allow_unknown_models'
+	)`).Scan(&allowUnknownModelsExists); err != nil {
+		t.Fatalf("query channel_configs.allow_unknown_models error = %v", err)
+	}
+	if allowUnknownModelsExists {
+		t.Fatal("retired column channel_configs.allow_unknown_models still exists after migrations")
+	}
+
+	// parser_versions is kept only when it still holds rows; a fresh database
+	// drops it.
+	var parserVersionsExists bool
+	if err := db.QueryRow(`SELECT EXISTS (
+		SELECT 1
+		FROM information_schema.tables
+		WHERE table_schema = 'public' AND table_name = 'parser_versions'
+	)`).Scan(&parserVersionsExists); err != nil {
+		t.Fatalf("query parser_versions error = %v", err)
+	}
+	if parserVersionsExists {
+		var rows int64
+		if err := db.QueryRow(`SELECT count(*) FROM "parser_versions"`).Scan(&rows); err != nil {
+			t.Fatalf("count parser_versions error = %v", err)
+		}
+		if rows == 0 {
+			t.Fatal("retired parser_versions table was kept even though it is empty")
+		}
+	}
+
+	// The five eval tables are kept only when at least one of them still holds
+	// rows; a fresh database drops all five. An old database with one non-empty
+	// table keeps every table, including the siblings that happen to be empty.
+	evalTables := []string{"datasets", "dataset_examples", "eval_runs", "experiment_runs", "scores"}
+	var existingEvalTables []string
+	var evalRows int64
+	for _, table := range evalTables {
+		var exists bool
+		if err := db.QueryRow(`SELECT EXISTS (
+			SELECT 1
+			FROM information_schema.tables
+			WHERE table_schema = 'public' AND table_name = $1
+		)`, table).Scan(&exists); err != nil {
+			t.Fatalf("query table %q error = %v", table, err)
+		}
+		if !exists {
+			continue
+		}
+		existingEvalTables = append(existingEvalTables, table)
+		var rows int64
+		if err := db.QueryRow(`SELECT count(*) FROM "` + table + `"`).Scan(&rows); err != nil {
+			t.Fatalf("count table %q error = %v", table, err)
+		}
+		evalRows += rows
+	}
+	if len(existingEvalTables) > 0 && evalRows == 0 {
+		t.Fatalf("retired eval tables %v were kept even though all of them are empty", existingEvalTables)
+	}
+	if len(existingEvalTables) > 0 && len(existingEvalTables) != len(evalTables) {
+		t.Fatalf("eval tables were only partially kept (%v); the migration keeps or drops all five together", existingEvalTables)
 	}
 
 	var version uint

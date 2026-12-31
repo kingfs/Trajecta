@@ -328,7 +328,10 @@ func TestHandlerConversionFailureIs400AndDoesNotPoisonHealth(t *testing.T) {
 	proxyServer := httptest.NewServer(handler)
 	defer proxyServer.Close()
 
-	badBody := `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":[{"type":"text","text":"hi"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAA"}}]}]}`
+	// A signed thinking block can only be emitted by the Messages protocol; the
+	// XIR Strict policy rejects carrying it into Chat Completions before any
+	// upstream call.
+	badBody := `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":[{"type":"thinking","thinking":"let me think","signature":"sig-1"},{"type":"text","text":"ok"}]},{"role":"user","content":"again"}]}`
 	for i := 0; i < 3; i++ {
 		req, _ := http.NewRequest(http.MethodPost, proxyServer.URL+"/v1/messages", bytes.NewBufferString(badBody))
 		req.Header.Set("Content-Type", "application/json")
@@ -341,7 +344,7 @@ func TestHandlerConversionFailureIs400AndDoesNotPoisonHealth(t *testing.T) {
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("request %d: status = %d, want 400 (body %s)", i, resp.StatusCode, body)
 		}
-		if !strings.Contains(string(body), "cannot represent") {
+		if !strings.Contains(string(body), "fatal conversion loss") || !strings.Contains(string(body), "signature") {
 			t.Errorf("request %d: body = %s, want the unsupported-content message", i, body)
 		}
 	}

@@ -74,9 +74,6 @@ type Options struct {
 	// AutoScan runs the observation detectors after a successful parse. It is
 	// normally cfg.Analysis.AutoScanFindings.
 	AutoScan bool
-	// ParserEngine selects the observation parser: "xir" (default) or
-	// "observe" (cfg.Analysis.ParserEngine).
-	ParserEngine string
 }
 
 // Parser processes parse messages from the queue. One message names one trace;
@@ -92,10 +89,6 @@ type Parser struct {
 	// cover normal traffic instead of waiting for a manual reanalysis.
 	detectors *detector.Runtime
 	autoScan  bool
-	// parserEngine selects the observation parser: "xir" (default) or
-	// "observe". The XIR engine falls back to observe when it reports
-	// ErrUnsupported (client entry exchanges).
-	parserEngine string
 	// locks serializes deliveries for the same trace inside this process. Fresh
 	// and backfill messages for one trace can be delivered concurrently; the
 	// second one is acknowledged and dropped.
@@ -113,12 +106,11 @@ func NewParser(st *store.Store, opts Options) *Parser {
 		registry = observe.NewDefaultRegistry()
 	}
 	return &Parser{
-		store:        st,
-		registry:     registry,
-		settings:     settings,
-		detectors:    opts.Detectors,
-		autoScan:     opts.AutoScan,
-		parserEngine: normalizeParserEngine(opts.ParserEngine),
+		store:     st,
+		registry:  registry,
+		settings:  settings,
+		detectors: opts.Detectors,
+		autoScan:  opts.AutoScan,
 	}
 }
 
@@ -260,7 +252,7 @@ func (p *Parser) processJob(ctx context.Context, job store.ParseJobRecord, maxAt
 		// leave the message unacknowledged.
 		return p.failJob(ctx, job, maxAttempts, err)
 	}
-	obs, err := ReparseTraceWithEngine(ctx, p.store, p.registry, p.parserEngine, job.TraceID)
+	obs, err := ReparseTrace(ctx, p.store, p.registry, job.TraceID)
 	if err != nil {
 		return p.failJob(ctx, job, maxAttempts, err)
 	}
@@ -272,13 +264,11 @@ func (p *Parser) processJob(ctx context.Context, job store.ParseJobRecord, maxAt
 	// between them used to leave a trace that looked parsed but had no resources
 	// and no project, with nothing that would retry it. Findings stay outside
 	// this transaction; a detector failure must not roll the observation back.
+	// The session-project rollup is a derived read model: this transaction writes
+	// its pending mark, and the background worker (or a synchronous read in
+	// CLI/tests) merges all marks of the same session into one rebuild.
 	if err := p.store.SaveObservationAndDerived(ctx, obs, StoreResourceAccesses(obs), sessionID, projectRecordFor(obs)); err != nil {
 		return p.failJob(ctx, job, maxAttempts, err)
-	}
-	// The session rollup is derived from the rows just committed; a failure is a
-	// read-model gap, not a reason to reparse the cassette.
-	if err := p.store.RebuildSessionProject(sessionID); err != nil {
-		slog.Warn("Session project rollup failed", "trace_id", job.TraceID, "session_id", sessionID, "error", err)
 	}
 	p.scanFindings(ctx, job, obs)
 	// The observation transaction has already promoted the row to parsed; this
@@ -401,7 +391,9 @@ func projectRecordFor(obs observe.TraceObservation) *store.ProjectRecord {
 
 // PersistObservationAndDerived writes an observation together with the two
 // indexes derived from it - the resources it named and the project it declared
-// - in one store transaction, then refreshes the session project rollup.
+// - in one store transaction. The session project rollup is marked pending in
+// that same transaction and rebuilt in batches by the derived-refresh worker
+// (or by a synchronous read in CLI/tests).
 //
 // This is the same atomic unit the parse worker commits. Every path that
 // rewrites an observation (reanalysis) must use this instead of SaveObservation
@@ -420,7 +412,7 @@ func PersistObservationAndDerived(ctx context.Context, st *store.Store, traceID 
 	if err := st.SaveObservationAndDerived(ctx, obs, StoreResourceAccesses(obs), sessionID, projectRecordFor(obs)); err != nil {
 		return err
 	}
-	return st.RebuildSessionProject(sessionID)
+	return nil
 }
 
 // PersistTraceDerivations writes only the indexes derived from one parsed
@@ -435,8 +427,8 @@ func PersistTraceDerivations(st *store.Store, traceID string, obs observe.TraceO
 	return PersistTraceProject(st, traceID, obs)
 }
 
-// PersistTraceProject records the project one trace declared and refreshes its
-// session's rollup.
+// PersistTraceProject records the project one trace declared and marks its
+// session's rollup pending in the same transaction.
 //
 // A trace that declares nothing still replaces its row with nothing: the parse
 // may be a reparse of an older cassette, and a declaration the extractor no
@@ -449,7 +441,7 @@ func PersistTraceProject(st *store.Store, traceID string, obs observe.TraceObser
 	if err := st.SaveTraceProject(traceID, sessionID, projectRecordFor(obs)); err != nil {
 		return err
 	}
-	return st.RebuildSessionProject(sessionID)
+	return nil
 }
 
 // StoreResourceAccesses adapts the extracted values to the write shape without
@@ -469,16 +461,9 @@ func StoreResourceAccesses(obs observe.TraceObservation) []store.ResourceAccess 
 }
 
 func ReparseTrace(ctx context.Context, st *store.Store, registry *observe.Registry, traceID string) (observe.TraceObservation, error) {
-	// Empty selects the package default (xir); callers that need the rollback
-	// engine pass it explicitly through ReparseTraceWithEngine.
-	return ReparseTraceWithEngine(ctx, st, registry, "", traceID)
-}
-
-// ReparseTraceWithEngine parses one cassette with the selected observation
-// engine. The XIR engine returns ErrUnsupported for the exchanges it does not
-// model yet (streamed responses, client entry exchanges); those fall back to
-// the observe registry instead of failing the parse job.
-func ReparseTraceWithEngine(ctx context.Context, st *store.Store, registry *observe.Registry, engine, traceID string) (observe.TraceObservation, error) {
+	// XIR is the only observation engine. It returns ErrUnsupported for client
+	// entry exchanges (which have no XIR codec), and those fall back to the
+	// pkg/observe registry instead of failing the parse job.
 	if st == nil {
 		return observe.TraceObservation{}, errors.New("trace store is nil")
 	}
@@ -526,18 +511,16 @@ func ReparseTraceWithEngine(ctx context.Context, st *store.Store, registry *obse
 		RequestAuditID:   exchange.RequestAuditID,
 		ResponseID:       exchange.ResponseID,
 	}
-	if normalizeParserEngine(engine) == "xir" {
-		obs, xirErr := xirobserve.Parse(ctx, input)
-		if xirErr == nil {
-			return obs, nil
-		}
-		if !errors.Is(xirErr, xirobserve.ErrUnsupported) {
-			return obs, xirErr
-		}
-		// Unsupported exchange: keep the observe parser as the fallback so a
-		// stream or entry exchange is still observed.
+	obs, xirErr := xirobserve.Parse(ctx, input)
+	if xirErr == nil {
+		return obs, nil
 	}
-	obs, err := registry.Parse(ctx, input)
+	if !errors.Is(xirErr, xirobserve.ErrUnsupported) {
+		return obs, xirErr
+	}
+	// Unsupported exchange (for example a client entry exchange): keep the
+	// observe parser as the internal fallback so it is still observed.
+	obs, err = registry.Parse(ctx, input)
 	if errors.Is(err, observe.ErrNoParser) {
 		// The exchange is well-formed traffic for an operation this build does not
 		// parse, for example /v1/embeddings. Recording it as a failed observation
@@ -546,13 +529,6 @@ func ReparseTraceWithEngine(ctx context.Context, st *store.Store, registry *obse
 		return observe.UnsupportedObservation(input), nil
 	}
 	return obs, err
-}
-
-func normalizeParserEngine(engine string) string {
-	if strings.EqualFold(strings.TrimSpace(engine), "observe") {
-		return "observe"
-	}
-	return "xir"
 }
 
 func mergeExchangeMetadata(dst *recordfile.MetaData, src recordfile.MetaData) {

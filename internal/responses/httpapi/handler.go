@@ -97,6 +97,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(audit.ContextWithCorrelationHeaders(r.Context(), r.Header))
+	// A batch-capable event recorder buffers the request's execution events and
+	// tool call audits and commits them in small transactions instead of one round
+	// trip per event. The buffer lives in the request context, so the runtime, the
+	// internal chat adapter and this handler all append to the same batch, and
+	// every exit path (success, error, cancellation, panic) flushes it.
+	if starter, ok := h.events.(audit.RequestEventBatchStarter); ok {
+		ctx, batch := starter.BeginRequestEventBatch(r.Context())
+		r = r.WithContext(ctx)
+		defer func() {
+			if err := batch.Flush(context.WithoutCancel(r.Context())); err != nil {
+				slog.Error("Failed to flush responses audit batch", "err", err)
+			}
+		}()
+	}
 	switch {
 	case r.URL.Path == "/v1/responses":
 		h.serveResponses(w, r)
@@ -884,6 +898,12 @@ func jsonObjectHasField(body []byte, field string) bool {
 }
 
 func (h *Handler) auditCompleted(r *http.Request, id string, resp protocol.Response) {
+	// Flush the events recorded so far before the request audit is completed:
+	// EntAuditor.Completed backfills response_id on execution events that have
+	// none, and that update can only see rows that are already committed.
+	if err := audit.FlushRequestEventBatch(r.Context()); err != nil {
+		slog.Error("Failed to flush responses audit batch before completing request", "audit_id", id, "err", err)
+	}
 	if h.auditor == nil || id == "" {
 		return
 	}
@@ -893,6 +913,11 @@ func (h *Handler) auditCompleted(r *http.Request, id string, resp protocol.Respo
 }
 
 func (h *Handler) auditRejected(r *http.Request, id string, status string, errorText string) {
+	// Flush the events from the failed attempt before the request audit row
+	// records its final failure/cancellation status.
+	if err := audit.FlushRequestEventBatch(r.Context()); err != nil {
+		slog.Error("Failed to flush responses audit batch before rejecting request", "audit_id", id, "err", err)
+	}
 	if h.auditor == nil || id == "" {
 		return
 	}

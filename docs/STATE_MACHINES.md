@@ -71,8 +71,8 @@
 - 事件：入队/重入队（fresh 录制、历史回填 planner、资源/项目 backfill、导入、CLI `analyze scan-cassettes`）、直接发布 `cassette.recorded` 事件或 relay 补发、事件投递/重投、`StartParseJob`、observation+派生事务提交、findings 失败/修复、成功/失败/中断释放、进程崩溃与 NATS 重投。
 - 迁移与不变式：
   - 入队不得把 `running` 行打回 `queued`，也不得清零 attempts、改写 `last_error` 或刷新 `updated_at`；非 `running` 行重入队为 `queued`、`attempts=0`、`last_error=''` 并推进 `updated_at`；已 `queued` 的 fresh 行不会被 backfill 降级。
-  - 只有 `queued` 行入队/重入队会发布事件；`running` 行的重入队是账本 no-op，不产生新事件。发布失败不改变账本，`jobqueue` relay 之后只扫描 `queued` 行补发；已 `running` 的行依赖未 ack 事件的 NATS 重投或显式重分析，不由 relay 补发。
-  - observation、资源、`trace_projects` 与 `parse_jobs.status='parsed'` 由 `SaveObservationAndDerived` 在同一事务提交：任一派生写入失败或 ctx 取消会整体回滚，任务仍是 `running`，随后按失败路径处理；session 项目 rollup 在提交后重建，失败只告警。
+  - 只有 `queued` 行入队/重入队会发布事件；`running` 行的重入队是账本 no-op，不产生新事件。发布失败不改变账本，`jobqueue` relay 按 `(updated_at, id)` keyset 轮转扫描全部 `queued` 行补发（`limit` 只是每轮批量，积压超过 500 行也会在后续轮次被访问；发布失败的行下一轮重试）；已 `running` 的行依赖未 ack 事件的 NATS 重投或显式手动恢复（`trajecta analyze recover-stuck`），不由 relay 补发。
+  - observation、资源、`trace_projects` 与 `parse_jobs.status='parsed'` 由 `SaveObservationAndDerived` 在同一事务提交：任一派生写入失败或 ctx 取消会整体回滚，任务仍是 `running`，随后按失败路径处理；同事务还 upsert `session_projects` 的持久待刷新标记，rollup 由派生刷新 worker 批量重建（无 worker 时由读取前同步 drain），失败保留标记并退避重试。
   - 解析 worker 与 reanalysis 写回 observation 时走 `SaveObservationAndDerived`（reanalysis 经 `observeworker.PersistObservationAndDerived` 复用）；单独 `SaveObservation` 只写摘要和 `parse_jobs`、不写派生索引，不得用于需要归因的路径；这些写入只写 `parsed`，绝不写 `unsupported`；rescan 不写 observation 与 `parse_jobs`。`MarkParseJobDone` 在 observation 事务已把行提升为 `parsed` 后是幂等兜底。
   - `MarkParseJobDone`/`RequeueOrFailParseJob`/`ReleaseParseJob` 都要求 `status='running' AND attempts=本次投递令牌`；陈旧投递的写入被忽略（重入队或新投递接管后 `RequeueOrFailParseJob` 返回 `stale`，worker ack 当前消息）。开始前已耗尽 attempts 的强制失败走 `MarkParseJobFailed`（见下）。
   - findings 不在上述事务内：检测器或 `SaveFindings` 失败把任务标为 `degraded` 并写 operator 可见的 `system_events`，不重排；因为 observation 事务已把任务提升为 `parsed`，`MarkParseJobDegraded` 接受 `running` 与 `parsed`，但仍校验 attempts 防止旧投递覆盖新投递。若进程在 observation 提交后、findings 扫描/ack 前崩溃，行保持 `parsed`，重投的消息看到终态后 ack，不会补写 `degraded`。
@@ -82,8 +82,9 @@
   - 解析期间没有数据库心跳；NATS broker 在 handler 执行期间按 `AckWait/3` 调用 JetStream `InProgress` 保持事件在途，`AckWait=2m`；它不写 `parse_jobs.updated_at`，也不触发任何账本转换。内存后端不接受 `AckWait` 超时重投。
   - 进程内 `keyedMutex` 按 trace id 串行化同一进程内的并发投递：拿不到锁的重复消息直接 ack，由持有者结算；跨实例的严格单飞不是当前支持的部署形态。
   - `parse_jobs.updated_at` 只作为时间戳/排序/回填代次依据，不再是租约；不存在 `ReclaimStaleParseJobs`、`HeartbeatParseJob` 或数据库轮询领取。
+  - 显式手动恢复（`RequeueStuckParseJob`/`FailStuckParseJob`）只处理 `status='running' AND updated_at < cutoff` 的行，并在更新语句中再次校验该条件：`requeue` 把行置为 `queued`、`attempts=0`、清空 `last_error` 并推进 `updated_at`（新代次，恢复重试预算）；`fail` 置为 `failed`、写 `last_error` 与失败系统事件。恢复命令不会自动运行，后台不抢占 `running` 行。
 - 已知边界：
-  - `parse` 事件消费组的 `MaxDeliver=100` 是 NATS 投递次数上限；达到后事件不再投递且账本不被自动修改。若 `running` 行的事件在重投耗尽或队列存储丢失时未结算，行可能停留在 `running`，需要显式重分析/重新入队（例如 `analyze reparse --trace-id` 同步写回 observation 与 `parsed` 终态）。事件 stream 中的事件在 7 天 `MaxAge` 后也会过期，但 `queued` 账本行仍由 relay 重新发布。
+  - `parse` 事件消费组的 `MaxDeliver=100` 是 NATS 投递次数上限；达到后事件不再投递且账本不被自动修改。若 `running` 行的事件在重投耗尽或队列存储丢失时未结算，行可能停留在 `running`，需要用 `trajecta analyze recover-stuck` 显式重新入队或标记失败（单条解析也可用 `analyze reparse --trace-id` 同步写回 observation 与 `parsed` 终态）。事件 stream 中的事件在 7 天 `MaxAge` 后也会过期，但 `queued` 账本行仍由 relay 重新发布。
   - 当前只支持单实例；`keyedMutex` 不是跨进程锁，external NATS 模式也不改变这一边界。详见 [异步消息与任务队列](./NATS_QUEUE.md) 的「已知边界」。
   - 单次解析没有超时；handler 永久挂起时 JetStream 心跳会持续保活事件、事件不会被重投，回填水位会被该 trace 阻塞。
 - 验证：`formal/tla/JobQueue.tla`；`internal/store/job_invariants_test.go`、`internal/store/job_ledger_test.go`、`internal/store/observation_tx_test.go`、`internal/observeworker/handle_trace_test.go`、`internal/observeworker/atomic_worker_test.go`、`internal/jobqueue/dispatcher_test.go`、`internal/jobqueue/runner_test.go`、`internal/queue/nats/events_test.go`、`internal/queue/nats/broker_test.go`、`internal/queue/memory/event_test.go`、`internal/reanalysis/backfill_consistency_test.go`。
@@ -91,15 +92,15 @@
 ### 6.1 持久事件流、遮蔽审计与通知（共用语义）
 
 - **事件流**（`internal/queue.EventBus`）：NATS 后端每个事件 topic 一个 `LimitsPolicy` + `FileStorage` stream（`MaxAge=7d`），每个消费组（`Group`）建立独立 durable consumer；不同组各收一份，同组 worker 竞争；`AckExplicit`、`DeliverAll`、`MaxDeliver` 与任务一致。内存后端在第一次 `SubscribeEvent` 时注册组，**组注册前发布的事件直接丢弃**；组积压有界，满时丢弃最旧的就绪事件。事件 handler 的错误语义（ack / `RetryAfter` / `Terminal` / 普通错误 / panic / 取消）与任务共用。事件发布用 `Nats-Msg-Id`（`Event.ID`）在 JetStream 去重窗口内去重；内存后端不去重。
-- **遮蔽审计事件**（`mask.audit`）：录制收尾在 cassette 已索引、trace id 已知后发布 `MaskAuditEvent{TraceID, Records}`；`Original`/`StandIn` 在本地加密存储模式下由本地密钥密封并带 `Sealed=true`，其余元数据明文。`serve` 的 `mask-audit-writers` 消费组（`AckWait=2m`、`MaxDeliver=10`）调用 `HandleMaskAuditEvent`：解码/解密后由 `UpsertCredentialMaskAudits` 在同一事务写入 `credential_mask_audits` 与 `credential_masked` 系统事件；`(trace_id, event_index)` 唯一使重投幂等，空记录直接 ack，坏 payload/缺 trace id 返回 `Terminal` 丢弃，解密/数据库失败返回普通错误重投。发布失败回退进程内遮蔽审计旁路队列；没有账本兜底，事件在队列层被丢弃/过期后审计行不会自动重建。
+- **遮蔽审计事件与待办账本**（`mask.audit` + `credential_mask_audit_pending`）：录制收尾在 cassette 索引事务里同时写入 `logs` 行与 `credential_mask_audit_pending` 待办行（真/假值按 `SecretStorageMode()` 密封，元数据明文，`attempts=0`、`next_attempt_at=NULL`）；随后发布 `MaskAuditEvent{TraceID, Records}`，`Original`/`StandIn` 在本地加密存储模式下由本地密钥密封并带 `Sealed=true`，其余元数据明文。`serve` 的 `mask-audit-writers` 消费组（`AckWait=2m`、`MaxDeliver=10`）调用 `HandleMaskAuditEvent`：解码/解密后由 `ApplyCredentialMaskAuditRecords` 在一个事务里删除对应待办行、upsert `credential_mask_audits` 并写 `credential_masked` 系统事件；`(trace_id, event_index)` 唯一使重投幂等，待办行已删除且终表行已存在时整条记录跳过（不重复累加 `occurrence_count`），空记录直接 ack，坏 payload/缺 trace id 返回 `Terminal` 丢弃，解密/数据库失败返回普通错误重投。发布失败回退进程内遮蔽审计旁路队列。`serve` 的 `RunMaskAuditPendingWorker` 每 2 秒扫描已到期待办行（每批 64 行、每轮最多 8 批），事件丢失/过期/达 `MaxDeliver` 时补写；失败批次回滚、保留待办并按 `attempts` 把 `next_attempt_at` 推后（2 秒起、封顶 5 分钟），损坏行单独退避不阻塞同批其他行，数据库不可达时 worker 以最长 30 秒内存退避暂停。待办行从不被 worker 丢弃。
 - **通知**（`internal/queue.Notifier`）：`traffic`/`events`/`system` 是 at-most-once 刷新提示，无 ack、无历史、无账本。NATS 走 Core NATS subject（不建 stream），内存后端发给当前订阅者；无订阅者、订阅者缓冲满或订阅者过慢时丢弃。`serve` 的 `RunStoreNotificationBridge` 把 store 的 `traffic`/`events` 变更转发到通知总线，Monitor WebSocket hub 只在有标签页连接期间订阅 `traffic`/`events`，收到后只推主题名；`system` 由 hub 在标签页订阅时本地每 5 秒采样，不经通知总线。未注入 notifier 的 hub 保持直接订阅 store。
-- 相关验证：`internal/queue/nats/events_test.go`、`internal/queue/nats/notify_test.go`、`internal/queue/memory/event_test.go`、`internal/queue/memory/notification_test.go`、`internal/recorder/mask_audit_events_test.go`、`internal/monitor/realtime_notify_test.go`。
+- 相关验证：`internal/queue/nats/events_test.go`、`internal/queue/nats/notify_test.go`、`internal/queue/memory/event_test.go`、`internal/queue/memory/notification_test.go`、`internal/recorder/mask_audit_events_test.go`、`internal/recorder/mask_audit_pending_test.go`、`internal/store/mask_audit_pending_store_test.go`、`internal/monitor/realtime_notify_test.go`。
 
 ### 6.2 已移除的周期性任务与保留的后台循环
 
 - 已移除 `trace.sync_interval`（`TRAJECTA_TRACE_SYNC_INTERVAL`）与 `serve` 的周期性/启动时 cassette 目录遍历（`startTraceStoreBackgroundSync` 已删除）。未索引或未入队解析的遗留 cassette 由显式命令 `trajecta analyze scan-cassettes --apply`（索引并写 `backfill` 解析账本）或 `trajecta cassettes reconcile --apply`（索引对账，走 `Sync` 恢复路径并以 `fresh` 车道入队）处理；`serve` 不再在启动时调用 `Store.Sync()`。
-- 已移除周期性凭据遮蔽事件对账：`serve` 以间隔 0 调用 `startCredentialMaskEventReconciliation`，只做启动时一次性对账（修复旧可见性 + 为已有审计行补缺失的 `credential_masked` 事件）；实时写入由 `mask.audit` 消费组在 `UpsertCredentialMaskAudits` 中原子完成。
-- 保留的后台循环都不是消息消费轮询：`RunRelay`（每秒扫描 `queued` 账本行补发事件/任务）、`BackfillPlanner`（30 秒业务调度写回填候选）、`store.StartDerivedRefresh`（2 秒兜底刷新 `session_summaries`）、`router.StartBackgroundRefresh`（模型清单刷新）、Monitor `system` 采样（有标签页时 5 秒）。详见 [异步消息与任务队列](./NATS_QUEUE.md)。
+- 已移除周期性凭据遮蔽事件对账：`serve` 以间隔 0 调用 `startCredentialMaskEventReconciliation`，只做启动时一次性对账（修复旧可见性 + 为已有审计行补缺失的 `credential_masked` 事件）；实时结算由 `mask.audit` 消费组与遮蔽审计待办 worker 通过 `ApplyCredentialMaskAuditRecords` 幂等完成。
+- 保留的后台循环都不是消息消费轮询：`RunRelay`（每秒按 keyset 轮转扫描 `queued` 账本行补发事件/任务）、`RunMaskAuditPendingWorker`（2 秒扫描遮蔽审计待办表补写事件丢失/过期的审计行，见 6.1）、`BackfillPlanner`（30 秒业务调度写回填候选）、`store.StartDerivedRefresh`（批量消费 `derived_refresh_pending` 并刷新 `session_summaries` / `session_projects`，2 秒为兜底上限）、`router.StartBackgroundRefresh`（模型清单刷新）、Monitor `system` 采样（有标签页时 5 秒）。详见 [异步消息与任务队列](./NATS_QUEUE.md)。
 
 ## 7. 分析任务账本与任务投递（`analysis_jobs`、`internal/reanalysis`、`internal/jobqueue`）
 
@@ -113,9 +114,10 @@
   - 非 ctx 失败由 `reanalysis.Service` 直接 `MarkAnalysisJobFailed` 并写 `system_events`（仅更新命中时写），不会自动业务重试；worker 重新读取到终态后 ack。若失败状态未能落库（行仍非终态），worker 返回错误让消息重投。
   - `ctx` 取消：service 在 defer 中 `ReleaseAnalysisJob` 把行退回 `queued`（attempts 不变），worker 返回 `ctx.Err()` 使消息保持未 ack；NATS 之后重投。
   - 进程内 `jobLocks` 按 job id 串行化单进程内投递；重复投递直接 ack。跨实例严格单飞不受支持。
-  - 内联任务没有队列消息：正常完成/失败直接落终态；若进程在运行中退出，行可能保持 `running`，只能通过取消后重新提交处理（没有 NATS 重投）。
+  - 显式手动恢复（`RequeueStuckAnalysisJob`/`FailStuckAnalysisJob`）只处理 `status='running' AND updated_at < cutoff` 的行：`requeue` 把行置为 `queued`、清空 `finished_at`、推进 `updated_at` 且**保留 `attempts`**（所有权令牌不复用，下一次 `StartAnalysisJob` 递增后旧令牌失效）；`fail` 置为 `failed`、写 `last_error`/`finished_at` 与失败系统事件。恢复后的 `queued` 行由 relay 补发 `analysis` 消息。
+  - 内联任务没有队列消息：正常完成/失败直接落终态；若进程在运行中退出，行可能保持 `running`，可通过取消后重新提交处理，或用 `trajecta analyze recover-stuck --action requeue` 重新入队（没有 NATS 重投）。
 - 已知边界：
-  - durable consumer 的 `MaxDeliver=10` 是 NATS 投递次数上限；达到后消息不再投递且账本不自动修改，`running` 行可能需要显式取消/重提。
+  - durable consumer 的 `MaxDeliver=10` 是 NATS 投递次数上限；达到后消息不再投递且账本不自动修改，`running` 行可能需要显式取消/重提，或用 `trajecta analyze recover-stuck` 重新入队/标记失败。
   - 分析任务没有业务重试上限，`attempts` 只增不减；只有 NATS 重投/恢复会再次启动任务。
   - 单实例限制与 [异步消息与任务队列](./NATS_QUEUE.md) 一致。
 - 验证：`internal/store/job_invariants_test.go`（`TestStaleAnalysisJobTransitionsAreIgnored`、`TestAnalysisJobReleaseKeepsTheClaimToken`、`TestAnalysisJobDuplicateTransitionsAreRejected`、`TestAnalysisJobCancelBeatsCompletion`）、`internal/store/job_ledger_test.go`（`TestStartAnalysisJobAcceptsQueuedAndRedeliveredRows`、`TestStartAnalysisJobRejectsTerminalRows`、`TestReleaseAnalysisJobKeepsAttemptsAndRedispatches`）、`internal/reanalysis/worker_test.go`（`TestWorkerHandleJob*`）、`internal/jobqueue/runner_test.go`、`internal/queue/nats/broker_test.go`、`internal/queue/memory/task_test.go`、`formal/tla/AnalysisQueue.tla`。
@@ -137,22 +139,22 @@
 - 已知边界：
   - 解析失败重试期间水位停在该 trace；NATS 延迟重投/崩溃重投消耗 attempts（见 §6），坏 cassette 会在有限次尝试后显式 `failed` 并被水位越过，不会无限重试；关停中断通过 `ReleaseParseJob` 退还本次 attempt。
   - `declarers ↔ all` 切换会按新 scope 重扫历史（已归属 trace 跳过，未归属的按新一代重新解析）；切换时已在队列中的旧 scope job 不会取消。
-  - 永久挂起的 `running` job 在 handler 存活期间由 JetStream `InProgress` 心跳保活，没有数据库 reclaim 会回收它，终结水位会被阻塞在它前面；当前单次解析没有超时，这是解析层边界，会被水位机制放大为整条回填车道的队头阻塞。若消息因达到 `MaxDeliver` 或队列存储丢失而被丢弃，行仍保持 `running`，同样阻塞水位，需要显式重分析/重新入队。
+  - 永久挂起的 `running` job 在 handler 存活期间由 JetStream `InProgress` 心跳保活，没有数据库 reclaim 会回收它，终结水位会被阻塞在它前面；当前单次解析没有超时，这是解析层边界，会被水位机制放大为整条回填车道的队头阻塞。若消息因达到 `MaxDeliver` 或队列存储丢失而被丢弃，行仍保持 `running`，同样阻塞水位，需要用 `trajecta analyze recover-stuck` 显式重新入队或标记失败（单条解析也可用 `analyze reparse --trace-id`）。
   - 旧格式状态升级会触发一次全量重扫，`all` scope 或大历史部署应安排在低峰。
 - 验证：`internal/observeworker/queue_lane_test.go`（失败重试/耗尽显式失败/共享时间戳/scope 切换/旧格式升级/planner 锁）、`internal/store/analysis_queue_test.go`（generation/scope 持久化、旧格式 JSON/IsLegacy、reset 与 planner 锁）、`internal/store/observation_tx_test.go`（派生失败回滚 parse job、degraded 修复不推进时间戳并触发重排）、`internal/reanalysis/backfill_consistency_test.go`（reanalysis 原子提交、RegroupFindings 不改时间戳）、`internal/monitor/server_analysis_queue_test.go`（并发 PATCH、scope 重置游标与完成标记）。
 
-## 9. 派生汇总刷新（`session_summaries`）
+## 9. 派生汇总刷新（`session_summaries` / `session_projects`）
 
-- 状态：进程内待刷新集合 + 2 秒 ticker 兜底；写路径只登记，不自行聚合。
-- 不变式：一次写入一定会被后续 drain 看到（信号缓冲 1，且发送发生在插入之后）；读取方可接受亚秒级滞后。
-- 生命周期：`StartDerivedRefresh` 仅在未关闭的 store 上生效（`Close` 之后为 no-op）：在 `derivedIdle` 或 `derivedStopped` 时创建新一组 stop/done 通道并启动 goroutine，因此同一进程内 Stop→Start 可重启 flusher。`StopDerivedRefresh` 只在把状态从 running 改为 stopped 的那一次关闭当前 stop 并等待该代 goroutine 退出，且不排空队列（`Close` 才 flush）；已处于 stopped 的重复/并发 Stop 立即返回，不等待上一代正在收尾的 flush（flush 之间由 `derivedFlushMu` 串行化）。`derivedAsync` 在首次 Start 后保持为真，Stop 后读取路径仍不自行 flush；重启后由新 goroutine 消费积压队列（含 Stop 期间缓存的唤醒信号）。
-- 并发：并发 Start 不会重复启动 goroutine；触发 running→stopped 的那次 Stop 等待的是它停止的那一代，旧 goroutine 退出关闭的是自己那一代的 done，不影响重启后的新一代。
-- 已知边界：`StopDerivedRefresh` 后若不再 `StartDerivedRefresh`，读取路径因 async 已闩锁而不会自行 flush，积压的派生刷新要等重新 Start 或 `Close`；`serve` 只在启动时 Start 一次、`Close` 时 Stop+flush，当前没有生产调用方依赖重启。
+- 状态：持久待刷新表 `derived_refresh_pending`（主键 `(kind, target_key)`，`target_key` 是 session id；列 `revision`、`attempts`、`next_attempt_at`、`last_error`、`updated_at`）。业务写入（`logs` 索引/用量更新、观测与项目事实）在同一数据库事务 upsert 各类标记；写路径不自行聚合。`session_summaries` 标记在 `logs` 写入/用量更新/会话归属变更时写入，`session_projects` 标记在 `trace_projects` 写入时写入。
+- 不变式：标记与业务行同事务提交，崩溃/重启不丢失；同 `(kind, session)` 的多次写入合并为一行并递增 `revision`。后台 worker 按 `(target_key, kind)` keyset 分批，同批按 session 合并，每种 kind 在每批只重建一次；重建事务先对标记行取写锁再读事实，成功后按捕获的 `revision` 条件删除标记，因此旧重建不会覆盖新写入、新写入标记也不会被旧删除吞掉。失败保留标记，`attempts` 递增并按 `next_attempt_at` 退避重试（上限 30 秒）；同步读取忽略退避直接重试。
+- 生命周期：`StartDerivedRefresh` 仅在未关闭的 store 上生效（`Close` 之后为 no-op）：在 `derivedIdle` 或 `derivedStopped` 时创建新一组 stop/done 通道并启动 goroutine，因此同一进程内 Stop→Start 可重启 worker。worker 启动后先排空所有到期标记（含崩溃前遗留项），再按最早 `next_attempt_at` 或 2 秒 `DerivedRefreshInterval` 唤醒。`StopDerivedRefresh` 只在把状态从 running 改为 stopped 的那一次关闭当前 stop 并等待该代 goroutine 退出，且不排空（`Close` 才同步 drain）；已处于 stopped 的重复/并发 Stop 立即返回。`derivedAsync` 在首次 Start 后保持为真，Stop 后读取路径仍不自行 drain；重启后由新 worker 消费积压标记。`Close` 停 worker 后同步 drain 全部标记，失败则保留在表里供下一次进程重试。
+- 并发：并发 Start 不会重复启动 goroutine；触发 running→stopped 的那次 Stop 等待的是它停止的那一代，旧 goroutine 退出关闭的是自己那一代的 done，不影响重启后的新一代。派发串行由进程内 `derivedFlushMu` 保证，同 session 的并发写入由标记行锁与 `revision` 条件串行；不做跨实例 claim/lease（单实例部署）。
+- 已知边界：`StopDerivedRefresh` 后若不再 `StartDerivedRefresh`，读取路径因 async 已闩锁而不会自行 drain，积压标记要等重新 Start 或 `Close`；失败的标记留在表里且不被 `Close` 丢弃。`db summary rebuild sessions --dry-run` 使用的 `SessionSummaryRebuildStats` 不触发 drain；`serve` 只在启动时 Start 一次、`Close` 时 Stop+flush，当前没有生产调用方依赖重启。
 
 ## 10. 凭据遮蔽事件写入与启动对账（`ReconcileCredentialMaskEvents`）
 
 - 事件：`serve` 启动时运行一次（`startCredentialMaskEventReconciliation(..., 0, ...)`），不再周期性运行；按 `rule` 补缺失的 `credential_masked` 系统事件，并执行一次性的旧可见性/occurrence 状态修复。
-- 实时路径：`mask.audit` 事件消费者 `mask-audit-writers` 调用 `UpsertCredentialMaskAudits`，把审计行与 `credential_masked` 系统事件在同一事务提交；发布失败时回退进程内遮蔽审计旁路队列。启动对账只从已有审计行补事件，不反向补审计行。
+- 实时路径：录制收尾把待办行与 trace 索引同事务写入 `credential_mask_audit_pending`；`mask.audit` 事件消费者 `mask-audit-writers` 与遮蔽审计待办 worker（`RunMaskAuditPendingWorker`）都调用 `ApplyCredentialMaskAuditRecords`，在一个事务里删除待办行、写入 `credential_mask_audits` 与 `credential_masked` 系统事件；发布失败时回退进程内遮蔽审计旁路队列。待办 worker 在事件丢失/过期/达 `MaxDeliver` 时补写；失败回滚并按 2 秒–5 分钟指数退避重试；重复结算跳过已存在的终表行。启动对账只从已有审计行补事件，不反向补审计行（待办行由待办 worker 恢复）。
 - 不变式：幂等（`ON CONFLICT DO NOTHING`），不覆盖已有 occurrence 状态；重复对账不累加 `occurrence_count`、不改写最近 `trace_id`。
 
 ## 11. 流式还原链（`pkg/secretmask/restore.go`）
@@ -209,7 +211,7 @@
 
 - 状态：本地 secret 文件、`*.bak.<ts>`、所有密文列。
 - 事件：rotate 命令、崩溃、运行中的 serve。
-- 实现：keyring + `tlsec:v2:<key-id>` 信封。轮换先把新旧 key 原子写入 `trace_index.keys.json`，再备份并更新兼容用的 `trace_index.secret`，然后重加密 `channel_configs` 的 API key/敏感 header 与 `credential_mask_audits`，并在同一事务清空 `trace_findings.match_hash`；TLS 证书/私钥是文件，不参与轮换。旧 key 保留，任意一步崩溃或运行中 rotate 都可读。触发方式仍然只有运维手动执行 `trajecta db secret rotate`，没有自动轮换。
+- 实现：keyring + `tlsec:v2:<key-id>` 信封。轮换先把新旧 key 原子写入 `trace_index.keys.json`，再备份并更新兼容用的 `trace_index.secret`，然后重加密 `channel_configs` 的 API key/敏感 header、`credential_mask_audits` 与尚未结算的 `credential_mask_audit_pending`，并在同一事务清空 `trace_findings.match_hash`；TLS 证书/私钥是文件，不参与轮换。旧 key 保留，任意一步崩溃或运行中 rotate 都可读。触发方式仍然只有运维手动执行 `trajecta db secret rotate`，没有自动轮换。
 - 实现（额外 key）：同一轮换还重加密 `channel_credentials.api_key_ciphertext`，与 `channel_configs` 的更新在同一 SQL 事务提交；`SecretRotationResult.CredentialKeyCount` / CLI `credential_keys` 报告重加密的额外 key 数。
 - 已知边界：keyring 会保留退役 key，需要运维在确认无旧密文后手动清理；Monitor JWT 由活动 key 派生，轮换会使现有登录失效（安全预期）。
 

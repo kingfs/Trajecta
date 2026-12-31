@@ -23,19 +23,17 @@ type Worker struct {
 
 type WorkerOptions struct {
 	// Service, when set, is used as-is instead of building one from the
-	// detector runtime and parser engine below.
+	// detector runtime below.
 	Service *Service
 	// DetectorRuntime supplies the plugin-driven observation runner when no
 	// explicit Service is given.
 	DetectorRuntime *detector.Runtime
-	// ParserEngine is forwarded to the service built from these options.
-	ParserEngine string
 }
 
 func NewWorker(st *store.Store, opts WorkerOptions) *Worker {
 	service := opts.Service
 	if service == nil {
-		service = New(st, Options{DetectorRuntime: opts.DetectorRuntime, ParserEngine: opts.ParserEngine})
+		service = New(st, Options{DetectorRuntime: opts.DetectorRuntime})
 	}
 	return &Worker{
 		store:   st,

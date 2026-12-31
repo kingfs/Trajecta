@@ -63,8 +63,6 @@ const (
 	FieldCapacityHint = "capacity_hint"
 	// FieldModelDiscovery holds the string denoting the model_discovery field in the database.
 	FieldModelDiscovery = "model_discovery"
-	// FieldAllowUnknownModels holds the string denoting the allow_unknown_models field in the database.
-	FieldAllowUnknownModels = "allow_unknown_models"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
@@ -107,7 +105,6 @@ var Columns = []string{
 	FieldWeight,
 	FieldCapacityHint,
 	FieldModelDiscovery,
-	FieldAllowUnknownModels,
 	FieldCreatedAt,
 	FieldUpdatedAt,
 	FieldLastProbeAt,
@@ -174,8 +171,6 @@ var (
 	DefaultCapacityHint float64
 	// DefaultModelDiscovery holds the default value on creation for the "model_discovery" field.
 	DefaultModelDiscovery string
-	// DefaultAllowUnknownModels holds the default value on creation for the "allow_unknown_models" field.
-	DefaultAllowUnknownModels bool
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultUpdatedAt holds the default value on creation for the "updated_at" field.
@@ -314,11 +309,6 @@ func ByCapacityHint(opts ...sql.OrderTermOption) OrderOption {
 // ByModelDiscovery orders the results by the model_discovery field.
 func ByModelDiscovery(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldModelDiscovery, opts...).ToFunc()
-}
-
-// ByAllowUnknownModels orders the results by the allow_unknown_models field.
-func ByAllowUnknownModels(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldAllowUnknownModels, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

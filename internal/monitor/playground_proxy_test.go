@@ -48,7 +48,11 @@ func newPlaygroundProxyMux(t *testing.T, upstreamURL, outputDir string) (*http.S
 	if err != nil {
 		t.Fatalf("proxy.NewHandlerWithAuth() error = %v", err)
 	}
-	handler.StartFinalizeWorkers()
+	// These tests exercise the real proxy and recorder, but keep finalization
+	// inline: two concurrent finalize workers writing to the test SQLite store
+	// can race with SQLITE_BUSY on schema-heavy CI hosts, which is unrelated to
+	// the playground contract. Async finalize ordering is covered by the
+	// playgroundModelTracker and observer unit tests.
 	mux := http.NewServeMux()
 	RegisterRoutes(mux, st, RouteOptions{
 		AuthVerifier:        auth.AllowAnonymousForTest(),

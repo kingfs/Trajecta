@@ -147,9 +147,10 @@ func TestNewInitializesAppSettingsSchema(t *testing.T) {
 
 // TestNewSchemaSkipsRetiredEvalTables pins the eval retirement on the SQLite
 // side: a new database no longer creates the five evaluation tables at all.
-// The Postgres migration history still creates them for old deployments (the
-// checked-in migrations are never rewritten), which is the same deliberate
-// asymmetry semantic_nodes established; nothing reads or writes them any more.
+// Postgres history still creates them in the initial migration (checked-in
+// migrations are never rewritten), and 20261231235900_drop_retired_schema
+// removes them from a new database while preserving any table that still holds
+// rows; nothing reads or writes them any more.
 func TestNewSchemaSkipsRetiredEvalTables(t *testing.T) {
 	st, err := newSQLiteTestStore(t.TempDir())
 	if err != nil {
@@ -675,9 +676,9 @@ func TestAppSettingJSONRoundTrip(t *testing.T) {
 
 	type routingSetting struct {
 		ResponsesStrategy string `json:"responses_strategy"`
-		SelectionPolicy   string `json:"selection_policy"`
+		PriorityMode      string `json:"priority_mode"`
 	}
-	want := routingSetting{ResponsesStrategy: "auto", SelectionPolicy: "p2c"}
+	want := routingSetting{ResponsesStrategy: "auto", PriorityMode: "compat"}
 	if err := st.SaveAppSettingJSON(context.Background(), "routing.settings", want); err != nil {
 		t.Fatalf("SaveAppSettingJSON() error = %v", err)
 	}
@@ -693,7 +694,7 @@ func TestAppSettingJSONRoundTrip(t *testing.T) {
 		t.Fatalf("loaded = %+v, want %+v", got, want)
 	}
 
-	want.SelectionPolicy = "first_available"
+	want.PriorityMode = "strict"
 	if err := st.SaveAppSettingJSON(context.Background(), "routing.settings", want); err != nil {
 		t.Fatalf("SaveAppSettingJSON(update) error = %v", err)
 	}

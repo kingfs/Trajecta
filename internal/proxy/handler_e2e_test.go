@@ -20,6 +20,7 @@ import (
 	"github.com/kingfs/Trajecta/ent/dao"
 	"github.com/kingfs/Trajecta/ent/dao/executionevent"
 	"github.com/kingfs/Trajecta/ent/dao/requestaudit"
+	"github.com/kingfs/Trajecta/ent/dao/toolcallaudit"
 	"github.com/kingfs/Trajecta/ent/dao/upstreamexchange"
 	"github.com/kingfs/Trajecta/internal/auth"
 	"github.com/kingfs/Trajecta/internal/config"
@@ -2546,6 +2547,39 @@ func TestHandlerResponsesServerModeConfiguredStaticFunctionExecutor(t *testing.T
 		responsePayload.Output[1].Type != "function_call_output" || responsePayload.Output[1].CallID != "call_lookup" ||
 		responsePayload.Output[2].Type != "message" {
 		t.Fatalf("response output = %#v, want function_call + function_call_output + final message", responsePayload.Output)
+	}
+
+	// The tool call audits buffered during the request are flushed by the time
+	// the handler returns: both lifecycle rows belong to the request audit and
+	// keep the same fields as the per-row writer.
+	requestAudit, err := st.EntClient().RequestAudit.Query().Only(context.Background())
+	if err != nil {
+		t.Fatalf("query request audit: %v", err)
+	}
+	toolAudits, err := st.EntClient().ToolCallAudit.Query().
+		Order(toolcallaudit.ByCreatedAt(), toolcallaudit.ByID()).
+		All(context.Background())
+	if err != nil {
+		t.Fatalf("query tool call audits: %v", err)
+	}
+	if len(toolAudits) != 2 {
+		t.Fatalf("tool call audits = %d, want 2 started/completed rows", len(toolAudits))
+	}
+	statuses := map[string]bool{}
+	for i, audit := range toolAudits {
+		if audit.RequestAuditID != requestAudit.ID {
+			t.Fatalf("tool call audit[%d] request_audit_id = %q, want %q", i, audit.RequestAuditID, requestAudit.ID)
+		}
+		if audit.CallID != "call_lookup" || audit.ToolName != "lookup" || audit.ToolType != "function" || audit.Executor != "function_executor:lookup" {
+			t.Fatalf("tool call audit[%d] = %+v, want lookup function call", i, audit)
+		}
+		if i > 0 && audit.CreatedAt.Before(toolAudits[i-1].CreatedAt) {
+			t.Fatalf("tool call audit order = %s before %s", toolAudits[i].CreatedAt, toolAudits[i-1].CreatedAt)
+		}
+		statuses[audit.Status] = true
+	}
+	if !statuses["started"] || !statuses["completed"] {
+		t.Fatalf("tool call audit statuses = %v, want started and completed", statuses)
 	}
 }
 

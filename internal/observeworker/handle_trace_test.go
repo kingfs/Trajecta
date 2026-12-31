@@ -46,7 +46,9 @@ func (p *blockingParser) Parse(ctx context.Context, input observe.ParseInput) (o
 
 func newBlockingParser(releaseErr error) *blockingParser {
 	return &blockingParser{
-		inner:      observe.NewOpenAIParser(),
+		// The blocking tests drive the internal observe fallback path, which
+		// XIR hands an entry exchange to; the entry parser handles that shape.
+		inner:      observe.NewEntryParser(),
 		entered:    make(chan struct{}),
 		release:    make(chan struct{}),
 		releaseErr: releaseErr,
@@ -55,9 +57,8 @@ func newBlockingParser(releaseErr error) *blockingParser {
 
 func blockingParserOptions(p *blockingParser, settings *RuntimeSettings) Options {
 	return Options{
-		Settings:     settings,
-		ParserEngine: "observe",
-		Registry:     observe.NewRegistry(p),
+		Settings: settings,
+		Registry: observe.NewRegistry(p),
 	}
 }
 
@@ -183,7 +184,7 @@ func TestHandleTraceDropsConcurrentDuplicateDelivery(t *testing.T) {
 	}
 	defer st.Close()
 
-	traceID := writeIndexedResponseTrace(t, st, dir)
+	traceID := writeIndexedEntryTrace(t, st, dir)
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
@@ -344,7 +345,7 @@ func TestHandleTraceReleasesInterruptedAttemptOnCancellation(t *testing.T) {
 	}
 	defer st.Close()
 
-	traceID := writeIndexedResponseTrace(t, st, dir)
+	traceID := writeIndexedEntryTrace(t, st, dir)
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}
@@ -412,7 +413,7 @@ func TestHandleTraceAcknowledgesStaleFailure(t *testing.T) {
 	}
 	defer st.Close()
 
-	traceID := writeIndexedResponseTrace(t, st, dir)
+	traceID := writeIndexedEntryTrace(t, st, dir)
 	if err := st.EnqueueParseJob(traceID); err != nil {
 		t.Fatalf("EnqueueParseJob() error = %v", err)
 	}

@@ -66,7 +66,7 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 | 应用设置（白名单） | `app_settings` 的 `routing.settings`、`rates.alerts`、`responses.function_executors.config_snapshot`、`plugins.channels`、`plugins.detectors` | 导出；导入时只在目标缺失该键时写入 |
 | 原始录制索引 | `logs` | 导出，保留原 `trace_id`、`mod_time_ns`、`file_size` |
 | 上游 exchange 索引 | `upstream_exchanges` | 导出；`cassette_path` 在导入时重写 |
-| 遮蔽审计 | `credential_mask_audits`、`credential_mask_event_states` | 导出；真值/假值在导出时解密、导入时用目标密钥重加密 |
+| 遮蔽审计 | `credential_mask_audits`、`credential_mask_event_states` | 导出；真值/假值在导出时解密、导入时用目标密钥重加密。`credential_mask_audit_pending` 是待办账本，不随包导出：`trajecta export` 在生成 bundle 前先以最多 8 批（每批 64 行）结算源库里遗留的待办行，失败只告警、不改导出退出码；正常启动过的部署待办通常为空 |
 | LLM 分析结果 | `analysis_runs` | 导出；数字自增主键在导入时重新分配 |
 | Responses 运行时状态 | `responses`、`response_items` | 导出 |
 | 审计轨迹 | `request_audits`、`execution_events`、`tool_call_audits` | 导出 |
@@ -76,11 +76,11 @@ trajecta import office-2026-09.tar.gz --password '<pw>' --apply
 
 不导出：
 
-- `trace_observations`、`trace_findings`、`parse_jobs`、`analysis_jobs`、`parser_versions`、`session_summaries`、`resources`、`trace_resources`、`trace_projects`、`session_projects`：都能由 cassette 重建（项目归属由解析时的 prompt 声明推导），目标侧由解析事件/任务与 `analyze refresh` 重新生成；导入结束后会自动为最近 5000 条 trace 写入一次项目回填的 `parse_jobs` 账本行，`serve` 启动后由 relay 发布 `cassette.recorded.backfill` 事件、解析消费组消费（`trajecta import` 本身不启动消息后端）；`serve` 不再在启动时跑 `Sync`，索引缺失时另用 `trajecta analyze scan-cassettes --apply` 或 `trajecta cassettes reconcile --apply` 补齐；
+- `trace_observations`、`trace_findings`、`parse_jobs`、`analysis_jobs`、`session_summaries`、`resources`、`trace_resources`、`trace_projects`、`session_projects`：都能由 cassette 重建（项目归属由解析时的 prompt 声明推导），目标侧由解析事件/任务与 `analyze refresh` 重新生成；导入结束后会自动为最近 5000 条 trace 写入一次项目回填的 `parse_jobs` 账本行，`serve` 启动后由 relay 发布 `cassette.recorded.backfill` 事件、解析消费组消费（`trajecta import` 本身不启动消息后端）；`serve` 不再在启动时跑 `Sync`，索引缺失时另用 `trajecta analyze scan-cassettes --apply` 或 `trajecta cassettes reconcile --apply` 补齐；
 - `semantic_nodes`：已由迁移 `20261111000000_drop_semantic_nodes` 废弃，运行时代码不再读写；旧版本导出的 bundle 若仍携带该表，导入时**容忍跳过**（见下文「冲突与跳过」），不报错也不写库；
 - `datasets`、`dataset_examples`、`eval_runs`、`scores`、`experiment_runs`：eval 功能已整体退役，导出不再产出这五张表；旧版本导出的 bundle 若仍携带它们，导入时**容忍跳过**（见下文「冲突与跳过」），不报错也不写库；
 - `users`、`api_tokens`：每套部署独立鉴权，不做合并；
-- `upstream_targets`、`upstream_models`：legacy 投影，运行时不写；
+- `parser_versions`、`upstream_targets`、`upstream_models`：已退役（`parser_versions` 只写不读，后两张是遗留投影），不属于 bundle 搬运表，导出不会产出；它们由迁移 `20261231235900_drop_retired_schema` 清理（`parser_versions` 仅在为空时 DROP）；
 - `app_settings` 中的 `telemetry.install_id`、`network.proxy` 与两条 `system_events.credential_mask_*_repaired_v1` 修复标记：属于单机身份或环境状态，导入无意义；
 - `{{output_dir}}/secret_mask_mappings.db`（bbolt 遮蔽映射）：与本机主密钥绑定，不跨机迁移。
 
@@ -184,5 +184,6 @@ cassettes/<相对路径>.http           # 位于最后，流式复制
 - 不迁移 `users` / `api_tokens`：集中分析实例自带鉴权。
 - 不迁移 `secret_mask_mappings.db`：它绑定本机密钥，且 bbolt 只允许单进程打开。
 - `semantic_nodes` 的历史数据不迁移：该表已废弃，迁移会直接 DROP。
-- eval 表的历史数据不迁移：eval 功能已整体退役，旧 bundle 的 eval 表导入时容忍跳过；旧库里已有的 eval 表与数据原样保留（Postgres 历史迁移不重写，SQLite 新库不再建表）。
+- eval 表的历史数据不迁移：eval 功能已整体退役，旧 bundle 的 eval 表导入时容忍跳过。Postgres 历史迁移仍会创建五张表，但迁移 `20261231235900_drop_retired_schema` 只在五张表全部为空或不存在时一起 DROP；任一表有行则五表全部保留、迁移照常成功，旧数据由运维自行备份和处置。SQLite 新库不再建表，旧库启动时同样只在五表全空时清理（`pruneRetiredSchema`）。
+- `upstream_targets` / `upstream_models` 的历史数据不迁移：迁移无条件 DROP 这两张表，旧 SQLite 行只留在归档的 `*.sqlite3.migrated`；`parser_versions` 有历史行时保留表但运行时不写，无行时 DROP。
 - bundle 中 `analysis_runs`、`channel_models` 的数字自增主键会被重新分配；这些表没有外部按该 id 的引用，重分配是安全的。

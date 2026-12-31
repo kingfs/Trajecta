@@ -48,12 +48,13 @@ const maskAuditWriteAttempts = 3
 //     the finalizer write that batch inline, exactly as it did before this type
 //     existed; the worst case is the old latency, not a missing row.
 //   - A failed write is retried with a short backoff. The audit and its event are
-//     one transaction (see store.UpsertCredentialMaskAudits), so a retry can never
-//     create a row whose notification is missing.
+//     one transaction (see store.ApplyCredentialMaskAuditRecords), so a retry can
+//     never create a row whose notification is missing.
 //   - Close drains the queue before the store closes. A batch that still fails
-//     after the retries is logged with its trace id and count; the next request
-//     that masks the same rule writes a fresh row and event, and
-//     store.ReconcileCredentialMaskEvents heals a historical rule on startup.
+//     after the retries is logged with its trace id and count; its durable pending
+//     rows stay in credential_mask_audit_pending and the pending worker started by
+//     serve retries them with capped exponential backoff. No audit row is lost just
+//     because the in-process fallback could not write it at this moment.
 type asyncMaskAuditWriter struct {
 	queue     chan []store.CredentialMaskAuditRecord
 	write     func([]store.CredentialMaskAuditRecord) error

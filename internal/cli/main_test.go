@@ -162,8 +162,6 @@ tools:
         bearer_token_env: MCP_TEST_TOKEN
         enabled_tools: [search, fetch]
         disabled_tools: [delete]
-provider_probe:
-  timeout: 3s
 `
 	if err := os.WriteFile(configPath, []byte(configBody), 0o644); err != nil {
 		t.Fatalf("WriteFile(config) error = %v", err)
@@ -248,9 +246,6 @@ provider_probe:
 					} `json:"mcp"`
 				} `json:"tools"`
 			} `json:"sources"`
-			ProviderProbe struct {
-				Timeout string `json:"timeout"`
-			} `json:"provider_probe"`
 			Upstreams struct {
 				Targets []struct {
 					ID               string `json:"id"`
@@ -292,9 +287,6 @@ provider_probe:
 	}
 	if envelope.Result.Sources.Tools.MCP.Enabled != "config_file" || envelope.Result.Sources.Tools.MCP.DefaultTimeoutMS != "config_file" || envelope.Result.Sources.Tools.MCP.MaxResultBytes != "config_file" || envelope.Result.Sources.Tools.MCP.Servers != "config_file" {
 		t.Fatalf("tools.mcp sources = %+v, want config_file", envelope.Result.Sources.Tools.MCP)
-	}
-	if envelope.Result.ProviderProbe.Timeout != "3s" {
-		t.Fatalf("provider_probe result = %+v", envelope.Result.ProviderProbe)
 	}
 }
 

@@ -2,14 +2,18 @@ package monitor
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	_ "modernc.org/sqlite"
 
 	"github.com/kingfs/Trajecta/internal/observeworker"
 	"github.com/kingfs/Trajecta/internal/queue"
@@ -87,6 +91,114 @@ func TestAnalysisQueueAPIReadsDefaultsAndAppliesPatch(t *testing.T) {
 	}
 	if stored.BackfillScope != store.BackfillScopeAll || stored.BackfillBatchSize != 4 || stored.BackfillIntervalMs != 1500 {
 		t.Fatalf("stored = %+v, want scope and backfill pacing patched", stored)
+	}
+}
+
+// The queue status is what tells an operator that work has stopped moving:
+// the oldest queued row's wait plus the number of parse/analysis rows that
+// have stayed running beyond the stuck threshold. Both are read-only hints;
+// nothing here reclaims a row.
+func TestAnalysisQueueAPIShowsOldestQueuedAndStuckRunning(t *testing.T) {
+	dir := t.TempDir()
+	st, err := newTestStore(dir)
+	if err != nil {
+		t.Fatalf("newTestStore() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	if err := st.EnqueueParseJobInLane("trace-parse-queued", store.ParsePriorityBackfill); err != nil {
+		t.Fatalf("EnqueueParseJobInLane(queued) error = %v", err)
+	}
+	if err := st.EnqueueParseJobInLane("trace-parse-stuck", store.ParsePriorityBackfill); err != nil {
+		t.Fatalf("EnqueueParseJobInLane(stuck) error = %v", err)
+	}
+	stuckParse, err := st.GetParseJobByTraceID("trace-parse-stuck")
+	if err != nil {
+		t.Fatalf("GetParseJobByTraceID(stuck) error = %v", err)
+	}
+	if _, err := st.StartParseJob(stuckParse.ID); err != nil {
+		t.Fatalf("StartParseJob(stuck) error = %v", err)
+	}
+
+	queuedAnalysis, err := st.CreateAnalysisJob(store.AnalysisJobRecord{JobType: "trace_reanalyze", TargetType: "trace", TargetID: "trace-analysis-queued"})
+	if err != nil {
+		t.Fatalf("CreateAnalysisJob(queued) error = %v", err)
+	}
+	stuckAnalysis, err := st.CreateAnalysisJob(store.AnalysisJobRecord{JobType: "trace_reanalyze", TargetType: "trace", TargetID: "trace-analysis-stuck"})
+	if err != nil {
+		t.Fatalf("CreateAnalysisJob(stuck) error = %v", err)
+	}
+	if _, err := st.StartAnalysisJob(stuckAnalysis.ID); err != nil {
+		t.Fatalf("StartAnalysisJob(stuck) error = %v", err)
+	}
+
+	// The clock is anchored before the rows are aged so the expected ages are
+	// exact; the HTTP handler uses the real current time and is checked within
+	// a small tolerance for the elapsed test time.
+	now := time.Now().UTC().Truncate(time.Second)
+	db, err := sql.Open("sqlite", filepath.Join(dir, "trace_index.sqlite3"))
+	if err != nil {
+		t.Fatalf("sql.Open() error = %v", err)
+	}
+	defer db.Close()
+	for _, update := range []struct {
+		query string
+		args  []any
+	}{
+		{`UPDATE parse_jobs SET updated_at = ? WHERE trace_id = ?`, []any{now.Add(-10 * time.Minute), "trace-parse-queued"}},
+		{`UPDATE parse_jobs SET updated_at = ? WHERE id = ?`, []any{now.Add(-45 * time.Minute), stuckParse.ID}},
+		{`UPDATE analysis_jobs SET updated_at = ? WHERE id = ?`, []any{now.Add(-5 * time.Minute), queuedAnalysis.ID}},
+		{`UPDATE analysis_jobs SET updated_at = ? WHERE id = ?`, []any{now.Add(-40 * time.Minute), stuckAnalysis.ID}},
+	} {
+		if _, err := db.Exec(update.query, update.args...); err != nil {
+			t.Fatalf("age row with %q: %v", update.query, err)
+		}
+	}
+
+	// Deterministic snapshot at the anchor clock.
+	depth := analysisQueueDepthAt(context.Background(), st, now)
+	if depth.OldestParseQueuedAgeSeconds != 600 || depth.OldestAnalysisQueuedAgeSeconds != 300 || depth.OldestQueuedAgeSeconds != 600 {
+		t.Fatalf("oldest queued ages = overall %d, parse %d, analysis %d; want 600/600/300",
+			depth.OldestQueuedAgeSeconds, depth.OldestParseQueuedAgeSeconds, depth.OldestAnalysisQueuedAgeSeconds)
+	}
+	if depth.StuckParseRunning != 1 || depth.StuckAnalysisRunning != 1 || depth.StuckRunning != 2 {
+		t.Fatalf("stuck running = total %d, parse %d, analysis %d; want 2/1/1",
+			depth.StuckRunning, depth.StuckParseRunning, depth.StuckAnalysisRunning)
+	}
+	if depth.StuckRunningThresholdSeconds != int64(store.DefaultStuckRunningThreshold/time.Second) {
+		t.Fatalf("stuck threshold = %d, want %d", depth.StuckRunningThresholdSeconds, int64(store.DefaultStuckRunningThreshold/time.Second))
+	}
+	if depth.AnalysisQueued != 1 || depth.AnalysisRunning != 1 {
+		t.Fatalf("analysis depth = queued %d running %d; want 1/1", depth.AnalysisQueued, depth.AnalysisRunning)
+	}
+	if depth.BackfillQueued != 1 || depth.BackfillRunning != 1 || depth.FreshQueued != 0 || depth.Running != 1 {
+		t.Fatalf("parse depth = %+v, want one queued and one running backfill row", depth)
+	}
+
+	// The existing endpoint carries the same counters to the Monitor page.
+	handler := analysisQueueAPIHandler(st, nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/settings/analysis-queue", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var view struct {
+		Queue analysisQueueDepth `json:"queue"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if view.Queue.OldestQueuedAgeSeconds < 600 {
+		t.Fatalf("oldest queued age = %d, want at least 600", view.Queue.OldestQueuedAgeSeconds)
+	}
+	if view.Queue.OldestParseQueuedAgeSeconds < 600 || view.Queue.OldestAnalysisQueuedAgeSeconds < 300 {
+		t.Fatalf("per-ledger oldest ages = parse %d analysis %d, want >= 600/300", view.Queue.OldestParseQueuedAgeSeconds, view.Queue.OldestAnalysisQueuedAgeSeconds)
+	}
+	if view.Queue.StuckRunning != 2 || view.Queue.StuckParseRunning != 1 || view.Queue.StuckAnalysisRunning != 1 {
+		t.Fatalf("stuck running in GET = %+v, want total 2 / parse 1 / analysis 1", view.Queue)
+	}
+	if view.Queue.StuckRunningThresholdSeconds != int64(store.DefaultStuckRunningThreshold/time.Second) {
+		t.Fatalf("stuck threshold in GET = %d", view.Queue.StuckRunningThresholdSeconds)
 	}
 }
 

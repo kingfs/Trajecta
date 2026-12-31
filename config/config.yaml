@@ -11,11 +11,10 @@ server:
 # the old manual-reanalysis-only behaviour.
 analysis:
   auto_scan_findings: true
-  # Observation parser: xir (default, the Exchange IR projection) or observe
-  # (the per-protocol parsers, kept as the rollback path for one release
-  # cycle). The XIR engine falls back to observe for client entry exchanges,
-  # which have no XIR codec. The setting is read by the parse/reanalysis
-  # workers, `trajecta analyze`, and the Monitor/MCP on-demand reparse paths.
+  # Observation parser: xir (the Exchange IR projection) is the only supported
+  # engine. The old observe rollback value was removed and is rejected at load
+  # time; XIR still falls back internally to the pkg/observe parsers for
+  # client entry exchanges, which have no XIR codec.
   parser_engine: xir
 
 monitor:
@@ -194,9 +193,8 @@ router:
     # entrypoint never convert, and content the IR cannot carry is rejected
     # with 400.
     protocol_conversion: true
-    # xir (default) uses the Exchange IR hub (pkg/xir/convert); legacy keeps
-    # pkg/protocolconvert's pkg/llm adapters as the rollback path for one
-    # release cycle. Both are non-streaming only.
+    # xir uses the Exchange IR hub (pkg/xir/convert) and is the only supported
+    # engine; the old legacy value is rejected at load time. Non-streaming only.
     protocol_conversion_engine: xir
     # Candidate ranking engine: legacy (default) keeps the router's cost
     # comparison. route ranks the already-filtered candidates with

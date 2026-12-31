@@ -1,7 +1,6 @@
 package router
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -63,39 +62,5 @@ func TestReloadWithCommitReleasesRouterLockWhileCommitting(t *testing.T) {
 	got := rtr.Targets()
 	if len(got) != 1 || got[0].ID != "next" {
 		t.Fatalf("published targets = %v, want next", got)
-	}
-}
-
-// The router is a projection of channel configuration, not its owner: a reload
-// and a background refresh must leave the legacy snapshot tables untouched.
-func TestRouterNeverWritesTheApplicationDatabase(t *testing.T) {
-	st, err := newTestStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-
-	rtr, err := New(&config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := rtr.ReloadWithCommit([]config.UpstreamTargetConfig{staticRefreshTarget("primary", "gpt-5")}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rtr.refreshTargets(rtr.Targets()); err != nil {
-		t.Fatalf("refreshTargets() error = %v", err)
-	}
-	// The legacy projection tables are retired (no code writes them); assert
-	// directly against the retained schema that the router stayed out of them.
-	ctx := context.Background()
-	if n, err := st.EntClient().UpstreamTarget.Query().Count(ctx); err != nil {
-		t.Fatal(err)
-	} else if n != 0 {
-		t.Fatalf("router wrote %d upstream_targets rows", n)
-	}
-	if n, err := st.EntClient().UpstreamModel.Query().Count(ctx); err != nil {
-		t.Fatal(err)
-	} else if n != 0 {
-		t.Fatalf("router wrote %d upstream_models rows", n)
 	}
 }

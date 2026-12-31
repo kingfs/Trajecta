@@ -175,7 +175,7 @@ func handleTraceResourceLocate(w http.ResponseWriter, r *http.Request, st *store
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "value is required"})
 		return
 	}
-	observation, err := reparseTraceWithConfiguredEngine(r.Context(), st, entry.ID)
+	observation, err := reparseTrace(r.Context(), st, entry.ID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "trace cassette not found"})

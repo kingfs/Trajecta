@@ -48,12 +48,10 @@ const LINK =
  * behind the admin gate, or the process internals out of it.
  *
  * The page keeps one copy of the build identity. The readout strip carries the
- * four facts - version, commit, build date and tag - which is everything the
- * release check compares and everything a bug report asks for; the hero below
- * states the name and the tagline and opens the release check. Branch, Go
- * version, platform and license are not repeated here: 系统 already reports the
- * runtime, and a second copy on this page made the two screens look like they
- * disagreed about the product.
+ * four facts - version, build date, Go version and platform - which is what a
+ * bug report needs. The version already embeds the release tag and commit
+ * (`v3.3.1-2-g4e766d6`), so those are not repeated as separate cells; the hero
+ * below states the name and the tagline and opens the release check.
  *
  * The version itself is not read from the frontend bundle: it is injected into
  * the Go binary at link time and read back from /api/about, so the number the
@@ -93,9 +91,9 @@ export function AboutPage() {
           <>
             <StatStrip columns={4} aria-label={t("about.title")} className="mb-0">
               <Stat label={t("about.version")} value={about.version || t("about.versionUnknown")} />
-              <Stat label={t("about.commit")} value={about.commit} />
               <Stat label={t("about.buildDate")} value={about.build_date ? formatDateTime(about.build_date) : ""} />
-              <Stat label={t("about.baseVersion")} value={about.base_version} />
+              <Stat label={t("about.goVersion")} value={about.go_version || ""} />
+              <Stat label={t("about.platform")} value={about.goos && about.goarch ? `${about.goos}/${about.goarch}` : ""} />
             </StatStrip>
 
             <Panel className="about-hero-card">
